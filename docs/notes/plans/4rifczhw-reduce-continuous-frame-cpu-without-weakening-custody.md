@@ -20,6 +20,34 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, adopted CPU baseline and profile
+
+Signed merge `f0a499f1d` adopts singleton image comparison `fcf529ebc` and
+compositor damage reuse `2292fa203`. The changing-panel and mixed-scene native
+trials saved 1.436% and 1.342% combined Session and peer CPU respectively.
+They exercised different workloads and baselines. The fixture and readback
+commits stay on the benchmark branches.
+
+Across md-03, all 8,480 offers had a unique binding and native completion before
+Session published Presented and the peer recorded receipt. For the largest peer
+latency, generation 451 on r60c2, the peer received Presented 16,967 µs after
+its offer. The corrected monotonic kernel vblank timestamp was 103 µs later.
+The same ordering of timestamp values occurred on all 8,000 counted frames.
+The logs establish the event order. They leave the cause of the 197 µs peer
+maximum increase unresolved. The per-frame recount and trace are under
+`~/.local/state/sophia-mixed-timing-review-01/`.
+
+Package `hp-02` profiles the ordinary changing 1920×24 panel from the signed
+production merge on crunch. It reuses the verified per-thread sampler and the
+same peer and runner binaries. All 19 preparation suites and the post-seal
+check passed, with zero device opens. Manifest SHA-256 starts `96c4b3db`.
+The operator logs out of the graphical desktop and launches once over SSH with
+`sudo /usr/bin/bash ~/.local/state/t331/hp-02/changing/launch.sh`.
+After the capture passes qualification, rank leaf and inclusive symbols per
+thread role and choose one operation for the next measured CPU change. Keep
+the quiet window and the profile worktree until capture is closed. Readiness
+evidence is under `~/.local/state/sophia-adopted-profile-01/readiness/`.
+
 ## Current resumption, native mixed-scene result
 
 The md-03 native ABBA completed on crunch. Engine damage reuse `2292fa203`
