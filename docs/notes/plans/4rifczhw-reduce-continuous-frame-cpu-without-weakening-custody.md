@@ -20,6 +20,37 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, native mixed-scene package
+
+On November 26, native package `md-02` passed post-seal checks on crunch.
+Control `5d450fea8` adds a benchmark scene to `fcf529ebc`. Candidate
+`f5c3afed1` adds the exact Engine change from `2292fa203`. Both signed
+benchmark hosts draw the same changing panel image, fixed red image, blue
+border and green text. The peer, runner and privileged helper bytes match
+sd-02. The package uses HDMI-A-2 at 1920×1080 and 60 Hz, with control,
+candidate, candidate, control order.
+
+Both hosts lowered the scene into two image layers, four border bands and a
+glyph layer in device-free tests. Software GL verified pixels for all four
+commands using the actual glyph raster. The native analyzer requires a pixel
+check at generation 64, before the 120–2,120 CPU window, and a renderer
+witness through generation 2,120. Both hosts run that witness during timing.
+The native gates also check completion, retirement, CPU, cadence, latency and
+cleanup. The pixel check reads the EGL framebuffer before swap.
+
+All 20 preparation suites and all four argument and handoff preflights passed.
+The md-02 manifest digest begins `f053b143`. Package md-01 failed ownership
+verification because its seal recorded namespace-mapped UIDs for root-owned
+PAM files. It remains unused. The reviewed package is
+`~/.local/state/t331/md-02/changing/`. Build and review evidence is in
+`~/.local/state/sophia-native-mixed-01/`.
+
+The next step belongs to the operator. From an SSH session on crunch with
+the dedicated iGPU available, run
+`sudo /usr/bin/bash ~/.local/state/t331/md-02/changing/launch.sh`.
+Progress goes to `launch.log` in the package. Native CPU and latency for
+this candidate remain unmeasured until the arms complete.
+
 ## Current resumption, mixed-scene damage
 
 On November 26, signed Engine candidate `2292fa203` on
