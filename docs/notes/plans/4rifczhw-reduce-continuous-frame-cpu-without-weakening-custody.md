@@ -20,6 +20,61 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, November 26
+
+The panel-service allocation trial on `fcf529ebc` fell short of the CPU gate.
+With one presented allocation, inline storage removed one heap allocation on
+every steady-state visit. Neither warmed service-CPU pair favored the trial.
+The patch stays in the experiment evidence. The November 25 native comparison passed its CPU gate. Adoption of that
+singleton damage change remains open.
+
+| Device-free release replay | Control | Inline presented allocation |
+| --- | ---: | ---: |
+| Allocations per steady-state visit across the four collections | 4 | 3 |
+| Visits per completed frame, fixed by the fixture | 3 | 3 |
+| Service thread CPU per completed frame, pair 1 | 22.163 µs | 22.616 µs |
+| Service thread CPU per completed frame, pair 2 | 22.388 µs | 22.421 µs |
+
+The fixture submits one changing ARGB pixel on one panel through the ordinary
+content service. Each frame has a visit before submission, a submission visit
+and a visit after declared completion. Credit, generation-specific Presented
+feedback and source settlement gate the next frame. The release test uses a
+device-free head. CPU covers the bar content-service call only. Pair medians
+use eight warmed 512-frame runs per block in control, trial, trial, control
+order. Including the warm-up reverses the second pair by 0.143 µs, which also
+fails to establish a repeatable saving.
+
+Separate construction and destruction measurements on the control took
+16.17 ns for presented allocations, 14.46 ns for active snapshots, 6.51 ns for
+outputs and 6.88 ns for contexts. The trial reduced the first to 4.90 ns. Each
+figure is the median of six 100,000-iteration batches on successive replay
+inputs. A separate counting build confirmed the allocation counts. All 102
+component reconnect tests passed on the trial, including replacement, old
+grant refusal and revocation.
+
+The next copy target also yielded no source change. A 1920 × 24 ARGB strip has
+184,320 payload bytes. The owned-ring worker reads that payload once into
+Session-owned memory, scans it and transfers the validated backing. Projection
+clones the resource lease. The renderer borrows its bytes through the GL
+texture update. This path offers one strip to GL on a changed version with
+matching cached texture storage. The older hp-01 stacks contain nine samples
+with memcpy under that GL update. Sampling gives neither the number of driver
+copies nor their byte counts. Removing the owned snapshot would let the
+producer overwrite pixels still in use.
+
+The next Engine experiment is to reuse compositor damage already calculated
+by `presentation_for` when assembling combined output damage against the
+same baseline. On a device-free scene with two images, a border and text,
+changing one image cost 0.862 µs for one call to the display-list reducer
+(median of eight warmed 100,000-call release batches). This measures the
+reducer alone. Compare ordered rectangles and cause flags through queueing,
+including first frame, resize, reorder and cursor movement, before measuring
+whole-frame CPU.
+
+Logs, patches, replay and independent recount are in
+`~/.local/state/sophia-panel-scratch-01/`. The SHA256SUMS digest begins
+`564d0c48`.
+
 ## Current resumption, November 25
 
 The singleton image damage candidate is signed at `fcf529ebc` on
