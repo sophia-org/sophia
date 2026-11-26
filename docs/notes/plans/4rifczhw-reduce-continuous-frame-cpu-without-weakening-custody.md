@@ -40,19 +40,27 @@ was 400.1 ns on control and 27.4 ns on candidate. The Engine suite passed
 build receipts and logs are in `~/.local/state/sophia-strip-damage-01/`
 (device-free manifest digest `e40cfadb`).
 
-**Ready for operator launch on crunch.** Review found that sd-01's checker and
-result writer still named the owned-ring setup experiment. Leave its sealed
-package unconsumed. The corrected package is `~/.local/state/t331/sd-02/changing/`,
-manifest digest `77b20356`. It carries the treatment name into the final report.
-Both host builds, the peer and the runner retain their original pins.
-A regression exercises the final summary with disagreeing pairs. All 19
-preparation suites and all four post-seal preflights passed. Review and file-open
-trace are in `~/.local/state/sophia-strip-damage-review-01/`.
+**The singleton damage candidate passed the native CPU gate for this workload.**
+The operator completed all four sd-02 arms on crunch. Control averaged
+678.096–678.462 and candidate 668.380–668.697 µs per completed frame,
+Session plus peer. The midpoint fell 1.436%. Both pairs favored the candidate
+by 6.396 and 13.085 µs/frame. The combined difference was −10.082 to
+−9.399 µs/frame within the process-clock accounting bounds.
 
-Follow sd-02's `PLAN.md` for the operator's SSH/PAM/VT launch. Compare both
-pairs and the aggregate combined process-clock bounds, then review cadence,
-latency, retirement and cleanup. The timing harness has no displayed-pixel
-readback. The native result, adoption and the 350 µs/frame target remain open.
+Completion gaps stayed at 16,666–16,668 µs. Each arm recorded zero late sampler
+slots and 2,119 predecessor releases. All postflights passed, tty4 was restored
+and the seat stayed unchanged. Latency was mixed. In the first pair, peer
+offer-to-Presented median, p99 and maximum rose by 2, 4 and 82 µs. In the
+second pair they fell by 3, 3 and 28 µs. Native submission-to-completion
+p99 changed by −6 and +2 µs respectively.
+
+The sealed package is `~/.local/state/t331/sd-02/changing/` (manifest
+`77b20356`); sd-01 was superseded before launch. The offline recount and
+per-arm table are in `~/.local/state/sophia-strip-damage-result-01/`.
+The CPU comparison is complete. The candidate remains unmerged pending a
+separate adoption decision. This single panel block has no displayed-pixel
+readback or input-to-photon measurement. Broader workloads and the
+350 µs/frame engineering target remain open.
 
 ## Current resumption, November 19
 
