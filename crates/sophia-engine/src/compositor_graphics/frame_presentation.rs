@@ -187,12 +187,14 @@ impl OutputFramePresentationState {
             },
             |baseline| compositor_display_list_damage(baseline, &snapshot.compositor_display_list),
         );
-        let damage = output_frame_damage(baseline, &snapshot).map_err(|error| match error {
-            crate::OutputFrameDamageError::OutputMismatch => {
-                OutputFramePresentationError::OutputMismatch
-            }
-            _ => OutputFramePresentationError::InvalidSnapshot,
-        })?;
+        let (damage, _) =
+            crate::frame::reduce_output_frame_damage(baseline, &snapshot, Some(&compositor_damage))
+                .map_err(|error| match error {
+                    crate::OutputFrameDamageError::OutputMismatch => {
+                        OutputFramePresentationError::OutputMismatch
+                    }
+                    _ => OutputFramePresentationError::InvalidSnapshot,
+                })?;
         let repaint = plan_output_repaint(self.output.size, &damage, self.repaint_policy)
             .expect("presentation state validates its output and repaint policy");
         Ok(OutputFramePresentation {

@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::{HeadlessOutput, IndicatorChromeStrip, OutputFrameDamageSnapshot, output_frame_damage};
+use crate::{HeadlessOutput, IndicatorChromeStrip, OutputFrameDamageSnapshot};
 
 #[path = "compositor_graphics/chrome_layout.rs"]
 mod chrome_layout;
