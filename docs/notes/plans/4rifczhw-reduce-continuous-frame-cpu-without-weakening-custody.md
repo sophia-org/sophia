@@ -40,14 +40,19 @@ was 400.1 ns on control and 27.4 ns on candidate. The Engine suite passed
 build receipts and logs are in `~/.local/state/sophia-strip-damage-01/`
 (device-free manifest digest `e40cfadb`).
 
-**Next gate is separate package review and operator launch.** The fresh
-`~/.local/state/t331/sd-01/changing/` package passed its 18 preparation suites
-and check-only for all four arms on this boot. Manifest digest `7848074f`.
-Follow its `PLAN.md` for the SSH/PAM/VT handoff. Compare both pairs and the
-aggregate combined process-clock bounds, then review cadence, latency,
-retirement and cleanup. The native timing harness has no displayed-pixel
-readback. No native attempt was consumed at handoff. Native CPU savings,
-adoption and the 350 µs/frame target remain open.
+**Ready for operator launch on crunch.** Review found that sd-01's checker and
+result writer still named the owned-ring setup experiment. Leave its sealed
+package unconsumed. The corrected package is `~/.local/state/t331/sd-02/changing/`,
+manifest digest `77b20356`. It carries the treatment name into the final report.
+Both host builds, the peer and the runner retain their original pins.
+A regression exercises the final summary with disagreeing pairs. All 19
+preparation suites and all four post-seal preflights passed. Review and file-open
+trace are in `~/.local/state/sophia-strip-damage-review-01/`.
+
+Follow sd-02's `PLAN.md` for the operator's SSH/PAM/VT launch. Compare both
+pairs and the aggregate combined process-clock bounds, then review cadence,
+latency, retirement and cleanup. The timing harness has no displayed-pixel
+readback. The native result, adoption and the 350 µs/frame target remain open.
 
 ## Current resumption, November 19
 
