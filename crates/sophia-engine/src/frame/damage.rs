@@ -143,6 +143,15 @@ pub fn output_frame_damage_with_causes(
     previous: Option<&OutputFrameDamageSnapshot>,
     current: &OutputFrameDamageSnapshot,
 ) -> Result<(Region, super::OutputDamageCauses), OutputFrameDamageError> {
+    reduce_output_frame_damage(previous, current, None)
+}
+
+/// A supplied region must be the display-list damage for this exact snapshot pair.
+pub(crate) fn reduce_output_frame_damage(
+    previous: Option<&OutputFrameDamageSnapshot>,
+    current: &OutputFrameDamageSnapshot,
+    compositor_damage: Option<&Region>,
+) -> Result<(Region, super::OutputDamageCauses), OutputFrameDamageError> {
     use super::OutputDamageCause as C;
     let mut causes = super::OutputDamageCauses::default();
     validate_snapshot(current)?;
@@ -160,10 +169,13 @@ pub fn output_frame_damage_with_causes(
         return Ok((full_output_damage(current.output.size), causes));
     }
 
-    let mut damage = compositor_display_list_damage(
-        &previous.compositor_display_list,
-        &current.compositor_display_list,
-    );
+    let mut damage = match compositor_damage {
+        Some(region) => region.clone(),
+        None => compositor_display_list_damage(
+            &previous.compositor_display_list,
+            &current.compositor_display_list,
+        ),
+    };
     if !damage.rects.is_empty() {
         causes.insert(C::Compositor);
     }

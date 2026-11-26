@@ -72,3 +72,36 @@ fn equal_client_local_ids_cannot_hide_first_components_damage() {
             .all(|rect| *rect == image(1, 1).geometry_px)
     );
 }
+
+#[test]
+fn single_image_damage_matches_the_general_reducer() {
+    let before = image(1, 1);
+    let mut moved = before.clone();
+    moved.geometry_px.x += 3;
+    let mut replaced = before.clone();
+    replaced.resource = image(1, 2).resource;
+    let list = |img: Option<CompositorContentIdentity>| CompositorDisplayList {
+        output: OutputId::from_raw(1),
+        commands: img
+            .into_iter()
+            .map(CompositorDisplayCommand::ContentImage)
+            .collect(),
+    };
+    for (old, new) in [
+        (Some(before.clone()), Some(before.clone())),
+        (Some(before.clone()), Some(replaced)),
+        (Some(before.clone()), Some(moved)),
+        (Some(before.clone()), Some(image(2, 1))),
+        (Some(image(2, 1)), Some(before.clone())),
+        (None, Some(before.clone())),
+        (Some(before), None),
+    ] {
+        let (mut old, mut new) = (list(old), list(new));
+        let single = compositor_display_list_damage(&old, &new);
+        // An unchanged, disjoint image forces the general reducer and adds no damage.
+        let neighbor = CompositorDisplayCommand::ContentImage(image(3, 1));
+        old.commands.push(neighbor.clone());
+        new.commands.push(neighbor);
+        assert_eq!(single, compositor_display_list_damage(&old, &new));
+    }
+}

@@ -1,11 +1,41 @@
 use sophia_engine::{
-    CompositorDisplayCommand, CompositorDisplayList, HeadlessOutput, OutputFrameDamageError,
-    OutputFramePresentationState, OutputRepaintPlan, SurfaceChromeStyle, output_frame_damage,
-    output_frame_damage_snapshot, surface_chrome_display_list,
+    CompositorDamageList, CompositorDisplayCommand, CompositorDisplayList, HeadlessOutput,
+    OutputDamageCause, OutputDamageCauses, OutputFrameDamageError, OutputFrameDamageSnapshot,
+    OutputFramePresentationState, OutputRepaintPlan, SurfaceChromeStyle,
+    compositor_display_list_damage, output_frame_damage, output_frame_damage_snapshot,
+    output_frame_damage_with_causes, surface_chrome_display_list,
 };
 use sophia_protocol::{
     BufferSource, CommittedSurfaceState, OutputId, Rect, Region, Size, SurfaceId,
 };
+
+fn assert_queue_damage(
+    previous: Option<&OutputFrameDamageSnapshot>,
+    current: &OutputFrameDamageSnapshot,
+    causes: &[OutputDamageCause],
+) {
+    let mut state = OutputFramePresentationState::new(current.output).unwrap();
+    if let Some(previous) = previous {
+        let predecessor = OutputFramePresentationState::new(previous.output)
+            .unwrap()
+            .presentation_for(previous.clone())
+            .unwrap();
+        state.install_pending(predecessor);
+        state.mark_initial_presented().unwrap();
+    }
+    let empty = CompositorDamageList::empty(current.output.id);
+    let previous_list = previous.map_or(&empty, |s| &s.compositor_display_list);
+    let raw = compositor_display_list_damage(previous_list, &current.compositor_display_list);
+    let (combined, actual_causes) = output_frame_damage_with_causes(previous, current).unwrap();
+    let mut expected_causes = OutputDamageCauses::default();
+    for cause in causes {
+        expected_causes.insert(*cause);
+    }
+    let queued = state.queue(current.clone()).unwrap();
+    assert_eq!(queued.compositor_damage, raw);
+    assert_eq!(queued.damage, combined);
+    assert_eq!(actual_causes, expected_causes);
+}
 
 fn output(id: u64) -> HeadlessOutput {
     HeadlessOutput {
@@ -61,6 +91,20 @@ fn initial_output_snapshot_requires_full_damage_and_stable_state_requires_none()
     let snapshot =
         output_frame_damage_snapshot(output, display_list, std::slice::from_ref(&committed), None)
             .unwrap();
+
+    assert_queue_damage(None, &snapshot, &[OutputDamageCause::NewOutput]);
+    assert_queue_damage(Some(&snapshot), &snapshot, &[]);
+    let mut resized = snapshot.clone();
+    resized.output.size.width += 1;
+    resized
+        .compositor_display_list
+        .commands
+        .retain(|c| matches!(c, CompositorDisplayCommand::Surface { .. }));
+    assert_queue_damage(
+        Some(&snapshot),
+        &resized,
+        &[OutputDamageCause::OutputChanged],
+    );
 
     assert_eq!(
         output_frame_damage(None, &snapshot).unwrap(),
@@ -148,6 +192,11 @@ fn client_generation_geometry_and_stacking_changes_damage_old_and_new_extents() 
         None,
     )
     .unwrap();
+    assert_queue_damage(
+        Some(&generation_changed),
+        &reordered,
+        &[OutputDamageCause::Order],
+    );
     let reorder_damage = output_frame_damage(Some(&generation_changed), &reordered).unwrap();
     assert_eq!(reorder_damage.rects.len(), 4);
     assert!(reorder_damage.rects.contains(&first_rect));
@@ -222,6 +271,11 @@ fn compositor_focus_and_software_cursor_share_one_combined_damage_region() {
     )
     .unwrap();
 
+    assert_queue_damage(
+        Some(&before),
+        &after,
+        &[OutputDamageCause::Compositor, OutputDamageCause::Cursor],
+    );
     let damage = output_frame_damage(Some(&before), &after).unwrap();
     assert_eq!(damage.rects.len(), 10);
     assert!(damage.rects.contains(&before_cursor));

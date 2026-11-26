@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::{HeadlessOutput, IndicatorChromeStrip, OutputFrameDamageSnapshot, output_frame_damage};
+use crate::{HeadlessOutput, IndicatorChromeStrip, OutputFrameDamageSnapshot};
 
 #[path = "compositor_graphics/chrome_layout.rs"]
 mod chrome_layout;
@@ -670,6 +670,25 @@ pub fn compositor_display_list_damage<
     previous: &CompositorDisplayList<A>,
     current: &CompositorDisplayList<B>,
 ) -> Region {
+    if let (
+        [CompositorDisplayCommand::ContentImage(old)],
+        [CompositorDisplayCommand::ContentImage(new)],
+    ) = (previous.commands.as_slice(), current.commands.as_slice())
+    {
+        let (old, new) = (old.content_identity(), new.content_identity());
+        let mut damage = Region::empty();
+        if old != new {
+            // Match the general reducer's node order, old extent first on a tie.
+            let (first, second) = if old.node <= new.node {
+                (old, new)
+            } else {
+                (new, old)
+            };
+            damage.push(first.geometry_px);
+            damage.push(second.geometry_px);
+        }
+        return damage;
+    }
     let previous_borders = previous
         .borders()
         .map(|border| (border.node, border))
