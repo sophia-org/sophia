@@ -20,6 +20,42 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, native image receive comparison
+
+Signed candidate `d9b5f52dd` skips an empty receive after a current poll of
+the established image socket. The owner still checks the live peer on every
+visit. A packet or hangup arriving after an idle poll stays readable for the
+next visit. Missing, stale and replaced registrations fall back to a receive.
+The late-packet test failed at the expected assertion on control and passed
+on the candidate. Both owner configurations passed the disconnect, replacement,
+revocation and role-flush cases. The capture publication tests also passed.
+
+In eight alternating four-process blocks on crunch, the candidate reduced
+whole owner-turn thread CPU in every block. The median paired saving was
+0.520 µs when idle (2.351 µs control, 1.832 µs candidate) and 0.497 µs on
+the first turn after submission (7.606 and 7.143 µs). Each process retained
+1,024 generations after warm-up. The 1×1 replay uses local sockets, supplied
+authentication verdicts and simulated presentation. The owner wait and descriptor
+registration fall outside the timed turn. The method, raw timings and
+signed host build receipts are in `~/.local/state/sophia-image-receive-01/`.
+
+Native package `ir-02` compares `8d1112cde` with `d9b5f52dd` on the changing
+1920×24 panel. It holds the peer, runner and ordinary release features fixed.
+The operator selects the iGPU display on HDMI-A-2, logs out of the graphical
+desktop and launches once over SSH on crunch.
+
+```sh
+sudo /usr/bin/bash ~/.local/state/t331/ir-02/changing/launch.sh
+```
+
+The earlier ir-01 preflight refused the sandbox-mapped ownership of the PAM
+helper and system files before an attempt. The ir-02 seal uses host metadata.
+All 19 preparation suites and four post-seal arm checks passed. The seal and
+check opened zero DRM or input devices. The manifest digest begins `9b565a1c`.
+Keep both source worktrees and build slots until the block closes. Check both
+paired differences, combined CPU bounds per completed frame, completion
+cadence, predecessor release, latency and cleanup before an adoption decision.
+
 ## Current resumption, Session owner wire service
 
 In hp-02, 125 of the Session owner's 639 samples contained shell file-wire
