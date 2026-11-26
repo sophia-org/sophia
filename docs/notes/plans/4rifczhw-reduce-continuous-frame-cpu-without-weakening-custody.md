@@ -20,6 +20,28 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, adopted baseline CPU profile
+
+On crunch, hp-02 qualified the ordinary changing panel on signed merge
+`f0a499f1d`. Both offline parsers agreed on 1,018 samples over 1,501 native
+frame intervals. The Session owner accounted for 62.77% of sampled CPU,
+other Session threads 20.53%, the panel peer 12.48% and the validation worker
+4.22%. Component service appeared on 44.29% of the owner's stacks. The 43 peer
+samples attributed to `ClientOutbox::enqueue_after` all landed in the inlined
+pixel fill. The 2,000 counted native frame intervals were 16,667–16,668 µs.
+The collector lost zero samples and cleanup restored the seat and tty4.
+
+The next CPU experiment removes the temporary filtered modifier list from
+one-shot composition. The renderer builds that list before a reducer that
+already rejects the same invalid values. Ten other-Session samples reached
+that reducer, including six leaves. A device-free probe returned the same
+ordered modifiers with either path on 9,461 inputs, including duplicate,
+invalid and over-limit lists. Measure the allocation and CPU difference on
+the existing and proposed paths before preparing a native comparison. Keep
+format retry, target invalidation and output selection covered. Full leaf and
+inclusive rankings, both recounts and the probe are in
+`~/.local/state/sophia-adopted-profile-result-01/`.
+
 ## Current resumption, adopted CPU baseline and profile
 
 Signed merge `f0a499f1d` adopts singleton image comparison `fcf529ebc` and
