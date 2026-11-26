@@ -20,6 +20,35 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, November 25
+
+The singleton image damage candidate is signed at `fcf529ebc` on
+`cpu/t344-strip-damage`, with control `1d3528f2a`. The combined frame job
+stays off. When both display lists consist of one image, Engine compares the
+full content identities directly and emits the same ordered damage rectangles.
+The regression compares this path with the general reducer, including a backing
+change at fixed geometry and a node replacement in either order.
+
+The device-free target completed eight frames with a changing 1920×24 strip.
+Each list had one command and one image. The target called the damage function
+once on its first frame and twice per subsequent frame. This count applies to
+the simulated completion path. In a separate release probe, a changed singleton
+pair went from seven allocations (6,872 bytes) to one (64 bytes, the returned
+rectangle vector). Median thread CPU over eight warmed batches of 250,000 calls
+was 400.1 ns on control and 27.4 ns on candidate. The Engine suite passed
+579 tests, and strict all-feature Engine Clippy passed. Inputs, GDB counts,
+build receipts and logs are in `~/.local/state/sophia-strip-damage-01/`
+(device-free manifest digest `e40cfadb`).
+
+**Next gate is separate package review and operator launch.** The fresh
+`~/.local/state/t331/sd-01/changing/` package passed its 18 preparation suites
+and check-only for all four arms on this boot. Manifest digest `7848074f`.
+Follow its `PLAN.md` for the SSH/PAM/VT handoff. Compare both pairs and the
+aggregate combined process-clock bounds, then review cadence, latency,
+retirement and cleanup. The native timing harness has no displayed-pixel
+readback. No native attempt was consumed at handoff. Native CPU savings,
+adoption and the 350 µs/frame target remain open.
+
 ## Current resumption, November 19
 
 **Three-service frame job merges default-off; adoption open.** The lane at
