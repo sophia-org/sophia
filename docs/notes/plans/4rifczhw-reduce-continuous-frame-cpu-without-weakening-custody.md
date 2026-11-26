@@ -20,6 +20,24 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, native mixed-scene retry
+
+On November 26, md-02 completed the first native control on crunch. All 2,120
+generations rendered with the expected layers and the pre-window pixel check
+passed. The 2,000 counted completion gaps were 16,666–16,668 µs. The peer
+received 2,119 predecessor releases. Cleanup restored tty4 and left no
+occupants. The CPU sampler missed one slot inside the counted window.
+Samples 6086–6087 were 9.999426 ms apart, above the 7.5 ms limit. The
+analyzer rejected the arm and stopped the block before any candidate ran.
+
+Fresh package `md-03` repeats the full four-arm comparison with the same
+signed binaries, workload and thresholds. All 20 preparation suites and four
+post-seal preflights passed. The manifest digest begins `ae8d9750`. From SSH
+on crunch, the operator launches it with
+`sudo /usr/bin/bash ~/.local/state/t331/md-03/changing/launch.sh`. The raw
+md-02 evidence remains in its package. The recount and retry review are in
+`~/.local/state/sophia-native-mixed-retry-01/`.
+
 ## Current resumption, native mixed-scene package
 
 On November 26, native package `md-02` passed post-seal checks on crunch.
