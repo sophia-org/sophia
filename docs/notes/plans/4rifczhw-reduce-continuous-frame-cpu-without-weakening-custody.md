@@ -20,6 +20,41 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, mixed-scene damage
+
+On November 26, signed Engine candidate `2292fa203` on
+`cpu/t344-mixed-damage` reused the ordered compositor damage region already
+computed by `presentation_for`. The control was the singleton damage candidate
+`fcf529ebc`. Direct callers of the output damage reducer still compute their
+own region. First-frame and resized-output decisions still return full damage.
+Queue regression checks compare the raw compositor rectangles and combined
+rectangles against the standalone reducers, and check exact cause flags for
+first frame, stable state, resized output, reordered surfaces and moving the
+software cursor while focus changes.
+
+| CPU per completed frame | Control 1 | Candidate 1 | Candidate 2 | Control 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Engine queue, submit and present, thread µs | 2.137 | 1.278 | 1.263 | 2.357 |
+| Session device-free replay, process µs | 83.179 | 82.953 | 83.096 | 85.068 |
+
+Both comparisons used release builds and the order shown. Each Engine cell
+is the median of eight warmed 50,000-frame batches on the previous mixed scene
+with two images, a border and text. Each Session cell is the median of eight
+warmed 1,024-frame runs. The Session fixture submits changing panel pixels,
+adds three static commands to the declared head-completion snapshot and checks
+source settlement, presentation and frame credit before the next submission.
+The process clock includes the peer, worker, owner and fixture completion.
+The Engine step saved 0.859 and 1.095 µs/frame. The process medians fell by
+0.225 and 1.973 µs/frame, with overlapping run ranges in both pairs.
+
+The device-free workspace suite, all 579 all-feature Engine release tests and
+strict all-feature Engine Clippy passed. The candidate remains on its experimental branch. Native
+qualification needs a matched scene that actually draws the extra commands
+and verifies its display-list shape. The sd-02 package draws a singleton panel.
+The replay supplies damage metadata and declared completions. Hardware CPU,
+cadence and latency for the new change remain open. Logs, source patches and
+the independent recount are in `~/.local/state/sophia-mixed-damage-01/`.
+
 ## Current resumption, November 26
 
 The panel-service allocation trial on `fcf529ebc` fell short of the CPU gate.
