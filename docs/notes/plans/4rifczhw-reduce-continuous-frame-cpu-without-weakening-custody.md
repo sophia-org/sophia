@@ -20,6 +20,28 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, modifier filtering measured
+
+Signed experiment `e62ab45bd` removes an intermediate vector from the three
+one-shot scanout paths. For one, four, eight and sixteen valid modifiers, the
+median thread-CPU saving was about 8, 13, 39 and 70 ns per reduction. Each
+nonempty valid case removed one allocation. The two-invalid-ID input took
+about 2 ns longer and allocated nothing in either version. The native exporter
+already removes invalid IDs and caps its list at sixteen.
+
+The device-free check matched ordered candidates on 9,461 inputs, including
+target reuse and invalidation predicates and format-relaxation retries. The
+all-feature renderer release suite passed 112 tests, with 31 opt-in cases
+skipped. The fixture used synthetic modifier lists. Frame CPU and hardware
+output remain unmeasured. A dedicated native comparison has low priority at
+this scale. The patch stays on `cpu/t344-modifier-filter`. Results and raw
+blocks are under `~/.local/state/sophia-modifier-filter-01/`.
+
+Next, use the hp-02 owner stacks and a matched device-free service replay
+to separate CPU spent on image-channel work, authentication and 9P turns
+inside component service. Preserve freshness and duplicate-join handling
+when comparing active and idle visits.
+
 ## Current resumption, adopted baseline CPU profile
 
 On crunch, hp-02 qualified the ordinary changing panel on signed merge
