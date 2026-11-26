@@ -20,6 +20,28 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, native mixed-scene result
+
+The md-03 native ABBA completed on crunch. Engine damage reuse `2292fa203`
+passed the mixed-scene CPU gate against `fcf529ebc`. Combined Session and peer
+CPU averaged 715.367–715.919 µs per completed frame on control and
+705.804–706.281 on candidate. The midpoint saving was 9.601 µs/frame (1.342%).
+Both matched pairs favored the candidate, by 18.106 and 1.095 µs/frame.
+On average the Session saved 13.190 µs/frame and the peer used 3.589 more.
+
+Every arm drew all 2,120 revisions, passed the framebuffer check, recorded
+2,119 predecessor releases and had zero late sampler slots. Counted kernel
+completion gaps ranged from 16,665 to 16,669 µs at 60 Hz. In pair two the
+maximum peer offer-to-Presented latency rose from 16,770 to 16,967 µs while
+its median and p99 fell. Native submission-to-completion median, p99 and
+maximum fell in both pairs. All postflights passed and the seat was unchanged.
+
+The independent raw recount and arm-by-arm report are in
+`~/.local/state/sophia-native-mixed-result-01/`. The earlier md-02 refusal
+is excluded. Adoption of the Engine change remains open for review of the
+unequal pair savings and the peer latency maximum. The signed benchmark
+hosts contain experiment-only scene and readback code.
+
 ## Current resumption, native mixed-scene retry
 
 On November 26, md-02 completed the first native control on crunch. All 2,120
