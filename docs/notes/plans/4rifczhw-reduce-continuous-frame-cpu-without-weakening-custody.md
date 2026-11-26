@@ -20,6 +20,34 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, Session owner wire service
+
+In hp-02, 125 of the Session owner's 639 samples contained shell file-wire
+service. The immediate callees split into 58 image-channel samples, 44 in
+9P service and 23 in direct authentication polls. Image and 9P service also
+perform nested custody checks. Ten of the 14 datagram-receive samples came
+from observed owner input turns. All 21 listener-accept samples came from role
+visits. Over a 20-second interior interval, 4,800 component waits recorded
+zero image-socket or listener readiness events.
+
+In eight device-free release replays, the ordinary owner turn used a median
+2.714 µs of thread CPU when idle and 8.530 µs after frame submission. The
+median paired increase was 5.782 µs. With phase clocks enabled the 9P region
+rose from 0.535 to 3.404 µs. Every measured turn in both groups attempted an
+empty datagram receive (4,096 per group). The image peer check still ran on
+each turn. The panel fixture supplies the authentication verdict. In a separate
+real authenticated-child fixture, a warmed role poll cost 0.466 µs and a
+check cost 0.472 µs. The replay checks terminal feedback, credit and source
+settlement. Peer-exit and late duplicate-join controls passed.
+
+The next experiment is to skip the receive only on a current, quiet observation
+of the established image socket, after checking peer liveness. Verify late
+packet delivery, hangup, stale observations, channel replacement and flush
+progress. The listener's existing idle observation describes a different FD.
+Measure whole-turn CPU on the candidate before deciding about native work.
+Raw counts, method and clock overhead are in
+`~/.local/state/sophia-owner-wire-01/REPORT.md`.
+
 ## Current resumption, modifier filtering measured
 
 Signed experiment `e62ab45bd` removes an intermediate vector from the three
