@@ -29,7 +29,7 @@ The hp-02 profile of the adopted changing-panel baseline
 (`~/.local/state/sophia-adopted-profile-result-01/analysis.json`) has
 `getenv` on 4 of the 209 samples from other Session threads and on 1 of the
 639 Session-owner samples. That is 5 of 1,018 selected samples, about 0.5% of
-selected CPU. Five samples support no finer estimate.
+selected CPU. Those stacks include other environment lookups. They do not isolate the cost of these three calls.
 
 No source in the renderer or backend crates sets or removes these variables
 after startup, so a value read once is the value every later read would have
