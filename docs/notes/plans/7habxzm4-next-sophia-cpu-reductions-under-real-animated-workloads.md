@@ -1834,7 +1834,23 @@ requests (704, 284) and (1248, 284), leaving 32 pixels between the windows.
 Both physical qualification arms must match the expected final GL window
 locations and checksums as well as the held scanout CRCs. The timed arms
 disable the readbacks. The shared client completed all 90 updates on a
-private X server. Native CPU and latency results remain open.
+private X server.
+
+**Native result, 2026-11-27.** Keep candidate `f82b85320` unmerged.
+Both hosts produced the expected final GL pixels at the two disjoint window
+positions, and their physical HDMI CRCs matched through all six alternating
+holds. Each of the eight timing runs completed and released all 900
+Presents, at about 30 frames per second. The paired changes in whole-Sophia
+CPU per completion were savings of 1.39%, 0%, 0% and 4.11%. The median
+paired saving was 0.69%. Promotion required all four pairs to improve and
+at least 5% median savings. The median of the four per-run p95 latencies
+was 15.309 ms on master and 15.059 ms on the candidate. CPU accounting
+had 10 ms resolution per run. The renderer microbenchmark remains evidence
+for reduced upload cost. This desktop workload missed its CPU criterion.
+
+The raw client samples, both GL and scanout qualifications, cleanup
+receipts and independent recount are in `~/.local/state/sophia-texture-native-02/`
+(`native-audit.json` and `native-evidence.sha256`).
 
 ### Shared CPU patch payloads (2026-10-05)
 
