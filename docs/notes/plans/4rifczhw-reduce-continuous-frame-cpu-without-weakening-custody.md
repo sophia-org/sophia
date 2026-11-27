@@ -56,14 +56,21 @@ CRC record. The old parser rejected that format. A device-hidden replay using
 the kernel formatter reproduced the error. The corrected parser decoded all
 256 synthetic records and the comparison caught a single altered CRC.
 
-Run `px-03` first. Compare HDMI-A-2 CRTC CRCs for panel
+In px-03 the collector saved 1,738 CRCs and restored its source. The control
+host twice received EBUSY when libseat opened card1. The peer never started
+measured work. The watchdog recovered tty4 and the candidate never ran. The
+collector could open the primary node before the host acquired DRM master.
+The px-04 collector waits for the bound host to hold the kernel's current
+master file on card1 before opening its own descriptor, then rechecks ownership.
+
+Run `px-04` first. Compare HDMI-A-2 CRTC CRCs for panel
 generations 601 through 856, joined to kernel page-flip timestamps. After the
-pixel and cleanup checks pass, `pc-03` compares Session-plus-peer CPU across
+pixel and cleanup checks pass, `pc-04` compares Session-plus-peer CPU across
 four arms in control, candidate, candidate, control order. Each arm has 120
 warmup and 2,000 counted frames. Review both latency distributions, cadence,
 retirement and CPU bounds before adopting. Both native runs await the
 operator. The SSH commands, receipts and package hashes are under
-`~/.local/state/sophia-worker-plane-export-03/{REPORT.md,READINESS.sha256}`.
+`~/.local/state/sophia-worker-plane-export-04/{REPORT.md,READINESS.sha256}`.
 
 ### Provenance and measurement setup
 
