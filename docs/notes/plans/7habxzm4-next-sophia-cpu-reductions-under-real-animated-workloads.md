@@ -1806,6 +1806,20 @@ The package also provides `ssh/launch.sh` for a sudo launch from the mini.
 It runs the comparison in a local PAM login on crunch's free tty4. The
 operator can disconnect after launch and follow `ssh/launch.log` remotely.
 
+The first SSH run on crunch stopped during master qualification. The client
+verified both source patterns, then reported 60 completed and released Presents
+during the short protocol sample. All 166 physical CRCs on HDMI-A-2 were
+identical. Each of the six alternating holds contained 15 consecutive
+interior vblanks with that same value. The candidate and all timing pairs
+remain unrun. PAM and tty4 cleanup succeeded.
+
+The next run is a master-only diagnostic in
+`~/.local/state/sophia-texture-native-trace-01/`. It keeps the host,
+client, output and physical-pixel gate and adds X11 Present snapshot checksums
+and final GL readbacks for each window region. These locate where the
+alternating source pixels stop being distinguishable. Keep this readback
+run outside the CPU comparison.
+
 ### Shared CPU patch payloads (2026-10-05)
 
 Accepted production commit `aed2dd8d9` packs each patch's pixels once and shares
