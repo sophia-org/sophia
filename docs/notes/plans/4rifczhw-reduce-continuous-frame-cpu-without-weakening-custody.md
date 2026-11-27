@@ -77,6 +77,20 @@ multiple refreshes, then establish same-revision repeatability at 60 Hz
 before another candidate comparison. The results and replay are under
 `~/.local/state/sophia-worker-plane-export-result-04/`.
 
+The px-04 replay accounted for all 136 mismatches with either the current or
+preceding shade in each arm. It inferred the shade table from those same
+captures. A held shade gives an independent reference. The replay and raw
+counts are under `~/.local/state/sophia-px-04-second-look-01/`.
+
+The control-only package `~/.local/state/t331/ch-01/changing/` passed
+preflight on crunch. It pairs the ordinary px-04 host `a81cf2f45` with the
+diagnostic peer `8371db6`. The peer pauses 85 ms after presentations
+255–383. The collector measures actual refresh intervals. It takes each
+steady reference from the fourth refresh (flip +3) through the end of the
+hold and records the preceding refresh, flip, flip +1 and flip +2 for all
+128 transitions. Physical collection awaits the SSH operator. Preparation
+receipts are under `~/.local/state/sophia-crc-held-01/`.
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
