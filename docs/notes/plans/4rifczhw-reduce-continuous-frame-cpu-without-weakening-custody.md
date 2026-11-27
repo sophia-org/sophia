@@ -20,6 +20,42 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Current resumption, scanout worker plane exports
+
+On the production composition path, the renderer worker creates its GBM device
+from a duplicate of the head group's KMS card file. A private worker gets that
+duplicate from the head's exporter. A shared worker gets it from the group's
+session. The import-device inventory supplies separate source contexts. KMS
+registers the composed framebuffer using descriptor GEM handles. The worker
+retains the exported plane FDs until buffer release.
+
+In hp-02, the renderer recorded 1,200 successful partial compositions and
+1,200 native completions in a 20.000573-second interval. Each successful
+composition passed through front-buffer plane export. Six of the 1,018 CPU
+samples in the full profile window map to the plane-zero GBM export call.
+Their sampling periods sum to about 4.0 µs per completed frame. The profile
+has too few samples to price that call precisely. It also leaves the number
+of successful plane exports per buffer open.
+
+Package `pe-01` measures the existing export on the changing 1920×24 panel.
+Diagnostic host `a7bd09623` records the plane count, success and worker CPU
+around the export batch, plus an empty clock pair. The reducer covers 2,000
+held offers after warm-up. The renderer release suite passed 112 tests and
+skipped 31 opt-in tests. All 20 preparation suites and the post-seal check
+passed. Manifest SHA-256 begins `ef0af029`. The source trace, disassembly and
+offline recount are in `~/.local/state/sophia-prime-export-01/REPORT.md`.
+
+Select the iGPU display on HDMI-A-2, log out of the graphical desktop and
+launch the single diagnostic arm over SSH on crunch.
+
+```sh
+sudo /usr/bin/bash ~/.local/state/t331/pe-01/changing/launch.sh
+```
+
+After completion, check the per-buffer plane counts, worker CPU, cadence and
+cleanup before deciding whether to trial omitting export on worker-owned
+composed buffers. Keep the diagnostic worktree and build slot through review.
+
 ## Current resumption, native image receive comparison
 
 **Keep the current receive path.** On November 26, the completed ir-02
