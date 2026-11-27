@@ -195,8 +195,24 @@ thread CPU by service, component slot, wake cause and observed outcome.
 Device-hidden fixtures exercised peer disconnect, a late packet, real frame
 credit and settlement. The offline reducer rejected incomplete, duplicate
 and overflowing captures. Both releases and four preflights passed.
-Native visit costs and observer overhead await the authenticated VT4 run.
-The package README records the launcher, qualification checks and replay.
+All four native arms subsequently passed postflight and cleared VT4. Each
+arm sustained 16,666–16,668 µs between completions and four owner passes per
+frame. Each of those passes carried an observed outcome in both diagnostic
+arms. Per frame the owner visited native service eight times, the component
+service four times, image receive seven times (all empty) and authentication
+poll fourteen times. One native call recorded a scanout submit. The other
+seven together cost 76.48 and 76.82 instrumented µs/frame and may include
+required progress. All four arms consumed every reported native readiness
+event in the steady counter window.
+
+The diagnostic added 117–119 µs/frame of Session process CPU in the paired
+runs. Before changing scheduling, distinguish the lifecycle and authority
+native calls using counters for work consumed and state changes between
+them. Comparisons of small visit costs need lighter probes. The original
+reducer stopped on a sparse wait-cause field. The offline replay handles
+zero-count buckets and reconciles their sum against total waits in every
+arm. See `ov-01/FINDINGS.md`, `replay_visits.py`, `visits.json` and
+`result-hashes.sha256` under the evidence directory above.
 
 ### Provenance and measurement setup
 
