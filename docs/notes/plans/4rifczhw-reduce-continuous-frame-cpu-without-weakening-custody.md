@@ -179,6 +179,25 @@ The completed comparison and offline recounted stacks are under
 and `attribution.json`. The comparison used one ordinary and one profiled
 run per stack, with different client protocols and completion feedback.
 
+**Session owner visit investigation.** An offline recount of the 628
+sn-02 owner samples assigned each stack to its nearest recognized caller.
+It estimated 141 µs/frame for native service, 75 for component transport,
+51 for supervision and custody, 35 for component content, 15 for other
+component work and 12 for wait preparation. The remaining 89 µs/frame
+covers other or unresolved stacks. These estimates account for 419 µs/frame
+in total. They cannot distinguish useful visits from avoidable visits.
+
+Package `~/.local/state/t331/ov-01/` holds the replay and a four-arm
+native comparison for the 1920×24 CPU panel at 60 Hz. Signed baseline
+`249d1839b` runs first and last. Diagnostic `d02060bf4` on
+`diag/owner-visit-outcomes` runs in the middle. It records exclusive owner
+thread CPU by service, component slot, wake cause and observed outcome.
+Device-hidden fixtures exercised peer disconnect, a late packet, real frame
+credit and settlement. The offline reducer rejected incomplete, duplicate
+and overflowing captures. Both releases and four preflights passed.
+Native visit costs and observer overhead await the authenticated VT4 run.
+The package README records the launcher, qualification checks and replay.
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
