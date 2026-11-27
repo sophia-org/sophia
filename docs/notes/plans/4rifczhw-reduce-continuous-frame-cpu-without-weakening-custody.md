@@ -117,10 +117,23 @@ unresolved.
 
 In the 256-generation cadence window after the holds, ch-02 and the original
 px-04 control agreed on 119 CRCs, compared with 120 between the original
-control and candidate. The fresh `~/.local/state/t331/cr-01/changing/`
-control repeat passed preflight with the ordinary host and peer from startup.
-Keep B2 parked and pc-04 unstarted. Results, replay and repeat preparation
+control and candidate. Calibration results, replay and repeat preparation
 are under `~/.local/state/sophia-crc-calibration-result-01/`.
+
+**End the cadence repeats.** In cr-01 the ordinary host and peer ran from
+startup. The 2,120 presentations and seat cleanup passed. Across generations
+601–856 the two ordinary runs agreed on all 256 queued scene checksums and
+on 130 same-generation CRCs. Adjacent revisions shared a CRC 34 times in
+px-04 and 56 times in cr-01. The repeat contained 178 CRCs matching the
+preceding shade, 77 matching the shade two generations earlier, and one with
+unequal channels at generation 724. Exact kernel timestamp joins and
+consecutive sequences reproduced the package result.
+
+The unchanged control fails the original displayed-pixel criterion. Leave
+B2 parked and pc-04 unstarted. Reopening B2 requires a pixel comparison that
+can distinguish candidate effects from this control variation. Physical
+presentation latency remains unresolved. The independent recount and paired
+values are under `~/.local/state/sophia-crc-repeat-result-01/`.
 
 ### Provenance and measurement setup
 
