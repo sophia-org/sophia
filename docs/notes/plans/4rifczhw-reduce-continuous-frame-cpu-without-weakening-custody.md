@@ -88,8 +88,22 @@ diagnostic peer `8371db6`. The peer pauses 85 ms after presentations
 255–383. The collector measures actual refresh intervals. It takes each
 steady reference from the fourth refresh (flip +3) through the end of the
 hold and records the preceding refresh, flip, flip +1 and flip +2 for all
-128 transitions. Physical collection awaits the SSH operator. Preparation
-receipts are under `~/.local/state/sophia-crc-held-01/`.
+128 transitions. Preparation receipts are under
+`~/.local/state/sophia-crc-held-01/`.
+
+In ch-01 the peer reported all 2,120 presentations and 2,119 predecessor
+releases. Its 129 held terminal-event intervals had a median of 100.001 ms.
+The runner hit `ESRCH` while enumerating a process task directory before it
+published the host binding. The collector consequently timed out. No CRCs
+were saved. The seat and tty4 were restored.
+
+A regression test reproduced the same error using a reaped child’s task
+directory. Diagnostic runner `ff8993c` treats that directory as vanished
+while retaining the required host and peer identity checks. The single-use
+`~/.local/state/t331/ch-02/changing/` package passed preflight with the same
+host, peer and CRC collector. The SSH operator can launch the held-shade
+control there. The recount, runner tests and package receipts are under
+`~/.local/state/sophia-crc-held-02/`.
 
 ### Provenance and measurement setup
 
