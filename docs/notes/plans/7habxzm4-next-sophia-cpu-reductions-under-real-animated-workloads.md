@@ -1793,6 +1793,16 @@ comparison needs a damaged X CPU-client workload on the native renderer.
 Record Sophia CPU per presented frame, completion rate, p95 latency and
 displayed-pixel agreement before deciding whether to merge.
 
+The native comparison is staged under `~/.local/state/sophia-texture-native-01/`.
+The control is master at `1f1f30487`. Both hosts use the same X11 Present
+client. It updates a 64×16 rectangle in one of two 512×512 windows. The
+other window stays visible. A private X server completed all 90 rehearsal
+updates and both hosts accepted the native launch arguments. On crunch,
+the guarded runner first compares scanout CRCs across six held frames per
+host. It then measures four alternating pairs with the observer off.
+Only the operator's native run produces the CPU, latency and scanout
+evidence for a merge decision.
+
 ### Shared CPU patch payloads (2026-10-05)
 
 Accepted production commit `aed2dd8d9` packs each patch's pixels once and shares
