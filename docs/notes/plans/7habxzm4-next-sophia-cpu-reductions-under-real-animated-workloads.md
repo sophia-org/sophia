@@ -1770,6 +1770,29 @@ criterion, so the refreshed candidate stays on `cpu/full-image-shm-snapshot`.
 The harness and raw samples are under
 `~/.local/state/sophia-shm-full-image-01/`.
 
+### Retained CPU textures and partial uploads (2026-11-27)
+
+Candidate `f57bdec7c` on `cpu/retained-cpu-texture-patches` keeps a CPU
+window's texture while another window repaints. The registry attaches the
+previous pixel version and validated source bounds to each accepted patch.
+A batch uses one bounding rectangle. The renderer updates that rectangle
+when the cached texture has the exact base version, format and dimensions.
+A missing base, invalid bounds or cache invalidation requires a full upload.
+The existing cache allows up to 32 entries and 64 MiB.
+
+On software OpenGL (llvmpipe), a two-window regression compared readback
+with a full repaint after each change. A separate optimized run updated a
+64×16 area of one of two 512×512 windows. Across eight alternating pairs,
+the median process CPU per frame was 39.9 µs for a full upload and 19.7 µs
+for a partial upload. Each update submitted 1 MiB and 4 KiB respectively.
+Final pixels matched in every pair. Both arms used the candidate cache,
+so this measures the upload decision alone.
+
+Evidence is under `~/.local/state/sophia-texture-patch-01/`. The next t289
+comparison needs a damaged X CPU-client workload on the native renderer.
+Record Sophia CPU per presented frame, completion rate, p95 latency and
+displayed-pixel agreement before deciding whether to merge.
+
 ### Shared CPU patch payloads (2026-10-05)
 
 Accepted production commit `aed2dd8d9` packs each patch's pixels once and shares
