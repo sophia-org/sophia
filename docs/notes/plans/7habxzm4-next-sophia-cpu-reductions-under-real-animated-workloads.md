@@ -1820,6 +1820,22 @@ and final GL readbacks for each window region. These locate where the
 alternating source pixels stop being distinguishable. Keep this readback
 run outside the CPU comparison.
 
+The diagnostic located an occluded patch in the workload. During all six
+holds, the X11 Present snapshot checksum matched the expected green or
+yellow source image. Sophia drew the changing 512×512 window at (704, 284)
+and the stationary window above it at (576, 32). The changing patch at
+(744, 324) lay entirely behind its neighbor. The final GL checksums
+matched the expected solid background in the changing window's region and
+the yellow-patch image in the stationary region. All 169 HDMI-A-2 CRCs
+were identical. The SSH launcher restored tty4.
+
+The corrected comparison in `~/.local/state/sophia-texture-native-02/`
+requests (704, 284) and (1248, 284), leaving 32 pixels between the windows.
+Both physical qualification arms must match the expected final GL window
+locations and checksums as well as the held scanout CRCs. The timed arms
+disable the readbacks. The shared client completed all 90 updates on a
+private X server. Native CPU and latency results remain open.
+
 ### Shared CPU patch payloads (2026-10-05)
 
 Accepted production commit `aed2dd8d9` packs each patch's pixels once and shares
