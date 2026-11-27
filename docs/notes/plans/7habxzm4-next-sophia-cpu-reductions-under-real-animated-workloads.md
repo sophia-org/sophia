@@ -1772,7 +1772,7 @@ The harness and raw samples are under
 
 ### Retained CPU textures and partial uploads (2026-11-27)
 
-Candidate `f57bdec7c` on `cpu/retained-cpu-texture-patches` keeps a CPU
+Candidate `f82b85320` on `cpu/retained-cpu-texture-patches` keeps a CPU
 window's texture while another window repaints. The registry attaches the
 previous pixel version and validated source bounds to each accepted patch.
 A batch uses one bounding rectangle. The renderer updates that rectangle
