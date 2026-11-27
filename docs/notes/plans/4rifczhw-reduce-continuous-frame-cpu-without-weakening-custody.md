@@ -22,6 +22,28 @@ for each selected mechanism. A profile share is not a savings target.
 
 ## Current resumption, scanout worker plane exports
 
+**Select a worker-only trial.** On November 27, pe-01 recorded exactly one
+successful single-plane export on each of 2,000 counted panel frames. No
+additional batch fell between held offers. The batch averaged 2.741 µs of
+worker CPU per frame. Subtracting the adjacent empty clock pair (0.948 µs)
+gives an estimated 1.793 µs/frame for export. FD closure and framebuffer
+registration fall outside that interval.
+
+An independent recount matched the raw worker and peer records. Three of 167
+render-worker samples in the interior profile showed the composed export call
+through `drmPrimeHandleToFD`. Completion gaps were 16,666–16,668 µs at 60 Hz.
+The run recorded 2,119 predecessor releases and zero late sampler slots.
+Postflight passed and tty4 was restored. The report and recount are under
+`~/.local/state/sophia-prime-export-result-01/`.
+
+Compare the ordinary path with an uninstrumented candidate that omits export
+only for a worker-owned composed front buffer on the same KMS file. Preserve
+eager export for Inline, validation, capture and bridge callers. Verify the
+displayed buffer on the target driver and compare paired Session-plus-peer CPU
+per completed frame, cadence, latency and retirement before adoption.
+
+### Provenance and measurement setup
+
 On the production composition path, the renderer worker creates its GBM device
 from a duplicate of the head group's KMS card file. A private worker gets that
 duplicate from the head's exporter. A shared worker gets it from the group's
@@ -37,24 +59,13 @@ Their sampling periods sum to about 4.0 µs per completed frame. The profile
 has too few samples to price that call precisely. It also leaves the number
 of successful plane exports per buffer open.
 
-Package `pe-01` measures the existing export on the changing 1920×24 panel.
+Package `pe-01` measured the existing export on the changing 1920×24 panel.
 Diagnostic host `a7bd09623` records the plane count, success and worker CPU
 around the export batch, plus an empty clock pair. The reducer covers 2,000
 held offers after warm-up. The renderer release suite passed 112 tests and
 skipped 31 opt-in tests. All 20 preparation suites and the post-seal check
 passed. Manifest SHA-256 begins `ef0af029`. The source trace, disassembly and
 offline recount are in `~/.local/state/sophia-prime-export-01/REPORT.md`.
-
-Select the iGPU display on HDMI-A-2, log out of the graphical desktop and
-launch the single diagnostic arm over SSH on crunch.
-
-```sh
-sudo /usr/bin/bash ~/.local/state/t331/pe-01/changing/launch.sh
-```
-
-After completion, check the per-buffer plane counts, worker CPU, cadence and
-cleanup before deciding whether to trial omitting export on worker-owned
-composed buffers. Keep the diagnostic worktree and build slot through review.
 
 ## Current resumption, native image receive comparison
 
