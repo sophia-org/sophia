@@ -214,6 +214,23 @@ zero-count buckets and reconciles their sum against total waits in every
 arm. See `ov-01/FINDINGS.md`, `replay_visits.py`, `visits.json` and
 `result-hashes.sha256` under the evidence directory above.
 
+**Native service call sites.** The follow-up in `~/.local/state/t331/nv-01/`
+uses the same signed control as ov-01 and diagnostic `1bc4c3e0c`
+on `diag/native-service-sites`. It counts lifecycle and authority calls
+separately, including waits and changes in pending queues, head state and
+device counters between successive calls. Decoded DRM callbacks, accepted
+completions, retirement polls, KMS submissions and client retirements have
+separate counters. The diagnostic takes no per-call clock readings.
+An unchanged snapshot can miss a transition between reads and cannot
+establish whether housekeeping was necessary.
+
+Two device-hidden Rust tests passed, including all 64 call-boundary
+combinations. The reducer replayed the emitted counters and rejected
+malformed data. All four native argument and launcher preflights passed.
+Pending gate is the authenticated control–diagnostic–diagnostic–control
+capture on crunch VT4. The package README contains the SSH command and
+interpretation limits.
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
