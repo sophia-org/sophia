@@ -1747,6 +1747,29 @@ mapping comparison remains failed because its benchmark identity changed;
 it was excluded before the corrected, frozen-bundle comparison. No live install
 was performed as part of these SHM changes.
 
+### Full-image MIT-SHM uploads (2026-11-27)
+
+Candidate `74cfda19f` reapplies the October experiment on `79150ceec`.
+For a full-source `ShmPutImage` it returns the validated pixel buffer
+directly. Little-endian 32-bit pixels use the authority's snapshot of
+client memory. Formats that require conversion use the decoder's allocation.
+Cropped requests still copy the selected rows. The wire test checks full
+images and horizontal and vertical crops across six depths and both byte
+orders. It also checks pixel contents after the client overwrites the segment.
+
+In an optimized, device-hidden X11 dispatch workload, two descriptor-backed
+segments alternated different 1024×768 depth-32 images. A full upload saved
+one allocation and 3,145,728 bytes of copying in either byte order. Median
+process CPU per request fell from 2,258.8 to 111.5 µs for little-endian input
+and from 4,494.8 to 3,337.2 µs for big-endian input. A one-column crop retained
+the original allocation counts and sizes. The run measured the request
+handler through its completion event, with final pixmap readback checked
+outside the timed interval. Rendering, scanout and desktop CPU were outside
+this measurement. The October desktop comparison missed its four-pair CPU
+criterion, so the refreshed candidate stays on `cpu/full-image-shm-snapshot`.
+The harness and raw samples are under
+`~/.local/state/sophia-shm-full-image-01/`.
+
 ### Shared CPU patch payloads (2026-10-05)
 
 Accepted production commit `aed2dd8d9` packs each patch's pixels once and shares
