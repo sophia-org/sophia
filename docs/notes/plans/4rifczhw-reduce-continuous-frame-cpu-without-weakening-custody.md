@@ -101,9 +101,26 @@ A regression test reproduced the same error using a reaped child’s task
 directory. Diagnostic runner `ff8993c` treats that directory as vanished
 while retaining the required host and peer identity checks. The single-use
 `~/.local/state/t331/ch-02/changing/` package passed preflight with the same
-host, peer and CRC collector. The SSH operator can launch the held-shade
-control there. The recount, runner tests and package receipts are under
-`~/.local/state/sophia-crc-held-02/`.
+host, peer and CRC collector. The ch-01 recount, runner tests and retry
+receipts are under `~/.local/state/sophia-crc-held-02/`.
+
+**The held-shade control passed on HDMI-A-2.** All 128 transitions held for
+six refreshes. At the flip, every CRC matched the preceding shade. At +1,
+68 matched the new shade, 57 the preceding shade and three had unequal
+channels. At +2, all 128 matched the new shade. The independently measured
+steady table assigns `0xdcbf` to shade 0 and `0xb967` to shade 1. This
+corrects the phase inferred in the earlier px-04 replay. Across generations
+200–1699 every equal-channel px-04 CRC matched the shade one or two
+generations before the recorded flip. The other samples had unequal channels
+(13 control, 10 candidate). Panel latency and PRIME export effects remain
+unresolved.
+
+In the 256-generation cadence window after the holds, ch-02 and the original
+px-04 control agreed on 119 CRCs, compared with 120 between the original
+control and candidate. The fresh `~/.local/state/t331/cr-01/changing/`
+control repeat passed preflight with the ordinary host and peer from startup.
+Keep B2 parked and pc-04 unstarted. Results, replay and repeat preparation
+are under `~/.local/state/sophia-crc-calibration-result-01/`.
 
 ### Provenance and measurement setup
 
