@@ -157,6 +157,28 @@ The release baseline was `5a26720ae`; diagnostic commit `61e762943` is on
 post-build recount are in `~/.local/state/t331/fb-01/`
 (`measurement.json`, `recount-fb.json`, `results.sha256`).
 
+**Matched owner profiles, November 27.** On the changing 1920×24 panel at
+60 Hz, the pre-t346 Sophia control used 640–685 µs per completed frame
+across Session and client. The fresh niri control used 290–330. The
+compositor ranges were 570–595 and 270–290 respectively. Each stack
+completed 2,000 measured intervals on the same iGPU and output.
+
+Across 1,501 profiled intervals per stack, Sophia's owner averaged 419 µs
+per frame and niri's main thread averaged 267. Other compositor threads
+accounted for another 165 and 27 respectively. On Sophia, component service
+appeared on stacks accounting for 180 µs per frame. Transport polling
+accounted for 92 and panel content service for 83 within that path, with
+32 common to both. One-shot composition accounted for 93 on the other
+Session threads. These inclusive costs identify where to measure how often
+each visit or draw advances a frame. They do not price removable work.
+
+Both stack-specific postflights and VT cleanups passed. The interrupted
+niri attempt and successful Sophia control are in `~/.local/state/t331/sn-01/`.
+The completed comparison and offline recounted stacks are under
+`~/.local/state/t331/sn-02/` in `FINDINGS.md`, `comparison-qualified.json`
+and `attribution.json`. The comparison used one ordinary and one profiled
+run per stack, with different client protocols and completion feedback.
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
