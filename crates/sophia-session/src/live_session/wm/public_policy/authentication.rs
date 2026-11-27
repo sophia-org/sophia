@@ -134,6 +134,11 @@ impl LiveWmSession {
         };
         let now = Instant::now();
         let Some(pending) = auth.pending.as_mut() else {
+            // A degraded WM is restarted by nobody, so its failed replacement
+            // is reaped here; the spawning thread may go only after that.
+            if self.degraded && auth.lease.is_some() && self.supervisor.poll_termination()? {
+                auth.lease.take();
+            }
             if !self.degraded
                 && auth
                     .registration
@@ -208,8 +213,9 @@ impl LiveWmSession {
                 if let Some(registration) = auth.registration.take() {
                     let _ = launches.revoke(registration, now);
                 }
-                self.supervisor.terminate()?;
-                auth.lease.take();
+                // Signal only: a process-group stop may take the whole grace
+                // period. The lease stays until a later owner visit reaps.
+                self.supervisor.request_termination()?;
                 if self.desktop_reload.is_some() {
                     self.pending_policy_launch_spec = self.rollback_desktop_reload();
                     self.force_transport_restart = true;
