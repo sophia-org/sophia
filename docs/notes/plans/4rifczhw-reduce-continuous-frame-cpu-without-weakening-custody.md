@@ -22,7 +22,7 @@ for each selected mechanism. A profile share is not a savings target.
 
 ## Current resumption, scanout worker plane exports
 
-**Select a worker-only trial.** On November 27, pe-01 recorded exactly one
+**Worker-only candidate ready for physical comparison.** On November 27, pe-01 recorded exactly one
 successful single-plane export on each of 2,000 counted panel frames. No
 additional batch fell between held offers. The batch averaged 2.741 µs of
 worker CPU per frame. Subtracting the adjacent empty clock pair (0.948 µs)
@@ -36,11 +36,21 @@ The run recorded 2,119 predecessor releases and zero late sampler slots.
 Postflight passed and tty4 was restored. The report and recount are under
 `~/.local/state/sophia-prime-export-result-01/`.
 
-Compare the ordinary path with an uninstrumented candidate that omits export
-only for a worker-owned composed front buffer on the same KMS file. Preserve
-eager export for Inline, validation, capture and bridge callers. Verify the
-displayed buffer on the target driver and compare paired Session-plus-peer CPU
-per completed frame, cadence, latency and retirement before adoption.
+Signed candidate `682f9b897` on `cpu/t344-worker-plane-export` omits export
+only for a worker-owned composed front buffer on the same KMS file. Both
+private and shared production workers select this path. Capture, Inline,
+validation and generic worker construction retain eager export. The signed
+control is `a81cf2f45`. The device-hidden native-feature release suite passed
+1,414 tests and skipped 44 ignored tests.
+
+Run the sealed `px-01` package first. Compare HDMI-A-2 CRTC CRCs for panel
+generations 601 through 856, joined to kernel page-flip timestamps. After the
+pixel and cleanup checks pass, `pc-01` compares Session-plus-peer CPU across
+four arms in control, candidate, candidate, control order. Each arm has 120
+warmup and 2,000 counted frames. Review both latency distributions, cadence,
+retirement and CPU bounds before adopting. Both native runs await the
+operator. The SSH commands, receipts and package hashes are under
+`~/.local/state/sophia-worker-plane-export-01/{REPORT.md,READINESS.sha256}`.
 
 ### Provenance and measurement setup
 
