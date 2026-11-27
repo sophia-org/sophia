@@ -22,7 +22,7 @@ for each selected mechanism. A profile share is not a savings target.
 
 ## Current resumption, scanout worker plane exports
 
-**Worker-only candidate ready for physical comparison.** On November 27, pe-01 recorded exactly one
+**Initial export measurement.** On November 27, pe-01 recorded exactly one
 successful single-plane export on each of 2,000 counted panel frames. No
 additional batch fell between held offers. The batch averaged 2.741 µs of
 worker CPU per frame. Subtracting the adjacent empty clock pair (0.948 µs)
@@ -63,14 +63,19 @@ collector could open the primary node before the host acquired DRM master.
 The px-04 collector waits for the bound host to hold the kernel's current
 master file on card1 before opening its own descriptor, then rechecks ownership.
 
-Run `px-04` first. Compare HDMI-A-2 CRTC CRCs for panel
-generations 601 through 856, joined to kernel page-flip timestamps. After the
-pixel and cleanup checks pass, `pc-04` compares Session-plus-peer CPU across
-four arms in control, candidate, candidate, control order. Each arm has 120
-warmup and 2,000 counted frames. Review both latency distributions, cadence,
-retirement and CPU bounds before adopting. Both native runs await the
-operator. The SSH commands, receipts and package hashes are under
-`~/.local/state/sophia-worker-plane-export-04/{REPORT.md,READINESS.sha256}`.
+**Park the worker-only candidate.** Both px-04 arms completed 2,120 frames,
+passed arm postflight and restored tty4. In generations 601–856, all 256
+paired logical scene checksums agreed. The CRCs matched on 120 revisions
+and differed on 136. An independent recount found an exact microsecond UST
+match and consecutive CRTC sequences throughout both windows. Even the
+ordinary build produced identical CRCs on 34 of 255 adjacent shade changes.
+The candidate produced 49. This fails the displayed-pixel gate and leaves
+the effect of PRIME omission unresolved. Production keeps eager export.
+
+Leave pc-04 unstarted. Calibrate the control with known shades held across
+multiple refreshes, then establish same-revision repeatability at 60 Hz
+before another candidate comparison. The results and replay are under
+`~/.local/state/sophia-worker-plane-export-result-04/`.
 
 ### Provenance and measurement setup
 
