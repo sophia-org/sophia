@@ -43,14 +43,20 @@ validation and generic worker construction retain eager export. The signed
 control is `a81cf2f45`. The device-hidden native-feature release suite passed
 1,414 tests and skipped 44 ignored tests.
 
-Run the sealed `px-01` package first. Compare HDMI-A-2 CRTC CRCs for panel
+The px-01 control completed 2,120 generations and restored tty4. The CRC
+collector failed before sampling because it read the wrong field in the
+executable receipt. The candidate and timing arms did not run. The replacement
+collector checks both executable paths against their arm requests before VT
+takeover. Device-hidden preflight exercises that same lookup.
+
+Run `px-02` first. Compare HDMI-A-2 CRTC CRCs for panel
 generations 601 through 856, joined to kernel page-flip timestamps. After the
-pixel and cleanup checks pass, `pc-01` compares Session-plus-peer CPU across
+pixel and cleanup checks pass, `pc-02` compares Session-plus-peer CPU across
 four arms in control, candidate, candidate, control order. Each arm has 120
 warmup and 2,000 counted frames. Review both latency distributions, cadence,
 retirement and CPU bounds before adopting. Both native runs await the
 operator. The SSH commands, receipts and package hashes are under
-`~/.local/state/sophia-worker-plane-export-01/{REPORT.md,READINESS.sha256}`.
+`~/.local/state/sophia-worker-plane-export-02/{REPORT.md,READINESS.sha256}`.
 
 ### Provenance and measurement setup
 
