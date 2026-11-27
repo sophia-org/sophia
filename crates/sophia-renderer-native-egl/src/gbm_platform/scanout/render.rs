@@ -535,7 +535,10 @@ fn render_native_target_composition(
         Some(rects) => NativeCompositionRepaintOutcome::Partial { rects: rects.len() },
     };
     static PIXEL_TRACE_CLAIMED: AtomicBool = AtomicBool::new(false);
-    let pixel_trace = std::env::var("SOPHIA_NATIVE_COMPOSITION_PIXEL_TRACE").ok();
+    // The environment is fixed for the process; this runs every composition.
+    static PIXEL_TRACE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let pixel_trace =
+        PIXEL_TRACE.get_or_init(|| std::env::var("SOPHIA_NATIVE_COMPOSITION_PIXEL_TRACE").ok());
     let final_regions_only = pixel_trace.as_deref() == Some("final-regions");
     let continuous_trace = pixel_trace.as_deref() == Some("continuous") || final_regions_only;
     let trace_pixels = continuous_trace
@@ -844,13 +847,15 @@ include!("render/snapshot_uses.rs");
 include!("render/pixel_trace.rs");
 
 fn trace_dmabuf_lifecycle(stage: &str) {
-    if std::env::var_os("SOPHIA_WAYLAND_DMABUF_DIAGNOSTIC").is_some() {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var_os("SOPHIA_WAYLAND_DMABUF_DIAGNOSTIC").is_some()) {
         tracing::info!("sophia_dmabuf_lifecycle schema=1 stage={stage}");
     }
 }
 
 fn trace_native_lifecycle(stage: &str) {
-    if std::env::var_os("SOPHIA_LIVE_SESSION_DIAGNOSTIC").is_some() {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var_os("SOPHIA_LIVE_SESSION_DIAGNOSTIC").is_some()) {
         tracing::info!("sophia_native_lifecycle schema=1 stage={stage}");
     }
 }
