@@ -22,6 +22,30 @@ for each selected mechanism. A profile share is not a savings target.
 
 ## Current resumption, native image receive comparison
 
+**Keep the current receive path.** On November 26, the completed ir-02
+comparison on crunch measured 665.693–665.941 µs of combined Session and
+peer CPU per completed frame on control and 674.897–675.437 µs on candidate.
+The midpoint rose 9.350 µs/frame (1.404%). Both candidate pairs cost more,
+by 17.379 and 1.321 µs/frame. Session accounted for almost all the increase.
+The native run collected no call trace, so the cause remains unresolved.
+
+All four arms completed 2,000 counted intervals at 60 Hz. Completion gaps
+were 16,665–16,669 µs, with zero late sampler slots and 2,119 predecessor
+releases per arm. Peer offer-to-Presented p99 changed by −5 and +4 µs across
+the two pairs. All postflights passed and the seat was restored. The offline
+recount reproduced the CPU and latency results from the raw records. See
+`~/.local/state/sophia-image-receive-result-01/REPORT.md` for the arm table.
+The closed trial remains on `cpu/t344-observed-image-receive`.
+
+Next, verify the DRM file provenance of the scanout worker that exports a
+PRIME FD for each plane of a locked front buffer. On the traced same-file
+path KMS builds its framebuffer from GEM handles. Establish how often this
+path runs on the baseline and what the export costs before changing it.
+Inline and capture owners can consume exported FDs and depend on export-time
+success or failure. See `~/.local/state/sophia-pixel-audit-01/B2-review.md`.
+
+### Device-free trial and native setup
+
 Signed candidate `d9b5f52dd` skips an empty receive after a current poll of
 the established image socket. The owner still checks the live peer on every
 visit. A packet or hangup arriving after an idle poll stays readable for the
@@ -39,22 +63,14 @@ authentication verdicts and simulated presentation. The owner wait and descripto
 registration fall outside the timed turn. The method, raw timings and
 signed host build receipts are in `~/.local/state/sophia-image-receive-01/`.
 
-Native package `ir-02` compares `8d1112cde` with `d9b5f52dd` on the changing
-1920×24 panel. It holds the peer, runner and ordinary release features fixed.
-The operator selects the iGPU display on HDMI-A-2, logs out of the graphical
-desktop and launches once over SSH on crunch.
-
-```sh
-sudo /usr/bin/bash ~/.local/state/t331/ir-02/changing/launch.sh
-```
+Native package `ir-02` compared `8d1112cde` with `d9b5f52dd` on the changing
+1920×24 panel on HDMI-A-2 with the peer, runner and ordinary release features
+held fixed.
 
 The earlier ir-01 preflight refused the sandbox-mapped ownership of the PAM
 helper and system files before an attempt. The ir-02 seal uses host metadata.
 All 19 preparation suites and four post-seal arm checks passed. The seal and
 check opened zero DRM or input devices. The manifest digest begins `9b565a1c`.
-Keep both source worktrees and build slots until the block closes. Check both
-paired differences, combined CPU bounds per completed frame, completion
-cadence, predecessor release, latency and cleanup before an adoption decision.
 
 ## Current resumption, Session owner wire service
 
