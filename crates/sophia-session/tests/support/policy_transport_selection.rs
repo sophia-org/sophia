@@ -272,6 +272,38 @@ fn exercise_starts(authenticated: bool) {
             auth.coordinator.ready(),
             "WM replacement must preserve the shared Factotum connection"
         );
+        // A replacement that fails after it has started is signalled on the
+        // failing visit and reaped on a later one; its lease waits for the reap.
+        wm.committed = 1;
+        wm.pending_policy_launch_spec = Some(wm.supervisor.launch_spec().clone());
+        wm.request_deliberate_restart();
+        let end = Instant::now() + Duration::from_secs(10);
+        while !wm.authenticated_restart_pending() {
+            assert!(Instant::now() < end, "failing replacement is installed");
+            auth.tick();
+            wm.poll_public_restart(&mut layout, output).unwrap();
+        }
+        let public = wm.public.take();
+        while wm.authenticated_restart_pending() {
+            assert!(Instant::now() < end, "failing replacement is refused");
+            auth.tick();
+            wm.poll_wm_authentication(&mut auth.coordinator, wake.notifier(), &mut layout, output)
+                .unwrap();
+        }
+        assert!(wm.degraded);
+        assert!(
+            wm.supervisor.child_id().is_some(),
+            "the failing visit must signal without reaping"
+        );
+        assert!(wm.authentication.as_ref().unwrap().lease.is_some());
+        while wm.authentication.as_ref().unwrap().lease.is_some() {
+            assert!(Instant::now() < end, "failed replacement is reaped");
+            wm.poll_wm_authentication(&mut auth.coordinator, wake.notifier(), &mut layout, output)
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(wm.supervisor.child_id().is_none());
+        wm.public = public;
     }
     assert_eq!(
         wm.public.as_ref().unwrap().wm_transport,
