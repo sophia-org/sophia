@@ -1802,6 +1802,9 @@ the guarded runner first compares scanout CRCs across six held frames per
 host. It then measures four alternating pairs with the observer off.
 Only the operator's native run produces the CPU, latency and scanout
 evidence for a merge decision.
+The package also provides `ssh/launch.sh` for a sudo launch from the mini.
+It runs the comparison in a local PAM login on crunch's free tty4. The
+operator can disconnect after launch and follow `ssh/launch.log` remotely.
 
 ### Shared CPU patch payloads (2026-10-05)
 
