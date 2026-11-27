@@ -135,6 +135,28 @@ can distinguish candidate effects from this control variation. Physical
 presentation latency remains unresolved. The independent recount and paired
 values are under `~/.local/state/sophia-crc-repeat-result-01/`.
 
+**Framebuffer registration on the changing panel, 2026-11-27.** Park B1.
+In fb-01 the instrumented host registered a framebuffer with modifiers and
+removed a framebuffer on each of 2,000 counted 60 Hz presentations. Three
+single-plane dma-buf backing objects on the same DRM file accounted for 667,
+667 and 666 registrations. Every retirement matched a live registration.
+Both arms passed postflight and restored VT4.
+
+Registration took 3.71 µs and removal 2.63 µs of calling-thread CPU per
+frame after subtracting the empty clock brackets. A concurrent cold build
+overlapped the first 22 seconds of the instrumented window. The last 520
+intervals started after the build stopped and averaged 5.90 µs combined.
+Ordinary Sophia used 601.63–602.10 µs per completed frame in its earlier,
+uncontended window. The measured operations therefore account for roughly
+1% of that CPU budget. Buffer recurrence alone gives little reason to add
+a cache with its own KMS lifetime and invalidation rules. The diagnostics
+measured operation cost only. No cache candidate was run.
+
+The release baseline was `5a26720ae`; diagnostic commit `61e762943` is on
+`diag/fb-cost`. Raw logs, postflights, process CPU bounds and the
+post-build recount are in `~/.local/state/t331/fb-01/`
+(`measurement.json`, `recount-fb.json`, `results.sha256`).
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
