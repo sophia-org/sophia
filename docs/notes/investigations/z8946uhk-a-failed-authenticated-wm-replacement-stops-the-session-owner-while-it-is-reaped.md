@@ -62,26 +62,27 @@ remains a policy client that starts nothing. Hagia needs no supervisor.
 
 ## Validation and remaining work
 
+Signed candidate `7ff5d1ae5` was merged in `351df30e6`.
+
 `normal_wm_startup_and_both_replacements_require_fresh_authenticated_launches`
 (`crates/sophia-session/tests/support/policy_transport_selection.rs`) now makes
-a started replacement fail, then asserts that the failing visit leaves the
-child unreaped with its lease held, and that a later visit reaps it and
-releases the lease. Against the unchanged source the test fails on "the failing
-visit must signal without reaping". The checks assert state and do not time
-anything.
+a started replacement fail. The failing visit retains the supervisor's child
+handle and the launch lease. A later visit clears both. The initial
+`request_termination` can reap an already-exited child with `try_wait`.
+The regression test checks retained ownership across visits. Reverting the
+production change makes the first ownership assertion fail.
 
-`cargo xtask check` ran from the candidate tree with devices and network hidden
-and ended `exit=0`; `cargo xtask check layout` and `cargo fmt --all --check`
-also pass. The green and red test logs and the gate log are retained under
+`cargo xtask check` passed with devices and network hidden before the note and
+task row were added. The layout and format checks also passed after those edits.
+The green and red test logs and the gate log are retained under
 `~/.local/state/sophia/development-evidence/t345-wm-stop-01/`.
 
 No physical acceptance is claimed or needed; which processes start and stop is
 unchanged. Two limits remain. A failure between the replacement's start and its
 installation as the session's supervisor (a missing transport) still drops the
 started supervisor on the owner, which blocks; that arm reports an internal
-invariant failure and was not changed. `poll_termination` signals the process
-group after it has reaped the leader; the identifier could be reused only
-across a full PID wrap inside one call, and the reap path was left as it is.
+invariant failure. The existing `poll_termination` still signals the process
+group by its numeric ID after reaping the leader.
 
 ## Connections
 
