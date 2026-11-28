@@ -678,6 +678,21 @@ process CPU. The live Session-plus-client comparison against ordinary
 Sophia and the matched comparison with niri are still open. Advance the
 default-off Session prototype with lock, revocation and retirement checks.
 
+**Next native run: Session panel eligibility.** The signed diagnostic
+`c00cb66ef` on `perf/t344-session-panel-overlay` observes the actual
+head installation. On the 32nd qualifying scene it checks visible alpha
+and submits a primary-only control followed by a primary-plus-overlay
+KMS TEST_ONLY request using private XR24 framebuffers. Ordinary composition
+continues throughout. The one-arm package `~/.local/state/t331/session-overlay-01/`
+records the layer shape, admission counts and KMS result. Its reducer
+also checks 2,120 presented generations, 2,119 predecessor releases and
+VT cleanup. The device-hidden backend suite passed (377 passed, one
+ignored), and the SSH package passed preflight. The hardware result is
+pending. If accepted, next implement atomic promotion, overlay removal on
+fallback or lock, and lease retirement through flip completion before
+measuring four Session-plus-client pairs. If refused, use the observed
+scene class or KMS error to decide whether the fixture result transfers.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
