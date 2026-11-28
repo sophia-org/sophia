@@ -938,6 +938,28 @@ remains opt-in. The measured saving applies to the qualified single-head
 panel workload. The remaining CPU work should start with the 115.94 µs
 Session-side gap and measure the panel client separately.
 
+**The normal native build now selects sustained panel overlay.** Signed
+revision `8fa63b578` enables it through `sophia-cli/native-session`, the
+feature used by the desktop release. Runtime admission, framebuffer custody,
+fallback and lock handling use the same implementation as the qualified
+candidate. The probe, single-flip and forced-fallback builds retain their
+separate modes. The device-hidden workspace gate, eight focused tests and
+five feature-resolution checks passed.
+
+The earlier 163.90 µs/frame saving used the experimental frame-transaction
+protocol. To price the shipping build, run
+`ssh -t crunch 'bash ~/.local/state/t331/panel-native-default-01/run.sh'`
+from the mini. The four runs alternate ordinary, default, default, ordinary
+on HDMI-A-2. Both release binaries use the same source revision. Only the
+ordinary control omits the overlay. The CPU peer uses the standard revision
+10 owned ring and explicit retirement in both arms. The collector checks
+2,120 displayed panel generations, 2,119 predecessor releases, worker
+submissions and VT cleanup, then reports Session plus peer process CPU over
+2,000 presentation intervals per run and both paired savings. All four
+pinned plans passed device-hidden argument and SSH preflight. The timing
+result on the standard protocol remains open. Preparation receipts and the
+command are under `~/.local/state/t331/panel-native-default-01/`.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
