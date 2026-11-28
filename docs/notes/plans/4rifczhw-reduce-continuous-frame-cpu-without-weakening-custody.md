@@ -976,6 +976,27 @@ the same binaries, workload and order, and starts both pairs in one quiet
 window. The replay, raw-input hashes and updated verifier are in the new
 package. Standard-protocol savings remain unmeasured.
 
+**Standard native release saves 138.57 µs per completed panel frame.**
+All four runs in `panel-native-default-02` passed on HDMI-A-2 using the
+revision 10 protocol and signed source `8fa63b578`. Ordinary composition
+averaged 1090.00 µs/frame across Session and client. The normal native
+build averaged 951.43 µs/frame, a 12.71% reduction. The individual
+paired savings were 130.08–131.41 and 145.86–146.93 µs/frame. The mean
+sampling bounds were 137.97–139.17 µs/frame. Session fell from 873.03
+to 731.36 µs/frame. Client CPU averaged 216.98 and 220.07 respectively.
+
+Each ordinary arm submitted 2,126 worker jobs and each default arm submitted
+seven. All four completed 2,120 panel generations, delivered 2,119
+predecessor releases, recorded zero late sampler slots and restored VT4.
+Replaying all four postflights and independently bracketing the raw process
+clocks across the final 2,000 presentation intervals reproduced every CPU
+row. The recount and verified input hashes are in
+`~/.local/state/t331/panel-native-default-02/{recount.log,result-hashes.sha256}`.
+The earlier 163.90 µs/frame saving and the 1.51× comparison with niri used
+the experimental frame-transaction protocol. This four-arm campaign
+establishes the default-build saving for the standard panel workload.
+It included no niri run.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
