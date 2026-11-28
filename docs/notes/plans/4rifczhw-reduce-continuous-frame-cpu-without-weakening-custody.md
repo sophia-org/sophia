@@ -353,15 +353,36 @@ and paired CPU and behavior criteria as bundle-02. The five-patch stack
 stays unmerged. The raw results and verification are in `counts.json`
 and `recount.py` under the counting package.
 
-The uninstrumented pair is ready on `perf/t344-owner-pair` at
+The uninstrumented pair ran on `perf/t344-owner-pair` at
 `4d35f3234`, based on control `baba3cf5f`. Its two production files and
 two test files match their counterparts on the five-patch candidate.
 Both terminal owned-ring release tests, 423 backend release tests and
 the device-hidden repository gate passed. The eight launcher preflights
 passed, and the read-only replay reproduced the previous campaign's
-decision and raw receipt hashes. The single-use SSH launcher and pins
-are in `~/.local/state/t331/owner-pair-01/`. Native timing and the merge
-decision are pending. Apply the same four-pair rule as bundle-02.
+decision and raw receipt hashes. All eight native captures in
+`~/.local/state/t331/owner-pair-01/` passed. The read-only replay and
+independent raw recount reproduced the launch result and verified its hashes.
+
+| Adjacent pair | Session change, µs/frame | Session + client change, µs/frame |
+| --- | ---: | ---: |
+| 1 | +16.20 to +16.85 | +16.20 to +16.96 |
+| 2 | −10.08 to −9.18 | −12.30 to −11.22 |
+| 3 | −5.34 to −4.57 | −1.99 to −1.08 |
+| 4 | −3.27 to −2.48 | +0.30 to +1.28 |
+
+Only pairs 2 and 3 improved on both measures. The mean midpoint change
+was −0.23 µs/frame for Session and +1.02 for Session + client. Control
+midpoints spanned 15.57 and 17.61 µs/frame respectively. Every arm had
+zero late slots, 2,119 predecessor releases and clean VT restoration.
+Cadence and wake checks passed. Peer offer-to-Presented p99 ranged from
+16,688 to 16,696 µs. Close this comparison and park the candidate unmerged.
+
+In the interior sampling windows, each of the eight arms averaged four
+owner passes and four waits per hardware frame. Wire, fd, native and
+ring-service wake causes each accounted for one wait per frame. Those
+aggregate records leave open which pass produced a retirement, render
+or submit effect. The next diagnostic should associate wake cause, service
+visits and effects on the same owner pass, including passes with zero effects.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
