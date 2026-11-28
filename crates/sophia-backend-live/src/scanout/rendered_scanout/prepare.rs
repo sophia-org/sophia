@@ -548,3 +548,31 @@ const fn rendered_policy(
         None => policy,
     }
 }
+
+#[cfg(feature = "experimental-panel-overlay-flip")]
+impl crate::drm::panel_flip::Trial {
+    pub(crate) fn prepare(
+        &mut self,
+        prepared: &mut LivePreparedRenderedPrimaryPlaneScanout<
+            crate::NativeGbmRenderedScanoutOwner,
+        >,
+    ) {
+        let identity = prepared.correlation.and_then(|c| c.native);
+        let Some(plane) = self.plane.as_ref() else {
+            return;
+        };
+        if let Some(buffers) = self.pending.as_ref()
+            && Some(buffers.identity) == identity
+            && let crate::NativeGbmRenderedScanoutOwner::Worker(lease) =
+                &mut prepared.scanout_buffer
+            && prepared.primary_plane.panel_target(plane)
+        {
+            let buffers = self.pending.take().expect("matched panel frame");
+            prepared.primary_plane.panel_flip = Some(buffers.attach());
+            lease.panel = Some(buffers);
+        } else if plane.active() && prepared.primary_plane.panel_target(plane) {
+            prepared.primary_plane.panel_flip =
+                Some(crate::drm::panel_flip::Flip::Remove(plane.clone()));
+        }
+    }
+}

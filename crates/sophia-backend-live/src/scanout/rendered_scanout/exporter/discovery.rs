@@ -66,6 +66,8 @@ where
     pub(super) pending_frame: Option<PendingRenderedFrame>,
     pub(super) capture_requested: Option<super::LiveNativeFrameIdentity>,
     pub(super) capture_reservation: Option<super::worker::CaptureReservation>,
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    pub(crate) panel_trial: crate::drm::panel_flip::Trial,
     pub(super) frame_offered_at: Option<std::time::Instant>,
     pub(super) cost: crate::DirectScanoutCost,
     direct_cpu_bootstrap_armed: bool,
@@ -180,6 +182,8 @@ where
             pending_frame: None,
             capture_requested: None,
             capture_reservation: None,
+            #[cfg(feature = "experimental-panel-overlay-flip")]
+            panel_trial: Default::default(),
             frame_offered_at: None,
             cost: crate::DirectScanoutCost::default(),
             direct_cpu_bootstrap_armed: false,

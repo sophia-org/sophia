@@ -11,6 +11,8 @@ mod native_page_flip;
 mod native_primary_plane;
 #[cfg(feature = "libdrm-events")]
 mod native_scanout;
+#[cfg(feature = "experimental-panel-overlay-flip")]
+pub(crate) mod panel_flip;
 #[cfg(feature = "drm-hotplug")]
 mod render_inventory;
 #[cfg(any(

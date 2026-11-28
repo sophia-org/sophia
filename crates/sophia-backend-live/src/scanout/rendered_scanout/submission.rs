@@ -101,3 +101,16 @@ impl<Owner> LiveRenderedPrimaryPlaneScanoutCleanup<Owner> {
 #[cfg(feature = "libdrm-events")]
 pub(crate) type BoxedRenderedPrimaryPlaneScanoutCleanup =
     LiveRenderedPrimaryPlaneScanoutCleanup<Box<dyn Any>>;
+
+#[cfg(feature = "experimental-panel-overlay-flip")]
+impl BoxedRenderedPrimaryPlaneScanoutSubmission {
+    pub(crate) fn worker_panel(&self) -> Option<&crate::drm::panel_flip::PanelBuffers> {
+        match self
+            .scanout_buffer
+            .downcast_ref::<crate::NativeGbmRenderedScanoutOwner>()?
+        {
+            crate::NativeGbmRenderedScanoutOwner::Worker(lease) => lease.panel.as_ref(),
+            _ => None,
+        }
+    }
+}

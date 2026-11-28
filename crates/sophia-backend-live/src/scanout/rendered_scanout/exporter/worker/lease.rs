@@ -1,5 +1,7 @@
 #[derive(Debug)]
 pub struct NativeGbmRendererWorkerScanoutLease {
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    pub(crate) panel: Option<crate::drm::panel_flip::PanelBuffers>,
     pub(super) capture: Option<super::LiveNativeFrameCapture>,
     descriptor: LiveRendererScanoutBufferDescriptor,
     correlation: LiveRendererFrameCorrelation,

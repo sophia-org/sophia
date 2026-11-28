@@ -86,6 +86,13 @@ pub struct LiveScanoutLayoutProbeSource<Owner> {
 pub trait LiveRenderedScanoutBufferExporter {
     type Owner;
 
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    fn prepare_panel_trial(
+        &mut self,
+        _prepared: &mut crate::LivePreparedRenderedPrimaryPlaneScanout<Self::Owner>,
+    ) {
+    }
+
     fn export_rendered_scanout_buffer(
         &mut self,
         target: LiveGbmEglFrameTargetRecord,

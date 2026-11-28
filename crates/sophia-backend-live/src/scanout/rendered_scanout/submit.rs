@@ -67,6 +67,8 @@ where
             exporter,
             prepared,
         );
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        exporter.prepare_panel_trial(&mut prepared);
         let direct = prepared.scanout_buffer.is_direct_client_buffer();
         let mut result = submit_prepared_rendered_primary_plane_scanout(device, prepared);
         result.atomic_test = atomic_test;

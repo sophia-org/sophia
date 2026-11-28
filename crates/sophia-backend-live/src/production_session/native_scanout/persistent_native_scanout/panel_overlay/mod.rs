@@ -11,6 +11,8 @@ mod kms;
 
 #[derive(Default)]
 pub(super) struct SessionPanelProbe {
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    pub(super) reserved: Option<(usize, std::sync::Arc<crate::drm::panel_flip::Plane>)>,
     visits: usize,
     admitted: usize,
 }
@@ -146,7 +148,13 @@ impl LiveProductionNativeScanout {
                 stats.admitted += 1;
                 // Wait for steady presentation before querying the target. Earlier offers
                 // can legitimately arrive while the primary is still being established.
-                if stats.admitted == 32 {
+                // The hardware qualification holds shade 127 at generations 255 and 383.
+                let sample = if cfg!(feature = "experimental-panel-overlay-flip") {
+                    255
+                } else {
+                    32
+                };
+                if stats.admitted == sample {
                     let card = self.groups[head.group].session.card();
                     let result = if panel.is_opaque() {
                         kms::validate(card, head.selection, panel.rect)
@@ -154,15 +162,43 @@ impl LiveProductionNativeScanout {
                         Err(std::io::Error::other("panel contains transparency"))
                     };
                     match result {
-                        Ok(plane) => tracing::info!(
-                            "sophia_panel_overlay_probe outcome=accepted plane={} frame={} head={} target_generation={} width={} height={}",
-                            plane,
-                            queued.identity.frame(),
-                            head.head.raw(),
-                            queued.identity.target_generation(),
-                            panel.rect.width,
-                            panel.rect.height
-                        ),
+                        Ok(plane) => {
+                            #[cfg(feature = "experimental-panel-overlay-flip")]
+                            if let [Layer::Cpu { .. }] = queued.frame.layers.as_slice() {
+                                let trial = crate::drm::panel_flip::PanelBuffers::allocate(
+                                    card,
+                                    head.selection,
+                                    plane,
+                                    queued.identity,
+                                    panel.rect,
+                                    panel.bytes,
+                                    panel.stride,
+                                );
+                                match trial {
+                                    Ok(buffers) => {
+                                        let plane = buffers.plane.clone();
+                                        stats.reserved = Some((head.group, plane.clone()));
+                                        self.exporters[queued.head_index].panel_trial =
+                                            crate::drm::panel_flip::Trial {
+                                                plane: Some(plane),
+                                                pending: Some(buffers),
+                                            };
+                                    }
+                                    Err(e) => tracing::warn!(
+                                        "sophia_panel_flip outcome=allocation_failed error={e}"
+                                    ),
+                                }
+                            }
+                            tracing::info!(
+                                "sophia_panel_overlay_probe outcome=accepted plane={} frame={} head={} target_generation={} width={} height={}",
+                                plane,
+                                queued.identity.frame(),
+                                head.head.raw(),
+                                queued.identity.target_generation(),
+                                panel.rect.width,
+                                panel.rect.height
+                            );
+                        }
                         Err(e) => tracing::warn!(
                             "sophia_panel_overlay_probe outcome=rejected frame={} error={}",
                             queued.identity.frame(),

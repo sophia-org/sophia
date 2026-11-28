@@ -20,6 +20,14 @@ where
 {
     type Owner = NativeGbmRenderedScanoutOwner;
 
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    fn prepare_panel_trial(
+        &mut self,
+        prepared: &mut crate::LivePreparedRenderedPrimaryPlaneScanout<Self::Owner>,
+    ) {
+        self.panel_trial.prepare(prepared);
+    }
+
     fn direct_scanout_test_required(&self) -> bool {
         !self.direct_scanout_tested
     }

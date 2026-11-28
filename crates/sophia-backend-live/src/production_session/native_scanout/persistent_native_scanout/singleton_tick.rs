@@ -53,6 +53,13 @@ impl LiveProductionNativeScanout {
                 .exporters
                 .get_mut(index)
                 .ok_or_else(|| format!("native output {} has no exporter", output.raw()))?;
+            #[cfg(feature = "experimental-panel-overlay-flip")]
+            if let Some((card_index, plane)) = &self.panel_overlay.reserved
+                && *card_index == group
+                && plane.active()
+            {
+                exporter.panel_trial.plane = Some(plane.clone());
+            }
             let worker_was_in_flight = exporter.worker_in_flight();
             let export_attempts_before = exporter.cpu_frame_export_attempts();
             let direct_flips_before = exporter.direct_scanout_flips();

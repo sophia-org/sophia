@@ -35,10 +35,16 @@ pub struct LibdrmNativePrimaryPlanePreparedScanout {
     /// objects, rather than rebuilt at rejection time -- the frame the
     /// driver then accepts is one whose construction did not depend on
     /// anything having gone wrong first. A cursor must never cost a frame.
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    pub(crate) panel_flip: Option<crate::drm::panel_flip::Flip>,
     retry_without_cursor: Option<LibdrmNativeAtomicCommitRequest>,
 }
 
 impl LibdrmNativePrimaryPlanePreparedScanout {
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    pub(crate) fn panel_target(&self, plane: &crate::drm::panel_flip::Plane) -> bool {
+        self.selected.crtc_handle() == plane.crtc && self.selected.plane_handle() == plane.primary
+    }
     pub(crate) fn test_request_evidence(&self) -> Option<LibdrmNativeAtomicRequestEvidence> {
         self.request.clone().test_only().evidence()
     }
@@ -419,6 +425,8 @@ where
             property_handles,
             resources: resource_bundle,
             request: request_owner,
+            #[cfg(feature = "experimental-panel-overlay-flip")]
+            panel_flip: None,
             retry_without_cursor: retry_without_cursor.flatten(),
         }),
         cleanup: None,
@@ -588,14 +596,24 @@ where
     let (flags, request) = prepared.request.into_native();
     let mut cursor_dropped = false;
     let mut completion_fence = None;
-    let mut submit = match submit_atomic_commit_with_optional_out_fence(
-        device,
-        flags,
-        request,
-        prepared.selected,
-        prepared.property_handles,
-        prepared.commit_flags,
-    ) {
+    let commit = |flags, req| {
+        let submit = |req| {
+            submit_atomic_commit_with_optional_out_fence(
+                device,
+                flags,
+                req,
+                prepared.selected,
+                prepared.property_handles,
+                prepared.commit_flags,
+            )
+        };
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        if let Some(flip) = &prepared.panel_flip {
+            return flip.commit(req, prepared.property_handles.plane_fb_id, submit);
+        }
+        submit(req)
+    };
+    let mut submit = match commit(flags, request) {
         Ok(fence) => {
             completion_fence = fence;
             LibdrmNativeAtomicCommitSubmitStatus::Submitted
@@ -612,14 +630,7 @@ where
         && let Some(retry) = prepared.retry_without_cursor.take()
     {
         let (flags, request) = retry.into_native();
-        if let Ok(fence) = submit_atomic_commit_with_optional_out_fence(
-            device,
-            flags,
-            request,
-            prepared.selected,
-            prepared.property_handles,
-            prepared.commit_flags,
-        ) {
+        if let Ok(fence) = commit(flags, request) {
             submit = LibdrmNativeAtomicCommitSubmitStatus::Submitted;
             cursor_dropped = true;
             completion_fence = fence;
