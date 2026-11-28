@@ -498,6 +498,16 @@ and mixed-output verifiers use head- and scene-specific sampling records.
 Keep their evidence intact. The profile recount and verifier controls are in
 `~/.local/state/t331/peer-accounting-01/`.
 
+The single-panel A/B is staged in `~/.local/state/t331/sampling-log-01/`.
+Its control is the pinned `baba3cf5f` release. Signed experimental child
+`2eb52a0a2` suppresses the active exact-nearest receipt for the measured
+panel after updating the sampling counters. All eight host preflights and
+41 device-hidden renderer tests passed. Each control must produce 2,120
+matching receipts and each candidate zero, with 2,120 exact-nearest draws
+and the original presentation and custody checks on both. Compare the four
+paired Session and combined CPU bounds over 2,000 hardware presentation
+intervals per arm. Native collection awaits the authenticated VT4 launch.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
