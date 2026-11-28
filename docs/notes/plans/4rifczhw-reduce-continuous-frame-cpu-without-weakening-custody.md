@@ -547,6 +547,65 @@ sampler slots. The raw-clock replay reproduced the mixed result. Preserve
 `74f79ffe1` for a future bundle and leave it unmerged. The paired bounds and
 measurement limits are in `~/.local/state/t331/empty-role-01/FINDINGS.md`.
 
+### November 28, exclusive CPU comparison and next stage to test
+
+The archived sn-02 profiles put Sophia at 664.2 µs/frame and niri at
+330.1 on the changing 1920×24 panel at 60 Hz, counting Session and client.
+The ordinary process-clock ranges were 640–685 and 290–330. Each profile
+covers 1,501 presentation intervals. Assigning each of 996 Sophia and 495
+niri samples to one operation gives the following sampled CPU µs/frame.
+A zero means the classifier found no matching sample in that arm.
+
+| Operation | Sophia | niri | Sophia excess |
+|---|---:|---:|---:|
+| Unresolved | 144.7 | 80.7 | 64.0 |
+| Process supervision and custody | 46.7 | 0.0 | 46.7 |
+| Protocol transport and admission | 100.7 | 60.0 | 40.7 |
+| Component role dispatch | 35.3 | 0.0 | 35.3 |
+| Tracing and standard I/O | 34.7 | 0.7 | 34.0 |
+| Validation and capture | 28.0 | 0.0 | 28.0 |
+| Client receipt writing | 19.3 | 0.0 | 19.3 |
+| GPU preparation and drawing | 78.0 | 60.7 | 17.3 |
+| Client pixel fill | 26.7 | 10.7 | 16.0 |
+| Presentation and retirement | 96.0 | 82.7 | 13.3 |
+| Waiting and wake dispatch | 20.0 | 6.7 | 13.3 |
+| Scene and job preparation | 34.0 | 28.0 | 6.0 |
+| **Total** | **664.2** | **330.1** | **334.1** |
+
+**Keep servicing component obligations on render and presentation wakes.**
+An offline replay of both ov-01 diagnostic arms grouped the exclusive
+component costs by wake and outcome. The walk on native readiness cost
+69.4–70.6 instrumented µs/frame, of which 37.4–37.9 had an outcome beyond
+a check. The walk on service plus ring readiness cost 50.9–51.9, of which
+11.2–11.8 had such an outcome. Both walks together spent 16.1–16.2 on
+visits with no marker. A missing marker can still hide required work.
+The instrumentation added 117–119 µs/frame to Session CPU overall.
+These results rule out skipping either whole walk on its wake label.
+
+**Screen the full output composition pass for the changing panel.** Keep
+the static scene on the primary plane and test a Session-owned panel buffer
+on a separate KMS overlay. Sophia's existing single-layer direct-scanout
+check reported zero eligible frames and 2,124 layer-count rejections.
+A read-only query on the comparison iGPU found two overlay planes (65 and
+71) advertising XR24 and AR24, each with a possible-CRTC mask covering
+all four primary-plane masks. This establishes advertised capability.
+The 78.0 µs/frame graphics row includes work a replacement may still pay.
+
+The next implementation is a bounded two-plane fixture. Check atomic
+test-only acceptance for the actual buffer format, modifier and placement.
+Verify pixels with the retained primary, a changing panel and an occluding
+layer that requires fallback. Preserve lock coverage, revocation and
+release after hardware retirement. Price the replacement copy, plane setup
+and commit before a full comparison. Advance to balanced ordinary native
+pairs if the replacement plausibly saves 65–70 µs/frame across Session
+and client. Report cadence, correctness and CPU for each pair.
+
+The full sample ledger, role and wake reconciliations, build-ID-checked
+owner sites, plane inventory and hashes are in
+`~/.local/state/t331/operation-gap-01/`. The profiles cover one run per
+stack with different clients and presentation protocols. No production
+saving has been measured for the two-plane path.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
