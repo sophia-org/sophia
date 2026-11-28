@@ -247,6 +247,23 @@ at 8 samples (5.34 µs/frame inclusive). Savings remain unmeasured. Raw
 receipts and the independent recount are in `~/.local/state/t331/nv-01/`
 under `FINDINGS.md`, `verify_results.py` and `result-hashes.sha256`.
 
+**First service observation.** Candidate `89cc63375` on
+`perf/native-service-first-observation` uses the initial request for reducer
+initialization and first effect selection. It refreshes the request after
+every effect. A device-hidden regression test delivered a real worker-channel
+reply between initialization and selection. The owner still observed the
+outstanding request, selected its frame, and consumed the matching lease.
+The backend suite passed 423 tests with one hardware-only test ignored.
+The frame-service and allocation suites passed all 12 tests.
+
+The ordinary release binaries and eight VT4 preflights are pinned in
+`~/.local/state/t331/rq-01/`. The candidate uses the same production inputs
+as control `249d1839b` apart from the loop change. The campaign tests four
+adjacent pairs in both orders on the changing 1920×24 panel at 60 Hz.
+The open gate is a repeatable decrease in both Session and combined CPU
+with cadence, wake and custody checks passing. See the evidence README for
+the authenticated launcher and the predeclared decision rule.
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
