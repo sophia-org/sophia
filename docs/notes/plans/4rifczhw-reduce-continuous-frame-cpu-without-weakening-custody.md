@@ -790,6 +790,27 @@ fails the check. The device-hidden argument check and unprivileged SSH
 preflight passed. A live Session lock with the panel displayed remains
 a separate gate before paired CPU timing.
 
+**Disconnect result and policy boundary.** The black-screen check failed.
+After generation 2,120 the peer closed its connection. Session retired
+grant 1 and released the endpoint. All 93 CRC refreshes between close
+and the successor's first completed flip matched the last panel shade.
+All 29 plane observations in that interval still showed framebuffer 136
+on plane 65. The successor presented under fresh connection and grant
+epochs 1.550335 seconds after close and completed 310 presentations.
+The trace contains zero new native frame bindings for the retired grant.
+The runner rejected the second peer's trailing journal records. VT4
+cleanup passed. See `recount.py` and `recount.json` under
+`~/.local/state/t331/sustained-panel-revoke-01/`.
+
+The [content-shell recovery contract](../../content-shell.md#recovery-and-security-transitions)
+allows inert retained pixels on peer loss and revokes interaction immediately.
+Device-hidden reconnect tests on the candidate checked disposal of the old
+grant's claims, rejection of its old input target and fresh-epoch admission.
+The hardware run exercised no input against the retained panel. Requiring
+black on ordinary disconnect would change visual policy and needs an
+explicit decision before changing either compositor behavior or the
+qualification criterion. Live lock coverage and paired CPU timing remain open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
