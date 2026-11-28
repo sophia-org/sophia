@@ -766,6 +766,30 @@ savings averaging at least 65 µs per completed frame, then repeat
 the matched niri comparison. The earlier 158.39 µs/frame belongs to
 the replacement-cost fixture.
 
+**Sustained panel qualification passed on HDMI-A-2.** Plane 65 presented
+2,119 of 2,120 panel generations using three pooled framebuffers.
+Generation 383 went through GL in native frame 387. Generation 384
+returned to the overlay in frame 388. The worker completed seven jobs,
+six through the first panel flip and one for the forced fallback.
+Independent replay of the Session log and CRTC samples checked all
+2,119 hardware readbacks and 388 steady CRCs across 128 calibrated
+shades. All 2,119 predecessor releases arrived, the sampler reported
+zero late slots and tty4 was restored. The checked results are in
+`~/.local/state/t331/sustained-panel-01/{counts,checked-after-run}.json`.
+This was the instrumented correctness build. Session-plus-client
+savings remain unmeasured.
+
+**Next hardware check, disconnect with the last panel displayed.**
+`~/.local/state/t331/sustained-panel-revoke-01/` pairs the same Session
+with signed test peer `5e0555d48`. Two seconds after its last
+presentation the peer closes its authenticated connections and stays
+alive. The checker requires the previously displayed framebuffer to
+retire, plane 65 to detach, and the calibrated black CRC to persist
+under the same DRM master. The historical run without a disconnect
+fails the check. The device-hidden argument check and unprivileged SSH
+preflight passed. A live Session lock with the panel displayed remains
+a separate gate before paired CPU timing.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
