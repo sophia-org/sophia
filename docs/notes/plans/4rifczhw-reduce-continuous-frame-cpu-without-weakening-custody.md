@@ -811,6 +811,23 @@ black on ordinary disconnect would change visual policy and needs an
 explicit decision before changing either compositor behavior or the
 qualification criterion. Live lock coverage and paired CPU timing remain open.
 
+**Keep the disconnect policy and qualify the Session lock.** Ordinary
+peer loss keeps the existing inert-image recovery behavior. The previous
+black-on-disconnect check remains a failed experiment. A real lock must
+cover the output even when an overlay is displaying the last panel.
+The attended package `~/.local/state/t331/sustained-panel-lock-01/`
+uses the same signed Session and original test peer. After the last panel
+shade holds on the active plane, its SSH terminal prompts for Super+L on
+the physical crunch keyboard. The one-head profile has a black lock
+cover and no lock provider. The bounded Session ends without an unlock
+step. The reducer requires a shortcut-triggered lock, a covered receipt
+for the same native owner, retirement of the exact panel framebuffer,
+detached plane readback, and at least 60 consecutive calibrated black
+refreshes. Device-hidden argument validation, independent native plan
+regeneration, and SSH preflight passed. Replay of the previous capture
+placed the cue 200,006 µs after the last presentation. Physical acceptance
+and paired CPU timing remain open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
