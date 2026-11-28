@@ -271,7 +271,7 @@ fn desktop_inspection_and_policy_export_keep_component_identity_out_of_wm_input(
     fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 #[test]
 fn canonical_session_command_validates_without_entering_hardware() {
     let output = sophia()

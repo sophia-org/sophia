@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 //! Real parser and host check on a disposable PTY; guard, TTY operations and
 //! session execution are supplied effects. No input/display device is opened.
 use std::{

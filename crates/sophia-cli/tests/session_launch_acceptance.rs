@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 //! Generic parser acceptance and private diagnostic files. Kept separately
 //! from the application-discovery and proof-staging tests that move externally.
 use std::{
@@ -45,7 +45,7 @@ impl Drop for Fixture {
     }
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 #[test]
 fn exact_launch_acceptance_uses_prepared_environment_and_rejects_invalid_values() {
     let f = Fixture::new();

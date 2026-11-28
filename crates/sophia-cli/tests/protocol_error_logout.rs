@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

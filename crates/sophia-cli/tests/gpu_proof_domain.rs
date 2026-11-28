@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 
 use sophia_runtime::{
     LaunchChannel, ProcessLaunchSpec, ProcessSupervisor, ProtectionDevice, ProtectionDomainRole,

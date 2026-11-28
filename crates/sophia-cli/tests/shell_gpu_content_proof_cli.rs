@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 
 //! The shell GPU content proof refuses before any device access when it is
 //! unarmed or its parameters are missing or invalid. No case here reaches the

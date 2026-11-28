@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 //! The ordinary supervised login keeps why a session ended at startup.
 
 use std::fs;

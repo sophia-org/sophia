@@ -1,4 +1,4 @@
-#![cfg(feature = "native-session")]
+#![cfg(feature = "native-session-base")]
 //! Run the real adapter on a disposable PTY, with supplied guard/TTY/session
 //! effects. Only parser preparation delegates to the native-feature binary.
 use std::{

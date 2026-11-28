@@ -1,4 +1,4 @@
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 pub(crate) fn collect_x_authority_xterm_render_authority_batches(
     terminal: &str,
 ) -> Result<XAuthorityTerminalRenderProof, Box<dyn std::error::Error>> {

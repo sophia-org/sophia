@@ -1,4 +1,4 @@
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 mod gpu_proof;
 
 #[cfg(feature = "atomic-scanout-smoke-live")]
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use super::prelude::parse_u64;
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 use super::prelude::{BufferSource, Size, XAuthorityCpuBufferSnapshot, arg_value};
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use sophia_session::backend_args::{
@@ -16,12 +16,12 @@ use sophia_session::backend_args::{
 use sophia_session::backend_evidence::runtime_rendered_scanout_evidence_is_clean;
 
 pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if gpu_proof::try_run(args)? {
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args.first().map(String::as_str) == Some("session") {
         match args.get(1).map(String::as_str) {
             Some("run") => run_native_session(args)?,
@@ -39,7 +39,7 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args.iter().any(|arg| arg == "sophia-session-input-guard") {
         sophia_session::run_input_guard(args)?;
         return Ok(true);
@@ -109,13 +109,13 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args.iter().any(|arg| arg == "native-topology-validate") {
         run_native_topology_validation(args)?;
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args.iter().any(|arg| arg == "native-topology-apply") {
         if std::env::var_os("SOPHIA_NATIVE_OUTPUT_APPLY").is_none() {
             return Err(
@@ -163,7 +163,7 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args
         .iter()
         .any(|arg| arg == "native-egl-vkcube-mixed-smoke")
@@ -172,7 +172,7 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args
         .iter()
         .any(|arg| arg == "native-egl-vkcube-mixed-smoke-child")
@@ -209,7 +209,7 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if args.iter().any(|arg| arg == "sophia-live-session") {
         run_native_session(args)?;
         return Ok(true);
@@ -347,7 +347,7 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
     Ok(false)
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn run_native_session(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.iter().any(|arg| arg.starts_with("--client=")) {
         sophia_session::run_from_args(args)?;
@@ -387,7 +387,7 @@ fn run_native_session(args: &[String]) -> Result<(), Box<dyn std::error::Error>>
 /// would honour is the profile these commands validate. `--desktop-profile=PATH`
 /// overrides it, and `--no-config` forces the compiled default for a run that
 /// deliberately wants it.
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn topology_desktop_profile_source(args: &[String]) -> Result<Option<std::path::PathBuf>, String> {
     if args.iter().any(|arg| arg == "--no-config") {
         return Ok(None);
@@ -407,7 +407,7 @@ fn topology_desktop_profile_source(args: &[String]) -> Result<Option<std::path::
     ))
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn run_native_topology_validation(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     use sophia_session::desktop_output_activation::{
         NativeOutputActivationSettlement, run_native_output_activation,
@@ -504,7 +504,7 @@ profile={profile}"
 ///
 /// Rollback heads are resolved before apply runs, from the topology still on screen.
 /// Sourcing them afterwards would source them from a desktop that is already wrong.
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn run_native_topology_apply(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     use sophia_backend_live::LiveGbmEglFrameTargetRecord;
     use sophia_session::desktop_output_activation::{
@@ -638,7 +638,7 @@ heads={heads} generation={generation} profile={profile}"
     Ok(())
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn run_native_egl_vkcube_mixed_smoke_parent(
     args: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -691,7 +691,7 @@ fn run_native_egl_vkcube_mixed_smoke_parent(
     }
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn run_sophia_live_session_bootstrap(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(display) = arg_value(args, "--display") {
         return Err(format!(
@@ -771,7 +771,7 @@ fn run_sophia_live_session_bootstrap(args: &[String]) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn compose_terminal_cpu_buffers(
     proof: &super::x_authority::XAuthorityTerminalRenderProof,
     output_size: Size,

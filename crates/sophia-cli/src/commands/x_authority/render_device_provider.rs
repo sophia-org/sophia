@@ -39,7 +39,7 @@ impl ExternalProbeRenderDeviceProvider {
 
 /// The node's DMA-BUF import inventory, measured by the backend the live
 /// session uses.
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn measure_dma_buf_import_formats(
     device: &std::fs::File,
 ) -> Result<Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>, String> {
@@ -65,7 +65,7 @@ fn measure_dma_buf_import_formats(
 /// built. The inventory is then empty and the probe says so: the same
 /// degraded path a node that cannot be measured takes, so the probes still
 /// build and run in the default configuration.
-#[cfg(not(feature = "native-session"))]
+#[cfg(not(feature = "native-session-base"))]
 fn measure_dma_buf_import_formats(
     _device: &std::fs::File,
 ) -> Result<Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>, String> {

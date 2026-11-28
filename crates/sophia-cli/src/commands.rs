@@ -1,4 +1,4 @@
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 mod backend;
 mod capture;
 mod client_launch;
@@ -80,7 +80,7 @@ pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::err
     if config::try_run(args)? {
         return Ok(());
     }
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     if backend::try_run(args)? {
         return Ok(());
     }

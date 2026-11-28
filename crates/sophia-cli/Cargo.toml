@@ -36,12 +36,14 @@ sophia-sysv-shm = { path = "../sophia-sysv-shm" }
 experimental-sustained-panel-check = ["experimental-sustained-panel","sophia-backend-live/experimental-sustained-panel-check"]
 experimental-sustained-panel = ["experimental-panel-overlay-flip","sophia-backend-live/experimental-sustained-panel"]
 experimental-panel-overlay-flip = ["experimental-panel-overlay-probe", "sophia-backend-live/experimental-panel-overlay-flip"]
-experimental-panel-overlay-probe = ["native-session", "sophia-backend-live/experimental-panel-overlay-probe"]
+experimental-panel-overlay-probe = ["native-session-base", "sophia-backend-live/experimental-panel-overlay-probe"]
 experimental-native-frame-transaction = ["sophia-session/experimental-native-frame-transaction"]
 experimental-draw = ["sophia-session/experimental-draw"]
 experimental-shell-capture = ["sophia-session/experimental-shell-capture"]
 default = []
-native-session = ["sophia-session/native-session", "sophia-backend-live/gbm-probe", "sophia-backend-live/libdrm-events", "sophia-backend-live/drm-hotplug", "sophia-backend-live/libinput-events", "sophia-backend-live/seat-control"]
+native-session = ["native-session-base", "sophia-backend-live/experimental-sustained-panel"]
+# Common native commands and backends, also used by the isolated probe and one-flip builds.
+native-session-base = ["sophia-session/native-session", "sophia-backend-live/gbm-probe", "sophia-backend-live/libdrm-events", "sophia-backend-live/drm-hotplug", "sophia-backend-live/libinput-events", "sophia-backend-live/seat-control"]
 atomic-scanout-live = ["native-session"]
 atomic-scanout-smoke-live = ["atomic-scanout-live"]
 

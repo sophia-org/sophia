@@ -55,11 +55,11 @@ pub(crate) fn print(verbose: bool) {
     println!("commands: x-authority-vkcube-admission-smoke");
     println!("commands: x-authority-xmobar-smoke");
     println!("commands: x-authority-present-pixmap-smoke");
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!(
         "commands: session run [--desktop-profile=/absolute/path] [--session-mode=normal --session-app=ID=/PATH --session-app-default=ID=EXECUTABLE --session-action-default=terminal|browser=ID --session-app-arg=ID=ARG ... --session-start=ID ... --session-start-default=ID --session-action-app=terminal|launcher|browser=ID --exit-when-startup-exits --startup-ready-timeout-ms=8000] [--client-backend=sophia-x] [--client=PATH] [--client-arg=ARG ...] [--display=:77] [--terminal=xterm] [--terminal-exec=PATH] [--terminal-exec-arg=ARG ...] [--secondary-terminal] [--namespace-profile=classic|confined] [--no-input|--input-seat=seat0|--input-devices=/dev/input/eventN,...] [--native-scanout] [--experimental-shell-capture-destination-reuse] [--experimental-native-frame-transaction [--experimental-native-frame-terminal-only]] [--development-seat=NAME --no-input --max-runtime-ms=N [--validate-development-login]] [--wm-process=PATH --wm-interface=sophia_wm_v1 --wm-transport=9p2000.L] [--wm-process-arg=ARG ...] [--wm-process-executable-grant=/absolute/path ...] [--bubblewrap=/absolute/path] [--max-runtime-ms=N] [--max-ticks=N] [--inject-text=lowercase|--expect-physical-text=lowercase] [--expect-physical-pointer] [--admit-xtest] [--exit-after-input-proof] [--proof]"
     );
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!(
         "diagnostics: session mark [--session=ID|latest] [LABEL] | session inspect ID|latest [--marker=ID] | session keep ID|latest [--include-application-stderr] | session launches ID|latest | session stderr ID|latest --launch=ID [--raw] | session list"
     );
@@ -73,19 +73,19 @@ pub(crate) fn print(verbose: bool) {
         "session check-host --tty=/dev/ttyN [--allow-active=true|false]: run the explicit SOPHIA_SESSION_PREFLIGHT checker before device takeover; never discovers a desktop client"
     );
     println!("compatibility aliases: sophia-live-session, sophia-session-input-guard");
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!(
         "commands: native-egl-vkcube-mixed-smoke [--display=:184] [--terminal=xterm] [--max-runtime-ms=6000]"
     );
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!("commands: live-session-composition-smoke");
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!(
         "commands: shell-gpu-content-proof [--transport=9p2000.L] --client=/absolute/client [--client-arg=ARG]... [--config=/absolute/file] [--seat=seat0] [--render-node=/dev/dri/renderD128] --output=WxH --surface=WxH --edge=top|bottom|left|right --outcomes=presented|renderer-failed[,...] --end=client-exits|stop-client --pixels=contract|full-surface-raster --discrete-input=granted|denied [--timeout-ms=15000] (needs SOPHIA_SHELL_GPU_PROOF_ARM=1; optional SOPHIA_SHELL_GPU_EXPECTED_DEVICE=MAJOR:MINOR@PCI)"
     );
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!("commands: atomic-scanout-preflight");
-    #[cfg(feature = "native-session")]
+    #[cfg(feature = "native-session-base")]
     println!("commands: native-topology-probe (read-only; needs DRM master)");
     println!("          native-mirror-probe (validation-only; needs DRM master)");
     println!("          native-mirror-page-flip (real commit; opt-in; needs DRM master)");

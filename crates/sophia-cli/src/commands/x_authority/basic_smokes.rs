@@ -524,7 +524,7 @@ fn run_x_authority_xmobar_smoke()
 /// Without the live scanout feature there is no GPU allocation path compiled in,
 /// and a probe that cannot originate a buffer still serves the client-allocated
 /// half exactly as before.
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 fn external_probe_pixmap_allocator() -> Result<
     Option<Arc<dyn sophia_x_authority::XServerFrontendPixmapAllocator>>,
     Box<dyn std::error::Error>,
@@ -534,7 +534,7 @@ fn external_probe_pixmap_allocator() -> Result<
     })))
 }
 
-#[cfg(not(feature = "native-session"))]
+#[cfg(not(feature = "native-session-base"))]
 fn external_probe_pixmap_allocator() -> Result<
     Option<Arc<dyn sophia_x_authority::XServerFrontendPixmapAllocator>>,
     Box<dyn std::error::Error>,
@@ -544,12 +544,12 @@ fn external_probe_pixmap_allocator() -> Result<
 
 /// Originates buffers for the probe, so an offline client can exercise the
 /// half of DRI3 where the server owns the storage.
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 struct ExternalProbePixmapAllocator {
     device: std::fs::File,
 }
 
-#[cfg(feature = "native-session")]
+#[cfg(feature = "native-session-base")]
 impl sophia_x_authority::XServerFrontendPixmapAllocator for ExternalProbePixmapAllocator {
     fn allocate_pixmap_buffer(
         &self,
