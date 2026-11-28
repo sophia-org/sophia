@@ -227,13 +227,15 @@ impl PersistentScanoutCustody {
         let correlation = submission.correlation();
         let layout_witness = submission.layout_witness();
         submission.clear_completion_fence();
-        #[cfg(feature = "experimental-panel-overlay-flip")]
+        #[cfg(all(
+            feature = "experimental-panel-overlay-flip",
+            any(
+                not(feature = "experimental-sustained-panel"),
+                feature = "experimental-sustained-panel-check"
+            )
+        ))]
         if let Some(panel) = submission.worker_panel() {
-            if !cfg!(feature = "experimental-sustained-panel")
-                || cfg!(feature = "experimental-sustained-panel-check")
-            {
-                panel.readback("presented");
-            }
+            panel.readback("presented");
         }
         let previous_cleanup = self.displayed.replace(submission).map(|previous| {
             self.retiring[slot] = Some(Retiring::Submission(previous));
