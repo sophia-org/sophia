@@ -524,9 +524,23 @@ fixture, first resource polls wrote 492 bytes and completed four waiting
 reads without performing an input turn. One subsequent resource poll
 published a record even though it took no input record. Keep those progress
 obligations when evaluating any narrower change. These are fixture totals.
-The single native counting arm in `~/.local/state/t331/resource-poll-01/`
-passed device-hidden qualification and launcher preflight. Its per-frame
-counts over 2,000 presentation intervals await authenticated collection.
+The native arm in `~/.local/state/t331/resource-poll-01/` completed 2,000
+measured presentation intervals. Per frame, the first resource polls ran
+four times, flushed twice, published three records, wrote 441 bytes and
+completed one waiting read. None served input, blocked on output, or took
+a resource record. There were no follow-up iterations. All 4,000 returns
+without a pending publication had an empty output FIFO after the response
+handlers: draining a nonempty FIFO must publish a record, block or fail.
+Postflight, retirement, cleanup and the independent counter replay passed.
+
+Signed candidate `74f79ffe1` returns the ordinary unblocked result directly
+when the owner already serviced input, the FIFO is empty and the file wire
+has no publication pending. It evaluates these conditions after the five
+pending-response handlers. This saves the eager timestamp and resource
+lookup on qualifying calls. The real-socket transfer fixture checked the
+candidate result against the ordinary path. The four-pair native comparison
+with `baba3cf5f` is staged in `~/.local/state/t331/empty-role-01/`.
+CPU savings await that measurement.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
