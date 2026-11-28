@@ -430,6 +430,20 @@ implementation still have to be distinguished from avoidable CPU cost.
 Raw wake results and the reproducible profile split are in
 `we-01/wake-effects.json` and `we-01/profile-split.json`.
 
+The offscreen upload comparison in `~/.local/state/t331/up-01/` used
+the release cached draw from `92f820e4e` on crunch's Radeon iGPU.
+It varied the BGRA subimage transfer type on little-endian input between
+the current unsigned bytes and reversed packed 32-bit pixels. Both
+passed full-panel texture and rendered-color readback. Eight arms
+measured 256 changing 1920×24 frames apiece at 60 Hz with zero missed
+deadlines. Mean upload CPU was 24.74 µs/frame with bytes and 24.94 with
+packed input. Packed minus byte process CPU averaged +2.46 µs/frame.
+Only the third of four adjacent pairs improved both measures. Keep
+the byte upload. End this trial at the render-node gate. The result
+prices the upload stage in a pbuffer and leaves its driver-internal CPU
+breakdown open. Per-pair receipts and independent recount are in
+`up-01/FINDINGS.md` and `up-01/recount.py`.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
