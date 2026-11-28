@@ -911,6 +911,33 @@ the presentation endpoints, checked the process-clock bounds and rejected
 a changed client identity. Live niri results and the merge decision are
 pending.
 
+**Fresh matched niri comparison and opt-in merge.** Two interleaved native
+runs per stack on HDMI-A-2 measured 491.91–492.31 µs/frame for Sophia
+with sustained overlay and 325.04–325.51 for niri. Both clients repainted
+the 1920×24 panel at 60 Hz. All four runs completed the 2,000 counted
+presentation intervals with zero missed refreshes and clean VT handoff.
+Combined process CPU was 1.511–1.515× niri, a gap of 166.40–167.27
+µs/frame. At the midpoints the gap breaks down as follows.
+
+| Mean CPU per completed frame | Sophia | niri | Difference |
+| --- | ---: | ---: | ---: |
+| Session or compositor | 406.64 µs | 290.69 µs | 115.94 µs |
+| Panel client | 85.48 µs | 34.58 µs | 50.89 µs |
+| Combined | 492.11 µs | 325.28 µs | 166.84 µs |
+
+The intervals bound sample placement. Across repeats the combined midpoints
+were 487.03 and 497.19 for Sophia, 318.62 and 331.93 for niri. Independent
+recalculation from the raw process clocks matched all eight process rows.
+The raw files and verified checksum manifest are under
+`~/.local/state/t331/sustained-panel-niri-01/`.
+
+Signed merge `b297fa49e` brought the tested revision `8abc8ea75` into
+local master. The only difference between the merged tree and the tested
+candidate was this plan. The build feature `experimental-sustained-panel`
+remains opt-in. The measured saving applies to the qualified single-head
+panel workload. The remaining CPU work should start with the 115.94 µs
+Session-side gap and measure the panel client separately.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
