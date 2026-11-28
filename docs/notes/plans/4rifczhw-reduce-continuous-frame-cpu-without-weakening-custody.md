@@ -665,6 +665,19 @@ Session prototype for four positive pairs averaging at least 65 µs/frame.
 This screen omits Session transport and worker handoff. The prepared
 package is `~/.local/state/t331/overlay-cost-01/`.
 
+**The paired fixture passed the Session-prototype gate.** In the eight
+native arms on HDMI-A-2, mean process CPU was 277.74 µs/frame for damage-aware
+GL composition and 119.35 for the retained primary plus panel overlay.
+The four paired savings were 175.22, 174.69, 174.51 and 109.15 µs/frame.
+Each of the 2,048 measured flips advanced exactly one refresh. All 1,024
+measured GL frames used partial repaint. The end-of-arm held CRCs matched
+by shade, the nine transition references passed and VT cleanup completed.
+The independent raw receipt replay and hashes are in `recount.py` and
+`results.sha256` in the package. The 158.39 µs/frame mean is fixture
+process CPU. The live Session-plus-client comparison against ordinary
+Sophia and the matched comparison with niri are still open. Advance the
+default-off Session prototype with lock, revocation and retirement checks.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
