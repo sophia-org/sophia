@@ -384,7 +384,7 @@ aggregate records leave open which pass produced a retirement, render
 or submit effect. The next diagnostic should associate wake cause, service
 visits and effects on the same owner pass, including passes with zero effects.
 
-The four-arm wake diagnostic is prepared in `~/.local/state/t331/we-01/`.
+The four-arm wake diagnostic completed in `~/.local/state/t331/we-01/`.
 Signed `2683aead8` on `diag/t344-wake-effects` extends the native-site
 counters on master `0834018ce`. The control binary at `baba3cf5f` has
 the same production sources as that master revision. The owner buffers
@@ -395,13 +395,40 @@ the trace. Overflow or incomplete output invalidates the diagnostic.
 
 Three device-hidden site and writer tests, cross-pass replay of the Rust
 output, the worker-reply regression and the four launcher preflights
-passed. The frame join also replayed all 8,480 presentations from nv-01.
-Run the bounded SSH launcher in the package README. After capture compare
-the two diagnostic arms by cause, site and complete pass sequence, check
-their paired process-CPU overhead, and reconcile against the independent
-site counters, ordinary wake totals and raw presentation receipts. A quiet
-visit still needs source evidence of an enforceable condition for skipping
-work before selecting an optimization.
+passed. Both reducers reproduced the archived native results from raw
+inputs. All four arms joined 2,120 presentations, recorded 2,119 predecessor
+releases and zero late slots, and restored VT4. Both diagnostic windows
+covered 1,800 hardware intervals and gave identical counts and pass sequences.
+
+| Wake | Authority immediately after wait | Lifecycle on the following pass |
+| --- | --- | --- |
+| Wire | Quiet | Quiet |
+| Descriptor (fd) | Quiet | One pending-frame attempt and tick |
+| Ring with service wait | One poll, one pending-frame attempt and tick, one KMS submission | One retirement poll |
+| Native | One retirement poll and one accepted callback | Quiet |
+
+Each cell occurred once per completed frame on average. Quiet means unchanged
+sampled state and an empty native service report. Of 7,199 complete owner
+passes in each arm, 3,599 had no measured native outcome. The Session CPU
+difference from the paired control was +17.68 to +18.43 µs/frame in D1 and
+−1.67 to −0.85 in D2. These process-wide deltas cannot price an empty visit.
+
+Close this owner experiment with no production change. A wake describes the
+end of a wait. It cannot establish that the DRM queue remains empty until
+the next service site. Both sites also perform image and layout cleanup and
+check stall recovery; the trace has no independent work-ready predicate for
+those duties. In particular the first visit after an fd wake and the next
+lifecycle visit have different outcomes on every measured frame.
+
+The renderer follow-up began with an offline split of the original sn-02
+profile. Across 1,501 intervals, the cached CPU-layer path had 41 samples
+under the GL texture subimage upload (27.34 inclusive CPU µs/frame) and
+20 under drawing the bound texture (13.34). The two sum to the original
+40.68 µs/frame. Start the renderer investigation with steady texture
+upload on the changing panel. Its required pixels and time inside the GL
+implementation still have to be distinguished from avoidable CPU cost.
+Raw wake results and the reproducible profile split are in
+`we-01/wake-effects.json` and `we-01/profile-split.json`.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
