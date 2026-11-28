@@ -234,3 +234,53 @@ scoped discovery and authenticated bound connections; do not add a name router
 per frame. Keep existing custody/revocation and private pixel capture. No new
 runtime interface, shared-ring dependency or supported OS is established by
 this research, and no Redox speedup is a Sophia prediction.
+
+## November 28 follow-up: updated sources and the untested part of the carrier question
+
+niltempus asked again what Sophia's native 9P could take from Redox's rings,
+with performance and security first and Linux, the BSDs and Redox as intended
+hosts. The [portable-interface concept](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md)
+already answers the direction, and this follow-up changes none of it. It records
+what the sources show now and what the one carrier experiment left unexamined.
+Nothing was built, run or measured.
+
+The shallow clones under `~/src` were fast-forwarded on Crunch. `redox-rings`
+is at `ca86de0`; its changes since `d787c28` are a dependency update and
+formatting. `redox-base` is at `3f3e9c80`, `redox-kernel` at `8d5f775` and
+`redox-relibc` at `fb9c8eb`.
+
+Two source facts are new to this note. `relibc/src/platform/redox/ring.rs`
+is a C-facing library over the rings. It pairs a submission and a completion
+ring with a shared-memory chunk allocator from `redox-buffer-pool`, so a record
+names its payload by offset and length, and it sends one notification for a
+batch of queued submissions. RamFS serves these records by file-table index
+(`ramfs/src/scheme.rs`, `handle_ring_req`), which is the Redox analogue of a
+read or write on an open 9P fid. The second fact is a caution: `base` commit
+`35b8b8cb` (2026-11-05) returned the audio daemon to its original IPC "until
+uring method is more stable". The rings are still settling upstream.
+
+The control-carrier experiment recorded in the
+[CPU plan](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md)
+tested a narrow case. It moved one record, the frame commit and its receipt, on
+the changing-panel workload with one outstanding attempt. The host read the
+request with a private `pread` and answered through a pipe, so each attempt
+still crossed the kernel in both directions and nothing could batch. Its closing
+result, no consistent reduction, therefore says little about a shared ring with
+a conditional wake, about several records served in one owner visit, or about
+9P traffic other than frame commits. Window-manager policy, shell metadata and
+input delivery were outside it.
+
+Whether that other traffic is worth a carrier is not known. Every syscall and
+role census in the plan was taken on the panel workload. The next discriminator
+is therefore a count, not a design: 9P records per second by role and by file on
+an ordinary desktop workload, with the share of Session-owner CPU spent in their
+wire service. A carrier experiment is worth proposing only where that count
+shows repeated small records at a high rate.
+
+The concept's security gates stand and bound any such proposal. The host copies
+a record into private memory before it validates or acts on it. Shared indices
+are untrusted values. A ring head is not a semantic acknowledgment. A host that
+cannot enforce the required isolation refuses the mode. One portability point
+needs checking before it is relied on: the present custody of shared pixels
+uses Linux memfd seals, and which BSDs offer an equivalent write and size
+exclusion has not been verified against their sources.
