@@ -287,11 +287,32 @@ and VT4 was restored. The cause of the conflicting readings is open.
 The attempt yielded zero complete pairs. Its receipts are hashed in
 `bundle-01/attempt-hashes.sha256`.
 
-The fresh eight-arm comparison is staged in `~/.local/state/t331/bundle-02/`.
-It uses the same binaries, observer, pairing and adoption rule. All eight
-preflights and the offline reducer and recount checks passed. Start with
-the SSH command in its README. Evaluate the four pairs from that attempt
-together, including peer offer-to-Presented p99 and raw release receipts.
+All eight captures in `~/.local/state/t331/bundle-02/` passed postflight.
+The pinned reducer reproduced `result.json` exactly and the independent
+raw recount and hash checks passed. Candidate minus adjacent control
+in CPU µs/frame, with bounds from process-clock endpoints:
+
+| Pair | Session | Session + client |
+| --- | ---: | ---: |
+| 1 | −10.03 to −9.25 | −12.22 to −11.27 |
+| 2 | −9.52 to −8.72 | −12.29 to −11.32 |
+| 3 | −27.90 to −27.12 | −21.97 to −21.02 |
+| 4 | +8.85 to +9.70 | +19.89 to +20.89 |
+
+Across the four pairs the mean midpoint fell 9.25 µs/frame for Session
+(1.59%) and 6.16 for Session + client (0.92%). The fourth control had
+the lowest combined midpoint at 639.8 µs/frame, and the four controls
+spanned 42.5 µs/frame. The sign reversal leaves the aggregate effect
+inconclusive under the prespecified rule. Keep the signed stack unmerged.
+
+Cadence, wake distribution, release and VT checks passed. Peer
+offer-to-Presented p99 ranged from 16,687 to 16,697 µs. The fourth
+candidate recorded one whole-run late slot. Every arm logged 2,120
+owned-ring preparations, two CPU rasters, one raster reuse, three full
+compositions and 2,123 partial compositions. These totals agree across
+arms. They do not count the individual patched branches. The next
+diagnostic is to count those executions on the panel workload separately
+from timing before selecting changes for a further comparison.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
