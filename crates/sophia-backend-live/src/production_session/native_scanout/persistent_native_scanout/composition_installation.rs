@@ -161,6 +161,8 @@ impl CompositionInstaller for LiveProductionNativeScanout {
         installation: CompositionInstallation,
         queued: LiveProductionQueuedMirrorHeadFrame,
     ) {
+        #[cfg(feature = "experimental-panel-overlay-probe")]
+        self.observe_panel_overlay(installation, &queued);
         if let Some(old_frame) = self.heads[queued.head_index]
             .prepared_group_frame
             .filter(|old| *old != installation.frame)
@@ -177,6 +179,8 @@ impl CompositionInstaller for LiveProductionNativeScanout {
                 let _ = cohort.mark_skipped(self.heads[queued.head_index].head);
             }
         }
+        #[cfg(feature = "experimental-panel-overlay-probe")]
+        self.observe_panel_overlay(installation, &queued);
         if let Some(old_frame) = self.heads[queued.head_index]
             .pending_content
             .map(LiveProductionScanoutContent::frame)

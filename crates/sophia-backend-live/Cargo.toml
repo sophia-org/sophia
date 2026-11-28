@@ -33,6 +33,7 @@ sophia-runtime = { path = "../sophia-runtime" }
 sophia-xshmfence = { path = "../sophia-xshmfence" }
 
 [features]
+experimental-panel-overlay-probe = ["libdrm-events", "gbm-probe"]
 default = []
 experimental-shell-capture = ["gbm-probe", "sophia-renderer-live/experimental-shell-capture"]
 # Validator-to-renderer frame handoff; default off until its owner join is measured.

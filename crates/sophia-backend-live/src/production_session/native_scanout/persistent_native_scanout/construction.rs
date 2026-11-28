@@ -437,6 +437,8 @@ impl LiveProductionNativeScanout {
             });
         }
         Ok(Self {
+            #[cfg(feature = "experimental-panel-overlay-probe")]
+            panel_overlay: Default::default(),
             groups,
             heads,
             logical_outputs,
