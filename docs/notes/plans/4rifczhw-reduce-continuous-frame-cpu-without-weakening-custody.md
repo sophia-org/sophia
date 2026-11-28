@@ -470,6 +470,18 @@ measured frames met their 60 Hz deadlines. Only two pairs lowered process CPU.
 Keep the clear-first order and park the live Session comparison. The design,
 arm logs and recount are in `~/.local/state/t331/upload-order-01/`.
 
+The sn-02 native profile attributed 18 samples to binding the composition
+target and five to releasing it, together 15.34 inclusive CPU µs/frame.
+Swapping buffers accounted for a separate 23 samples. On the Radeon GBM
+render node, retaining the context between frames while explicitly binding
+the target at the next draw lowered whole-process CPU in one of four pairs.
+The paired changes were −38.06, +12.63, +22.54 and +4.72 µs/frame. Means
+were 103.57 µs/frame with release and 104.03 with retention. All 2,048
+measured frames met their deadlines, and each arm passed both panel readbacks.
+Keep releasing the binding after composition. This isolated draw and swap
+test used one thread-owned context and did not exercise live Session or KMS
+presentation. Evidence is in `~/.local/state/t331/composition-split-01/`.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
