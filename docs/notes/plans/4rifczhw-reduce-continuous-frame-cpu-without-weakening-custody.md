@@ -482,6 +482,22 @@ Keep releasing the binding after composition. This isolated draw and swap
 test used one thread-owned context and did not exercise live Session or KMS
 presentation. Evidence is in `~/.local/state/t331/composition-split-01/`.
 
+The sn-02 test clients accounted for 80.69 sampled CPU µs/frame on Sophia and
+36.01 on niri. Sophia spent 19.34 in receipt writers and 26.68 in the inlined
+pixel fill. The Wayland client spent 10.67 in its named fill and wrote its
+frame journal after the presentation drain. The clients' measured CPU
+therefore includes different amounts of synchronous evidence collection.
+
+On the renderer thread, 13 of the 20 bound-draw samples reached the tracing
+subscriber (8.67 µs/frame). The plain and profiled Sophia arms each logged
+2,120 active exact-nearest sampling records. Removing those rows in memory
+reproduced every field of both archived postflights. Removing one required
+native completion broke each join at generation 1061. Next, isolate the cost
+of the sampling record on the single-panel comparison. The physical-mirror
+and mixed-output verifiers use head- and scene-specific sampling records.
+Keep their evidence intact. The profile recount and verifier controls are in
+`~/.local/state/t331/peer-accounting-01/`.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
