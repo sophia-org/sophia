@@ -604,3 +604,30 @@ pub fn validate_live_production_topology_frames(
     }
     Ok(by_head)
 }
+
+impl LiveProductionNativeScanout {
+    fn submit_session_topology(
+        &self,
+        index: usize,
+        changes: &[crate::LibdrmNativeAtomicTopologyChange],
+    ) -> Result<crate::NativeTopologySubmitOutcome, Box<dyn std::error::Error>> {
+        let group = self
+            .groups
+            .get(index)
+            .ok_or("topology references unknown card")?;
+        let card = group.session.card();
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        if let Some((owner, plane)) = &self.panel_overlay.reserved
+            && *owner == index
+            && plane.active()
+        {
+            let device = crate::drm::panel_flip::TopologyReplacement { card, plane };
+            return Ok(crate::submit_native_topology_change_on_device(
+                &device, changes,
+            ));
+        }
+        Ok(crate::submit_native_topology_change_on_device(
+            card, changes,
+        ))
+    }
+}

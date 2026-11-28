@@ -685,6 +685,8 @@ impl NativeGbmRendererWorker {
                         #[cfg(feature = "experimental-combined-frame-job")]
                         self.count_combined_completion(in_flight.request_id);
                         WorkerPoll::Exported(NativeGbmRendererWorkerScanoutLease {
+                            #[cfg(feature = "experimental-panel-overlay-flip")]
+                            panel: None,
                             capture,
                             output: self.output,
                             correlation: result.correlation,

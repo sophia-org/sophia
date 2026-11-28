@@ -85,6 +85,19 @@ pub struct LiveScanoutLayoutProbeSource<Owner> {
 #[cfg(feature = "libdrm-events")]
 pub trait LiveRenderedScanoutBufferExporter {
     type Owner;
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn allow_panel_export(&mut self, _on: bool) {}
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn panel_submitted(&mut self, _ok: bool) -> bool {
+        false
+    }
+
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    fn prepare_panel_trial(
+        &mut self,
+        _prepared: &mut crate::LivePreparedRenderedPrimaryPlaneScanout<Self::Owner>,
+    ) {
+    }
 
     fn export_rendered_scanout_buffer(
         &mut self,
@@ -170,6 +183,16 @@ pub trait LiveRenderedScanoutBufferPrimeSource {
     /// renderer's existing GEM handle. KMS cleanup would then close a handle
     /// still owned by GBM, so shared-file owners must submit their descriptor
     /// directly.
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn panel_primary(
+        &self,
+    ) -> Option<(
+        drm::control::framebuffer::Handle,
+        drm::control::crtc::Handle,
+        drm::control::plane::Handle,
+    )> {
+        None
+    }
     fn shares_kms_drm_file(&self) -> bool;
 
     fn export_scanout_dma_buf_fds(&self) -> std::io::Result<Option<LiveRenderedScanoutDmaBufFds>>;
@@ -190,6 +213,20 @@ impl LiveRenderedScanoutBufferPrimeSource for sophia_renderer_live::NativeGbmOwn
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 impl LiveRenderedScanoutBufferPrimeSource for super::NativeGbmRenderedScanoutOwner {
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn panel_primary(
+        &self,
+    ) -> Option<(
+        drm::control::framebuffer::Handle,
+        drm::control::crtc::Handle,
+        drm::control::plane::Handle,
+    )> {
+        if let Self::Panel(p) = self {
+            Some((p.primary_fb(), p.plane.crtc, p.plane.primary))
+        } else {
+            None
+        }
+    }
     fn is_direct_client_buffer(&self) -> bool {
         matches!(self, super::NativeGbmRenderedScanoutOwner::Direct(_))
     }
@@ -205,12 +242,16 @@ impl LiveRenderedScanoutBufferPrimeSource for super::NativeGbmRenderedScanoutOwn
             // PRIME import is the only way it becomes a handle this file can
             // hang a framebuffer on, and the handle it produces is ours to
             // close when the bundle retires.
+            #[cfg(feature = "experimental-sustained-panel")]
+            Self::Panel(_) => true,
             super::NativeGbmRenderedScanoutOwner::Direct(_) => false,
         }
     }
 
     fn export_scanout_dma_buf_fds(&self) -> std::io::Result<Option<LiveRenderedScanoutDmaBufFds>> {
         match self {
+            #[cfg(feature = "experimental-sustained-panel")]
+            Self::Panel(_) => Ok(None),
             super::NativeGbmRenderedScanoutOwner::Inline(owner) => owner
                 .export_scanout_dma_buf_fds()
                 .map(LiveRenderedScanoutDmaBufFds::from_native_gbm)

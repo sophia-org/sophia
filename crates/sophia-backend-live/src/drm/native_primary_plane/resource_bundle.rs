@@ -3,6 +3,8 @@ use crate::prelude::*;
 #[cfg(feature = "libdrm-events")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LibdrmNativePrimaryPlaneResourceBundle {
+    #[cfg(feature = "experimental-sustained-panel")]
+    pub(crate) borrowed: bool,
     pub(crate) framebuffer: drm::control::framebuffer::Handle,
     pub(crate) mode_blob: Option<u64>,
     pub(crate) imported_buffers: [Option<drm::buffer::Handle>; 4],
@@ -26,6 +28,8 @@ impl LibdrmNativePrimaryPlaneResourceBundle {
         size: Size,
     ) -> Self {
         Self {
+            #[cfg(feature = "experimental-sustained-panel")]
+            borrowed: false,
             framebuffer,
             mode_blob,
             imported_buffers,

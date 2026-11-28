@@ -177,6 +177,8 @@ impl CompositionInstaller for LiveProductionNativeScanout {
                 let _ = cohort.mark_skipped(self.heads[queued.head_index].head);
             }
         }
+        #[cfg(feature = "experimental-panel-overlay-probe")]
+        self.observe_panel_overlay(installation, &queued);
         if let Some(old_frame) = self.heads[queued.head_index]
             .pending_content
             .map(LiveProductionScanoutContent::frame)

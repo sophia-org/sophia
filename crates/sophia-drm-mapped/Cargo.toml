@@ -1,0 +1,16 @@
+[package]
+name = "sophia-drm-mapped"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+drm = {version="0.15",default-features=false}
+drm-ffi = "0.9.1"
+memmap2 = "0.9"
+tracing.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"

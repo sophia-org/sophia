@@ -20,6 +20,47 @@ where
 {
     type Owner = NativeGbmRenderedScanoutOwner;
 
+    #[cfg(feature = "experimental-panel-overlay-flip")]
+    fn prepare_panel_trial(
+        &mut self,
+        prepared: &mut crate::LivePreparedRenderedPrimaryPlaneScanout<Self::Owner>,
+    ) {
+        self.panel_trial.prepare(prepared);
+    }
+
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn allow_panel_export(&mut self, on: bool) {
+        self.panel_trial.submitting = on;
+    }
+    #[cfg(feature = "experimental-sustained-panel")]
+    fn panel_submitted(&mut self, ok: bool) -> bool {
+        let Some(frame) = self.panel_fallback.take() else {
+            if ok {
+                self.panel_repaint = false;
+            }
+            return false;
+        };
+        if ok {
+            self.panel_counts[1] += 1;
+            self.panel_repaint = true;
+        } else {
+            self.panel_counts[2] += 1;
+            self.panel_trial.refused = true;
+            self.requeue_pending_frame(frame);
+        }
+        let n = self.panel_counts[0];
+        if n <= 2 || n.is_multiple_of(256) || !ok {
+            tracing::info!(
+                "sophia_sustained_panel exports={} flips={} fallbacks={} worker_jobs={}",
+                n,
+                self.panel_counts[1],
+                self.panel_counts[2],
+                self.panel_counts[3]
+            );
+        }
+        true
+    }
+
     fn direct_scanout_test_required(&self) -> bool {
         !self.direct_scanout_tested
     }

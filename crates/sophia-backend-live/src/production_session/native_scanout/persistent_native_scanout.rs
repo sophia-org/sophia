@@ -28,6 +28,8 @@ mod head_selection;
 mod native_facts;
 #[path = "../../../tests/support/native_head_fixture.rs"]
 mod native_head_fixture;
+#[cfg(feature = "experimental-panel-overlay-probe")]
+mod panel_overlay;
 mod prepared_cancellation;
 mod renderer_deferral;
 pub use completion_wait::{LiveNativeCompletionWait, native_short_service};
@@ -137,6 +139,8 @@ pub use topology_readback::LiveProductionOutputKmsReadback;
 pub struct LiveProductionNativeScanout {
     // Fields drop in declaration order: withdraw retained readers before
     // destroying any native group or head resources.
+    #[cfg(feature = "experimental-panel-overlay-probe")]
+    panel_overlay: panel_overlay::SessionPanelProbe,
     capture_validity: BTreeMap<OutputId, capture_validity::CaptureValidityOwner>,
     /// Submit-to-flip samples; the offer-to-submit half lives per
     /// exporter, and `direct_scanout_cost` merges the two.

@@ -227,6 +227,16 @@ impl PersistentScanoutCustody {
         let correlation = submission.correlation();
         let layout_witness = submission.layout_witness();
         submission.clear_completion_fence();
+        #[cfg(all(
+            feature = "experimental-panel-overlay-flip",
+            any(
+                not(feature = "experimental-sustained-panel"),
+                feature = "experimental-sustained-panel-check"
+            )
+        ))]
+        if let Some(panel) = submission.worker_panel() {
+            panel.readback("presented");
+        }
         let previous_cleanup = self.displayed.replace(submission).map(|previous| {
             self.retiring[slot] = Some(Retiring::Submission(previous));
             self.retry_slot(device, slot)
@@ -245,6 +255,10 @@ impl PersistentScanoutCustody {
     ) -> Result<Option<ScanoutCleanupOutcome>, ()> {
         if self.displayed.is_none() {
             return Ok(None);
+        }
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        if let Some(panel) = self.displayed().and_then(|s| s.worker_panel()) {
+            panel.hide_before_release().map_err(|_| ())?;
         }
         let slot = self.free_cleanup_slot().ok_or(())?;
         self.retiring[slot] = self.displayed.take().map(Retiring::Submission);

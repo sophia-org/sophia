@@ -123,10 +123,7 @@ impl LiveProductionNativeScanout {
             })
             .collect::<Vec<_>>();
         loop {
-            match crate::submit_native_topology_change_on_device(
-                self.groups[group].session.card(),
-                &changes,
-            ) {
+            match self.submit_session_topology(group, &changes)? {
                 crate::NativeTopologySubmitOutcome::Accepted => break,
                 crate::NativeTopologySubmitOutcome::Busy if Instant::now() < deadline => {
                     std::thread::yield_now();

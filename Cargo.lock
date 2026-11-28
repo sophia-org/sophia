@@ -1348,6 +1348,7 @@ dependencies = [
  "rustix",
  "sophia-9p",
  "sophia-drm-clock",
+ "sophia-drm-mapped",
  "sophia-drm-out-fence",
  "sophia-engine",
  "sophia-linux-peer",
@@ -1454,6 +1455,16 @@ version = "0.1.0"
 dependencies = [
  "drm-ffi",
  "rustix",
+]
+
+[[package]]
+name = "sophia-drm-mapped"
+version = "0.1.0"
+dependencies = [
+ "drm",
+ "drm-ffi",
+ "memmap2",
+ "tracing",
 ]
 
 [[package]]

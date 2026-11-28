@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sophia-drm-mapped = { path = "../sophia-drm-mapped", optional = true }
 sophia-wake = { path = "../sophia-wake" }
 sophia-engine = { path = "../sophia-engine" }
 sophia-protocol = { path = "../sophia-protocol" }
@@ -33,6 +34,10 @@ sophia-runtime = { path = "../sophia-runtime" }
 sophia-xshmfence = { path = "../sophia-xshmfence" }
 
 [features]
+experimental-sustained-panel-check = ["experimental-sustained-panel"]
+experimental-sustained-panel = ["experimental-panel-overlay-flip","dep:sophia-drm-mapped"]
+experimental-panel-overlay-flip = ["experimental-panel-overlay-probe", "seat-control"]
+experimental-panel-overlay-probe = ["libdrm-events", "gbm-probe"]
 default = []
 experimental-shell-capture = ["gbm-probe", "sophia-renderer-live/experimental-shell-capture"]
 # Validator-to-renderer frame handoff; default off until its owner join is measured.

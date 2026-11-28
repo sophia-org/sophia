@@ -131,12 +131,7 @@ impl LiveProductionNativeScanout {
             return Ok(LiveProductionNativeTopologyApplyTransition::Retry);
         }
         let changes = topology_card_changes(&state, card_index, rollback)?;
-        let group = self
-            .groups
-            .get(card_index)
-            .ok_or("native topology apply references an unknown card")?;
-        let outcome =
-            crate::submit_native_topology_change_on_device(group.session.card(), &changes);
+        let outcome = self.submit_session_topology(card_index, &changes)?;
         let transition = if rollback {
             state.apply.observe_rollback(card_index, outcome)
         } else {
