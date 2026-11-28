@@ -643,6 +643,28 @@ after closing data. A busy kernel reader makes the capture fail. The
 original five collector checks, five source-handling regressions and the
 unprivileged VT preflight passed. The displayed-pixel gate remains open.
 
+**Overlay-02 passed the displayed-pixel gate on HDMI-A-2.** The raw-log
+recount found eight consecutive CRCs per hold and 45 stable samples across
+nine holds. Four composed scenes had distinct CRCs. Both overlay shades,
+occluding fallback, re-entry and removal each matched the corresponding
+reference. The test and PAM cleanup exited successfully with tty4 clear.
+The original CRCs, recount and result hashes are in
+`~/.local/state/t331/overlay-02/`.
+
+**Next native gate, paired replacement cost.** Signed diagnostic
+`9c9b64752` uses Sophia's damage-aware GBM/EGL renderer to update the
+primary in the control. The candidate retains a black primary and copies
+each new 1920×24 panel into an alternating mapped XR24 overlay buffer.
+The two paths start with the same prebuilt opaque panel inputs. Both
+make blocking atomic flips. Each of eight arms warms up for 32 frames
+and measures process CPU over 256 presentations. The reducer requires
+one refresh per measured flip, exclusively partial repaints during
+measured control frames and matching held pixels at the ends of the arms.
+The package checks pixels outside the timed intervals. Advance to a
+Session prototype for four positive pairs averaging at least 65 µs/frame.
+This screen omits Session transport and worker handoff. The prepared
+package is `~/.local/state/t331/overlay-cost-01/`.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
