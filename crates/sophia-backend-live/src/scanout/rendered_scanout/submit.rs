@@ -76,7 +76,8 @@ where
         let direct = prepared.scanout_buffer.is_direct_client_buffer();
         let mut result = submit_prepared_rendered_primary_plane_scanout(device, prepared);
         #[cfg(feature = "experimental-sustained-panel")]
-        {
+        if !direct {
+            // Direct scanout leaves the GL repaint debt outstanding.
             let ok = result.status
                 == LiveRenderedPrimaryPlaneScanoutSubmitStatus::SubmittedWaitingForPageFlip;
             if exporter.panel_submitted(ok) && !ok {
