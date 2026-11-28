@@ -353,6 +353,16 @@ and paired CPU and behavior criteria as bundle-02. The five-patch stack
 stays unmerged. The raw results and verification are in `counts.json`
 and `recount.py` under the counting package.
 
+The uninstrumented pair is ready on `perf/t344-owner-pair` at
+`4d35f3234`, based on control `baba3cf5f`. Its two production files and
+two test files match their counterparts on the five-patch candidate.
+Both terminal owned-ring release tests, 423 backend release tests and
+the device-hidden repository gate passed. The eight launcher preflights
+passed, and the read-only replay reproduced the previous campaign's
+decision and raw receipt hashes. The single-use SSH launcher and pins
+are in `~/.local/state/t331/owner-pair-01/`. Native timing and the merge
+decision are pending. Apply the same four-pair rule as bundle-02.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
