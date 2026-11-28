@@ -312,7 +312,7 @@ and peer over 2,000 presentation intervals. Desktop phases add idle, two
 windows, focus, typing, geometry and close. Attribute CPU by export service
 role and traffic by logical file. Measure overhead before drawing conclusions.
 
-Signed diagnostic `664bf0144` is on `diag/t347-wire-census`.
+Signed diagnostic `9a1feb772` is on `diag/t347-wire-census`.
 The reference binary is the verified default native build at `8fa63b578`.
 Its production sources match the reference tree `33f6dfec8`. Both enable the
 qualified panel overlay. The diagnostic uses thread CPU clocks, emits aggregate
@@ -338,6 +338,8 @@ from tick quantization is up to two ticks divided by phase duration for a
 single-arm CPU rate. The desktop workload uses manual actions, so examine
 both repeats and report missed actions or timing variation.
 
-The focused socket and report checks passed. All eight argument and SSH
-preflights passed. Native results are pending operator launch. Keep the
+The focused socket and report checks passed. The full device-hidden
+`cargo xtask check` passed on the signed diagnostic. All eight argument
+and SSH preflights passed with the final binary. Each package records its
+checked file hashes in `preparation.sha256`. Native results are pending operator launch. Keep the
 worktrees and executable pins until both comparisons are reconciled.
