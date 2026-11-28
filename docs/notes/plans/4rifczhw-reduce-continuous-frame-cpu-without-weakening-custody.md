@@ -606,6 +606,24 @@ owner sites, plane inventory and hashes are in
 stack with different clients and presentation protocols. No production
 saving has been measured for the two-plane path.
 
+**Two-plane pixel fixture prepared.** Signed diagnostic branch
+`diag/t344-two-plane-fixture` at `aeb205e30` adds an opt-in hardware test.
+It compares four distinct composed references against five transitions using
+a retained primary and two panel-sized XR24 buffers. The transitions cover
+two shades, fallback with an occluder, re-entry and panel removal. The
+fixture tests the primary configuration and then the complete plane state
+with atomic TEST_ONLY before displaying the first reference. It restores
+the saved KMS properties after the comparison, including on a CRC mismatch.
+
+Package `~/.local/state/t331/overlay-01/` reuses the bounded VT4 launcher.
+The collector binds the test executable to the DRM master and collects
+eight consecutive fresh vblank CRCs for each held scene. It checks that
+the last five agree and separately replays the reference comparisons.
+The device-hidden integration suite passed 317 tests with two ignored,
+including the hardware fixture. Five collector checks and the unprivileged
+launcher preflight passed. The first native gate is displayed-pixel
+correctness. Replacement cost and ordinary paired CPU remain open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
