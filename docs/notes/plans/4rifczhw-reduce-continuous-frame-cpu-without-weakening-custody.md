@@ -678,20 +678,25 @@ process CPU. The live Session-plus-client comparison against ordinary
 Sophia and the matched comparison with niri are still open. Advance the
 default-off Session prototype with lock, revocation and retirement checks.
 
-**Next native run: Session panel eligibility.** The signed diagnostic
-`c00cb66ef` on `perf/t344-session-panel-overlay` observes the actual
-head installation. On the 32nd qualifying scene it checks visible alpha
-and submits a primary-only control followed by a primary-plus-overlay
-KMS TEST_ONLY request using private XR24 framebuffers. Ordinary composition
-continues throughout. The one-arm package `~/.local/state/t331/session-overlay-01/`
-records the layer shape, admission counts and KMS result. Its reducer
-also checks 2,120 presented generations, 2,119 predecessor releases and
-VT cleanup. The device-hidden backend suite passed (377 passed, one
-ignored), and the SSH package passed preflight. The hardware result is
-pending. If accepted, next implement atomic promotion, overlay removal on
-fallback or lock, and lease retirement through flip completion before
-measuring four Session-plus-client pairs. If refused, use the observed
-scene class or KMS error to decide whether the fixture result transfers.
+**Live Session panel eligibility.** The first native diagnostic
+(`c00cb66ef`, `~/.local/state/t331/session-overlay-01/`) presented all
+2,120 generations, received 2,119 predecessor releases, recorded zero
+late slots and cleared VT4. It admitted no scene and issued no KMS test.
+The sampled steady scenes held one CPU layer. The probe required an
+explicit solid behind it, although native GL clears the target to black
+before drawing. The probe also observed each installation twice: its
+4,096 checkpoint represents 2,048 installations. Input hashes and the
+classified result are in `counts.json`.
+
+The follow-up `90680a7e8` on `perf/t344-session-panel-overlay` counts
+once and recognizes either background form. Both still require the same
+content lease, version, placement, pixel layout and visible opacity.
+`~/.local/state/t331/session-overlay-02/` runs one ordinary Session
+and joins the one-shot KMS TEST_ONLY result to the presented generation.
+The backend suite passed 378 tests with one ignored. The physical result
+is pending. An acceptance advances atomic promotion, overlay removal on
+fallback or lock, and retirement through flip completion. Measure four
+Session-plus-client pairs after those paths pass.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
