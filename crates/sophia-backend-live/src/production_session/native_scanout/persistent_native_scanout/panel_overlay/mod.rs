@@ -58,23 +58,26 @@ fn placement_matches(size: Size, placement: LiveCompositionPlacement, output: Si
 }
 
 fn admit(layers: &[Layer], output: Size) -> Result<Panel<'_>, &'static str> {
-    let [
-        Layer::Solid { geometry, .. },
-        Layer::Cpu { buffer, placement },
-    ] = layers
-    else {
-        return Err("layers");
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: output.width,
+        height: output.height,
     };
-    if *geometry
-        != (Rect {
-            x: 0,
-            y: 0,
-            width: output.width,
-            height: output.height,
-        })
-    {
-        return Err("background");
-    }
+    let (buffer, placement) = match layers {
+        // Native composition clears to black before drawing the scene layers.
+        [Layer::Cpu { buffer, placement }] => (buffer, placement),
+        [
+            Layer::Solid { geometry, .. },
+            Layer::Cpu { buffer, placement },
+        ] => {
+            if *geometry != full {
+                return Err("background");
+            }
+            (buffer, placement)
+        }
+        _ => return Err("layers"),
+    };
     if !placement_matches(buffer.size, *placement, output) {
         return Err("placement");
     }
