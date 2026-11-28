@@ -511,7 +511,24 @@ intervals per arm. Combined Session and client CPU fell in three pairs and
 rose by 16.11 µs/frame in the third. The independent recount reproduced the
 decision. Keep the current sampling records and park the diagnostic change.
 
-Launch future eight-arm native CPU packages from the mini with
+An independent replay of the twelve ordinary control arms in bundle-02,
+owner-pair-01 and sampling-log-01 reproduced their combined CPU midpoint
+spreads of 42.51, 17.61 and 25.69 µs/frame. All twelve used the same host
+binary. The per-arm CPU, cadence and late-slot table is in
+`~/.local/state/t331/resource-poll-01/CONTROLS.md`.
+
+Diagnostic host `bb2455529` counts the initial owner poll and the first
+and subsequent resource polls separately. The role path already skips the
+files flush when no publication is pending. In a real-socket transfer
+fixture, first resource polls wrote 492 bytes and completed four waiting
+reads without performing an input turn. One subsequent resource poll
+published a record even though it took no input record. Keep those progress
+obligations when evaluating any narrower change. These are fixture totals.
+The single native counting arm in `~/.local/state/t331/resource-poll-01/`
+passed device-hidden qualification and launcher preflight. Its per-frame
+counts over 2,000 presentation intervals await authenticated collection.
+
+Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
 verification, then prints completion or the failing exit status. The capture
