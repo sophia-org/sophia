@@ -444,6 +444,23 @@ prices the upload stage in a pbuffer and leaves its driver-internal CPU
 breakdown open. Per-pair receipts and independent recount are in
 `up-01/FINDINGS.md` and `up-01/recount.py`.
 
+An offline replay of sn-02 resolved all 31 unknown Mesa upload leaves
+using Void's matching Mesa debug file. Build ID and debug-link CRC
+matched. The replay retained all 996 sample identities and call chains.
+An independent ELF address lookup confirmed all 31 leaf symbols.
+Of the 41 samples under the cached upload, 19 were executing a Gallium
+threaded-context batch and nine were processing a Mesa GL-thread batch.
+Together these accounted for 18.67 of the 27.34 inclusive CPU µs/frame.
+The texture copy path accounted for nine samples (6.00 µs/frame),
+argument checks for three (2.00), and transfer mapping for one (0.67).
+Seven copy-path leaves were in libc memmove. An eighth memmove leaf
+was servicing a queued clear. Draw and shader-state work also ran under
+the upload call. These CPU stacks cannot price GPU waiting or the saving
+from shifting command processing elsewhere. Evaluate an upload scheduling
+change over the paced render loop and final drain, including other Mesa
+threads. The decoded stacks, source locations and recount are in
+`~/.local/state/t331/mesa-upload-01/`.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
