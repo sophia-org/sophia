@@ -693,10 +693,28 @@ once and recognizes either background form. Both still require the same
 content lease, version, placement, pixel layout and visible opacity.
 `~/.local/state/t331/session-overlay-02/` runs one ordinary Session
 and joins the one-shot KMS TEST_ONLY result to the presented generation.
-The backend suite passed 378 tests with one ignored. The physical result
-is pending. An acceptance advances atomic promotion, overlay removal on
-fallback or lock, and retirement through flip completion. Measure four
-Session-plus-client pairs after those paths pass.
+The backend suite passed 378 tests with one ignored.
+
+**The corrected Session probe passed.** On HDMI-A-2, the primary-only
+control and the combined KMS TEST_ONLY request succeeded. The combined
+request used plane 65 for a 1920×24 panel on head 1, target generation 2.
+Native frame 36 joined uniquely to panel generation 32. At the last
+checkpoint 2,045 of 2,048 installation visits met scene admission.
+The ordinary renderer presented all 2,120 panel generations with 2,119
+predecessor releases, zero late slots and clean VT4 teardown. An
+independent replay verified the hashes in `counts.json`, the raw probe
+line, generation sequence, native join, postflight and outer cleanup.
+The hardware test used private XR24 framebuffers and left scanout on the
+ordinary renderer. Pixels on an active overlay and Session CPU savings
+remain unmeasured.
+
+For real flips, carry both framebuffers through the existing rendered
+scanout submission and `PersistentScanoutCustody`. Put overlay removal
+in the same atomic request as the replacement primary on lock, revocation
+or fallback. A refused replacement leaves the previously displayed
+ownership intact. Release the predecessor after the accepted completion
+for its replacement. Exercise these transitions and check held pixels
+before the four paired Session-plus-client CPU runs.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
