@@ -498,15 +498,24 @@ and mixed-output verifiers use head- and scene-specific sampling records.
 Keep their evidence intact. The profile recount and verifier controls are in
 `~/.local/state/t331/peer-accounting-01/`.
 
-The single-panel A/B is staged in `~/.local/state/t331/sampling-log-01/`.
+The single-panel A/B results are in `~/.local/state/t331/sampling-log-01/`.
 Its control is the pinned `baba3cf5f` release. Signed experimental child
 `2eb52a0a2` suppresses the active exact-nearest receipt for the measured
 panel after updating the sampling counters. All eight host preflights and
 41 device-hidden renderer tests passed. Each control must produce 2,120
 matching receipts and each candidate zero, with 2,120 exact-nearest draws
-and the original presentation and custody checks on both. Compare the four
-paired Session and combined CPU bounds over 2,000 hardware presentation
-intervals per arm. Native collection awaits the authenticated VT4 launch.
+and the original presentation and custody checks on both. All eight arms
+passed those checks. The four paired Session CPU midpoint changes were
+−10.54, +1.16, +16.98 and −21.08 µs/frame over 2,000 hardware presentation
+intervals per arm. Combined Session and client CPU fell in three pairs and
+rose by 16.11 µs/frame in the third. The independent recount reproduced the
+decision. Keep the current sampling records and park the diagnostic change.
+
+Launch future eight-arm native CPU packages from the mini with
+`ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
+using the prepared package directory. The CLI waits through VT cleanup and
+verification, then prints completion or the failing exit status. The capture
+can finish if SSH disconnects.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
