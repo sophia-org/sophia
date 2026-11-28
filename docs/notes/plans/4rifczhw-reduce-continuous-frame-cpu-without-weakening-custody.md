@@ -227,9 +227,25 @@ establish whether housekeeping was necessary.
 Two device-hidden Rust tests passed, including all 64 call-boundary
 combinations. The reducer replayed the emitted counters and rejected
 malformed data. All four native argument and launcher preflights passed.
-Pending gate is the authenticated control–diagnostic–diagnostic–control
-capture on crunch VT4. The package README contains the SSH command and
-interpretation limits.
+All four native arms passed postflight and restored VT4. At 60 Hz both
+diagnostic arms counted 14,400 native calls over 1,800 completed frames.
+Per frame, lifecycle made two quiet calls, one retirement poll and one tick.
+The tick followed an observed change in queue and head state between calls.
+Authority ran four times after an owner wait and accounted for all KMS
+submissions and accepted completions. Every native wake preceded an
+authority call with measured work. Omitting lifecycle would also omit a
+frame service attempt. The instrumented Session process used 8.02–8.86 and 4.83–5.56 µs/frame above the paired controls.
+D2 logged one late CPU sampler slot across the run. Hardware gaps stayed
+within 16,666–16,668 µs on all arms.
+
+The next bounded candidate is the duplicate native output service request
+constructed for reducer initialization and first effect selection. Keep
+both service sites, stable output validation and fresh readiness after each
+effect. First verify the worker-ready race at the initial observation.
+The earlier sn-02 profile put all named request-builder invocations together
+at 8 samples (5.34 µs/frame inclusive). Savings remain unmeasured. Raw
+receipts and the independent recount are in `~/.local/state/t331/nv-01/`
+under `FINDINGS.md`, `verify_results.py` and `result-hashes.sha256`.
 
 ### Provenance and measurement setup
 
