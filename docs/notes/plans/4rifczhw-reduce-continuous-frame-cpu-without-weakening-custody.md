@@ -743,7 +743,7 @@ buffers and skip GL work on qualifying frames. Use four paired ordinary
 and overlay Session-plus-client runs to price that path. The single-frame
 qualification rendered the GL fallback and supplies no CPU saving.
 
-**Sustained Session worker bypass.** Signed candidate `db5a1680c` on
+**Sustained Session worker bypass.** Signed candidate `d481923e3` on
 `perf/t344-sustained-panel` bypasses the GL worker for an admitted
 opaque 1920×24 CPU panel on a single 1080p head. It retains a black
 primary and alternates between two private mapped strip buffers.
@@ -756,8 +756,11 @@ The hardware qualification package is
 `~/.local/state/t331/sustained-panel-01/`. The check build forces
 ordinary composition at admission 383 and then permits re-entry.
 It checks plane readback, worker submission counts, and all 128 held
-shade references across the 2,120-generation run. Live lock and grant
-revocation still need coverage. Price the timing build only after
+shade references across the 2,120-generation run. The device-hidden
+argument check and SSH pin check passed. The full device-hidden
+workspace gate passed on the pinned revision. An offline replay matched
+all 128 archived shade references and rejected four damaged inputs.
+Live lock and grant revocation still need coverage. Price the timing build only after
 correctness passes. Require four positive paired Session-plus-client
 savings averaging at least 65 µs per completed frame, then repeat
 the matched niri comparison. The earlier 158.39 µs/frame belongs to
