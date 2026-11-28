@@ -310,9 +310,24 @@ offer-to-Presented p99 ranged from 16,687 to 16,697 µs. The fourth
 candidate recorded one whole-run late slot. Every arm logged 2,120
 owned-ring preparations, two CPU rasters, one raster reuse, three full
 compositions and 2,123 partial compositions. These totals agree across
-arms. They do not count the individual patched branches. The next
-diagnostic is to count those executions on the panel workload separately
-from timing before selecting changes for a further comparison.
+arms. They do not count the individual patched branches.
+
+One native counting pass is prepared in `~/.local/state/t331/bundle-count-01/`.
+Diagnostic `cf9fdc1c2` adds eleven process-wide counters to the signed
+candidate. It records texture storage reuse and allocation, singleton polls
+with and without a callback, ready and refused owned-ring returns, the
+three modifier reduction sites, and initial and follow-up observations.
+Snapshots at publication of Presented generations 120 and 2,120 delimit
+2,000 intervals. A third snapshot at clean shutdown separates later work.
+Worker increments can overlap the owner reading the counters.
+
+The device-hidden release build, software-GL pixel and counter checks,
+the ready and refused owned-ring counter checks, 423 backend tests,
+reducer replay and five negative controls passed. The
+profile, client, arguments and external artifact pins matched bundle-02.
+The bounded VT4 launcher passed preflight. Use the SSH command in the
+package README for the pending capture. Use its window counts to select
+paths for further timing on an uninstrumented build.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
