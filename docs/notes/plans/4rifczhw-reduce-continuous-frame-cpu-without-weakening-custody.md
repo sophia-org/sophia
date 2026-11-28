@@ -256,13 +256,17 @@ outstanding request, selected its frame, and consumed the matching lease.
 The backend suite passed 423 tests with one hardware-only test ignored.
 The frame-service and allocation suites passed all 12 tests.
 
-The ordinary release binaries and eight VT4 preflights are pinned in
-`~/.local/state/t331/rq-01/`. The candidate uses the same production inputs
-as control `249d1839b` apart from the loop change. The campaign tests four
-adjacent pairs in both orders on the changing 1920×24 panel at 60 Hz.
-The open gate is a repeatable decrease in both Session and combined CPU
-with cadence, wake and custody checks passing. See the evidence README for
-the authenticated launcher and the predeclared decision rule.
+All eight rq-01 arms passed postflight on the changing 1920×24 panel at
+60 Hz. Each recorded four owner passes per frame, 2,119 predecessor
+releases, zero late sampler slots and a clean VT4 return. Pairs 1–4 gave
+candidate-minus-control Session CPU deltas of +0.55 to +1.18, +11.61 to
++12.42, −16.10 to −15.32 and −9.99 to −9.12 µs/frame. Only the last two
+pairs reduced both Session and combined CPU. Control midpoints alone
+spanned 14.64 µs/frame for Session. The first-observation candidate is
+parked on its signed branch after missing the predeclared repeatability
+gate. The per-pair bounds, independent recount and capture hashes are in
+`~/.local/state/t331/rq-01/` under `FINDINGS.md`, `recount.log` and
+`result-hashes.sha256`.
 
 ### Provenance and measurement setup
 
