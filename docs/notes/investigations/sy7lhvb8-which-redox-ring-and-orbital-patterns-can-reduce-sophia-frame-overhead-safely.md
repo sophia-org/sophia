@@ -270,12 +270,16 @@ a conditional wake, about several records served in one owner visit, or about
 9P traffic other than frame commits. Window-manager policy, shell metadata and
 input delivery were outside it.
 
-Whether that other traffic is worth a carrier is not known. Every syscall and
-role census in the plan was taken on the panel workload. The next discriminator
-is therefore a count, not a design: 9P records per second by role and by file on
-an ordinary desktop workload, with the share of Session-owner CPU spent in their
-wire service. A carrier experiment is worth proposing only where that count
-shows repeated small records at a high rate.
+The panel syscall census counts calls per completion by process or thread role.
+The device-free commit-exchange census in
+`~/.local/state/sophia-control-carrier-census-01/REPORT.md` counts reads, writes
+and bytes per synthetic commit. Neither supplies 9P message rates by role and
+file on an ordinary desktop. That measurement would distinguish two questions.
+Rates and bytes per file show where small messages recur. Owner CPU in wire
+service and the number of messages already ready in each owner visit show
+whether batching could save meaningful work without delaying the first message.
+Track this broader workload separately if it is scheduled. The t344 panel
+comparison remains on the overlay CPU screen.
 
 The concept's security gates stand and bound any such proposal. The host copies
 a record into private memory before it validates or acts on it. Shared indices
