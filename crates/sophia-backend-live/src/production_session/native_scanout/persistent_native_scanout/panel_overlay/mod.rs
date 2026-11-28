@@ -159,8 +159,10 @@ impl LiveProductionNativeScanout {
                 let start = {
                     let trial = &mut self.exporters[queued.head_index].panel_trial;
                     trial.pending = None;
-                    let eligible = !(cfg!(feature = "experimental-sustained-panel-check")
-                        && stats.admitted == 383)
+                    // The Session requires a nonblack renderer sample before clean shutdown.
+                    let eligible = head.nonzero_exports > 0
+                        && !(cfg!(feature = "experimental-sustained-panel-check")
+                            && stats.admitted == 383)
                         && matches!(queued.frame.layers.as_slice(), [Layer::Cpu { .. }])
                         && panel.rect.width == 1920
                         && panel.rect.height == 24
