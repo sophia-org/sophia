@@ -461,6 +461,15 @@ change over the paced render loop and final drain, including other Mesa
 threads. The decoded stacks, source locations and recount are in
 `~/.local/state/t331/mesa-upload-01/`.
 
+A paced offscreen Radeon test moved the cached 1920 × 24 panel texture upload
+before the clear. Across four pairs, mean upload-call CPU fell from 27.52 to
+15.47 µs/frame. Mean whole-process CPU through the final drain fell from 102.90
+to 100.11 µs/frame, with paired changes of −14.06, +17.94, +1.69 and −16.73
+µs/frame. Both orders passed texture and rendered-pixel checks, and all 2,048
+measured frames met their 60 Hz deadlines. Only two pairs lowered process CPU.
+Keep the clear-first order and park the live Session comparison. The design,
+arm logs and recount are in `~/.local/state/t331/upload-order-01/`.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
