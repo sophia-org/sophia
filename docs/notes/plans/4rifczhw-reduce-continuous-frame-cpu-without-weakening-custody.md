@@ -384,6 +384,25 @@ aggregate records leave open which pass produced a retirement, render
 or submit effect. The next diagnostic should associate wake cause, service
 visits and effects on the same owner pass, including passes with zero effects.
 
+The four-arm wake diagnostic is prepared in `~/.local/state/t331/we-01/`.
+Signed `2683aead8` on `diag/t344-wake-effects` extends the native-site
+counters on master `0834018ce`. The control binary at `baba3cf5f` has
+the same production sources as that master revision. The owner buffers
+pass starts, wait returns with their joint cause bits, and native effects
+in execution order. The next lifecycle visit inherits the actual preceding
+wait, including when it occurred in the previous pass. Shutdown emits
+the trace. Overflow or incomplete output invalidates the diagnostic.
+
+Three device-hidden site and writer tests, cross-pass replay of the Rust
+output, the worker-reply regression and the four launcher preflights
+passed. The frame join also replayed all 8,480 presentations from nv-01.
+Run the bounded SSH launcher in the package README. After capture compare
+the two diagnostic arms by cause, site and complete pass sequence, check
+their paired process-CPU overhead, and reconcile against the independent
+site counters, ordinary wake totals and raw presentation receipts. A quiet
+visit still needs source evidence of an enforceable condition for skipping
+work before selecting an optimization.
+
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
 | `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
