@@ -860,6 +860,31 @@ run timed out in the lock-image validating-cancel test. Three isolated
 repeats and the complete device-hidden workspace rerun passed. Physical
 acceptance and paired CPU timing remain open.
 
+**Matched physical lock passed on HDMI-A-2.** Both Sessions presented
+the last panel in native frame 2,124 and covered the head in frame 2,125.
+The ordinary lock supplied 413 consecutive steady full-screen CRCs. All
+168 steady overlay-arm CRCs matched that reference, zero on each channel.
+Plane 65 detached with the cover commit. All 2,118 panel flips had
+matching hardware readbacks and all 128 panel shade references matched.
+Both Sessions recorded nonblack export evidence, shut down cleanly and
+restored VT4. The source-hash and CRTC recount is in
+`~/.local/state/t331/sustained-panel-cost-01/checked-locks.json`.
+
+**Paired Session CPU campaign prepared.** Both arms use signed source
+`8abc8ea75`. The candidate enables the sustained overlay and omits the
+qualification-only forced fallback and per-frame readbacks. Run
+`ssh -t crunch 'bash ~/.local/state/t331/sustained-panel-cost-01/run.sh'`
+from the mini during a quiet window. The launcher runs C1 P1 P2 C2 P3 C3
+C4 P4 with the same continuously changing 1920×24 CPU peer and no held
+shades or keypresses. It measures Session and peer process CPU across
+the final 2,000 completed-frame intervals per arm. Record both totals
+and paired differences. The conservative savings bound must be positive
+in every pair and average at least 65 µs/frame across the four. Worker
+submissions verify bypass, cadence and custody checks must pass, and wake
+counts document the work removed. The SSH terminal prints the result
+after replay and cleanup. All eight pinned plans passed preflight.
+Session savings and the fresh niri comparison remain open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
