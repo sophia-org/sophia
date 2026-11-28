@@ -538,9 +538,14 @@ when the owner already serviced input, the FIFO is empty and the file wire
 has no publication pending. It evaluates these conditions after the five
 pending-response handlers. This saves the eager timestamp and resource
 lookup on qualifying calls. The real-socket transfer fixture checked the
-candidate result against the ordinary path. The four-pair native comparison
-with `baba3cf5f` is staged in `~/.local/state/t331/empty-role-01/`.
-CPU savings await that measurement.
+candidate result against the ordinary path. In the four-pair native comparison
+with `baba3cf5f`, mean combined CPU fell from 671.87 to 657.46 µs/frame.
+Three pairs improved. The fourth increased Session CPU by 8.44–9.25 and
+combined CPU by 7.72–8.70 µs/frame. Combined control midpoints spanned
+45.07 µs/frame. All eight arms passed postflight and cleanup, with zero late
+sampler slots. The raw-clock replay reproduced the mixed result. Preserve
+`74f79ffe1` for a future bundle and leave it unmerged. The paired bounds and
+measurement limits are in `~/.local/state/t331/empty-role-01/FINDINGS.md`.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
