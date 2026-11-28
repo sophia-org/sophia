@@ -708,7 +708,7 @@ The hardware test used private XR24 framebuffers and left scanout on the
 ordinary renderer. Pixels on an active overlay and Session CPU savings
 remain unmeasured.
 
-**Real flip qualification is ready.** Signed `401adfb72` on
+**Single-frame overlay qualification.** Signed `401adfb72` on
 `perf/t344-session-panel-overlay` enables one promotion in a separate
 feature build. The ordinary worker renders the full scene. On the
 matching native frame the submitter tries the black primary and the
@@ -728,10 +728,20 @@ and matching steady CRCs at generations 255 and 383. It also checks all
 128 held shade references, 2,120 presented generations, 2,119 predecessor
 releases and VT cleanup. Pin and argument preflights passed. Device-hidden
 tests exercised real-commit refusal, the replacement request and retry.
-Physical results and live lock/revocation exercises are pending. The
-qualification renders the GL fallback even on the promoted frame. CPU
-pricing requires a sustained path that skips that work and passes four
-paired Session-plus-client runs.
+The native run passed on HDMI-A-2. Generation 255 appeared on plane 65 in
+frame 259. Frame 260 presented generation 256 with the overlay detached,
+as confirmed by the retirement readback. The three steady CRC samples
+for generation 255 each read `0x00005b91` on all three channels, matching
+generation 383 under ordinary composition. Independent replay checked
+all 387 steady samples against the 128 calibrated shades and verified
+the input hashes in `counts.json`. All 2,120 generations presented with
+2,119 predecessor releases, zero late slots and clean VT4 teardown.
+
+Live lock and grant revocation while an overlay is displayed still need
+physical coverage. Then exercise consecutive panel flips with retained
+buffers and skip GL work on qualifying frames. Use four paired ordinary
+and overlay Session-plus-client runs to price that path. The single-frame
+qualification rendered the GL fallback and supplies no CPU saving.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
