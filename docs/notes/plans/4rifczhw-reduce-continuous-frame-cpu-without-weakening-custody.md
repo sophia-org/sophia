@@ -279,11 +279,19 @@ operations on different baselines; their reported deltas cannot be summed.
 
 The final signed stack passed the device-hidden repository gate, the
 423-test release backend suite, the software-GL pixel readback and the
-9,461-case modifier comparison. All eight native launcher preflights
-passed. The authenticated capture remains pending. Use the evidence README
-for the SSH launcher and the paired adoption rule. The campaign records
-peer offer-to-Presented p99 and independently checks raw CPU and release
-receipts after the final VT cleanup.
+9,461-case modifier comparison. In the first native attempt, control
+`c1` passed postflight. During candidate `p1`, the observer found PID 317
+listed under PID 32717 while its procfs stat reported parent 0. Process
+binding stopped before CPU sampling. Both sessions logged clean shutdown
+and VT4 was restored. The cause of the conflicting readings is open.
+The attempt yielded zero complete pairs. Its receipts are hashed in
+`bundle-01/attempt-hashes.sha256`.
+
+The fresh eight-arm comparison is staged in `~/.local/state/t331/bundle-02/`.
+It uses the same binaries, observer, pairing and adoption rule. All eight
+preflights and the offline reducer and recount checks passed. Start with
+the SSH command in its README. Evaluate the four pairs from that attempt
+together, including peer offer-to-Presented p99 and raw release receipts.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
