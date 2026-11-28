@@ -960,6 +960,22 @@ pinned plans passed device-hidden argument and SSH preflight. The timing
 result on the standard protocol remains open. Preparation receipts and the
 command are under `~/.local/state/t331/panel-native-default-01/`.
 
+**Standard-protocol timing retry.** The first ordinary control in
+`panel-native-default-01` completed and restored VT4. The older postflight
+expected exactly three Session process fields. The version 2 sampler also
+records `clock_resolution_ns`, so verification stopped before the first
+overlay arm. Session and peer PIDs and start times matched both independent
+bindings. Replaying the capture with the process-clock verifier put ordinary
+composition at 1089.42–1090.02 µs/frame over 2,000 intervals, with 2,126
+worker jobs and zero late slots. Eight identity and clock mutations were
+rejected. The original failed receipt is retained.
+
+Use `ssh -t crunch 'bash ~/.local/state/t331/panel-native-default-02/run.sh'`
+for the fresh four-arm comparison. All four plans passed preflight. It uses
+the same binaries, workload and order, and starts both pairs in one quiet
+window. The replay, raw-input hashes and updated verifier are in the new
+package. Standard-protocol savings remain unmeasured.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
