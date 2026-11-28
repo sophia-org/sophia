@@ -623,6 +623,9 @@ The device-hidden integration suite passed 317 tests with two ignored,
 including the hardware fixture. Five collector checks and the unprivileged
 launcher preflight passed. The first native gate is displayed-pixel
 correctness. Replacement cost and ordinary paired CPU remain open.
+The branch tip `af0a1b70b` passed the device-hidden repository gate
+after expressing the duplicate-primary rejection as a match guard.
+The prepared hardware executable remains pinned to `aeb205e30`.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
