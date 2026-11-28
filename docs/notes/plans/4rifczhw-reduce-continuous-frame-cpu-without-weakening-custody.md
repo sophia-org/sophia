@@ -312,7 +312,7 @@ owned-ring preparations, two CPU rasters, one raster reuse, three full
 compositions and 2,123 partial compositions. These totals agree across
 arms. They do not count the individual patched branches.
 
-One native counting pass is prepared in `~/.local/state/t331/bundle-count-01/`.
+One native counting pass completed in `~/.local/state/t331/bundle-count-01/`.
 Diagnostic `cf9fdc1c2` adds eleven process-wide counters to the signed
 candidate. It records texture storage reuse and allocation, singleton polls
 with and without a callback, ready and refused owned-ring returns, the
@@ -325,9 +325,33 @@ The device-hidden release build, software-GL pixel and counter checks,
 the ready and refused owned-ring counter checks, 423 backend tests,
 reducer replay and five negative controls passed. The
 profile, client, arguments and external artifact pins matched bundle-02.
-The bounded VT4 launcher passed preflight. Use the SSH command in the
-package README for the pending capture. Use its window counts to select
-paths for further timing on an uninstrumented build.
+The independent recount joined all 2,120 kernel-backed presentations with
+the client terminal events and Session publications and reproduced all eleven
+counter differences. Postflight passed with 2,119 predecessor releases, zero
+whole-run late slots and VT4 restored.
+
+| Changed operation | Calls in the 2,000-interval window | Mean calls per frame |
+| --- | ---: | ---: |
+| Reuse the initial service observation | 16,000 | 8 |
+| Return early from settled owned-ring setup | 16,000 ready, 0 refused | 8 |
+| Avoid callback storage on an empty singleton poll | 4,000 empty, 2,000 ready | 2 empty |
+| Skip both wrap parameter writes on a texture reupload | 2,000 reuses, 0 allocations | 1 reuse |
+| Reduce modifiers at the one-shot render site | 2,000 composition, 0 DMA-BUF, 0 pixel-buffer | 1 composition |
+
+All five changes had an opportunity to save work on this panel. The owner
+also made 8,000 follow-up observations after effects. The count cannot
+establish a safe way to skip any of those or whether the eight initial
+observations and eight ready returns occurred on the same visits.
+
+Select initial-observation reuse and the settled-ring return together for
+the next uninstrumented comparison against `baba3cf5f`. Both ran eight
+times per frame and have independent CPU evidence. The earlier `sn-02`
+profile attributed 5.34 µs/frame inclusive to all request-builder calls.
+The `hp-01` profile located six owner samples in copies within owned-ring
+setup. Neither figure prices the removable work. Keep the same workload
+and paired CPU and behavior criteria as bundle-02. The five-patch stack
+stays unmerged. The raw results and verification are in `counts.json`
+and `recount.py` under the counting package.
 
 | Original revision | Workload and operation | Disposition and evidence |
 |---|---|---|
