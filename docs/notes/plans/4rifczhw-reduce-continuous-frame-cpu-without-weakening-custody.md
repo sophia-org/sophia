@@ -828,6 +828,38 @@ regeneration, and SSH preflight passed. Replay of the previous capture
 placed the cue 200,006 µs after the last presentation. Physical acceptance
 and paired CPU timing remain open.
 
+**First physical lock observation.** The shortcut reached Session at
+generation 120, before the last-shade cue. A panel flip was in flight.
+Native frame 124 presented on plane 65, frame 125 removed the overlay,
+and its predecessor's readback confirmed detachment. Session recorded
+epoch 1 locked and covered on head 1 under native owner 1. From the
+refresh after frame 125, all 3,277 remaining CRC samples were zero on
+all three channels. All 419 later plane observations were detached.
+These observations differ from the panel's shade-zero CRC, so the
+shade table cannot establish the full-screen lock reference. VT4 was
+restored. The failed arm and source-hashed recount are under
+`~/.local/state/t331/sustained-panel-lock-01/`.
+
+The Session's native owner drained with zero submission and retirement
+failures. Final validation still failed because no nonblack renderer
+sample had been recorded before the overlay took over. Signed candidate
+`8abc8ea75` lets ordinary composition establish that head's existing
+readiness evidence before admitting its first overlay. The shutdown
+predicate remains in force.
+
+**Matched full-screen cover qualification.** The new attended launcher
+is `~/.local/state/t331/sustained-panel-lock-02/attend.py`. It runs
+ordinary composition and the revised overlay on the same source revision.
+Each arm gives one keypress cue after the final panel shade settles.
+The ordinary lock supplies the independent full-screen CRC. The overlay
+must match it, show the exact panel retirement, maintain the lock on
+the same native owner, and shut down cleanly. The overlay arm also
+replays the 128 shade references and GL fallback checks. Both packages
+passed input-pin and device-hidden argument preflight. The first workspace
+run timed out in the lock-image validating-cancel test. Three isolated
+repeats and the complete device-hidden workspace rerun passed. Physical
+acceptance and paired CPU timing remain open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
