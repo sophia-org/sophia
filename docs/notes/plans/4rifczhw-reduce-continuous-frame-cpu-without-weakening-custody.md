@@ -268,6 +268,37 @@ gate. The per-pair bounds, independent recount and capture hashes are in
 `~/.local/state/t331/rq-01/` under `FINDINGS.md`, `recount.log` and
 `result-hashes.sha256`.
 
+### Cumulative CPU candidates, November 27
+
+Bundle 1 is five signed production changes and the worker-arrival regression
+on `perf/t344-small-wins` (tip `7edd13593`). Compare the entire stack
+with `baba3cf5f` on the changing CPU panel. The receipts, pins, workload,
+test logs, and full list of surviving CPU/performance branches are under
+`~/.local/state/t331/bundle-01/`. The original comparisons price different
+operations on different baselines; their reported deltas cannot be summed.
+
+The final signed stack passed the device-hidden repository gate, the
+423-test release backend suite, the software-GL pixel readback and the
+9,461-case modifier comparison. All eight native launcher preflights
+passed. The authenticated capture remains pending. Use the evidence README
+for the SSH launcher and the paired adoption rule. The campaign records
+peer offer-to-Presented p99 and independently checks raw CPU and release
+receipts after the final VT cleanup.
+
+| Original revision | Workload and operation | Disposition and evidence |
+|---|---|---|
+| `0041cc452` | CPU texture updates, wrapping parameters | Bundle 1. Two redundant GL calls on a storage reuse. Original review in `sophia-sft-texture-setup-01`. |
+| `df0e9c1f6` | Single-head retirement polls | Bundle 1. Allocate callback storage only after finding a completion. See `sophia-sft-native-retirement-01`. |
+| `a4f599e7a` | Owned-ring panel, settled setup visits | Bundle 1. Native combined CPU difference spanned zero. See `sophia-owned-ring-idle-result-01`. |
+| `e62ab45bd` | One-shot modifier selection | Bundle 1. Removed an allocation on valid nonempty lists. See `sophia-modifier-filter-01`. |
+| `34c339c28`, `89cc63375` | Native owner passes, initial frame-service observation | Bundle 1. Two of four individual CPU pairs improved. See `t331/rq-01`. |
+| `ec93df22a` | Owned-ring image-owner second walk | First port to assess for batch 2. The current two walks straddle worker receipts and can invoke combined-frame hooks. Re-establish the idle predicate with these hooks, expiry before receipt, buffered input, pending releases and disconnects. See `sophia-sft-image-service-once-01`. |
+| `cdd184592` | Strip and retained tiles, selected EGL buffer age | Unmerged. Stage benchmark saved about 1.75 µs per synthetic depth-four export. Native accounting intervals crossed zero. Check overlap with adopted damage planning and retain multi-age pixel equivalence before any later bundle. See `sophia-selected-age-native-result-01`. |
+| `f82b85320`, `74cfda19f` | Damaged X CPU textures and full-source X SHM uploads | Separate X-client workload. Keep these out of panel savings. See `sophia-texture-patch-01` and `sophia-shm-full-image-01`. |
+| `682f9b897` | Same-file worker plane export | Parked on displayed-pixel qualification; cadence CRC repeatability failed even on control. See `sophia-worker-plane-export-result-04`. |
+| `d9b5f52dd` | Owned-ring image socket receive | Prior candidate increased combined CPU in both native pairs. See `sophia-image-receive-result-01`. |
+| `fcf529ebc`, `2292fa203`, `8359816f0` | Singleton damage, mixed damage and protected-retirement retry | Already represented on master. Count these in the baseline. |
+
 ### Provenance and measurement setup
 
 On the production composition path, the renderer worker creates its GBM device
