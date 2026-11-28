@@ -627,6 +627,22 @@ The branch tip `af0a1b70b` passed the device-hidden repository gate
 after expressing the duplicate-primary rejection as a match guard.
 The prepared hardware executable remains pinned to `aeb205e30`.
 
+On crunch, overlay-01 passed the primary and two-plane atomic TEST_ONLY
+requests with linear XR24 buffers. The first composed base commit succeeded.
+Before opening CRC data, the collector rejected a selected source other
+than `none`. It saved no samples and never committed a live overlay.
+The receipt records successful PAM cleanup, tty restoration and no residual
+VT4 occupants. The active VT returned to tty7.
+
+Retry package `~/.local/state/t331/overlay-02/` uses the same signed fixture
+binary. On Linux 6.18.62 the selected source and an open CRC data reader
+are separate states. The ch-02 held-shade receipt records `auto` as its
+restored selection. The retry opens data directly when `auto` is selected.
+For another source it selects `auto` and restores the original selection
+after closing data. A busy kernel reader makes the capture fail. The
+original five collector checks, five source-handling regressions and the
+unprivileged VT preflight passed. The displayed-pixel gate remains open.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
