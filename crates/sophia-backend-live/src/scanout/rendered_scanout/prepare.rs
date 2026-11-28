@@ -572,8 +572,10 @@ impl crate::drm::panel_flip::Trial {
             prepared.primary_plane.panel_flip = Some(buffers.attach());
             lease.panel = Some(buffers);
         } else if plane.active() && prepared.primary_plane.panel_target(plane) {
-            prepared.primary_plane.panel_flip =
-                Some(crate::drm::panel_flip::Flip::Remove(plane.clone()));
+            prepared.primary_plane.panel_flip = Some(crate::drm::panel_flip::Flip::Remove {
+                plane: plane.clone(),
+                frame: identity.map(|id| id.frame()),
+            });
         }
     }
 }

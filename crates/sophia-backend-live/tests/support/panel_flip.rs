@@ -101,7 +101,10 @@ fn failed_lock_or_fallback_replacement_keeps_the_plane_owned_until_retry() {
         .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
         .unwrap();
     assert!(plane.active());
-    let remove = Flip::Remove(plane.clone());
+    let remove = Flip::Remove {
+        plane: plane.clone(),
+        frame: Some(37),
+    };
     let mut lock = AtomicModeReq::new();
     lock.add_property(
         plane.primary,

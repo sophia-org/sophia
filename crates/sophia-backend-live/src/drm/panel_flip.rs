@@ -59,7 +59,10 @@ pub(crate) enum Flip {
         panel: Placement,
         frame: u64,
     },
-    Remove(Arc<Plane>),
+    Remove {
+        plane: Arc<Plane>,
+        frame: Option<u64>,
+    },
 }
 
 impl Flip {
@@ -95,12 +98,15 @@ impl Flip {
                     }
                 }
             }
-            Self::Remove(plane) => {
+            Self::Remove { plane, frame } => {
                 let mut replacement = req;
                 plane.remove_from(&mut replacement);
                 let receipt = submit(replacement)?;
                 plane.removed();
-                tracing::info!("sophia_panel_flip outcome=removal_submitted");
+                tracing::info!(
+                    "sophia_panel_flip outcome=removal_submitted frame={}",
+                    frame.unwrap_or(0)
+                );
                 Ok(receipt)
             }
         }
