@@ -99,7 +99,10 @@ impl<B> LibdrmNativeValidationFramebuffer<B> {
         }
     }
 
-    #[cfg(feature = "experimental-panel-overlay-flip")]
+    #[cfg(all(
+        feature = "experimental-panel-overlay-flip",
+        not(feature = "experimental-sustained-panel")
+    ))]
     pub(crate) fn buffer_mut(&mut self) -> &mut B {
         &mut self.buffer
     }

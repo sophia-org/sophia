@@ -1,5 +1,8 @@
+mod bootstrap;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-combined-frame-job"))]
 mod combined;
+#[cfg(feature = "experimental-sustained-panel")]
+mod panel;
 mod preview_custody;
 #[cfg(all(feature = "libdrm-events", feature = "experimental-shell-capture"))]
 mod shell_capture;
@@ -68,6 +71,12 @@ where
     pub(super) capture_reservation: Option<super::worker::CaptureReservation>,
     #[cfg(feature = "experimental-panel-overlay-flip")]
     pub(crate) panel_trial: crate::drm::panel_flip::Trial,
+    #[cfg(feature = "experimental-sustained-panel")]
+    pub(super) panel_fallback: Option<PendingRenderedFrame>,
+    #[cfg(feature = "experimental-sustained-panel")]
+    pub(super) panel_counts: [u64; 4],
+    #[cfg(feature = "experimental-sustained-panel")]
+    pub(super) panel_repaint: bool,
     pub(super) frame_offered_at: Option<std::time::Instant>,
     pub(super) cost: crate::DirectScanoutCost,
     direct_cpu_bootstrap_armed: bool,
@@ -148,6 +157,8 @@ pub enum NativeGbmRenderedScanoutOwner {
     /// branch that imports descriptors into the KMS file rather than handing
     /// over a GEM handle that only the renderer's file knows.
     Direct(sophia_renderer_live::LiveDirectScanoutBuffer),
+    #[cfg(feature = "experimental-sustained-panel")]
+    Panel(crate::drm::panel_flip::PanelBuffers),
 }
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
@@ -184,6 +195,12 @@ where
             capture_reservation: None,
             #[cfg(feature = "experimental-panel-overlay-flip")]
             panel_trial: Default::default(),
+            #[cfg(feature = "experimental-sustained-panel")]
+            panel_fallback: None,
+            #[cfg(feature = "experimental-sustained-panel")]
+            panel_counts: [0; 4],
+            #[cfg(feature = "experimental-sustained-panel")]
+            panel_repaint: false,
             frame_offered_at: None,
             cost: crate::DirectScanoutCost::default(),
             direct_cpu_bootstrap_armed: false,
@@ -310,45 +327,6 @@ where
                 )
             })?
             .poll_image_import_device_replacement()
-    }
-
-    /// Arms the next CPU export as a direct-GBM-only bootstrap.
-    ///
-    /// This is intentionally incompatible with either renderer owner. Mirror
-    /// initialization must never create an inline EGL context and then replace
-    /// it with a worker while its first scanout buffer remains displayed.
-    pub fn arm_direct_cpu_bootstrap(&mut self) -> Result<(), &'static str> {
-        if self.worker.is_some() || self.context.is_some() || self.direct_cpu_bootstrap_armed {
-            return Err("direct CPU bootstrap requires an uninitialized renderer owner");
-        }
-        self.direct_cpu_bootstrap_armed = true;
-        Ok(())
-    }
-
-    pub const fn worker_enabled(&self) -> bool {
-        self.worker.is_some()
-    }
-
-    /// The submitted worker frame, independently of any newer pending frame.
-    pub fn rendering_frame_correlation(&self) -> Option<super::LiveRendererFrameCorrelation> {
-        self.worker
-            .as_ref()
-            .and_then(NativeGbmRendererWorker::in_flight_correlation)
-    }
-
-    /// Queued work, including a deferred worker frame or its newer replacement.
-    pub(crate) fn queued_frame_correlation(&self) -> Option<super::LiveRendererFrameCorrelation> {
-        self.pending_frame
-            .as_ref()
-            .map(|frame| super::worker::frame_correlation(frame, None))
-    }
-
-    pub const fn direct_cpu_bootstrap_attempts(&self) -> usize {
-        self.direct_cpu_bootstrap_attempts
-    }
-
-    pub const fn direct_cpu_bootstrap_exports(&self) -> usize {
-        self.direct_cpu_bootstrap_exports
     }
 
     pub fn with_preferred_modifiers(mut self, preferred_modifiers: impl Into<Vec<u64>>) -> Self {
@@ -855,6 +833,10 @@ where
         // The direct path, ahead of both the worker and the inline context
         // because it needs neither: no render happens, no target slot is
         // acquired, and the buffer that reaches the plane is the client's.
+        #[cfg(feature = "experimental-sustained-panel")]
+        if let Some(export) = self.export_panel(target) {
+            return export;
+        }
         if let Some(export) = self.try_direct_scanout_export(target, continuing_episode) {
             return export;
         }

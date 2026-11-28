@@ -181,6 +181,10 @@ where
         };
         match submitted {
             Ok(()) => {
+                #[cfg(feature = "experimental-sustained-panel")]
+                {
+                    self.panel_counts[3] += 1;
+                }
                 if let Some(correlation) = worker.in_flight_correlation() {
                     self.layout_probe
                         .candidate
@@ -209,7 +213,7 @@ where
 }
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
-fn worker_pending_export<Owner>() -> LiveRenderedScanoutBufferExport<Owner> {
+pub(super) fn worker_pending_export<Owner>() -> LiveRenderedScanoutBufferExport<Owner> {
     LiveRenderedScanoutBufferExport::new(
         LiveRendererScanoutBufferExportStatus::Pending,
         LiveRendererScanoutBufferExportDetail::WorkerPending,

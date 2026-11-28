@@ -29,6 +29,13 @@ pub struct LibdrmNativePrimaryPlaneResourceCleanup {
 impl LibdrmNativePrimaryPlaneResourceCleanup {
     pub const fn from_bundle(resources: LibdrmNativePrimaryPlaneResourceBundle) -> Self {
         Self {
+            #[cfg(feature = "experimental-sustained-panel")]
+            framebuffer: if resources.borrowed {
+                None
+            } else {
+                Some(resources.framebuffer)
+            },
+            #[cfg(not(feature = "experimental-sustained-panel"))]
             framebuffer: Some(resources.framebuffer),
             mode_blob: resources.mode_blob,
             imported_buffers: resources.imported_buffers,

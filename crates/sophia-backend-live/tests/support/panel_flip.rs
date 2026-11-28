@@ -23,6 +23,7 @@ fn plane() -> Arc<Plane> {
             handle(13),
         ),
         active: AtomicBool::new(false),
+        current_fb: Default::default(),
     })
 }
 
@@ -41,6 +42,7 @@ fn show(plane: &Arc<Plane>) -> Flip {
     }
 }
 
+#[cfg(not(feature = "experimental-sustained-panel"))]
 #[test]
 fn refused_attach_submits_the_original_primary_and_cursor() {
     let plane = plane();
@@ -131,4 +133,50 @@ fn failed_lock_or_fallback_replacement_keeps_the_plane_owned_until_retry() {
         })
         .unwrap();
     assert!(!plane.active());
+}
+
+#[cfg(feature = "experimental-sustained-panel")]
+#[test]
+fn refused_panel_never_submits_the_black_primary_alone() {
+    let plane = plane();
+    let show = show(&plane);
+    assert!(show.entry_test(&AtomicModeReq::new(), handle(4)).is_some());
+    let mut attempts = 0;
+    assert!(
+        show.commit(AtomicModeReq::new(), handle(4), |_| {
+            attempts += 1;
+            Err::<(), _>(io::Error::from(io::ErrorKind::WouldBlock))
+        })
+        .is_err()
+    );
+    assert_eq!(attempts, 1);
+    assert!(!plane.active());
+    show.commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+        .unwrap();
+    assert!(show.entry_test(&AtomicModeReq::new(), handle(4)).is_none());
+    Flip::Remove {
+        plane: plane.clone(),
+        frame: Some(37),
+    }
+    .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+    .unwrap();
+    assert!(show.entry_test(&AtomicModeReq::new(), handle(4)).is_some());
+}
+
+#[cfg(feature = "experimental-sustained-panel")]
+#[test]
+fn retiring_a_borrowed_primary_leaves_the_pool_framebuffer_owned() {
+    use crate::{
+        LibdrmNativePrimaryPlaneResourceBundle as Bundle,
+        LibdrmNativePrimaryPlaneResourceCleanup as Cleanup,
+    };
+    let size = sophia_protocol::Size {
+        width: 1920,
+        height: 1080,
+    };
+    let mut bundle = Bundle::new(handle(71), None, size);
+    let empty = Cleanup::from_imported_buffers([None; 4], size);
+    assert_ne!(Cleanup::from_bundle(bundle), empty);
+    bundle.borrowed = true;
+    assert_eq!(Cleanup::from_bundle(bundle), empty);
 }

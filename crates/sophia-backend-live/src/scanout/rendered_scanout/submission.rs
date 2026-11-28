@@ -109,6 +109,8 @@ impl BoxedRenderedPrimaryPlaneScanoutSubmission {
             .scanout_buffer
             .downcast_ref::<crate::NativeGbmRenderedScanoutOwner>()?
         {
+            #[cfg(feature = "experimental-sustained-panel")]
+            crate::NativeGbmRenderedScanoutOwner::Panel(p) => Some(p),
             crate::NativeGbmRenderedScanoutOwner::Worker(lease) => lease.panel.as_ref(),
             _ => None,
         }

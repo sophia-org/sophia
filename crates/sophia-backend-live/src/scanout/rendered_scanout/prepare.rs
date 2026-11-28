@@ -285,7 +285,35 @@ where
         result.export_detail = Some(LiveRendererScanoutBufferExportDetail::InvalidBufferDescriptor);
         return result;
     }
-    let mut native = if shares_kms_drm_file {
+    #[cfg(feature = "experimental-sustained-panel")]
+    let borrowed = if let Some((fb, crtc, plane)) = owner.panel_primary() {
+        if policy.allow_modeset
+            || !selection.selection.is_some_and(|s| {
+                s.crtc_handle() == crtc && s.plane_handle() == plane && s.size == descriptor.size
+            })
+        {
+            return LiveRenderedPrimaryPlaneScanoutPrepareResult::stopped(
+                LiveRenderedPrimaryPlaneScanoutPrepareStatus::ScanoutExportFailed,
+                scanout_target,
+                Some(target.status),
+                Some(export.status),
+            );
+        }
+        Some(crate::prepare_borrowed_panel_primary(
+            device,
+            selection,
+            descriptor,
+            fb,
+            rendered_policy(policy, vrr_enabled),
+        ))
+    } else {
+        None
+    };
+    #[cfg(not(feature = "experimental-sustained-panel"))]
+    let borrowed = None;
+    let mut native = if let Some(prepared) = borrowed {
+        prepared
+    } else if shares_kms_drm_file {
         prepare_native_primary_plane_scanout_from_selection_and_renderer_descriptor_with_policy(
             device,
             selection,
@@ -558,10 +586,17 @@ impl crate::drm::panel_flip::Trial {
         >,
     ) {
         let identity = prepared.correlation.and_then(|c| c.native);
+        #[cfg(feature = "experimental-sustained-panel")]
+        if let crate::NativeGbmRenderedScanoutOwner::Panel(panel) = &prepared.scanout_buffer {
+            prepared.primary_plane.panel_flip = Some(panel.attach());
+            return;
+        }
+
         let Some(plane) = self.plane.as_ref() else {
             return;
         };
-        if let Some(buffers) = self.pending.as_ref()
+        if !cfg!(feature = "experimental-sustained-panel")
+            && let Some(buffers) = self.pending.as_ref()
             && Some(buffers.identity) == identity
             && let crate::NativeGbmRenderedScanoutOwner::Worker(lease) =
                 &mut prepared.scanout_buffer

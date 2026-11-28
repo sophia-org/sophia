@@ -13,6 +13,8 @@ mod kms;
 pub(super) struct SessionPanelProbe {
     #[cfg(feature = "experimental-panel-overlay-flip")]
     pub(super) reserved: Option<(usize, std::sync::Arc<crate::drm::panel_flip::Plane>)>,
+    #[cfg(feature = "experimental-sustained-panel")]
+    attempted: Option<(u64, u64, u64, Rect)>,
     visits: usize,
     admitted: usize,
 }
@@ -125,6 +127,10 @@ impl LiveProductionNativeScanout {
     ) {
         let head = &self.heads[queued.head_index];
         let stats = &mut self.panel_overlay;
+        #[cfg(feature = "experimental-sustained-panel")]
+        {
+            self.exporters[queued.head_index].panel_trial.eligible = None;
+        }
         stats.visits += 1;
         let result =
             if installation.mirrored || self.heads.len() != 1 || self.logical_outputs.len() != 1 {
@@ -149,12 +155,48 @@ impl LiveProductionNativeScanout {
                 // Wait for steady presentation before querying the target. Earlier offers
                 // can legitimately arrive while the primary is still being established.
                 // The hardware qualification holds shade 127 at generations 255 and 383.
-                let sample = if cfg!(feature = "experimental-panel-overlay-flip") {
-                    255
-                } else {
-                    32
+                #[cfg(feature = "experimental-sustained-panel")]
+                let start = {
+                    let trial = &mut self.exporters[queued.head_index].panel_trial;
+                    trial.pending = None;
+                    let eligible = !(cfg!(feature = "experimental-sustained-panel-check")
+                        && stats.admitted == 383)
+                        && matches!(queued.frame.layers.as_slice(), [Layer::Cpu { .. }])
+                        && panel.rect.width == 1920
+                        && panel.rect.height == 24
+                        && panel.is_opaque();
+                    if let Some(pool) = &mut trial.pool
+                        && eligible
+                        && pool.matches(queued.identity, panel.rect)
+                    {
+                        if !trial.refused {
+                            trial.eligible = Some(queued.identity);
+                        }
+                        false
+                    } else {
+                        let key = (
+                            queued.identity.owner(),
+                            queued.identity.head().raw(),
+                            queued.identity.target_generation(),
+                            panel.rect,
+                        );
+                        let attempt = eligible
+                            && !trial.plane.as_ref().is_some_and(|p| p.active())
+                            && stats.attempted != Some(key);
+                        if attempt {
+                            stats.attempted = Some(key);
+                        }
+                        attempt
+                    }
                 };
-                if stats.admitted == sample {
+                #[cfg(not(feature = "experimental-sustained-panel"))]
+                let start = stats.admitted
+                    == if cfg!(feature = "experimental-panel-overlay-flip") {
+                        255
+                    } else {
+                        32
+                    };
+                if start {
                     let card = self.groups[head.group].session.card();
                     let result = if panel.is_opaque() {
                         kms::validate(card, head.selection, panel.rect)
@@ -176,12 +218,25 @@ impl LiveProductionNativeScanout {
                                 );
                                 match trial {
                                     Ok(buffers) => {
+                                        #[cfg(feature = "experimental-sustained-panel")]
+                                        let Ok(pool) = crate::drm::panel_flip::Pool::new(&buffers)
+                                        else {
+                                            return;
+                                        };
+                                        #[cfg(feature = "experimental-sustained-panel")]
+                                        tracing::info!(
+                                            "sophia_panel_pool allocated=3 frame={}",
+                                            queued.identity.frame()
+                                        );
                                         let plane = buffers.plane.clone();
                                         stats.reserved = Some((head.group, plane.clone()));
                                         self.exporters[queued.head_index].panel_trial =
                                             crate::drm::panel_flip::Trial {
                                                 plane: Some(plane),
                                                 pending: Some(buffers),
+                                                #[cfg(feature = "experimental-sustained-panel")]
+                                                pool: Some(pool),
+                                                ..Default::default()
                                             };
                                     }
                                     Err(e) => tracing::warn!(

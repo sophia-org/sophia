@@ -229,7 +229,11 @@ impl PersistentScanoutCustody {
         submission.clear_completion_fence();
         #[cfg(feature = "experimental-panel-overlay-flip")]
         if let Some(panel) = submission.worker_panel() {
-            panel.readback("presented");
+            if !cfg!(feature = "experimental-sustained-panel")
+                || cfg!(feature = "experimental-sustained-panel-check")
+            {
+                panel.readback("presented");
+            }
         }
         let previous_cleanup = self.displayed.replace(submission).map(|previous| {
             self.retiring[slot] = Some(Retiring::Submission(previous));

@@ -203,7 +203,7 @@ where
     D: LibdrmNativePropertyLookupDevice + LibdrmNativePrimaryPlaneResourceDevice,
 {
     prepare_native_primary_plane_scanout_from_selection_and_renderer_descriptor_with_optional_dma_bufs(
-        device, selection, descriptor, None, policy,
+        device, selection, descriptor, None, policy, None,
     )
 }
 
@@ -222,7 +222,7 @@ where
         selection,
         descriptor,
         Some(plane_fds),
-        policy,
+        policy, None,
     )
 }
 
@@ -234,6 +234,7 @@ fn prepare_native_primary_plane_scanout_from_selection_and_renderer_descriptor_w
     descriptor: LiveRendererScanoutBufferDescriptor,
     plane_fds: Option<[Option<OwnedFd>; 4]>,
     policy: LibdrmNativePrimaryPlaneScanoutSubmitPolicy,
+    _borrowed: Option<drm::control::framebuffer::Handle>,
 ) -> LibdrmNativePrimaryPlaneScanoutPrepareResult
 where
     D: LibdrmNativePropertyLookupDevice + LibdrmNativePrimaryPlaneResourceDevice,
@@ -288,7 +289,20 @@ where
     let format_table =
         LibdrmNativePrimaryPlaneFormatTableStatus::from_property_handles(property_handles);
     let imported_dma_bufs = plane_fds.is_some();
-    let resources = match (policy.allow_modeset, plane_fds) {
+    #[cfg(feature = "experimental-sustained-panel")]
+    let cached = _borrowed.map(|fb| {
+        let mut bundle = LibdrmNativePrimaryPlaneResourceBundle::new(fb, None, selected.size);
+        bundle.borrowed = true;
+        LibdrmNativePrimaryPlaneResourceCreateResult {
+            status: LibdrmNativePrimaryPlaneResourceCreateStatus::Created,
+            framebuffer: None,
+            resources: Some(bundle),
+            cleanup: None,
+        }
+    });
+    #[cfg(not(feature = "experimental-sustained-panel"))]
+    let cached = None;
+    let resources = cached.unwrap_or_else(|| match (policy.allow_modeset, plane_fds) {
         (true, Some(plane_fds)) => create_native_primary_plane_resources_from_dma_bufs(
             device, selected, descriptor, plane_fds,
         ),
@@ -309,7 +323,7 @@ where
                 .as_ref()
                 .expect("validated descriptor should produce a buffer"),
         ),
-    };
+    });
     let Some(resource_bundle) = resources.resources else {
         let mut result = LibdrmNativePrimaryPlaneScanoutPrepareResult::from_descriptor(
             LibdrmNativePrimaryPlaneScanoutPrepareStatus::ResourceCreationUnavailable,
@@ -596,7 +610,7 @@ where
     let (flags, request) = prepared.request.into_native();
     let mut cursor_dropped = false;
     let mut completion_fence = None;
-    let commit = |flags, req| {
+    let commit = |flags, req: drm::control::atomic::AtomicModeReq| {
         let submit = |req| {
             submit_atomic_commit_with_optional_out_fence(
                 device,
@@ -609,6 +623,10 @@ where
         };
         #[cfg(feature = "experimental-panel-overlay-flip")]
         if let Some(flip) = &prepared.panel_flip {
+            #[cfg(feature = "experimental-sustained-panel")]
+            if let Some(test) = flip.entry_test(&req, prepared.property_handles.plane_fb_id) {
+                device.submit_atomic_commit(drm::control::AtomicCommitFlags::TEST_ONLY, test)?;
+            }
             return flip.commit(req, prepared.property_handles.plane_fb_id, submit);
         }
         submit(req)
@@ -701,4 +719,17 @@ where
         }
         Err(_) => LibdrmNativeAtomicCommitSubmitStatus::Rejected,
     }
+}
+
+#[cfg(feature = "experimental-sustained-panel")]
+pub(crate) fn prepare_borrowed_panel_primary<
+    D: LibdrmNativePropertyLookupDevice + LibdrmNativePrimaryPlaneResourceDevice,
+>(
+    device: &D,
+    selection: LibdrmNativePrimaryPlaneSelectionResult,
+    descriptor: LiveRendererScanoutBufferDescriptor,
+    fb: drm::control::framebuffer::Handle,
+    policy: LibdrmNativePrimaryPlaneScanoutSubmitPolicy,
+) -> LibdrmNativePrimaryPlaneScanoutPrepareResult {
+    prepare_native_primary_plane_scanout_from_selection_and_renderer_descriptor_with_optional_dma_bufs(device,selection,descriptor,None,policy,Some(fb))
 }

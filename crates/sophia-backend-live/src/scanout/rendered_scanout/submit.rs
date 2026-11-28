@@ -20,6 +20,8 @@ where
     E: LiveRenderedScanoutBufferExporter,
     E::Owner: LiveRenderedScanoutBufferPrimeSource,
 {
+    #[cfg(feature = "experimental-sustained-panel")]
+    exporter.allow_panel_export(true);
     let mut prepare = prepare_rendered_primary_plane_scanout_from_target_and_selection_with_cursor(
         scanout_target,
         target,
@@ -29,6 +31,8 @@ where
         device,
         exporter,
     );
+    #[cfg(feature = "experimental-sustained-panel")]
+    exporter.allow_panel_export(false);
     if let Some(mut prepared) = prepare.prepared.take() {
         let mut atomic_test = None;
         // A client's buffer on its way to the plane is the one commit whose
@@ -71,6 +75,14 @@ where
         exporter.prepare_panel_trial(&mut prepared);
         let direct = prepared.scanout_buffer.is_direct_client_buffer();
         let mut result = submit_prepared_rendered_primary_plane_scanout(device, prepared);
+        #[cfg(feature = "experimental-sustained-panel")]
+        {
+            let ok = result.status
+                == LiveRenderedPrimaryPlaneScanoutSubmitStatus::SubmittedWaitingForPageFlip;
+            if exporter.panel_submitted(ok) && !ok {
+                result.status = LiveRenderedPrimaryPlaneScanoutSubmitStatus::ScanoutExportPending;
+            }
+        }
         result.atomic_test = atomic_test;
         if direct {
             if result.status
@@ -105,12 +117,16 @@ where
     if let Some(rejection) = prepare.framebuffer_rejection {
         exporter.record_direct_scanout_framebuffer_rejection(rejection);
     }
+    #[cfg(feature = "experimental-sustained-panel")]
+    let recovered_panel = exporter.panel_submitted(false);
+    #[cfg(not(feature = "experimental-sustained-panel"))]
+    let recovered_panel = false;
     let recovered_direct = matches!(
         prepare.status,
         LiveRenderedPrimaryPlaneScanoutPrepareStatus::PrimaryPlanePrepareFailed
             | LiveRenderedPrimaryPlaneScanoutPrepareStatus::ScanoutExportFailed
     ) && exporter.fall_back_from_direct();
-    let status = if recovered_direct {
+    let status = if recovered_direct || recovered_panel {
         LiveRenderedPrimaryPlaneScanoutSubmitStatus::ScanoutExportPending
     } else {
         match prepare.status {
