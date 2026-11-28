@@ -565,6 +565,7 @@ impl crate::drm::panel_flip::Trial {
             && Some(buffers.identity) == identity
             && let crate::NativeGbmRenderedScanoutOwner::Worker(lease) =
                 &mut prepared.scanout_buffer
+            && lease.capture_for(buffers.identity).is_none()
             && prepared.primary_plane.panel_target(plane)
         {
             let buffers = self.pending.take().expect("matched panel frame");

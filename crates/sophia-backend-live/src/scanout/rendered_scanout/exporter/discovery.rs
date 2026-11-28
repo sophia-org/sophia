@@ -472,7 +472,17 @@ where
 
     /// Install the newest frame, counting whatever it displaced.
     pub(super) fn replace_pending_frame(&mut self, frame: PendingRenderedFrame) {
-        if self.capture_requested != super::worker::frame_correlation(&frame, None).native {
+        let native = super::worker::frame_correlation(&frame, None).native;
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        if self
+            .panel_trial
+            .pending
+            .as_ref()
+            .is_some_and(|panel| Some(panel.identity) != native)
+        {
+            self.panel_trial.pending = None;
+        }
+        if self.capture_requested != native {
             self.capture_requested = None;
             self.capture_reservation = None;
         }
@@ -594,6 +604,10 @@ where
 
     /// Discard queued work only; an in-flight worker still owns its frame.
     pub fn discard_pending_frame(&mut self) -> bool {
+        #[cfg(feature = "experimental-panel-overlay-flip")]
+        {
+            self.panel_trial.pending = None;
+        }
         self.invalidate_layout_probe();
         if self.worker_in_flight() {
             return false;
