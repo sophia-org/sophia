@@ -708,13 +708,30 @@ The hardware test used private XR24 framebuffers and left scanout on the
 ordinary renderer. Pixels on an active overlay and Session CPU savings
 remain unmeasured.
 
-For real flips, carry both framebuffers through the existing rendered
-scanout submission and `PersistentScanoutCustody`. Put overlay removal
-in the same atomic request as the replacement primary on lock, revocation
-or fallback. A refused replacement leaves the previously displayed
-ownership intact. Release the predecessor after the accepted completion
-for its replacement. Exercise these transitions and check held pixels
-before the four paired Session-plus-client CPU runs.
+**Real flip qualification is ready.** Signed `401adfb72` on
+`perf/t344-session-panel-overlay` enables one promotion in a separate
+feature build. The ordinary worker renders the full scene. On the
+matching native frame the submitter tries the black primary and the
+opaque panel together. A driver refusal retries the original rendered
+request. The worker lease carries both extra framebuffers through
+submitted and displayed custody. A superseding frame cancels an unsubmitted
+trial. Replacement, cursor retry and topology change remove an active
+panel in the same commit as the replacement. A rejected removal keeps
+the plane owned. Explicit retirement without a successor hides the panel
+over black before releasing the buffers.
+
+The one-arm package `~/.local/state/t331/session-overlay-flip-01/`
+uses the pinned held-shade producer and DRM CRC collector from `ch-02`.
+Its reducer requires generation 255 on the overlay, generation 256 on
+the ordinary primary, plane readback at presentation and retirement,
+and matching steady CRCs at generations 255 and 383. It also checks all
+128 held shade references, 2,120 presented generations, 2,119 predecessor
+releases and VT cleanup. Pin and argument preflights passed. Device-hidden
+tests exercised real-commit refusal, the replacement request and retry.
+Physical results and live lock/revocation exercises are pending. The
+qualification renders the GL fallback even on the promoted frame. CPU
+pricing requires a sustained path that skips that work and passes four
+paired Session-plus-client runs.
 
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
