@@ -885,6 +885,32 @@ counts document the work removed. The SSH terminal prints the result
 after replay and cleanup. All eight pinned plans passed preflight.
 Session savings and the fresh niri comparison remain open.
 
+**The sustained panel saved 163.90 µs per completed frame on HDMI-A-2.**
+The eight native runs at `8abc8ea75` put ordinary Session plus peer at
+667.07–667.54 µs/frame and overlay at 503.21–503.60. The four paired
+savings were 153.45–154.31, 181.08–182.06, 160.76–161.63 and
+158.56–159.34 µs/frame. Their mean of 163.46–164.33 clears the 65 µs
+target. These bounds bracket the sampled process clocks. Run-to-run
+variation is visible in the four separate pairs. Session accounts for
+163.48 µs/frame of the midpoint saving and the peer for 0.42.
+Each control submitted 2,126 render-worker jobs and each overlay submitted
+seven. Every arm completed 2,120 generations with 2,119 predecessor
+releases and zero late slots. The raw-clock replay, checksums and per-arm
+receipts are in `~/.local/state/t331/sustained-panel-cost-01/`.
+
+The fresh niri comparison is staged in
+`~/.local/state/t331/sustained-panel-niri-01/`. From the mini run
+`ssh -t crunch 'bash ~/.local/state/t331/sustained-panel-niri-01/run.sh'`
+in a quiet window. It runs Sophia overlay, niri, niri, Sophia overlay
+on the same 60 Hz output. Both stacks use the same process-clock sampler
+and 2,000 presentation intervals for a continuously repainted 1920×24
+two-buffer CPU panel. Sophia uses its native peer and niri uses a Wayland
+client. The terminal prints combined CPU, the difference and their ratio
+after cleanup. The four arm preflights passed. Offline checks replayed
+the presentation endpoints, checked the process-clock bounds and rejected
+a changed client identity. Live niri results and the merge decision are
+pending.
+
 Launch prepared native CPU campaigns from the mini with
 `ssh -t crunch 'sudo bash ~/dev/sophia/tools/run_cpu_campaign.sh ~/.local/state/t331/PACKAGE'`,
 using the prepared package directory. The CLI waits through VT cleanup and
