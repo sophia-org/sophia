@@ -288,3 +288,56 @@ cannot enforce the required isolation refuses the mode. One portability point
 needs checking before it is relied on: the present custody of shared pixels
 uses Linux memfd seals, and which BSDs offer an equivalent write and size
 exclusion has not been verified against their sources.
+
+## Current resumption, desktop wire census (t347)
+
+A diagnostic native build counts 9P requests at dispatch, encoded replies at
+queueing, deferred and cancelled reads, and request and reply bytes. Role
+means the export implementation. File classes are allowlisted last walk
+components with fixed buckets for setup, unrecognized names and unknown fids.
+The census records no payloads or peer-supplied names.
+
+A physical Session pass records zero, one or multiple dispatched messages.
+Each export service visit measures thread CPU including its poll, counts complete
+messages already in its input buffer, and separates messages completed by the
+first socket read from subsequent reads. The first read can include bytes that
+arrived during the visit. Extra messages decoded by that same read already share
+one syscall. The CPU of visits with several such messages or multiple buffered
+frames on a connection is an opportunity ceiling. It includes work that any
+carrier still has to perform.
+
+The first physical comparison on HDMI-A-2 uses the standard native two-slot
+CPU panel and fixed control/census/census/control order. Costs cover Session
+and peer over 2,000 presentation intervals. Desktop phases add idle, two
+windows, focus, typing, geometry and close. Attribute CPU by export service
+role and traffic by logical file. Measure overhead before drawing conclusions.
+
+Signed diagnostic `664bf0144` is on `diag/t347-wire-census`.
+The reference binary is the verified default native build at `8fa63b578`.
+Its production sources match the reference tree `33f6dfec8`. Both enable the
+qualified panel overlay. The diagnostic uses thread CPU clocks, emits aggregate
+records about once per second and distinguishes work inside the physical owner
+pass from other service. Follow the existing Session logs in the private
+evidence packages for raw input to the reducer.
+
+Each package pins four fresh arms in control/census/census/control order.
+From the mini run
+`ssh -t crunch 'bash ~/.local/state/t331/wire-census-01/run.sh'`
+in a quiet window. The panel postflight checks the standard protocol,
+process identity, native completions, releases, cadence and tty4 restoration.
+Process CPU includes instrumentation overhead. The report brackets totals
+at monotonic interval edges and keeps two per-pair overhead estimates.
+
+Then run
+`ssh -t crunch 'bash ~/.local/state/t331/wire-desktop-01/run.sh'`
+with the Crunch keyboard available and the SSH terminal visible. Each arm
+uses the installed single-head desktop profile and prompts for 12-second
+phases. The operator confirms the window actions after all arms. Idle and
+active Session CPU use process ticks per elapsed second. The uncertainty
+from tick quantization is up to two ticks divided by phase duration for a
+single-arm CPU rate. The desktop workload uses manual actions, so examine
+both repeats and report missed actions or timing variation.
+
+The focused socket and report checks passed. All eight argument and SSH
+preflights passed. Native results are pending operator launch. Keep the
+worktrees and executable pins until both comparisons are reconciled.
