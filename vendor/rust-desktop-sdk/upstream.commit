@@ -1,18 +1,14 @@
-tree 0a83dcc203157fe2a31ef6218c91f42f1e943fe4
-parent 3ec34534b66da46efac089097c929895ac878898
-author Mason Green <mason@greenm01.net> 1794079481 -0500
-committer Mason Green <mason@greenm01.net> 1794079481 -0500
+tree 1e2ac11b57d65fdb0fc49d96948ba0a6526c57c2
+parent 69c980ee54bfb1d056f5a2ed83cae60884b22f0b
+author Mason Green <mason@greenm01.net> 1795989590 -0500
+committer Mason Green <mason@greenm01.net> 1795989590 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCau96+RsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKxcQD/XFRns0N2P62OTgoRu1oO
- qx89gG06fTw/Z/IuGwBysNoA/2pLHKUJZzH92nJUbEbAo7ITIRzaGIQVt3Ivw/tm
- s64L
- =bk30
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCawygVhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLKPwEA+F++Na6OJDEq3XHNsx3j
+ hcEi0HwizpmDJnU/GzQADDsBAItZJI1hCM1ocFLfKARGEhjX4nwCWiz9spQ0SHYZ
+ eGgG
+ =vGRp
  -----END PGP SIGNATURE-----
 
-Apply rustfmt to sophia-image-producer role.rs
-
-0706ea2 landed two expressions outside the pinned rustfmt layout; the host
-runs `cargo fmt --check` over its vendored snapshot, so the drift fails
-the host gate. No behaviour change.
+Select the qualified platform automatically and preserve socket service on resource refusal

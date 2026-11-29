@@ -218,11 +218,15 @@ resource ID. A second Source for a live offer is a protocol fault; a retired ID
 is discarded by the high-water rule above. Retrying after an uncertain send requires an authoritative outcome
 or a new offer; it is never blind replay.
 
-For the first version, the channel carries only Hello and image-source packets;
+The base image channel carries Hello and image-source packets;
 all acknowledgements, admitted-offer refusals, cancellation and releases use the
 9P journal. A packet above the admission high-water mark is closed and counted
 without a per-packet journal event; the first such protocol fault closes the descriptor
 channel. A duplicate or late packet cannot generate another release event.
+An authenticated rev10 bar can separately negotiate control queues over this
+channel. After discovery, Offer conveys the client queue and Ready conveys
+the host queue. Both directions bind the descriptor to the live image grant.
+See the [control ring contract](sophia-control-ring.md).
 Each packet has a fixed little-endian header with total length, version, kind,
 role, connection epoch, channel generation, offer ID and descriptor count. A
 sealed source carries one FD, zero mapping offset, dimensions, tight row stride

@@ -62,6 +62,8 @@ pub enum Fatal {
     Unframeable,
     /// An unauthenticated peer exceeded its outstanding request budget.
     UnattachedRequestLimit,
+    /// The new carrier did not begin with the clunk of the file used for cutover.
+    InvalidBarrierConfirmation,
 }
 
 /// The only dialect this core speaks.
@@ -141,6 +143,7 @@ pub struct Connection<E: Export> {
     /// The request at the front of the input was not received in place
     /// when its header was whole, so it is buffered whole.
     buffered_frame: bool,
+    confirmation_fid: Option<Fid>,
 }
 
 impl<E: Export> Connection<E> {
@@ -162,6 +165,7 @@ impl<E: Export> Connection<E> {
             attached: false,
             in_place: None,
             buffered_frame: false,
+            confirmation_fid: None,
         }
     }
 
@@ -184,6 +188,15 @@ impl<E: Export> Connection<E> {
 
     pub(crate) fn has_pending_wire_input(&self) -> bool {
         !self.input.is_empty() || self.in_place.is_some()
+    }
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn awaits_confirmation(&self) -> bool {
+        self.confirmation_fid.is_some()
     }
 
     /// How many more input bytes this connection will take now. Zero while
@@ -270,7 +283,10 @@ impl<E: Export> Connection<E> {
     /// first, so revocation ends a waiting read.
     pub fn retry_waiting(&mut self, export: &mut E) -> Result<(), Fatal> {
         let mut index = 0;
-        while index < self.waiting.len() {
+        while index < self.waiting.len()
+            && self.confirmation_fid.is_none()
+            && !export.dispatch_paused()
+        {
             let waiting = self.waiting[index];
             if !self.has_room(READ_OVERHEAD as usize + waiting.count as usize) {
                 break;
@@ -321,11 +337,17 @@ impl<E: Export> Connection<E> {
     fn process(&mut self, export: &mut E, input: &[u8], consumed: &mut usize) -> Result<(), Fatal> {
         self.stalled = false;
         loop {
+            if export.dispatch_paused() {
+                return Ok(());
+            }
             let rest = &input[*consumed..];
             let Some(prefix) = rest.first_chunk::<4>() else {
                 return Ok(());
             };
             let length = wire::frame_length(*prefix, self.frame_limit()).map_err(Fatal::Frame)?;
+            if self.confirmation_fid.is_some() && length != wire::HEADER + 4 {
+                return Err(Fatal::InvalidBarrierConfirmation);
+            }
             let Some(frame) = rest.get(..length) else {
                 if E::WRITES_IN_PLACE && self.start_in_place(export, rest, length)? {
                     *consumed += rest.len();
@@ -337,12 +359,18 @@ impl<E: Export> Connection<E> {
             };
             self.admit(export, kind, tag)?;
             let decoded = wire::decode(frame);
+            if let Some(expected) = self.confirmation_fid
+                && !matches!(&decoded, Ok((_, Request::Clunk { fid })) if *fid == expected)
+            {
+                return Err(Fatal::InvalidBarrierConfirmation);
+            }
             if !self.has_room(self.reply_bound(&decoded)) {
                 self.stalled = true;
                 return Ok(());
             }
             *consumed += length;
             self.buffered_frame = false;
+            self.confirmation_fid = None;
             match decoded {
                 Err(malformed) => self.send(tag, &Reply::Lerror(malformed.errno))?,
                 Ok((_, request)) => {
@@ -457,7 +485,11 @@ impl<E: Export> Connection<E> {
             Request::Walk { fid, newfid, names } => self.walk(export, fid, newfid, &names),
             Request::Lopen { fid, flags } => self.open(export, fid, flags),
             Request::Read { fid, offset, count } => {
-                return Ok(self.read(export, tag, fid, offset, count));
+                let reply = self.read(export, tag, fid, offset, count);
+                if export.dispatch_paused() {
+                    self.confirmation_fid = Some(fid);
+                }
+                return Ok(reply);
             }
             Request::Readdir { fid, offset, count } => self.readdir(export, fid, offset, count),
             Request::Write { fid, offset, data } => self.write(export, fid, offset, data),

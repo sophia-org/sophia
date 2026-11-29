@@ -1,0 +1,22 @@
+// Bootstrap on the authenticated panel image channel. Each packet carries one fd.
+protocol "sophia_control_ring_v1" api-version=1 byte-order="little" {
+    discovery "control-ring-v1" role="bar" shell-revision=10 deadline-ms=2000
+    packet "Offer" magic="Q1OF" bytes=48 rights=1
+    packet "Ready" magic="Q1RD" bytes=48 rights=1
+    header {
+        field "total_bytes" type="u32" offset=0 value=48
+        field "magic" type="ascii" offset=4 bytes=4
+        field "connection_epoch" type="u64" offset=8 nonzero=#true
+        field "content_grant_epoch" type="u64" offset=16 nonzero=#true
+        field "channel_generation" type="u64" offset=24 nonzero=#true
+        field "ring_id" type="u64" offset=32 nonzero=#true
+        field "ring_generation" type="u64" offset=40 nonzero=#true
+    }
+    mapping bytes=66048 byte-order="native" atomic-word-bytes=8 {
+        cursor "tail" offset=0 initial=0
+        cursor "head" offset=128 initial=0
+        cursor "wait" offset=256 initial=0 readable=1 writable=2
+        slots offset=384 count=16 stride=4104 payload-bytes=4096
+    }
+    cutover prepare-offset=0 prepare-byte="P" barrier-offset=1 barrier-byte="R" first-request="Tclunk" first-fid="discovery"
+}

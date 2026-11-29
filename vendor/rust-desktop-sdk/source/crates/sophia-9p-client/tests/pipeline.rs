@@ -1550,3 +1550,11 @@ fn a_queued_secret_never_moves_when_later_requests_fill_the_output_buffer() {
     drop(pipeline);
     thread.join().unwrap();
 }
+
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "support/control_ring.rs"]
+mod control_ring;

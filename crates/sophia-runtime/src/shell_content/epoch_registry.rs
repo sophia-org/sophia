@@ -14,6 +14,13 @@ mod owned_ring;
 pub use capture::ContentCaptureAdmissionError;
 pub use image::{CpuImageAdmission, IsbImageAdmission, IsbImageAdmissionError};
 pub use owned_ring::OwnedRingSourceReservation;
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub(crate) use owned_ring::SourceCharge;
 
 pub struct ContentEpochRegistry {
     active: Vec<ContentEpoch>,

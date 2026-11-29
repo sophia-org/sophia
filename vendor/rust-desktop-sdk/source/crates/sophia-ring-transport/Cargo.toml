@@ -8,6 +8,6 @@ rust-version.workspace = true
 publish = false
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { workspace = true, features = ["mm", "std", "event", "net"] }
+rustix = { workspace = true, features = ["fs", "mm", "std", "event", "net"] }
 
-sophia-linux-peer = { path = "../sophia-linux-peer" }
+libc = "0.2"

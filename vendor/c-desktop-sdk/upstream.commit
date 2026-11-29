@@ -1,19 +1,14 @@
-tree bfc9fd511862c7a35d411a749e212b1235009688
-parent 46597795f33568663dbe9154c58376a73175de0d
-author Mason Green <mason@greenm01.net> 1794079331 -0500
-committer Mason Green <mason@greenm01.net> 1794079331 -0500
+tree b2660d2472ffb60daa143b647239c52756cff666
+parent 529bc3ab196b79c0a91fd2a49eaa2fc52f949efb
+author Mason Green <mason@greenm01.net> 1795989590 -0500
+committer Mason Green <mason@greenm01.net> 1795989590 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCau96YxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLoqwD8D6cojuFYLIrS/eYtXRdN
- F9DbHgaQ5biw+zfEFg78m9QBAIG5bURjj/88MVjffi9e8UlsDGUFu5K83lPFehFs
- Sy8K
- =3Ba+
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCawygVhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLhcgEAmXBTo87D7tFOK0QGTE1W
+ 6+0wTSgfABGRqxCBBflrHh0A/0PkbyBM6hy+sV0qgddXP0GKDXUnnBm5qEJYHSGA
+ vX4J
+ =ng+d
  -----END PGP SIGNATURE-----
 
-Pin the publication-hold paragraph of the frame-transactions wire contract
-
-Sophia 7ec29c59 documents that while a lean commit is in flight the host may
-hold its source's successful ResourceStatus and release record back from
-`events` reads until the frame's terminal is journaled. Spec copy and its
-digest updated to the authoritative bytes; no client code changes.
+Negotiate the authenticated rev10 panel control queues in the native C SDK

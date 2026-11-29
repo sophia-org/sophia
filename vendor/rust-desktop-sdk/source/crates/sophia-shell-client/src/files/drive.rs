@@ -199,7 +199,7 @@ impl FileWire {
         for round in 0..MAX_ROUNDS {
             let mut eof = false;
             let result = match &mut budget {
-                Some(budget) => self.pipeline.poll_with_budget(budget),
+                Some(budget) => self.pipeline.poll_with_clock(budget, self.dispatch_time),
                 None => self.pipeline.poll(),
             };
             match result {

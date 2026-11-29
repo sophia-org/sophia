@@ -1108,6 +1108,7 @@ static void cancel_lost_with_session(void)
  * resource differs in ID or only in generation. */
 #include "native_image_adoption.h"
 #include "owned_ring_session.h"
+#include "control_ring_session.h"
 #include "owned_ring_worker.h"
 #include "frame_image_session.h"
 #include "frame_image_fallback.h"
@@ -1134,6 +1135,7 @@ int main(void)
     cancel_races();
     cancel_lost_with_session();
     owned_ring_session();
+    control_ring_session();
     frame_image_session();
     frame_image_transport_failure();
     frame_image_two_slots();

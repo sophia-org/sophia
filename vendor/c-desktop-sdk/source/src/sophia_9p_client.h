@@ -55,6 +55,9 @@ struct sophia_9p_slot {
 };
 struct sophia_9p_client {
     int fd, terminal;
+    struct sophia_9p_ring *ring;
+    uint64_t barrier_serial, confirm_serial;
+    uint16_t barrier_slot;
     uint32_t offered, msize, next_fid;
     uint16_t next_tag, capacity;
     uint64_t serial, completed;

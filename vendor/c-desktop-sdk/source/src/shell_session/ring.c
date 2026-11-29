@@ -1,6 +1,7 @@
 /* Shell r10 owned ring: one registration per connection, slot offers
  * through owned-ring-v1, D4E1 events and store statuses from the journal. */
 #include "internal.h"
+#include "control.h"
 #include "../shell_files/session_internal.h"
 #include "../sophia_shell_image.h"
 #include "../sophia_shell_frame_stream.h"
@@ -703,6 +704,9 @@ void sophia_ss_image_close(struct sophia_ss_image *img)
 {
     if (!img)
         return;
+#if SOPHIA_CONTROL_RING
+    ss_control_close(img);
+#endif
     if (img->started)
         sophia_ip_close(&img->producer);
     /* Sophia's queued readers keep their own reference; ours just ends. */

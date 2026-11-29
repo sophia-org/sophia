@@ -19,7 +19,7 @@ sophia-9p-client = { workspace = true }
 workspace = true
 
 [features]
-experimental-shared-ring = ["dep:sophia-ring-transport"]
+panel-control-ring = ["dep:sophia-ring-transport"]
 
-[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
-sophia-ring-transport = { path = "../sophia-ring-transport", optional = true }
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies]
+sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport", optional = true }

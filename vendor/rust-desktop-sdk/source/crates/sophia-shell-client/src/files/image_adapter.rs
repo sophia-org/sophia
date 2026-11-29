@@ -1275,6 +1275,36 @@ impl ImageAdapter {
             .unwrap_or_default()
     }
 
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn discover_control(
+        &self,
+        wire: &mut FileWire,
+        now: Instant,
+    ) -> Result<(), ShellClientError> {
+        use std::os::fd::AsFd;
+        if self.dma.is_none()
+            && !self.lost
+            && self.ring.as_ref().is_some_and(|r| r.ready())
+            && let (Some(id), Some(socket)) = (self.ring_identity(), self.socket.as_ref())
+        {
+            wire.control_ready(
+                socket.as_fd(),
+                [
+                    id.connection_epoch,
+                    id.content_grant_epoch,
+                    id.channel_generation,
+                    id.ring,
+                    id.generation,
+                ],
+                now,
+            )?;
+        }
+        Ok(())
+    }
     pub fn ring_identity(&self) -> Option<sophia_shell_protocol::shell_files::RingIdentity> {
         self.ring
             .as_ref()

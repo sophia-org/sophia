@@ -100,6 +100,8 @@ pub struct Shared {
 pub struct StaticExport {
     shared: Arc<Mutex<Shared>>,
     pub guarded: bool,
+    pub barrier_next_info: bool,
+    pub barrier_draining: bool,
     /// Model a request changing data observed by an already waiting reader.
     pub publish_sink_writes: bool,
     pub buffered_read: Option<BufferedRead>,
@@ -134,6 +136,9 @@ pub struct Handle {
 }
 
 impl Export for StaticExport {
+    fn dispatch_paused(&self) -> bool {
+        self.barrier_draining
+    }
     const READS_BUFFERED: bool = true;
     type Node = Node;
     type Handle = Handle;
@@ -272,6 +277,9 @@ impl Export for StaticExport {
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
+        if node.name == Name::Info && std::mem::take(&mut self.barrier_next_info) {
+            self.barrier_draining = true;
+        }
         let mut state = self.state();
         state.reads += 1;
         match node.name {

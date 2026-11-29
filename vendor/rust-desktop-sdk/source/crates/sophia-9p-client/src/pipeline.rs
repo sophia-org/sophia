@@ -308,7 +308,38 @@ fn reply_footprint(reply: &Reply) -> usize {
         }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod control;
+
 pub struct Pipeline {
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    upgrade: Option<control::Upgrade>,
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    discovery_done: bool,
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    control_prefix: Option<usize>,
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    ring: Option<sophia_ring_transport::RingStream>,
     stream: UnixStream,
     limits: PipelineLimits,
     msize: u32,
@@ -374,6 +405,30 @@ impl Pipeline {
 
     fn negotiated(stream: UnixStream, limits: PipelineLimits, msize: u32) -> Self {
         Self {
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            ring: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            upgrade: None,
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            discovery_done: false,
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            control_prefix: None,
             stream,
             limits,
             msize,
@@ -712,24 +767,89 @@ impl Pipeline {
     /// credit, including interruption and WouldBlock. Actual bytes spend the
     /// byte allowance. Buffered replies may be decoded even when it is exhausted.
     pub fn poll_with_budget(&mut self, budget: &mut IoBudget) -> Result<(), PipelineError> {
+        self.poll_with_clock(budget, None)
+    }
+
+    /// Use the owner's monotonic time throughout this bounded pass.
+    pub fn poll_with_clock(
+        &mut self,
+        budget: &mut IoBudget,
+        _now: Option<Instant>,
+    ) -> Result<(), PipelineError> {
         if self.poisoned {
             return Err(PipelineError::Poisoned);
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(ring) = &self.ring {
+            if budget.read_calls > 0
+                && budget.read_bytes > 0
+                && !ring
+                    .prepare_wait(true, self.control_writable())
+                    .map_err(io_err)?
+            {
+                budget.read_calls -= 1;
+                match ring.consume_hints(budget.read_bytes) {
+                    Ok(count) => budget.read_bytes -= count,
+                    Err(error) => return Err(self.poison(io_err(error))),
+                }
+            }
+            ring.begin_service();
+        }
         self.write_output(&mut budget.write_bytes, &mut budget.write_calls)?;
         self.read_input(&mut budget.read_bytes, &mut budget.read_calls)?;
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.upgrade.is_some()
+            && let Err(e) = self.advance_control(budget, _now.unwrap_or_else(Instant::now))
+        {
+            return Err(self.poison(e));
+        }
         Ok(())
     }
 
     /// Interest for a level-triggered external event loop. Recompute after
     /// queueing requests, polling or draining replies. A buffered reply needs
     /// service without waiting for another socket edge.
+    fn control_writable(&self) -> bool {
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.control_prefix == Some(0) {
+            return false;
+        }
+        !self.out_buf.is_empty()
+    }
     pub fn io_interest(&self) -> Result<IoInterest, PipelineError> {
         if self.poisoned {
             return Err(PipelineError::Poisoned);
         }
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(ring) = &self.ring {
+            return Ok(IoInterest {
+                readable: true,
+                writable: false,
+                immediate: !self.completed.is_empty()
+                    || ring
+                        .prepare_wait(true, self.control_writable())
+                        .map_err(io_err)?,
+            });
+        }
         Ok(IoInterest {
             readable: true,
-            writable: !self.out_buf.is_empty(),
+            writable: self.control_writable(),
             immediate: !self.completed.is_empty(),
         })
     }
@@ -748,7 +868,7 @@ impl Pipeline {
         if interest.writable {
             flags |= PollFlags::OUT;
         }
-        match poll(&mut [PollFd::new(&self.stream, flags)], Some(&timeout)) {
+        match poll(&mut [PollFd::new(self, flags)], Some(&timeout)) {
             Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
             Err(errno) => Err(io_err(io::Error::from(errno))),
         }
@@ -779,10 +899,10 @@ impl Pipeline {
             let timeout =
                 Timespec::try_from(left).map_err(|_| PipelineError::Limit("deadline overflow"))?;
             let mut flags = PollFlags::IN;
-            if !self.out_buf.is_empty() {
+            if self.io_interest()?.writable {
                 flags |= PollFlags::OUT;
             }
-            let mut fds = [PollFd::new(&self.stream, flags)];
+            let mut fds = [PollFd::new(self, flags)];
             match poll(&mut fds, Some(&timeout)) {
                 Ok(_) => {}
                 Err(rustix::io::Errno::INTR) => continue,
@@ -925,13 +1045,43 @@ impl Pipeline {
                 break;
             }
             let take = self.output_pending().min(*budget);
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let take = take.min(self.control_prefix.unwrap_or(usize::MAX));
+            if take == 0 {
+                break;
+            }
             *calls -= 1;
-            match self
-                .stream
-                .write(&self.out_buf[self.out_start..self.out_start + take])
-            {
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let writer: &mut dyn Write = if let Some(ring) = &mut self.ring {
+                ring
+            } else {
+                &mut self.stream
+            };
+            #[cfg(not(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            )))]
+            let writer = &mut self.stream;
+            match writer.write(&self.out_buf[self.out_start..self.out_start + take]) {
                 Ok(0) => return Err(self.poison(PipelineError::Io(io::ErrorKind::WriteZero))),
                 Ok(count) => {
+                    #[cfg(all(
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    if let Some(prefix) = &mut self.control_prefix {
+                        *prefix -= count;
+                    }
                     self.record_output_write(count);
                     *budget -= count;
                 }
@@ -979,7 +1129,23 @@ impl Pipeline {
             let mut chunk = [0u8; READ_CHUNK];
             let want = chunk.len().min(*budget);
             *calls -= 1;
-            match self.stream.read(&mut chunk[..want]) {
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let reader: &mut dyn Read = if let Some(ring) = &mut self.ring {
+                ring
+            } else {
+                &mut self.stream
+            };
+            #[cfg(not(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            )))]
+            let reader = &mut self.stream;
+            match reader.read(&mut chunk[..want]) {
                 Ok(0) => return Err(self.poison(PipelineError::Io(io::ErrorKind::UnexpectedEof))),
                 Ok(count) => {
                     self.in_buf.extend_from_slice(&chunk[..count]);
@@ -1240,6 +1406,15 @@ impl Pipeline {
         if !self.poisoned {
             self.poisoned = true;
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            {
+                self.upgrade = None;
+                self.ring = None;
+            }
         }
         error
     }
@@ -1257,6 +1432,14 @@ impl Pipeline {
 
 impl AsFd for Pipeline {
     fn as_fd(&self) -> BorrowedFd<'_> {
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(ring) = &self.ring {
+            return ring.poll_source(true, self.control_writable());
+        }
         self.stream.as_fd()
     }
 }

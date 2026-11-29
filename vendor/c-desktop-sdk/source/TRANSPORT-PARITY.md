@@ -109,3 +109,17 @@ the independently built C `metadata_peer` over a supplied stream and checks
 the same attributes and directory listing. Exact revisions, executable hashes
 and run results belong in Sophia's t333 note.
 
+
+## Rev10 panel control ring
+
+The Linux rev10 bar discovers `control-ring-v1` after its owned pixel ring is
+ready. Setup uses the authenticated image descriptor channel and has a two-second
+deadline. The two queue mappings live with the connection. Existing fids and
+outstanding journal reads survive the ordered handoff. A missing discovery file
+keeps the socket usable. An ambiguous cutover terminates the connection.
+
+Rust exposes `ShellConnection::uses_control_ring`. C exposes
+`sophia_ss_image_uses_control_ring`. The result becomes true after the mapped
+Rclunk. Use the session and image readiness APIs and the earliest deadline.
+Rebuild C and FFI callers against the new caller-allocated structures.
+The wire layouts and mapping ownership are pinned in spec/sophia-control-ring.md.

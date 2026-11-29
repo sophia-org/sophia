@@ -3,6 +3,30 @@ use super::*;
 fn pipeline() -> Pipeline {
     let (stream, _peer) = UnixStream::pair().unwrap();
     Pipeline {
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        ring: None,
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        upgrade: None,
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        discovery_done: false,
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        control_prefix: None,
         stream,
         limits: PipelineLimits::default(),
         msize: PipelineLimits::default().msize,

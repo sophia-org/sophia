@@ -54,19 +54,26 @@ impl RingStream {
     /// Consume a real socket readiness observation. Work already in the
     /// shared queue can be serviced without a read syscall.
     pub fn consume_notification(&self) -> io::Result<()> {
+        self.consume_hints(256).map(|_| ())
+    }
+
+    pub fn consume_hints(&self, limit: usize) -> io::Result<usize> {
         let mut hints = [0; 256];
-        match (&self.bell).read(&mut hints) {
+        if limit == 0 {
+            return Ok(0);
+        }
+        match (&self.bell).read(&mut hints[..limit.min(256)]) {
             Ok(0) if self.remaining.is_empty() && self.endpoint.occupied(false)? == 0 => {
                 Err(io::ErrorKind::UnexpectedEof.into())
             }
-            Ok(_) => Ok(()),
+            Ok(n) => Ok(n),
             Err(e)
                 if matches!(
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                Ok(())
+                Ok(0)
             }
             Err(e) => Err(e),
         }

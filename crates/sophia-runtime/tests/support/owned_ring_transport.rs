@@ -499,9 +499,9 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             "terminal status must arrive before its SlotReleased"
         );
         // On the socket-only host, feature discovery must leave this session usable.
-        #[cfg(not(feature = "experimental-shared-ring"))]
+        #[cfg(not(feature = "panel-control-ring"))]
         assert_eq!(
-            wire.peer.walk_reply(81, b"ring-barrier"),
+            wire.peer.walk_reply(81, b"control-ring-v1"),
             (
                 7,
                 rustix::io::Errno::NOENT
@@ -528,11 +528,12 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             "success status must arrive before its SlotReleased"
         );
         #[cfg(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         ))]
-        check_control_ring(wire.peer);
+        check_control_ring(wire.peer, socket.as_fd());
     });
     let mut owner = OwnedCopyOwner::default();
     let mut worker = IsbValidationWorker::new(4, 4 << 20).unwrap();
@@ -689,27 +690,37 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
 }
 
 #[cfg(all(
-    feature = "experimental-shared-ring",
+    feature = "panel-control-ring",
     target_os = "linux",
-    target_pointer_width = "64"
+    target_pointer_width = "64",
+    target_has_atomic = "64"
 ))]
-fn check_control_ring(mut peer: raw::Peer) {
-    use sophia_ring_transport::{Local, Notification, RingStream, handshake};
+fn check_control_ring(mut peer: raw::Peer, side: std::os::fd::BorrowedFd<'_>) {
+    use sophia_ring_transport::{Local, Notification, RingStream, packet::Direction};
     use std::io::{Read, Write};
-    peer.open(81, b"ring-barrier", 0);
-    let read = [
-        81_u32.to_le_bytes().as_slice(),
-        &1_u64.to_le_bytes(),
-        &1_u32.to_le_bytes(),
-    ]
-    .concat();
+    peer.open(81, b"control-ring-v1", 0);
+    let read = |offset: u64| {
+        [
+            81_u32.to_le_bytes().as_slice(),
+            &offset.to_le_bytes(),
+            &1_u32.to_le_bytes(),
+        ]
+        .concat()
+    };
     assert_eq!(
-        peer.rpc(116, &read).unwrap(),
-        (117, [1, 0, 0, 0, b'R'].to_vec())
+        peer.rpc(116, &read(0)).unwrap(),
+        (117, vec![1, 0, 0, 0, b'P'])
     );
-    let socket = peer.into_stream();
     let (local, file) = Local::create().unwrap();
-    handshake::send_mapping(&socket, &file).unwrap();
+    let id = identity();
+    let words = [
+        id.grant.connection_epoch,
+        id.grant.content_grant_epoch,
+        id.channel,
+        id.ring,
+        id.generation,
+    ];
+    Direction::Offer.send(side, words, &file).unwrap();
     let timeout = rustix::event::Timespec {
         tv_sec: 2,
         tv_nsec: 0,
@@ -727,16 +738,21 @@ fn check_control_ring(mut peer: raw::Peer) {
             1
         )
     };
-    use std::os::fd::AsFd;
-    wait(socket.as_fd());
-    let (n, remote) = handshake::receive_mapping(&socket, &mut [0]).unwrap();
-    assert_eq!(n, 0);
-    let mut ring = RingStream::new(
-        local.connect(&remote.unwrap()).unwrap(),
-        socket,
-        Notification::WaitingPeer,
-    )
-    .unwrap();
+    wait(side);
+    let mut msg = crate::image_channel::receive_image_datagram(side)
+        .unwrap()
+        .unwrap();
+    assert_eq!(msg.bytes(), Direction::Ready.packet(words).unwrap());
+    assert_eq!(msg.descriptor_count(), 1);
+    let endpoint = local
+        .connect(&msg.take_descriptor(0).unwrap().into())
+        .unwrap();
+    assert_eq!(
+        peer.rpc(116, &read(1)).unwrap(),
+        (117, vec![1, 0, 0, 0, b'R'])
+    );
+    let mut ring =
+        RingStream::new(endpoint, peer.into_stream(), Notification::WaitingPeer).unwrap();
     ring.write_all(&[11, 0, 0, 0, 120, 1, 0, 81, 0, 0, 0])
         .unwrap();
     let mut reply = [0; 7];

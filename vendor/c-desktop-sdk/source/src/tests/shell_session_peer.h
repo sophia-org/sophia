@@ -3,6 +3,7 @@
  * answered as they arrive except where a test holds them; events come only
  * from the scripted journal. */
 #include "../sophia_shell_session.h"
+#include "../nine_p/ring.h"
 #include "shell_files_vectors.h"
 #include <assert.h>
 #include <poll.h>
@@ -14,7 +15,7 @@
 
 enum { F_NONE, F_ROOT, F_API, F_EVENTS, F_TX, F_SUBMIT, F_ACK, F_LIMITS, F_OUTPUTS, F_UPLOAD,
        F_CATALOG, F_INDICATORS, F_DESCRIPTORS, F_TABS, F_SHORTCUTS, F_IMAGE_CHANNEL,
-       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_OWNED_RING, F_FRAME_SUBMIT };
+       F_IMAGE_LIMITS, F_IMAGE_FORMATS, F_OWNED_RING, F_FRAME_SUBMIT, F_CONTROL_RING };
 /* ACCEPT: Rwrite then Submitted. SILENT: Rwrite only. HOLD: no reply.
  * ERROR: Rlerror. CUSTODY: Submitted journaled while the Rwrite is held. */
 enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
@@ -22,6 +23,8 @@ enum { P_ACCEPT, P_SILENT, P_HOLD, P_ERROR, P_CUSTODY };
 #define OUTPUTS_QID 0x77u
 struct peer {
     int fd;
+    struct sophia_9p_ring *prepared_ring, *mapped_ring;
+    unsigned control_clunks, control_mode;
     int attached_only;
     uint8_t in[16384];
     size_t in_used;
@@ -122,7 +125,12 @@ static inline void peer_send(struct peer *p, unsigned type, uint16_t tag, const 
     if (n)
         memcpy(b + 7, body, n);
     while (at < n + 7) {
-        r = send(p->fd, b + at, n + 7 - at, MSG_DONTWAIT | MSG_NOSIGNAL);
+#if SOPHIA_CONTROL_RING
+        if (p->mapped_ring)
+            r = p9_ring_send(p->mapped_ring, p->fd, b + at, n + 7 - at);
+        else
+#endif
+            r = send(p->fd, b + at, n + 7 - at, MSG_DONTWAIT | MSG_NOSIGNAL);
         assert(r > 0);
         at += (size_t)r;
     }
@@ -343,7 +351,7 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
                                         "submit", "ack",    "limits", "outputs", "upload",
                                         "catalog", "indicators", "descriptors", "tabs", "shortcuts",
                                         "image-channel", "image-limits", "image-formats",
-                                        "owned-ring-v1", "frame-submit"};
+                                        "owned-ring-v1", "frame-submit", "control-ring-v1"};
     uint8_t type = m[4], b[16384], file;
     uint16_t tag = (uint16_t)peer_get(m + 5, 2);
     const uint8_t *body = m + 7;
@@ -370,6 +378,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
     case 110:
         count = (uint32_t)peer_get(body + 8, 2);
         n = (size_t)peer_get(body + 10, 2);
+        if (!p->control_mode && count == 1 && n == 15 && !memcmp(body + 12, "control-ring-v1", n)) {
+            peer_error(p, tag, 2);
+            return;
+        }
         if (count == 1 && n == 17 && !memcmp(body + 12, "transaction-reuse", 17)) {
             p->reuse_probes++;
             if (!p->reusable || p->reuse_lookup_error) {
@@ -440,6 +452,10 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         peer_send(p, 13, tag, b, 17);
         return;
     case 120:
+        if (peer_file(p, (uint32_t)peer_get(body, 4)) == F_CONTROL_RING) {
+            assert((p->mapped_ring || p->control_mode == 5) && !p->control_clunks);
+            p->control_clunks++;
+        }
         if (peer_file(p, (uint32_t)peer_get(body, 4)) == F_UPLOAD)
             p->upload_clunks++;
         if (peer_file(p, (uint32_t)peer_get(body, 4)) == F_OWNED_RING)
@@ -455,6 +471,20 @@ static inline void peer_request(struct peer *p, const uint8_t *m, size_t size)
         file = peer_file(p, (uint32_t)peer_get(body, 4));
         offset = peer_get(body + 4, 8);
         count = (uint32_t)peer_get(body + 12, 4);
+        if (file == F_CONTROL_RING) {
+            assert(count == 1 && offset <= 1 && !p->mapped_ring);
+            if (p->control_mode == 5) { peer_error(p, tag, 11); return; }
+            if (offset && p->control_mode == 2) { shutdown(p->fd, SHUT_RDWR); return; }
+            peer_put(b, 1, 4);
+            b[4] = offset ? 'R' : 'P';
+            peer_send(p, 117, tag, b, 5);
+            if (offset) {
+                assert(p->prepared_ring && p->event_held);
+                p->mapped_ring = p->prepared_ring;
+                if (p->control_mode == 3) shutdown(p->fd, SHUT_RDWR);
+            }
+            return;
+        }
         if (file == F_EVENTS) {
             assert(!p->event_held && offset <= p->journal_used);
             p->event_held = 1;
@@ -575,7 +605,12 @@ static inline void peer_pump(struct peer *p)
     ssize_t r;
     size_t n;
     for (;;) {
-        r = recv(p->fd, p->in + p->in_used, sizeof(p->in) - p->in_used, MSG_DONTWAIT);
+#if SOPHIA_CONTROL_RING
+        if (p->mapped_ring)
+            r = p9_ring_recv(p->mapped_ring, p->fd, p->in + p->in_used, sizeof(p->in) - p->in_used);
+        else
+#endif
+            r = recv(p->fd, p->in + p->in_used, sizeof(p->in) - p->in_used, MSG_DONTWAIT);
         if (r <= 0)
             break;
         p->in_used += (size_t)r;

@@ -134,7 +134,17 @@ struct sophia_ss_image_ring {
     uint8_t control_bytes[SOPHIA_OR_OFFER_BYTES];
     uint8_t control_used;
 };
+#include "sophia_9p_ring.h"
+struct sophia_ss_control {
+    struct sophia_9p_ring queues;
+    struct sophia_9p_handle request;
+    struct sophia_or_identity identity;
+    uint64_t deadline;
+    uint32_t fid;
+    int fd, phase;
+};
 struct sophia_ss_image {
+    struct sophia_ss_control control;
     struct sophia_ss_image_config config;
     struct sophia_ip producer;
     struct sophia_ss *session;
@@ -147,6 +157,8 @@ struct sophia_ss_image {
     uint8_t limits[SOPHIA_SS_IMAGE_LIMITS_BYTES];
     struct sophia_ss_image_ring ring;
 };
+/* True after the authenticated 9P carrier handoff has been confirmed. */
+int sophia_ss_image_uses_control_ring(const struct sophia_ss_image *);
 
 /* Validates and copies config; touches no session. */
 int sophia_ss_image_init(struct sophia_ss_image *, const struct sophia_ss_image_config *);

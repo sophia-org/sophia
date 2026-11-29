@@ -1,11 +1,13 @@
 //! Exercise the mapped queues in separate address spaces with real doorbells.
-#![cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#![cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+use sophia_ring_transport::packet::Direction;
 use sophia_ring_transport::{Endpoint, Local, SLOT_BYTES};
-use std::fs::File;
-use std::io::{ErrorKind, IoSlice, Read, Write};
-use std::mem::MaybeUninit;
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Command;
@@ -25,29 +27,21 @@ fn wait(stream: &UnixStream) {
     );
 }
 
-fn connect(socket: &UnixStream) -> Endpoint {
+fn connect(mut socket: &UnixStream) -> Endpoint {
     let (local, file) = Local::create().unwrap();
-    let fds = [file.as_fd()];
-    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-    let mut control = SendAncillaryBuffer::new(&mut space);
-    assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
-    assert_eq!(
-        sendmsg(
-            socket,
-            &[IoSlice::new(b"R")],
-            &mut control,
-            SendFlags::NOSIGNAL
-        )
-        .unwrap(),
-        1
-    );
+    Direction::Offer
+        .send(socket.as_fd(), [1; 5], &file)
+        .unwrap();
     wait(socket);
-    let mut marker = [0];
-    let mut msg = sophia_linux_peer::receive_rights(socket.as_fd(), &mut marker).unwrap();
-    assert_eq!((msg.bytes, msg.count, marker), (1, 1, *b"R"));
-    local
-        .connect(&File::from(msg.descriptors[0].take().unwrap()))
-        .unwrap()
+    let peer = Direction::Offer.receive(socket.as_fd(), [1; 5]).unwrap();
+    let endpoint = local.connect(&peer).unwrap();
+    // Neither process may publish until both have checked the initial cursors.
+    socket.write_all(b"A").unwrap();
+    wait(socket);
+    let mut ready = [0];
+    socket.read_exact(&mut ready).unwrap();
+    assert_eq!(ready, *b"A");
+    endpoint
 }
 
 fn receive(ep: &mut Endpoint, mut socket: &UnixStream, value: u64) {

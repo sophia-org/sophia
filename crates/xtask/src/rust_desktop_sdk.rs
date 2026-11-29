@@ -33,6 +33,11 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "spec/sophia-image-channel.md",
         "docs/sophia-image-channel.md",
     ),
+    ("spec/sophia-control-ring.md", "docs/sophia-control-ring.md"),
+    (
+        "spec/sophia-control-ring-v1.kdl",
+        "protocol/sophia-control-ring-v1.kdl",
+    ),
     ("spec/sophia-owned-ring.md", "docs/sophia-owned-ring.md"),
     (
         "spec/sophia-owned-ring-v1.kdl",

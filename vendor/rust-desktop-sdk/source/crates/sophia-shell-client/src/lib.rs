@@ -453,6 +453,15 @@ impl ShellConnection {
     /// then (or sooner, once an event is consumed). `None` when nothing waits.
     pub fn wake_deadline(&self) -> Option<std::time::Instant> {
         let session = self.wire.wake_deadline();
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let session = session
+            .into_iter()
+            .chain(self.wire.control_deadline())
+            .min();
         let image = self
             .image
             .as_ref()
@@ -493,7 +502,7 @@ impl ShellConnection {
         let handled = self.journal_progress().handled;
         self.wire.arm_event_reads();
         self.poll_io()?;
-        if !self.inbox.is_empty() || self.journal_progress().handled != handled {
+        if self.io_interest()?.immediate || self.journal_progress().handled != handled {
             return Ok(());
         }
         let maximum = self.wake_deadline().map_or(maximum, |deadline| {
@@ -516,6 +525,12 @@ impl ShellConnection {
                 flags |= PollFlags::OUT;
             }
             let image_events = adapter.poll_events();
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let image_events = image_events | self.wire.control_events();
             let session_fd = self.wire.as_fd();
             let mut fds = [
                 PollFd::new(&session_fd, flags),
@@ -743,6 +758,26 @@ impl ShellConnection {
         self.image.as_ref()
     }
 
+    /// Whether the authenticated connection completed its control-ring cutover.
+    pub fn uses_control_ring(&self) -> bool {
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            self.wire.uses_control_ring()
+        }
+        #[cfg(not(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        {
+            false
+        }
+    }
+
     /// The image channel socket, for external readiness loops. The
     /// session socket remains available through `AsFd`; neither
     /// interest is folded onto the other descriptor.
@@ -758,7 +793,16 @@ impl ShellConnection {
         Ok(Some(ImageReadiness {
             session: self.io_interest()?,
             image_fd: adapter.poll_fd(),
-            image_events: adapter.poll_events(),
+            image_events: {
+                let flags = adapter.poll_events();
+                #[cfg(all(
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                let flags = flags | self.wire.control_events();
+                flags
+            },
         }))
     }
 
@@ -909,9 +953,21 @@ impl ShellConnection {
         Ok(admission.first)
     }
 
-    fn image_tick(&mut self, now: std::time::Instant) -> Result<(), ShellClientError> {
+    fn image_tick(
+        &mut self,
+        now: std::time::Instant,
+        _can_discover: bool,
+    ) -> Result<(), ShellClientError> {
         if let Some(adapter) = &mut self.image {
             adapter.tick(&mut self.wire, &self.ledger, now)?;
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            if _can_discover && self.welcome.selected_revision == 10 {
+                adapter.discover_control(&mut self.wire, now)?;
+            }
         }
         Ok(())
     }
@@ -932,7 +988,7 @@ impl ShellConnection {
             .wire
             .poll_io(&mut self.output, &mut self.inbox, &mut self.ledger, None);
         if result.is_ok() {
-            self.image_tick(now)?;
+            self.image_tick(now, true)?;
         }
         result
     }
@@ -968,7 +1024,7 @@ impl ShellConnection {
             Some((now, byte_budget)),
         );
         if result.is_ok() {
-            self.image_tick(now)?;
+            self.image_tick(now, byte_budget >= 48)?;
         }
         result
     }

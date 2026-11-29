@@ -30,6 +30,7 @@ const HEAD: usize = 128;
 const WAIT: usize = 256;
 const DATA: usize = 384;
 const SIZE: usize = DATA + SLOTS * STRIDE;
+pub const MAPPING_BYTES: usize = SIZE;
 const READABLE: u64 = 1;
 const WRITABLE: u64 = 2;
 
@@ -111,6 +112,12 @@ impl Local {
                 0,
             )?)
         };
+        if [HEAD, TAIL, WAIT]
+            .iter()
+            .any(|&offset| word(&peer, offset).load(Ordering::SeqCst) != 0)
+        {
+            return Err(invalid());
+        }
         Ok(Endpoint {
             local: self,
             peer,
@@ -207,9 +214,10 @@ impl Endpoint {
     }
 }
 
-pub mod handshake;
 mod stream;
 pub use stream::{Notification, RingStream};
 
+pub mod packet;
+mod rights;
 #[path = "../tests/support/validation.rs"]
 mod validation;

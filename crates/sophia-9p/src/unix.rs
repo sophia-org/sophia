@@ -77,9 +77,10 @@ pub struct Refused {
 struct Slot<E: Export> {
     stream: UnixStream,
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     ring: Option<sophia_ring_transport::RingStream>,
     connection: Connection<E>,
@@ -238,9 +239,10 @@ impl<E: Export> Server<E> {
         self.slots.push(Slot {
             stream,
             #[cfg(all(
-                feature = "experimental-shared-ring",
+                feature = "panel-control-ring",
                 target_os = "linux",
-                target_pointer_width = "64"
+                target_pointer_width = "64",
+                target_has_atomic = "64"
             ))]
             ring: None,
             connection: Connection::new(id, peer, self.limits),
@@ -251,9 +253,10 @@ impl<E: Export> Server<E> {
 
     /// Only the role owner can begin this sideband exchange on its admitted connection.
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     pub fn barrier_socket(&self, id: ConnectionId) -> io::Result<&UnixStream> {
         self.slots
@@ -263,13 +266,32 @@ impl<E: Export> Server<E> {
             .ok_or(io::ErrorKind::NotConnected.into())
     }
 
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub fn barrier_output_drained(&self, id: ConnectionId) -> io::Result<bool> {
+        let slot = self
+            .slots
+            .iter()
+            .find(|s| s.connection.id() == id)
+            .ok_or(io::ErrorKind::NotConnected)?;
+        if slot.connection.has_pending_wire_input() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(slot.connection.output().is_empty())
+    }
+
     /// The authenticated caller owns cutover: it must have stopped socket
     /// writes at a request boundary and acknowledged the final socket reply.
     /// Waiting reads and fids stay in this same Connection.
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     pub fn install_ring_after_barrier(
         &mut self,
@@ -281,7 +303,13 @@ impl<E: Export> Server<E> {
             .iter_mut()
             .find(|slot| slot.connection.id() == id)
             .ok_or(io::ErrorKind::NotConnected)?;
+        if !slot.connection.awaits_confirmation() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         if slot.ring.is_some() || slot.connection.has_pending_wire_input() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        if !slot.connection.output().is_empty() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         slot.ring = Some(ring);
@@ -345,9 +373,10 @@ impl<E: Export> Server<E> {
         for (slot, flags) in self.slots.iter_mut().zip(readiness.slots.as_slice()) {
             if flags.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
                 #[cfg(all(
-                    feature = "experimental-shared-ring",
+                    feature = "panel-control-ring",
                     target_os = "linux",
-                    target_pointer_width = "64"
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
                 ))]
                 if let Some(ring) = &slot.ring {
                     let interests = Self::slot_interests(slot);
@@ -459,9 +488,10 @@ impl<E: Export> Server<E> {
 
     fn slot_poll_fd(slot: &Slot<E>) -> PollFd<'_> {
         #[cfg(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         ))]
         if let Some(ring) = &slot.ring {
             let interests = Self::slot_interests(slot);
@@ -478,9 +508,10 @@ impl<E: Export> Server<E> {
 
     fn poll_interests(slot: &Slot<E>) -> PollFlags {
         #[cfg(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         ))]
         if slot.ring.is_some() {
             return PollFlags::IN;
@@ -614,18 +645,20 @@ impl<E: Export> Server<E> {
     ) -> Option<(usize, usize)> {
         // A write received in place reads straight into its destination.
         #[cfg(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         ))]
         let stream: &mut dyn Read = match &mut slot.ring {
             Some(ring) => ring,
             None => &mut slot.stream,
         };
         #[cfg(not(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         )))]
         let stream = &mut slot.stream;
         if let Some(target) = slot.connection.in_place_target(export) {
@@ -709,9 +742,10 @@ impl<E: Export> Server<E> {
         while !slot.ended && !slot.connection.output().is_empty() {
             let result = slot.connection.write_output(export, |bytes| {
                 #[cfg(all(
-                    feature = "experimental-shared-ring",
+                    feature = "panel-control-ring",
                     target_os = "linux",
-                    target_pointer_width = "64"
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
                 ))]
                 if let Some(ring) = &mut slot.ring {
                     return ring.write(bytes);

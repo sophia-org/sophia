@@ -194,6 +194,13 @@ impl OwnedCopyOwner {
         }
         self.setup_deadline = None;
         if let Some(files) = transport.files_mut() {
+            #[cfg(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            files.reserve_control_memory(epochs)?;
             let before = files.export().owned_publication_sequence();
             let setup = files.export_mut().service_owned_ring_setup(epochs, instant);
             if before != files.export().owned_publication_sequence() {

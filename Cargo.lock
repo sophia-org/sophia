@@ -1332,6 +1332,7 @@ version = "0.4.0"
 dependencies = [
  "rustix",
  "sophia-9p-records",
+ "sophia-ring-transport",
 ]
 
 [[package]]
@@ -1632,10 +1633,10 @@ dependencies = [
 
 [[package]]
 name = "sophia-ring-transport"
-version = "0.1.0"
+version = "0.4.0"
 dependencies = [
+ "libc",
  "rustix",
- "sophia-linux-peer",
 ]
 
 [[package]]

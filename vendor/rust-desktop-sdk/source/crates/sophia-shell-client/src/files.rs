@@ -210,6 +210,12 @@ pub(crate) struct FileWire {
     revision: u16,
     frame_max_bytes: usize,
     /// Session's pre-admitted API role; bit 0 on a content bar is not enough.
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    panel: bool,
     descriptor: bool,
     native_launcher: bool,
     root: Fid,
@@ -740,5 +746,34 @@ impl FileWire {
 
     pub(crate) fn cancel_encoded(&mut self) {
         self.staged.clear();
+    }
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+impl FileWire {
+    pub(crate) fn control_ready(
+        &mut self,
+        side: std::os::fd::BorrowedFd<'_>,
+        id: [u64; 5],
+        now: Instant,
+    ) -> Result<(), ShellClientError> {
+        if self.panel {
+            self.pipeline
+                .discover_control_ring(self.root, side, id, now)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn control_events(&self) -> sophia_image_producer::ReadyEvents {
+        sophia_image_producer::ReadyEvents(self.pipeline.control_interest().bits())
+    }
+    pub(crate) fn control_deadline(&self) -> Option<Instant> {
+        self.pipeline.control_deadline()
+    }
+    pub(crate) fn uses_control_ring(&self) -> bool {
+        self.pipeline.uses_control_ring()
     }
 }

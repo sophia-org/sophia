@@ -1337,3 +1337,5 @@ is required, refuse that capability. Metadata-only r1–r8 profiles remain
 unchanged. Neither revision nor capability is inferred from the other. Lock
 r2 and DMA-BUF retain their separate contracts. The parked overview proposal
 must use a later allocation; it does not own r10 or bit 15.
+
+For eligible Linux rev10 panels, the optional [control ring](sophia-control-ring.md) bootstraps on the authenticated image descriptor channel. Both queue descriptors travel on that channel.

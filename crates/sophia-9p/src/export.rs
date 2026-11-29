@@ -137,6 +137,11 @@ pub enum ReadOutcome {
 /// replaced fid, a new version negotiation or disconnect. Release cannot be
 /// refused.
 pub trait Export {
+    /// Pause dispatch and waiting-read retries while an ordered transport barrier drains.
+    fn dispatch_paused(&self) -> bool {
+        false
+    }
+
     type Node: Clone + Eq;
     type Handle;
 

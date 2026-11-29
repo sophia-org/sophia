@@ -262,6 +262,12 @@ struct Handshake {
     ack: Fid,
     iounit: u32,
     epoch: u64,
+    #[cfg(all(
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    panel: bool,
     descriptor: bool,
     native: bool,
     bytes: Vec<u8>,
@@ -310,6 +316,12 @@ impl Handshake {
             ack: Fid::NOFID,
             iounit: 0,
             epoch: 0,
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel: false,
             descriptor: false,
             native: false,
             bytes: Vec::new(),
@@ -488,6 +500,14 @@ impl Handshake {
                 if self.bytes.contains(&b'\n') {
                     let (epoch, role) = crate::parse_files_api(&self.bytes)?;
                     self.epoch = epoch;
+                    #[cfg(all(
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    {
+                        self.panel = role == "bar";
+                    }
                     self.descriptor = role == "descriptor";
                     self.native = role == "launcher";
                     self.candidate = encode_shell_file_negotiate(
@@ -656,6 +676,12 @@ impl Handshake {
             capabilities: welcome.capabilities,
             revision: welcome.selected_revision,
             frame_max_bytes: super::frames::frame_max_bytes(&self.inbox),
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel: self.panel,
             descriptor: self.descriptor,
             native_launcher: self.native,
             root: self.root,

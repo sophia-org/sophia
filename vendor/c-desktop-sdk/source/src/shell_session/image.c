@@ -1,6 +1,7 @@
 /* The ISB image adapter: discovery through the session's 9P
  * wire, producer attach, journal routing and ImageBegin tickets. */
 #include "internal.h"
+#include "control.h"
 #include "../shell_files/session_internal.h"
 #include "../sophia_shell_image.h"
 #include "../sophia_shell_frames.h"
@@ -90,6 +91,9 @@ short sophia_ss_image_poll_events(const struct sophia_ss_image *img)
     if (!img || !img->started)
         return 0;
     events = sophia_ip_poll_events(&img->producer);
+#if SOPHIA_CONTROL_RING
+    events |= ss_control_events(img);
+#endif
     if (events && ss_ring_poll_out(img))
         events |= POLLOUT;
     return events;
@@ -101,6 +105,13 @@ int64_t sophia_ss_image_timeout(const struct sophia_ss_image *img, uint64_t now_
     if (!img || !img->started)
         return -1;
     t = sophia_ip_timeout(&img->producer, now_ms);
+#if SOPHIA_CONTROL_RING
+    if (ss_control_pending(img)) {
+        int64_t left = img->control.deadline > now_ms ? (int64_t)(img->control.deadline - now_ms) : 0;
+        if (t < 0 || left < t)
+            t = left;
+    }
+#endif
     if (ss_ring_active(img)) {
         int64_t ring = ss_ring_timeout(img, now_ms);
         if (ring >= 0 && (t < 0 || ring < t))
@@ -311,6 +322,9 @@ void ss_image_drive(struct sophia_ss *s, uint64_t now)
     if (ss_ring_active(img) && img->stage == STAGE_RUNNING && !ss_final(s))
         ss_ring_drive(img, now);
     if ((ss_final(s) || img->lost) && img->started) {
+#if SOPHIA_CONTROL_RING
+        ss_control_close(img);
+#endif
         sophia_ip_journal_lost(&img->producer);
         if (ss_ring_active(img))
             ss_ring_lost(img);
@@ -380,9 +394,21 @@ int sophia_ss_image_dispatch(struct sophia_ss_image *img, short revents, uint64_
         return -(int)SOPHIA_IPR_ARGUMENT;
     if (!img->started)
         return 0;
+#if SOPHIA_CONTROL_RING
+    if (ss_control_side(img, &revents, now_ms)) {
+        sophia_ss_close(img->session);
+        return -(int)SOPHIA_IPR_CLOSED;
+    }
+#endif
     r = sophia_ip_dispatch(&img->producer, revents, now_ms);
     if (r >= 0)
         ss_image_drive(img->session, now_ms);
+#if SOPHIA_CONTROL_RING
+    if (r >= 0 && ss_control_pending(img) && ss_control_drive(img, now_ms)) {
+        sophia_ss_close(img->session);
+        return -(int)SOPHIA_IPR_CLOSED;
+    }
+#endif
     return r;
 }
 

@@ -74,9 +74,10 @@ pub(in crate::shell_transport) enum Node {
     Transaction,
     TransactionReuse,
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     RingBarrier,
     FrameSubmit,
@@ -123,9 +124,10 @@ impl Node {
             Self::OwnedRing => 23,
             Self::FrameSubmit => 24,
             #[cfg(all(
-                feature = "experimental-shared-ring",
+                feature = "panel-control-ring",
                 target_os = "linux",
-                target_pointer_width = "64"
+                target_pointer_width = "64",
+                target_has_atomic = "64"
             ))]
             Self::RingBarrier => 25,
         }
@@ -152,6 +154,13 @@ const NODE_QIDS: u64 = 32;
 
 pub(in crate::shell_transport) enum Handle {
     Plain,
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Control(u64),
     Transaction(u64),
     ReusableTransaction(u64),
     /// A pinned snapshot object: immutable, whatever is published later.
@@ -225,19 +234,24 @@ pub(in crate::shell_transport) struct ShellFiles {
     epoch: u64,
     api: Vec<u8>,
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
-    pub(super) ring_barrier: Option<(
-        crate::owned_ring_protocol::Identity,
-        sophia_ring_transport::Notification,
-        Instant,
-    )>,
+    pub(super) upgrade: Option<super::control::Upgrade>,
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    panel: bool,
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     pub(super) ring_installed: bool,
     connection: Option<ConnectionId>,
@@ -301,15 +315,18 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> ReadOutcome {
 
 impl ShellFiles {
     #[cfg(all(
-        feature = "experimental-shared-ring",
+        feature = "panel-control-ring",
         target_os = "linux",
-        target_pointer_width = "64"
+        target_pointer_width = "64",
+        target_has_atomic = "64"
     ))]
     fn ring_eligible(&self) -> bool {
-        self.owned_current_identity().is_some()
+        self.panel
+            && self.image_revision == 10
+            && self.owned_current_identity().is_some()
             && self.capabilities & SHELL_FRAME_CAPABILITY == 0
             && !self.ring_installed
-            && self.ring_barrier.is_none()
+            && self.upgrade.is_none()
     }
 
     pub(in crate::shell_transport) fn is_descriptor(&self) -> bool {
@@ -331,9 +348,11 @@ impl ShellFiles {
             epoch,
             // The attach's epoch is disclosed here, so a client learns it in
             // band before writing its first record header.
-            #[cfg(all(feature = "experimental-shared-ring", target_os = "linux", target_pointer_width = "64"))]
-            ring_barrier: None,
-            #[cfg(all(feature = "experimental-shared-ring", target_os = "linux", target_pointer_width = "64"))]
+            #[cfg(all(feature = "panel-control-ring", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+            upgrade: None,
+            #[cfg(all(feature = "panel-control-ring", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+            panel: role == "bar",
+            #[cfg(all(feature = "panel-control-ring", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
             ring_installed: false,
             api: format!(
                 "sophia-shell-files version={SHELL_FILE_API_VERSION} role={role} epoch={epoch} fd_transfer=none\n"
@@ -569,6 +588,18 @@ impl ShellFiles {
 mod tests;
 
 impl Export for ShellFiles {
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn dispatch_paused(&self) -> bool {
+        self.upgrade
+            .as_ref()
+            .is_some_and(super::control::Upgrade::committing)
+    }
+
     const READS_BUFFERED: bool = true;
     type Node = Node;
     type Handle = Handle;
@@ -695,6 +726,18 @@ impl Export for ShellFiles {
             return Err(Errno::EACCES);
         }
         match node {
+            #[cfg(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::RingBarrier => {
+                if !self.ring_eligible() {
+                    return Err(Errno::EACCES);
+                }
+                self.allocate_qid().map(Handle::Control)
+            }
             Node::FrameSubmit if self.submission_revision() != SHELL_FRAME_REVISION => {
                 Err(Errno::ENOENT)
             }
@@ -758,22 +801,34 @@ impl Export for ShellFiles {
     ) -> Result<ReadOutcome, Errno> {
         match (node, handle) {
             #[cfg(all(
-                feature = "experimental-shared-ring",
+                feature = "panel-control-ring",
                 target_os = "linux",
-                target_pointer_width = "64"
+                target_pointer_width = "64",
+                target_has_atomic = "64"
             ))]
-            (Node::RingBarrier, _) => {
+            (Node::RingBarrier, Handle::Control(open)) => {
                 let identity = self.owned_current_identity().ok_or(Errno::EACCES)?;
-                if !self.ring_eligible() || count != 1 {
-                    return Err(Errno::EACCES);
+                if count != 1 {
+                    return Err(Errno::EINVAL);
                 }
-                let mode = match offset {
-                    0 => sophia_ring_transport::Notification::EveryBatch,
-                    1 => sophia_ring_transport::Notification::WaitingPeer,
-                    _ => return Err(Errno::EINVAL),
-                };
-                self.ring_barrier = Some((identity, mode, Instant::now()));
-                Ok(slice(b"R", 0, 1))
+                match offset {
+                    0 if self.ring_eligible() => {
+                        self.upgrade = Some(super::control::Upgrade::new(identity, *open));
+                        Ok(ReadOutcome::Pending)
+                    }
+                    0 if self.upgrade.as_ref().is_some_and(|u| u.open == *open) => {
+                        self.upgrade.as_mut().unwrap().prepare()
+                    }
+                    1 if self
+                        .upgrade
+                        .as_ref()
+                        .is_some_and(|u| u.open == *open && u.ready(identity)) =>
+                    {
+                        self.upgrade.as_mut().unwrap().commit();
+                        Ok(slice(b"R", 0, 1))
+                    }
+                    _ => Err(Errno::EACCES),
+                }
             }
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
             (Node::ImageChannel, Handle::ImageDiscovery(discovery)) => {
@@ -875,6 +930,21 @@ impl Export for ShellFiles {
     }
 
     fn release(&mut self, _node: Node, handle: Option<Handle>) {
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(Handle::Control(open)) = &handle
+            && self.upgrade.as_ref().is_some_and(|u| u.open == *open)
+        {
+            self.ring_installed = self
+                .upgrade
+                .as_ref()
+                .is_some_and(super::control::Upgrade::confirming);
+            self.upgrade = None;
+        }
         match handle {
             Some(Handle::ReusableTransaction(id)) => self.release_reusable_transaction(id),
             Some(Handle::Transaction(id))

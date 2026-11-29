@@ -221,6 +221,9 @@ impl<E> AuthenticatedFiles<E> {
 }
 
 impl<E: ProtectedFiles> Export for AuthenticatedFiles<E> {
+    fn dispatch_paused(&self) -> bool {
+        self.files().dispatch_paused()
+    }
     type Node = AuthenticatedNode<E::Node>;
     type Handle = AuthenticatedHandle<E::Handle>;
     const WRITES_IN_PLACE: bool = E::WRITES_IN_PLACE;

@@ -7,6 +7,7 @@ members = [
     "crates/sophia-admin-protocol",
     "crates/sophia-admin-client",
     "crates/sophia-9p-client",
+    "crates/sophia-ring-transport",
     "crates/sophia-9p-records",
     "crates/sophia-desktop-ids",
     "crates/sophia-image-producer",

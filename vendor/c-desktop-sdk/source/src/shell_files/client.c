@@ -1,4 +1,5 @@
 #include "session_internal.h"
+#include "../shell_session/control.h"
 
 static const char *const names[] = {"events", "transaction", "submit", "ack"};
 int sophia_sf_client_init(struct sophia_sf_client *c, struct sophia_9p_client *wire,
@@ -381,6 +382,10 @@ static int finish_paired_submit(struct sophia_sf_client *c)
 }
 static int receive(struct sophia_sf_client *c, const struct sophia_9p_reply *r)
 {
+#if SOPHIA_CONTROL_RING
+    if (c->control_image && c->control_image->control.request.serial == r->handle.serial)
+        return ss_control_reply(c->control_image, r);
+#endif
     if (sf_same(&c->boot_op, r->handle)) {
         c->boot_op.active = 0;
         if (r->type == 7)

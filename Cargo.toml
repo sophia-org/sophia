@@ -24,7 +24,6 @@ members = [
     "crates/sophia-wake",
     "crates/sophia-session",
     "crates/sophia-sysv-shm",
-    "crates/sophia-ring-transport",
     "crates/sophia-9p",
     "crates/sophia-9p-authority",
     "crates/sophia-x-authority",

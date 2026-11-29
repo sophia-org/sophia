@@ -1,4 +1,8 @@
-#![cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#![cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
 use sophia_ring_transport::{Local, Notification, RingStream};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;

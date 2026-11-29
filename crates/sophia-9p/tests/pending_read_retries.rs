@@ -197,9 +197,10 @@ fn socket_backpressure_preserves_a_publication_and_flush_cancels_a_waiter() {
 }
 
 #[cfg(all(
-    feature = "experimental-shared-ring",
+    feature = "panel-control-ring",
     target_os = "linux",
-    target_pointer_width = "64"
+    target_pointer_width = "64",
+    target_has_atomic = "64"
 ))]
 #[test]
 fn a_pending_socket_read_and_its_fid_survive_ring_cutover() {
@@ -216,6 +217,8 @@ fn a_pending_socket_read_and_its_fid_survive_ring_cutover() {
             tattach(1, 0, NOFID, b"", b""),
             twalk(2, 0, 1, &[b"events"]),
             tlopen(3, 1, 0),
+            twalk(6, 0, 2, &[b"info"]),
+            tlopen(7, 2, 0),
         ] {
             client.write_all(&request).unwrap();
             turn(&mut server);
@@ -223,11 +226,19 @@ fn a_pending_socket_read_and_its_fid_survive_ring_cutover() {
         }
         client.write_all(&tread(4, 1, 0, 64)).unwrap();
         turn(&mut server);
+        server.export_mut().barrier_next_info = true;
+        client.write_all(&tread(8, 2, 0, 1)).unwrap();
+        turn(&mut server);
+        assert_eq!(reply(&mut client).tag, 8);
         let (a, af) = Local::create().unwrap();
         let (b, bf) = Local::create().unwrap();
         let host = RingStream::new(a.connect(&bf).unwrap(), socket, mode).unwrap();
         let mut peer = RingStream::new(b.connect(&af).unwrap(), client, mode).unwrap();
         server.install_ring_after_barrier(id, host).unwrap();
+        server.export_mut().barrier_draining = false;
+        peer.write_all(&tclunk(9, 2)).unwrap();
+        turn(&mut server);
+        assert_eq!(reply(&mut peer).tag, 9);
         peer.write_all(&tgetattr(5, 0)).unwrap();
         turn(&mut server);
         assert_eq!(reply(&mut peer).tag, 5);

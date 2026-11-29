@@ -404,6 +404,12 @@ impl FileWire {
             revision: welcome.selected_revision,
             frame_max_bytes: super::frames::frame_max_bytes(&inbox),
             descriptor,
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            panel: role == "bar",
             native_launcher,
             root,
             events_fid,

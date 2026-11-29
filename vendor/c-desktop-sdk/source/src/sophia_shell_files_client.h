@@ -33,6 +33,7 @@ struct sophia_sf_buffers {
     size_t transaction_capacity;
 };
 struct sophia_sf_client {
+    struct sophia_ss_image *control_image;
     struct sophia_9p_client *wire;
     uint64_t epoch, next_submission, sequence, consumed_sequence, acked_sequence;
     uint64_t event_offset, ack_pending, object_generation, object_qid;

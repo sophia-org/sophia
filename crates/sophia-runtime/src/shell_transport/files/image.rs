@@ -22,6 +22,7 @@ pub(super) struct ImageService {
     generation: u64,
     kinds: u32,
     hello_timeout: Duration,
+    reply_pending: bool,
     accept_not_before: Option<Instant>,
     state: State,
 }
@@ -77,7 +78,14 @@ impl ImageService {
             ),
             State::Ready(peer) => visit(
                 ImageSocket,
-                PollFd::from_borrowed_fd(peer.socket(), PollFlags::IN),
+                PollFd::from_borrowed_fd(
+                    peer.socket(),
+                    if self.reply_pending {
+                        PollFlags::IN | PollFlags::OUT
+                    } else {
+                        PollFlags::IN
+                    },
+                ),
             ),
             _ => {}
         }
@@ -158,6 +166,18 @@ impl ImageService {
                     match receive_image_datagram(peer.socket()) {
                         Ok(None) => State::Ready(peer),
                         Err(rustix::io::Errno::PIPE) => State::Closing(Reason::PeerDisconnect),
+                        #[cfg(all(
+                            feature = "panel-control-ring",
+                            target_os = "linux",
+                            target_pointer_width = "64",
+                            target_has_atomic = "64"
+                        ))]
+                        Ok(Some(packet)) if packet.bytes().get(4..8) == Some(b"Q1OF") => {
+                            match wire.receive_mapping_offer(packet) {
+                                Ok(()) => State::Ready(peer),
+                                Err(_) => State::Closing(Reason::ProtocolFault),
+                            }
+                        }
                         Ok(Some(packet)) => match wire.export_mut().receive_image_source(packet) {
                             Ok(()) => State::Ready(peer),
                             Err(_) => State::Closing(Reason::ProtocolFault),
@@ -168,6 +188,18 @@ impl ImageService {
             }
             other => other,
         };
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let State::Ready(peer) = &self.state {
+            if wire.wants_mapping_send() && wire.send_mapping_reply(peer.socket()).is_err() {
+                self.state = State::Closing(Reason::ProtocolFault);
+            }
+            self.reply_pending = wire.wants_mapping_send();
+        }
         if let State::Closing(reason) = self.state {
             let closed = if wire.export().image_readiness()
                 == super::export::ImageReadiness::AwaitingHello
@@ -216,6 +248,7 @@ impl ShellFileWire {
             epoch: access.connection_epoch,
             generation: access.channel_generation,
             kinds: access.granted_source_kinds,
+            reply_pending: false,
             hello_timeout: Duration::from_millis(u64::from(access.hello_timeout_ms)),
             accept_not_before: None,
             state: State::Waiting,

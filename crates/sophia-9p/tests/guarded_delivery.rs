@@ -92,3 +92,22 @@ fn unguarded_prefix_cannot_carry_a_guarded_reply_past_its_check() {
         Err(Errno::ESTALE)
     );
 }
+
+#[test]
+fn cutover_requires_the_clunk_of_the_exact_barrier_fid_before_dispatch() {
+    for wrong in [tclunk(12, 2), tread(12, 1, 0, 1)] {
+        let mut h = Harness::attached();
+        h.open(1, &[b"info"], 0);
+        h.open(2, &[b"info"], 0);
+        h.export.barrier_next_info = true;
+        assert_eq!(h.one(&tread(11, 1, 0, 1)).kind, 117);
+        h.export.barrier_draining = false;
+        let reads = h.export.state().reads;
+        assert_eq!(
+            h.connection.receive(&mut h.export, &wrong),
+            Err(sophia_9p::Fatal::InvalidBarrierConfirmation)
+        );
+        assert_eq!(h.export.state().reads, reads);
+        assert_eq!(h.connection.fid_count(), 3);
+    }
+}

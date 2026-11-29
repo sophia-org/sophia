@@ -684,6 +684,10 @@ impl Peer {
                     self.walks.push(node.clone());
                     self.log.push(Logged::Walk(node.clone()));
                 }
+                if node == "control-ring-v1" {
+                    self.answer_error(tag, 2);
+                    return;
+                }
                 if let Some(errno) = self.error_nodes.get(&node).copied() {
                     self.answer_error(tag, errno);
                     return;

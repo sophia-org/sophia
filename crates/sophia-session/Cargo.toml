@@ -49,7 +49,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
-experimental-shared-ring = ["sophia-runtime/experimental-shared-ring"]
+panel-control-ring = ["sophia-runtime/panel-control-ring"]
 experimental-native-frame-transaction = ["sophia-runtime/experimental-native-frame-transaction"]
 experimental-draw = ["sophia-runtime/experimental-draw"]
 experimental-shell-capture = ["sophia-renderer-live/experimental-shell-capture", "sophia-runtime/experimental-shell-capture", "sophia-backend-live/experimental-shell-capture"]

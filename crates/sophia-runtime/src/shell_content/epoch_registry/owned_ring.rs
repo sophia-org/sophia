@@ -17,7 +17,11 @@ mod frame;
 pub struct OwnedRingSourceReservation {
     grant: ContentGrant,
     geometry: OwnedRingGeometry,
+    charge: SourceCharge,
+}
+pub(crate) struct SourceCharge {
     used: Arc<AtomicU64>,
+    bytes: u64,
 }
 
 impl OwnedRingSourceReservation {
@@ -28,14 +32,13 @@ impl OwnedRingSourceReservation {
         self.geometry
     }
     pub(crate) fn is_charged_to(&self, used: &Arc<AtomicU64>) -> bool {
-        Arc::ptr_eq(&self.used, used)
+        Arc::ptr_eq(&self.charge.used, used)
     }
 }
 
-impl Drop for OwnedRingSourceReservation {
+impl Drop for SourceCharge {
     fn drop(&mut self) {
-        self.used
-            .fetch_sub(self.geometry.source_bytes() as u64, Ordering::Release);
+        self.used.fetch_sub(self.bytes, Ordering::Release);
     }
 }
 
@@ -87,6 +90,17 @@ impl ContentEpochRegistry {
         grant: ContentGrant,
         geometry: OwnedRingGeometry,
     ) -> Result<OwnedRingSourceReservation, ContentStoreError> {
+        Ok(OwnedRingSourceReservation {
+            grant,
+            geometry,
+            charge: self.reserve_source_bytes(grant, geometry.source_bytes() as u64)?,
+        })
+    }
+    pub(crate) fn reserve_source_bytes(
+        &mut self,
+        grant: ContentGrant,
+        bytes: u64,
+    ) -> Result<SourceCharge, ContentStoreError> {
         let epoch = self
             .active
             .iter()
@@ -95,7 +109,6 @@ impl ContentEpochRegistry {
         if epoch.resources.is_revoked() {
             return Err(ContentStoreError::Revoked);
         }
-        let bytes = geometry.source_bytes() as u64;
         if self
             .reserved_bytes()
             .checked_add(bytes)
@@ -111,11 +124,7 @@ impl ContentEpochRegistry {
         // The registry is the sole adding owner; workers can only drop charges.
         // Concurrent drops make these preceding aggregate checks conservative.
         used.fetch_add(bytes, Ordering::Relaxed);
-        Ok(OwnedRingSourceReservation {
-            grant,
-            geometry,
-            used,
-        })
+        Ok(SourceCharge { used, bytes })
     }
 }
 

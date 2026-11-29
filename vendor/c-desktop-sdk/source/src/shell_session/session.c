@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "control.h"
 #include "../shell_files/session_internal.h"
 #include <limits.h>
 #include <poll.h>
@@ -263,6 +264,10 @@ int ss_pump(struct sophia_ss *s, size_t budget)
         if (s->state == SOPHIA_SS_NEGOTIATING && sophia_sf_client_ready(&s->files))
             s->state = SOPHIA_SS_READY;
         ss_image_drive(s, s->now_ms);
+#if SOPHIA_CONTROL_RING
+        if (s->image && (r = ss_control_drive(s->image, s->now_ms)) != 0)
+            return settle(s, r);
+#endif
         /* A slot freed or an event consumed in this pass needs its next
          * request queued now, so poll reports POLLOUT for it. */
         if (s->last_consumed == consumed &&
@@ -283,6 +288,13 @@ int sophia_ss_dispatch(struct sophia_ss *s, short revents, size_t budget, uint64
     s->now_ms = now_ms;
     if (revents & POLLNVAL)
         return settle(s, SOPHIA_9P_IO);
+#if SOPHIA_CONTROL_RING
+    if (budget && s->files.wire->ring && (revents & (POLLIN | POLLHUP | POLLERR))) {
+        int hint = p9_ring_hint(s->files.wire->ring, s->files.wire->fd);
+        if (hint)
+            return settle(s, hint < 0 ? SOPHIA_9P_INVALID : SOPHIA_9P_CLOSED);
+    }
+#endif
     /* The pass that saw EAGAIN has ended; resume after progress or backoff. */
     if (s->waiting && (s->progress || now_ms >= s->retry_at)) {
         s->waiting = 0;
@@ -295,18 +307,37 @@ short sophia_ss_poll_events(const struct sophia_ss *s)
 {
     if (!s || ss_final(s))
         return 0;
+#if SOPHIA_CONTROL_RING
+    if (s->files.wire->ring) {
+        (void)p9_ring_wait(s->files.wire->ring, sophia_9p_wants_write(s->files.wire));
+        return POLLIN;
+    }
+#endif
     return (short)(POLLIN | (sophia_9p_wants_write(s->files.wire) ? POLLOUT : 0));
 }
 int sophia_ss_timeout(const struct sophia_ss *s, uint64_t now_ms)
 {
     uint64_t at = UINT64_MAX;
-    if (!s || ss_final(s) || !s->waiting)
+    if (!s || ss_final(s))
         return -1;
+#if SOPHIA_CONTROL_RING
+    if (s->files.wire->ring && p9_ring_wait(s->files.wire->ring, sophia_9p_wants_write(s->files.wire)))
+        return 0;
+    if (ss_control_pending(s->image))
+        at = s->image->control.deadline;
+#endif
     if (s->waiting) {
         if (s->progress)
             return 0;
-        at = s->retry_at;
+        if (s->retry_at < at)
+            at = s->retry_at;
     }
+    if (!s->waiting
+#if SOPHIA_CONTROL_RING
+        && !ss_control_pending(s->image)
+#endif
+    )
+        return -1;
     if (now_ms >= at)
         return 0;
     return at - now_ms > INT_MAX ? INT_MAX : (int)(at - now_ms);

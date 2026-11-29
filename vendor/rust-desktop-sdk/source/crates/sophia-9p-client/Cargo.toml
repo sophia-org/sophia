@@ -14,3 +14,6 @@ sophia-9p-records = { workspace = true }
 
 [lints]
 workspace = true
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dependencies.sophia-ring-transport]
+path = "../sophia-ring-transport"

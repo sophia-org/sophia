@@ -15,6 +15,13 @@ use super::ShellTransportError;
 use crate::ContentStoreProfile;
 use crate::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
 
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod control;
 #[cfg(feature = "experimental-custody-dispatch")]
 mod custody_dispatch;
 mod export;
@@ -76,14 +83,15 @@ pub(super) fn role_bounds(profile: Option<ContentStoreProfile>) -> (&'static str
 }
 
 pub(super) struct ShellFileWire {
-    #[cfg(all(
-        feature = "experimental-shared-ring",
-        target_os = "linux",
-        target_pointer_width = "64"
-    ))]
-    ring_reply: Option<(sophia_ring_transport::RingStream, std::fs::File)>,
     image: Option<image::ImageService>,
     server: Server<AuthenticatedFiles<ShellFiles>>,
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    control_charge: Option<crate::SourceCharge>,
     connection: sophia_9p::ConnectionId,
     authentication: Option<Box<dyn FileAuthenticationFactory>>,
     publication_pending: bool,
@@ -118,14 +126,15 @@ impl ShellFileWire {
             .map_err(|refused| io_error(refused.error))?;
         server.export_mut().files_mut().bind_connection(connection);
         let mut wire = Self {
-            #[cfg(all(
-                feature = "experimental-shared-ring",
-                target_os = "linux",
-                target_pointer_width = "64"
-            ))]
-            ring_reply: None,
             image: None,
             server,
+            #[cfg(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            control_charge: None,
             connection,
             authentication,
             publication_pending: false,
@@ -154,7 +163,20 @@ impl ShellFileWire {
     }
 
     pub(super) fn authentication_wait(&self, now: Instant) -> Duration {
-        self.server.export().wait(now).min(
+        let wait = self.server.export().wait(now);
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let wait = wait.min(
+            self.export()
+                .upgrade
+                .as_ref()
+                .map_or(Duration::MAX, |u| u.wait(now)),
+        );
+        wait.min(
             self.image
                 .as_ref()
                 .map_or(Duration::MAX, |image| image.wait(now)),
@@ -196,72 +218,6 @@ impl ShellFileWire {
         self.readiness = readiness;
     }
 
-    /// One nonblocking turn: whatever requests are ready, no waiting.
-    #[cfg(all(
-        feature = "experimental-shared-ring",
-        target_os = "linux",
-        target_pointer_width = "64"
-    ))]
-    fn ring_barrier_turn(&mut self) -> Result<(), ShellTransportError> {
-        use sophia_ring_transport::{Local, RingStream, handshake};
-        let (identity, mode, began) = self
-            .export()
-            .ring_barrier
-            .ok_or(ShellTransportError::NotConnected)?;
-        if self
-            .server
-            .export_mut()
-            .check_side_channel(self.connection, Instant::now())
-            .is_err()
-            || self.export().owned_current_identity() != Some(identity)
-            || began.elapsed() > Duration::from_secs(2)
-        {
-            return Err(ShellTransportError::NotConnected);
-        }
-        let socket = self
-            .server
-            .barrier_socket(self.connection)
-            .map_err(io_error)?;
-        if self.ring_reply.is_none() {
-            let mut marker = [0];
-            let remote = match handshake::receive_mapping(socket, &mut marker) {
-                Ok((0, Some(file))) => file,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    // The client sends its fd only after reading the barrier reply.
-                    self.server.flush().map_err(io_error)?;
-                    return Ok(());
-                }
-                _ => return Err(ShellTransportError::NotConnected),
-            };
-            let (local, fd) = Local::create().map_err(io_error)?;
-            let endpoint = local.connect(&remote).map_err(io_error)?;
-            self.ring_reply = Some((
-                RingStream::new(endpoint, socket.try_clone().map_err(io_error)?, mode)
-                    .map_err(io_error)?,
-                fd,
-            ));
-        }
-        let (ring, fd) = self
-            .ring_reply
-            .take()
-            .ok_or(ShellTransportError::NotConnected)?;
-        match handshake::send_mapping(socket, &fd) {
-            Ok(()) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                self.ring_reply = Some((ring, fd));
-                return Ok(());
-            }
-            Err(e) => return Err(io_error(e)),
-        }
-        self.server
-            .install_ring_after_barrier(self.connection, ring)
-            .map_err(io_error)?;
-        self.readiness = None;
-        self.export_mut().ring_installed = true;
-        self.export_mut().ring_barrier = None;
-        Ok(())
-    }
-
     pub(super) fn turn(&mut self) -> Result<(), ShellTransportError> {
         self.service(false, true)
     }
@@ -281,13 +237,19 @@ impl ShellFileWire {
         service_images: bool,
     ) -> Result<(), ShellTransportError> {
         #[cfg(all(
-            feature = "experimental-shared-ring",
+            feature = "panel-control-ring",
             target_os = "linux",
-            target_pointer_width = "64"
+            target_pointer_width = "64",
+            target_has_atomic = "64"
         ))]
-        if self.export().ring_barrier.is_some() {
-            self.ring_barrier_turn()?;
-            if self.export().ring_barrier.is_some() {
+        {
+            self.service_upgrade()?;
+            if self
+                .export()
+                .upgrade
+                .as_ref()
+                .is_some_and(control::Upgrade::committing)
+            {
                 return Ok(());
             }
         }
@@ -305,6 +267,20 @@ impl ShellFileWire {
         if !live || self.server.connection_count() == 0 {
             self.export_mut().revoke();
             return Err(ShellTransportError::NotConnected);
+        }
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self
+            .export()
+            .upgrade
+            .as_ref()
+            .is_some_and(control::Upgrade::committing)
+        {
+            self.service_upgrade()?;
         }
         // The experimental request/retry scope has ended. This final custody
         // check and image service retain caller-fresh liveness.

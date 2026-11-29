@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "ring.h"
 #include <errno.h>
 #include <sys/socket.h>
 
@@ -151,6 +152,11 @@ void p9_free_fid(struct sophia_9p_client *c, uint32_t f)
             return;
         }
 }
+static int sendable(const struct sophia_9p_client *c, const struct sophia_9p_slot *s)
+{
+    return s->state == P9_QUEUED && (!c->barrier_serial || s->serial <= c->barrier_serial ||
+                                     s->serial == c->confirm_serial);
+}
 static int output(struct sophia_9p_client *c, size_t budget)
 {
     unsigned calls;
@@ -160,7 +166,7 @@ static int output(struct sophia_9p_client *c, size_t budget)
         struct sophia_9p_slot *s;
         ssize_t n;
         for (i = 0; i < 2 * c->capacity; i++)
-            if (c->slots[i].state == P9_QUEUED && c->slots[i].serial < serial) {
+            if (sendable(c, &c->slots[i]) && c->slots[i].serial < serial) {
                 serial = c->slots[i].serial;
                 best = i;
             }
@@ -170,7 +176,12 @@ static int output(struct sophia_9p_client *c, size_t budget)
         amount = s->bytes - s->sent;
         if (amount > budget)
             amount = budget;
-        n = send(c->fd, p9_data(c, best) + s->sent, amount, MSG_DONTWAIT | MSG_NOSIGNAL);
+#if SOPHIA_CONTROL_RING
+        if (c->ring)
+            n = p9_ring_send(c->ring, c->fd, p9_data(c, best) + s->sent, amount);
+        else
+#endif
+            n = send(c->fd, p9_data(c, best) + s->sent, amount, MSG_DONTWAIT | MSG_NOSIGNAL);
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -220,7 +231,14 @@ int sophia_9p_service(struct sophia_9p_client *c, size_t budget)
         amount = c->rx_needed - c->rx_used;
         if (amount > budget)
             amount = budget;
-        n = recv(c->fd, c->rx + c->rx_used, amount, MSG_DONTWAIT);
+        if (c->barrier_serial && !c->ring && c->slots[c->barrier_slot].state == P9_DONE)
+            break;
+#if SOPHIA_CONTROL_RING
+        if (c->ring)
+            n = p9_ring_recv(c->ring, c->fd, c->rx + c->rx_used, amount);
+        else
+#endif
+            n = recv(c->fd, c->rx + c->rx_used, amount, MSG_DONTWAIT);
         if (n < 0) {
             if (errno == EINTR)
                 continue;
@@ -255,7 +273,7 @@ int sophia_9p_wants_write(const struct sophia_9p_client *c)
     if (!c || c->terminal)
         return 0;
     for (i = 0; i < 2 * c->capacity; i++)
-        if (c->slots[i].state == P9_QUEUED)
+        if (sendable(c, &c->slots[i]))
             return 1;
     return 0;
 }
