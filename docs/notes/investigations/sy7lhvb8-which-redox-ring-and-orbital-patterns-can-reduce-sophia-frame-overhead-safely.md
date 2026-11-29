@@ -462,3 +462,58 @@ identified by the bound host PID. A concurrent-writer check verified
 1,024 diagnostic records and 1,024 independent stderr records. Both native
 argument and SSH preflights passed. Launch from the mini with
 `ssh -t crunch 'bash ~/.local/state/t331/journal-cost-02/launch.sh'`.
+
+### Qualified native trace and stock profile, November 29
+
+Both `journal-cost-02` arms passed native postflight with 2,120 presented
+generations per arm and all 2,119 predecessor releases. Both restored tty4.
+The top-level command exited with an error after the captures because the
+unprivileged report could not read the root-owned profile window. Offline
+replay recomputed that window from the original perf enable/disable times
+and kernel completion receipts and decoded the original sample data.
+`native.sha256` pins the replay, window, results and raw captures.
+
+For steady generations 121–180, nine records per presentation occupied
+nine distinct reads and nine covering cumulative ACKs. The sequence was
+ResourceStatus, SlotReleased, Submitted, FramePermit, Submitted, two
+CandidateOutcome records, Submitted and ResourceReleased. The peer's
+receipts and store/offer identities specifically join the first two events.
+All 60 reconciled settlements initially encountered their status hold.
+The status was journaled and read in the same owner pass, while release
+was journaled in the next. The trace establishes a causal publication
+dependency for that pair. Sequence and time establish order for the
+remaining records, without proving each of those boundaries is necessary.
+
+The stock sampled profile covered 1,501 completed intervals and 1,392
+on-CPU samples. Estimated 9P socket CPU was 70.0 µs/frame on the owner
+and 83.4 on the peer. The classifier attributed 4.0 to wire wakeups and
+15.3 to encoding/decoding across them. The journal/release category on
+the owner was 3.3 µs/frame. Other stacks, including 28.0 owner and 24.7
+peer µs/frame in ambiguous I/O, remain outside those estimates.
+`journal-cost-02/price.json` contains every role and bucket. These are
+sampled costs for the whole path and do not price the marginal exchange.
+
+### Paired slot-release experiment
+
+Signed candidate `478fe2d6e` keeps the existing r10 records and cumulative
+ACKs. For a completed successful copy, the owner checks its current ring,
+slot custody, an empty output FIFO and the matching accepted status at the
+store's head. It uses the existing admission and reserved journal credit,
+then attempts the ordinary slot release before a pending event read can
+run. Saturation, stale offers, cancellation and other FIFO work retain
+their normal path. A real-wire test exercised cancellation and subsequent
+slot reuse. Reverting the candidate made the test fail specifically at
+the accepted slot's same-visit assertion. Runtime unit, owned ring budget,
+readiness, formatting, layout and Clippy checks passed.
+
+`diag/t344-paired-slot-release` at `5f70cae87` instruments the same change.
+The native experiment compares its journal against the 60 control
+presentations, then prices Session plus peer with uninstrumented binaries
+in two four-arm blocks (C/P/P/C and P/C/C/P). Each arm checks native
+cadence, render path, protocol and retirement. A separate four-arm desktop
+test measures the final keystroke of each of 24 words from uinput key-down
+to receipt in the focused Kitty PTY. This is an input-delivery endpoint.
+The 13 launch preflights passed. From the mini, run
+`ssh -t crunch 'bash ~/.local/state/t331/slot-release-01/run.sh'`.
+CPU and responsiveness results are pending. The diagnostic and candidate
+are on experiment branches.
