@@ -366,7 +366,10 @@ The ordinary owned-slot path now uses the measured change in `478fe2d6e`.
 Offer-to-presented p99 rose by 27–35 µs in every pair. The producer
 submitted earlier within the refresh cycle. The production review below
 compares those timings from a common start.
-A shared-ring transport remains deferred.
+Retain the shipping revision-10 socket. The conditional shared ring saved
+14.81 µs/frame on average across Session and the panel peer. Four of six
+paired runs favored the ring. Session itself consumed 22.65 µs/frame more. The native
+comparison below closes the Linux carrier experiment for this workload.
 
 ### Automated desktop census
 
@@ -615,4 +618,64 @@ wraparound, full queues, short I/O, private copies, wake and closure.
 The 9P reactor retained a waiting read across cutover. The authenticated
 owned-ring fixture drove the private barrier and received Rclunk over the
 new carrier. The workspace experiment and independent panel peer are
-unreleased. Native process-clock and input results remain pending.
+unreleased. The native results follow.
+
+### Native shared-ring decision, November 29
+
+Keep the shipping socket for the revision-10 panel. The two ring modes
+shared the same Linux adapter and authenticated 9P exchange. Notifying
+only a waiting peer reduced combined CPU by 74.50 µs/frame against a
+doorbell on every batch. The existing socket already beat the per-batch
+ring in all six paired runs. Only 14.81 µs/frame of mean saving remained
+when comparing the conditional ring with the socket.
+
+| Transport | Session µs/frame | Panel peer µs/frame | Combined µs/frame |
+| --- | ---: | ---: | ---: |
+| Socket on the experimental build | 680.02 | 198.84 | 878.86 |
+| Ring with a doorbell per batch | 735.72 | 202.83 | 938.55 |
+| Ring with conditional wake | 702.67 | 161.38 | 864.05 |
+
+All six transport orders ran at 60 Hz. Each arm completed 2,120 frames,
+with 2,000 steady-state frame intervals priced using process CPU clocks.
+Socket minus conditional-ring combined savings across the six blocks were
++34.12, −3.55, +23.08, −3.61, +6.36 and +32.45 µs/frame. The 1.68%
+mean saving includes a peer saving of 37.46 µs/frame and a Session
+increase of 22.65 µs/frame. The shipping socket averaged 6.20 µs/frame
+less CPU than the experimental socket in the separate four-run socket
+calibration. Its paired differences had opposite signs. The six-block
+result measures the transport within one build. Shipping savings and a
+comparison with niri remain unmeasured in this campaign.
+
+The diagnostic host observed 48,755 requests and 48,756 replies per arm.
+Host doorbell writes fell from 52,798 to 29,884 (43.4%). Both rings
+peaked at two occupied slots and recorded zero full-queue events.
+Doorbell writes count notifications issued by the host. Actual scheduler
+wakeups were outside this capture.
+
+Median frame cadence was 16,667 µs in every timed arm. Across pairs,
+conditional-ring p99 increased by 22–33 µs from offer to Presented
+and by 1–7 µs from the start of filling to Presented. At desktop idle
+with a settled panel, the two transports each averaged 7,917 µs of
+Session plus peer CPU per second, from two 12-second intervals per mode
+at 100 Hz process tick resolution. With the panel animating and no
+keyboard input, socket and conditional-ring means were 65,832 and
+67,499 µs/s. Per-arm keyboard p95 across static and moving workloads
+was 290–336 µs on the socket and 276–349 µs with conditional wake.
+Each arm exercised 24 key presses and timed delivery to Kitty's PTY.
+The observation ends before display scanout.
+
+All 24 panel and eight desktop runs completed and restored tty4.
+The first postflight assumed the executable name was always `sophia`.
+Its corrected replay validated the diagnostic executable's truncated
+Linux process name together with the original PID, start time and exact
+pinned executable. The initial failure receipt remains in
+`shared-ring-01/db/replay/`. The captured run was reused.
+Both result files reproduced byte for byte from the retained receipts.
+Under `~/.local/state/t331/`, see `shared-ring-01/result.json`,
+`shared-ring-input-01/result.json` and `shared-ring-native-01/results.sha256`.
+The Sophia source measured was `8eac69087`. Its experimental crate has two
+open source-layout findings, an inline test module and a direct diagnostic
+print. The layout receipt is `shared-ring-native-01/result-layout.log`.
+Revisit a shared carrier if a
+different producer shows sustained batching or the Session-side cost falls
+enough to justify maintaining the mapped protocol.
