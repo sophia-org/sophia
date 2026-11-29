@@ -432,31 +432,6 @@ impl<E: Export> Connection<E> {
         count.min(self.frame_limit() - READ_OVERHEAD)
     }
 
-    fn send(&mut self, tag: Tag, reply: &Reply) -> Result<(), Fatal> {
-        let start = self.output.len();
-        wire::encode(tag, reply, &mut self.output).map_err(|_| Fatal::Unframeable)?;
-        self.unwritten.push_back(QueuedReply {
-            tag,
-            remaining: self.output.len() - start,
-            delivery: self.read_delivery.take(),
-        });
-        Ok(())
-    }
-
-    fn send_owned(&mut self, tag: Tag, reply: Reply) -> Result<(), Fatal> {
-        self.send(tag, &reply)?;
-        if let Reply::Read(mut bytes) = reply
-            && E::READS_BUFFERED
-            && bytes.capacity() <= self.read_count(u32::MAX) as usize
-            && bytes.capacity() > self.read_scratch.capacity()
-        {
-            bytes.clear();
-            self.read_scratch = bytes;
-        }
-        Ok(())
-    }
-
-    /// `None` when the request is answered later, or never (a flushed read).
     fn answer(
         &mut self,
         export: &mut E,
