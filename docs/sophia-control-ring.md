@@ -8,7 +8,11 @@ The operation grants no image, GPU, or session authority.
 
 1. Walk and open the file read-only. A one-byte read at offset 0 returns
    ASCII P and starts a two-second monotonic setup deadline. Only one
-   upgrade may occupy a connection.
+   upgrade may occupy a connection. Before replying P, the host charges both
+   mapping extents to the grant's aggregate source and backing envelopes.
+   A budget refusal returns EAGAIN. On that refusal or if the client cannot
+   allocate its queue before Offer, clunk the discovery fid on the socket
+   and continue there. Close releases any pending charge.
 2. The client creates its queue and sends an Offer on the existing image
    SEQPACKET socket. Sophia checks live custody, validates the exact packet,
    maps the client's file read-only and replies with Ready and its own file.
