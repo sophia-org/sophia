@@ -67,6 +67,26 @@ fn retained_launcher_bytes_tighten_replacement_while_bar_uploads() {
     let ring_bytes = OwnedRingGeometry::new(1, 4 * 1024 * 1024)
         .unwrap()
         .source_bytes() as u64;
+    // Admission charges both control mappings before the client confirms cutover.
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let ring_bytes = {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !bar.uses_control_ring() {
+            bar.poll_io().unwrap();
+            assert!(h.owner.turn_connected().iter().all(Option::is_none));
+            let now = h.owner.content_clock_msec();
+            h.owner
+                .with_connection(panel, |t| t.service_content_resources(now).unwrap())
+                .unwrap();
+            assert!(std::time::Instant::now() < deadline, "bar cutover stalled");
+        }
+        ring_bytes + 2 * 66_048
+    };
     assert_eq!(released.source_bytes, ring_bytes);
     assert_eq!(released.reserved_bytes, 48 * 1024 * 1024 - 4 + ring_bytes);
     assert_eq!(replacement.grant.connection_epoch, 3);

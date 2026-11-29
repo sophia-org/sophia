@@ -135,6 +135,8 @@ fn pinned_source_and_contract_are_both_required() {
         "protocol/sophia-frame-transactions-v1.kdl".to_owned(),
         "protocol/golden/sophia-frame-transactions-v1.tsv".to_owned(),
         "docs/sophia-image-channel.md".to_owned(),
+        "docs/sophia-control-ring.md".to_owned(),
+        "protocol/sophia-control-ring-v1.kdl".to_owned(),
         "docs/sophia-owned-ring.md".to_owned(),
         "protocol/sophia-owned-ring-v1.kdl".to_owned(),
         "protocol/golden/sophia-owned-ring-v1.tsv".to_owned(),
