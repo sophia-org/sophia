@@ -440,3 +440,25 @@ From the mini, launch the two unattended measurements with
 `ssh -t crunch 'bash ~/.local/state/t331/journal-cost-01/run.sh'`.
 Selection of a production candidate and the uninstrumented, reversed-order
 CPU comparison await the new measurements.
+
+The November 29 trace attempt completed 2,120 presentations and restored
+tty4, but the host diagnostic and peer journal wrote into the same output
+stream. Sixteen offer records were missing from the extracted client journal,
+so the runner rejected the arm before starting the stock profile. The
+retained capture is useful only for individually reconciled observations.
+
+For generations 121–231, 110 of 111 joined the exact offer, status, slot
+release, both single-record reads, both covering ACKs and native completion.
+Generation 137 lacked its offer and was excluded. In all 110, a release
+attempt hit the status reservation, ResourceStatus was published and read
+in that same owner pass, and SlotReleased was published in the next pass.
+This establishes a specific exchange boundary on the current r10 path.
+Its CPU cost remains open. The replay and raw receipts are in
+`journal-cost-01/recover-observations.py` and `intact-observations.json`.
+
+The retry in `~/.local/state/t331/journal-cost-02` runs the stock profile
+first. Signed diagnostic `3a6ad79d7` writes the trace to a private file
+identified by the bound host PID. A concurrent-writer check verified
+1,024 diagnostic records and 1,024 independent stderr records. Both native
+argument and SSH preflights passed. Launch from the mini with
+`ssh -t crunch 'bash ~/.local/state/t331/journal-cost-02/launch.sh'`.
