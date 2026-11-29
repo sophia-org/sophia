@@ -11,6 +11,3 @@ publish = false
 rustix = { workspace = true, features = ["mm", "std", "event", "net"] }
 
 sophia-linux-peer = { path = "../sophia-linux-peer" }
-
-[features]
-diagnostics = []

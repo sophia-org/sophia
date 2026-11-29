@@ -12,8 +12,6 @@ pub enum Notification {
 /// Nonblocking stream of private protocol bytes over two shared queues.
 /// The socket carries only doorbells; HUP also identifies the peer's exit.
 pub struct RingStream {
-    #[cfg(feature = "diagnostics")]
-    census: super::census::Census,
     endpoint: Endpoint,
     bell: UnixStream,
     mode: Notification,
@@ -26,8 +24,6 @@ impl RingStream {
     pub fn new(endpoint: Endpoint, bell: UnixStream, mode: Notification) -> io::Result<Self> {
         bell.set_nonblocking(true)?;
         Ok(Self {
-            #[cfg(feature = "diagnostics")]
-            census: Default::default(),
             endpoint,
             bell,
             mode,
@@ -63,11 +59,7 @@ impl RingStream {
             Ok(0) if self.remaining.is_empty() && self.endpoint.occupied(false)? == 0 => {
                 Err(io::ErrorKind::UnexpectedEof.into())
             }
-            Ok(_) => {
-                #[cfg(feature = "diagnostics")]
-                self.census.hints.set(self.census.hints.get() + 1);
-                Ok(())
-            }
+            Ok(_) => Ok(()),
             Err(e)
                 if matches!(
                     e.kind(),
@@ -90,13 +82,7 @@ impl RingStream {
         }
         loop {
             match self.bell.write(b"w") {
-                Ok(1) => {
-                    #[cfg(feature = "diagnostics")]
-                    {
-                        self.census.bells += 1;
-                    }
-                    return Ok(());
-                }
+                Ok(1) => return Ok(()),
                 Ok(_) => return Err(io::ErrorKind::WriteZero.into()),
                 // The peer already has readable notification bytes.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
@@ -118,12 +104,6 @@ impl Write for RingStream {
         let mut written = 0;
         let mut waiting = false;
         for slot in bytes.chunks(SLOT_BYTES).take(super::SLOTS) {
-            #[cfg(feature = "diagnostics")]
-            {
-                let used = self.endpoint.occupied(true)?;
-                self.census.full += u64::from(used == super::SLOTS);
-                self.census.peak = self.census.peak.max((used + 1).min(super::SLOTS));
-            }
             match self.endpoint.push(slot) {
                 Ok(wake) => {
                     waiting |= wake;
@@ -135,11 +115,6 @@ impl Write for RingStream {
         }
         if written != 0 {
             self.notify(waiting)?;
-        }
-        #[cfg(feature = "diagnostics")]
-        {
-            self.census.send.consume(&bytes[..written]);
-            self.census.batches += u64::from(written != 0);
         }
         Ok(written)
     }
@@ -177,8 +152,6 @@ impl Read for RingStream {
         if popped != 0 {
             self.notify(waiting)?;
         }
-        #[cfg(feature = "diagnostics")]
-        self.census.recv.consume(&bytes[..count]);
         Ok(count)
     }
 }

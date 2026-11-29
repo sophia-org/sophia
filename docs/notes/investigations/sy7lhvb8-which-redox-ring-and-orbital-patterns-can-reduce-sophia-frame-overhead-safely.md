@@ -366,10 +366,12 @@ The ordinary owned-slot path now uses the measured change in `478fe2d6e`.
 Offer-to-presented p99 rose by 27–35 µs in every pair. The producer
 submitted earlier within the refresh cycle. The production review below
 compares those timings from a common start.
-Retain the shipping revision-10 socket. The conditional shared ring saved
-14.81 µs/frame on average across Session and the panel peer. Four of six
-paired runs favored the ring. Session itself consumed 22.65 µs/frame more. The native
-comparison below closes the Linux carrier experiment for this workload.
+The direct comparison against shipping supersedes the earlier six-block
+result. The conditional ring met the CPU, frame and desktop thresholds.
+Advance the eligible Linux panel transport to protocol integration. The
+measured descriptor handoff uses the original 9P socket. The shell contract
+requires a separately negotiated descriptor channel before rollout.
+See the direct comparison and release review below.
 
 ### Automated desktop census
 
@@ -705,3 +707,42 @@ and at most 100 µs increase in mean per-arm key-down to PTY p95 separately
 for the settled and animated panel. The launcher and replay checks live
 under `~/.local/state/t331/ring-direct-native-01/`. A positive result
 advances the eligible panel path to compatibility, release and layout review.
+
+### Direct comparison result and release review, November 29
+
+All 24 pairs qualified in the registered order. Combined process CPU was
+883.44 µs/frame on shipping revision 10 and 866.70 on the conditional ring.
+Mean paired savings were 16.74 µs/frame (1.90%, paired 95% confidence
+interval 8.55–24.94). Twenty of the 24 pairs favored the ring. Session
+rose from 685.14 to 704.30 µs/frame. The peer fell from 198.30 to 162.40.
+Paired mean fill-start to Presented p99 increased 4.50 µs (budget 50).
+The first stock arm of pair 23 had two interleaved diagnostic lines.
+The interruption review reconciled them against the original peer journal.
+Both arms were rerun and the initial capture was excluded.
+
+All eight desktop runs passed the focus, delivery and seat cleanup checks.
+Settled-panel keyboard p95 fell 12.77 µs, animated-panel p95 rose 19.17 µs
+(budget 100 each). Settled idle Session and peer CPU rose from 7,500 to
+8,333 µs per second. This lands at one extra 100-Hz process tick per
+12-second interval, the registered limit. These are CPU and key-to-PTY
+measurements on the CPU-owned-ring test panel. The installed desktop
+configuration selects Lom with direct GPU access. Neither Lom-specific
+CPU savings nor a new comparison against niri was measured.
+
+All 28 pair manifests revalidated. Replay of the original captures reproduced
+the CPU result and both desktop reports byte for byte. The record is under
+`~/.local/state/t331/ring-direct-native-01/`, including `outcome.sha256`,
+`timing-replay.log` and `desktop-replay.log`.
+
+**Release review.** Production adoption needs a different bootstrap.
+The prototype sends a shared-memory descriptor in each direction on the
+original authenticated 9P socket after the barrier read. The accepted
+[shell file contract](../../sophia-shell-files.md#file-descriptors-and-gpu)
+and [descriptor decision](../decisions/qujwzrdz-admit-shell-content-through-a-negotiated-descriptor-channel-beside-the-9p-wire.md)
+reserve descriptor delivery for a separate negotiated channel. The private
+experiment also depends on a sibling Sophia checkout in the Rust SDK and
+has no independent C SDK counterpart. Retain the measured conditional wake
+and the bounded queues. Propose a control-ring operation on a separate
+authenticated channel, with old peers remaining on the socket, and review
+its custody, versioning and disconnect semantics in both SDKs. Qualification
+of the release build must use the final negotiation path.
