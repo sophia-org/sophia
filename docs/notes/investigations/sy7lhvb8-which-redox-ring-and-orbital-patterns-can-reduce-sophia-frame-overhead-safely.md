@@ -376,18 +376,25 @@ C SDK `ab5474a`. Eligible rev10 Linux panels discover the transport during
 normal operation. A missing node or refused source reservation leaves the
 panel on the socket.
 
-The fresh release campaign starts with Lom `677e0b7` from the installed
-desktop profile, substituting the candidate executable and checking for a
-real upload and confirmed carrier in its work statistics. The CPU comparison
-keeps the stock host and proof peer pins from the direct study. Its
-candidate peer `05743bd` uses the release SDK and the same CPU pixel fill.
-The timed workload and desktop input arms run with work statistics off.
-The registered order, thresholds and terminal receipts carry forward. Run
-`bash ~/.local/state/t331/panel-control-native-01/run.sh` on crunch from a
-terminal with sudo. The terminal prints completion and the gate decisions.
-All 57 release inputs passed host-argument and SSH seat preflight.
-The native release result and landing are pending. The 16.74 µs/frame
-measurement below applies to the prototype.
+Lom `677e0b7` ran in the installed desktop profile with the release panel
+binary. Its live work statistics recorded six uploads (1,105,920 bytes)
+with the control ring active. The wrapper restored tty4 and released the
+session. The signed inputs and original receipts are under
+`~/.local/state/t331/panel-control-native-01/` and `panel-control-desktop-01/lom/`.
+
+Both peers presented 2,120 frames in the first CPU pair. The candidate
+workload `05743bd` omitted the explicit-retirement policy and End counters
+required by postflight. The run stopped there. The replacement workload
+`679012d` counts each successful explicit retire and each matching release
+and emits the stock counter format. Its 16 device-free tests passed.
+
+Run `bash ~/.local/state/t331/panel-control-native-02/run.sh` on crunch
+from a terminal with sudo. The campaign verifies the sealed Lom receipts
+and starts all 24 CPU pairs afresh. The eight desktop arms follow a passing
+CPU and presentation gate. Order, thresholds, stock binaries and the
+postflight verifier carry forward, and all 56 new arms passed preflight.
+The terminal prints completion and the gate decisions. Release CPU savings
+and landing are pending. The 16.74 µs/frame below applies to the prototype.
 
 ### Automated desktop census
 
