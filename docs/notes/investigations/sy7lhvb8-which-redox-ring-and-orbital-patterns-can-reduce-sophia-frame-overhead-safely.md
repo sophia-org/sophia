@@ -289,7 +289,7 @@ needs checking before it is relied on: the present custody of shared pixels
 uses Linux memfd seals, and which BSDs offer an equivalent write and size
 exclusion has not been verified against their sources.
 
-## Current resumption, desktop wire census (t347)
+## Desktop wire census (t347)
 
 A diagnostic native build counts 9P requests at dispatch, encoded replies at
 queueing, deferred and cancelled reads, and request and reply bytes. Role
@@ -358,12 +358,45 @@ both terminal opens, both focus transfers, receipt of the fixed word, two
 geometry changes, and exits. The driver monitors the active VT and pinned
 Session. The local recovery and watchdog still own seat restoration.
 
-From the mini, launch the automated desktop run with
-`ssh -t crunch 'bash ~/.local/state/t331/wire-desktop-auto-01/run.sh'`.
-The SSH terminal reports completion and paired results. Each phase reports
-Session CPU per elapsed second. Tick quantization contributes up to two
-ticks divided by the phase duration to a single-arm rate. The per-arm
-profiles and all four SSH preflights passed. A pseudoterminal check exercised
-the receipt collector and replayed shutdown checks against the completed
-and interrupted sessions. Physical acceptance still requires all four arms.
-Preserve the pinned builds until the desktop run is reconciled.
+### Current resumption
+
+All four automated arms completed. Both terminals reported their initial
+size, both focus transfers reached the intended terminal, the second
+terminal received the fixed word and changed size twice, and the driver
+witnessed both terminal exits. All four wrappers returned success and
+restored tty4. An independent replay matched the terminal receipts, phase
+CPU calculations and per-phase 9P totals to the raw logs. Both instrumented
+arms reconciled by export, file and opcode. The workload used a virtual
+keyboard and a receipt collector inside real Kitty windows.
+
+| Desktop phase (12 s) | Owner 9P CPU, upper bound (µs/s) | Owner CPU in visits with batchable requests, upper bound (µs/s) |
+| --- | ---: | ---: |
+| Idle | 408 / 410 | 101 / 94 |
+| Open | 584 / 598 | 114 / 118 |
+| Focus | 507 / 525 | 96 / 100 |
+| Type | 504 / 540 | 96 / 108 |
+| Resize | 512 / 507 | 106 / 111 |
+| Close | 439 / 408 | 107 / 107 |
+
+The paired entries are the two instrumented runs, rounded to the nearest
+microsecond. All owner roles reported zero complete frames already buffered
+at visit entry, zero requests completed by a later socket read and zero
+read-budget hits throughout these intervals. Shell event reads and ack
+writes each averaged about 8–10/s here versus 518–547/s on the changing
+panel. The desktop Session used 0.89 and 0.88 CPU seconds in the two
+controls, and 0.90 and 0.92 CPU seconds in the corresponding diagnostic
+runs, over 72 seconds of measured phases per arm. Phase CPU comes from a
+100 Hz process clock. Input-to-display latency was not measured.
+
+Park the shared ring and conditional-wake experiment for these workloads.
+The desktop ceiling was 118.26 µs per second in batchable owner visits,
+including dispatch that a ring must still perform. The heavier panel
+already coalesces requests in its first read. For further panel CPU work,
+trace what triggers shell event and acknowledgement exchanges and price the
+cost per presentation before changing custody or acknowledgement semantics.
+
+Evidence lives in `~/.local/state/t331/wire-desktop-auto-01/`.
+`timing.json` contains phase, role, file, byte and message counts.
+`verified.json` and `verify-native.py` record the replay, and
+`native.sha256` covers the results and source receipts. The signed
+diagnostic remains available on `diag/t347-wire-census` at `9a1feb772`.
