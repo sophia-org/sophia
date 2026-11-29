@@ -1655,6 +1655,7 @@ dependencies = [
  "sophia-namespace-client",
  "sophia-protocol",
  "sophia-renderer-image",
+ "sophia-ring-transport",
  "sophia-shell-client",
  "sophia-wake",
  "tracing",

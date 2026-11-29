@@ -64,3 +64,36 @@ fn cannot_resize_or_create_another_writer_after_setup() {
         .is_err()
     );
 }
+
+#[test]
+fn a_successor_has_no_pending_data_or_credit_from_the_old_epoch() {
+    let (mut old, old_peer) = pair();
+    old.push(b"old epoch").unwrap();
+    drop(old_peer);
+    let (mut fresh, mut successor) = pair();
+    let mut payload = [0; SLOT_BYTES];
+    assert_eq!(
+        successor.pop(&mut payload).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    fresh.push(b"successor").unwrap();
+    assert_eq!(successor.pop(&mut payload).unwrap().0, 9);
+    assert_eq!(&payload[..9], b"successor");
+}
+
+#[test]
+fn setup_refuses_unsealed_and_wrong_size_objects() {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    use std::fs::File;
+    let fd = File::from(memfd_create("ring-test", MemfdFlags::ALLOW_SEALING).unwrap());
+    fd.set_len(128).unwrap();
+    let (local, _) = Local::create().unwrap();
+    assert!(local.connect(&fd).is_err());
+    fcntl_add_seals(
+        &fd,
+        SealFlags::GROW | SealFlags::SHRINK | SealFlags::FUTURE_WRITE | SealFlags::SEAL,
+    )
+    .unwrap();
+    let (local, _) = Local::create().unwrap();
+    assert!(local.connect(&fd).is_err());
+}

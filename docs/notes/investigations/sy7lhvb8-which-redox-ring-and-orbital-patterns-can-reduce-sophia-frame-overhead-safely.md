@@ -588,3 +588,31 @@ interval and the input results support enabling the change for eligible
 settlements. Screen-visible response remains outside this measurement.
 The replay and per-arm values are in
 `slot-release-cost-01/review-phase.{py,json}`.
+
+### Linux shared control ring experiment, November 29
+
+The experiment starts from shipping revision 10 at `f0f975609`. Fast-forward
+pulls of Redox, redox-rings, base, kernel, relibc and redox-buffer-pool
+are recorded under `~/.local/state/t331/shared-ring-01/*.pin`. Redox moved to
+`10f6f79`, the buffer pool to `717f6a7`, and rings was current at
+`ca86de0`. Building the latter with default features disabled and sync
+enabled failed on Sophia's Rust 1.96.1 at its nightly likely/unlikely
+feature gate. Its nightly build ran zero tests for that configuration.
+
+The Linux adapter uses Redox's fixed SPSC queue, cache-separated cursors and
+waiter arm/recheck design. Each endpoint maps its own write page before
+sealing the size and future writes. Only the owner writes its own cursors
+and waiting flags. Slot payloads use aligned atomic words; the receiver
+copies the length and data into private storage before decoding. Fixed
+fragments reassemble the original 9P stream. The peer retains its journal
+read, fids, tags and explicit acknowledgments. Successful setup uses a
+private barrier on the authenticated shell connection, rechecks the live
+side-channel authority and owned-ring identity, and exchanges sealed memfds
+on that socket. The socket then carries doorbells and peer hangup.
+
+Device-hidden checks exchanged frames across an exec boundary and exercised
+wraparound, full queues, short I/O, private copies, wake and closure.
+The 9P reactor retained a waiting read across cutover. The authenticated
+owned-ring fixture drove the private barrier and received Rclunk over the
+new carrier. The workspace experiment and independent panel peer are
+unreleased. Native process-clock and input results remain pending.

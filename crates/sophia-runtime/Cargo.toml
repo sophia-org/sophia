@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
+experimental-shared-ring = ["sophia-9p/experimental-shared-ring", "dep:sophia-ring-transport"]
 # Default-off SFT store, wire and explicit per-epoch owner negotiation.
 experimental-native-frame-transaction = []
 experimental-draw = ["dep:sophia-draw", "rustix/fs"]
@@ -54,3 +55,7 @@ required-features = ["experimental-draw"]
 
 [[example]]
 name = "shell_timing_peer_ring"
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies.sophia-ring-transport]
+path = "../sophia-ring-transport"
+optional = true

@@ -40,6 +40,10 @@ impl Peer {
         }
     }
 
+    pub fn into_stream(self) -> UnixStream {
+        self.stream
+    }
+
     pub fn set_revision(&mut self, revision: u16) {
         self.revision = revision;
     }

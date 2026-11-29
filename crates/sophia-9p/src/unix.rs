@@ -249,6 +249,20 @@ impl<E: Export> Server<E> {
         Ok(id)
     }
 
+    /// Only the role owner can begin this sideband exchange on its admitted connection.
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    pub fn barrier_socket(&self, id: ConnectionId) -> io::Result<&UnixStream> {
+        self.slots
+            .iter()
+            .find(|slot| slot.connection.id() == id && slot.ring.is_none())
+            .map(|slot| &slot.stream)
+            .ok_or(io::ErrorKind::NotConnected.into())
+    }
+
     /// The authenticated caller owns cutover: it must have stopped socket
     /// writes at a request boundary and acknowledged the final socket reply.
     /// Waiting reads and fids stay in this same Connection.
@@ -267,10 +281,7 @@ impl<E: Export> Server<E> {
             .iter_mut()
             .find(|slot| slot.connection.id() == id)
             .ok_or(io::ErrorKind::NotConnected)?;
-        if slot.ring.is_some()
-            || slot.connection.has_pending_wire_input()
-            || !slot.connection.output().is_empty()
-        {
+        if slot.ring.is_some() || slot.connection.has_pending_wire_input() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         slot.ring = Some(ring);

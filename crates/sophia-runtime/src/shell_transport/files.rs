@@ -76,6 +76,12 @@ pub(super) fn role_bounds(profile: Option<ContentStoreProfile>) -> (&'static str
 }
 
 pub(super) struct ShellFileWire {
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    ring_reply: Option<(sophia_ring_transport::RingStream, std::fs::File)>,
     image: Option<image::ImageService>,
     server: Server<AuthenticatedFiles<ShellFiles>>,
     connection: sophia_9p::ConnectionId,
@@ -112,6 +118,12 @@ impl ShellFileWire {
             .map_err(|refused| io_error(refused.error))?;
         server.export_mut().files_mut().bind_connection(connection);
         let mut wire = Self {
+            #[cfg(all(
+                feature = "experimental-shared-ring",
+                target_os = "linux",
+                target_pointer_width = "64"
+            ))]
+            ring_reply: None,
             image: None,
             server,
             connection,
@@ -185,6 +197,71 @@ impl ShellFileWire {
     }
 
     /// One nonblocking turn: whatever requests are ready, no waiting.
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    fn ring_barrier_turn(&mut self) -> Result<(), ShellTransportError> {
+        use sophia_ring_transport::{Local, RingStream, handshake};
+        let (identity, mode, began) = self
+            .export()
+            .ring_barrier
+            .ok_or(ShellTransportError::NotConnected)?;
+        if self
+            .server
+            .export_mut()
+            .check_side_channel(self.connection, Instant::now())
+            .is_err()
+            || self.export().owned_current_identity() != Some(identity)
+            || began.elapsed() > Duration::from_secs(2)
+        {
+            return Err(ShellTransportError::NotConnected);
+        }
+        let socket = self
+            .server
+            .barrier_socket(self.connection)
+            .map_err(io_error)?;
+        if self.ring_reply.is_none() {
+            let mut marker = [0];
+            let remote = match handshake::receive_mapping(socket, &mut marker) {
+                Ok((0, Some(file))) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    // The client sends its fd only after reading the barrier reply.
+                    self.server.flush().map_err(io_error)?;
+                    return Ok(());
+                }
+                _ => return Err(ShellTransportError::NotConnected),
+            };
+            let (local, fd) = Local::create().map_err(io_error)?;
+            let endpoint = local.connect(&remote).map_err(io_error)?;
+            self.ring_reply = Some((
+                RingStream::new(endpoint, socket.try_clone().map_err(io_error)?, mode)
+                    .map_err(io_error)?,
+                fd,
+            ));
+        }
+        let (ring, fd) = self
+            .ring_reply
+            .take()
+            .ok_or(ShellTransportError::NotConnected)?;
+        match handshake::send_mapping(socket, &fd) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                self.ring_reply = Some((ring, fd));
+                return Ok(());
+            }
+            Err(e) => return Err(io_error(e)),
+        }
+        self.server
+            .install_ring_after_barrier(self.connection, ring)
+            .map_err(io_error)?;
+        self.readiness = None;
+        self.export_mut().ring_installed = true;
+        self.export_mut().ring_barrier = None;
+        Ok(())
+    }
+
     pub(super) fn turn(&mut self) -> Result<(), ShellTransportError> {
         self.service(false, true)
     }
@@ -203,6 +280,17 @@ impl ShellFileWire {
         flush_only: bool,
         service_images: bool,
     ) -> Result<(), ShellTransportError> {
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        if self.export().ring_barrier.is_some() {
+            self.ring_barrier_turn()?;
+            if self.export().ring_barrier.is_some() {
+                return Ok(());
+            }
+        }
         let readiness = self.readiness.take();
         let listener_idle = readiness
             .as_ref()

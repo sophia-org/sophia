@@ -207,5 +207,9 @@ impl Endpoint {
     }
 }
 
+pub mod handshake;
 mod stream;
 pub use stream::{Notification, RingStream};
+
+#[cfg(feature = "diagnostics")]
+mod census;

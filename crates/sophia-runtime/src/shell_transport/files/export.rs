@@ -73,6 +73,12 @@ pub(in crate::shell_transport) enum Node {
     Events,
     Transaction,
     TransactionReuse,
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    RingBarrier,
     FrameSubmit,
     Submit,
     Ack,
@@ -116,6 +122,12 @@ impl Node {
             Self::Draw => 22,
             Self::OwnedRing => 23,
             Self::FrameSubmit => 24,
+            #[cfg(all(
+                feature = "experimental-shared-ring",
+                target_os = "linux",
+                target_pointer_width = "64"
+            ))]
+            Self::RingBarrier => 25,
         }
     }
 
@@ -212,6 +224,22 @@ struct Accepted {
 pub(in crate::shell_transport) struct ShellFiles {
     epoch: u64,
     api: Vec<u8>,
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    pub(super) ring_barrier: Option<(
+        crate::owned_ring_protocol::Identity,
+        sophia_ring_transport::Notification,
+        Instant,
+    )>,
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    pub(super) ring_installed: bool,
     connection: Option<ConnectionId>,
     attached: bool,
     revoked: bool,
@@ -272,6 +300,18 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> ReadOutcome {
 }
 
 impl ShellFiles {
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    fn ring_eligible(&self) -> bool {
+        self.owned_current_identity().is_some()
+            && self.capabilities & SHELL_FRAME_CAPABILITY == 0
+            && !self.ring_installed
+            && self.ring_barrier.is_none()
+    }
+
     pub(in crate::shell_transport) fn is_descriptor(&self) -> bool {
         self.descriptor && self.negotiated
     }
@@ -291,6 +331,10 @@ impl ShellFiles {
             epoch,
             // The attach's epoch is disclosed here, so a client learns it in
             // band before writing its first record header.
+            #[cfg(all(feature = "experimental-shared-ring", target_os = "linux", target_pointer_width = "64"))]
+            ring_barrier: None,
+            #[cfg(all(feature = "experimental-shared-ring", target_os = "linux", target_pointer_width = "64"))]
+            ring_installed: false,
             api: format!(
                 "sophia-shell-files version={SHELL_FILE_API_VERSION} role={role} epoch={epoch} fd_transfer=none\n"
             )
@@ -713,6 +757,24 @@ impl Export for ShellFiles {
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
         match (node, handle) {
+            #[cfg(all(
+                feature = "experimental-shared-ring",
+                target_os = "linux",
+                target_pointer_width = "64"
+            ))]
+            (Node::RingBarrier, _) => {
+                let identity = self.owned_current_identity().ok_or(Errno::EACCES)?;
+                if !self.ring_eligible() || count != 1 {
+                    return Err(Errno::EACCES);
+                }
+                let mode = match offset {
+                    0 => sophia_ring_transport::Notification::EveryBatch,
+                    1 => sophia_ring_transport::Notification::WaitingPeer,
+                    _ => return Err(Errno::EINVAL),
+                };
+                self.ring_barrier = Some((identity, mode, Instant::now()));
+                Ok(slice(b"R", 0, 1))
+            }
             (Node::Api, _) => Ok(slice(&self.api, offset, count)),
             (Node::ImageChannel, Handle::ImageDiscovery(discovery)) => {
                 Ok(slice(discovery.text.as_bytes(), offset, count))

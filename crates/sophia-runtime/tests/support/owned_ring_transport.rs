@@ -515,6 +515,12 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             status_ordinal < released_ordinal,
             "success status must arrive before its SlotReleased"
         );
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        check_control_ring(wire.peer);
     });
     let mut owner = OwnedCopyOwner::default();
     let mut worker = IsbValidationWorker::new(4, 4 << 20).unwrap();
@@ -668,4 +674,84 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
         )
         .unwrap();
     while store.take_event().is_some() {}
+}
+
+#[cfg(all(
+    feature = "experimental-shared-ring",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+fn check_control_ring(mut peer: raw::Peer) {
+    use sophia_ring_transport::{Local, Notification, RingStream, handshake};
+    use std::io::{Read, Write};
+    peer.open(81, b"ring-barrier", 0);
+    let read = [
+        81_u32.to_le_bytes().as_slice(),
+        &1_u64.to_le_bytes(),
+        &1_u32.to_le_bytes(),
+    ]
+    .concat();
+    assert_eq!(
+        peer.rpc(116, &read).unwrap(),
+        (117, [1, 0, 0, 0, b'R'].to_vec())
+    );
+    let socket = peer.into_stream();
+    let (local, file) = Local::create().unwrap();
+    handshake::send_mapping(&socket, &file).unwrap();
+    let timeout = rustix::event::Timespec {
+        tv_sec: 2,
+        tv_nsec: 0,
+    };
+    let wait = |fd| {
+        assert_eq!(
+            rustix::event::poll(
+                &mut [rustix::event::PollFd::from_borrowed_fd(
+                    fd,
+                    rustix::event::PollFlags::IN
+                )],
+                Some(&timeout)
+            )
+            .unwrap(),
+            1
+        )
+    };
+    use std::os::fd::AsFd;
+    wait(socket.as_fd());
+    let (n, remote) = handshake::receive_mapping(&socket, &mut [0]).unwrap();
+    assert_eq!(n, 0);
+    let mut ring = RingStream::new(
+        local.connect(&remote.unwrap()).unwrap(),
+        socket,
+        Notification::WaitingPeer,
+    )
+    .unwrap();
+    ring.write_all(&[11, 0, 0, 0, 120, 1, 0, 81, 0, 0, 0])
+        .unwrap();
+    let mut reply = [0; 7];
+    let mut read = 0;
+    let end = Instant::now() + Duration::from_secs(3);
+    while read < reply.len() {
+        assert!(Instant::now() < end);
+        if !ring.prepare_wait(true, false).unwrap() {
+            assert_eq!(
+                rustix::event::poll(
+                    &mut [rustix::event::PollFd::new(
+                        &ring,
+                        rustix::event::PollFlags::IN
+                    )],
+                    Some(&timeout)
+                )
+                .unwrap(),
+                1
+            );
+            ring.consume_notification().unwrap();
+        }
+        match ring.read(&mut reply[read..]) {
+            Ok(0) => panic!("EOF before Rclunk"),
+            Ok(n) => read += n,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert_eq!(reply, [7, 0, 0, 0, 121, 1, 0]);
 }

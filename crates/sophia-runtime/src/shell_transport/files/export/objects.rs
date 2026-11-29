@@ -62,6 +62,14 @@ impl ShellFiles {
             (b"submit", Node::Submit),
             (b"ack", Node::Ack),
         ];
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        if self.ring_eligible() {
+            entries.push((b"ring-barrier", Node::RingBarrier));
+        }
         if self.descriptor && !self.content {
             entries.retain(|(_, node)| !matches!(node, Node::Limits | Node::Outputs));
         }

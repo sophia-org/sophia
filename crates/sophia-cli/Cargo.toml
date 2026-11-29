@@ -33,6 +33,7 @@ x11rb = { version = "0.13.1", features = ["shm", "render", "dri3"] }
 sophia-sysv-shm = { path = "../sophia-sysv-shm" }
 
 [features]
+experimental-shared-ring = ["sophia-session/experimental-shared-ring"]
 experimental-sustained-panel-check = ["experimental-sustained-panel","sophia-backend-live/experimental-sustained-panel-check"]
 experimental-sustained-panel = ["experimental-panel-overlay-flip","sophia-backend-live/experimental-sustained-panel"]
 experimental-panel-overlay-flip = ["experimental-panel-overlay-probe", "sophia-backend-live/experimental-panel-overlay-flip"]
