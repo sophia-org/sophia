@@ -360,6 +360,14 @@ Session. The local recovery and watchdog still own seat restoration.
 
 ### Current resumption
 
+The paired slot-release experiment saved 43.48 µs/frame (4.66%) across
+Session and the panel producer. All four native pairs favored the candidate.
+Offer-to-presented p99 rose by 27–35 µs in every pair. Review that tradeoff
+before promoting `478fe2d6e`. See “Paired slot-release experiment” below.
+A shared-ring transport remains deferred.
+
+### Automated desktop census
+
 All four automated arms completed. Both terminals reported their initial
 size, both focus transfers reached the intended terminal, the second
 terminal received the fixed word and changed size twice, and the driver
@@ -513,7 +521,35 @@ in two four-arm blocks (C/P/P/C and P/C/C/P). Each arm checks native
 cadence, render path, protocol and retirement. A separate four-arm desktop
 test measures the final keystroke of each of 24 words from uinput key-down
 to receipt in the focused Kitty PTY. This is an input-delivery endpoint.
-The 13 launch preflights passed. From the mini, run
-`ssh -t crunch 'bash ~/.local/state/t331/slot-release-01/run.sh'`.
-CPU and responsiveness results are pending. The diagnostic and candidate
-are on experiment branches.
+All 13 native arms passed and restored tty4. The two traces agreed on
+generation, sequence and record kind for all 540 events. On all 60
+candidate offers, ResourceStatus and SlotReleased were published in the
+same owner pass and delivered in one read. Distinct reads and advancing
+cumulative ACKs each fell from 540 to 480. The journal peaked at two
+retained records in both traces, 152 bytes on stock and 208 on candidate.
+Both had drained before the next offer's status at the end of the window.
+
+| CPU per presented frame, µs | Stock | Candidate | Saving |
+| --- | ---: | ---: | ---: |
+| Session | 715.97 | 687.77 | 28.21 |
+| Panel producer | 216.70 | 201.43 | 15.27 |
+| Combined | 932.67 | 889.20 | 43.48 |
+
+Values are the means of four runs per build using the midpoint of each
+process-clock bracket. The two order-balanced blocks saved 40.41–41.34
+and 45.49–46.66 µs/frame respectively. Those ranges describe clock
+bracketing. Individual pair midpoints saved 15.43–66.32 µs/frame.
+Each of the eight timing runs had zero late slots, a median presentation
+interval of 16,667 µs and 2,119 predecessor releases. Offer-to-presented
+p99 increased in all four pairs, by 35, 31, 27 and 31 µs respectively.
+
+All 96 desktop words reached the focused Kitty terminal. Key-down to PTY
+receipt p95 was 351/351 µs on stock and 351/347 µs on candidate, rounded.
+Visible key-to-pixel latency and a contemporary niri comparison remain
+unmeasured. These results apply to the changing native panel on Crunch.
+
+The evidence lives under `~/.local/state/t331/`. The CPU comparison and
+artifact hashes are in `slot-release-cost-01/{result.json,native-results.sha256}`.
+The two retention replays are in that directory. Input timings are in
+`slot-release-input-01/result.json`. Candidate `478fe2d6e` remains on
+`experiment/t344-paired-slot-release` for production review.
