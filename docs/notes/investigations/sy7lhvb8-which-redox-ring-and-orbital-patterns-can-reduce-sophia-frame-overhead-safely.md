@@ -679,3 +679,29 @@ print. The layout receipt is `shared-ring-native-01/result-layout.log`.
 Revisit a shared carrier if a
 different producer shows sustained batching or the Session-side cost falls
 enough to justify maintaining the mapped protocol.
+
+
+### Preregistered direct comparison with the shipped socket
+
+The earlier six pairs priced a carrier change within one experimental build.
+The next decision compares the shipping socket at `f0f975609` directly with
+the conditional ring at `8eac69087`. Both use the same panel executable.
+Twenty-four adjacent pairs run at 60 Hz, with twelve pairs in each order.
+The randomized order is fixed in `~/.local/state/t331/ring-direct-01/order.json`.
+Each arm must qualify all 2,120 presentations and 2,000 timed intervals.
+
+For each pair subtract the conditional-ring combined Session and peer CPU
+from the socket combined CPU, using process-clock bracket midpoints.
+Advance only if the lower end of the two-sided paired Student t 95%
+interval (23 degrees of freedom) is positive and the paired mean increase
+in fill-start to Presented p99 is at most 50 µs. Use every qualified pair.
+An external interruption requires review and archiving both arms before a
+rerun. A transport or protocol failure counts against adoption.
+
+The desktop gate then exercises the two builds twice in each workload,
+in both orders. Require focus, key-delivery and cleanup receipts. Use at
+most one additional process tick in the mean 12-second settled idle phase
+and at most 100 µs increase in mean per-arm key-down to PTY p95 separately
+for the settled and animated panel. The launcher and replay checks live
+under `~/.local/state/t331/ring-direct-native-01/`. A positive result
+advances the eligible panel path to compatibility, release and layout review.
