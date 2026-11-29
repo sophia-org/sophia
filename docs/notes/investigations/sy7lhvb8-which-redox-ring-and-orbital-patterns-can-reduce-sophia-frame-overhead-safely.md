@@ -369,7 +369,8 @@ compares those timings from a common start.
 The direct comparison against shipping supersedes the earlier six-block
 result. The conditional ring met the CPU, frame and desktop thresholds.
 The [accepted release handshake](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md)
-is implemented on the integration branch. Sophia `357371c36` uses the
+is implemented on the integration branch. The signed Sophia release
+build `353606275` uses the
 authenticated image channel and imports Rust SDK `24a733bc4` and independent
 C SDK `ab5474a`. Eligible rev10 Linux panels discover the transport during
 normal operation. A missing node or refused source reservation leaves the
@@ -384,6 +385,7 @@ The timed workload and desktop input arms run with work statistics off.
 The registered order, thresholds and terminal receipts carry forward. Run
 `bash ~/.local/state/t331/panel-control-native-01/run.sh` on crunch from a
 terminal with sudo. The terminal prints completion and the gate decisions.
+All 57 release inputs passed host-argument and SSH seat preflight.
 The native release result and landing are pending. The 16.74 µs/frame
 measurement below applies to the prototype.
 
