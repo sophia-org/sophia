@@ -22,6 +22,12 @@ for each selected mechanism. A profile share is not a savings target.
 
 ## Current resumption, scanout worker plane exports
 
+**November 29, native panel.** Publishing the accepted status with its
+owned-slot release saved 43.48 µs/frame across Session and producer
+(932.67 to 889.20). This is the eight-run changing-panel comparison.
+The [production review](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#production-review-november-29)
+covers publication order, retention, input and presentation timing.
+
 **Initial export measurement.** On November 27, pe-01 recorded exactly one
 successful single-plane export on each of 2,000 counted panel frames. No
 additional batch fell between held offers. The batch averaged 2.741 µs of

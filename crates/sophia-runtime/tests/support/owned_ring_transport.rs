@@ -559,6 +559,14 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
                     0,
                 )
                 .unwrap();
+            assert!(
+                !owner.work.iter().flatten().any(|entry| matches!(
+                    entry,
+                    Work::Releasing { settlement, .. }
+                        if settlement.admission.metadata.request().resource == RESOURCE_TWO
+                )),
+                "the second offer's accepted status and slot release must share the owner visit"
+            );
             if !allocation_done && allocation_needed.try_recv().is_ok() {
                 supply_allocation(&mut epochs);
                 allocation_done = true;

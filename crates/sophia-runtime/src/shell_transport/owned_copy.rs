@@ -306,6 +306,7 @@ impl OwnedCopyOwner {
             if *handed_off && active.ring.pending_release(slot.slot) != Some(slot) {
                 continue;
             }
+            transport.publish_ready_slot_status(epochs, settlement)?;
             let files = transport
                 .files_mut()
                 .ok_or(ShellTransportError::NotConnected)?;
@@ -328,6 +329,67 @@ impl OwnedCopyOwner {
                 Err(sophia_9p::Errno::EAGAIN) => {}
                 Err(error) => return Err(export_error("slot release", error)),
             }
+        }
+        Ok(())
+    }
+}
+
+impl ShellComponentTransport {
+    /// A completed copy can release its slot in this visit if its accepted
+    /// status is already the next store event. Never overtake queued output.
+    fn publish_ready_slot_status(
+        &mut self,
+        epochs: &mut ContentEpochRegistry,
+        settlement: &OwnedCopyImageSettlement,
+    ) -> Result<(), ShellTransportError> {
+        // Negotiated frame transactions settle through their own publication pass.
+        #[cfg(feature = "experimental-native-frame-transaction")]
+        if self.capabilities & sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY != 0 {
+            return Ok(());
+        }
+        if self.output.records() != 0 || settlement.stopped.is_some() || settlement.outcome.is_err()
+        {
+            return Ok(());
+        }
+        let Some(event) = epochs
+            .resources(self.store_grant)
+            .and_then(|store| store.pending_event())
+        else {
+            return Ok(());
+        };
+        let sophia_protocol::ShellContentRecord::ResourceStatus(status) = &event.record else {
+            return Ok(());
+        };
+        if status.status != 2
+            || status.grant != settlement.admission.grant
+            || status.resource != settlement.admission.metadata.request().resource
+        {
+            return Ok(());
+        }
+        let admitted =
+            match self.prepare_content_record(epochs, event.transaction, &event.record, true) {
+                Ok(record) => record,
+                Err(ShellTransportError::ContentQueueSaturated) => return Ok(()),
+                Err(error) => return Err(error),
+            };
+        let (_, body) = admitted.record.native()?;
+        let grant = self.store_grant;
+        let files = self.files_mut().ok_or(ShellTransportError::NotConnected)?;
+        // Only spend this offer's reserved status credit. A stale or blocked
+        // status stays at the FIFO head for the ordinary resource service.
+        match files
+            .export_mut()
+            .append_owned_status(event.transaction, status, &body)
+        {
+            Ok(Some(_)) => {
+                files.image_publication_pending();
+                epochs
+                    .resources_mut(grant)
+                    .expect("store retained during journal append")
+                    .take_event();
+            }
+            Ok(None) | Err(sophia_9p::Errno::EAGAIN) => {}
+            Err(error) => return Err(export_error("owned status", error)),
         }
         Ok(())
     }

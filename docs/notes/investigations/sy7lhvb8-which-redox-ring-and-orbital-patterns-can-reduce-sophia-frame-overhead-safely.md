@@ -362,8 +362,10 @@ Session. The local recovery and watchdog still own seat restoration.
 
 The paired slot-release experiment saved 43.48 µs/frame (4.66%) across
 Session and the panel producer. All four native pairs favored the candidate.
-Offer-to-presented p99 rose by 27–35 µs in every pair. Review that tradeoff
-before promoting `478fe2d6e`. See “Paired slot-release experiment” below.
+The ordinary owned-slot path now uses the measured change in `478fe2d6e`.
+Offer-to-presented p99 rose by 27–35 µs in every pair. The producer
+submitted earlier within the refresh cycle. The production review below
+compares those timings from a common start.
 A shared-ring transport remains deferred.
 
 ### Automated desktop census
@@ -551,5 +553,38 @@ unmeasured. These results apply to the changing native panel on Crunch.
 The evidence lives under `~/.local/state/t331/`. The CPU comparison and
 artifact hashes are in `slot-release-cost-01/{result.json,native-results.sha256}`.
 The two retention replays are in that directory. Input timings are in
-`slot-release-input-01/result.json`. Candidate `478fe2d6e` remains on
-`experiment/t344-paired-slot-release` for production review.
+`slot-release-input-01/result.json`.
+
+### Production review, November 29
+
+The successful-copy path checks the live ring identity, custody of the
+handed-off slot, an empty output FIFO and the matching accepted status
+at the head of the resource store. Admission checks the ordinary control
+budget. The append consumes the offer's existing reservation. Only a
+successful append removes the store event. Slot release uses its own
+reservation and the existing retry path. Clients can already receive
+multiple ordered records in one read and acknowledge them cumulatively.
+This changes publication timing within the existing contract.
+
+Two existing all-features tests caught a separate contract in the
+experimental frame-transaction protocol. Its copy owner waits for the
+resource service to publish status before a later visit releases the
+slot. The production change checks the negotiated frame capability and
+leaves those connections with their existing service order. The check
+compiles only with the experimental feature. The measured binary's
+runtime feature list was empty (`measured-runtime-features.json`).
+Both the default-feature workspace tests and the full `cargo xtask check`
+passed with devices and networking hidden. The logs are `default-tests.log`
+and `production-gate-final.log` under `slot-release-cost-01/`.
+
+The producer's monotonic timestamps separate an earlier submit from a
+later terminal receipt. Across 2,000 steady frames per arm, the median
+time from the previous Presented receipt to this frame's submit fell by
+13.5–35.5 µs in the four pairs. Median receipt-to-receipt time stayed
+at 16,667 µs in every arm. From the start of filling the source slot to
+the Presented receipt, paired p99 shifts were +1, +1, −3 and +11 µs.
+The 27–35 µs increase measured from submit remains visible. The wider
+interval and the input results support enabling the change for eligible
+settlements. Screen-visible response remains outside this measurement.
+The replay and per-arm values are in
+`slot-release-cost-01/review-phase.{py,json}`.
