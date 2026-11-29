@@ -2,7 +2,7 @@
 id: nimr6g0p
 date: 2026-11-29
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, 9p, performance]
 ---
 # Negotiate the Linux panel control ring over the authenticated descriptor channel
@@ -15,7 +15,7 @@ bootstrapped the queues by sending descriptors on the existing 9P socket.
 The accepted [shell wire](../../sophia-shell-files.md#file-descriptors-and-gpu)
 keeps descriptor transfer on a separate authenticated channel.
 
-## Proposed decision
+## Decision
 
 Extend the [descriptor channel](../../sophia-image-channel.md) with an
 explicitly negotiated operation for a pair of control queues. Limit the
@@ -51,5 +51,5 @@ with the release binaries and the registered CPU, idle and latency gates.
 
 ## Acceptance
 
-Proposed. The performance decision qualifies the steady-state carrier.
-The descriptor operation and SDK contract require a separate decision.
+Accepted by niltempus on November 29 following the direct shipping comparison.
+The [version 1 contract](../../sophia-control-ring.md) specifies bootstrap, custody and cutover. Release still requires the final implementation gates.
