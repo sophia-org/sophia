@@ -400,3 +400,43 @@ Evidence lives in `~/.local/state/t331/wire-desktop-auto-01/`.
 `verified.json` and `verify-native.py` record the replay, and
 `native.sha256` covers the results and source receipts. The signed
 diagnostic remains available on `diag/t347-wire-census` at `9a1feb772`.
+
+### Panel exchange follow-up (t344)
+
+Replaying the four t347 peer journals against the native panel revisions
+identified the r10 owned-ring source path in every presentation. Each arm
+recorded 2,120 offers, acceptances, slot releases, permits, submissions and
+presentations. The reference arms both had a 40 µs median from the peer
+observing acceptance to observing slot release over the charged interval.
+This is a peer observation interval. It includes scheduling and cannot price
+transport CPU or establish the boundaries of the underlying event reads.
+
+The earlier ACK-handoff trials already tested SDK pipelining and cumulative
+ACKs. Candidate 38 established a source-release dependency on the older
+image-offer path. The live r10 counterpart is
+`shell_transport/files/export/owned_ring/release.rs`: a reconciled settlement
+cannot publish SlotReleased while its exact offer still owes ResourceStatus.
+A check of the t347 census confirms that its role/file counts lack the
+sequence, byte range and owner-pass identities needed to establish whether
+these two events occupied separate reads.
+
+The next native package is `~/.local/state/t331/journal-cost-01`. Its first
+arm pins diagnostic `a4cb78342` on `diag/panel-journal-turns`. It traces
+journal appends, completed reads, visibility and advancing cumulative ACKs,
+plus status, release and status-blocked release attempts by offer. The
+reducer requires contiguous record offsets and associates each included
+record with a unique read and a covering ACK. Presentation intervals are
+defined by the peer's next offer and joined by generation. Unrelated events
+in the interval have only temporal association with that generation.
+The second arm profiles the stock executable and peer with their existing
+PID, executable, thread and completion-window checks.
+
+Both native argument and SSH preflights passed. The journal reducer accepted
+60 synthetic frame intervals and rejected a duplicated read. The stack
+reducer replayed the historical hp-02 capture (1,018 samples over 1,501
+intervals). That run predates the current overlay baseline. The source,
+binary pins, checks and replay are in the package preparation manifest.
+From the mini, launch the two unattended measurements with
+`ssh -t crunch 'bash ~/.local/state/t331/journal-cost-01/run.sh'`.
+Selection of a production candidate and the uninstrumented, reversed-order
+CPU comparison await the new measurements.
