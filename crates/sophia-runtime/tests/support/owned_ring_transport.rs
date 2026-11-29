@@ -498,6 +498,18 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             status_ordinal < released_ordinal,
             "terminal status must arrive before its SlotReleased"
         );
+        // On the socket-only host, feature discovery must leave this session usable.
+        #[cfg(not(feature = "experimental-shared-ring"))]
+        assert_eq!(
+            wire.peer.walk_reply(81, b"ring-barrier"),
+            (
+                7,
+                rustix::io::Errno::NOENT
+                    .raw_os_error()
+                    .to_le_bytes()
+                    .to_vec()
+            )
+        );
         // Slot reuse: same slot, later generation, new resource, success.
         ring.write_at(&4u64.to_le_bytes(), 0).unwrap();
         ring.write_at(&[9; 8], 4096).unwrap();

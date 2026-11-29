@@ -746,3 +746,5 @@ and the bounded queues. Propose a control-ring operation on a separate
 authenticated channel, with old peers remaining on the socket, and review
 its custody, versioning and disconnect semantics in both SDKs. Qualification
 of the release build must use the final negotiation path.
+
+The [proposed production handshake](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md) records this release decision for review.

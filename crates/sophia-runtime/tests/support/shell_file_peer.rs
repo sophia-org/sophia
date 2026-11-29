@@ -137,6 +137,10 @@ impl Peer {
     }
 
     pub fn walk(&mut self, fid: u32, name: &[u8]) {
+        assert_eq!(self.walk_reply(fid, name).0, 111);
+    }
+
+    pub fn walk_reply(&mut self, fid: u32, name: &[u8]) -> (u8, Vec<u8>) {
         let walk = [
             1u32.to_le_bytes().as_slice(),
             &fid.to_le_bytes(),
@@ -145,7 +149,7 @@ impl Peer {
             name,
         ]
         .concat();
-        assert_eq!(self.rpc(110, &walk).unwrap().0, 111);
+        self.rpc(110, &walk).unwrap()
     }
 
     pub fn open(&mut self, fid: u32, name: &[u8], mode: u32) {
