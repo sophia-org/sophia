@@ -328,18 +328,42 @@ process identity, native completions, releases, cadence and tty4 restoration.
 Process CPU includes instrumentation overhead. The report brackets totals
 at monotonic interval edges and keeps two per-pair overhead estimates.
 
-Then run
-`ssh -t crunch 'bash ~/.local/state/t331/wire-desktop-01/run.sh'`
-with the Crunch keyboard available and the SSH terminal visible. Each arm
-uses the installed single-head desktop profile and prompts for 12-second
-phases. The operator confirms the window actions after all arms. Idle and
-active Session CPU use process ticks per elapsed second. The uncertainty
-from tick quantization is up to two ticks divided by phase duration for a
-single-arm CPU rate. The desktop workload uses manual actions, so examine
-both repeats and report missed actions or timing variation.
+The four panel arms completed. The two controls used 923.92–924.47 and
+919.92–920.48 µs/frame for Session and peer combined. The diagnostic added
+56.10–57.33 and 62.61–63.76 µs/frame. Median presentation interval was
+16,667 µs throughout. Observed owner wire service took 133.19–140.56 and
+133.26–140.44 µs/frame with the diagnostic enabled. The shell had zero
+complete frames buffered at service entry and zero requests from later
+socket reads in both charged intervals. A first read often supplied several
+requests. All CPU in shell visits with batching opportunities came to at
+most 86.43 and 86.66 µs/frame, including required dispatch and diagnostic
+cost. This workload gives no reason to introduce a ring to coalesce reads.
+The frequent event reads and acknowledgements are candidates for a future
+protocol-level accounting if the desktop shows the same pattern.
 
-The focused socket and report checks passed. The full device-hidden
-`cargo xtask check` passed on the signed diagnostic. All eight argument
-and SSH preflights passed with the final binary. Each package records its
-checked file hashes in `preparation.sha256`. Native results are pending operator launch. Keep the
-worktrees and executable pins until both comparisons are reconciled.
+The panel reducer flagged two context buckets per arm. One shell event
+read was charged inside an owner pass and one excess reply outside it.
+Totals reconcile by export, logical file and opcode in both logs. The
+counts do not identify individual requests. See
+`wire-census-01/panel-reconciliation.json`, `result.json` and `native.sha256`
+under `~/.local/state/t331`.
+
+The attended `wire-desktop-01` stopped in the first diagnostic arm via the
+emergency input guard. VT4 was restored. Its first control completed but
+the four-arm desktop comparison is pending. The automated replacement,
+`wire-desktop-auto-01`, keeps the same installed desktop and Kitty. The
+per-arm profile starts a receipt collector inside each terminal. An
+unprivileged uinput keyboard drives the six phases. Receipts establish
+both terminal opens, both focus transfers, receipt of the fixed word, two
+geometry changes, and exits. The driver monitors the active VT and pinned
+Session. The local recovery and watchdog still own seat restoration.
+
+From the mini, launch the automated desktop run with
+`ssh -t crunch 'bash ~/.local/state/t331/wire-desktop-auto-01/run.sh'`.
+The SSH terminal reports completion and paired results. Each phase reports
+Session CPU per elapsed second. Tick quantization contributes up to two
+ticks divided by the phase duration to a single-arm rate. The per-arm
+profiles and all four SSH preflights passed. A pseudoterminal check exercised
+the receipt collector and replayed shutdown checks against the completed
+and interrupted sessions. Physical acceptance still requires all four arms.
+Preserve the pinned builds until the desktop run is reconciled.
