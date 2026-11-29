@@ -10,7 +10,7 @@ use sophia_9p::unix::Server;
 use sophia_9p::{Epoch, Limits};
 use support::*;
 
-fn reply(client: &mut UnixStream) -> Frame {
+fn reply(client: &mut impl Read) -> Frame {
     let mut size = [0; 4];
     client.read_exact(&mut size).unwrap();
     let mut bytes = vec![0; u32::from_le_bytes(size) as usize];
@@ -194,4 +194,53 @@ fn socket_backpressure_preserves_a_publication_and_flush_cancels_a_waiter() {
         std::io::ErrorKind::WouldBlock
     );
     assert_eq!(server.export().state().events.len(), 1);
+}
+
+#[cfg(all(
+    feature = "experimental-shared-ring",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+#[test]
+fn a_pending_socket_read_and_its_fid_survive_ring_cutover() {
+    use sophia_ring_transport::{Local, Notification, RingStream};
+    for mode in [Notification::EveryBatch, Notification::WaitingPeer] {
+        let (mut client, socket) = UnixStream::pair().unwrap();
+        let mut server = Server::new(StaticExport::new(), Limits::default()).unwrap();
+        let id = server
+            .adopt(socket.try_clone().unwrap())
+            .map_err(|e| e.error)
+            .unwrap();
+        for request in [
+            tversion(NOTAG, 8192, b"9P2000.L"),
+            tattach(1, 0, NOFID, b"", b""),
+            twalk(2, 0, 1, &[b"events"]),
+            tlopen(3, 1, 0),
+        ] {
+            client.write_all(&request).unwrap();
+            turn(&mut server);
+            reply(&mut client);
+        }
+        client.write_all(&tread(4, 1, 0, 64)).unwrap();
+        turn(&mut server);
+        let (a, af) = Local::create().unwrap();
+        let (b, bf) = Local::create().unwrap();
+        let host = RingStream::new(a.connect(&bf).unwrap(), socket, mode).unwrap();
+        let mut peer = RingStream::new(b.connect(&af).unwrap(), client, mode).unwrap();
+        server.install_ring_after_barrier(id, host).unwrap();
+        peer.write_all(&tgetattr(5, 0)).unwrap();
+        turn(&mut server);
+        assert_eq!(reply(&mut peer).tag, 5);
+        server.export().push_event(b"after cutover");
+        server.wake().wake();
+        turn(&mut server);
+        let event = reply(&mut peer);
+        assert_eq!(event.tag, 4);
+        assert_eq!(event.data(), b"after cutover");
+        drop(peer);
+        for _ in 0..3 {
+            turn(&mut server);
+        }
+        assert_eq!(server.connection_count(), 0);
+    }
 }

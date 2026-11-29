@@ -1310,6 +1310,7 @@ dependencies = [
  "rustix",
  "sophia-9p-client",
  "sophia-9p-records",
+ "sophia-ring-transport",
  "stats_alloc",
 ]
 
@@ -1627,6 +1628,14 @@ dependencies = [
  "sophia-wake",
  "sophia-x-authority",
  "tracing",
+]
+
+[[package]]
+name = "sophia-ring-transport"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "sophia-linux-peer",
 ]
 
 [[package]]

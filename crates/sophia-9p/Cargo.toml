@@ -17,3 +17,9 @@ sophia-9p-client = { workspace = true }
 
 [lints]
 workspace = true
+
+[features]
+experimental-shared-ring = ["dep:sophia-ring-transport"]
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+sophia-ring-transport = { path = "../sophia-ring-transport", optional = true }

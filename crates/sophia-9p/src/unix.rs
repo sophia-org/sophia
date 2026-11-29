@@ -76,6 +76,12 @@ pub struct Refused {
 
 struct Slot<E: Export> {
     stream: UnixStream,
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    ring: Option<sophia_ring_transport::RingStream>,
     connection: Connection<E>,
     ended: bool,
 }
@@ -231,10 +237,45 @@ impl<E: Export> Server<E> {
         self.next_id += 1;
         self.slots.push(Slot {
             stream,
+            #[cfg(all(
+                feature = "experimental-shared-ring",
+                target_os = "linux",
+                target_pointer_width = "64"
+            ))]
+            ring: None,
             connection: Connection::new(id, peer, self.limits),
             ended: false,
         });
         Ok(id)
+    }
+
+    /// The authenticated caller owns cutover: it must have stopped socket
+    /// writes at a request boundary and acknowledged the final socket reply.
+    /// Waiting reads and fids stay in this same Connection.
+    #[cfg(all(
+        feature = "experimental-shared-ring",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    pub fn install_ring_after_barrier(
+        &mut self,
+        id: ConnectionId,
+        ring: sophia_ring_transport::RingStream,
+    ) -> io::Result<()> {
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|slot| slot.connection.id() == id)
+            .ok_or(io::ErrorKind::NotConnected)?;
+        if slot.ring.is_some()
+            || slot.connection.has_pending_wire_input()
+            || !slot.connection.output().is_empty()
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        slot.ring = Some(ring);
+        self.invalidate();
+        Ok(())
     }
 
     /// Serve until [`Wake::stop`].
@@ -292,6 +333,25 @@ impl<E: Export> Server<E> {
         }
         for (slot, flags) in self.slots.iter_mut().zip(readiness.slots.as_slice()) {
             if flags.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
+                #[cfg(all(
+                    feature = "experimental-shared-ring",
+                    target_os = "linux",
+                    target_pointer_width = "64"
+                ))]
+                if let Some(ring) = &slot.ring {
+                    let interests = Self::slot_interests(slot);
+                    let immediate = ring.prepare_wait(
+                        interests.contains(PollFlags::IN),
+                        interests.contains(PollFlags::OUT),
+                    );
+                    if immediate.is_err()
+                        || (matches!(immediate, Ok(false)) && ring.consume_notification().is_err())
+                    {
+                        slot.ended = true;
+                        continue;
+                    }
+                    ring.begin_service();
+                }
                 Self::read(&mut self.export, slot, &mut self.read_buffer);
             }
         }
@@ -355,12 +415,13 @@ impl<E: Export> Server<E> {
         if self.listener.is_some() {
             return None;
         }
+        let descriptor = Self::slot_poll_fd(slot);
         Some(Subscription {
             server: self.identity,
             generation: self.generation?,
             connection: slot.connection.id(),
-            descriptors: [self.reader.as_raw_fd(), slot.stream.as_raw_fd()],
-            interests: [PollFlags::IN, Self::slot_interests(slot)],
+            descriptors: [self.reader.as_raw_fd(), descriptor.as_fd().as_raw_fd()],
+            interests: [PollFlags::IN, Self::poll_interests(slot)],
         })
     }
 
@@ -386,7 +447,34 @@ impl<E: Export> Server<E> {
     }
 
     fn slot_poll_fd(slot: &Slot<E>) -> PollFd<'_> {
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        if let Some(ring) = &slot.ring {
+            let interests = Self::slot_interests(slot);
+            return PollFd::from_borrowed_fd(
+                ring.poll_source(
+                    interests.contains(PollFlags::IN),
+                    interests.contains(PollFlags::OUT),
+                ),
+                PollFlags::IN,
+            );
+        }
         PollFd::new(&slot.stream, Self::slot_interests(slot))
+    }
+
+    fn poll_interests(slot: &Slot<E>) -> PollFlags {
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        if slot.ring.is_some() {
+            return PollFlags::IN;
+        }
+        Self::slot_interests(slot)
     }
 
     fn slot_interests(slot: &Slot<E>) -> PollFlags {
@@ -514,18 +602,33 @@ impl<E: Export> Server<E> {
         limit: usize,
     ) -> Option<(usize, usize)> {
         // A write received in place reads straight into its destination.
+        #[cfg(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        ))]
+        let stream: &mut dyn Read = match &mut slot.ring {
+            Some(ring) => ring,
+            None => &mut slot.stream,
+        };
+        #[cfg(not(all(
+            feature = "experimental-shared-ring",
+            target_os = "linux",
+            target_pointer_width = "64"
+        )))]
+        let stream = &mut slot.stream;
         if let Some(target) = slot.connection.in_place_target(export) {
             let (result, asked) = match target {
                 InPlaceTarget::Destination(destination) => {
                     let asked = destination.len().min(limit);
-                    (slot.stream.read(&mut destination[..asked]), asked)
+                    (stream.read(&mut destination[..asked]), asked)
                 }
                 InPlaceTarget::Discard(rest) => {
                     let asked = rest.min(limit);
                     if buffer.len() < asked {
                         buffer.resize(asked, 0);
                     }
-                    (slot.stream.read(&mut buffer[..asked]), asked)
+                    (stream.read(&mut buffer[..asked]), asked)
                 }
             };
             return match result {
@@ -561,7 +664,7 @@ impl<E: Export> Server<E> {
         if buffer.len() < room {
             buffer.resize(room, 0);
         }
-        match slot.stream.read(&mut buffer[..room]) {
+        match stream.read(&mut buffer[..room]) {
             Ok(0) => {
                 slot.ended = true;
                 None
@@ -593,9 +696,17 @@ impl<E: Export> Server<E> {
     /// reads use the room that made.
     fn write(export: &mut E, slot: &mut Slot<E>) {
         while !slot.ended && !slot.connection.output().is_empty() {
-            let result = slot
-                .connection
-                .write_output(export, |bytes| slot.stream.write(bytes));
+            let result = slot.connection.write_output(export, |bytes| {
+                #[cfg(all(
+                    feature = "experimental-shared-ring",
+                    target_os = "linux",
+                    target_pointer_width = "64"
+                ))]
+                if let Some(ring) = &mut slot.ring {
+                    return ring.write(bytes);
+                }
+                slot.stream.write(bytes)
+            });
             let Ok(result) = result else {
                 slot.ended = true;
                 return;
