@@ -368,10 +368,24 @@ submitted earlier within the refresh cycle. The production review below
 compares those timings from a common start.
 The direct comparison against shipping supersedes the earlier six-block
 result. The conditional ring met the CPU, frame and desktop thresholds.
-Advance the eligible Linux panel transport to protocol integration. The
-measured descriptor handoff uses the original 9P socket. The shell contract
-requires a separately negotiated descriptor channel before rollout.
-See the direct comparison and release review below.
+The [accepted release handshake](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md)
+is implemented on the integration branch. Sophia `357371c36` uses the
+authenticated image channel and imports Rust SDK `24a733bc4` and independent
+C SDK `ab5474a`. Eligible rev10 Linux panels discover the transport during
+normal operation. A missing node or refused source reservation leaves the
+panel on the socket.
+
+The fresh release campaign starts with Lom `677e0b7` from the installed
+desktop profile, substituting the candidate executable and checking for a
+real upload and confirmed carrier in its work statistics. The CPU comparison
+keeps the stock host and proof peer pins from the direct study. Its
+candidate peer `05743bd` uses the release SDK and the same CPU pixel fill.
+The timed workload and desktop input arms run with work statistics off.
+The registered order, thresholds and terminal receipts carry forward. Run
+`bash ~/.local/state/t331/panel-control-native-01/run.sh` on crunch from a
+terminal with sudo. The terminal prints completion and the gate decisions.
+The native release result and landing are pending. The 16.74 µs/frame
+measurement below applies to the prototype.
 
 ### Automated desktop census
 
