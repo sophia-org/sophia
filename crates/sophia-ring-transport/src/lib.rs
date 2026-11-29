@@ -213,3 +213,7 @@ pub use stream::{Notification, RingStream};
 
 #[cfg(feature = "diagnostics")]
 mod census;
+
+#[cfg(test)]
+#[path = "../tests/support/validation.rs"]
+mod validation;
