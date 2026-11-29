@@ -26,10 +26,18 @@ fn limits(epoch: u64) -> ContentLimits {
     limits
 }
 
-fn ring_bytes(capacity: u64) -> u64 {
-    OwnedRingGeometry::new(1, capacity as usize)
+fn panel_source_bytes(capacity: u64) -> u64 {
+    let bytes = OwnedRingGeometry::new(1, capacity as usize)
         .unwrap()
-        .source_bytes() as u64
+        .source_bytes() as u64;
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let bytes = bytes + 2 * sophia_ring_transport::MAPPING_BYTES as u64;
+    bytes
 }
 
 fn resource(id: u64) -> ContentResourceId {
@@ -64,10 +72,13 @@ fn two_file_connections_share_actual_stores_and_keep_neighbor_live_through_retir
         .collect();
     assert_eq!(a_pixels.cpu_bytes().unwrap(), [30, 0, 0, 255]);
     assert_eq!(b_pixels[0].cpu_bytes().unwrap(), pixels);
-    assert_eq!(registry.accounting().source_bytes, 2 * ring_bytes(4 * MIB));
+    assert_eq!(
+        registry.accounting().source_bytes,
+        2 * panel_source_bytes(4 * MIB)
+    );
     assert_eq!(
         registry.reserved_bytes(),
-        48 * MIB + 2 * ring_bytes(4 * MIB)
+        48 * MIB + 2 * panel_source_bytes(4 * MIB)
     );
     assert!(
         a.transport
@@ -206,7 +217,10 @@ fn failed_file_handshake_revokes_exact_prelaunch_reservation_not_neighbor() {
         matches!(error, ShellClientError::Pipeline(_)),
         "expected the connection to end without a reply: {error:?}"
     );
-    assert_eq!(registry.reserved_bytes(), 24 * MIB + ring_bytes(4 * MIB));
+    assert_eq!(
+        registry.reserved_bytes(),
+        24 * MIB + panel_source_bytes(4 * MIB)
+    );
     assert_eq!(registry.accounting().active_epochs, 1);
     assert_eq!(a.transport.content_grant(), Some(bar.grant));
     assert!(!b.transport.supports_content());
@@ -247,7 +261,7 @@ fn unreserved_file_negotiation_uses_common_epoch_after_a_reserved_component() {
     drop(b.uploaded(&mut registry, fallback.grant, 1, 0));
     assert_eq!(
         registry.reserved_bytes(),
-        44 * MIB + ring_bytes(MIB) + ring_bytes(4 * MIB)
+        44 * MIB + panel_source_bytes(MIB) + panel_source_bytes(4 * MIB)
     );
     assert_eq!(b.transport.content_grant(), Some(fallback.grant));
     assert_eq!(a.transport.content_grant(), Some(small.grant));
@@ -334,7 +348,7 @@ fn explicit_three_owner_capacity_over_files_preserves_budget_and_neighbor_progre
     }
     assert_eq!(
         registry.reserved_bytes(),
-        51 * MIB + 3 * ring_bytes(4 * MIB)
+        51 * MIB + 3 * panel_source_bytes(4 * MIB)
     );
     assert_eq!(registry.admit(bounded(4)), Err(ContentStoreError::Budget));
     peers[2].disconnect(&mut registry);
@@ -353,7 +367,7 @@ fn explicit_three_owner_capacity_over_files_preserves_budget_and_neighbor_progre
     registry.admit(bounded(4)).unwrap();
     assert_eq!(
         registry.reserved_bytes(),
-        51 * MIB + 2 * ring_bytes(4 * MIB)
+        51 * MIB + 2 * panel_source_bytes(4 * MIB)
     );
     assert!(registry.resources(bounded(3).grant).is_none());
     assert!(registry.disconnect(bounded(4).grant));
