@@ -544,6 +544,43 @@ impl ContentResourceStore {
         transaction: TransactionId,
         request: &ContentResourceRetire,
     ) -> Result<(), ContentStoreError> {
+        let bytes = self.retire_bytes(transaction, request)?;
+        let value = self
+            .accepted
+            .get_mut(&request.resource)
+            .expect("validated retire");
+        value.retiring = true;
+        value.transaction = transaction;
+        self.usage.resident -= bytes;
+        self.usage.retiring += bytes;
+        self.collect();
+        Ok(())
+    }
+
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn can_release_on_retire(
+        &self,
+        tx: TransactionId,
+        request: &ContentResourceRetire,
+    ) -> bool {
+        self.events.is_empty()
+            && self.retire_bytes(tx, request).is_ok()
+            && self
+                .accepted
+                .get(&request.resource)
+                .is_some_and(Accepted::releasable)
+    }
+
+    fn retire_bytes(
+        &self,
+        transaction: TransactionId,
+        request: &ContentResourceRetire,
+    ) -> Result<u64, ContentStoreError> {
         self.check(request.grant, transaction)?;
         // A retire ID W2 holds is refused here too, in either order.
         #[cfg(feature = "experimental-native-frame-transaction")]
@@ -556,7 +593,7 @@ impl ContentResourceStore {
         let reserved = 0;
         let value = self
             .accepted
-            .get_mut(&request.resource)
+            .get(&request.resource)
             .ok_or(ContentStoreError::Stale)?;
         if value.retiring {
             return Err(ContentStoreError::Stale);
@@ -569,12 +606,7 @@ impl ContentResourceStore {
         if self.usage.retiring + reserved + bytes > self.limits.max_retiring_bytes {
             return Err(ContentStoreError::Budget);
         }
-        value.retiring = true;
-        value.transaction = transaction;
-        self.usage.resident -= bytes;
-        self.usage.retiring += bytes;
-        self.collect();
-        Ok(())
+        Ok(bytes)
     }
 
     pub fn collect(&mut self) {

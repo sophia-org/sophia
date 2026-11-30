@@ -252,26 +252,38 @@ fn resource_record(
 
 #[test]
 fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
-    exercise_ring(DemandCase::Ready);
+    exercise_ring(ReadCase::Ready);
     if cfg!(all(
         feature = "panel-control-ring",
         target_os = "linux",
         target_pointer_width = "64",
         target_has_atomic = "64"
     )) {
-        exercise_ring(DemandCase::Withheld);
-        exercise_ring(DemandCase::Short);
+        exercise_ring(ReadCase::Withheld);
+        exercise_ring(ReadCase::Short);
+        exercise_ring(ReadCase::Retire);
+        exercise_ring(ReadCase::HeldLease);
+        exercise_ring(ReadCase::ShortRetire);
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DemandCase {
+enum ReadCase {
     Ready,
     Withheld,
     Short,
+    Retire,
+    HeldLease,
+    ShortRetire,
 }
 
-fn exercise_ring(case: DemandCase) {
+impl ReadCase {
+    fn retiring(self) -> bool {
+        matches!(self, Self::Retire | Self::HeldLease | Self::ShortRetire)
+    }
+}
+
+fn exercise_ring(case: ReadCase) {
     let directory =
         std::env::temp_dir().join(format!("shell-owned-ring-wire-{}", std::process::id()));
     let mut transport = ShellComponentTransport::bind_for_supervised_uid(
@@ -315,9 +327,12 @@ fn exercise_ring(case: DemandCase) {
     let (cancel_wire, _cancel_on_wire) = std::sync::mpsc::channel::<()>();
     let (cancel_done, cancel_applied) = std::sync::mpsc::channel::<()>();
     let (receipt_seen, allow_permit) = std::sync::mpsc::channel::<()>();
-    let mut allowed = case != DemandCase::Withheld;
+    let mut allowed = case != ReadCase::Withheld;
     let mut grant_pass = None;
     let mut checked_wake = false;
+    let mut lease = None;
+    let mut lease_released = false;
+    let mut retire_pass = None;
     let peer_thread = std::thread::spawn(move || {
         let mut peer = raw::Peer::connect(&path);
         // The attach sequence this server accepts (as in shell_image_transport).
@@ -596,7 +611,12 @@ fn exercise_ring(case: DemandCase) {
         } else {
             transport.service_owner_turn(&mut epochs).unwrap();
             match transport.service_content_resources(&mut epochs, 0) {
-                Ok(processed) => total_processed += processed,
+                Ok(processed) => {
+                    if case.retiring() && total_processed == 3 && processed > 0 {
+                        retire_pass = Some(pass);
+                    }
+                    total_processed += processed;
+                }
                 Err(ShellTransportError::NotConnected) => {}
                 Err(error) => panic!("resource service: {error}"),
             }
@@ -634,7 +654,18 @@ fn exercise_ring(case: DemandCase) {
                     Err(e) => panic!("demand service: {e}"),
                 }
             }
-            allowed |= allow_permit.try_recv().is_ok();
+            let receipt_acked = allow_permit.try_recv().is_ok();
+            allowed |= receipt_acked;
+            if case == ReadCase::HeldLease && !lease_released {
+                if receipt_acked {
+                    assert!(lease.take().is_some(), "receipt must precede lease release");
+                    lease_released = true;
+                } else if lease.is_none() {
+                    lease = epochs
+                        .resources(GRANT)
+                        .and_then(|store| store.lease(GRANT, RESOURCE_TWO).ok());
+                }
+            }
             if !allowed && !checked_wake && transport.next_content_demand(&epochs).is_some() {
                 let mut wake = None;
                 transport.visit_poll_roles(|role, fd| {
@@ -713,22 +744,37 @@ fn exercise_ring(case: DemandCase) {
         target_pointer_width = "64",
         target_has_atomic = "64"
     )) {
-        let grant = grant_pass.expect("mapped peer completed without a grant");
+        let applied = if case.retiring() {
+            retire_pass
+        } else {
+            grant_pass
+        }
+        .expect("mapped peer completed without owner action");
         eprintln!(
-            "{case:?} grant pass {grant}, delivery passes {target_passes:?}, bytes per acknowledged read {sizes:?}"
+            "{case:?} owner pass {applied}, delivery passes {target_passes:?}, bytes per acknowledged read {sizes:?}"
         );
         match case {
-            DemandCase::Ready => {
+            ReadCase::Ready => {
                 assert_eq!(sizes, [152]);
-                assert_eq!(target_passes, [grant]);
+                assert_eq!(target_passes, [applied]);
             }
-            DemandCase::Withheld | DemandCase::Short => {
+            ReadCase::Withheld | ReadCase::Short => {
                 assert_eq!(sizes, [48, 104]);
                 assert!(target_passes[0] < target_passes[1]);
-                if case == DemandCase::Withheld {
+                if case == ReadCase::Withheld {
                     assert!(checked_wake);
-                    assert!(target_passes[0] < grant);
+                    assert!(target_passes[0] < applied);
                 }
+            }
+            ReadCase::Retire => {
+                assert_eq!(sizes, [122]);
+                assert_eq!(target_passes, [applied]);
+            }
+            ReadCase::HeldLease | ReadCase::ShortRetire => {
+                assert_eq!(sizes, [48, 74]);
+                assert_eq!(target_passes[0], applied);
+                assert!(target_passes[0] < target_passes[1]);
+                assert_eq!(lease_released, case == ReadCase::HeldLease);
             }
         }
     }

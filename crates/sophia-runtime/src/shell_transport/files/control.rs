@@ -74,22 +74,35 @@ impl Upgrade {
     }
 }
 impl ShellFileWire {
-    pub(in crate::shell_transport) fn begin_demand_turn(&mut self) {
+    pub(in crate::shell_transport) fn begin_paired_read(&mut self) {
         if self.export().ring_installed {
-            self.export_mut().demand_read = Some(Default::default());
+            self.export_mut().paired_read = Some(Default::default());
         }
     }
 
-    pub(in crate::shell_transport) fn end_demand_turn(&mut self) {
-        if self
-            .export_mut()
-            .demand_read
-            .take()
-            .is_some_and(|read| read.waiting)
-        {
-            // If the content owner cannot grant, retry the receipt on the next wake.
-            self.server.wake().wake();
+    pub(in crate::shell_transport) fn end_paired_read(
+        &mut self,
+        input: Result<(), ShellTransportError>,
+        epochs: &crate::ContentEpochRegistry,
+        grant: sophia_protocol::ContentGrant,
+    ) -> Result<(), ShellTransportError> {
+        let read = self.export_mut().paired_read.take();
+        input?;
+        let Some(read) = read.filter(|r| r.waiting) else {
+            return Ok(());
+        };
+        if read.retire {
+            let ready = self.export().peek_content(|_| true).is_some_and(|(tx, record)| {
+                matches!(record, sophia_protocol::ShellContentRecord::ResourceRetire(request)
+                    if epochs.resources(grant).is_some_and(|store| store.can_release_on_retire(tx, request)))
+            });
+            if !ready {
+                return self.service(true, false);
+            }
         }
+        // A withheld grant or interrupted role visit must leave the reader runnable.
+        self.server.wake().wake();
+        Ok(())
     }
 
     pub(in crate::shell_transport) fn reserve_control_memory(

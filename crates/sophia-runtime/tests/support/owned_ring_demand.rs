@@ -1,34 +1,51 @@
-//! Mapped control handshake and receipt/permit delivery on the real 9P ring.
+//! Mapped control handshake and paired journal reads on the real 9P ring.
 use super::*;
 
 pub(super) fn check_control_ring(
     mut peer: raw::Peer,
     side: std::os::fd::BorrowedFd<'_>,
-    case: DemandCase,
+    case: ReadCase,
     receipt_seen: std::sync::mpsc::Sender<()>,
 ) -> Vec<(u64, usize)> {
     use sophia_ring_transport::{Local, Notification, RingStream, packet::Direction};
     use std::io::{Read, Write};
     peer.open(5, b"transaction-reuse", 2);
-    let data = encode_shell_file_transaction(
-        ShellFileHeader {
-            kind: ShellFileKind::FrameDemand,
-            connection_epoch: 1,
-            submission_id: 42,
-            sequence: 0,
-        },
-        &ShellFileTransactionRecord {
-            transaction: TransactionId::from_raw(113),
-            record: ShellContentRecord::FrameDemand(ContentFrameDemand {
+    let kind = if case.retiring() {
+        ShellFileKind::ResourceRetire
+    } else {
+        ShellFileKind::FrameDemand
+    };
+    let data = if case.retiring() {
+        resource_record(
+            kind,
+            42,
+            113,
+            ShellContentRecord::ResourceRetire(ContentResourceRetire {
                 grant: GRANT,
-                output: OUTPUT,
-                allocation: ContentAllocationId::default(),
-                demand_id: 17,
-                reason: 1,
+                resource: RESOURCE_TWO,
             }),
-        },
-    )
-    .unwrap();
+        )
+    } else {
+        encode_shell_file_transaction(
+            ShellFileHeader {
+                kind: ShellFileKind::FrameDemand,
+                connection_epoch: 1,
+                submission_id: 42,
+                sequence: 0,
+            },
+            &ShellFileTransactionRecord {
+                transaction: TransactionId::from_raw(113),
+                record: ShellContentRecord::FrameDemand(ContentFrameDemand {
+                    grant: GRANT,
+                    output: OUTPUT,
+                    allocation: ContentAllocationId::default(),
+                    demand_id: 17,
+                    reason: 1,
+                }),
+            },
+        )
+        .unwrap()
+    };
     let submit = encode_shell_file_submit(ShellFileSubmit {
         connection_epoch: 1,
         submission_id: 42,
@@ -164,7 +181,11 @@ pub(super) fn check_control_ring(
         2,
         &read(
             journal_offset,
-            if case == DemandCase::Short { 48 } else { 65500 },
+            if matches!(case, ReadCase::Short | ReadCase::ShortRetire) {
+                48
+            } else {
+                65500
+            },
         ),
     ))
     .unwrap();
@@ -215,7 +236,16 @@ pub(super) fn check_control_ring(
                 0 => {
                     let s = decode_shell_file_submitted_at_revision(first, 10).unwrap();
                     assert_eq!(s.submission_id, 42);
-                    assert_eq!(s.candidate_kind, ShellFileKind::FrameDemand);
+                    assert_eq!(s.candidate_kind, kind);
+                }
+                1 if case.retiring() => {
+                    let release = decode_shell_file_resource_released(first).unwrap();
+                    assert_eq!(release.transaction.raw(), 113);
+                    let ShellContentRecord::ResourceReleased(release) = release.record else {
+                        panic!("expected resource release");
+                    };
+                    assert_eq!(release.grant, GRANT);
+                    assert_eq!(release.resource, RESOURCE_TWO);
                 }
                 1 => {
                     let permit =
@@ -245,7 +275,7 @@ pub(super) fn check_control_ring(
         ring.write_all(&request(118, 7, &write(4, &ack))).unwrap();
         assert_eq!(reply(&mut ring, 119, 7), (ack.len() as u32).to_le_bytes());
 
-        if case == DemandCase::Withheld && tag == 2 {
+        if matches!(case, ReadCase::Withheld | ReadCase::HeldLease) && tag == 2 {
             assert_eq!(count, 1);
             receipt_seen.send(()).unwrap();
         }
