@@ -163,6 +163,10 @@ candidate and niri. Alongside the CPU and p99 gates above, the analysis
 reports owner passes, wire wakes and native wakes per completed frame.
 It reproduced all twelve Sophia owner-pass rates from rj-02. The input
 hashes and all 18 launch configurations passed offline verification.
+The full device-hidden workspace check passed with two test threads.
+Earlier parallel runs stopped in the SDK snapshot-deadline and seat-broker
+lease-close tests. Both passed in isolation. The evidence directory retains
+both failure logs and the successful full run in `gate-final.log`.
 Run `bash ~/.local/state/t331/paired-journal-oYvmFDmx/run.sh` on crunch
 from SSH during a free seat window. The launcher reports completion in
 the terminal. Promotion and the updated CPU gap await the hardware result.
