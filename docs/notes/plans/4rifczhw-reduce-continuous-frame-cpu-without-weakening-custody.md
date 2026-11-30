@@ -69,10 +69,79 @@ retain candidate `fb7feeffa` on its branch and exclude its estimated
 saving from shipped totals. The raw inputs reproduced the saved results
 in `~/.local/state/t331/rj-02/result.json`.
 
-For the next t344 investigation, use the existing Session owner samples
-to locate repeated process supervision or custody work across frame visits.
-Identify the caller, the event that can change its answer and the checks
-required for prompt revocation before proposing an implementation.
+### Session owner hotspots and next implementation
+
+The November 30 rj-02 process clocks put the shipping Session at 738.47
+µs/frame and niri at 354.22 on the changing panel. Joining interior
+owner snapshots to hardware completions gives 1,800 intervals in each of
+the twelve Sophia runs. Shipping averaged 13.61 owner passes, 11.70 waits
+classified as wire wakes and 1.00 native wake per frame. The retire
+candidate averaged 12.63 passes and 10.72 wire wakes. It reduced Session
+CPU in all six pairs (mean 25.93 µs/frame). This secondary observation
+leaves the combined promotion decision above intact.
+
+The closest call stacks are the November 29 journal-cost-02 control,
+before the mapped control transport and slot-release changes. A replay of
+1,392 CPU-clock samples across 1,501 hardware intervals excluded 313
+producer samples from Session attribution. Sampled CPU per frame was
+676.2 µs on the owner, 30.0 on the validation worker and 13.3 on other
+Session threads. Inclusive owner costs included component service (311.4),
+file-wire service (190.1), native service (100.0) and exact-process
+custody checks (56.7). Of 21.3 in process supervision, 8.0 came through
+the shell component visit, 8.0 through the metadata broker and 5.3 through
+WM restart service. The supervision callers and supervisor source match
+the shipping source. The wire implementation changed. These overlapping
+costs rank candidates and cannot be added as savings. The reducers and
+per-arm results are in `~/.local/state/t331/session-hotspots-1s5CGF1t/`.
+
+1. Use the mapped-ring fixture to identify the next required exchange
+   that can finish in the current visit. Start with the receipt for
+   FrameDemand and its FramePermit. Join the demand transaction, grant,
+   journal offsets, covering ACK and owner pass. An older socket trace
+   establishes order only. Keep the permit decision with the content
+   owner. Require fewer productive visits on the shipping ring and
+   prompt receipt delivery when a permit is unavailable before building
+   a candidate. Retain the tested retire change for a combined comparison.
+2. Move ordinary child-exit discovery onto the owner wait for an exact
+   child, starting with the metadata broker. Keep servicing broker traffic.
+   Use the [lifecycle coverage map](../investigations/rug93yha-which-per-pass-obligations-can-move-to-their-own-trigger-without-weakening-custody.md)
+   for registration before sleep, replacement generations, exit during
+   registration, revocation, termination deadlines and fallback. Extend to
+   components and WM only after proving equivalent exit and restart behavior.
+   File access and reply delivery still need caller-fresh custody checks.
+3. Qualify the proven changes together against shipping with the existing
+   paired 60 Hz harness. Report Session and peer CPU separately, combined
+   CPU and its paired interval, owner visits and p99. Repeat the matched
+   niri arm when reporting the new gap. Retain the existing custody,
+   cadence, latency and cleanup gates. Reprofile the current mapped
+   binary once if the fixture and native counters disagree on the target.
+
+### November 30 FrameDemand result
+
+The six shipping arms of rj-02 each recorded one permit for every one of
+their 2,000 measured presentations. Across those 12,000 frames, elapsed
+time from demand to permit was 73 µs at the median and 110 µs at p99.
+These are peer timestamps. They establish frequency and latency. The CPU
+cost of this exchange on the live Session remains open.
+
+Candidate `49c68cd69` on `perf/t344-frame-demand` exercises the
+revision-10 mapped transport with a pending journal reader and a batched
+reusable-transaction write and submit. With shipping source the content
+owner could grant immediately, yet the peer received the 48-byte receipt
+and 104-byte permit on separate passes and acknowledged each. With the
+candidate the peer received both records on the grant pass and issued
+one cumulative ACK. The fixture checks the transaction, grant, output,
+demand and permit identities, adjacent journal sequences and read offsets.
+
+With a withheld grant, the owner wake was readable and the peer could
+acknowledge the receipt before the fixture allowed a grant. A 48-byte
+reader also received two replies. The content owner still decides the
+grant. The transport can add a fallback wake, so one fewer acknowledged
+read in this fixture does not establish a net reduction in native wakes
+or CPU. The fixture, source control and archived per-frame count are under
+`~/.local/state/t331/demand-bsU2JEYO/`. Keep this change on its branch
+for the combined comparison with ready retirement. The shipping baseline
+remains 738.47 µs/frame for Session.
 
 ## Current resumption, scanout worker plane exports
 
