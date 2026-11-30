@@ -367,7 +367,7 @@ Offer-to-presented p99 rose by 27–35 µs in every pair. The producer
 submitted earlier within the refresh cycle. The production review below
 compares those timings from a common start.
 The direct comparison against shipping supersedes the earlier six-block
-result. The conditional ring met the CPU, frame and desktop thresholds.
+result. The same-socket prototype met its CPU, frame and desktop thresholds.
 The [accepted release handshake](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md)
 is implemented on the integration branch. The signed Sophia release
 build `353606275` uses the
@@ -388,13 +388,26 @@ required by postflight. The run stopped there. The replacement workload
 `679012d` counts each successful explicit retire and each matching release
 and emits the stock counter format. Its 16 device-free tests passed.
 
-Run `bash ~/.local/state/t331/panel-control-native-02/run.sh` on crunch
-from a terminal with sudo. The campaign verifies the sealed Lom receipts
-and starts all 24 CPU pairs afresh. The eight desktop arms follow a passing
-CPU and presentation gate. Order, thresholds, stock binaries and the
-postflight verifier carry forward, and all 56 new arms passed preflight.
-The terminal prints completion and the gate decisions. Release CPU savings
-and landing are pending. The 16.74 µs/frame below applies to the prototype.
+The release campaign finished all 24 matched 60 Hz CPU pairs. The shipping
+socket averaged 931.82 µs/frame across Session and the panel. The release
+ring averaged 926.68 µs/frame. The estimated saving was 5.14 µs/frame
+(0.55%, paired 95% interval −5.02 to +15.29). Twelve pairs favored each
+arm. In every pair the panel used less CPU and Session used more. Across
+pairs the panel saved 41.01 µs/frame and Session added 35.87 µs/frame.
+Fill-to-Presented p99 increased 6.75 µs, within the 50 µs allowance.
+
+The CPU gate required the lower confidence bound for savings to exceed
+zero. Keep the shipping socket and park the release candidate on the
+integration branch. The campaign stopped before the eight desktop input
+arms. The 16.74 µs/frame result below belongs to the earlier prototype.
+The process split locates the offsetting cost in Session. The comparison
+used different pinned SDK and workload builds, so attributing that cost
+to a particular host function requires a separate measurement.
+
+Replay of the sealed evidence reproduced the result from all 48 arms and
+verified clean VT shutdowns. The per-pair manifests are under
+`~/.local/state/t331/panel-control-native-02/`. The paired estimates are in
+`~/.local/state/t331/panel-control-cost-02/result.json`.
 
 ### Automated desktop census
 
