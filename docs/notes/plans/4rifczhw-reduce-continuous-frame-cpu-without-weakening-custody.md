@@ -48,6 +48,16 @@ client CPU separately. Its presentation-feedback latency has a different
 endpoint. The prepared inputs, launcher and fixture counts are under
 `~/.local/state/t331/retire-journal-QyZG76vy/`.
 
+On November 29 the installed control acquired seat0 on tty4, then libseat
+returned EPERM twice for card1. The sampler never bound, the watchdog ended
+the attempt and PAM restored tty4. The candidate and niri did not run.
+The November 30 retry in `~/.local/state/t331/rj-02/` uses native Void
+release builds of the same two Sophia revisions with the same feature set.
+The earlier `cpu-pixel-profile-02` campaign qualified this host-library
+combination after a similar refusal. Library linkage is a known difference.
+The cause of the access refusal remains unresolved. Compare the source
+revisions under Void and label the resulting totals with that build context.
+
 ## Current resumption, scanout worker plane exports
 
 **November 29, native panel.** Publishing the accepted status with its
