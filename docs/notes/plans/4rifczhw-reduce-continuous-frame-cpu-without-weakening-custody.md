@@ -134,9 +134,11 @@ one cumulative ACK. The fixture checks the transaction, grant, output,
 demand and permit identities, adjacent journal sequences and read offsets.
 
 With a withheld grant, the owner wake was readable and the peer could
-acknowledge the receipt before the fixture allowed a grant. A 48-byte
-reader also received two replies. The content owner still decides the
-grant. The transport can add a fallback wake, so one fewer acknowledged
+acknowledge the receipt before the fixture allowed a grant. Removing the
+fallback wake made that readiness assertion fail. A 48-byte reader also
+received two replies. The fixture at `f438d1d3c` passed 50 consecutive
+replays. The content owner still decides the grant. The transport can
+add a fallback wake, so one fewer acknowledged
 read in this fixture does not establish a net reduction in native wakes
 or CPU. The fixture, source control and archived per-frame count are under
 `~/.local/state/t331/demand-bsU2JEYO/`. Keep this change on its branch
