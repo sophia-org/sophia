@@ -436,7 +436,7 @@ impl ShellComponentTransport {
         if self.output.records() == 0
             && let Some(wire) = self.wire.as_mut()
         {
-            wire.begin_demand_turn();
+            wire.begin_paired_read();
         }
         let result = self.poll_io(epochs);
         #[cfg(all(
@@ -445,9 +445,10 @@ impl ShellComponentTransport {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        if let Some(wire) = self.wire.as_mut() {
-            wire.end_demand_turn();
-        }
+        let result = match self.wire.as_mut() {
+            Some(wire) => wire.end_paired_read(result, epochs, self.store_grant),
+            None => result,
+        };
         result?;
         self.owner_serviced = true;
         Ok(())

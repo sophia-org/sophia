@@ -224,10 +224,15 @@ pub(in crate::shell_transport) enum Inbound {
 }
 
 #[derive(Default)]
-pub(super) struct DemandRead {
+pub(super) struct PairedRead {
     receipt: Option<(u64, u64)>,
     pub(super) waiting: bool,
+    pub(super) retire: bool,
 }
+
+// Revision 10 event sizes including the file header.
+const RELEASE_BYTES: usize = 74;
+const PERMIT_BYTES: usize = 104;
 
 struct Accepted {
     submit: ShellFileSubmit,
@@ -291,7 +296,7 @@ pub(in crate::shell_transport) struct ShellFiles {
     staging: Option<Staging>,
     reuse_writer: Option<transaction::ReusableWriter>,
     accepted: Option<Accepted>,
-    pub(super) demand_read: Option<DemandRead>,
+    pub(super) paired_read: Option<PairedRead>,
     image: Option<ImageChannelState>,
     image_revision: u16,
     pending_image_refusal: Option<PendingImageRefusal>,
@@ -390,7 +395,7 @@ impl ShellFiles {
             staging: None,
             reuse_writer: None,
             accepted: None,
-            demand_read: None,
+            paired_read: None,
             image: None,
             image_revision: 0,
             pending_image_refusal: None,
@@ -794,11 +799,16 @@ impl Export for ShellFiles {
         scratch: &mut Vec<u8>,
     ) -> Result<ReadOutcome, Errno> {
         if matches!(node, Node::Events) {
-            // Rev10 Submitted and FramePermit occupy 48 and 104 bytes.
-            if count >= 152
+            if let Some(read) = &mut self.paired_read
                 && self.accepted.is_some()
-                && let Some(read) = &mut self.demand_read
                 && read.receipt == Some((offset, self.journal.size()))
+                && count as usize
+                    >= 48
+                        + if read.retire {
+                            RELEASE_BYTES
+                        } else {
+                            PERMIT_BYTES
+                        }
             {
                 read.waiting = true;
                 scratch.clear();

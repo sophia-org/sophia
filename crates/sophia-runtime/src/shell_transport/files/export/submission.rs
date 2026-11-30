@@ -321,11 +321,16 @@ impl ShellFiles {
         if !lean
             && revision == 9
             && self.image_revision == crate::owned_ring_protocol::REVISION
-            && kind == ShellFileKind::FrameDemand
+            && matches!(
+                kind,
+                ShellFileKind::FrameDemand | ShellFileKind::ResourceRetire
+            )
             && self.inbound.is_empty()
-            && let Some(read) = &mut self.demand_read
+            && let Some(read) = &mut self.paired_read
+            && (kind != ShellFileKind::ResourceRetire || self.journal.fits(RELEASE_BYTES, true))
         {
             read.receipt = Some((receipt_offset, self.journal.size()));
+            read.retire = kind == ShellFileKind::ResourceRetire;
         }
         if kind == ShellFileKind::Negotiate {
             self.negotiate_accepted = true;
