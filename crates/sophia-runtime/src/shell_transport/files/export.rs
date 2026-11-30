@@ -293,6 +293,7 @@ pub(in crate::shell_transport) struct ShellFiles {
     /// Lean commits admitted and not yet settled by a journaled outcome.
     lean_frames_in_flight: u32,
     journal: Journal,
+    pub(super) retire_read: Option<super::RetireRead>,
     inbound: VecDeque<Inbound>,
     #[cfg(feature = "experimental-draw")]
     draw: draw::DrawQueue,
@@ -314,6 +315,15 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> ReadOutcome {
 }
 
 impl ShellFiles {
+    pub(super) fn rev10_retire_window(&self) -> bool {
+        self.image_revision == crate::owned_ring_protocol::REVISION
+            && self.submission_revision() == 9
+    }
+
+    pub(super) fn release_fits(&self) -> bool {
+        self.journal.fits(super::RELEASE_RECORD_BYTES, true)
+    }
+
     #[cfg(all(
         feature = "panel-control-ring",
         target_os = "linux",
@@ -391,6 +401,7 @@ impl ShellFiles {
             lean_frames_in_flight: 0,
             journal: Journal::new(epoch, bounds, now),
             inbound: VecDeque::with_capacity(INBOUND_RECORDS),
+            retire_read: None,
             #[cfg(feature = "experimental-draw")]
             draw: draw::DrawQueue::default(),
             owned: owned_ring::OwnedRingExport::new(),
@@ -786,6 +797,15 @@ impl Export for ShellFiles {
         scratch: &mut Vec<u8>,
     ) -> Result<ReadOutcome, Errno> {
         if matches!(node, Node::Events) {
+            if let Some(window) = &mut self.retire_read
+                && self.accepted.is_some()
+                && window.receipt == Some((offset, self.journal.size()))
+                && count >= super::RETIRE_PAIR_BYTES
+            {
+                window.waiting = true;
+                scratch.clear();
+                return Ok(ReadOutcome::Pending);
+            }
             self.journal.read_buffered(offset, count, scratch)
         } else {
             self.read(node, handle, offset, count)

@@ -252,6 +252,30 @@ fn resource_record(
 
 #[test]
 fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
+    exercise_retire(RetireReadCase::Ready);
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    for case in [RetireReadCase::Short, RetireReadCase::Held] {
+        exercise_retire(case);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RetireReadCase {
+    Ready,
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Short,
+    Held,
+}
+
+fn exercise_retire(case: RetireReadCase) {
     let directory =
         std::env::temp_dir().join(format!("shell-owned-ring-wire-{}", std::process::id()));
     let mut transport = ShellComponentTransport::bind_for_supervised_uid(
@@ -294,6 +318,9 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
     let (admit_one, admitted_one) = std::sync::mpsc::channel::<()>();
     let (cancel_wire, _cancel_on_wire) = std::sync::mpsc::channel::<()>();
     let (cancel_done, cancel_applied) = std::sync::mpsc::channel::<()>();
+    let (release_consumer, consumer_done) = std::sync::mpsc::channel();
+    let mut consumer = None;
+    let mut consumer_released = false;
     let peer_thread = std::thread::spawn(move || {
         let mut peer = raw::Peer::connect(&path);
         // The attach sequence this server accepts (as in shell_image_transport).
@@ -527,13 +554,25 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             status_ordinal < released_ordinal,
             "success status must arrive before its SlotReleased"
         );
+        #[cfg(not(all(
+            feature = "panel-control-ring",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        check_ready_retire(&mut wire.peer);
         #[cfg(all(
             feature = "panel-control-ring",
             target_os = "linux",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        check_control_ring(wire.peer, socket.as_fd());
+        check_control_ring(wire.peer, socket.as_fd(), case, release_consumer);
+        #[cfg(not(all(
+            feature = "panel-control-ring",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        drop(release_consumer);
     });
     let mut owner = OwnedCopyOwner::default();
     let mut worker = IsbValidationWorker::new(4, 4 << 20).unwrap();
@@ -554,6 +593,7 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
                 .unwrap()
                 .is_some();
         } else {
+            transport.service_owner_turn(&mut epochs).unwrap();
             match transport.service_content_resources(&mut epochs, 0) {
                 Ok(processed) => total_processed += processed,
                 Err(ShellTransportError::NotConnected) => {}
@@ -586,6 +626,19 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
                 )),
                 "the second offer's accepted status and slot release must share the owner visit"
             );
+            if case == RetireReadCase::Held && !consumer_released {
+                if consumer_done.try_recv().is_ok() {
+                    assert!(
+                        consumer.take().is_some(),
+                        "held until Submitted was delivered"
+                    );
+                    consumer_released = true;
+                } else if consumer.is_none() {
+                    consumer = epochs
+                        .resources(GRANT)
+                        .and_then(|store| store.lease(GRANT, RESOURCE_TWO).ok());
+                }
+            }
             if !allocation_done && allocation_needed.try_recv().is_ok() {
                 supply_allocation(&mut epochs);
                 allocation_done = true;
@@ -614,6 +667,62 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
     transport.disconnect(&mut epochs).unwrap();
     drop(transport);
     assert!(!directory.exists());
+}
+
+fn stage_ready_retire(peer: &mut raw::Peer) -> Vec<u8> {
+    let retire = resource_record(
+        ShellFileKind::ResourceRetire,
+        42,
+        113,
+        ShellContentRecord::ResourceRetire(ContentResourceRetire {
+            grant: GRANT,
+            resource: RESOURCE_TWO,
+        }),
+    );
+    peer.open(5, b"transaction", 2);
+    assert_eq!(peer.write(5, &retire).0, 119);
+    encode_shell_file_submit(ShellFileSubmit {
+        connection_epoch: 1,
+        submission_id: 42,
+        candidate_bytes: retire.len() as u32,
+    })
+    .unwrap()
+    .to_vec()
+}
+
+#[cfg(not(all(
+    feature = "panel-control-ring",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+)))]
+fn check_ready_retire(peer: &mut raw::Peer) {
+    let submit = stage_ready_retire(peer);
+    let tag = peer.pending_event_read();
+    assert_eq!(peer.write(3, &submit).0, 119);
+    let records = peer.finish_event_read(tag);
+    check_retire_records(&records);
+    let split = u32::from_le_bytes(records[..4].try_into().unwrap()) as usize;
+    ack(peer, &records[split..]);
+    peer.clear();
+}
+
+fn check_retire_records(records: &[u8]) {
+    let split = u32::from_le_bytes(records[..4].try_into().unwrap()) as usize;
+    assert_eq!(
+        decode_shell_file_submitted_at_revision(&records[..split], 10)
+            .unwrap()
+            .submission_id,
+        42
+    );
+    assert!(
+        records.len() > split,
+        "ready retirement must complete the pending read with both records"
+    );
+    let release = decode_shell_file_resource_released(&records[split..]).unwrap();
+    assert_eq!(release.transaction.raw(), 113);
+    assert!(
+        matches!(release.record, ShellContentRecord::ResourceReleased(value) if value.grant == GRANT && value.resource == RESOURCE_TWO)
+    );
 }
 
 fn supply_allocation(epochs: &mut ContentEpochRegistry) {
@@ -695,9 +804,16 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
-fn check_control_ring(mut peer: raw::Peer, side: std::os::fd::BorrowedFd<'_>) {
+fn check_control_ring(
+    mut peer: raw::Peer,
+    side: std::os::fd::BorrowedFd<'_>,
+    case: RetireReadCase,
+    release_consumer: std::sync::mpsc::Sender<()>,
+) {
     use sophia_ring_transport::{Local, Notification, RingStream, packet::Direction};
     use std::io::{Read, Write};
+    let submit = stage_ready_retire(&mut peer);
+    let journal_offset = peer.event_offset();
     peer.open(81, b"control-ring-v1", 0);
     let read = |offset: u64| {
         [
@@ -755,31 +871,116 @@ fn check_control_ring(mut peer: raw::Peer, side: std::os::fd::BorrowedFd<'_>) {
         RingStream::new(endpoint, peer.into_stream(), Notification::WaitingPeer).unwrap();
     ring.write_all(&[11, 0, 0, 0, 120, 1, 0, 81, 0, 0, 0])
         .unwrap();
-    let mut reply = [0; 7];
-    let mut read = 0;
-    let end = Instant::now() + Duration::from_secs(3);
-    while read < reply.len() {
-        assert!(Instant::now() < end);
-        if !ring.prepare_wait(true, false).unwrap() {
-            assert_eq!(
-                rustix::event::poll(
-                    &mut [rustix::event::PollFd::new(
-                        &ring,
-                        rustix::event::PollFlags::IN
-                    )],
-                    Some(&timeout)
-                )
-                .unwrap(),
-                1
-            );
-            ring.consume_notification().unwrap();
+    let read_exact = |ring: &mut RingStream, reply: &mut [u8]| {
+        let mut read = 0;
+        let end = Instant::now() + Duration::from_secs(3);
+        while read < reply.len() {
+            assert!(Instant::now() < end);
+            if !ring.prepare_wait(true, false).unwrap() {
+                assert_eq!(
+                    rustix::event::poll(
+                        &mut [rustix::event::PollFd::new(
+                            &*ring,
+                            rustix::event::PollFlags::IN
+                        )],
+                        Some(&timeout)
+                    )
+                    .unwrap(),
+                    1
+                );
+                ring.consume_notification().unwrap();
+            }
+            match ring.read(&mut reply[read..]) {
+                Ok(0) => panic!("EOF before Rclunk"),
+                Ok(n) => read += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+                Err(e) => panic!("{e}"),
+            }
         }
-        match ring.read(&mut reply[read..]) {
-            Ok(0) => panic!("EOF before Rclunk"),
-            Ok(n) => read += n,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
-            Err(e) => panic!("{e}"),
+    };
+    let reply = |ring: &mut RingStream, kind, tag| {
+        let mut header = [0; 7];
+        read_exact(ring, &mut header);
+        let size = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+        assert!((7..=65536).contains(&size));
+        assert_eq!(&header[4..], &[kind, tag, 0]);
+        let mut body = vec![0; size - 7];
+        read_exact(ring, &mut body);
+        body
+    };
+    assert!(reply(&mut ring, 121, 1).is_empty());
+    let request = |kind, tag, body: &[u8]| {
+        [
+            &((7 + body.len()) as u32).to_le_bytes()[..],
+            &[kind, tag, 0],
+            body,
+        ]
+        .concat()
+    };
+    let write = |fid: u32, bytes: &[u8]| {
+        [
+            &fid.to_le_bytes()[..],
+            &0u64.to_le_bytes(),
+            &(bytes.len() as u32).to_le_bytes(),
+            bytes,
+        ]
+        .concat()
+    };
+    let read = |offset: u64, count: u32| {
+        [
+            &2u32.to_le_bytes()[..],
+            &offset.to_le_bytes(),
+            &count.to_le_bytes(),
+        ]
+        .concat()
+    };
+    let capacity = if case == RetireReadCase::Short {
+        48
+    } else {
+        65500
+    };
+    ring.write_all(&request(116, 2, &read(journal_offset, capacity)))
+        .unwrap();
+    // Fence the pending read before the retire reaches the authenticated owner.
+    ring.write_all(&request(
+        24,
+        3,
+        &[&1u32.to_le_bytes()[..], &0x7ffu64.to_le_bytes()].concat(),
+    ))
+    .unwrap();
+    reply(&mut ring, 25, 3);
+    ring.write_all(&request(118, 4, &write(3, &submit)))
+        .unwrap();
+    assert_eq!(
+        reply(&mut ring, 119, 4),
+        (submit.len() as u32).to_le_bytes()
+    );
+    let mut bytes = reply(&mut ring, 117, 2);
+    assert_eq!(
+        u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize,
+        bytes.len() - 4
+    );
+    if case != RetireReadCase::Ready {
+        assert_eq!(bytes.len(), 4 + 48);
+        if case == RetireReadCase::Held {
+            release_consumer.send(()).unwrap();
         }
+        ring.write_all(&request(116, 6, &read(journal_offset + 48, 65500)))
+            .unwrap();
+        let later = reply(&mut ring, 117, 6);
+        assert_eq!(later.len(), 4 + 74);
+        bytes.extend_from_slice(&later[4..]);
     }
-    assert_eq!(reply, [7, 0, 0, 0, 121, 1, 0]);
+    check_retire_records(&bytes[4..]);
+    let split = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let record =
+        decode_shell_file_record_at_revision(&bytes[4 + split..], ShellFileClass::Event, 10)
+            .unwrap();
+    let ack = encode_shell_file_ack(ShellFileAck {
+        connection_epoch: 1,
+        sequence: record.header.sequence,
+    })
+    .unwrap();
+    ring.write_all(&request(118, 5, &write(4, &ack))).unwrap();
+    assert_eq!(reply(&mut ring, 119, 5), (ack.len() as u32).to_le_bytes());
 }

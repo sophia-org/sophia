@@ -624,7 +624,8 @@ impl ShellComponentTransport {
         resources: Option<&mut crate::ContentResourceStore>,
     ) -> Result<(bool, bool), ShellTransportError> {
         if serve_input {
-            match files.turn() {
+            let store = resources.as_deref().filter(|_| output.records() == 0);
+            match files.turn_with_retire(store) {
                 Err(ShellTransportError::NotConnected) => return Ok((true, false)),
                 Err(error) => return Err(error),
                 Ok(()) => {}

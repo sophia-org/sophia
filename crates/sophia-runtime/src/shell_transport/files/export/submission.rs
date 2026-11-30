@@ -317,6 +317,13 @@ impl ShellFiles {
             sequence,
         });
         self.submission_watermark = submit.submission_id;
+        if kind == ShellFileKind::ResourceRetire
+            && self.inbound.is_empty()
+            && let Some(window) = &mut self.retire_read
+        {
+            let end = self.journal.size();
+            window.receipt = Some((end - (SHELL_FILE_HEADER_BYTES + body.len()) as u64, end));
+        }
         if kind == ShellFileKind::Negotiate {
             self.negotiate_accepted = true;
         }

@@ -56,6 +56,11 @@ impl Peer {
     /// Rgetattr fences the Tread without adding an owner command; Tflush then
     /// cancels the pending read. An unexpected Rread fails the tag assertion.
     pub fn no_event(&mut self) {
+        let read_tag = self.pending_event_read();
+        assert_eq!(self.rpc(108, &read_tag.to_le_bytes()).unwrap().0, 109);
+    }
+
+    pub fn pending_event_read(&mut self) -> u16 {
         assert!(self.queued.is_empty(), "unexpected buffered event");
         self.tag += 1;
         let read_tag = self.tag;
@@ -75,7 +80,19 @@ impl Peer {
             .0,
             25
         );
-        assert_eq!(self.rpc(108, &read_tag.to_le_bytes()).unwrap().0, 109);
+        read_tag
+    }
+
+    pub fn finish_event_read(&mut self, tag: u16) -> Vec<u8> {
+        let (kind, body) = self.read_reply(tag);
+        assert_eq!(kind, 117);
+        let data = &body[4..];
+        assert_eq!(
+            u32::from_le_bytes(body[..4].try_into().unwrap()) as usize,
+            data.len()
+        );
+        self.offset += data.len() as u64;
+        data.to_vec()
     }
 
     pub fn shutdown(&mut self) {

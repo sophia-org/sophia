@@ -99,6 +99,16 @@ pub(super) struct ShellFileWire {
     readiness: Option<ShellReadinessObservation>,
 }
 
+// Rev10 encodes Submitted in 48 bytes and ResourceReleased in 74.
+const RELEASE_RECORD_BYTES: usize = 74;
+const RETIRE_PAIR_BYTES: u32 = 48 + RELEASE_RECORD_BYTES as u32;
+
+#[derive(Default)]
+struct RetireRead {
+    receipt: Option<(u64, u64)>,
+    waiting: bool,
+}
+
 impl ShellFileWire {
     /// Serves one already accepted and admitted stream. This reactor is not
     /// a listener: its single connection is the component's epoch.
@@ -220,6 +230,41 @@ impl ShellFileWire {
 
     pub(super) fn turn(&mut self) -> Result<(), ShellTransportError> {
         self.service(false, true)
+    }
+
+    pub(super) fn turn_with_retire(
+        &mut self,
+        store: Option<&crate::ContentResourceStore>,
+    ) -> Result<(), ShellTransportError> {
+        let Some(store) = store else {
+            return self.turn();
+        };
+        if !self.export().rev10_retire_window() {
+            return self.turn();
+        }
+        self.export_mut().retire_read = Some(RetireRead::default());
+        let result = self.turn();
+        let waiting = self
+            .export_mut()
+            .retire_read
+            .take()
+            .is_some_and(|w| w.waiting);
+        result?;
+        if waiting {
+            let ready = self
+                .export()
+                .peek_content(|_| true)
+                .is_some_and(|(tx, record)| {
+                    matches!(record, sophia_protocol::ShellContentRecord::ResourceRetire(request)
+                    if store.can_release_on_retire(tx, request))
+                });
+            if !ready || !self.export().release_fits() {
+                return self.service(true, false);
+            }
+            // If role service is interrupted, the existing read still makes progress.
+            self.server.wake().wake();
+        }
+        Ok(())
     }
 
     pub(super) fn flush(&mut self) -> Result<(), ShellTransportError> {
