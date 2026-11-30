@@ -20,6 +20,34 @@ It does not reopen their completed exits or replace `todo.md` as the task ledger
 The exit is a separately qualified improvement, or a documented no-change result
 for each selected mechanism. A profile share is not a savings target.
 
+## Explicit panel retirement on revision 10
+
+The shipping mapped control ring can return a 48-byte `Submitted` receipt
+while the role owner still has to publish the 74-byte `ResourceReleased`.
+Candidate `fb7feeffa` lets a pending reader with room for both receive
+them together when the resource can be released in the same owner visit.
+The ordinary role owner still checks the grant, storage leases and credit.
+A short reader receives two replies. A held lease lets the peer observe the
+receipt first and delays release until the consumer drops its lease.
+
+In the ready mapped-ring fixture the shipping host fulfilled the two reads
+in two distinct owner passes. The candidate fulfilled one 122-byte read in
+one pass. The peer that ACKs each batch sent two ACKs on shipping and one
+on the candidate. These counts cover delivery of the target records in the
+fixture. Total Session visits and CPU cost on a desktop remain unmeasured.
+
+The prepared comparison runs six blocks on HDMI-A-2 at 60 Hz with a
+changing 1920×24 panel, 2,000 counted intervals per arm, and all six orders
+of shipping Sophia, the candidate and niri. Both Sophia arms use the same
+explicit-retire workload and shipping Rust SDK. Use the paired combined
+Session and producer CPU saving per presented frame. Promote only if the
+two-sided 95% interval lies above zero, the mean paired increase in
+fill-to-peer-terminal p99 is at most 50 µs, and every arm passes custody,
+cadence and cleanup checks applicable to its stack. Report niri server and
+client CPU separately. Its presentation-feedback latency has a different
+endpoint. The prepared inputs, launcher and fixture counts are under
+`~/.local/state/t331/retire-journal-QyZG76vy/`.
+
 ## Current resumption, scanout worker plane exports
 
 **November 29, native panel.** Publishing the accepted status with its
