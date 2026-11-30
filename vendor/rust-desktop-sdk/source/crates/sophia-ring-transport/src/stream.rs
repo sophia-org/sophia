@@ -108,18 +108,7 @@ impl AsFd for RingStream {
 
 impl Write for RingStream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let mut written = 0;
-        let mut waiting = false;
-        for slot in bytes.chunks(SLOT_BYTES).take(super::SLOTS) {
-            match self.endpoint.push(slot) {
-                Ok(wake) => {
-                    waiting |= wake;
-                    written += slot.len();
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock && written != 0 => break,
-                Err(e) => return Err(e),
-            }
-        }
+        let (written, waiting) = self.endpoint.push_bytes(bytes)?;
         if written != 0 {
             self.notify(waiting)?;
         }
@@ -140,15 +129,19 @@ impl Read for RingStream {
                 if popped == super::SLOTS {
                     break;
                 }
-                match self.endpoint.pop(&mut self.fragment) {
-                    Ok((n, wake)) => {
-                        self.remaining = 0..n;
-                        waiting |= wake;
-                        popped += 1;
-                    }
+                let n = match self.endpoint.next_len() {
+                    Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock && count != 0 => break,
                     Err(e) => return Err(e),
+                };
+                popped += 1;
+                if n <= bytes.len() - count {
+                    waiting |= self.endpoint.take_slot(&mut bytes[count..count + n]);
+                    count += n;
+                    continue;
                 }
+                waiting |= self.endpoint.take_slot(&mut self.fragment[..n]);
+                self.remaining = 0..n;
             }
             let used = (bytes.len() - count).min(self.remaining.len());
             let start = self.remaining.start;

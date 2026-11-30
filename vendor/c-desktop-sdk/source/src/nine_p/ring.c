@@ -107,44 +107,59 @@ static int notify(const struct sophia_9p_ring *r, int bell, unsigned interest)
 }
 ssize_t p9_ring_send(struct sophia_9p_ring *r, int bell, const void *buf, size_t n)
 {
-    size_t i, slot = DATA + (r->tail % SLOTS) * STRIDE;
+    size_t sent = 0;
     uint64_t available, used;
+    if (!n)
+        return 0;
     write_word(r->writer, WAIT, 0, __ATOMIC_SEQ_CST);
     if (counts(r, &available, &used) < 0)
         return -1;
     if (used == SLOTS) { errno = EAGAIN; return -1; }
-    if (n > BLOCK)
-        n = BLOCK;
-    for (i = 0; i < n; i += 8) {
-        uint64_t word = 0;
-        memcpy(&word, (const uint8_t *)buf + i, n - i < 8 ? n - i : 8);
-        write_word(r->writer, slot + 8 + i, word, __ATOMIC_RELAXED);
+    while (sent < n && used < SLOTS) {
+        size_t i, slot = DATA + (r->tail % SLOTS) * STRIDE;
+        size_t bytes = n - sent < BLOCK ? n - sent : BLOCK;
+        for (i = 0; i < bytes; i += 8) {
+            uint64_t word = 0;
+            memcpy(&word, (const uint8_t *)buf + sent + i, bytes - i < 8 ? bytes - i : 8);
+            write_word(r->writer, slot + 8 + i, word, __ATOMIC_RELAXED);
+        }
+        write_word(r->writer, slot, bytes, __ATOMIC_RELAXED);
+        r->tail++;
+        used++;
+        sent += bytes;
     }
-    write_word(r->writer, slot, n, __ATOMIC_RELAXED);
-    write_word(r->writer, TAIL, ++r->tail, __ATOMIC_SEQ_CST);
-    return notify(r, bell, 1) < 0 ? -1 : (ssize_t)n;
+    write_word(r->writer, TAIL, r->tail, __ATOMIC_SEQ_CST);
+    return notify(r, bell, 1) < 0 ? -1 : (ssize_t)sent;
 }
 ssize_t p9_ring_recv(struct sophia_9p_ring *r, int bell, void *buf, size_t n)
 {
+    if (!n)
+        return 0;
     write_word(r->writer, WAIT, 0, __ATOMIC_SEQ_CST);
     if (r->start == r->end) {
         size_t i, slot = DATA + (r->head % SLOTS) * STRIDE;
         uint64_t available, used, bytes;
+        uint8_t *destination;
         if (counts(r, &available, &used) < 0)
             return -1;
         if (!available) { errno = EAGAIN; return -1; }
         bytes = read_word(r->reader, slot, __ATOMIC_RELAXED);
         if (!bytes || bytes > BLOCK)
             return bad();
+        destination = bytes <= n ? buf : r->snapshot;
         for (i = 0; i < bytes; i += 8) {
             uint64_t word = read_word(r->reader, slot + 8 + i, __ATOMIC_RELAXED);
-            memcpy(r->snapshot + i, &word, sizeof word);
+            memcpy(destination + i, &word, bytes - i < 8 ? bytes - i : 8);
         }
-        r->start = 0;
-        r->end = (size_t)bytes;
+        if (bytes > n) {
+            r->start = 0;
+            r->end = (size_t)bytes;
+        }
         write_word(r->writer, HEAD, ++r->head, __ATOMIC_SEQ_CST);
         if (notify(r, bell, 2) < 0)
             return -1;
+        if (bytes <= n)
+            return (ssize_t)bytes;
     }
     if (n > r->end - r->start)
         n = r->end - r->start;

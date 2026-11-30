@@ -1,8 +1,37 @@
 #include "../image_producer/internal.h"
+#if SOPHIA_CONTROL_RING
+static void control_ring_fragments(void)
+{
+    struct sophia_9p_ring tx = {0}, rx = {0};
+    uint8_t input[16 * 4096 + 13], out[4098];
+    int f = p9_ring_create(&tx), g = p9_ring_create(&rx);
+    assert(f >= 0 && g >= 0 && !p9_ring_connect(&tx, g) && !p9_ring_connect(&rx, f));
+    close(f);
+    close(g);
+    for (size_t i = 0; i < sizeof input; i++)
+        input[i] = (uint8_t)(i % 251);
+    assert(p9_ring_send(&tx, -1, input, sizeof input) == 16 * 4096);
+    assert(p9_ring_send(&tx, -1, input, 1) < 0 && errno == EAGAIN);
+    assert(p9_ring_recv(&rx, -1, out, 4) == 4 && !memcmp(out, input, 4));
+    assert(p9_ring_send(&tx, -1, input + 16 * 4096, 13) == 13);
+    assert(p9_ring_recv(&rx, -1, out, sizeof out) == 4092 && !memcmp(out, input + 4, 4092));
+    for (size_t i = 1; i < 16; i++) {
+        assert(p9_ring_recv(&rx, -1, out + 1, 4096) == 4096);
+        assert(!memcmp(out + 1, input + i * 4096, 4096));
+    }
+    memset(out, 0xa5, sizeof out);
+    assert(p9_ring_recv(&rx, -1, out + 1, 13) == 13 && !memcmp(out + 1, input + 16 * 4096, 13));
+    assert(out[0] == 0xa5 && out[14] == 0xa5);
+    assert(!memcmp(rx.snapshot, input, 4096));
+    p9_ring_close(&rx);
+    p9_ring_close(&tx);
+}
+#endif
 static void control_ring_session(void)
 {
 #if SOPHIA_CONTROL_RING
     unsigned mode;
+    control_ring_fragments();
     for (mode = 1; mode <= 5; mode++) {
         struct image_rig t;
         struct sophia_9p_ring server = {0};

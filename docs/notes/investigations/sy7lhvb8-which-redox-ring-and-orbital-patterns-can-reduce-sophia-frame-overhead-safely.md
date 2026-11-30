@@ -360,6 +360,17 @@ Session. The local recovery and watchdog still own seat restoration.
 
 ### Current resumption
 
+The November 29 control-ring follow-up is in Rust SDK `34b7ba0` and C
+SDK `e332512`. Both copy fitting fragments directly into private caller
+storage and publish the ready prefix of a write once. In both SDKs an
+8,199-byte write took one tail publication, down from three. A complete
+read staged zero bytes through scratch, down from 8,199. Reading four bytes
+of a 31-byte fragment still staged all 31 before returning credit.
+All four old/new C and Rust pairings exchanged the same bytes in both
+directions. Operation counts and fixture sources are under
+`~/.local/state/sophia/development-evidence/control-ring-batch-CwoLCN/`.
+Desktop CPU/frame for these changes is unmeasured.
+
 The paired slot-release experiment saved 43.48 µs/frame (4.66%) across
 Session and the panel producer. All four native pairs favored the candidate.
 The ordinary owned-slot path now uses the measured change in `478fe2d6e`.
@@ -790,3 +801,11 @@ its custody, versioning and disconnect semantics in both SDKs. Qualification
 of the release build must use the final negotiation path.
 
 The [proposed production handshake](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md) records this release decision for review.
+
+### General shared buffer pool
+
+Revisit Redox's chunk allocator when an identified variable-size bulk payload
+shows measurable allocation or copying cost. Compare the pool against the
+existing path for that payload. Require a per-peer byte limit, explicit
+ownership through release, safe reuse across generations and complete
+reclamation after disconnect before proposing adoption.

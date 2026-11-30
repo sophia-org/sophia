@@ -123,3 +123,9 @@ Rust exposes `ShellConnection::uses_control_ring`. C exposes
 Rclunk. Use the session and image readiness APIs and the earliest deadline.
 Rebuild C and FFI callers against the new caller-allocated structures.
 The wire layouts and mapping ownership are pinned in spec/sophia-control-ring.md.
+
+A receive copies a complete fragment directly into private caller storage when
+it fits. Short reads retain a private snapshot after returning slot credit.
+A write fills the slots covered by current credit and publishes one tail for
+that prefix. The ring layout and the arm, recheck and notify ordering still
+follow control-ring-v1.

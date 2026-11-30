@@ -159,9 +159,30 @@ impl Endpoint {
         if bytes.is_empty() || bytes.len() > SLOT_BYTES {
             return Err(invalid());
         }
-        if self.occupied(true)? == SLOTS {
+        self.push_bytes(bytes).map(|(_, wake)| wake)
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) -> io::Result<(usize, bool)> {
+        if bytes.is_empty() {
+            return Ok((0, false));
+        }
+        let credit = SLOTS - self.occupied(true)?;
+        if credit == 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        let count = bytes.len().min(credit * SLOT_BYTES);
+        for fragment in bytes[..count].chunks(SLOT_BYTES) {
+            self.fill_slot(fragment);
+            self.tail = self.tail.wrapping_add(1);
+        }
+        word(&self.local.map, TAIL).store(self.tail, Ordering::SeqCst);
+        Ok((
+            count,
+            word(&self.peer, WAIT).load(Ordering::SeqCst) & READABLE != 0,
+        ))
+    }
+
+    fn fill_slot(&self, bytes: &[u8]) {
         let at = slot(self.tail);
         for (i, part) in bytes.chunks(WORD).enumerate() {
             let mut padded = [0; WORD];
@@ -170,13 +191,15 @@ impl Endpoint {
                 .store(u64::from_ne_bytes(padded), Ordering::Relaxed);
         }
         word(&self.local.map, at).store(bytes.len() as u64, Ordering::Relaxed);
-        self.tail = self.tail.wrapping_add(1);
-        word(&self.local.map, TAIL).store(self.tail, Ordering::SeqCst);
-        Ok(word(&self.peer, WAIT).load(Ordering::SeqCst) & READABLE != 0)
     }
 
     /// Takes a private snapshot. Capacity notifications wake a blocked writer.
     pub fn pop(&mut self, bytes: &mut [u8; SLOT_BYTES]) -> io::Result<(usize, bool)> {
+        let len = self.next_len()?;
+        Ok((len, self.take_slot(&mut bytes[..len])))
+    }
+
+    fn next_len(&self) -> io::Result<usize> {
         if self.occupied(false)? == 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -185,8 +208,12 @@ impl Endpoint {
         if !(1..=SLOT_BYTES as u64).contains(&len) {
             return Err(invalid());
         }
-        let len = len as usize;
-        for (i, part) in bytes[..len].chunks_mut(WORD).enumerate() {
+        Ok(len as usize)
+    }
+
+    fn take_slot(&mut self, destination: &mut [u8]) -> bool {
+        let at = slot(self.head);
+        for (i, part) in destination.chunks_mut(WORD).enumerate() {
             let data = word(&self.peer, at + (i + 1) * WORD)
                 .load(Ordering::Relaxed)
                 .to_ne_bytes();
@@ -194,10 +221,7 @@ impl Endpoint {
         }
         self.head = self.head.wrapping_add(1);
         word(&self.local.map, HEAD).store(self.head, Ordering::SeqCst);
-        Ok((
-            len,
-            word(&self.peer, WAIT).load(Ordering::SeqCst) & WRITABLE != 0,
-        ))
+        word(&self.peer, WAIT).load(Ordering::SeqCst) & WRITABLE != 0
     }
 
     /// Arm before checking the opposite cursor. An earlier publication is
