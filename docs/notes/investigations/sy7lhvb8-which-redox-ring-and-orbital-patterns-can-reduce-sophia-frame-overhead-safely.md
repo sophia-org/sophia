@@ -397,8 +397,7 @@ pairs the panel saved 41.01 µs/frame and Session added 35.87 µs/frame.
 Fill-to-Presented p99 increased 6.75 µs, within the 50 µs allowance.
 
 The CPU gate required the lower confidence bound for savings to exceed
-zero. Keep the shipping socket and park the release candidate on the
-integration branch. The campaign stopped before the eight desktop input
+zero. The campaign therefore recommended retaining the shipping socket. The campaign stopped before the eight desktop input
 arms. The 16.74 µs/frame result below belongs to the earlier prototype.
 The process split locates the offsetting cost in Session. The comparison
 used different pinned SDK and workload builds, so attributing that cost
@@ -408,6 +407,13 @@ Replay of the sealed evidence reproduced the result from all 48 arms and
 verified clean VT shutdowns. The per-pair manifests are under
 `~/.local/state/t331/panel-control-native-02/`. The paired estimates are in
 `~/.local/state/t331/panel-control-cost-02/result.json`.
+
+For the crunch live desktop, niltempus approved promoting RC1 with automatic
+ring selection for eligible panels and socket fallback. The decision rests
+on the working transport and the successful Lom upload. The paired CPU result
+remains inconclusive, and desktop idle and input latency remain unverified.
+The crunch package uses the installed HDMI-A-2 profile and pins Sophia
+`353606275` and Lom `677e0b7`. [RC1 release notes](https://github.com/sophia-org/sophia/releases/tag/panel-control-ring-v1-rc1)
 
 ### Automated desktop census
 

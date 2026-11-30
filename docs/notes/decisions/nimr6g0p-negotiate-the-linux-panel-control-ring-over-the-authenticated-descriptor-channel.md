@@ -52,4 +52,4 @@ with the release binaries and the registered CPU, idle and latency gates.
 ## Acceptance
 
 Accepted by niltempus on November 29 following the direct shipping comparison.
-The [version 1 contract](../../sophia-control-ring.md) specifies bootstrap, custody and cutover. Release still requires the final implementation gates.
+The [version 1 contract](../../sophia-control-ring.md) specifies bootstrap, custody and cutover. Niltempus approved RC1 for live desktop use after the implementation checks and native comparison. The [release result](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#current-resumption) records the CPU confidence interval and the outstanding desktop idle and latency checks.
