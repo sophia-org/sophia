@@ -707,7 +707,13 @@ fn exercise_ring(case: DemandCase) {
         );
         target_passes.push(found[0].2);
     }
-    if let Some(grant) = grant_pass {
+    if cfg!(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    )) {
+        let grant = grant_pass.expect("mapped peer completed without a grant");
         eprintln!(
             "{case:?} grant pass {grant}, delivery passes {target_passes:?}, bytes per acknowledged read {sizes:?}"
         );
@@ -725,16 +731,6 @@ fn exercise_ring(case: DemandCase) {
                 }
             }
         }
-    } else {
-        assert!(
-            !cfg!(all(
-                feature = "panel-control-ring",
-                target_os = "linux",
-                target_pointer_width = "64",
-                target_has_atomic = "64"
-            )),
-            "mapped peer completed without a grant"
-        );
     }
 
     assert_eq!(owner.pending(), 0);
