@@ -223,6 +223,12 @@ pub(in crate::shell_transport) enum Inbound {
     Descriptor(Box<ShellFileDescriptorRecord>),
 }
 
+#[derive(Default)]
+pub(super) struct DemandRead {
+    receipt: Option<(u64, u64)>,
+    pub(super) waiting: bool,
+}
+
 struct Accepted {
     submit: ShellFileSubmit,
     bytes: Vec<u8>,
@@ -285,6 +291,7 @@ pub(in crate::shell_transport) struct ShellFiles {
     staging: Option<Staging>,
     reuse_writer: Option<transaction::ReusableWriter>,
     accepted: Option<Accepted>,
+    pub(super) demand_read: Option<DemandRead>,
     image: Option<ImageChannelState>,
     image_revision: u16,
     pending_image_refusal: Option<PendingImageRefusal>,
@@ -383,6 +390,7 @@ impl ShellFiles {
             staging: None,
             reuse_writer: None,
             accepted: None,
+            demand_read: None,
             image: None,
             image_revision: 0,
             pending_image_refusal: None,
@@ -786,6 +794,16 @@ impl Export for ShellFiles {
         scratch: &mut Vec<u8>,
     ) -> Result<ReadOutcome, Errno> {
         if matches!(node, Node::Events) {
+            // Rev10 Submitted and FramePermit occupy 48 and 104 bytes.
+            if count >= 152
+                && self.accepted.is_some()
+                && let Some(read) = &mut self.demand_read
+                && read.receipt == Some((offset, self.journal.size()))
+            {
+                read.waiting = true;
+                scratch.clear();
+                return Ok(ReadOutcome::Pending);
+            }
             self.journal.read_buffered(offset, count, scratch)
         } else {
             self.read(node, handle, offset, count)

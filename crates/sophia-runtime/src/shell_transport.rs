@@ -427,7 +427,28 @@ impl ShellComponentTransport {
         epochs: &mut crate::ContentEpochRegistry,
     ) -> Result<(), ShellTransportError> {
         self.owner_serviced = false;
-        self.poll_io(epochs)?;
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.output.records() == 0
+            && let Some(wire) = self.wire.as_mut()
+        {
+            wire.begin_demand_turn();
+        }
+        let result = self.poll_io(epochs);
+        #[cfg(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(wire) = self.wire.as_mut() {
+            wire.end_demand_turn();
+        }
+        result?;
         self.owner_serviced = true;
         Ok(())
     }

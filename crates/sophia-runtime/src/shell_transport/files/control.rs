@@ -74,6 +74,24 @@ impl Upgrade {
     }
 }
 impl ShellFileWire {
+    pub(in crate::shell_transport) fn begin_demand_turn(&mut self) {
+        if self.export().ring_installed {
+            self.export_mut().demand_read = Some(Default::default());
+        }
+    }
+
+    pub(in crate::shell_transport) fn end_demand_turn(&mut self) {
+        if self
+            .export_mut()
+            .demand_read
+            .take()
+            .is_some_and(|read| read.waiting)
+        {
+            // If the content owner cannot grant, retry the receipt on the next wake.
+            self.server.wake().wake();
+        }
+    }
+
     pub(in crate::shell_transport) fn reserve_control_memory(
         &mut self,
         epochs: &mut crate::ContentEpochRegistry,

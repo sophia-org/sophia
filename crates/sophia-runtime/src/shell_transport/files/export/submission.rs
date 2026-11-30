@@ -303,6 +303,7 @@ impl ShellFiles {
         // Every fallible check precedes custody transfer, including journal
         // capacity. Custody records never use the terminal reserve. A lean
         // commit publishes none: its exact Rwrite is the receipt.
+        let receipt_offset = self.journal.size();
         let sequence = if lean {
             0
         } else {
@@ -317,6 +318,15 @@ impl ShellFiles {
             sequence,
         });
         self.submission_watermark = submit.submission_id;
+        if !lean
+            && revision == 9
+            && self.image_revision == crate::owned_ring_protocol::REVISION
+            && kind == ShellFileKind::FrameDemand
+            && self.inbound.is_empty()
+            && let Some(read) = &mut self.demand_read
+        {
+            read.receipt = Some((receipt_offset, self.journal.size()));
+        }
         if kind == ShellFileKind::Negotiate {
             self.negotiate_accepted = true;
         }

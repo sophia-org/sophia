@@ -252,6 +252,26 @@ fn resource_record(
 
 #[test]
 fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
+    exercise_ring(DemandCase::Ready);
+    if cfg!(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    )) {
+        exercise_ring(DemandCase::Withheld);
+        exercise_ring(DemandCase::Short);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DemandCase {
+    Ready,
+    Withheld,
+    Short,
+}
+
+fn exercise_ring(case: DemandCase) {
     let directory =
         std::env::temp_dir().join(format!("shell-owned-ring-wire-{}", std::process::id()));
     let mut transport = ShellComponentTransport::bind_for_supervised_uid(
@@ -294,6 +314,10 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
     let (admit_one, admitted_one) = std::sync::mpsc::channel::<()>();
     let (cancel_wire, _cancel_on_wire) = std::sync::mpsc::channel::<()>();
     let (cancel_done, cancel_applied) = std::sync::mpsc::channel::<()>();
+    let (receipt_seen, allow_permit) = std::sync::mpsc::channel::<()>();
+    let mut allowed = case != DemandCase::Withheld;
+    let mut grant_pass = None;
+    let mut checked_wake = false;
     let peer_thread = std::thread::spawn(move || {
         let mut peer = raw::Peer::connect(&path);
         // The attach sequence this server accepts (as in shell_image_transport).
@@ -533,7 +557,19 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        check_control_ring(wire.peer, socket.as_fd());
+        {
+            mapped::check_control_ring(wire.peer, socket.as_fd(), case, receipt_seen)
+        }
+        #[cfg(not(all(
+            feature = "panel-control-ring",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        )))]
+        {
+            drop(receipt_seen);
+            Vec::<(u64, usize)>::new()
+        }
     });
     let mut owner = OwnedCopyOwner::default();
     let mut worker = IsbValidationWorker::new(4, 4 << 20).unwrap();
@@ -546,7 +582,11 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
     // two failed retires and the cancel have been applied by the store.
     let mut deliver = false;
     let mut total_processed = 0usize;
+    let mut visits = Vec::new();
+    let mut pass = 0;
+    let mut last = 0;
     while !peer_thread.is_finished() {
+        pass += 1;
         assert!(Instant::now() < deadline, "owned ring wire stalled");
         if !negotiated {
             negotiated = transport
@@ -554,6 +594,7 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
                 .unwrap()
                 .is_some();
         } else {
+            transport.service_owner_turn(&mut epochs).unwrap();
             match transport.service_content_resources(&mut epochs, 0) {
                 Ok(processed) => total_processed += processed,
                 Err(ShellTransportError::NotConnected) => {}
@@ -586,6 +627,48 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
                 )),
                 "the second offer's accepted status and slot release must share the owner visit"
             );
+            if allocation_done && transport.next_content_demand(&epochs).is_none() {
+                match transport.service_content_demands(&mut epochs, &[OUTPUT], &[]) {
+                    Ok(_) => {}
+                    Err(ShellTransportError::NotConnected) => break,
+                    Err(e) => panic!("demand service: {e}"),
+                }
+            }
+            allowed |= allow_permit.try_recv().is_ok();
+            if !allowed && !checked_wake && transport.next_content_demand(&epochs).is_some() {
+                let mut wake = None;
+                transport.visit_poll_roles(|role, fd| {
+                    if role == crate::shell_transport::ShellPollRole::WireWake {
+                        wake = Some(fd);
+                    }
+                });
+                let mut wake = [wake.expect("wire wake registered")];
+                assert_eq!(
+                    rustix::event::poll(&mut wake, Some(&rustix::event::Timespec::default()))
+                        .unwrap(),
+                    1,
+                    "withheld permit must leave a runnable owner"
+                );
+                checked_wake = true;
+            }
+            if allowed && let Some((tx, demand)) = transport.next_content_demand(&epochs) {
+                assert_eq!(tx.raw(), 113);
+                assert_eq!(demand.demand_id, 17);
+                transport
+                    .grant_content_demand(&mut epochs, tx, demand.output, 37, 0)
+                    .unwrap();
+                // The next content stage polls output before looking for candidate input.
+                transport
+                    .service_content_candidates(&mut epochs, &[], 0)
+                    .unwrap();
+                assert!(grant_pass.replace(pass).is_none());
+            }
+            if let Some(ready) = transport.transport_facts().journal.and_then(|j| j.ready)
+                && ready.serial != last
+            {
+                visits.push((ready.offset, ready.returned, pass));
+                last = ready.serial;
+            }
             if !allocation_done && allocation_needed.try_recv().is_ok() {
                 supply_allocation(&mut epochs);
                 allocation_done = true;
@@ -609,7 +692,51 @@ fn owned_ring_cancel_releases_slot_and_reuse_succeeds() {
         }
         std::thread::yield_now();
     }
-    peer_thread.join().unwrap();
+    let target = peer_thread.join().unwrap();
+    let mut target_passes = Vec::new();
+    let sizes: Vec<_> = target.iter().map(|(_, n)| *n).collect();
+    for (offset, count) in target {
+        let found: Vec<_> = visits
+            .iter()
+            .filter(|(o, n, _)| *o == offset && *n == count)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "journal witness missing for {offset}+{count}"
+        );
+        target_passes.push(found[0].2);
+    }
+    if let Some(grant) = grant_pass {
+        eprintln!(
+            "{case:?} grant pass {grant}, delivery passes {target_passes:?}, bytes per acknowledged read {sizes:?}"
+        );
+        match case {
+            DemandCase::Ready => {
+                assert_eq!(sizes, [152]);
+                assert_eq!(target_passes, [grant]);
+            }
+            DemandCase::Withheld | DemandCase::Short => {
+                assert_eq!(sizes, [48, 104]);
+                assert!(target_passes[0] < target_passes[1]);
+                if case == DemandCase::Withheld {
+                    assert!(checked_wake);
+                    assert!(target_passes[0] < grant);
+                }
+            }
+        }
+    } else {
+        assert!(
+            !cfg!(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            )),
+            "mapped peer completed without a grant"
+        );
+    }
+
     assert_eq!(owner.pending(), 0);
     transport.disconnect(&mut epochs).unwrap();
     drop(transport);
@@ -695,91 +822,5 @@ fn supply_allocation(epochs: &mut ContentEpochRegistry) {
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
-fn check_control_ring(mut peer: raw::Peer, side: std::os::fd::BorrowedFd<'_>) {
-    use sophia_ring_transport::{Local, Notification, RingStream, packet::Direction};
-    use std::io::{Read, Write};
-    peer.open(81, b"control-ring-v1", 0);
-    let read = |offset: u64| {
-        [
-            81_u32.to_le_bytes().as_slice(),
-            &offset.to_le_bytes(),
-            &1_u32.to_le_bytes(),
-        ]
-        .concat()
-    };
-    assert_eq!(
-        peer.rpc(116, &read(0)).unwrap(),
-        (117, vec![1, 0, 0, 0, b'P'])
-    );
-    let (local, file) = Local::create().unwrap();
-    let id = identity();
-    let words = [
-        id.grant.connection_epoch,
-        id.grant.content_grant_epoch,
-        id.channel,
-        id.ring,
-        id.generation,
-    ];
-    Direction::Offer.send(side, words, &file).unwrap();
-    let timeout = rustix::event::Timespec {
-        tv_sec: 2,
-        tv_nsec: 0,
-    };
-    let wait = |fd| {
-        assert_eq!(
-            rustix::event::poll(
-                &mut [rustix::event::PollFd::from_borrowed_fd(
-                    fd,
-                    rustix::event::PollFlags::IN
-                )],
-                Some(&timeout)
-            )
-            .unwrap(),
-            1
-        )
-    };
-    wait(side);
-    let mut msg = crate::image_channel::receive_image_datagram(side)
-        .unwrap()
-        .unwrap();
-    assert_eq!(msg.bytes(), Direction::Ready.packet(words).unwrap());
-    assert_eq!(msg.descriptor_count(), 1);
-    let endpoint = local
-        .connect(&msg.take_descriptor(0).unwrap().into())
-        .unwrap();
-    assert_eq!(
-        peer.rpc(116, &read(1)).unwrap(),
-        (117, vec![1, 0, 0, 0, b'R'])
-    );
-    let mut ring =
-        RingStream::new(endpoint, peer.into_stream(), Notification::WaitingPeer).unwrap();
-    ring.write_all(&[11, 0, 0, 0, 120, 1, 0, 81, 0, 0, 0])
-        .unwrap();
-    let mut reply = [0; 7];
-    let mut read = 0;
-    let end = Instant::now() + Duration::from_secs(3);
-    while read < reply.len() {
-        assert!(Instant::now() < end);
-        if !ring.prepare_wait(true, false).unwrap() {
-            assert_eq!(
-                rustix::event::poll(
-                    &mut [rustix::event::PollFd::new(
-                        &ring,
-                        rustix::event::PollFlags::IN
-                    )],
-                    Some(&timeout)
-                )
-                .unwrap(),
-                1
-            );
-            ring.consume_notification().unwrap();
-        }
-        match ring.read(&mut reply[read..]) {
-            Ok(0) => panic!("EOF before Rclunk"),
-            Ok(n) => read += n,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
-            Err(e) => panic!("{e}"),
-        }
-    }
-    assert_eq!(reply, [7, 0, 0, 0, 121, 1, 0]);
-}
+#[path = "owned_ring_demand.rs"]
+mod mapped;
