@@ -34,7 +34,8 @@ In the ready mapped-ring fixture the shipping host fulfilled the two reads
 in two distinct owner passes. The candidate fulfilled one 122-byte read in
 one pass. The peer that ACKs each batch sent two ACKs on shipping and one
 on the candidate. These counts cover delivery of the target records in the
-fixture. Total Session visits and CPU cost on a desktop remain unmeasured.
+fixture. The native comparison below measures process CPU. Total Session
+visits per desktop frame remain unmeasured.
 
 The prepared comparison runs six blocks on HDMI-A-2 at 60 Hz with a
 changing 1920×24 panel, 2,000 counted intervals per arm, and all six orders
@@ -57,6 +58,21 @@ The earlier `cpu-pixel-profile-02` campaign qualified this host-library
 combination after a similar refusal. Library linkage is a known difference.
 The cause of the access refusal remains unresolved. Compare the source
 revisions under Void and label the resulting totals with that build context.
+
+**November 30 result.** All 18 Void comparison runs qualified and restored
+tty4. On the changing panel, combined CPU per presented frame averaged
+920.55 µs for shipping source, 898.47 µs for the candidate and 395.76 µs
+for niri. Five of six blocks favored the candidate. The paired saving was
+22.08 µs/frame (95% interval −1.46 to 45.61). The mean p99 increase was
+20.17 µs, within the 50 µs allowance. The CPU interval crossed zero, so
+retain candidate `fb7feeffa` on its branch and exclude its estimated
+saving from shipped totals. The raw inputs reproduced the saved results
+in `~/.local/state/t331/rj-02/result.json`.
+
+For the next t344 investigation, use the existing Session owner samples
+to locate repeated process supervision or custody work across frame visits.
+Identify the caller, the event that can change its answer and the checks
+required for prompt revocation before proposing an implementation.
 
 ## Current resumption, scanout worker plane exports
 
