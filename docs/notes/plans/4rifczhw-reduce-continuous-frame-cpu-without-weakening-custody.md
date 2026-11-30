@@ -145,6 +145,28 @@ or CPU. The fixture, source control and archived per-frame count are under
 for the combined comparison with ready retirement. The shipping baseline
 remains 738.47 µs/frame for Session.
 
+### Combined demand and retirement comparison
+
+Candidate `69b7546fe` on `perf/t344-paired-journal` uses the same
+mapped journal reader for both exchanges. In 100 consecutive runs of
+the six-case fixture, each ready demand returned 152 bytes on the grant
+pass and each ready retirement returned 122 bytes on the retire pass.
+Each took one cumulative ACK. Short reads split at the 48-byte receipt.
+When a lease was held, its peer could acknowledge retirement before the
+consumer dropped the lease. With a withheld permit the owner remained
+runnable and the peer acknowledged the receipt before grant.
+
+The prepared comparison in `~/.local/state/t331/paired-journal-oYvmFDmx/`
+uses the same Void shipping binary, native libraries, peer and six
+balanced blocks as rj-02. Each block includes shipping, the combined
+candidate and niri. Alongside the CPU and p99 gates above, the analysis
+reports owner passes, wire wakes and native wakes per completed frame.
+It reproduced all twelve Sophia owner-pass rates from rj-02. The input
+hashes and all 18 launch configurations passed offline verification.
+Run `bash ~/.local/state/t331/paired-journal-oYvmFDmx/run.sh` on crunch
+from SSH during a free seat window. The launcher reports completion in
+the terminal. Promotion and the updated CPU gap await the hardware result.
+
 ## Current resumption, scanout worker plane exports
 
 **November 29, native panel.** Publishing the accepted status with its
