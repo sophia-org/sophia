@@ -8,7 +8,9 @@ use sophia_protocol::{
     AuthorityControlOutcome,
 };
 use sophia_protocol::{SurfaceId, TransactionId};
-use sophia_x_authority::{XServerFrontendControlRouter, XServerFrontendRouteError};
+
+mod x_frontend;
+pub use x_frontend::FrontendControl;
 
 pub const SESSION_CONTROL_CAPACITY: usize = 32;
 pub const SESSION_CONTROL_QUEUE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -207,21 +209,6 @@ impl SessionControlSender for SyncSender<AuthorityClientControlCommand> {
         command: AuthorityClientControlCommand,
     ) -> Result<(), TrySendError<AuthorityClientControlCommand>> {
         self.try_send(command)
-    }
-}
-
-impl SessionControlSender for XServerFrontendControlRouter {
-    fn try_send_control(
-        &self,
-        command: AuthorityClientControlCommand,
-    ) -> Result<(), TrySendError<AuthorityClientControlCommand>> {
-        match self.route_control(command) {
-            Ok(()) => Ok(()),
-            Err(XServerFrontendRouteError::ClientQueueFull { .. }) => {
-                Err(TrySendError::Full(command))
-            }
-            Err(_) => Err(TrySendError::Disconnected(command)),
-        }
     }
 }
 

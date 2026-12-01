@@ -9,7 +9,8 @@ use sophia_protocol::{
 };
 use sophia_protocol::{Rect, SurfaceId, TransactionId};
 use sophia_session::session_control::{
-    SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure, SessionControlQueue,
+    FrontendControl, SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure,
+    SessionControlQueue,
 };
 use sophia_x_authority::XServerFrontendRouteBroker;
 
@@ -218,7 +219,7 @@ fn immediate_departed_client_ack_requires_another_owner_turn_before_shutdown() {
     let (acks, receiver) = sync_channel(4);
     let broker =
         XServerFrontendRouteBroker::with_control_ack_sender(NonZeroUsize::new(4).unwrap(), acks);
-    let router = broker.control_router();
+    let router = FrontendControl::new(broker.control_router());
     let mut queue = SessionControlQueue::default();
     let mut completions = Vec::new();
     queue.enqueue(configure(1), now).unwrap();

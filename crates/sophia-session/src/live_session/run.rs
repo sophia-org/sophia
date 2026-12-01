@@ -369,7 +369,7 @@ pub(crate) fn run_persistent_xterm_session(
     }
     // The raw sender would return the frontend to its polling service.
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();
-    let control_sender = broker.control_router();
+    let control_sender = crate::session_control::FrontendControl::new(broker.control_router());
     let raster_sender = x_frontend::raster::FrontendRaster::new(broker.raster_router());
     let protocol_router =
         x_frontend::presentation::FrontendPresentation::new(broker.protocol_router());

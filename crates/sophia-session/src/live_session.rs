@@ -76,12 +76,11 @@ use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     XAuthorityClientSurfaceRoutes, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
     XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
-    XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendControlRouter,
-    XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
-    XServerFrontendPixmapAllocator, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
-    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
-    run_x_server_frontend_routed_until_stopped,
+    XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendPixmapAllocation,
+    XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
+    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
+    XServerFrontendRouteBroker, XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization,
+    XkbKeymapSnapshot, run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
