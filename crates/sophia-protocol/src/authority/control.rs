@@ -186,3 +186,14 @@ pub enum AuthorityServiceCommand {
         admission: ClientAdmissionId,
     },
 }
+
+/// One routed input delivery the frontend admitted and has not yet settled.
+#[derive(Clone, Copy, Debug)]
+pub struct AuthorityInputDeliveryTicket {
+    pub delivery: AuthorityInputDeliveryId,
+    pub surface: crate::SurfaceId,
+    pub seat: crate::SeatId,
+    pub control_epoch: u64,
+    pub admitted_at: std::time::Instant,
+    pub client: Option<AuthorityClientId>,
+}

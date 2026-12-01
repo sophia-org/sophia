@@ -3,17 +3,6 @@
 #[cfg(unix)]
 pub const X_AUTHORITY_INPUT_DELIVERY_DEADLINE: Duration = Duration::from_secs(6);
 
-#[cfg(unix)]
-#[derive(Clone, Copy, Debug)]
-pub struct XAuthorityInputDeliveryTicket {
-    pub delivery: AuthorityInputDeliveryId,
-    pub surface: SurfaceId,
-    pub seat: SeatId,
-    pub control_epoch: u64,
-    pub admitted_at: Instant,
-    pub client: Option<AuthorityClientId>,
-}
-
 /// The ledger could not be read, so nothing is established about whether this
 /// delivery has a completion at all.
 #[cfg(unix)]
@@ -36,7 +25,7 @@ struct PrivateAcceptedInputCompletion {
 
 #[cfg(unix)]
 struct TrackedInputDelivery {
-    ticket: XAuthorityInputDeliveryTicket,
+    ticket: sophia_protocol::AuthorityInputDeliveryTicket,
     terminal: Option<AuthorityClientInputDelivery>,
     /// This admission's completion, shared with whoever took custody of it.
     completion: Arc<PrivateDeliveryCompletion>,
@@ -258,7 +247,7 @@ impl InputRecovery {
                 claimed: false,
                 may_have_applied: false,
                 deferred: None,
-                ticket: XAuthorityInputDeliveryTicket {
+                ticket: sophia_protocol::AuthorityInputDeliveryTicket {
                     delivery,
                     surface: route.request.target_surface,
                     seat: route.request.seat,
@@ -394,7 +383,7 @@ impl InputRecovery {
             .map(|entry| Arc::clone(&entry.completion)))
     }
 
-    fn ticket(&self, id: AuthorityInputDeliveryId) -> Option<XAuthorityInputDeliveryTicket> {
+    fn ticket(&self, id: AuthorityInputDeliveryId) -> Option<sophia_protocol::AuthorityInputDeliveryTicket> {
         self.state
             .lock()
             .ok()?
@@ -810,7 +799,7 @@ impl InputRecovery {
         &self,
         now: Instant,
         force: bool,
-    ) -> Result<Vec<XAuthorityInputDeliveryTicket>, XServerFrontendRouteError> {
+    ) -> Result<Vec<sophia_protocol::AuthorityInputDeliveryTicket>, XServerFrontendRouteError> {
         let mut state = self
             .state
             .lock()
@@ -908,7 +897,7 @@ impl XAuthorityRoutedInputSender {
     pub fn delivery_ticket(
         &self,
         id: AuthorityInputDeliveryId,
-    ) -> Option<XAuthorityInputDeliveryTicket> {
+    ) -> Option<sophia_protocol::AuthorityInputDeliveryTicket> {
         self.recovery.ticket(id)
     }
     pub fn observe_delivery(&self, receipt: AuthorityClientInputDelivery) -> bool {
@@ -918,7 +907,7 @@ impl XAuthorityRoutedInputSender {
         &self,
         now: Instant,
         revoke_all: bool,
-    ) -> Result<Vec<XAuthorityInputDeliveryTicket>, XServerFrontendRouteError> {
+    ) -> Result<Vec<sophia_protocol::AuthorityInputDeliveryTicket>, XServerFrontendRouteError> {
         self.recovery.recover(now, revoke_all)
     }
     pub fn disconnect_input_client(

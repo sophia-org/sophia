@@ -1,7 +1,7 @@
 struct SessionLoopChannels<'a> {
     portal_fence: &'a sophia_portal::execution_fence::PortalExecutionFence,
     authority: &'a Receiver<AuthorityObservedTransactionBatch>,
-    input: &'a XAuthorityRoutedInputSender,
+    input: &'a FrontendInput,
     control: &'a crate::session_control::FrontendControl,
     raster: &'a x_frontend::raster::FrontendRaster,
     control_acknowledgements: &'a Receiver<AuthorityClientControlAck>,

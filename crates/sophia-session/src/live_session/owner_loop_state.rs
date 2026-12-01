@@ -99,7 +99,7 @@ impl CursorUpdateState {
 }
 
 struct InputDeliveryPhase<'a> {
-    sender: Option<&'a XAuthorityRoutedInputSender>,
+    sender: Option<&'a FrontendInput>,
     receiver: &'a Receiver<AuthorityClientInputDelivery>,
     state: &'a mut InputDeliveryState,
     client_key_release_barrier: &'a mut BTreeSet<AuthorityInputDeliveryId>,

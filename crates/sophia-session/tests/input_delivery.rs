@@ -92,7 +92,7 @@ fn pending_ticket(
     delivery: AuthorityInputDeliveryId,
 ) -> sophia_session::input_delivery::PendingInputDelivery {
     sophia_session::input_delivery::PendingInputDelivery {
-        ticket: sophia_x_authority::XAuthorityInputDeliveryTicket {
+        ticket: sophia_protocol::AuthorityInputDeliveryTicket {
             delivery,
             surface: sophia_protocol::SurfaceId::new(1, 1),
             seat: sophia_protocol::SeatId::from_raw(1),

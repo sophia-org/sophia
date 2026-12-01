@@ -1,10 +1,13 @@
 //! Session accounting for terminal input delivery outcomes.
 
+use sophia_protocol::AuthorityInputDeliveryTicket;
 use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
-use sophia_x_authority::{XAuthorityInputDeliveryTicket, XAuthorityRoutedInputSender};
+
+mod x_frontend;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
+pub use x_frontend::FrontendInput;
 
 pub struct InputDeliveryState {
     pub fail_on_client_error: bool,
@@ -86,7 +89,7 @@ pub fn settle_input_delivery(
 
 #[derive(Clone, Copy, Debug)]
 pub struct PendingInputDelivery {
-    pub ticket: XAuthorityInputDeliveryTicket,
+    pub ticket: AuthorityInputDeliveryTicket,
     pub release_barrier: bool,
 }
 
@@ -107,7 +110,7 @@ impl std::error::Error for InputDeliveryError {}
 impl InputDeliveryState {
     pub fn track(
         &mut self,
-        sender: &XAuthorityRoutedInputSender,
+        sender: &FrontendInput,
         ids: impl IntoIterator<Item = AuthorityInputDeliveryId>,
         release_barrier: bool,
     ) -> Result<(), InputDeliveryError> {

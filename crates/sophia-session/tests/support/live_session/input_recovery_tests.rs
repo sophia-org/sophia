@@ -34,7 +34,7 @@ fn input_recovery_deadline_releases_the_owner_control_barrier() {
             ack_sender,
             delivery_sender,
         );
-        let input = broker.routed_input_sender();
+        let input = FrontendInput::new(broker.routed_input_sender());
         let release = release_route(1);
         let id = release.delivery.unwrap();
         input.send(release).unwrap();
@@ -126,7 +126,7 @@ fn input_recovery_seat_revoke_cancels_unresolved_key_and_pointer_before_handoff(
         acks,
         delivery_sender,
     );
-    let input = broker.routed_input_sender();
+    let input = FrontendInput::new(broker.routed_input_sender());
     let key = release_route(1);
     let mut pointer = release_route(2);
     pointer.request.kind = sophia_protocol::InputEventKind::PointerMotion;

@@ -21,6 +21,7 @@ use crate::desktop_output_topology::{
     prepare_native_output_authority_candidate, project_native_output_topology,
 };
 use crate::emergency_input::{EmergencyChordAction, EmergencyChordState};
+use crate::input_delivery::FrontendInput;
 use crate::input_proof::{PhysicalTextProof, PhysicalTextProofEvent};
 use crate::native_output_completion::{
     NativeOutputContentEvidence, NativeOutputContentEvidenceError,
@@ -74,8 +75,8 @@ use sophia_protocol::{
 };
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
-    XAuthorityClientSurfaceRoutes, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
-    XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
+    XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XServerFrontendAdmissionError,
+    XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
     XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendPixmapAllocation,
     XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
     XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,

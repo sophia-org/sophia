@@ -35,16 +35,16 @@ trait RoutedInputIngress {
     fn capacity(&self) -> usize;
 }
 
-impl RoutedInputIngress for XAuthorityRoutedInputSender {
+impl RoutedInputIngress for FrontendInput {
     fn try_send(
         &self,
         route: AuthorityRoutedInput,
     ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>> {
-        XAuthorityRoutedInputSender::try_send(self, route)
+        FrontendInput::try_send(self, route)
     }
 
     fn capacity(&self) -> usize {
-        XAuthorityRoutedInputSender::capacity(self)
+        FrontendInput::capacity(self)
     }
 }
 
@@ -272,7 +272,7 @@ fn request_application_route_lease_release(
 
 fn advance_application_input_security_epoch(
     state: &mut ApplicationRouteLeaseState,
-    input_sender: &XAuthorityRoutedInputSender,
+    input_sender: &FrontendInput,
     client_routes: &XAuthorityClientSurfaceRoutes,
     release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
 ) -> Result<usize, Box<dyn std::error::Error>> {
@@ -317,7 +317,7 @@ struct PhysicalInputRoutingContext<'a> {
     surface_roles: &'a BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
     client_routes: &'a XAuthorityClientSurfaceRoutes,
     shortcuts: Option<&'a mut WmShortcutRouter>,
-    input_sender: &'a XAuthorityRoutedInputSender,
+    input_sender: &'a FrontendInput,
     modifiers: &'a mut XCoreKeyboardMapper,
     key_repeat: &'a mut KeyRepeatState,
     key_repeat_map: &'a XkbKeymapSnapshot,

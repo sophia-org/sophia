@@ -351,7 +351,7 @@ pub(crate) fn run_persistent_xterm_session(
         SESSION_PRESENT_PROTOCOL_CAPACITY,
         sophia_x_authority::X_PRESENT_PER_CLIENT_CAPACITY,
     );
-    let input_sender = broker.routed_input_sender();
+    let input_sender = crate::input_delivery::FrontendInput::new(broker.routed_input_sender());
     let xtest_evidence = Arc::new(x_frontend::xtest::LiveXTestEvidence::default());
     let xtest_scene = Arc::new(x_frontend::xtest::LiveXTestPointerScene::default());
     if config.admit_xtest {
@@ -361,7 +361,7 @@ pub(crate) fn run_persistent_xterm_session(
             namespace: xtest_namespace,
             seat: SeatId::from_raw(SESSION_SEAT_RAW),
             device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),
-            sender: input_sender.clone(),
+            sender: input_sender.frontend_sender(),
             evidence: Arc::clone(&xtest_evidence),
             scene: Arc::clone(&xtest_scene),
         }
