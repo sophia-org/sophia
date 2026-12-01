@@ -62,6 +62,7 @@
         plan.cap(Duration::from_millis(1), R::ShellOutput);
     }
     let relay_waits = authenticated_launches.subscribe_relays(shell_wires.len(), |fd| shell_wires.push(fd));
+    shell_wires.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
     if let Some(deadline) = authenticated_launches.relay_deadline() {
         plan.cap(deadline.saturating_duration_since(now), R::ShellAuthentication);
     }

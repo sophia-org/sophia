@@ -53,6 +53,7 @@
                         );
                         let relay_waits = authenticated_launches
                             .subscribe_relays(relay_fds.len(), |fd| relay_fds.push(fd));
+                        relay_fds.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
                         if let Some(deadline) = authenticated_launches.relay_deadline() {
                             wait = wait.min(deadline.saturating_duration_since(now));
                         }
