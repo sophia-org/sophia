@@ -84,7 +84,7 @@ fn route_at(
     now: u64,
 ) -> Vec<PhysicalPolicyInput> {
     let (input_sender, _input_receiver) = sync_channel(64);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();

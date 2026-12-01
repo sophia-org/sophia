@@ -159,7 +159,7 @@ fn route_with_client_keys(
         .collect();
     let (sender, receiver) = sync_channel(8);
     let mut repeat = KeyRepeatState::new(KeyRepeatConfig::new(600, 25).unwrap());
-    let keymap = XkbKeymapSnapshot::new(&XkbRmlvoConfig::default()).unwrap();
+    let keymap = FrontendKeyRepeat::new(&XkbRmlvoConfig::default()).unwrap();
     let mut pointer = SessionPointerPlacement::default();
     pointer.center_on_primary_output(Size {
         width: 20,
@@ -173,7 +173,7 @@ fn route_with_client_keys(
         &Default::default(),
         &Default::default(),
         &sender,
-        &mut XCoreKeyboardMapper::new(),
+        &mut FrontendKeyMapper::new(),
         &mut repeat,
         &keymap,
         client_keys,

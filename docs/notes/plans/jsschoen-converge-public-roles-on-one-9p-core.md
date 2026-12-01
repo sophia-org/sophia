@@ -431,9 +431,26 @@ traits stay X-local, each policy installing itself from an X adapter module.
 No grant identity moved because none exists: the X policy decides from
 `ClientAdmissionContext`, which is not an injection grant. The grant record
 of the [accepted t320 design](#t320) is an obligation of that design's
-separately authorized implementation, where it first has a consumer. The run loop still names `XCoreKeyboardMapper` and
-`XkbKeymapSnapshot` where it builds routed key events; a neutral keymap record
-needs its own design. X bootstrap (frontend configuration, the route broker,
+separately authorized implementation, where it first has a consumer.
+
+The keymap clause is a different matter from that deferred grant identity,
+which waits for a consumer. The routed key record never carried a keymap: it
+carries the original evdev event, and the X authority maps it again. What
+the run loop took from the X authority was a mapper, which decides whether a
+key gets a delivery at all and gives the physical text proof the X keycode
+and the modifier state from before the transition, and a per-key repeat flag
+read from the keymap the owner loop compiles once at startup. On December 1
+both moved behind Session-private X adapters, `FrontendKeyMapper` and
+`FrontendKeyRepeat`, beside the routed input adapter. Each method delegates
+to the X type, so the mappable range, the release-ledger fault, modifier and
+lock order, the proof's values and repeat cancellation and arming are the
+same code at the same points. A seat reset still resets mapper state only.
+No protocol keymap record is added and none is planned here: each authority
+owns its keymap, and a keymap for 9P applications belongs with their
+routed-input encoding and t111. Whether that satisfies the clause is decided
+at review; the task is not closed by this note.
+
+X bootstrap (frontend configuration, the route broker,
 admission and render-device providers, setup errors) and the private input
 service remain X-named by intent. Two wire-level items also remain: the
 Present wire timing counters printed in the service log, and the diagnostics

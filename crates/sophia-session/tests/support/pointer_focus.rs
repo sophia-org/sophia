@@ -176,7 +176,7 @@ fn observe_hover_with_shortcut(
         &roles,
         &AuthorityClientSurfaceRoutes::default(),
         &sender,
-        &mut XCoreKeyboardMapper::new(),
+        &mut FrontendKeyMapper::new(),
         &mut repeat,
         &keymap,
         &mut SessionClientKeyState::default(),

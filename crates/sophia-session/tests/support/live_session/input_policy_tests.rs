@@ -209,7 +209,7 @@ fn emergency_chord_flushes_routed_modifiers_before_shutdown() {
         })
         .collect();
     let (input_sender, input_receiver) = sync_channel(8);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::armed();
@@ -475,7 +475,7 @@ fn held_application_pointer_delivery_does_not_freeze_cursor() {
         },
     ];
     let (input_sender, input_receiver) = sync_channel(1);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();
@@ -541,7 +541,7 @@ fn full_routing_suppresses_keyboard_input_when_workspace_focus_is_clear() {
         local_position: None,
     }];
     let (input_sender, input_receiver) = sync_channel(1);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();
@@ -629,7 +629,7 @@ fn keyboard_focus_handoff_preserves_client_text_until_frontend_focus_applies() {
         })
         .collect();
     let (input_sender, input_receiver) = sync_channel(4);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();
@@ -765,7 +765,7 @@ fn full_routing_suppresses_pointer_buttons_when_workspace_has_no_target() {
         })
         .collect();
     let (input_sender, input_receiver) = sync_channel(2);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();
@@ -857,7 +857,7 @@ fn routed_keyboard_report_retains_the_opaque_focus_target() {
         local_position: None,
     }];
     let (input_sender, input_receiver) = sync_channel(1);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = super::test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::super::EmergencyChordState::awaiting_arm();

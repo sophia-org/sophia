@@ -18,7 +18,7 @@ fn route_overlay_input(
         &Default::default(),
         &Default::default(),
         &sender,
-        &mut XCoreKeyboardMapper::new(),
+        &mut FrontendKeyMapper::new(),
         &mut repeat,
         &keymap,
         &mut SessionClientKeyState::default(),

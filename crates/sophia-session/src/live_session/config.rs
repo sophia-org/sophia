@@ -312,8 +312,8 @@ impl PersistentXtermSessionConfig {
         Ok(Some(asset))
     }
 
-    pub(super) fn keyboard_mapper(&self) -> XCoreKeyboardMapper {
-        XCoreKeyboardMapper::with_locks(self.initial_caps_lock, self.initial_num_lock)
+    pub(super) fn keyboard_mapper(&self) -> FrontendKeyMapper {
+        FrontendKeyMapper::with_locks(self.initial_caps_lock, self.initial_num_lock)
     }
 
     pub(super) fn native_pointer_policy(&self) -> sophia_backend_live::NativeLibinputPointerPolicy {

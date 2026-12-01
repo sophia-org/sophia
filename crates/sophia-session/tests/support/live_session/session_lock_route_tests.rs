@@ -47,7 +47,7 @@ fn lock_boundary_forgets_shortcuts_but_keeps_cancelled_terminals() {
         held_ms: 150,
     }]);
     let mut launcher = launcher_keyboard();
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     assert!(
         shortcuts
             .key_event(seat, device, 125, true, 1)
@@ -115,7 +115,7 @@ fn lock_boundary_clears_all_desktop_modifier_views_but_preserves_toggles() {
     let seat = SeatId::from_raw(1);
     let mut shortcuts = desktop_shortcuts();
     let mut launcher = launcher_keyboard();
-    let mut modifiers = XCoreKeyboardMapper::with_locks(true, true);
+    let mut modifiers = FrontendKeyMapper::with_locks(true, true);
     for (i, keycode) in [42, 54, 29, 97, 56, 100, 125, 126].into_iter().enumerate() {
         assert!(
             shortcuts
@@ -183,7 +183,7 @@ fn locked_keys_reach_the_secret_and_are_never_counted() {
     .collect();
     events.push(packet(7, InputEventKind::PointerMotion));
     let (input_sender, input_receiver) = sync_channel(4);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, _) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = crate::emergency_input::EmergencyChordState::awaiting_arm();
@@ -226,7 +226,7 @@ fn unlock_keeps_lock_time_keys_private_and_routes_plain_keys_normally() {
     let device = DeviceId::from_raw(1);
     let mut shortcuts = desktop_shortcuts();
     let mut launcher = launcher_keyboard();
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     // The lock trigger has reached the desktop's two keyboard views.
     for keycode in [125, 1] {
         let _ = shortcuts.key_event(seat, device, keycode, true, 1).accept();

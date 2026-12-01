@@ -135,8 +135,7 @@ use sophia_protocol::{
 use sophia_protocol::{OutputId, TransactionId};
 use sophia_x_authority::X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888;
 use sophia_x_authority::{
-    XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC, XKB_DEFAULT_REPEAT_INTERVAL_MSEC,
-    XkbKeymapSnapshot, XkbRmlvoConfig,
+    XKB_DEFAULT_REPEAT_DELAY_MSEC, XKB_DEFAULT_REPEAT_INTERVAL_MSEC, XkbRmlvoConfig,
 };
 use std::io::Write;
 use std::sync::mpsc::sync_channel;
@@ -225,7 +224,7 @@ mod wm_admission_tests;
 #[path = "live_session/wm_session_tests.rs"]
 mod wm_session_tests;
 
-fn test_key_repeat_parts() -> (KeyRepeatState, XkbKeymapSnapshot) {
+fn test_key_repeat_parts() -> (KeyRepeatState, FrontendKeyRepeat) {
     (
         KeyRepeatState::new(
             KeyRepeatConfig::new(
@@ -234,7 +233,7 @@ fn test_key_repeat_parts() -> (KeyRepeatState, XkbKeymapSnapshot) {
             )
             .unwrap(),
         ),
-        XkbKeymapSnapshot::new(&XkbRmlvoConfig::default()).unwrap(),
+        FrontendKeyRepeat::new(&XkbRmlvoConfig::default()).unwrap(),
     )
 }
 
@@ -813,7 +812,7 @@ fn shortcut_only_input_activates_super_enter_without_routing_unfocused_keys() {
         })
         .collect();
     let (input_sender, input_receiver) = sync_channel(4);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::EmergencyChordState::awaiting_arm();
@@ -884,7 +883,7 @@ fn pending_physical_proof_moves_cursor_without_routing_application_input() {
         },
     ];
     let (input_sender, input_receiver) = sync_channel(2);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::EmergencyChordState::awaiting_arm();
@@ -1080,7 +1079,7 @@ fn physical_pointer_can_move_before_an_application_surface_exists() {
         local_position: None,
     }];
     let (input_sender, input_receiver) = sync_channel(1);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::EmergencyChordState::awaiting_arm();
@@ -1139,7 +1138,7 @@ fn closing_surface_clears_pressed_keys_without_client_delivery_barrier() {
     let mut client_keys = SessionClientKeyState::default();
     client_keys.record_routed(key, true);
     let mut scratch = Vec::new();
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (input_sender, input_receiver) = sync_channel(1);
     let mut next_delivery = 9;
 
@@ -1220,7 +1219,7 @@ fn vt_chord_releases_application_modifiers_before_suspension() {
         })
         .collect();
     let (input_sender, input_receiver) = sync_channel(8);
-    let mut modifiers = XCoreKeyboardMapper::new();
+    let mut modifiers = FrontendKeyMapper::new();
     let (mut key_repeat, key_repeat_map) = test_key_repeat_parts();
     let mut client_keys = SessionClientKeyState::default();
     let mut emergency = super::EmergencyChordState::awaiting_arm();

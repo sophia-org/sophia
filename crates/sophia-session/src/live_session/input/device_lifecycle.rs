@@ -30,7 +30,7 @@ pub(super) fn release_departed_device(
     client_keys: &mut SessionClientKeyState,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     key_repeat: &mut KeyRepeatState,
     virtual_terminal_chord: &mut VirtualTerminalChordState,
     emergency_chord: &mut EmergencyChordState,
