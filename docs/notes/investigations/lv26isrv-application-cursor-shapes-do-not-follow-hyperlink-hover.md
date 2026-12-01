@@ -333,10 +333,19 @@ sequence), a floating gesture, a pending pointer focus handoff, and shell
 content's capture or quarantine (`ContentCaptureState::holds_motion`, the
 router's own quarantine test) clear as well. So motion followed in the same
 drain by a press that starts a capture leaves no application's cursor
-behind. A visit also ends when its surface has no admitted client route or
-is not in the pointed output's layers, and `lifecycle/seat.rs` clears it
-where the seat is lost, because that path can leave the pass early. Every
-such end raises the generation, so a reply from before it is refused.
+behind. A visit also ends when its surface is not input-eligible
+(`layout.input_eligible`, the mapping and parent-chain fact), has no
+admitted client route or is not in the pointed output's layers; the lookup
+may not select such a surface either. A hidden surface keeps its route and
+can linger in the old projection, so `release_surface_input_standing!`, the
+existing hide, remove and disconnect boundary, ends a visit to that surface
+at once (`CursorService::surface_ineligible`) and leaves any other alone.
+`lifecycle/seat.rs` calls `CursorService::invalidate` where the seat is
+found inactive and at the terminal switch, because that path can leave the
+pass early and the seat can still read active. `invalidate` also forgets
+what the last lookup was made against, as a protected pass does, so the
+pass after it looks again though nothing changed. Every such end raises
+the generation, so a reply from before it is refused.
 
 The context is sent as one routed input in `PointerCursorContext` mode
 with `try_send`: it never waits for room, a refused one is not counted as

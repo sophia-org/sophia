@@ -990,3 +990,102 @@ fn the_scene_revision_is_the_pointed_outputs_own() {
     assert_eq!(pointed(&heads, 1), (Some(OutputId::from_raw(2)), 9));
     assert_eq!(pointed(&heads, 0), (Some(OutputId::from_raw(1)), 6));
 }
+
+/// A surface is hidden while its route and the old projection survive. The
+/// visit ends at that boundary: a reply still on its way is refused, the
+/// lookup may not choose the hidden surface again, and a remap of the same
+/// identity before the next pass is a new visit that the old reply cannot
+/// satisfy. A seat reset does the same for whatever was showing, and the
+/// pass after it looks again though nothing it depends on changed.
+#[test]
+fn a_hidden_surface_or_a_seat_reset_ends_the_visit_and_forces_a_fresh_lookup() {
+    let base = sophia_engine::x11_core_left_ptr_cursor(0);
+    let device = sophia_protocol::DeviceId::from_raw(1);
+    let (a, b) = (SurfaceId::new(1, 1), SurfaceId::new(2, 1));
+    let at = |surface| PresentedCursorTarget {
+        seat: SEAT,
+        device,
+        surface,
+        global: Point::default(),
+        local: Point::default(),
+    };
+    let scene = || CursorPass {
+        protected: false,
+        taken: false,
+        scene: (Some(OutputId::from_raw(1)), 5, None, false),
+        motion_held: false,
+    };
+    let hand = |surface, generation| {
+        says(
+            surface,
+            generation,
+            1,
+            AuthorityCursorAppearance::Named("hand2"),
+        )
+    };
+    let looked = std::cell::Cell::new(0);
+    let count = &looked;
+    let still = |target| {
+        move || {
+            count.set(count.get() + 1);
+            target
+        }
+    };
+    let mut service = CursorService::default();
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    let (first, _) = service.application.untold(true).unwrap();
+    service.application.told(first, true);
+    assert!(service.application.answer(&hand(a, first), themed));
+
+    // Another surface is hidden: this visit is not its concern.
+    service.surface_ineligible(b);
+    assert_ne!(service.application.desired(&base), &base);
+    // A is hidden. Its route and its layers are still there.
+    service.surface_ineligible(a);
+    assert_eq!(service.application.desired(&base), &base);
+    assert!(
+        !service.application.answer(&hand(a, first), themed),
+        "the late reply"
+    );
+    // The lookup still finds A in the old projection; A is not eligible.
+    service.pass(scene(), |surface| surface != a, still(Some(at(a))));
+    assert_eq!((service.application.surface(), looked.get()), (None, 2));
+
+    // Hidden and mapped again with the same identity before any pass: the
+    // unchanged scene is looked up all the same, as a new visit.
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    assert_eq!(looked.get(), 2, "nothing changed since the last lookup");
+    service.invalidate();
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    let (second, _) = service.application.untold(true).unwrap();
+    service.application.told(second, true);
+    assert!(service.application.answer(&hand(a, second), themed));
+    service.surface_ineligible(a);
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    assert_eq!((service.application.surface(), looked.get()), (Some(a), 4));
+    let (third, _) = service.application.untold(true).unwrap();
+    assert!(first != second && second != third);
+    assert!(
+        !service.application.answer(&hand(a, second), themed),
+        "the old visit's reply"
+    );
+    assert_eq!(service.application.desired(&base), &base);
+    assert!(service.application.answer(&hand(a, third), themed));
+
+    // The seat is lost and taken back, a terminal switch for one. Same
+    // scene, no lease, no motion: the pass looks again and the visit is new.
+    service.invalidate();
+    assert_eq!(service.application.desired(&base), &base);
+    assert!(!service.application.answer(&hand(a, third), themed));
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    assert_eq!((service.application.surface(), looked.get()), (Some(a), 5));
+    let (fourth, _) = service.application.untold(true).unwrap();
+    assert_ne!(fourth, third);
+    // A protected pass resets the same way.
+    let mut locked = scene();
+    locked.protected = true;
+    service.pass(locked, |_| true, still(Some(at(a))));
+    assert_eq!((service.application.surface(), looked.get()), (None, 5));
+    service.pass(scene(), |_| true, still(Some(at(a))));
+    assert_eq!((service.application.surface(), looked.get()), (Some(a), 6));
+}

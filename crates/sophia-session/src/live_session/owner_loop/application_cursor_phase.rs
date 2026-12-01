@@ -69,8 +69,12 @@
     };
     let at_rest = cursor_service.pass(
         facts,
+        // Mapped with its parent chain, an admitted client's, and in the
+        // pointed output's layers. A hidden surface keeps its route and may
+        // still be in the old projection, so membership alone is not enough.
         |surface| {
-            layout.client_routes.admission_for_surface(surface).is_some()
+            layout.input_eligible(surface)
+                && layout.client_routes.admission_for_surface(surface).is_some()
                 && sophia_engine::scene_contains_input_surface(layers, surface)
         },
         || {

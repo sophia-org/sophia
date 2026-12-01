@@ -362,6 +362,7 @@ macro_rules! track_client_key_flush {
 macro_rules! release_surface_input_standing {
     ($surface:expr, $reason:expr) => {{
         let surface = $surface;
+        cursor_service.surface_ineligible(surface);
         if keyboard_focus_handoff.target() == Some(surface) {
             keyboard_focus_handoff = KeyboardFocusHandoffState::default();
             deferred_physical_key_timings.clear();

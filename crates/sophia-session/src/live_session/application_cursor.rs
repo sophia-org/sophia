@@ -219,25 +219,44 @@ impl CursorService {
         }
     }
 
+    /// Ends the visit and forgets what the last lookup was made against, so
+    /// the next unprotected pass looks again even if the scene, the lease
+    /// and the pointer are exactly as they were. For lock, seat loss and a
+    /// terminal switch.
+    pub(crate) fn invalidate(&mut self) {
+        self.application.clear();
+        self.looked = None;
+    }
+
+    /// A surface can no longer answer input: hidden, removed, or its client
+    /// gone. A visit to it ends here, at the boundary, so a reply still on
+    /// its way is refused even if the surface is mapped again before the
+    /// next pass. A visit to any other surface is untouched.
+    pub(crate) fn surface_ineligible(&mut self, surface: SurfaceId) {
+        if self.application.surface() == Some(surface) {
+            self.invalidate();
+        }
+    }
+
     /// Decides what the pointer is over, after the pass's whole drain.
     ///
     /// Precedence is applied here and not per event, so motion followed in
     /// the same drain by a capture or a press that starts one leaves no
     /// application's cursor behind. `presented` says whether a surface is
-    /// still an admitted client's and still on the pointer's output; a
-    /// visit to one that is not ends. `still` is the read-only lookup, made
-    /// only when the pointer did not move and what it depends on changed.
-    /// Returns whether the pointer is at rest.
+    /// input-eligible, an admitted client's and on the pointer's output; a
+    /// visit to one that is not ends, and the lookup may not select one.
+    /// `still` is the read-only lookup, made only when the pointer did not
+    /// move and what it depends on changed. Returns whether the pointer is
+    /// at rest.
     pub(crate) fn pass(
         &mut self,
         facts: CursorPass,
-        presented: impl FnOnce(SurfaceId) -> bool,
+        presented: impl Fn(SurfaceId) -> bool,
         still: impl FnOnce() -> Option<PresentedCursorTarget>,
     ) -> bool {
         let moved = std::mem::take(&mut self.moved);
         if facts.protected {
-            self.application.clear();
-            self.looked = None;
+            self.invalidate();
         } else if facts.taken {
             self.application.clear();
             self.looked = Some((facts.scene, true));
@@ -247,11 +266,11 @@ impl CursorService {
                 .surface()
                 .is_some_and(|surface| !presented(surface))
             {
-                self.application.clear();
-                self.looked = None;
+                self.invalidate();
             }
             if !moved && self.looked != Some((facts.scene, false)) {
-                self.application.observe(still(), false);
+                let target = still().filter(|target| presented(target.surface));
+                self.application.observe(target, false);
             }
             self.looked = Some((facts.scene, false));
         }
