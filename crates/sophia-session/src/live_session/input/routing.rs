@@ -5,7 +5,7 @@ fn route_input_events_with_launcher(
     committed_surfaces: &[CommittedSurfaceState],
     input_layers: &[LayerSnapshot],
     surface_roles: &BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     input_sender: &impl RoutedInputIngress,
     modifiers: &mut XCoreKeyboardMapper,
     key_repeat: &mut KeyRepeatState,

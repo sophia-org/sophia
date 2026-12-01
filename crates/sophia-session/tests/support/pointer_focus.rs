@@ -174,7 +174,7 @@ fn observe_hover_with_shortcut(
         &[],
         &layers,
         &roles,
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &sender,
         &mut XCoreKeyboardMapper::new(),
         &mut repeat,

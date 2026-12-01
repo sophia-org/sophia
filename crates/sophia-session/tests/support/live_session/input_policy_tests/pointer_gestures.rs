@@ -17,7 +17,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
         .unwrap(),
     )
     .unwrap();
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     let mut batch = super::super::wm_update_coordinator_batch(TransactionId::from_raw(1));
     batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(3));
     batch.admission = Some(admission);

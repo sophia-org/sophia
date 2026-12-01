@@ -6,12 +6,14 @@ mod control;
 pub mod cpu_buffer;
 mod observation;
 mod present_clock;
+mod surface_routes;
 
 use std::time::Instant;
 
 pub use control::*;
 pub use observation::*;
 pub use present_clock::*;
+pub use surface_routes::*;
 
 pub use cpu_buffer::{
     AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch,

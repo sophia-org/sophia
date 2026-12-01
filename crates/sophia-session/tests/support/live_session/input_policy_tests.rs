@@ -223,7 +223,7 @@ fn emergency_chord_flushes_routed_modifiers_before_shutdown() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -361,7 +361,7 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
             sophia_protocol::SurfacePresentationRole::PolicyManaged,
         ),
     ]);
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     for (surface, route_client) in [(managed, client), (child, client), (other, other_client)] {
         let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(
             u64::from(surface.index()),
@@ -494,7 +494,7 @@ fn held_application_pointer_delivery_does_not_freeze_cursor() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -555,7 +555,7 @@ fn full_routing_suppresses_keyboard_input_when_workspace_focus_is_clear() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -639,7 +639,7 @@ fn keyboard_focus_handoff_preserves_client_text_until_frontend_focus_applies() {
     let mut next_delivery = 1;
     let mut proof = PhysicalTextProof::new_without_submit("h").unwrap();
     let mut handoff = KeyboardFocusHandoffState::default();
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     let mut route_batch = super::super::wm_update_coordinator_batch(TransactionId::from_raw(1));
     route_batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     route_batch
@@ -783,7 +783,7 @@ fn full_routing_suppresses_pointer_buttons_when_workspace_has_no_target() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -871,7 +871,7 @@ fn routed_keyboard_report_retains_the_opaque_focus_target() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,

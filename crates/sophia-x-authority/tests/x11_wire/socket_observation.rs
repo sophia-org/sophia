@@ -565,7 +565,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
         TransactionId::from_raw(2)
     );
     let surface = batch.transactions[0].surface;
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     assert!(batch.surface_routes.is_empty());
     routes.observe(&batch).unwrap();
     assert!(routes.is_empty());

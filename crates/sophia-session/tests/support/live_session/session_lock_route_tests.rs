@@ -340,7 +340,7 @@ fn unlock_keeps_lock_time_keys_private_and_routes_plain_keys_normally() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,

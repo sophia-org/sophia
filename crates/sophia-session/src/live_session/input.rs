@@ -185,7 +185,7 @@ fn input_projection_for_pointer<'a>(
 
 fn application_route_lease_for_request(
     request: &sophia_protocol::RoutedInputRequest,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     state: &mut ApplicationRouteLeaseState,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
@@ -236,7 +236,7 @@ fn application_route_lease_for_request(
 
 fn request_application_route_lease_release(
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     seat: sophia_protocol::SeatId,
     now_msec: u64,
@@ -273,7 +273,7 @@ fn request_application_route_lease_release(
 fn advance_application_input_security_epoch(
     state: &mut ApplicationRouteLeaseState,
     input_sender: &FrontendInput,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let revoked = state
@@ -315,7 +315,7 @@ struct PhysicalInputRoutingContext<'a> {
     input_projections: &'a [sophia_backend_live::LivePresentedInputProjection],
     pointer_outputs: &'a [sophia_engine::HeadlessOutput],
     surface_roles: &'a BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
-    client_routes: &'a XAuthorityClientSurfaceRoutes,
+    client_routes: &'a AuthorityClientSurfaceRoutes,
     shortcuts: Option<&'a mut WmShortcutRouter>,
     input_sender: &'a FrontendInput,
     modifiers: &'a mut XCoreKeyboardMapper,
@@ -491,7 +491,7 @@ fn route_input_events(
     focus: &InputFocusState,
     committed_surfaces: &[CommittedSurfaceState],
     input_layers: &[LayerSnapshot],
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     input_sender: &impl RoutedInputIngress,
     modifiers: &mut XCoreKeyboardMapper,
     key_repeat: &mut KeyRepeatState,
@@ -560,7 +560,7 @@ fn route_input_events_with_pointer_focus(
     committed_surfaces: &[CommittedSurfaceState],
     input_layers: &[LayerSnapshot],
     surface_roles: &BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     input_sender: &impl RoutedInputIngress,
     modifiers: &mut XCoreKeyboardMapper,
     key_repeat: &mut KeyRepeatState,
@@ -657,7 +657,7 @@ fn deliver_coalesced_inputs(
     input_sender: &impl RoutedInputIngress,
     next_input_delivery: &mut u64,
     mut application_route_leases: Option<&mut ApplicationRouteLeaseState>,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
     report: &mut PhysicalInputRouteReport,
@@ -728,7 +728,7 @@ fn pointer_focus_surface(
     global: sophia_protocol::Point,
     input_layers: &[LayerSnapshot],
     surface_roles: &BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
 ) -> SurfaceId {
     if surface_roles.get(&target)
         != Some(&sophia_protocol::SurfacePresentationRole::ClientPositioned)

@@ -112,7 +112,7 @@ struct PersistentLiveLayout {
     deferred_dma_buf_releases: BTreeSet<sophia_protocol::BufferHandle>,
     deferred_fence_releases: BTreeSet<sophia_protocol::FenceHandle>,
     layout_epochs: LayoutEpochCoordinator,
-    client_routes: XAuthorityClientSurfaceRoutes,
+    client_routes: AuthorityClientSurfaceRoutes,
     presentation_roles: BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
     presentation_owners: BTreeMap<SurfaceId, SurfaceId>,
     surface_kinds: BTreeMap<SurfaceId, sophia_protocol::LayoutNodeKind>,

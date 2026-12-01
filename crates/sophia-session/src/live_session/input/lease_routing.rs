@@ -124,7 +124,7 @@ pub(super) fn presented_application_scope(
     descriptor_targets: &[sophia_engine::PresentedChromeTarget],
     descriptor_occlusion: Option<sophia_protocol::Rect>,
     _tab_occlusions: &[sophia_protocol::Rect],
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
 ) -> Option<ApplicationRouteScope> {
     let point = event.global_position?;
     if chrome_occlusion.is_some_and(|rect| point_is_inside_rect(point, rect))
@@ -151,7 +151,7 @@ pub(super) fn presented_application_scope(
 
 pub(super) fn cancel_application_lease(
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     identity: sophia_protocol::ApplicationRouteLeaseIdentity,
@@ -176,7 +176,7 @@ pub(super) fn cancel_application_lease(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reconcile_lease_presentation(
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     seat: SeatId,
@@ -237,7 +237,7 @@ pub(super) fn authorize_presented_lease(
     state: &mut ApplicationRouteLeaseState,
     lease: sophia_engine::ApplicationRouteLease,
     event: &sophia_protocol::InputEventPacket,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     scope: ApplicationRouteScope,
     output: sophia_protocol::OutputId,
     revision: u64,
@@ -268,7 +268,7 @@ pub(super) fn authorize_presented_lease(
 pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
     held: &mut PendingLeaseInput,
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     projections: &[sophia_backend_live::LivePresentedInputProjection],
     sender: &S,
     release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,

@@ -280,7 +280,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
             admission: Some(creator_admission),
         }]
     );
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     routes.observe(&drawn).unwrap();
     assert_eq!(
         routes
@@ -292,7 +292,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
     conflicting.surface_routes[0].client = AuthorityClientId::from_raw(2);
     assert!(matches!(
         routes.observe(&conflicting),
-        Err(XAuthorityClientSurfaceRouteError::ConflictingObservation { surface: rejected })
+        Err(AuthorityClientSurfaceRouteError::ConflictingObservation { surface: rejected })
             if rejected == surface
     ));
     assert_eq!(

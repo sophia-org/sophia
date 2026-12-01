@@ -282,7 +282,7 @@ pub(crate) fn run_x_authority_xterm_two_client_smoke()
 
 #[derive(Default)]
 struct XtermTwoClientState {
-    routes: XAuthorityClientSurfaceRoutes,
+    routes: AuthorityClientSurfaceRoutes,
     clients: BTreeSet<sophia_protocol::AuthorityClientId>,
     surfaces: BTreeMap<sophia_protocol::AuthorityClientId, SurfaceId>,
     buffers: BTreeMap<u64, AuthorityCpuBufferSnapshot>,

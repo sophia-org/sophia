@@ -2,9 +2,9 @@
 
 // The support modules below were declared from `live_session.rs`; declared
 // here they read the same namespace through this glob (t026).
-#[allow(unused_imports)]
 use super::*;
-
+use sophia_protocol::AuthorityClientSurfaceRoutes;
+#[allow(unused_imports)]
 #[path = "../../../sophia-runtime/tests/support/shell_file_peer.rs"]
 pub(crate) mod shell_file_peer;
 
@@ -135,8 +135,8 @@ use sophia_protocol::{
 use sophia_protocol::{OutputId, TransactionId};
 use sophia_x_authority::X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888;
 use sophia_x_authority::{
-    XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC,
-    XKB_DEFAULT_REPEAT_INTERVAL_MSEC, XkbKeymapSnapshot, XkbRmlvoConfig,
+    XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC, XKB_DEFAULT_REPEAT_INTERVAL_MSEC,
+    XkbKeymapSnapshot, XkbRmlvoConfig,
 };
 use std::io::Write;
 use std::sync::mpsc::sync_channel;
@@ -827,7 +827,7 @@ fn shortcut_only_input_activates_super_enter_without_routing_unfocused_keys() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -903,7 +903,7 @@ fn pending_physical_proof_moves_cursor_without_routing_application_input() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -1092,7 +1092,7 @@ fn physical_pointer_can_move_before_an_application_surface_exists() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -1234,7 +1234,7 @@ fn vt_chord_releases_application_modifiers_before_suspension() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,

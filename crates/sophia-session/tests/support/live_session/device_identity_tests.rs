@@ -122,7 +122,7 @@ impl Seat {
             &self.focus,
             &self.committed,
             &[],
-            &XAuthorityClientSurfaceRoutes::default(),
+            &AuthorityClientSurfaceRoutes::default(),
             &self.input_sender,
             &mut self.modifiers,
             &mut self.key_repeat,

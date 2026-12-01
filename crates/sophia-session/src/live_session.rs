@@ -1,4 +1,5 @@
 use super::prelude::*;
+use sophia_protocol::AuthorityClientSurfaceRoutes;
 #[path = "../tests/support/authenticated_shell_peer.rs"]
 pub(crate) mod authenticated_shell_peer;
 #[path = "../tests/support/c_sdk_process.rs"]
@@ -75,13 +76,13 @@ use sophia_protocol::{
 };
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
-    XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XServerFrontendAdmissionError,
-    XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
-    XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendPixmapAllocation,
-    XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
-    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
-    XServerFrontendRouteBroker, XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization,
-    XkbKeymapSnapshot, run_x_server_frontend_routed_until_stopped,
+    XCoreKeyboardMapper, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
+    XServerFrontendAdmissionRequest, XServerFrontendAllocatedPixmap, XServerFrontendConfig,
+    XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
+    XServerFrontendPixmapAllocator, XServerFrontendRenderDeviceError,
+    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
+    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
+    run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
