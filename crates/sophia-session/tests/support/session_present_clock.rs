@@ -250,7 +250,9 @@ fn queries_follow_demand_and_real_observations_without_idle_polling() {
 fn empty_owner_startup_can_service_the_real_frontend_before_client_setup() {
     let broker =
         sophia_x_authority::XServerFrontendRouteBroker::new(NonZeroUsize::new(64).unwrap());
-    let frontend = broker.present_clock_router();
+    let frontend = crate::live_session::x_frontend::present_clock::FrontendPresentClock::new(
+        broker.present_clock_router(),
+    );
     let mut bridge = SessionPresentClocks::default();
     let now = Instant::now();
     bridge

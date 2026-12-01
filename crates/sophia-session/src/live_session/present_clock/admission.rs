@@ -8,7 +8,7 @@ pub(super) fn monotonic_usec() -> ClockResult<u64> {
         .ok()
         .and_then(|seconds| seconds.checked_mul(1_000_000))
         .and_then(|usec| usec.checked_add(u64::try_from(time.tv_nsec).ok()? / 1_000))
-        .ok_or_else(|| X11SetupSocketError::new("Present monotonic clock overflow"))
+        .ok_or_else(|| PresentClockError::new("Present monotonic clock overflow"))
 }
 
 impl SessionPresentClocks {

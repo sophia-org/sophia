@@ -51,7 +51,7 @@ fn explicit_pointer_grab_rejection(
 }
 
 pub(super) fn drain_explicit_pointer_grab_controls(
-    owner: &sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
+    owner: &crate::live_session::x_frontend::pointer_grab::FrontendPointerGrabs,
     state: &mut ApplicationRouteLeaseState,
     pending: &mut ExplicitPointerGrabQueue,
     layout: &PersistentLiveLayout,
@@ -264,7 +264,7 @@ pub(super) fn drain_explicit_pointer_grab_controls(
             sophia_protocol::AuthorityExplicitPointerGrabResponse::Prepared(identity) => Some(identity),
             _ => explicit_request_identity(request.kind),
         };
-        if owner.respond(request.id, response)? == sophia_x_authority::XAuthorityExplicitPointerGrabResponseDisposition::Cancelled {
+        if owner.respond(request.id, response)? == crate::live_session::x_frontend::pointer_grab::PointerGrabAnswer::Cancelled {
             if let Some(identity) = identity {
                 cancel_application_lease(state, client_routes, release_sender, held_input, identity, now_msec)?;
             }

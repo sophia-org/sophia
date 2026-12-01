@@ -311,13 +311,13 @@ pub(crate) fn run_persistent_xterm_session(
     let (input_delivery_sender, input_delivery_receiver) = channel();
     let (route_lease_update_sender, route_lease_update_receiver) =
         sync_channel(SESSION_CONTROL_CAPACITY);
+    // A grab request rings the owner after it is queued.
     let (explicit_pointer_grab_client, explicit_pointer_grab_owner) =
-        sophia_x_authority::x_authority_explicit_pointer_grab_bridge(
+        x_frontend::pointer_grab::FrontendPointerGrabs::bridge(
             NonZeroUsize::new(SESSION_CONTROL_CAPACITY)
                 .expect("session explicit pointer-grab capacity is nonzero"),
+            owner_wake.notifier(),
         );
-    // A grab request rings the owner after it is queued.
-    explicit_pointer_grab_client.set_owner_wake(owner_wake.notifier());
     let mut broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
         XServerFrontendRouteCapacities::new(
             NonZeroUsize::new(SESSION_KEY_CAPACITY)
@@ -370,9 +370,10 @@ pub(crate) fn run_persistent_xterm_session(
     // The raw sender would return the frontend to its polling service.
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();
     let control_sender = broker.control_router();
-    let raster_sender = broker.raster_router();
+    let raster_sender = x_frontend::raster::FrontendRaster::new(broker.raster_router());
     let protocol_router = broker.protocol_router();
-    let present_clock_router = broker.present_clock_router();
+    let present_clock_router =
+        x_frontend::present_clock::FrontendPresentClock::new(broker.present_clock_router());
     let (service_command_sender, service_command_receiver) = sync_channel(1);
     let service_command_sender =
         sophia_wake::SignalSender::new(service_command_sender, frontend_service_wake);

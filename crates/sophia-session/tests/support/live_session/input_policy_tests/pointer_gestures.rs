@@ -89,6 +89,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     let (client, owner) = sophia_x_authority::x_authority_explicit_pointer_grab_bridge(
         std::num::NonZeroUsize::new(4).unwrap(),
     );
+    let owner = crate::live_session::x_frontend::pointer_grab::FrontendPointerGrabs::new(owner);
     let prepare_client = client.clone();
     let prepare = std::thread::spawn(move || {
         prepare_client.request(

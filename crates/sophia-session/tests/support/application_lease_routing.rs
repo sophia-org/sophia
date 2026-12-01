@@ -423,7 +423,7 @@ struct GrabFixture {
     pending: ExplicitPointerGrabQueue,
     held: PendingLeaseInput,
     client: sophia_x_authority::XAuthorityExplicitPointerGrabClient,
-    owner: sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
+    owner: crate::live_session::x_frontend::pointer_grab::FrontendPointerGrabs,
     release_sender: SyncSender<AuthorityRouteLeaseRelease>,
     _releases: Receiver<AuthorityRouteLeaseRelease>,
     admission: ClientAdmissionContext,
@@ -439,6 +439,7 @@ impl GrabFixture {
         let (client, owner) = sophia_x_authority::x_authority_explicit_pointer_grab_bridge(
             std::num::NonZeroUsize::new(4).unwrap(),
         );
+        let owner = crate::live_session::x_frontend::pointer_grab::FrontendPointerGrabs::new(owner);
         let (release_sender, releases) = std::sync::mpsc::sync_channel(8);
         Self {
             layout,

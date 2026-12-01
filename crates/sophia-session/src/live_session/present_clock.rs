@@ -9,11 +9,29 @@ use sophia_protocol::{
     AuthorityPresentClockAdmission, AuthorityPresentClockSample, AuthorityPresentClockSource,
 };
 use sophia_protocol::{OutputId, TransactionId};
-use sophia_x_authority::{X11SetupSocketError, XServerFrontendPresentClockRouter};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-type ClockResult<T> = Result<T, X11SetupSocketError>;
+/// A Present clock transport failure. Timing and fence refusals are settled
+/// inside the frontend and never arrive here.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct PresentClockError(String);
+
+impl PresentClockError {
+    pub(super) fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl core::fmt::Display for PresentClockError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PresentClockError {}
+
+pub(super) type ClockResult<T> = Result<T, PresentClockError>;
 
 mod admission;
 mod selection;
@@ -30,34 +48,6 @@ pub(super) trait FrontendClocks {
     fn bound_sources(&self) -> ClockResult<Vec<AuthorityPresentClockSource>>;
     fn lose_source(&self, source: AuthorityPresentClockSource) -> ClockResult<()>;
     fn observe_source(&self, sample: AuthorityPresentClockSample) -> ClockResult<()>;
-}
-
-impl FrontendClocks for XServerFrontendPresentClockRouter {
-    fn admissions(&self) -> ClockResult<Vec<AuthorityPresentClockAdmission>> {
-        self.admissions()
-    }
-    fn bind_admission(
-        &self,
-        request: TransactionId,
-        sample: AuthorityPresentClockSample,
-    ) -> ClockResult<()> {
-        // A source switch uses the window's last accepted old-source sample.
-        // Runtime contains timing/fence refusals; only transport invariants
-        // (missing authority or poisoned locks) can escape this call.
-        self.bind_admission(request, sample, None).map(|_| ())
-    }
-    fn query_demands(&self) -> ClockResult<Vec<(AuthorityPresentClockSource, u64)>> {
-        self.query_demands()
-    }
-    fn bound_sources(&self) -> ClockResult<Vec<AuthorityPresentClockSource>> {
-        self.bound_sources()
-    }
-    fn lose_source(&self, source: AuthorityPresentClockSource) -> ClockResult<()> {
-        self.lose_source(source)
-    }
-    fn observe_source(&self, sample: AuthorityPresentClockSample) -> ClockResult<()> {
-        self.observe_source(sample)
-    }
 }
 
 fn source(source: LiveNativePresentClockSource) -> AuthorityPresentClockSource {
