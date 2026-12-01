@@ -361,6 +361,15 @@ impl XServerFrontendRouteBroker {
         let (raster_sender, raster_receiver) = sync_channel(capacities.control.get());
         let input_authority = Arc::new(Mutex::new(crate::XInputAuthorityState::default()));
         let service_wake = sophia_wake::WakeSlot::default();
+        let pointer_cursor = Arc::new(Mutex::new(XPointerCursorDemand::default()));
+        {
+            // A grab installed or ended on any thread, a client writer's
+            // included, is a reason to answer the pointer cursor again.
+            let (demand, wake) = (pointer_cursor.clone(), service_wake.clone());
+            input_authority.lock().expect("a new lock").set_pointer_grab_signal(
+                crate::XPointerGrabSignal(Arc::new(move || mark_pointer_cursor(&demand, &wake))),
+            );
+        }
         let owner_wake = sophia_wake::WakeSlot::default();
         let broker = Self {
             service_wake: service_wake.clone(),
@@ -372,7 +381,7 @@ impl XServerFrontendRouteBroker {
                 present_clock_owner: None,
                 owner_wake: owner_wake.clone(),
                 service_wake: service_wake.clone(),
-                pointer_cursor: Default::default(),
+                pointer_cursor,
                 // Ingress + frozen + every possible client's private queue and
                 // active writer. Terminal receipts retain their credit until
                 // observed, so a slow owner cannot grow an unbounded ledger.

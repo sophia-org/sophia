@@ -257,3 +257,155 @@ fn a_disconnect_whose_destruction_fails_part_way_ends_the_routed_owner() {
 fn a_kill_of_a_retained_range_whose_destruction_fails_part_way_ends_the_routed_owner() {
     indeterminate_destruction_ends_the_routed_owner("partial-kill", 150, true);
 }
+
+/// The pointer does not move after the Session says where it is. What the
+/// client then does to the cursor there, and each pointer grab it takes or
+/// gives up, reaches the Session through the running service all the same.
+#[test]
+fn a_still_pointer_is_answered_through_the_service_as_its_cursor_and_grab_change() {
+    use std::io::{Read, Write};
+    let path = private_service_socket("still-cursor");
+    let slot = sophia_wake::WakeSlot::default();
+    let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(151))
+        .unwrap()
+        .with_service_wake(slot.clone());
+    let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(8).unwrap());
+    let registry = broker.registry.clone();
+    let input = broker.routed_input_sender();
+    let (transactions, receiver) = sync_channel(64);
+    let (commands, inbox) = sync_channel(8);
+    let commands = sophia_wake::SignalSender::new(commands, slot.clone());
+    let worker = std::thread::spawn(move || {
+        run_x_server_frontend_routed_until_stopped(config, transactions, broker, inbox)
+    });
+    assert!(waited_for(|| slot.attached()));
+    let mut client = connect_private_client(&path);
+    client
+        .write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    let mut prefix = [0u8; 8];
+    client.read_exact(&mut prefix).unwrap();
+    assert_eq!(prefix[0], 1);
+    let mut rest = vec![0u8; usize::from(u16::from_le_bytes([prefix[6], prefix[7]])) * 4];
+    client.read_exact(&mut rest).unwrap();
+    let base = u32::from_le_bytes(rest[4..8].try_into().unwrap());
+    let request = |opcode: u8, detail: u8, words: &[u32]| {
+        let mut out = vec![opcode, detail];
+        out.extend_from_slice(&(1 + words.len() as u16).to_le_bytes());
+        for word in words {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out
+    };
+    let (window, font, hand, other) = (base + 1, base + 2, base + 3, base + 4);
+    let mut setup = request(
+        1,
+        24,
+        &[
+            window,
+            crate::X_SETUP_DEFAULT_ROOT,
+            0,
+            0x0040_0040,
+            0x0001_0000,
+            0,
+            0,
+        ],
+    );
+    setup.extend(request(8, 0, &[window]));
+    setup.extend(request(
+        45,
+        0,
+        &[
+            font,
+            6,
+            u32::from_le_bytes(*b"curs"),
+            u32::from_le_bytes(*b"or\0\0"),
+        ],
+    ));
+    for (cursor, glyph) in [(hand, 60u32), (other, 34)] {
+        let words = [
+            cursor,
+            font,
+            font,
+            glyph | (glyph + 1) << 16,
+            0,
+            0xffff_0000,
+            0xffff_ffff,
+        ];
+        setup.extend(request(94, 0, &words));
+    }
+    setup.extend(request(2, 0, &[window, 0x4000, hand]));
+    client.write_all(&setup).unwrap();
+    let replied = |client: &mut UnixStream, bytes: Vec<u8>| {
+        client.write_all(&bytes).unwrap();
+        let mut reply = [0u8; 32];
+        client.read_exact(&mut reply).unwrap();
+        assert_eq!(reply[0], 1, "a reply, not an error: {reply:?}");
+        reply[1]
+    };
+    replied(&mut client, request(43, 0, &[]));
+    let surface = waited_for_value(|| {
+        registry
+            .surfaces
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, route)| route.window.local.raw() == u64::from(window))
+            .map(|(surface, _)| *surface)
+    })
+    .expect("the window has a surface route");
+    let shown = || loop {
+        let batch: AuthorityObservedTransactionBatch =
+            receiver.recv_timeout(BOUND).expect("a cursor answer");
+        if let Some(cursor) = batch.pointer_cursor {
+            break (
+                cursor.context.generation,
+                cursor.identity != 0,
+                cursor.appearance,
+            );
+        }
+    };
+    use sophia_protocol::AuthorityCursorAppearance::{Named, Unresolved};
+    let point = Point { x: 5.0, y: 5.0 };
+    input
+        .send(AuthorityRoutedInput {
+            request: RoutedInputRequest {
+                serial: 1,
+                seat: SeatId::from_raw(1),
+                device: DeviceId::from_raw(1),
+                time_msec: 0,
+                target_surface: surface,
+                global_position: point,
+                local_position: point,
+                kind: InputEventKind::PointerMotion,
+            },
+            route_lease: None,
+            delivery: None,
+            mode: AuthorityRoutedInputMode::PointerCursorContext { generation: 7 },
+            origin: AuthorityRoutedInputOrigin::Physical,
+        })
+        .unwrap();
+    assert_eq!(shown(), (7, true, Named("hand2")));
+    // No motion from here on.
+    client
+        .write_all(&request(2, 0, &[window, 0x4000, other]))
+        .unwrap();
+    assert_eq!(shown(), (7, true, Named("crosshair")));
+    // A grab naming a cursor of its own: the Session's, not the crosshair.
+    let grab = [window, 0x0101_0000, 0, hand, 0];
+    assert_eq!(
+        replied(&mut client, request(26, 0, &grab)),
+        0,
+        "GrabSuccess"
+    );
+    assert_eq!(shown(), (7, false, Unresolved));
+    client.write_all(&request(27, 0, &[0])).unwrap();
+    assert_eq!(shown(), (7, true, Named("crosshair")));
+
+    commands
+        .send(XServerFrontendServiceCommand::StopAndDisconnect)
+        .unwrap();
+    assert!(finished(&worker));
+    worker.join().unwrap().unwrap();
+    let _ = std::fs::remove_file(path);
+}

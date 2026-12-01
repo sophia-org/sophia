@@ -243,3 +243,48 @@ fn interrupted_activation_is_unavailable_even_if_its_grab_fields_agree() {
 }
 #[path = "../../tests/support/instance_pointer_lifetime.rs"]
 mod instance_pointer_lifetime;
+
+/// Every way the active pointer grab is installed or ended tells whoever
+/// answers the pointer cursor, the press and release a client writer
+/// applies included, so the last of them needs no later motion.
+#[test]
+fn each_pointer_grab_change_gives_the_signal() {
+    let ns = NamespaceId::from_raw(1);
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = count.clone();
+    let mut state = XInputAuthorityState::default();
+    state.set_pointer_grab_signal(XPointerGrabSignal(std::sync::Arc::new(move || {
+        seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    })));
+    let signalled = |what: &str| {
+        assert_ne!(
+            count.swap(0, std::sync::atomic::Ordering::Relaxed),
+            0,
+            "{what}"
+        );
+    };
+    state.prepare_ordered_namespace(ns);
+    let press = state
+        .prepare_pointer_press(ns, 1, 0, implicit(10))
+        .unwrap()
+        .commit_stamped();
+    signalled("a writer's press installs the automatic grab");
+    let pointer = crate::XCorePointerMapper::new();
+    assert_eq!(
+        state.retire_pointer_activation(ns, press.stamp(), 1, &pointer),
+        PointerActivationRetirement::Retired
+    );
+    signalled("its release retires it");
+    state.grab_pointer(ns, implicit(10)).unwrap();
+    signalled("GrabPointer");
+    state.ungrab_pointer(ns, 10);
+    signalled("UngrabPointer");
+    state.grab_pointer(ns, implicit(10)).unwrap();
+    signalled("a second grab");
+    state.cleanup_owner(10);
+    signalled("the owner's teardown");
+    state.grab_pointer(ns, implicit(10)).unwrap();
+    signalled("a third grab");
+    state.advance_security_epoch();
+    signalled("a security epoch");
+}

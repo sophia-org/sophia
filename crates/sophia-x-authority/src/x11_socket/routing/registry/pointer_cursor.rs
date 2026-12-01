@@ -14,6 +14,23 @@ struct XPointerCursorDemand {
     answered: Option<(sophia_protocol::AuthorityPointerCursorContext, u64)>,
 }
 
+/// Marks the answer as possibly changed, waking the service on the first
+/// mark since it last took the flag.
+#[cfg(unix)]
+fn mark_pointer_cursor(demand: &Mutex<XPointerCursorDemand>, wake: &sophia_wake::WakeSlot) {
+    let Ok(mut demand) = demand.lock() else {
+        return;
+    };
+    if demand.context.is_some() && !demand.dirty {
+        demand.dirty = true;
+        drop(demand);
+        wake.notify();
+    }
+}
+
+#[cfg(unix)]
+type XPointerCursorWanted = (sophia_protocol::AuthorityPointerCursorContext, (i32, i32));
+
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     fn pointer_cursor_demand(
@@ -37,35 +54,44 @@ impl XServerFrontendRouteRegistry {
             generation,
         };
         let local = request.local_position;
-        let mut demand = self.pointer_cursor_demand()?;
-        demand.context = Some((context, (local.x.floor() as i32, local.y.floor() as i32)));
-        demand.dirty = true;
+        self.pointer_cursor_demand()?.context =
+            Some((context, (local.x.floor() as i32, local.y.floor() as i32)));
+        self.mark_pointer_cursor_dirty();
         Ok(())
     }
 
-    /// Delivered motion inside the context's surface moves its point, and a
-    /// button may begin or end a grab, which decides the cursor.
+    /// Physical motion delivered inside the context's surface, on its seat,
+    /// moves its point. A synthetic route did not move the presented
+    /// pointer and never does. A button may begin or end a grab; the grab
+    /// itself signals when it is installed, so the button only marks.
     fn observe_pointer_cursor_route(
         &self,
         request: &sophia_protocol::RoutedInputRequest,
+        origin: AuthorityRoutedInputOrigin,
     ) -> Result<(), XServerFrontendRouteError> {
-        let (surface, local) = (request.target_surface, request.local_position);
         match request.kind {
-            InputEventKind::PointerMotion => {}
+            InputEventKind::PointerMotion if origin == AuthorityRoutedInputOrigin::Physical => {}
             InputEventKind::PointerButton { .. } => {
                 self.mark_pointer_cursor_dirty();
                 return Ok(());
             }
             _ => return Ok(()),
         }
-        let mut demand = self.pointer_cursor_demand()?;
+        let local = request.local_position;
         let point = (local.x.floor() as i32, local.y.floor() as i32);
-        if let Some((context, held)) = demand.context.as_mut()
-            && context.surface == surface
-            && *held != point
-        {
-            *held = point;
-            demand.dirty = true;
+        let mut demand = self.pointer_cursor_demand()?;
+        let moved = demand.context.as_mut().is_some_and(|(context, held)| {
+            let moved = context.seat == request.seat
+                && context.surface == request.target_surface
+                && *held != point;
+            if moved {
+                *held = point;
+            }
+            moved
+        });
+        drop(demand);
+        if moved {
+            self.mark_pointer_cursor_dirty();
         }
         Ok(())
     }
@@ -73,14 +99,7 @@ impl XServerFrontendRouteRegistry {
     /// Something that may change the answer happened: a window, a cursor
     /// attribute or a grab. Rings the service only on the first mark.
     fn mark_pointer_cursor_dirty(&self) {
-        let Ok(mut demand) = self.pointer_cursor.lock() else {
-            return;
-        };
-        if demand.context.is_some() && !demand.dirty {
-            demand.dirty = true;
-            drop(demand);
-            self.service_wake.notify();
-        }
+        mark_pointer_cursor(&self.pointer_cursor, &self.service_wake);
     }
 
     /// The answer to give now, if it differs from the last one given.
@@ -91,19 +110,31 @@ impl XServerFrontendRouteRegistry {
         &self,
         runtime: &Mutex<XAuthorityRuntime>,
     ) -> Result<Option<sophia_protocol::AuthorityPointerCursor>, XServerFrontendRouteError> {
-        let wanted = {
-            let mut demand = self.pointer_cursor_demand()?;
-            if !demand.dirty {
-                return Ok(None);
-            }
-            if demand.context.is_none() {
-                demand.dirty = false;
-            }
-            demand.context
-        };
-        let Some((context, local)) = wanted else {
+        let Some(wanted) = self.take_pointer_cursor_demand()? else {
             return Ok(None);
         };
+        let sampled = self.sample_pointer_cursor(wanted, runtime)?;
+        self.settle_pointer_cursor(wanted, sampled)
+    }
+
+    /// Takes the flag before anything is read. A change made while the
+    /// answer is being read then finds the flag clear, sets it and wakes the
+    /// service again, so it cannot be lost to this reading.
+    fn take_pointer_cursor_demand(
+        &self,
+    ) -> Result<Option<XPointerCursorWanted>, XServerFrontendRouteError> {
+        let mut demand = self.pointer_cursor_demand()?;
+        if !std::mem::take(&mut demand.dirty) {
+            return Ok(None);
+        }
+        Ok(demand.context)
+    }
+
+    fn sample_pointer_cursor(
+        &self,
+        (context, local): XPointerCursorWanted,
+        runtime: &Mutex<XAuthorityRuntime>,
+    ) -> Result<(u64, sophia_protocol::AuthorityCursorAppearance), XServerFrontendRouteError> {
         let route = self
             .surfaces
             .lock()
@@ -118,7 +149,7 @@ impl XServerFrontendRouteRegistry {
             // A surface this authority no longer routes shows the Session's.
             None => crate::XPointerCursorChoice::Unresolved,
         };
-        let (identity, appearance) = match choice {
+        Ok(match choice {
             crate::XPointerCursorChoice::Cursor(cursor) => (
                 cursor.identity().raw(),
                 match cursor.form() {
@@ -134,13 +165,20 @@ impl XServerFrontendRouteRegistry {
             crate::XPointerCursorChoice::None | crate::XPointerCursorChoice::Unresolved => {
                 (0, sophia_protocol::AuthorityCursorAppearance::Unresolved)
             }
-        };
+        })
+    }
+
+    fn settle_pointer_cursor(
+        &self,
+        wanted: XPointerCursorWanted,
+        (identity, appearance): (u64, sophia_protocol::AuthorityCursorAppearance),
+    ) -> Result<Option<sophia_protocol::AuthorityPointerCursor>, XServerFrontendRouteError> {
+        let context = wanted.0;
         let mut demand = self.pointer_cursor_demand()?;
-        if demand.context != Some((context, local)) {
-            // Moved on while this was resolved: still dirty, answered next.
+        if demand.context != Some(wanted) {
+            // Moved on while this was read. Whatever moved it marked it.
             return Ok(None);
         }
-        demand.dirty = false;
         if demand.answered == Some((context, identity)) {
             return Ok(None);
         }

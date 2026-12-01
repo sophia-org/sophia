@@ -248,20 +248,28 @@ registry takes it before any delivery work
 (`registry/delivery.rs`, `route_engine_input_admitted`): no client hears of
 it, no focus moves and no lease is taken. It records the context (seat,
 surface, generation) and the point inside the surface
-(`registry/pointer_cursor.rs`, `XPointerCursorDemand`). Delivered motion to
-the same surface moves the point. Nothing is resolved on that path.
+(`registry/pointer_cursor.rs`, `XPointerCursorDemand`). Physical motion
+delivered to the same surface on the same seat moves the point. Synthetic
+motion does not, because it did not move the presented pointer. Nothing is
+resolved on that path.
 
 A flag says the answer may have changed. It is set by a new context, by
 motion that moved the point, by a pointer button, and after any request
 that can change the window under the pointer, a cursor attribute or a grab
 (`connection/dispatch.rs`: core opcodes 1, 2, 4, 5, 7 to 13, 26, 27, 30 and
-the XInput major). The first mark rings the service wake.
+the XInput major). The input authority also gives a signal wherever the
+active pointer grab is installed or ended (`XPointerGrabSignal`): the press
+and release a client writer applies, GrabPointer and UngrabPointer, an
+owner's teardown and a security epoch. The last press or release therefore
+needs no later motion. The first mark rings the service wake.
 
 The service thread resolves the answer when the cursor's place in the
 ordered stream is free (`connection/private_service.rs`, the third
 generated-egress slot, `XGeneratedEgressKind::Cursor`). What is wanted is
 therefore coalesced as a flag before a ticket exists for it, and admitted
 envelopes are never replaced. The three generators are admitted in rotation.
+The flag is taken before anything is read, so a change made while the
+answer is being read finds it clear, sets it and wakes the service again.
 `XAuthorityRuntime::pointer_cursor_at` finds the deepest viewable window at
 the point inside the surface's top-level window and reads its effective
 cursor. An answer is published only if its context or its cursor identity
@@ -286,9 +294,10 @@ activated, and any grab made by a path that does not keep the field answer
 application was showing before. Showing a grab's own cursor is follow-up
 work, for core and XInput alike.
 
-Known limit: a button press marks the flag before the press has reached
-the client's writer, so a grab that begins on that press is seen at the
-next mark, usually the next motion.
+A test runs the routed service with one client and a pointer that never
+moves after the Session's context: a changed window cursor, a GrabPointer
+naming its own cursor and the UngrabPointer after it each produce one
+answer in the ordered stream.
 
 ## Connections
 

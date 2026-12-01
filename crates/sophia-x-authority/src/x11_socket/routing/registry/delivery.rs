@@ -243,7 +243,7 @@ impl XServerFrontendRouteRegistry {
             return self.send_input_delivery(AuthorityClientId::from_raw(0), route.delivery,
                 AuthorityInputDeliveryOutcome::TargetGone);
         };
-        self.observe_pointer_cursor_route(&route.request)?;
+        self.observe_pointer_cursor_route(&route.request, route.origin)?;
         if self.route_is_frozen(&route, surface_route.namespace)? {
             let mut frozen = self
                 .frozen_input

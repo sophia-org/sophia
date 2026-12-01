@@ -602,23 +602,50 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
     registry.mark_pointer_cursor_dirty();
     assert!(answer().is_none(), "a change that changed nothing is not answered");
 
+    // A change made while an answer is being read is not lost to that
+    // reading: the flag was taken first, so the change sets it again.
+    registry.mark_pointer_cursor_dirty();
+    let wanted = registry.take_pointer_cursor_demand().unwrap().unwrap();
+    let sampled = registry.sample_pointer_cursor(wanted, runtime).unwrap();
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200274).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert!(registry.settle_pointer_cursor(wanted, sampled).unwrap().is_none(), "the hand was already answered");
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain), "the change made during the reading");
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200273).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
     // Motion into the child, which inherits: the same cursor, no answer.
-    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone())).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert!(answer().is_none());
     // The child takes its own while the pointer is still inside it.
     runtime.lock().unwrap().set_window_cursor(ns, child, 0x200274).unwrap();
     registry.mark_pointer_cursor_dirty();
     assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((plain, Unresolved)));
     // Motion for another surface moves nothing; motion back out does.
-    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion.clone())).unwrap();
+    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert!(answer().is_none());
-    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion.clone())).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // Motion on another seat, and synthetic motion, which did not move the
+    // presented pointer, leave the point where it is.
+    let mut other_seat = at(surface, 60.0, motion.clone());
+    other_seat.seat = sophia_protocol::SeatId::from_raw(2);
+    registry.observe_pointer_cursor_route(&other_seat, crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Synthetic).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "still over the top-level, not the child");
 
     // A new generation over the same cursor is still answered.
     registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 2).unwrap();
     assert_eq!(answer().map(|cursor| (cursor.context.generation, cursor.identity)), Some((2, hand)));
 
+    // From here no grab change is marked by hand: installing or ending the
+    // grab is itself what says the answer may have changed.
+    // The runtime shares the registry's input authority, as every service
+    // start arranges.
+    runtime.lock().unwrap().set_input_authority(registry.input_authority.clone());
     // A grab on the child that asked for no cursor: outside the child, the
     // pointer shows the child's.
     let grab = crate::XActiveInputGrab {
@@ -639,8 +666,7 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
         authority.grab_pointer_showing(ns, grab, choice).unwrap();
         drop(authority);
         drop(runtime);
-        registry.mark_pointer_cursor_dirty();
-    };
+        };
     regrab(crate::XGrabCursorChoice::None);
     assert_eq!(answer().map(|cursor| cursor.identity), Some(plain));
     // A grab with a cursor of its own, and one whose request was not kept:
@@ -655,10 +681,8 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
         authority.ungrab_pointer(ns, client().raw());
         authority.grab_pointer(ns, grab).unwrap();
     }
-    registry.mark_pointer_cursor_dirty();
     assert_eq!(answer().map(|cursor| cursor.identity), Some(0), "an unrecorded grab is not assumed to have said None");
     runtime.lock().unwrap().input_authority_mut().ungrab_pointer(ns, client().raw());
-    registry.mark_pointer_cursor_dirty();
     assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
 
     // The surface stops being routed: the Session's cursor.
