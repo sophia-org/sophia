@@ -7,7 +7,7 @@ use crate::session_lock_input::{SessionLockInput, SessionLockKeyOutcome};
 pub(super) fn reset_desktop_keyboard_for_lock(
     seat: SeatId,
     shortcuts: Option<&mut WmShortcutRouter>,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     launcher_keyboard: &mut sophia_engine::LauncherKeyboard,
 ) {
     if let Some(shortcuts) = shortcuts {
@@ -35,7 +35,7 @@ pub(super) fn route_locked_input(
     lock: &mut SessionLockInput,
     client_keys: &mut SessionClientKeyState,
     input_sender: &impl RoutedInputIngress,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     key_repeat: &mut KeyRepeatState,
     emergency_chord: &mut EmergencyChordState,
     virtual_terminal_chord: &mut VirtualTerminalChordState,

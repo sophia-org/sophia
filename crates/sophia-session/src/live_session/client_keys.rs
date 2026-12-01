@@ -120,7 +120,7 @@ fn flush_client_pressed_keys(
     deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     next_input_delivery: &mut u64,
     time_msec: u64,
 ) -> Result<usize, Box<dyn std::error::Error>> {
@@ -144,7 +144,7 @@ fn flush_all_client_pressed_keys(
     deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     next_input_delivery: &mut u64,
     time_msec: u64,
 ) -> Result<usize, Box<dyn std::error::Error>> {
@@ -168,7 +168,7 @@ fn flush_copied_client_pressed_keys(
     deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     next_input_delivery: &mut u64,
     time_msec: u64,
 ) -> Result<usize, Box<dyn std::error::Error>> {
@@ -220,7 +220,7 @@ fn clear_client_pressed_keys_state_only(
     surface: SurfaceId,
     client_keys: &mut SessionClientKeyState,
     scratch: &mut Vec<SessionClientPressedKey>,
-    modifiers: &mut XCoreKeyboardMapper,
+    modifiers: &mut FrontendKeyMapper,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
     next_input_delivery: &mut u64,

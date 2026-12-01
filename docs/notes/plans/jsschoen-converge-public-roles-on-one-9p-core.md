@@ -423,7 +423,7 @@ outputs are in `.artifacts/x11-profile-2b26a6b3-xts-t321/`. Per-slice
 receipts in `~/.local/state/sophia/t321/` retain the earlier display
 collision and the byte-count assertion that sampled before ring cutover.
 
-The task stays open on two clauses. On December 1 the injection answers
+On December 1 the injection answers
 moved to `sophia_protocol::authority`: `InjectionAccepted`,
 `InjectionIssueRefusal` and `InjectionRefusal`, used by the X injector, the
 XTEST connection path and both Session policies. The injector and policy
@@ -431,9 +431,29 @@ traits stay X-local, each policy installing itself from an X adapter module.
 No grant identity moved because none exists: the X policy decides from
 `ClientAdmissionContext`, which is not an injection grant. The grant record
 of the [accepted t320 design](#t320) is an obligation of that design's
-separately authorized implementation, where it first has a consumer. The run loop still names `XCoreKeyboardMapper` and
-`XkbKeymapSnapshot` where it builds routed key events; a neutral keymap record
-needs its own design. X bootstrap (frontend configuration, the route broker,
+separately authorized implementation, where it first has a consumer.
+
+The routed key record carries the original evdev event. On December 1
+the live Session owner's X frontend gained two private adapters.
+`FrontendKeyMapper` delegates the delivery range check and supplies the X
+keycode and pre-transition modifier state to the physical text proof.
+`FrontendKeyRepeat` reads the repeat flag used for cancellation and arming
+from the owner's startup keymap. A seat reset restores the mapper's
+configured locks and keeps the compiled repeat table. Each application
+authority owns its keymap. The 9P encoding belongs with its routed-input
+design and t111.
+
+Review of `cd314db77` verified the keymap clause. The existing range and
+ledger checks, forced releases, proof ordering and routed payload all
+remain in their original call paths. The repository check passed with
+devices hidden, along with 1,792 focused Session tests and 6,670
+default-feature workspace tests. Native input passed 40/40,
+XTEST 44/44, XTS5 selected-core met all 99 expectations (76 passed,
+23 declared), and x11bench passed 60/60. The complete report is in
+`.artifacts/x11-profile-cd314db7-t321k-complete/report.json`; the
+integration receipts are in `~/.local/state/sophia/t321k/review-cd314db77/`.
+
+X bootstrap (frontend configuration, the route broker,
 admission and render-device providers, setup errors) and the private input
 service remain X-named by intent. Two wire-level items also remain: the
 Present wire timing counters printed in the service log, and the diagnostics

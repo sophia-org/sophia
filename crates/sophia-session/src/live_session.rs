@@ -9,6 +9,7 @@ mod native_owner_retirement;
 mod renderer_handoff_custody;
 use native_owner_retirement::{NativeRetirement, RetirementMode};
 
+use self::x_frontend::keyboard::{FrontendKeyMapper, FrontendKeyRepeat};
 use crate::desktop_output_activation::{
     NativeOutputActivationFailure, NativeOutputActivationSettlement,
     NativeOutputRollbackSettlement, UnavailableNativeOutputExecutor, run_native_output_activation,
@@ -76,12 +77,11 @@ use sophia_protocol::{
 };
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
-    XCoreKeyboardMapper, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
-    XServerFrontendAdmissionRequest, XServerFrontendAllocatedPixmap, XServerFrontendConfig,
-    XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
-    XServerFrontendPixmapAllocator, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
-    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
+    XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
+    XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendPixmapAllocation,
+    XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
+    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
+    XServerFrontendRouteBroker, XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization,
     run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

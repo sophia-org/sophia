@@ -1,5 +1,6 @@
 use super::*;
 
+pub(super) mod keyboard;
 pub(super) mod pointer_grab;
 pub(super) mod portal;
 pub(super) mod present_clock;

@@ -108,9 +108,11 @@ to the separately authorized implementation of the
 [injected input design](#injected-input-target), which is the first caller
 that would consume one.
 
-One exchange is not yet named there. Routed
-key events are built with the X core keyboard mapper and an XKB keymap
-snapshot; a protocol-neutral keymap record is undecided.
+No keymap is named there, by intent. A routed key carries the original evdev
+event and each authority maps it with its own keymap. The Session reaches
+the X authority's mapper and its per-key repeat flag through Session-private
+X adapters; a keymap for 9P applications is a question for their
+routed-input encoding.
 
 ## File API design space
 
@@ -243,8 +245,8 @@ same kind numbers and body layout, so one description serves both. The
 routed encoding adds what delivery needs and the driver may not set. Nothing
 in an application's events says whether an event was injected.
 
-The keycode is the one `InputEventKind::Key` carries. Its keymap is the open
-keymap item of t321 and is not decided here.
+The keycode is the one `InputEventKind::Key` carries. Its keymap is not
+decided here.
 
 ### Acceptance and its refusal
 
