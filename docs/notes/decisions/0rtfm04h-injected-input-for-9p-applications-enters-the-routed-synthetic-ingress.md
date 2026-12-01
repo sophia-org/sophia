@@ -39,39 +39,59 @@ record and five refusal causes.
 
 **The seam is the routed synthetic ingress.** An injected record from a driver
 becomes an `AuthorityRoutedInput` with origin `Synthetic`, the session's
-synthetic device, no route lease and no delivery identity, submitted with a
-completion to the application authority's routed input queue. That is the
-record, the queue discipline and the completion the X injector uses. Nothing
-is written to an application's event file directly, and nothing impersonates
-a seat device. Target validation, the lock gate, the control epoch, the
-reserved-chord refusal and contribution cleanup are the existing mechanisms at
-that ingress; the 9P file adds none of its own.
+synthetic device, no route lease and no delivery identity, submitted to the
+application authority's routed input queue under the control epoch current at
+acceptance. That is the public record the X injector submits. Nothing is
+written to an application's event file directly, and nothing impersonates a
+seat device. The ingress supplies three things that exist today: the lock gate
+on synthetic input, the control-epoch stamp, and the reserved-chord refusal.
+It does not supply admission without blocking, an expiry for accepted
+synthetic work, per-source holds or target validation. Those are new work,
+listed in the target text, and belong to the owners named below.
 
-**Injection is bound to its target.** The file names one window. A record is
-applied only if that window is what Engine's presented state would deliver the
-event to: the committed keyboard focus for a key, and the surface the hit test
-resolves at that point for pointer input, or the surface an injected press
-already holds. Otherwise it is refused and nothing is delivered anywhere. The
-shared-seat X path cannot promise this, which is why it is desktop
-administration; the 9P path can, and that is what lets a driver grant name
-one namespace and mean it.
+**The owner that commits the effect decides.** The application authority's
+delivery owner, the code that applies a routed record to an application's
+event queue, makes the one authoritative decision for each accepted record.
+At that moment it checks the driver's admission and grant generation, the
+seat's control epoch against the stamp, the exact generational identity of the
+target window, and whether presented state would deliver this event to that
+window now. Acceptance at the file is an early refusal and nothing more: a
+focus change, a new frame, a grab or a revocation between acceptance and
+commit cancels the record.
 
-**One permission per namespace, held by the Session.** The Session owns a
-single injection permission for each namespace: whether the namespace may be
-driven, by which admitted callers, and under which generation. An X client
-admitted into the namespace with XTEST and a 9P driver granted that namespace
-are both callers under that one record. The global enable stays necessary and
-is never sufficient. Revoking the permission, locking, or leaving the active
-seat ends both kinds of caller at one commit boundary, and the injector limit
-per seat counts both.
+**Injection is bound to its target, and so are its holds.** A record is applied
+only if the named window is the committed keyboard focus for a key, or the
+surface the hit test resolves at that point for pointer input, or the surface
+an injected press already holds. A key or button a driver holds is a
+contribution to that window's delivered state and to nothing else. It is not
+part of the seat's modifier state, so it cannot alter a physical key delivered
+to another window, complete a Session or window-manager shortcut, or open a
+pointer grab over physical input. The delivery owner keeps these holds in a
+ledger of its own, by driver and grant generation, and retires them when the
+grant, the focus, the epoch or the window ends. The public routed record
+carries only `Synthetic` and the common device; the source identity stays in
+the authority's private envelope, where the X authority keeps its completion.
+
+**The policy switch is shared; the grants are not.** The Session owns one
+injection switch for each namespace: whether that namespace may be driven at
+all. An X client's XTEST admission and a 9P driver's grant both require it and
+both end when it closes. They remain different grants with different scopes.
+XTEST on a shared X display is desktop administration over that display, as
+the principles say. A 9P grant reaches the windows of one namespace through
+target-bound records. Neither implies, enables or widens the other, and a 9P
+grant can never switch on XTEST. The global enable stays necessary and
+authorizes nobody. The limit of 16 injectors per seat with one pending request
+each, chosen in the [concrete X design](../plans/qoltxfr5-concrete-design-for-admitted-synthetic-input.md),
+counts both kinds.
 
 **The contract is named as passive records.** When this is implemented, the
 grant, the acceptance and the refusal causes are named once in
 `sophia_protocol::authority`, and the X injector uses them. No trait moves to
 `sophia-protocol`. That discharges the injection clause
 [t321](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t321) left
-open. The keymap clause is separate and is not settled here: an injected key
-carries the keycode `InputEventKind::Key` carries today.
+open; until then t321 stays open. The keymap clause is separate and is not
+settled here: an injected key carries the keycode `InputEventKind::Key`
+carries today.
 
 ## Alternatives
 
@@ -90,9 +110,14 @@ existing path.
 reaches whichever namespace holds focus. That is the shared-seat
 administrator mode, which stays an X-only, default-off capability.
 
-*A separate 9P permission beside the X one.* Two records can disagree, and a
+*A separate 9P switch beside the X one.* Two switches can disagree, and a
 namespace an operator believes is closed to driving would be open through the
 other protocol.
+
+*One grant covering both protocols.* Then granting a driver one namespace's
+windows would also hand it XTEST, which follows focus across the display.
+The switch is shared so that closing it closes everything; the grants are
+separate so that opening one opens only itself.
 
 ## Consequences
 
@@ -105,12 +130,15 @@ The application cannot tell an injected event from a physical one. The origin
 stays in the authority and in the Session's journal and is never encoded into
 the application's events.
 
-The application authority must keep per-source contributions for injected
-holds, as the principles require, before it accepts its first injected key.
-The X authority keeps such a ledger in its private input authority. This
-design did not establish whether the shared routed path the live XTEST
-injector uses keeps one, so the 9P side must build the ledger and may not
-assume the routed ingress supplies it.
+The application authority's delivery owner must hold the per-source ledger
+and perform commit-time validation before it accepts its first injected
+record. The X authority keeps a contribution ledger in its private input
+authority; this design did not establish that the shared routed path the live
+XTEST injector uses has one, and does not rely on it.
+
+The live X injector submits with a queue send that can block. The 9P file
+may not: its admission is a reservation that either succeeds at once or
+refuses with nothing enqueued.
 
 The design adds no file to `sophia-9p-authority`, no listener and no grant
 issuance. The application API, its content format and its routed-input

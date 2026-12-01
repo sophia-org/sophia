@@ -658,12 +658,16 @@ task imports terminal encoding or authorizes additional injection rights.
 Branch `design/t320-9p-input-injection` carries the design. The
 [proposed seam decision](../decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
 amends the one-core decision: injected records enter the routed synthetic
-ingress the live XTEST injector uses, bound to their target window, under one
-Session-owned permission per namespace. The
+ingress the live XTEST injector uses, are decided at commit by the application
+authority's delivery owner, and are bound to their target window with holds
+scoped to it. The Session's per-namespace switch is shared with XTEST; the
+grants are separate. The
 [target text](../../sophia-9p-authority.md#injected-input-target) settles the
-record, completion, refusal, lock, revocation, provenance and key rules and
-lists 26 device-free tests. It names the passive records that would close
-t321's injection clause at implementation and leaves the keymap separate.
+record, admission, terminal outcome, refusal, lock, revocation, hold and key
+rules, separates what exists from required new work, and lists 36 device-free
+tests. It names the passive records that would close t321's injection clause
+at implementation and leaves the keymap separate. The first draft was revised
+after review on the same date.
 The task stays open until niltempus reviews the decision.
 
 ## t324

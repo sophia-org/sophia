@@ -192,12 +192,22 @@ does not exist there: a walk to it is `ENOENT`, the same answer as a name that
 was never issued, so the tree is not an existence oracle. Window names are
 opaque, issued by the application authority, and never reused.
 
-The grant draws on the namespace's single injection permission, which the
-Session owns. An X client admitted into that namespace with XTEST and a 9P
-driver granted it are callers under the same record: one enable, one
-generation, one revocation, and one injector limit per seat that counts both.
-The global enable is necessary and authorizes nobody by itself. Capture,
-clipboard and administration are separate grants and are not implied.
+Two things are kept apart. The Session owns one injection switch for each
+namespace, which says whether that namespace may be driven at all; XTEST
+admission for an X client in the namespace and a 9P driver's grant on it both
+require the switch and both end when it closes. The grants themselves are
+separate and differently scoped. A 9P grant reaches the windows of one
+namespace through the target-bound records below. It never enables, implies
+or widens XTEST, which acts on a shared X display and stays the default-off
+administrator capability the principles describe. The global enable is
+necessary and authorizes nobody by itself. Capture, clipboard and
+administration are separate grants.
+
+An injector is one driver connection under one grant generation, however many
+windows it walks to and however many times it opens or clones a fid. A seat
+admits 16 injectors, X and 9P together, and each has one pending request, as
+the [concrete X design](notes/plans/qoltxfr5-concrete-design-for-admitted-synthetic-input.md)
+chose.
 
 ### Records
 
@@ -228,101 +238,166 @@ in an application's events says whether an event was injected.
 The keycode is the one `InputEventKind::Key` carries. Its keymap is the open
 keymap item of t321 and is not decided here.
 
-### Acceptance and completion
+### Acceptance and its refusal
+
+Each injector has one result cell, shared by all its fids. A write is
+admitted by reserving, in this order and without waiting: the cell, then a
+place in the routed queue. If the cell is occupied, or the queue is full, the
+write is `EAGAIN`, nothing is enqueued, and the cell is left exactly as it
+was. A refused write therefore costs the driver nothing and holds nothing.
+The authority never blocks a write for room.
 
 A successful write means the record was accepted into the authority's order,
-not that it took effect. The driver then reads the same fid for one completion
-record: the record's sequence and whether it was applied or cancelled, with
-the cause. The read waits until the completion exists. This is the X path's
-split between acceptance and the completion barrier, in file terms.
+with a sequence number the authority assigns. It does not mean the record
+took effect.
 
-Each fid has one completion cell. A write while the previous record's
-completion is unread is refused with `EAGAIN`, and becomes possible when that
-completion is read. A driver that never reads therefore stops only itself:
-it holds one cell, no queue grows behind it, and physical input, other
-drivers, revocation and cleanup do not wait for it. The authority never
-blocks a write waiting for room.
+### The terminal outcome
 
-An accepted record that cannot be applied before its deadline is cancelled
-and says so in its completion. The deadline and the per-turn service budget
-are the routed ingress's existing bounds; any new number is chosen at
-implementation review from measurement, not here. XTEST's delay field has no
-counterpart: a driver paces itself.
+Every accepted record reaches exactly one terminal outcome, decided once by
+the owner that commits the effect: applied, or cancelled with a cause. The
+outcome is recorded in the Session's journal whether or not anyone reads it.
+The time of the effect is the commit. Reading the result is a later and
+separate event and says nothing about when the effect happened.
 
-### Target validation
+The driver may read the outcome from the fid that wrote the record:
 
-A record is applied only if the named window is what presented state would
-deliver that event to at the commit boundary:
+- The result is one fixed-size record: sequence, outcome, cause. A read
+  returns it whole. A read with a count smaller than the record is `EINVAL`
+  and consumes nothing.
+- A read before the outcome exists waits. A waiting read holds no authority:
+  it is asked again when the outcome exists, and the result is consumed only
+  by the reply that is sent.
+- `Tflush` of a waiting read ends the read. The record and its outcome are
+  unaffected and the result stays in the cell.
+- A read on a fid with nothing outstanding returns zero bytes at once. A
+  driver whose `Rwrite` was lost or flushed reads to learn which happened: a
+  result with a new sequence means the write was accepted, zero bytes means
+  it was not. It must not write the record again before it knows.
+- The cell is freed when the result has been sent, or when the writing fid is
+  clunked and the outcome is terminal. Clunking does not cancel an accepted
+  record: the effect may still commit, the outcome goes to the journal only,
+  and until it is terminal the injector's next write is `EAGAIN`. A late
+  outcome is never delivered to another fid.
+- The unread-result budget is the cell: one result per injector, never a
+  queue.
 
-- a key, if the window holds committed keyboard focus and no grab directs
-  keys elsewhere;
-- a button press or a motion, if Engine's hit test at that point, against the
-  last presented frame, resolves to the window;
-- a motion or a release while an injected button is held, to the window the
-  press landed on, as a physical press's lease would.
+After revocation the driver's fids answer `ESTALE`, including a waiting read.
+The record's outcome is still decided and journaled, as cancelled or, if it
+had already committed, as applied. The driver does not see it. Visibility
+ends with the grant; the record of what happened does not.
 
-Otherwise the completion reports the record cancelled as not targetable and
-nothing is delivered to any window. Injection does not raise, focus or map a
-window. Those are the window manager's and the operator's acts.
+Cleanup of holds never depends on the cell, a read, or a fid. It is the
+delivery owner's work and runs on revocation, disconnect, lock, focus
+replacement and window destruction whether or not a reader exists.
+
+### Validation at commit
+
+The file validates early so that an obviously dead write is refused cheaply.
+That check decides nothing. The decision is made by the application
+authority's delivery owner at the moment it would apply the record, against
+state it reads then:
+
+- the driver's admission and grant generation are still current;
+- the seat's control epoch equals the epoch stamped at acceptance;
+- the target is the same generational window the file named;
+- presented state would deliver this event to that window now: for a key, the
+  window holds committed keyboard focus and no grab directs keys elsewhere;
+  for a press or a motion, Engine's hit test at that point against the last
+  presented frame resolves to the window; for a motion or a release while an
+  injected button is held, the window is the one the press landed on.
+
+A focus change, a new frame that covers the point, a grab, an epoch advance
+or a revocation between acceptance and commit therefore cancels the record.
+Its outcome names the cause and nothing is delivered to any window.
+Injection does not raise, focus or map a window. Those are the window
+manager's and the operator's acts.
 
 ### Refusals
 
 | Condition | Answer |
 | --- | --- |
-| No grant, or the permission is disabled | the `inject` tree does not exist: `ENOENT` |
+| No grant, or the namespace switch is closed | the `inject` tree does not exist: `ENOENT` |
 | Grant revoked, generation replaced, driver disconnected | `ESTALE` on every fid, from the next operation |
 | Window destroyed or its admission ended | `ESTALE` on that window's fids |
-| Seat locked or inactive | write refused `EACCES`; nothing is queued |
-| Completion cell held | `EAGAIN` |
-| Malformed or missized record | `EINVAL` |
-| Reserved chord, VT switch, authentication or unlock | completion: cancelled, protected action |
-| Not targetable | completion: cancelled, not targetable |
+| Seat locked or inactive | write refused `EACCES`; nothing is enqueued, the cell is untouched |
+| Result cell occupied, or routed queue full | `EAGAIN`; nothing is enqueued, the cell is untouched |
+| Malformed or missized record; short result read | `EINVAL` |
+| Reserved chord, VT switch, authentication or unlock | outcome: cancelled, protected action |
+| Not targetable at commit | outcome: cancelled, not targetable |
+| Epoch advanced or grant ended before commit | outcome: cancelled, with that cause; visible only to a live grant |
 | Ingress unreachable | `EIO`; no decision was made on the record's terms |
 
-The Session's journal keeps the precise cause, so an intentional denial is
+The journal keeps the precise cause, so an intentional denial is
 distinguishable from a missing implementation and from a fault.
 
 ### Lock and revocation
 
 The Session closes synthetic admission before a lock advances the control
 epoch. From that point a write is refused. A record accepted earlier and not
-yet applied does not run: it is cancelled at the commit boundary, its
-completion says so, and nothing completes after the lock that was in flight
-before it. Effects already delivered are not undone. Every injected hold is
-retired with the rest of the seat's unlocked state. After unlock the grant
-may be used again; nothing pending is replayed.
+yet committed carries the old epoch and is cancelled at commit; nothing
+reports applied in or after the lock's epoch. Effects already committed are
+not undone. Every injected hold is retired with the rest of the unlocked
+state. After unlock the grant may be used again; nothing pending is replayed.
 
-Revocation shares that commit boundary. Cleanup of a revoked or disconnected
-driver's holds does not use the injection path, keeps reserved capacity, and
-succeeds when the ordinary queue is full. A reconnected driver attaches under
-a new epoch and inherits no pending record, completion or hold.
+Revocation is decided at the same commit point. Cleanup of a revoked or
+disconnected driver's holds does not use the injection path, keeps reserved
+capacity, and succeeds when the ordinary queue is full. A reconnected driver
+attaches under a new epoch and inherits no pending record, result or hold.
 
-### Provenance and held state
+### Holds and provenance
 
 An injected record enters routing with origin synthetic and the session's
-synthetic device, never a seat device's identity. The authority keeps each
-driver's contribution to a key or button apart from physical contributions
-and from other drivers'. Retiring a driver removes its contributions. If it
-was the last holder the authority delivers the release to the recipient that
-saw the press; it never issues a seat-wide release and never retargets the
-release to whatever is focused now.
+synthetic device, never a seat device's identity. The public routed record
+has no field for which driver sent it. That identity, the driver's admission
+and grant generation, stays in the application authority's private envelope
+and in its ledger.
 
-The journal records, for each record, the driver's admission and grant
-generation, the target namespace and window, the kind, and the outcome. It
-does not record keycodes or coordinates.
+The delivery owner owns per-source holds. Each key or button a driver holds
+is recorded against that driver, that grant generation and that window, apart
+from physical state and from other drivers. A hold is a contribution to the
+target window's delivered state only:
+
+- it is not part of the seat's modifier state, so a physical key delivered to
+  any other window is unaltered by it;
+- it takes no part in Session or window-manager shortcut recognition;
+- an injected press opens no pointer grab over physical input, and the
+  physical pointer keeps routing by physical state;
+- repeat for an injected held key is produced for the target window alone and
+  stops when the hold is retired.
+
+Retiring a hold removes that contribution. If it was the last holder of that
+key for that window, the owner delivers the release to the window that saw
+the press. It never issues a seat-wide release and never sends the release,
+or anything else, to whatever is focused now.
+
+Two namespaces, as the case to hold this to. A driver is granted namespace A.
+Window `a` in A has focus; the driver presses Shift and holds it. The user
+then types on the physical keyboard, and afterwards clicks window `b` in
+namespace B, which takes focus.
+
+| Moment | Window `a` (A) | Window `b` (B) |
+| --- | --- | --- |
+| Driver holds Shift | sees Shift press | sees nothing |
+| Physical `x`, focus on `a` | receives `x` with the driver's Shift held, as A agreed to | sees nothing |
+| Focus moves to `b` | receives the Shift release; the hold is retired | focus-in reports no Shift |
+| Physical `x`, focus on `b` | sees nothing | receives unshifted `x` |
+| Driver writes a key to `a` | cancelled, not targetable | sees nothing |
+| Driver revoked while still holding in `a` (no focus change) | receives the release | sees nothing |
+
+At no row does B receive an altered key, a repeat, a shortcut, a pointer grab
+or a cleanup event that the driver caused.
+
+The journal records, for each accepted record, the driver's admission and
+grant generation, the target namespace and window, the kind, and the terminal
+outcome. It does not record keycodes or coordinates. Which journal file
+carries these rows is not chosen here.
 
 ### Keys, repeat and text
 
 A driver injects key transitions: press and release. It does not inject
-repeat. Repeat is produced for a held key by the same owner that produces it
-for a physical key, and stops when the hold is retired. Modifier state
-follows from the transitions each source holds; an injected Shift and a
-physical Shift are separate contributions to one logical modifier.
-
-When focus is replaced while an injected key is held, the hold is retired as
-above: the old recipient receives its release, the new one receives no press,
-and the driver's next key to the old window is not targetable. Cancellation
-and lock retire holds the same way.
+repeat; the delivery owner produces repeat for a held key as above. An
+injected Shift and a physical Shift are separate contributions to what the
+target window sees.
 
 The Kitty keyboard protocol reports press, repeat and release as event types
 and may attach the text a key produced. That is a terminal's encoding of what
@@ -332,72 +407,143 @@ They belong to the text boundary t111 will define and are not carried by this
 file; when that boundary exists, injecting text is a separate question with
 its own grant and is not authorized by this design.
 
+### What exists and what is required
+
+Existing, with its source:
+
+| Guarantee | Source |
+| --- | --- |
+| A routed record marked synthetic, on a device of its own | `AuthorityRoutedInputOrigin::Synthetic`; `routed_xtest_injector.rs` |
+| Synthetic admission closed before a lock moves the epoch, reopened at unlock | `session_lock_phase.rs`, `set_synthetic_admitted` |
+| Each queued record stamped with the control epoch and publication | `broker_input_sender.rs`, `stamp` |
+| A synthetic press completing the reserved chord is refused | `registry/delivery.rs`, `SyntheticChordRefused` |
+| A nonblocking routed send that reports a full queue | `XAuthorityRoutedInputSender::try_send` |
+| Fids of an ended admission refused at once, by connection-bound epoch | `sophia-9p-authority`, `Export::check` |
+
+Required new work, none of it authorized here:
+
+- Admission with a completion that never blocks. The live X injector's
+  `send_with_completion` uses a queue send that can wait; the file needs the
+  reserve-then-try form above.
+- An expiry for accepted synthetic work. No enforceable one exists: the
+  six-second delivery deadline covers tracked deliveries, and a synthetic
+  record carries no delivery identity. Until one is designed and measured,
+  the only bounds on an accepted record are the commit-time checks and the
+  cancellations they produce.
+- Proof that a record stamped with an old epoch is cancelled at commit on the
+  shared routed path. The stamp exists; this design did not verify the drop
+  for records without a delivery identity.
+- The delivery owner's per-source hold ledger, the scoping of holds to the
+  target window, and commit-time target validation. The application authority
+  has no delivery owner yet.
+- The Session's per-namespace switch, driver grant issuance and generations,
+  and one injector count across X and 9P.
+- The journal rows.
+- The application authority's routed-input encoding.
+
 ### Device-free tests
 
-Each case runs the export through the `sophia-9p` core over a socket pair
-with a supplied Session permission and a recorded routed ingress. None needs
-a device, a display or a live session.
+Two harnesses, both without a device, display or live session. *File* cases
+run the export through the `sophia-9p` core over a socket pair with a
+supplied Session switch and grant. *Commit* cases run the real delivery owner
+with a scripted presented state, so that a record is accepted, the state is
+changed, and the owner then commits or cancels; a recording fake that never
+applies an effect does not qualify for them.
 
 Accept:
 
-1. A granted driver walks `inject`, sees exactly the windows of its
-   namespace, writes a key to the focused window and reads `applied`; the
-   ingress received one record with origin synthetic and the synthetic device.
-2. A button press, motions outside the window's geometry and a release all
+1. (file) A granted driver walks `inject`, sees exactly the windows of its
+   namespace, writes a key to the focused window and reads `applied`.
+2. (commit) The applied record entered routing with origin synthetic and the
+   synthetic device, and the application's events for it are byte-identical
+   to those for the same physical key.
+3. (commit) A press, motions outside the window's geometry and a release all
    reach the window the press landed on.
-3. Byte-for-byte, the application's events for an injected key and for the
-   same physical key are identical.
 
-Refuse:
+Refuse at the file:
 
-4. Without a grant, and with the permission disabled, `inject` does not exist.
-5. A window of another namespace is `ENOENT`, as is a name never issued.
-6. Nothing a driver says at attach selects another namespace's tree.
-7. A key to an unfocused window, and a press on a point another surface
-   covers, complete as not targetable, and the ingress received nothing.
-8. A short, long or unparseable write is `EINVAL` and the ingress received
-   nothing.
-9. A second write before the completion is read is `EAGAIN`; after the read
-   it succeeds.
-10. A press completing the reserved chord completes as a protected action.
-11. A driver that never reads holds one cell: a second driver and recorded
-    physical input proceed, and revocation of the first still completes.
+4. Without a grant, and with the namespace switch closed, `inject` does not
+   exist.
+5. A window of another namespace is `ENOENT`, as is a name never issued;
+   nothing said at attach selects another namespace's tree.
+6. Holding a 9P grant does not make XTEST discoverable or usable by any X
+   client, and an XTEST admission exposes no `inject` tree.
+7. A short, long or unparseable write is `EINVAL`; nothing is enqueued.
+8. With the routed queue full, a write is `EAGAIN`, nothing is enqueued, the
+   cell is free, and the next write after room appears is accepted once.
+9. A second write while the first is pending, from the same fid, from a
+   cloned fid, from a second open and from another window's file, is
+   `EAGAIN` each time: one pending request per injector.
+10. A seventeenth injector on a seat holding X and 9P injectors together is
+    refused.
 
-Revoke:
+Results:
 
-12. Revocation between acceptance and application: the record does not run
-    and its completion says cancelled.
-13. After revocation every fid of that driver answers `ESTALE`, including an
-    open one, and a read that was waiting ends.
-14. Disabling the namespace permission ends an X caller and a 9P driver in
-    the same turn.
-15. A reconnected driver, and a reissued grant on the same connection, see no
-    earlier completion and hold nothing.
-16. A destroyed window's fids answer `ESTALE`; its name is not reissued.
-17. Cleanup of a revoked driver's holds succeeds with the ordinary queue full.
+11. A read smaller than the result is `EINVAL` and the next full read still
+    returns the result.
+12. A waiting read flushed with `Tflush` leaves the result to be read later,
+    once.
+13. A read with nothing outstanding returns zero bytes; after a flushed
+    write that was accepted, the read returns its result and the record was
+    applied once, not twice.
+14. Clunking the writing fid before the outcome: the effect still commits
+    once, the journal has the outcome, no other fid receives it, and the
+    injector's next write is accepted only after the outcome is terminal.
+15. A driver that never reads holds one cell: a second driver and scripted
+    physical input proceed, and revocation of the first completes.
 
-Lock:
+Commit owner:
 
-18. A write while locked is `EACCES` and the ingress received nothing.
-19. A record accepted before the lock and not applied is cancelled; no
-    completion reports `applied` with an epoch at or after the lock.
-20. Holds at lock are retired; after unlock nothing is replayed and a new
-    write succeeds.
+16. Accept a key, move focus to another window, commit: cancelled as not
+    targetable, nothing delivered to either window.
+17. Accept a press, present a frame that covers the point, commit: cancelled.
+18. Accept a key, start a grab that directs keys elsewhere, commit:
+    cancelled.
+19. Accept a record, advance the control epoch, commit: cancelled; nothing
+    reports applied in the new epoch.
+20. Accept a record, revoke the grant, commit: cancelled, the journal says
+    so, and the driver's waiting read ends `ESTALE` without the result.
+21. Accept a record, destroy the window, commit: cancelled; the window's
+    fids are `ESTALE` and its name is not reissued.
+22. A press completing the reserved chord is cancelled as a protected action.
 
-Provenance and holds:
+Two namespaces:
 
-21. Physical and injected holds of one key: retiring the driver leaves the
-    physical hold and delivers no release.
-22. Two drivers holding one key: retiring one leaves the other.
-23. A sole injected hold retired by revocation, disconnect and focus
-    replacement each deliver one release to the original recipient and none
-    to the new focus.
-24. A held injected key repeats through the ordinary repeat owner and stops
-    at retirement; a written repeat record does not exist to be accepted.
-25. The journal names driver, generation, namespace, window, kind and outcome
-    for cases 1, 7, 12 and 18, and contains no keycode or coordinate.
-26. The X injector and the 9P export report the same refusal cause for a
-    locked seat and for a revoked grant.
+23. The table under *Holds and provenance*, row by row, with a physical key
+    source scripted alongside the driver: B receives no altered key, no
+    repeat, no shortcut effect, no pointer grab and no cleanup event.
+24. An injected Shift held in `a` does not complete a Session or
+    window-manager shortcut with a physical key.
+25. An injected button held in `a` does not capture the physical pointer; a
+    physical click in `b` is delivered to `b` unchanged.
+
+Revoke, lock and cleanup:
+
+26. Closing the namespace switch ends an X caller and a 9P driver in the
+    same turn.
+27. A reconnected driver, and a reissued grant on the same connection, see
+    no earlier result and hold nothing.
+28. A write while locked is `EACCES`, nothing is enqueued and the cell is
+    free.
+29. Holds at lock are retired; after unlock nothing is replayed and a new
+    write is accepted.
+30. Physical and injected holds of one key in one window: retiring the
+    driver leaves the physical hold and delivers no release.
+31. Two drivers holding one key in one window: retiring one leaves the
+    other.
+32. A sole injected hold retired by revocation, by disconnect and by focus
+    replacement delivers one release to the original window each time.
+33. Cleanup of a revoked driver's holds succeeds with the routed queue full
+    and with no reader.
+34. A held injected key repeats to its window only and stops at retirement.
+
+Records:
+
+35. The journal names driver, generation, namespace, window, kind and
+    terminal outcome for cases 1, 16, 20 and 28, and contains no keycode or
+    coordinate.
+36. The X injector and the 9P export report the same refusal cause for a
+    locked seat and for a closed switch.
 
 ## Plan 9 applications and application services
 
