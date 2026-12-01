@@ -4,6 +4,7 @@
 //! object: identities are opaque and each record stays passive data.
 mod control;
 pub mod cpu_buffer;
+mod injection;
 mod observation;
 mod present_clock;
 mod surface_routes;
@@ -11,6 +12,7 @@ mod surface_routes;
 use std::time::Instant;
 
 pub use control::*;
+pub use injection::*;
 pub use observation::*;
 pub use present_clock::*;
 pub use surface_routes::*;

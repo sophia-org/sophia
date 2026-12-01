@@ -13,6 +13,7 @@
 #[cfg(unix)]
 mod xtest_admission_socket {
     use super::*;
+    use sophia_protocol::authority::InjectionIssueRefusal;
     use std::{
         io::Write,
         num::NonZeroUsize,
@@ -32,9 +33,9 @@ mod xtest_admission_socket {
             &self,
             context: ClientAdmissionContext,
             _device: DeviceId,
-        ) -> Result<Box<dyn XTestInjector>, XServerFrontendInjectionError> {
+        ) -> Result<Box<dyn XTestInjector>, InjectionIssueRefusal> {
             if context.namespace.id != self.admitted {
-                return Err(XServerFrontendInjectionError::Denied);
+                return Err(InjectionIssueRefusal::Denied);
             }
             Ok(Box::new(RoutedXTestInjector::new(
                 self.sender.clone(),

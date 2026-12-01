@@ -9,10 +9,11 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use sophia_protocol::authority::{InjectionAccepted, InjectionIssueRefusal, InjectionRefusal};
 use sophia_protocol::{ClientAdmissionContext, DeviceId, Point, SurfaceId};
 use sophia_x_authority::{
-    PrivateRequestBarrier, PrivateSendError, XServerFrontendConfig, XServerFrontendInjectionError,
-    XServerFrontendInjectionPolicy, XTestAccepted, XTestInjectionRefusal, XTestInjector,
+    PrivateRequestBarrier, PrivateSendError, XServerFrontendConfig, XServerFrontendInjectionPolicy,
+    XTestInjector,
 };
 
 use super::admission::PrivateInputIssueRefusal;
@@ -61,14 +62,14 @@ impl XServerFrontendInjectionPolicy for PrivateInputInjectionPolicy {
         &self,
         context: ClientAdmissionContext,
         device: DeviceId,
-    ) -> Result<Box<dyn XTestInjector>, XServerFrontendInjectionError> {
+    ) -> Result<Box<dyn XTestInjector>, InjectionIssueRefusal> {
         // No runtime yet, or the service has ended. Neither is a decision
         // about this client, so neither is a denial.
         let runtime = self
             .runtime
             .get()
             .and_then(Weak::upgrade)
-            .ok_or(XServerFrontendInjectionError::Unavailable)?;
+            .ok_or(InjectionIssueRefusal::Unavailable)?;
         super::handle::issue_submission(&runtime, context, device)
             .map(|submission| {
                 Box::new(PrivateInputInjector { submission }) as Box<dyn XTestInjector>
@@ -79,12 +80,12 @@ impl XServerFrontendInjectionPolicy for PrivateInputInjectionPolicy {
 
 /// A refusal to issue, as the frontend distinguishes them: what the instance
 /// does not offer at all, against what this admission may not have.
-fn injection_error(refusal: PrivateInputIssueRefusal) -> XServerFrontendInjectionError {
+fn injection_error(refusal: PrivateInputIssueRefusal) -> InjectionIssueRefusal {
     match refusal {
         // The service grants nothing to anyone, and a lock it could not read
         // established nothing either. Both describe the instance.
         PrivateInputIssueRefusal::GrantsDisabled | PrivateInputIssueRefusal::Unavailable => {
-            XServerFrontendInjectionError::Unavailable
+            InjectionIssueRefusal::Unavailable
         }
         // Each of these is about this admission: unverified, unknown,
         // superseded by a later connection at the same number, or no longer
@@ -92,7 +93,7 @@ fn injection_error(refusal: PrivateInputIssueRefusal) -> XServerFrontendInjectio
         PrivateInputIssueRefusal::NotInstanceVerified
         | PrivateInputIssueRefusal::UnknownAdmission
         | PrivateInputIssueRefusal::AdmissionSuperseded
-        | PrivateInputIssueRefusal::ConnectionGone => XServerFrontendInjectionError::Denied,
+        | PrivateInputIssueRefusal::ConnectionGone => InjectionIssueRefusal::Denied,
     }
 }
 
@@ -111,7 +112,7 @@ impl XTestInjector for PrivateInputInjector {
         target: SurfaceId,
         keycode: u32,
         pressed: bool,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         accepted(self.submission.submit_key(target, keycode, pressed))
     }
 
@@ -124,7 +125,7 @@ impl XTestInjector for PrivateInputInjector {
         // the button there, so the adapter's copy is not needed.
         _global: Point,
         _local: Point,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         accepted(
             self.submission
                 .submit_pointer_button(target, button, pressed),
@@ -136,7 +137,7 @@ impl XTestInjector for PrivateInputInjector {
         target: SurfaceId,
         global: Point,
         local: Point,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         accepted(self.submission.submit_pointer_motion(target, global, local))
     }
 }
@@ -154,25 +155,25 @@ impl XTestInjector for PrivateInputInjector {
 /// wait, stop, or nothing was established.
 fn accepted(
     result: Result<PrivateInputAccepted, PrivateInputSubmitError>,
-) -> Result<XTestAccepted, XTestInjectionRefusal> {
+) -> Result<InjectionAccepted, InjectionRefusal> {
     match result {
-        Ok(accepted) => Ok(XTestAccepted {
-            sequence: Some(accepted.sequence),
+        Ok(accepted) => Ok(InjectionAccepted {
+            sequence: Some(accepted.sequence.raw()),
         }),
         Err(PrivateInputSubmitError::Refused(error)) => Err(match error {
-            PrivateSendError::Saturated(_) => XTestInjectionRefusal::Saturated,
-            PrivateSendError::Disconnected(_) => XTestInjectionRefusal::Disconnected,
-            PrivateSendError::Unavailable(_) => XTestInjectionRefusal::Unavailable,
+            PrivateSendError::Saturated(_) => InjectionRefusal::Saturated,
+            PrivateSendError::Disconnected(_) => InjectionRefusal::Disconnected,
+            PrivateSendError::Unavailable(_) => InjectionRefusal::Unavailable,
             PrivateSendError::Denied(_) | PrivateSendError::ForeignServiceOwner(_) => {
-                XTestInjectionRefusal::Denied
+                InjectionRefusal::Denied
             }
             // Terminal in the same way an exhausted identity is: this
             // delivery is already live, and retrying cannot make a second.
             PrivateSendError::DeliveryAlreadyTracked(_) | PrivateSendError::Exhausted(_) => {
-                XTestInjectionRefusal::Exhausted
+                InjectionRefusal::Exhausted
             }
         }),
-        Err(PrivateInputSubmitError::Ended) => Err(XTestInjectionRefusal::Disconnected),
-        Err(PrivateInputSubmitError::Exhausted) => Err(XTestInjectionRefusal::Exhausted),
+        Err(PrivateInputSubmitError::Ended) => Err(InjectionRefusal::Disconnected),
+        Err(PrivateInputSubmitError::Exhausted) => Err(InjectionRefusal::Exhausted),
     }
 }

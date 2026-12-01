@@ -12,14 +12,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use sophia_protocol::authority::{InjectionAccepted, InjectionIssueRefusal, InjectionRefusal};
 use sophia_protocol::{
     ClientAdmissionContext, DeviceId, InputEventKind, InputEventPacket, LayerSnapshot, NamespaceId,
     Point, SeatId, SurfaceId,
 };
 use sophia_x_authority::{
     PrivateRequestBarrier, RoutedXTestInjector, XAuthorityRoutedInputSender, XServerFrontendConfig,
-    XServerFrontendInjectionError, XServerFrontendInjectionPolicy, XTestAccepted,
-    XTestInjectionRefusal, XTestInjector,
+    XServerFrontendInjectionPolicy, XTestInjector,
 };
 
 /// What XTEST did in this session, for the completion record.
@@ -230,10 +230,10 @@ impl XServerFrontendInjectionPolicy for LiveXTestInjectionPolicy {
         &self,
         context: ClientAdmissionContext,
         _device: DeviceId,
-    ) -> Result<Box<dyn XTestInjector>, XServerFrontendInjectionError> {
+    ) -> Result<Box<dyn XTestInjector>, InjectionIssueRefusal> {
         if context.namespace.id != self.namespace {
             LiveXTestEvidence::bump(&self.evidence.denied);
-            return Err(XServerFrontendInjectionError::Denied);
+            return Err(InjectionIssueRefusal::Denied);
         }
         LiveXTestEvidence::bump(&self.evidence.issued);
         Ok(Box::new(LiveXTestInjector {
@@ -260,8 +260,8 @@ impl LiveXTestInjector {
     fn counted(
         &self,
         counter: &AtomicU64,
-        result: Result<XTestAccepted, XTestInjectionRefusal>,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+        result: Result<InjectionAccepted, InjectionRefusal>,
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         match &result {
             Ok(_) => LiveXTestEvidence::bump(counter),
             Err(_) => LiveXTestEvidence::bump(&self.evidence.refused),
@@ -280,7 +280,7 @@ impl XTestInjector for LiveXTestInjector {
         target: SurfaceId,
         keycode: u32,
         pressed: bool,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         self.counted(
             &self.evidence.injected_keys,
             self.inner.submit_key(target, keycode, pressed),
@@ -294,7 +294,7 @@ impl XTestInjector for LiveXTestInjector {
         pressed: bool,
         global: Point,
         local: Point,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         let (target, local) = self.scene.route_button(
             self.seat,
             self.device,
@@ -316,7 +316,7 @@ impl XTestInjector for LiveXTestInjector {
         target: SurfaceId,
         global: Point,
         local: Point,
-    ) -> Result<XTestAccepted, XTestInjectionRefusal> {
+    ) -> Result<InjectionAccepted, InjectionRefusal> {
         let (target, local) =
             self.scene
                 .route_motion(self.seat, self.device, target, global, local);

@@ -423,9 +423,15 @@ outputs are in `.artifacts/x11-profile-2b26a6b3-xts-t321/`. Per-slice
 receipts in `~/.local/state/sophia/t321/` retain the earlier display
 collision and the byte-count assertion that sampled before ring cutover.
 
-The task stays open on two clauses. The injection policy keeps its X types:
-each policy now installs itself from an X adapter module, and the passive records specified by the
-[accepted t320 design](#t320) remain to be implemented. The run loop still names `XCoreKeyboardMapper` and
+The task stays open on two clauses. On December 1 the injection answers
+moved to `sophia_protocol::authority`: `InjectionAccepted`,
+`InjectionIssueRefusal` and `InjectionRefusal`, used by the X injector, the
+XTEST connection path and both Session policies. The injector and policy
+traits stay X-local, each policy installing itself from an X adapter module.
+No grant identity moved because none exists: the X policy decides from
+`ClientAdmissionContext`, which is not an injection grant. The grant record
+of the [accepted t320 design](#t320) is an obligation of that design's
+separately authorized implementation, where it first has a consumer. The run loop still names `XCoreKeyboardMapper` and
 `XkbKeymapSnapshot` where it builds routed key events; a neutral keymap record
 needs its own design. X bootstrap (frontend configuration, the route broker,
 admission and render-device providers, setup errors) and the private input
