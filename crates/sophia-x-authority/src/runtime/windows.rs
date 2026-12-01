@@ -735,7 +735,7 @@ impl XAuthorityRuntime {
          self.window_visuals.remove(&window);
          self.window_gravities.remove(&window);
          self.window_bit_gravities.remove(&window);
-         self.release_window_cursor(window);
+         self.release_window_cursor(namespace, window);
          self.input_only_windows.remove(&window);
          self.glx_drawables.retain(|_, record| match record.backing {
              XGlxDrawableBacking::Window(underlying) => underlying != window,

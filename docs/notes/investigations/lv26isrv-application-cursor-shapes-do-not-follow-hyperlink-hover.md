@@ -161,10 +161,37 @@ the cursor font's own pixels and the request's colours are not reproduced.
 Every other glyph cursor and every core bitmap cursor is kept without an
 appearance, and will show the Session's fallback.
 
-Image bytes are counted across every holder, including cursors that are
-freed and still shown, against `X_CURSOR_IMAGE_MAX_TOTAL_BYTES`: sixty-four
-cursors of the largest size RENDER may create here. A RENDER cursor that
-would pass the total is refused with an Alloc error.
+Cursors are counted while anything in the authority holds them, so a
+cursor that is freed and still shown counts. Four bounds apply, each
+refused with an Alloc error before anything changes:
+`X_CURSOR_MAX_OBJECTS` (65,536) cursors of every form in the authority and
+`X_CURSOR_MAX_NAMESPACE_OBJECTS` (16,384) in one namespace;
+`X_CURSOR_IMAGE_MAX_TOTAL_BYTES` (about 4 MiB, sixty-four cursors of the
+largest size RENDER may create here) of image in the authority and half of
+that in one namespace. A RENDER cursor is checked against the byte bounds
+before its pixels are read. The charge ends when the last holder inside the
+authority lets go. Pixels the Session copies or keeps for the cursor it has
+installed are the Session's to bound and are not charged here. The four
+numbers are choices, not measurements.
+
+A cursor's identity is issued by checked addition. If the counter were ever
+spent, creation would be refused with an Alloc error; an identity is never
+issued twice. No test reaches that refusal.
+
+Cursor attributes are kept per namespace, the root's included: each
+namespace has its own root cursor. Reading what a window shows checks the
+window and every ancestor on the way against the asking namespace before
+any attribute is read. The root cursors are forgotten when the last
+connection to the listener closes, the moment that already resets
+client-interned atoms. A namespace whose clients have all gone while
+another's remain keeps its root cursor until then; it is one counted object.
+
+`CreateWindow` checks its cursor last, after the identifier, visual, class,
+attribute and size refusals that were already there, and before anything is
+created. The reference checks the parent, size, class and visual first too.
+The cursor found by that check is the one installed, so an accepted window
+cannot lose it. Interest in visibility is recorded only once the window
+exists; it used to be recorded before the identifier was even checked.
 
 Not in this commit: publication, the grab rule, and the Session's selection.
 

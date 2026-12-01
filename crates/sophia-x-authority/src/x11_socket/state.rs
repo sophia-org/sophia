@@ -498,6 +498,8 @@ fn release_x11_client_lease_with_control(
     // client-interned atoms become undefined, and the authority outlives its
     // connections, so nothing else would ever say so.
     let forgotten = if state.active_client_count() == 0 && !state.has_retained_ranges() {
+        // The same moment resets the root's cursor.
+        runtime.reset_root_cursors();
         state
             .atoms
             .lock()

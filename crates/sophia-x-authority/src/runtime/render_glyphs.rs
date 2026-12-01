@@ -481,6 +481,11 @@ impl XAuthorityRuntime {
         if hotspot_x >= width || hotspot_y >= height {
             return Err(XRenderCursorError::HotspotOutsideImage);
         }
+        // Refused before the pixels are read: a cursor past the budget costs
+        // no copy.
+        if !self.cursor_admits(namespace, usize::from(width) * usize::from(height) * 4) {
+            return Err(XRenderCursorError::OverBudget);
+        }
         let region = Rect {
             x: 0,
             y: 0,
@@ -509,8 +514,10 @@ impl XAuthorityRuntime {
             premultiplied_bgra: pixels,
         });
         self.insert_cursor(namespace, cursor, generation, form)
-            .map_err(|_| XRenderCursorError::IdInUse)?
-            .ok_or(XRenderCursorError::OverBudget)
+            .map_err(|error| match error {
+                XCursorCreateError::Access(_) => XRenderCursorError::IdInUse,
+                XCursorCreateError::OverBudget => XRenderCursorError::OverBudget,
+            })
     }
 
     /// The stored image for a cursor, if a client supplied one.

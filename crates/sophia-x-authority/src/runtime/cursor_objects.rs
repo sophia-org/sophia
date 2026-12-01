@@ -2,6 +2,30 @@
 /// holder: identifiers, window attributes and anything published. Sixty-four
 /// cursors of the largest size RENDER may create here.
 pub const X_CURSOR_IMAGE_MAX_TOTAL_BYTES: usize = 64 * 128 * 128 * 4;
+/// The share of that total one namespace may hold.
+pub const X_CURSOR_IMAGE_MAX_NAMESPACE_BYTES: usize = X_CURSOR_IMAGE_MAX_TOTAL_BYTES / 2;
+/// Cursors of every form this authority will hold at once, counted while
+/// anything holds them: a freed cursor a window still shows is one.
+pub const X_CURSOR_MAX_OBJECTS: usize = 65_536;
+/// The share of that count one namespace may hold.
+pub const X_CURSOR_MAX_NAMESPACE_OBJECTS: usize = 16_384;
+
+/// What is held, for the authority or for one namespace. Charged when a
+/// cursor is made and returned when its last holder here lets go. A copy of
+/// the pixels made outside this authority is not charged here.
+#[derive(Debug, Default)]
+struct XCursorAccount {
+    objects: std::sync::atomic::AtomicUsize,
+    bytes: std::sync::atomic::AtomicUsize,
+}
+
+/// Why a cursor was not made. Nothing was changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum XCursorCreateError {
+    Access(XAuthorityRuntimeError),
+    /// A count or byte total is spent, or no identity is left to issue.
+    OverBudget,
+}
 
 /// A cursor's identity for as long as anything shows it.
 ///
@@ -36,7 +60,7 @@ pub enum XCursorForm {
 pub struct XCursorObject {
     identity: XCursorIdentity,
     form: XCursorForm,
-    held_bytes: Arc<std::sync::atomic::AtomicUsize>,
+    accounts: [Arc<XCursorAccount>; 2],
 }
 
 impl XCursorObject {
@@ -78,45 +102,71 @@ impl XCursorObject {
 
 impl Drop for XCursorObject {
     fn drop(&mut self) {
-        self.held_bytes.fetch_sub(
-            Self::image_bytes(&self.form),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        for account in &self.accounts {
+            account.objects.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            account.bytes.fetch_sub(Self::image_bytes(&self.form), std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
 impl XAuthorityRuntime {
-    /// Name a new cursor. Refused with `None` when its image would take the
-    /// authority past its total, counting cursors that are freed and still
-    /// shown.
+    /// Whether one more cursor of this many image bytes is within every
+    /// bound, for the authority and for the namespace.
+    pub(crate) fn cursor_admits(&self, namespace: NamespaceId, bytes: usize) -> bool {
+        let within = |account: &XCursorAccount, objects: usize, total: usize| {
+            account.objects.load(std::sync::atomic::Ordering::Relaxed) < objects
+                && account.bytes.load(std::sync::atomic::Ordering::Relaxed).saturating_add(bytes) <= total
+        };
+        within(
+            &self.cursor_total,
+            X_CURSOR_MAX_OBJECTS,
+            X_CURSOR_IMAGE_MAX_TOTAL_BYTES,
+        ) && self.cursor_namespaces.get(&namespace).is_none_or(|account| {
+            within(
+                account,
+                X_CURSOR_MAX_NAMESPACE_OBJECTS,
+                X_CURSOR_IMAGE_MAX_NAMESPACE_BYTES,
+            )
+        })
+    }
+
+    /// Name a new cursor. Every refusal is decided before anything changes.
     fn insert_cursor(
         &mut self,
         namespace: NamespaceId,
         cursor: crate::XResourceId,
         generation: u64,
         form: XCursorForm,
-    ) -> Result<Option<()>, XAuthorityRuntimeError> {
+    ) -> Result<(), XCursorCreateError> {
         let bytes = XCursorObject::image_bytes(&form);
-        let held = self
-            .cursor_image_bytes
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if held.saturating_add(bytes) > X_CURSOR_IMAGE_MAX_TOTAL_BYTES {
-            return Ok(None);
+        if !self.cursor_admits(namespace, bytes) {
+            return Err(XCursorCreateError::OverBudget);
         }
+        let identity = self
+            .next_cursor_identity
+            .checked_add(1)
+            .ok_or(XCursorCreateError::OverBudget)?;
         self.resources
-            .insert(cursor, XResourceKind::Cursor, namespace, generation)?;
-        self.cursor_image_bytes
-            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
-        self.next_cursor_identity = self.next_cursor_identity.saturating_add(1);
+            .insert(cursor, XResourceKind::Cursor, namespace, generation)
+            .map_err(|error| XCursorCreateError::Access(error.into()))?;
+        self.next_cursor_identity = identity;
+        let accounts = [
+            Arc::clone(&self.cursor_total),
+            Arc::clone(self.cursor_namespaces.entry(namespace).or_default()),
+        ];
+        for account in &accounts {
+            account.objects.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            account.bytes.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        }
         self.cursors.insert(
             cursor,
             Arc::new(XCursorObject {
-                identity: XCursorIdentity(self.next_cursor_identity),
+                identity: XCursorIdentity(identity),
                 form,
-                held_bytes: Arc::clone(&self.cursor_image_bytes),
+                accounts,
             }),
         );
-        Ok(Some(()))
+        Ok(())
     }
 
     /// A core bitmap cursor. Its bitmaps are not kept.
@@ -125,9 +175,8 @@ impl XAuthorityRuntime {
         namespace: NamespaceId,
         cursor: crate::XResourceId,
         generation: u64,
-    ) -> Result<(), XAuthorityRuntimeError> {
+    ) -> Result<(), XCursorCreateError> {
         self.insert_cursor(namespace, cursor, generation, XCursorForm::Unsupported)
-            .map(|_| ())
     }
 
     /// A glyph cursor, recognised only as the standard font's own pairing.
@@ -138,7 +187,7 @@ impl XAuthorityRuntime {
         fonts: (crate::XResourceId, Option<crate::XResourceId>),
         chars: (u16, u16),
         generation: u64,
-    ) -> Result<(), XAuthorityRuntimeError> {
+    ) -> Result<(), XCursorCreateError> {
         let standard = |font: crate::XResourceId| {
             self.fonts
                 .get(&font)
@@ -152,7 +201,17 @@ impl XAuthorityRuntime {
             XCursorForm::Unsupported
         };
         self.insert_cursor(namespace, cursor, generation, form)
-            .map(|_| ())
+    }
+
+    /// Forget a namespace's account once nothing of it is held.
+    fn prune_cursor_namespace(&mut self, namespace: NamespaceId) {
+        if self
+            .cursor_namespaces
+            .get(&namespace)
+            .is_some_and(|account| account.objects.load(std::sync::atomic::Ordering::Relaxed) == 0)
+        {
+            self.cursor_namespaces.remove(&namespace);
+        }
     }
 
     /// End a cursor's identifier.
@@ -169,6 +228,7 @@ impl XAuthorityRuntime {
             .lookup(namespace, cursor, XResourceKind::Cursor)?;
         self.resources.remove(cursor);
         self.cursors.remove(&cursor);
+        self.prune_cursor_namespace(namespace);
         Ok(())
     }
 
@@ -195,7 +255,15 @@ impl XAuthorityRuntime {
 
     /// Bytes of cursor image held by every holder.
     pub fn cursor_image_bytes(&self) -> usize {
-        self.cursor_image_bytes
-            .load(std::sync::atomic::Ordering::Relaxed)
+        self.cursor_total.bytes.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Cursors and image bytes held for one namespace, by every holder.
+    pub fn cursor_usage(&self, namespace: NamespaceId) -> (usize, usize) {
+        self.cursor_namespaces
+            .get(&namespace)
+            .map_or((0, 0), |account| {
+                (account.objects.load(std::sync::atomic::Ordering::Relaxed), account.bytes.load(std::sync::atomic::Ordering::Relaxed))
+            })
     }
 }

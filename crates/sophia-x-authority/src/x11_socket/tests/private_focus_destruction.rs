@@ -249,6 +249,41 @@ fn real_client_resource_teardown_retires_focused_window_publication() {
     assert_destroyed_focus(&fixture, &old);
 }
 
+/// The last connection closing resets the root's cursor. The client's own
+/// FreeCursor-at-close ends only the identifier, so without the reset the
+/// root would go on holding a cursor nothing can name.
+#[test]
+fn the_last_client_leaving_resets_the_root_cursor() {
+    let fixture = destruction_fixture();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    {
+        let mut runtime = fixture.state.runtime.lock().unwrap();
+        runtime
+            .create_cursor(namespace(), XResourceId::new(0x200260, 1), 1)
+            .unwrap();
+        runtime.set_window_cursor(namespace(), root, 0x200260).unwrap();
+        assert_eq!(runtime.cursor_usage(namespace()), (1, 0));
+    }
+    release_x11_client_lease_with_control(
+        &fixture.state,
+        namespace(),
+        XServerFrontendClientLease {
+            client: client(),
+            resource_id_range: crate::XWireClientResourceRange {
+                base: 0x200000,
+                mask: 0xffff,
+            },
+            close_down_mode: crate::XCloseDownMode::Destroy,
+        },
+        &[],
+        None,
+    )
+    .unwrap();
+    let runtime = fixture.state.runtime.lock().unwrap();
+    assert!(runtime.window_effective_cursor(namespace(), root).is_none());
+    assert_eq!(runtime.cursor_usage(namespace()), (0, 0));
+}
+
 #[test]
 fn interrupted_real_destruction_keeps_the_applied_publication_unavailable() {
     let fixture = destruction_fixture();

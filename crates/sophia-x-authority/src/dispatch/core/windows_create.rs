@@ -36,11 +36,6 @@ fn dispatch_window_creation_request(
                     let XAuthorityRequestKind::CreateWindow { window, .. } = &kind else {
                         unreachable!("CreateWindow wire requests carry CreateWindow authority packets")
                     };
-                    // VisibilityChange selected at creation: the window's
-                    // occlusion is computed from now on.
-                    if event_mask.is_some_and(|mask| mask & (1 << 16) != 0) {
-                        runtime.note_visibility_interest(*window);
-                    }
                     if runtime.resource_id_in_use(*window) {
                         return XDispatchResult {
                             response: None,
@@ -48,30 +43,6 @@ fn dispatch_window_creation_request(
                                 code: XErrorCode::BadIdChoice,
                                 sequence: context.sequence,
                                 resource_id: u32::try_from(window.local.raw()).unwrap_or(0),
-                                minor_code: 0,
-                                major_code: context.major_opcode,
-                            })],
-                            metadata_candidates: Vec::new(),
-                        };
-                    }
-                    // A cursor that does not exist refuses the whole request:
-                    // checked before anything is created, so there is no
-                    // window to take back. Zero is None and names nothing.
-                    let cursor = cursor.filter(|raw| *raw != 0);
-                    if let Some(raw) = cursor
-                        && runtime
-                            .validate_cursor_access(
-                                packet.namespace,
-                                crate::XResourceId::new(u64::from(raw), 1),
-                            )
-                            .is_err()
-                    {
-                        return XDispatchResult {
-                            response: None,
-                            outputs: vec![XClientOutput::Error(crate::XClientError {
-                                code: XErrorCode::BadCursor,
-                                sequence: context.sequence,
-                                resource_id: raw,
                                 minor_code: 0,
                                 major_code: context.major_opcode,
                             })],
@@ -153,6 +124,33 @@ fn dispatch_window_creation_request(
                         };
                     }
                     let input_only = input_only || (copy_class_from_parent && parent_input_only);
+                    // The last refusal, after the parent, size, class and
+                    // visual as the reference orders them, and before
+                    // anything is created. The cursor itself is carried to
+                    // the installation, so an accepted window cannot lose it.
+                    // Zero is None and names nothing.
+                    let cursor = match cursor.filter(|raw| *raw != 0) {
+                        None => None,
+                        Some(raw) => match runtime
+                            .cursor_object(namespace, crate::XResourceId::new(u64::from(raw), 1))
+                            .cloned()
+                        {
+                            Some(object) => Some(object),
+                            None => {
+                                return XDispatchResult {
+                                    response: None,
+                                    outputs: vec![XClientOutput::Error(crate::XClientError {
+                                        code: XErrorCode::BadCursor,
+                                        sequence: context.sequence,
+                                        resource_id: raw,
+                                        minor_code: 0,
+                                        major_code: context.major_opcode,
+                                    })],
+                                    metadata_candidates: Vec::new(),
+                                };
+                            }
+                        },
+                    };
                     let mut response = runtime.apply(packet);
                     if response.outcome == XAuthorityResponseOutcome::Accepted
                         && let XAuthorityRequestKind::CreateWindow { window, .. } = &kind
@@ -164,8 +162,13 @@ fn dispatch_window_creation_request(
                         && let XAuthorityRequestKind::CreateWindow { window, .. } = &kind
                     {
                         runtime.set_window_border_width(*window, border_width);
-                        if let Some(raw) = cursor {
-                            let _ = runtime.set_window_cursor(namespace, *window, raw);
+                        // VisibilityChange selected at creation: the window's
+                        // occlusion is computed from now on.
+                        if event_mask.is_some_and(|mask| mask & (1 << 16) != 0) {
+                            runtime.note_visibility_interest(*window);
+                        }
+                        if let Some(cursor) = cursor {
+                            runtime.install_window_cursor(namespace, *window, cursor);
                         }
                         if let Ok(surface) = runtime.set_window_override_redirect(
                             namespace,

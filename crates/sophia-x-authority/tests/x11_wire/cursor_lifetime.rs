@@ -153,29 +153,192 @@ fn a_destroyed_window_lets_go_of_a_freed_cursor() {
 }
 
 #[test]
-fn cursor_images_are_refused_past_the_authoritys_total() {
+fn one_namespace_holds_only_its_share_of_cursor_images() {
     let mut fixture = RenderFixture::with_argb_pixmap(128, 128);
     let each = 128 * 128 * 4;
-    let admitted = sophia_x_authority::X_CURSOR_IMAGE_MAX_TOTAL_BYTES / each;
+    let admitted = sophia_x_authority::X_CURSOR_IMAGE_MAX_NAMESPACE_BYTES / each;
+    assert!(admitted * each < sophia_x_authority::X_CURSOR_IMAGE_MAX_TOTAL_BYTES);
     let create = |cursor: u32| {
         render_create_cursor_request(RenderFixture::ORDER, cursor, RenderFixture::PICTURE, 0, 0)
     };
     for index in 0..admitted {
         let cursor = 0x0020_1000 + u32::try_from(index).unwrap();
-        assert_eq!(RenderFixture::error_of(&fixture.send(&create(cursor))), None, "cursor {index}");
+        assert_eq!(
+            RenderFixture::error_of(&fixture.send(&create(cursor))),
+            None,
+            "cursor {index}"
+        );
     }
-    assert_eq!(fixture.runtime.cursor_image_bytes(), admitted * each);
+    assert_eq!(
+        fixture.runtime.cursor_usage(RenderFixture::NS),
+        (admitted, admitted * each)
+    );
     assert_eq!(
         RenderFixture::error_of(&fixture.send(&create(0x0020_2000))),
         Some(XErrorCode::BadAlloc),
-        "one more would pass the total"
+        "one more would pass the namespace's share"
     );
     assert!(
-        fixture.runtime.cursor_object(RenderFixture::NS, cursor_xid(0x0020_2000)).is_none(),
+        fixture
+            .runtime
+            .cursor_object(RenderFixture::NS, cursor_xid(0x0020_2000))
+            .is_none(),
         "and a refused cursor names nothing"
     );
+    assert_eq!(fixture.runtime.cursor_image_bytes(), admitted * each);
     // Freeing one makes room for exactly one.
     let free = fixture.send(&free_cursor_request(RenderFixture::ORDER, 0x0020_1000));
     assert_eq!(RenderFixture::error_of(&free), None);
-    assert_eq!(RenderFixture::error_of(&fixture.send(&create(0x0020_2000))), None);
+    assert_eq!(
+        RenderFixture::error_of(&fixture.send(&create(0x0020_2000))),
+        None
+    );
+}
+
+#[test]
+fn cursors_of_every_form_are_counted_while_anything_holds_them() {
+    let mut fixture = CursorFixture::new();
+    let order = CursorFixture::ORDER;
+    let ns = CursorFixture::NS;
+    let root = cursor_xid(sophia_x_authority::X_SETUP_DEFAULT_ROOT);
+    let share = sophia_x_authority::X_CURSOR_MAX_NAMESPACE_OBJECTS;
+    let id = |index: usize| cursor_xid(0x0100_0000 + u32::try_from(index).unwrap());
+    for index in 0..share {
+        fixture.runtime.create_cursor(ns, id(index), 1).unwrap();
+    }
+    assert_eq!(fixture.runtime.cursor_usage(ns), (share, 0));
+    // A glyph cursor on the wire is refused as an allocation, and names nothing.
+    let glyph = paired_glyph_cursor_request(order, 0x7a0060, (0x7a0005, 0x7a0005), (60, 61));
+    assert_eq!(fixture.error(94, glyph.clone()), Some(XErrorCode::BadAlloc));
+    assert!(fixture.runtime.cursor_object(ns, cursor_xid(0x7a0060)).is_none());
+
+    // A freed cursor the root still shows is still one of the share.
+    fixture.runtime.set_window_cursor(ns, root, 0x0100_0000).unwrap();
+    fixture.runtime.free_cursor(ns, id(0)).unwrap();
+    assert_eq!(fixture.runtime.cursor_usage(ns), (share, 0));
+    assert_eq!(fixture.error(94, glyph.clone()), Some(XErrorCode::BadAlloc));
+    fixture.runtime.set_window_cursor(ns, root, 0).unwrap();
+    assert_eq!(fixture.runtime.cursor_usage(ns), (share - 1, 0));
+    assert_eq!(fixture.error(94, glyph), None);
+
+    // Other namespaces have their own share until the authority's total.
+    let total = sophia_x_authority::X_CURSOR_MAX_OBJECTS;
+    let mut held = share;
+    let mut other = 0x5400;
+    let mut next = 0x0200_0000u32;
+    let refused = loop {
+        other += 1;
+        let namespace = NamespaceId::from_raw(other);
+        let mut made = 0;
+        let refusal = loop {
+            next += 1;
+            match fixture.runtime.create_cursor(namespace, cursor_xid(next), 1) {
+                Ok(()) => made += 1,
+                Err(error) => break error,
+            }
+        };
+        held += made;
+        assert_eq!(refusal, sophia_x_authority::XCursorCreateError::OverBudget);
+        if made < share {
+            break held;
+        }
+    };
+    assert_eq!(refused, total, "the last namespace stopped at the authority's total");
+}
+
+#[test]
+fn each_namespace_has_its_own_root_cursor_and_sees_no_other_windows() {
+    let mut fixture = CursorFixture::new();
+    let (ours, theirs) = (CursorFixture::NS, NamespaceId::from_raw(0x5302));
+    let root = cursor_xid(sophia_x_authority::X_SETUP_DEFAULT_ROOT);
+    let window = cursor_xid(0x7a0001);
+    fixture.runtime.create_cursor(ours, cursor_xid(0x7a0070), 1).unwrap();
+    fixture.runtime.create_cursor(theirs, cursor_xid(0x7b0070), 1).unwrap();
+    let identity = |fixture: &CursorFixture, namespace, window| {
+        fixture
+            .runtime
+            .window_effective_cursor(namespace, window)
+            .map(|cursor| cursor.identity())
+    };
+
+    fixture.runtime.set_window_cursor(ours, root, 0x7a0070).unwrap();
+    let our_root = identity(&fixture, ours, root).expect("our root shows our cursor");
+    assert_eq!(identity(&fixture, ours, window), Some(our_root), "inherited from our root");
+    assert_eq!(identity(&fixture, theirs, root), None, "their root was never given one");
+    assert_eq!(identity(&fixture, theirs, window), None, "our window answers them nothing");
+
+    assert!(fixture.runtime.set_window_cursor(theirs, root, 0x7a0070).is_err(), "our cursor is not theirs to name");
+    assert!(fixture.runtime.set_window_cursor(theirs, window, 0x7b0070).is_err(), "nor our window theirs to change");
+    fixture.runtime.set_window_cursor(theirs, root, 0x7b0070).unwrap();
+    assert_ne!(identity(&fixture, theirs, root), Some(our_root));
+    assert_eq!(identity(&fixture, ours, root), Some(our_root), "and ours is unchanged");
+
+    // Our window's own cursor is still nothing to them.
+    fixture.runtime.set_window_cursor(ours, window, 0x7a0070).unwrap();
+    assert_eq!(identity(&fixture, theirs, window), None);
+    // Clearing their root leaves ours.
+    fixture.runtime.set_window_cursor(theirs, root, 0).unwrap();
+    assert_eq!(identity(&fixture, ours, root), Some(our_root));
+}
+
+#[test]
+fn every_named_role_is_reached_on_the_wire() {
+    let mut fixture = CursorFixture::new();
+    let order = CursorFixture::ORDER;
+    let (window, font) = (0x7a0001, 0x7a0005);
+    for (index, (glyph, name)) in [
+        (34, "crosshair"),
+        (52, "fleur"),
+        (60, "hand2"),
+        (68, "left_ptr"),
+        (108, "sb_h_double_arrow"),
+        (116, "sb_v_double_arrow"),
+        (150, "watch"),
+        (152, "xterm"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cursor = 0x7a0080 + u32::try_from(index).unwrap();
+        let request = paired_glyph_cursor_request(order, cursor, (font, font), (glyph, glyph + 1));
+        assert_eq!(fixture.error(94, request), None, "{name}");
+        assert_eq!(fixture.error(2, change_window_cursor_request(order, window, cursor)), None);
+        assert_eq!(shown_name(&fixture, window), Some(name));
+    }
+}
+
+#[test]
+fn a_declined_window_keeps_nothing_and_the_older_refusals_come_first() {
+    let mut fixture = CursorFixture::new();
+    let order = CursorFixture::ORDER;
+    let ns = CursorFixture::NS;
+    // VisibilityChange selected and a cursor that does not exist.
+    let declined = |window: u32, width: u16, cursor: u32| {
+        let mut out = create_window_request(order, window, 0, 0, width, 20);
+        let mut word = Vec::new();
+        push_u16(&mut word, order, 10);
+        out[2..4].copy_from_slice(&word);
+        word.clear();
+        push_u32(&mut word, order, (1 << 11) | (1 << 14));
+        out[28..32].copy_from_slice(&word);
+        push_u32(&mut out, order, 1 << 16);
+        push_u32(&mut out, order, cursor);
+        out
+    };
+    let before = fixture.runtime.cursor_usage(ns);
+    assert_eq!(fixture.error(1, declined(0x7a0090, 20, 0x7a00ff)), Some(XErrorCode::BadCursor));
+    assert!(fixture.runtime.validate_window_access(ns, cursor_xid(0x7a0090)).is_err());
+    assert!(fixture.runtime.window_effective_cursor(ns, cursor_xid(0x7a0090)).is_none());
+    assert_eq!(fixture.runtime.cursor_usage(ns), before);
+    // A zero width and a bad cursor together: the size is what was checked
+    // first before the cursor was honoured, and still is.
+    assert_eq!(fixture.error(1, declined(0x7a0090, 0, 0x7a00ff)), Some(XErrorCode::BadValue));
+    // The same request, well formed, is a window with the cursor installed.
+    fixture.runtime.create_cursor(ns, cursor_xid(0x7a0091), 1).unwrap();
+    let shown = fixture.runtime.cursor_object(ns, cursor_xid(0x7a0091)).map(|cursor| cursor.identity());
+    assert_eq!(fixture.error(1, declined(0x7a0090, 20, 0x7a0091)), None);
+    assert_eq!(
+        fixture.runtime.window_effective_cursor(ns, cursor_xid(0x7a0090)).map(|cursor| cursor.identity()),
+        shown,
+    );
 }

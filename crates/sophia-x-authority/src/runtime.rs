@@ -283,7 +283,8 @@ pub struct XAuthorityRuntime {
     /// is real and FreeCursor means something; display stays config-driven.
     cursors: BTreeMap<crate::XResourceId, Arc<XCursorObject>>,
     next_cursor_identity: u64,
-    cursor_image_bytes: Arc<std::sync::atomic::AtomicUsize>,
+    cursor_total: Arc<XCursorAccount>,
+    cursor_namespaces: BTreeMap<NamespaceId, Arc<XCursorAccount>>,
     window_shapes: BTreeMap<crate::XResourceId, XWindowShapeState>,
     /// Which client is watching which window's shape, mirrored here so the
     /// `InputSelected` reply can be answered from dispatch.
@@ -300,7 +301,7 @@ pub struct XAuthorityRuntime {
     window_gravities: BTreeMap<crate::XResourceId, u8>,
     window_bit_gravities: BTreeMap<crate::XResourceId, u8>,
     /// The cursor each window asks for, absent when it shows its parent's.
-    window_cursors: BTreeMap<crate::XResourceId, Arc<XCursorObject>>,
+    window_cursors: BTreeMap<(NamespaceId, crate::XResourceId), Arc<XCursorObject>>,
     /// Windows created InputOnly. They take input and geometry requests but
     /// have no pixels, so the drawing family refuses them.
     input_only_windows: BTreeSet<crate::XResourceId>,
@@ -416,7 +417,8 @@ impl Default for XAuthorityRuntime {
             render_glyph_stores: Default::default(),
             cursors: Default::default(),
             next_cursor_identity: 0,
-            cursor_image_bytes: Default::default(),
+            cursor_total: Default::default(),
+            cursor_namespaces: Default::default(),
             window_shapes: Default::default(),
             shape_selections: Default::default(),
             next_glyph_store: 1,

@@ -371,19 +371,14 @@ fn dispatch_core_resource_request(
                         runtime.validate_drawable_access(context.namespace, mask)
                     })
                 })
+                .map_err(crate::XCursorCreateError::Access)
                 .and_then(|()| {
                     runtime.create_cursor(context.namespace, cursor, u64::from(context.sequence))
                 });
             let outputs = result
                 .err()
                 .map(|error| {
-                    XClientOutput::Error(x_error_from_runtime(
-                        error,
-                        context.sequence,
-                        context.major_opcode,
-                        0,
-                        u32::try_from(cursor.local.raw()).unwrap_or(0),
-                    ))
+                    XClientOutput::Error(crate::x_error_from_cursor_create(error, context, cursor))
                 })
                 .into_iter()
                 .collect();
@@ -457,13 +452,9 @@ fn dispatch_core_resource_request(
                     u64::from(context.sequence),
                 ) {
                     Ok(()) => Vec::new(),
-                    Err(error) => vec![XClientOutput::Error(x_error_from_runtime(
-                        error,
-                        context.sequence,
-                        context.major_opcode,
-                        0,
-                        u32::try_from(cursor.local.raw()).unwrap_or(0),
-                    ))],
+                    Err(error) => vec![XClientOutput::Error(
+                        crate::x_error_from_cursor_create(error, context, cursor),
+                    )],
                 }
             };
             XDispatchResult {
