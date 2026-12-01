@@ -190,6 +190,32 @@ The next owner-side target is the metadata broker's per-pass child-exit
 check in step 2. Preserve broker traffic service, caller-fresh custody
 checks and the termination deadline.
 
+### Metadata broker exit discovery
+
+Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
+the supervisor's unreaped direct child, the bubblewrap wrapper. Both
+ordinary owner waits include it. At the next broker visit, the file
+service samples the pidfd, its own wake and the admitted 9P socket in
+one zero-time poll. A quiet child allows the normal file-service turn
+to consume that fresh observation. A signalled child, interrupted poll,
+unavailable pidfd or unavailable socket subscription takes the existing
+supervisor path before dispatch. Startup, explicit shutdown and the
+child's termination deadline remain with the supervisor.
+
+The device-hidden tests covered simultaneous socket and guard readiness,
+protected metadata routing, the wrapper's exit wake and reap, and the
+fallback without a registered pidfd. A release-build diagnostic used
+one protected broker and alternated the guarded and fallback paths.
+Each of twelve pairs ran 40,000 idle visits per arm after warm-up.
+Each visit included a zero-time owner wait, with the extra pidfd in the
+candidate arm. Owner-thread CPU averaged 1.227 µs per fallback visit
+and 0.937 µs per candidate visit. All pairs favored the candidate.
+The paired saving was 0.290 µs/visit (95% interval 0.276 to 0.304).
+This loop prices idle visits and does not measure desktop CPU/frame.
+Retain the candidate for a larger Session comparison. A standalone
+native timing run is unnecessary for this change. Evidence and the
+disposable benchmark are in `~/.local/state/t331/broker-exit-yYo0QUyh/`.
+
 ## Current resumption, scanout worker plane exports
 
 **November 29, native panel.** Publishing the accepted status with its
