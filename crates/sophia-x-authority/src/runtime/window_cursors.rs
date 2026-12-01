@@ -33,7 +33,11 @@ impl XAuthorityRuntime {
         }
         let cursor = crate::XResourceId::new(u64::from(cursor), 1);
         self.validate_cursor_access(namespace, cursor)?;
-        self.window_cursors.insert(window, cursor);
+        let object = self
+            .cursors
+            .get(&cursor)
+            .ok_or(XAuthorityRuntimeError::UnknownResource)?;
+        self.window_cursors.insert(window, Arc::clone(object));
         Ok(())
     }
 
@@ -46,12 +50,12 @@ impl XAuthorityRuntime {
         &self,
         namespace: NamespaceId,
         window: crate::XResourceId,
-    ) -> Option<crate::XResourceId> {
+    ) -> Option<&Arc<XCursorObject>> {
         let root = crate::XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
         let mut candidate = window;
         for _ in 0..64 {
             if let Some(cursor) = self.window_cursors.get(&candidate) {
-                return Some(*cursor);
+                return Some(cursor);
             }
             if candidate == root {
                 return None;
@@ -76,7 +80,7 @@ impl XAuthorityRuntime {
         namespace: NamespaceId,
         root_x: i32,
         root_y: i32,
-    ) -> Option<crate::XResourceId> {
+    ) -> Option<&Arc<XCursorObject>> {
         let root = crate::XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
         let mut deepest = root;
         for _ in 0..64 {
@@ -115,14 +119,8 @@ impl XAuthorityRuntime {
         self.window_effective_cursor(namespace, deepest)
     }
 
-    /// Forget a cursor attribute whose window or cursor has gone.
+    /// Forget the cursor attribute of a window that has gone.
     pub(crate) fn release_window_cursor(&mut self, window: crate::XResourceId) {
         self.window_cursors.remove(&window);
-    }
-
-    /// Forget every attribute naming a cursor that has been freed, so a later
-    /// id reusing its number is never mistaken for it.
-    pub(crate) fn release_cursor_attribute_uses(&mut self, cursor: crate::XResourceId) {
-        self.window_cursors.retain(|_, named| *named != cursor);
     }
 }

@@ -140,6 +140,34 @@ teardown, and set, free and reuse of one numeric identifier while the old
 window still shows its cursor. The installed-session hover check stays a
 separate attended step.
 
+### First commit: cursor lifetime in the X authority
+
+A cursor is now an object shared by its holders
+(`runtime/cursor_objects.rs`). The identifier table and each window
+attribute hold a reference, and `FreeCursor` ends the identifier alone. Each
+object carries an authority-issued identity that is never reused, so a freed
+and reissued identifier is a different cursor from the one a window still
+shows. The XTEST cursor comparison compares those identities.
+
+`CreateWindow` honours the cursor attribute. A cursor that does not exist
+refuses the request with a Cursor error before anything is created.
+
+A glyph cursor is given a name only when both its source and mask fonts were
+opened by the name `cursor`, the source glyph is even, the mask is the glyph
+after it, and the pair is in a short table of standard glyphs. The font
+record keeps one bit for this, set at `OpenFont`. A name is a role: it says
+which cursor is meant. The configured theme decides how that role looks, and
+the cursor font's own pixels and the request's colours are not reproduced.
+Every other glyph cursor and every core bitmap cursor is kept without an
+appearance, and will show the Session's fallback.
+
+Image bytes are counted across every holder, including cursors that are
+freed and still shown, against `X_CURSOR_IMAGE_MAX_TOTAL_BYTES`: sixty-four
+cursors of the largest size RENDER may create here. A RENDER cursor that
+would pass the total is refused with an Alloc error.
+
+Not in this commit: publication, the grab rule, and the Session's selection.
+
 ## Connections
 
 `t067` in [todo.md](../../../todo.md) owns task status. This cursor-shape report is

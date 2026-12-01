@@ -717,7 +717,8 @@ fn dispatch_render_glyph_request(
                             // Refused rather than scaled: a cursor silently
                             // resized is a cursor whose hotspot no longer
                             // points where the client put it.
-                            crate::XRenderCursorError::TooLarge => (
+                            crate::XRenderCursorError::TooLarge
+                            | crate::XRenderCursorError::OverBudget => (
                                 XErrorCode::BadAlloc,
                                 u32::try_from(source.local.raw()).unwrap_or(0),
                             ),

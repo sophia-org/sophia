@@ -614,7 +614,11 @@ impl XAuthorityRuntime {
             .open(name)
             .map_err(|_| crate::XFontOpenFailure::Unresolved)?;
         self.open_font_face(namespace, font, face, generation)
-            .map_err(crate::XFontOpenFailure::Resource)
+            .map_err(crate::XFontOpenFailure::Resource)?;
+        if let Some(record) = self.fonts.get_mut(&font) {
+            record.standard_cursor = name.eq_ignore_ascii_case("cursor");
+        }
+        Ok(())
     }
 
     pub(crate) fn open_font_face(
@@ -627,7 +631,13 @@ impl XAuthorityRuntime {
         self.resources
             .insert(font, XResourceKind::Font, namespace, generation)
             .map_err(XAuthorityRuntimeError::from)?;
-        self.fonts.insert(font, XFontRecord { face });
+        self.fonts.insert(
+            font,
+            XFontRecord {
+                face,
+                standard_cursor: false,
+            },
+        );
         Ok(())
     }
 
@@ -664,43 +674,5 @@ impl XAuthorityRuntime {
             .get(&font)
             .map(|record| record.face.clone())
             .ok_or(XAuthorityRuntimeError::UnknownResource)
-    }
-
-    pub fn create_cursor(
-        &mut self,
-        namespace: NamespaceId,
-        cursor: crate::XResourceId,
-        generation: u64,
-    ) -> Result<(), XAuthorityRuntimeError> {
-        self.resources
-            .insert(cursor, XResourceKind::Cursor, namespace, generation)
-            .map_err(Into::into)
-    }
-
-    pub fn free_cursor(
-        &mut self,
-        namespace: NamespaceId,
-        cursor: crate::XResourceId,
-    ) -> Result<(), XAuthorityRuntimeError> {
-        self.resources
-            .lookup(namespace, cursor, XResourceKind::Cursor)?;
-        self.resources.remove(cursor);
-        self.render_cursor_images.remove(&cursor);
-        // A window still naming this cursor would answer questions about a
-        // cursor nobody owns, and would answer them wrongly the moment the
-        // id is issued again to something else.
-        self.release_cursor_attribute_uses(cursor);
-        Ok(())
-    }
-
-    pub fn validate_cursor_access(
-        &self,
-        namespace: NamespaceId,
-        cursor: crate::XResourceId,
-    ) -> Result<(), XAuthorityRuntimeError> {
-        self.resources
-            .lookup(namespace, cursor, XResourceKind::Cursor)
-            .map(|_| ())
-            .map_err(Into::into)
     }
 }

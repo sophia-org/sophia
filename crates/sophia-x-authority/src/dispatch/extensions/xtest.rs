@@ -178,17 +178,14 @@ fn compare_cursor(
                     i32::from(position.root_y),
                 )
             });
-            shown == current
+            shown.map(|cursor| cursor.identity()) == current.map(|cursor| cursor.identity())
         }
         named => {
             let named = crate::XResourceId::new(u64::from(named), 1);
-            if runtime
-                .validate_cursor_access(context.namespace, named)
-                .is_err()
-            {
+            let Some(named) = runtime.cursor_object(context.namespace, named) else {
                 return xtest_error(context, XErrorCode::BadCursor, minor, cursor);
-            }
-            shown == Some(named)
+            };
+            shown.map(|cursor| cursor.identity()) == Some(named.identity())
         }
     };
     XDispatchResult {

@@ -441,6 +441,8 @@ pub(crate) enum XRenderCursorError {
     HotspotOutsideImage,
     /// Larger than the engine will accept as a cursor.
     TooLarge,
+    /// The authority already holds its total of cursor image bytes.
+    OverBudget,
 }
 
 /// The largest cursor edge the engine's `CursorAsset` accepts. Kept here as a
@@ -499,32 +501,28 @@ impl XAuthorityRuntime {
                 *channel = (*channel).min(alpha);
             }
         }
-        self.resources
-            .insert(cursor, XResourceKind::Cursor, namespace, generation)
-            .map_err(|_| XRenderCursorError::IdInUse)?;
-        self.render_cursor_images.insert(
-            cursor,
-            XRenderCursorImage {
-                width,
-                height,
-                hotspot_x,
-                hotspot_y,
-                premultiplied_bgra: pixels,
-            },
-        );
-        Ok(())
+        let form = XCursorForm::Argb(XRenderCursorImage {
+            width,
+            height,
+            hotspot_x,
+            hotspot_y,
+            premultiplied_bgra: pixels,
+        });
+        self.insert_cursor(namespace, cursor, generation, form)
+            .map_err(|_| XRenderCursorError::IdInUse)?
+            .ok_or(XRenderCursorError::OverBudget)
     }
 
     /// The stored image for a cursor, if a client supplied one.
     ///
-    /// Public because the session's cursor plumbing will read it from outside
-    /// this crate once client-visible cursors land; today its only consumer
-    /// is the proof that the image is stored and released.
     pub fn render_cursor_image(
         &self,
         cursor: crate::XResourceId,
     ) -> Option<&XRenderCursorImage> {
-        self.render_cursor_images.get(&cursor)
+        match self.cursors.get(&cursor)?.form() {
+            XCursorForm::Argb(image) => Some(image),
+            XCursorForm::StandardGlyph { .. } | XCursorForm::Unsupported => None,
+        }
     }
 }
 

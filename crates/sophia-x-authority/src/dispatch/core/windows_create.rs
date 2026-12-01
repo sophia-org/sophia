@@ -27,6 +27,7 @@ fn dispatch_window_creation_request(
                     bit_gravity,
                     border_pixmap,
                     border_pixel,
+                    cursor,
                     ..
                 }) => {
                     let kind = packet.kind.clone();
@@ -47,6 +48,30 @@ fn dispatch_window_creation_request(
                                 code: XErrorCode::BadIdChoice,
                                 sequence: context.sequence,
                                 resource_id: u32::try_from(window.local.raw()).unwrap_or(0),
+                                minor_code: 0,
+                                major_code: context.major_opcode,
+                            })],
+                            metadata_candidates: Vec::new(),
+                        };
+                    }
+                    // A cursor that does not exist refuses the whole request:
+                    // checked before anything is created, so there is no
+                    // window to take back. Zero is None and names nothing.
+                    let cursor = cursor.filter(|raw| *raw != 0);
+                    if let Some(raw) = cursor
+                        && runtime
+                            .validate_cursor_access(
+                                packet.namespace,
+                                crate::XResourceId::new(u64::from(raw), 1),
+                            )
+                            .is_err()
+                    {
+                        return XDispatchResult {
+                            response: None,
+                            outputs: vec![XClientOutput::Error(crate::XClientError {
+                                code: XErrorCode::BadCursor,
+                                sequence: context.sequence,
+                                resource_id: raw,
                                 minor_code: 0,
                                 major_code: context.major_opcode,
                             })],
@@ -139,6 +164,9 @@ fn dispatch_window_creation_request(
                         && let XAuthorityRequestKind::CreateWindow { window, .. } = &kind
                     {
                         runtime.set_window_border_width(*window, border_width);
+                        if let Some(raw) = cursor {
+                            let _ = runtime.set_window_cursor(namespace, *window, raw);
+                        }
                         if let Ok(surface) = runtime.set_window_override_redirect(
                             namespace,
                             *window,
