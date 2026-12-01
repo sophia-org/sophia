@@ -219,22 +219,27 @@ impl ShellFileWire {
     }
 
     pub(super) fn turn(&mut self) -> Result<(), ShellTransportError> {
-        self.service(false, true)
+        self.service(false, Some(image::Visit::Full))
     }
 
-    pub(super) fn flush(&mut self) -> Result<(), ShellTransportError> {
-        self.service(true, true)
+    pub(super) fn flush(&mut self, serve_input: bool) -> Result<(), ShellTransportError> {
+        let visit = if serve_input {
+            image::Visit::Full
+        } else {
+            image::Visit::Publication
+        };
+        self.service(true, Some(visit))
     }
 
     #[cfg(feature = "experimental-shell-capture")]
     pub(super) fn flush_publications(&mut self) -> Result<(), ShellTransportError> {
-        self.service(true, false)
+        self.service(true, None)
     }
 
     fn service(
         &mut self,
         flush_only: bool,
-        service_images: bool,
+        images: Option<image::Visit>,
     ) -> Result<(), ShellTransportError> {
         #[cfg(all(
             feature = "panel-control-ring",
@@ -289,8 +294,8 @@ impl ShellFileWire {
             .poll(Instant::now())
             .map_err(|_| ShellTransportError::NotConnected)?;
         self.export_mut().expire();
-        if service_images {
-            self.service_image_channel(Instant::now(), listener_idle);
+        if let Some(visit) = images {
+            self.service_image_channel(Instant::now(), listener_idle, visit);
         }
         Ok(())
     }

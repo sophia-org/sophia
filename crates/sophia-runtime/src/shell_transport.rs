@@ -662,7 +662,7 @@ impl ShellComponentTransport {
         if !files.publication_pending() {
             return Ok((false, blocked));
         }
-        match files.flush() {
+        match files.flush(serve_input) {
             Err(ShellTransportError::NotConnected) => Ok((true, blocked)),
             Err(error) => Err(error),
             Ok(()) => Ok((false, blocked)),
