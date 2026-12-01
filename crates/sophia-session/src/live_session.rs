@@ -9,6 +9,7 @@ mod native_owner_retirement;
 mod renderer_handoff_custody;
 use native_owner_retirement::{NativeRetirement, RetirementMode};
 
+use self::x_frontend::keyboard::{FrontendKeyMapper, FrontendKeyRepeat};
 use crate::desktop_output_activation::{
     NativeOutputActivationFailure, NativeOutputActivationSettlement,
     NativeOutputRollbackSettlement, UnavailableNativeOutputExecutor, run_native_output_activation,
@@ -22,7 +23,7 @@ use crate::desktop_output_topology::{
     prepare_native_output_authority_candidate, project_native_output_topology,
 };
 use crate::emergency_input::{EmergencyChordAction, EmergencyChordState};
-use crate::input_delivery::{FrontendInput, FrontendKeyMapper, FrontendKeyRepeat};
+use crate::input_delivery::FrontendInput;
 use crate::input_proof::{PhysicalTextProof, PhysicalTextProofEvent};
 use crate::native_output_completion::{
     NativeOutputContentEvidence, NativeOutputContentEvidenceError,

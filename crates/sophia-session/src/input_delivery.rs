@@ -7,7 +7,7 @@ use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcom
 mod x_frontend;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
-pub use x_frontend::{FrontendInput, FrontendKeyMapper, FrontendKeyRepeat};
+pub use x_frontend::FrontendInput;
 
 pub struct InputDeliveryState {
     pub fail_on_client_error: bool,
