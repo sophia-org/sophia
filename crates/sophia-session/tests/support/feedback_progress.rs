@@ -617,7 +617,7 @@ fn assert_present_event(bytes: &[u8], client: &FeedbackClient, serial: u32, kind
 #[test]
 fn disposition_feedback_preserves_wire_modes_ownership_counters_and_cadence() {
     use LivePresentBufferDisposition::{Copied, Flipped, Retained, Skipped};
-    use sophia_x_authority::XPresentCompletionMode::{Copy, Flip, Skip};
+    use sophia_protocol::AuthorityPresentCompletionMode::{Copy, Flip, Skip};
 
     let mut client = FeedbackClient::new();
     // The optional comparison is deliberately unrelated to these CPU pixmaps.

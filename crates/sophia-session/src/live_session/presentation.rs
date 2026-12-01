@@ -219,7 +219,7 @@ impl XPresentSessionObserver {
         if outcome.idle_fence_triggered {
             self.idle_fence_triggers = self.idle_fence_triggers.saturating_add(1);
         }
-        let clocks = outcome.clocks.evidence().iter().map(|evidence| sophia_x_authority::XPresentRetirementClock {
+        let clocks = outcome.clocks.evidence().iter().map(|evidence| sophia_protocol::AuthorityPresentRetirementClock {
             sample: sophia_protocol::AuthorityPresentClockSample {
                 source: sophia_protocol::AuthorityPresentClockSource::Hardware {
                     domain: evidence.sample.source.owner, incarnation: evidence.sample.source.incarnation,
@@ -240,11 +240,11 @@ impl XPresentSessionObserver {
                     let mode = match disposition {
                         sophia_backend_live::LivePresentBufferDisposition::Copied => {
                             self.complete_copy = self.complete_copy.saturating_add(1);
-                            XPresentCompletionMode::Copy
+                            AuthorityPresentCompletionMode::Copy
                         }
                         sophia_backend_live::LivePresentBufferDisposition::Retained => {
                             self.complete_flip = self.complete_flip.saturating_add(1);
-                            XPresentCompletionMode::Flip
+                            AuthorityPresentCompletionMode::Flip
                         }
                         // Counted apart from `Retained`. Both report X `Flip`,
                         // but only this one means a client's own buffer went to
@@ -253,16 +253,16 @@ impl XPresentSessionObserver {
                         // number that proves this row.
                         sophia_backend_live::LivePresentBufferDisposition::Flipped => {
                             self.complete_direct = self.complete_direct.saturating_add(1);
-                            XPresentCompletionMode::Flip
+                            AuthorityPresentCompletionMode::Flip
                         }
                         sophia_backend_live::LivePresentBufferDisposition::Skipped => {
                             self.complete_skip = self.complete_skip.saturating_add(1);
-                            XPresentCompletionMode::Skip
+                            AuthorityPresentCompletionMode::Skip
                         }
                     };
                     let comparison = comparison
                         .filter(|(candidate, _)| {
-                            *candidate == transaction && mode == XPresentCompletionMode::Copy
+                            *candidate == transaction && mode == AuthorityPresentCompletionMode::Copy
                         })
                         .map(|(_, comparison)| comparison);
                     match self
@@ -297,9 +297,9 @@ impl XPresentSessionObserver {
                             if routed
                                 && matches!(
                                     mode,
-                                    XPresentCompletionMode::Copy
-                                        | XPresentCompletionMode::Flip
-                                        | XPresentCompletionMode::SuboptimalCopy
+                                    AuthorityPresentCompletionMode::Copy
+                                        | AuthorityPresentCompletionMode::Flip
+                                        | AuthorityPresentCompletionMode::SuboptimalCopy
                                 )
                             {
                                 self.displayed_cadence.observe(ust);

@@ -214,7 +214,7 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
             transaction,
             1_188_203,
             7_668_086,
-            XPresentCompletionMode::Flip,
+            AuthorityPresentCompletionMode::Flip,
         ),
         Ok(true)
     );
@@ -228,7 +228,7 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
             ust: 1_188_203,
             msc: 7_668_086,
             kind: 0,
-            mode: XPresentCompletionMode::Flip as u8,
+            mode: AuthorityPresentCompletionMode::Flip as u8,
         }
     );
     assert_eq!(broker.route_present_idle(transaction), Ok(true));
@@ -273,7 +273,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
         Ok(true)
     );
     for event_id in [first_event, second_event] {
@@ -303,7 +303,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
         .unwrap();
     drop(registration);
     assert_eq!(
-        broker.route_present_complete(disconnected, 30, 40, XPresentCompletionMode::Flip,),
+        broker.route_present_complete(disconnected, 30, 40, AuthorityPresentCompletionMode::Flip,),
         Ok(false)
     );
 }
@@ -342,7 +342,7 @@ fn present_protocol_capacity_covers_both_lifecycle_phases() {
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Copy),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Copy),
         Ok(true)
     );
     assert_eq!(broker.route_present_idle(transaction), Ok(true));
@@ -501,7 +501,7 @@ fn present_feedback_reaches_the_client_that_subscribed_not_the_one_that_presente
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     assert!(
@@ -550,7 +550,7 @@ fn a_present_from_a_client_that_did_not_create_the_window_is_admitted() {
         .expect("the window decides the surface; the presenter need not own it");
 
     assert_eq!(
-        broker.route_present_complete(transaction, 11, 21, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 11, 21, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     assert!(matches!(
@@ -666,7 +666,7 @@ fn a_notify_msc_ahead_of_the_clock_waits_for_a_completion_to_ripen() {
         .queue_present(transaction, owner, window, pixmap, 5, None, false)
         .unwrap();
     assert_eq!(
-        broker.route_present_complete(transaction, 100, 42, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 100, 42, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     let mut kinds = Vec::new();

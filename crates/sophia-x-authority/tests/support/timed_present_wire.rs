@@ -536,7 +536,7 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
             .route_bound_present_complete(
                 batch.transaction,
                 hardware(12),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()
@@ -832,7 +832,7 @@ fn several_clients_execute_earlier_targets_first_without_per_present_owner_round
                     .route_bound_present_complete(
                         transaction,
                         hardware(field),
-                        XPresentCompletionMode::Copy,
+                        AuthorityPresentCompletionMode::Copy,
                         None
                     )
                     .unwrap()

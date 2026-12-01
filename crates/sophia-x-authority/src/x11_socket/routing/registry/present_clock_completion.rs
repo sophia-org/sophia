@@ -50,7 +50,7 @@ impl XServerFrontendRouteRegistry {
         &self,
         transaction: TransactionId,
         sample: crate::AuthorityPresentClockSample,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_retired_present_complete(transaction, (sample.ust, None), [sample.into()].into_iter(), mode, comparison)
@@ -61,8 +61,8 @@ impl XServerFrontendRouteRegistry {
         &self,
         transaction: TransactionId,
         retirement: (u64, Option<u64>),
-        samples: impl Iterator<Item = crate::XPresentRetirementClock> + Clone,
-        mode: XPresentCompletionMode,
+        samples: impl Iterator<Item = crate::AuthorityPresentRetirementClock> + Clone,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         let _delivery = self.pending_presentations.completion_delivery.lock()
@@ -143,7 +143,7 @@ impl XServerFrontendRouteRegistry {
     /// progress before Complete can remove the final obligation. Lock order
     /// remains runtime -> feedback -> index; historical/lost events are inert.
     fn retain_retirement_clock(&self, transaction: TransactionId,
-        samples: impl Iterator<Item = crate::XPresentRetirementClock> + Clone) -> Result<(), XServerFrontendRouteError> {
+        samples: impl Iterator<Item = crate::AuthorityPresentRetirementClock> + Clone) -> Result<(), XServerFrontendRouteError> {
         if samples.clone().next().is_none() { return Ok(()); }
         let stats = &self.pending_presentations;
         let needs_runtime = {

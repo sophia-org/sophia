@@ -110,7 +110,7 @@ mod stalled_recipients {
         broker.registry.route_protocol(stalled_id, filler()).unwrap();
 
         assert_eq!(
-            broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+            broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
             Ok(true),
             "a stalled subscriber is not the presenter's failure"
         );

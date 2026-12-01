@@ -34,7 +34,7 @@ fn service_timed_presents(
             settled = true;
         }
         for (preparation, ust, msc) in runtime.ready_prepared_skips() {
-            routing.route_present_complete(preparation, ust, msc, XPresentCompletionMode::Skip)
+            routing.route_present_complete(preparation, ust, msc, AuthorityPresentCompletionMode::Skip)
                 .map_err(|_| X11SetupSocketError::new("timed Present Skip delivery failed"))?;
             runtime.cancel_prepared_standard_pixmap(preparation);
             settled = true;

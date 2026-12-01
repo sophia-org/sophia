@@ -505,7 +505,7 @@ fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
     assert!(
         matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify {
         serial: 41, ust: 20_000, msc: 20, kind: 0, mode, ..
-    } if mode == XPresentCompletionMode::Skip as u8)
+    } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     assert!(fixture._channels.protocol.try_recv().is_err());
     assert!(
@@ -572,7 +572,7 @@ fn timed_present_lost_head_settles_skip_and_idle_once_without_execution() {
     assert!(
         matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify {
         serial: 41, ust: 10_000, msc: 10, kind: 0, mode, ..
-    } if mode == XPresentCompletionMode::Skip as u8)
+    } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     assert!(fixture._channels.protocol.try_recv().is_err());
     assert_eq!(
@@ -616,7 +616,12 @@ fn timed_present_cancel_before_execution_has_no_ticket_or_feedback() {
     assert!(
         !fixture
             .broker
-            .route_present_complete(fixture.preparation, 1, 1, XPresentCompletionMode::Copy)
+            .route_present_complete(
+                fixture.preparation,
+                1,
+                1,
+                AuthorityPresentCompletionMode::Copy
+            )
             .unwrap()
     );
     assert!(
@@ -679,7 +684,12 @@ fn timed_present_execution_and_feedback_rekey_are_atomic_against_destroy() {
     assert!(
         !fixture
             .broker
-            .route_present_complete(batch.transaction, 1, 1, XPresentCompletionMode::Copy)
+            .route_present_complete(
+                batch.transaction,
+                1,
+                1,
+                AuthorityPresentCompletionMode::Copy
+            )
             .unwrap()
     );
     assert!(
@@ -779,7 +789,7 @@ fn timed_present_rejection_publishes_an_empty_fresh_ticket() {
         .unwrap()
     );
     assert!(
-        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 11, mode, .. } if mode == XPresentCompletionMode::Skip as u8)
+        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 11, mode, .. } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     assert!(fixture._channels.protocol.try_recv().is_err());
     assert!(
@@ -1116,7 +1126,12 @@ fn timed_present_exact_private_fences_survive_execution_then_release_normally() 
     assert!(
         !fixture
             .broker
-            .route_present_complete(batch.transaction, 1, 1, XPresentCompletionMode::Copy)
+            .route_present_complete(
+                batch.transaction,
+                1,
+                1,
+                AuthorityPresentCompletionMode::Copy
+            )
             .unwrap()
     );
     assert!(

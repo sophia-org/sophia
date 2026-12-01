@@ -58,6 +58,7 @@ use sophia_engine::{
     NonBlockingInputPoller, OutputFrameServiceRequest, OutputNativeFramePhase,
     PointerFocusHandoffState, WmShortcutRouter,
 };
+use sophia_protocol::AuthorityPresentCompletionMode;
 use sophia_protocol::{
     AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientInputDelivery,
     AuthorityControlCommand, AuthorityControlKind, AuthorityInputDeliveryOutcome,
@@ -74,14 +75,13 @@ use sophia_protocol::{
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     XAuthorityClientSurfaceRoutes, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
-    XPresentCompletionMode, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
-    XServerFrontendAdmissionRequest, XServerFrontendAllocatedPixmap, XServerFrontendConfig,
-    XServerFrontendControlRouter, XServerFrontendPixmapAllocation,
-    XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
-    XServerFrontendProtocolRouter, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
-    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
-    run_x_server_frontend_routed_until_stopped,
+    XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
+    XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendControlRouter,
+    XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
+    XServerFrontendPixmapAllocator, XServerFrontendProtocolRouter,
+    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
+    XServerFrontendRouteBroker, XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization,
+    XkbKeymapSnapshot, run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};

@@ -47,3 +47,29 @@ pub struct AuthorityPresentClockAdmission {
     /// valid window need not have a viewable compositor-facing ancestor.
     pub target: Option<(SurfaceId, Rect)>,
 }
+
+/// Exact retirement evidence. Historical samples must never advance a clock,
+/// even when the frontend has not seen the native query that superseded them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AuthorityPresentRetirementClock {
+    pub sample: AuthorityPresentClockSample,
+    pub historical: bool,
+}
+
+impl From<AuthorityPresentClockSample> for AuthorityPresentRetirementClock {
+    fn from(sample: AuthorityPresentClockSample) -> Self {
+        Self {
+            sample,
+            historical: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum AuthorityPresentCompletionMode {
+    Copy = 0,
+    Flip = 1,
+    Skip = 2,
+    SuboptimalCopy = 3,
+}

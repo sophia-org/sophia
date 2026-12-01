@@ -105,7 +105,7 @@ fn unclocked_pixmap_completes_at_retirement_with_plateau_and_independent_idle() 
                 transaction,
                 (116_667, 999),
                 std::iter::empty(),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None,
             )
             .unwrap();
@@ -127,7 +127,7 @@ fn unclocked_pixmap_completes_at_retirement_with_plateau_and_independent_idle() 
                     transaction,
                     (133_334, 1000),
                     std::iter::empty(),
-                    XPresentCompletionMode::Copy,
+                    AuthorityPresentCompletionMode::Copy,
                     None
                 )
                 .unwrap()
@@ -311,7 +311,7 @@ fn queued_unclocked_fence_loss_releases_pixels_and_reports_skip_idle_once() {
         XClientEvent::PresentIdleNotify { .. }
     ));
     assert!(
-        matches!(f._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { mode, msc: 0, .. } if mode == XPresentCompletionMode::Skip as u8)
+        matches!(f._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { mode, msc: 0, .. } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     assert!(f._channels.protocol.try_recv().is_err());
     {
@@ -371,7 +371,7 @@ fn unclocked_full_updates_do_not_scrap_a_fence_blocked_request() {
                 transaction,
                 (ust, 999),
                 std::iter::empty(),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None,
             )
             .unwrap();

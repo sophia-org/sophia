@@ -13,7 +13,7 @@ fn native_complete(
             transaction,
             (ust, 999_999),
             samples.iter().copied().map(Into::into),
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             None,
         )
         .unwrap()
@@ -34,7 +34,7 @@ fn slow_primary_sample_wins_over_fast_sibling_without_changing_idle_permission()
             transaction,
             (12_000, 999_999),
             [sample(1, 200), sample(2, 12)].into_iter().map(Into::into),
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             None,
         )
         .unwrap();
@@ -203,7 +203,7 @@ fn rebound_executed_only_native_completion_does_not_acquire_runtime() {
                         old,
                         (11_000, 123),
                         [sample(1, 11).into()].into_iter(),
-                        XPresentCompletionMode::Copy,
+                        AuthorityPresentCompletionMode::Copy,
                         None,
                     )
                     .unwrap()
@@ -254,12 +254,12 @@ fn decoded_historical_evidence_never_enters_history_or_advances_a_lagging_fronte
             .route_present_complete_with_evidence(
                 old,
                 (15_000, 999_999),
-                [crate::XPresentRetirementClock {
+                [crate::AuthorityPresentRetirementClock {
                     sample: sample(1, 15),
                     historical: true,
                 }]
                 .into_iter(),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None,
             )
             .unwrap();

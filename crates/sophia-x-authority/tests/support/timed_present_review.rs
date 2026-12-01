@@ -677,7 +677,7 @@ fn timed_present_repeated_clock_rejections_settle_only_the_failed_binding_once()
         XClientEvent::PresentIdleNotify { serial: 41, .. }
     ));
     assert!(
-        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 10, mode, .. } if mode == XPresentCompletionMode::Skip as u8)
+        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 10, mode, .. } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     for _ in 0..10 {
         router.observe_source(hardware(9)).unwrap();

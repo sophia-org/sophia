@@ -110,7 +110,7 @@ fn protocol_router_remains_usable_after_route_broker_moves_or_drops() {
             TransactionId::from_raw(91),
             10,
             20,
-            XPresentCompletionMode::Flip,
+            AuthorityPresentCompletionMode::Flip,
         ),
         Ok(false)
     );

@@ -229,7 +229,7 @@ impl Fixture {
     fn complete(
         &self,
         comparison: AuthorityLayoutComparison,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
     ) -> crate::XPresentCompleteRouteOutcome {
         self.broker
             .protocol_router()
@@ -238,23 +238,23 @@ impl Fixture {
     }
 
     fn assert_completion(&self, expected: AuthorityLayoutComparisonResult) {
-        let outcome = self.complete(self.comparison, XPresentCompletionMode::Copy);
+        let outcome = self.complete(self.comparison, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome,
             crate::XPresentCompleteRouteOutcome {
                 routed: true,
-                mode: XPresentCompletionMode::Copy,
+                mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: Some(expected)
             }
         );
         assert!(
-            matches!(self.channels.protocol.recv_timeout(Duration::from_secs(1)).unwrap(), XClientEvent::PresentCompleteNotify { mode, serial: 99, .. } if mode == XPresentCompletionMode::Copy as u8)
+            matches!(self.channels.protocol.recv_timeout(Duration::from_secs(1)).unwrap(), XClientEvent::PresentCompleteNotify { mode, serial: 99, .. } if mode == AuthorityPresentCompletionMode::Copy as u8)
         );
         assert_eq!(
-            self.complete(self.comparison, XPresentCompletionMode::Copy),
+            self.complete(self.comparison, AuthorityPresentCompletionMode::Copy),
             crate::XPresentCompleteRouteOutcome {
                 routed: false,
-                mode: XPresentCompletionMode::Copy,
+                mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: None
             }
         );
@@ -302,7 +302,7 @@ fn present_layout_comparison_matches_only_the_exact_current_retired_subject() {
     for (index, change) in changes.iter().enumerate() {
         let mut fixture = Fixture::new();
         change(&mut fixture.comparison);
-        let outcome = fixture.complete(fixture.comparison, XPresentCompletionMode::Copy);
+        let outcome = fixture.complete(fixture.comparison, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome.layout_comparison,
             Some(AuthorityLayoutComparisonResult::Rejected),
@@ -330,7 +330,7 @@ fn present_layout_comparison_preserves_idle_first_and_never_changes_wire_modes()
     ));
     assert_eq!(
         fixture
-            .complete(fixture.comparison, XPresentCompletionMode::Copy)
+            .complete(fixture.comparison, AuthorityPresentCompletionMode::Copy)
             .layout_comparison,
         Some(AuthorityLayoutComparisonResult::Matched)
     );
@@ -344,7 +344,10 @@ fn present_layout_comparison_preserves_idle_first_and_never_changes_wire_modes()
             .unwrap()
             .is_empty()
     );
-    for mode in [XPresentCompletionMode::Flip, XPresentCompletionMode::Skip] {
+    for mode in [
+        AuthorityPresentCompletionMode::Flip,
+        AuthorityPresentCompletionMode::Skip,
+    ] {
         let fixture = Fixture::new();
         assert_eq!(
             fixture.complete(fixture.comparison, mode).layout_comparison,
@@ -518,7 +521,7 @@ fn present_layout_comparison_runtime_binding_is_permanent_and_optional_failure_i
             TRANSACTION,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
@@ -561,7 +564,7 @@ fn present_layout_comparison_disconnect_cancels_the_exact_pending_subject() {
             TRANSACTION,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
@@ -569,7 +572,7 @@ fn present_layout_comparison_disconnect_cancels_the_exact_pending_subject() {
         outcome,
         crate::XPresentCompleteRouteOutcome {
             routed: false,
-            mode: XPresentCompletionMode::Copy,
+            mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: None
         }
     );
@@ -711,7 +714,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
             submission.transaction,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
@@ -719,7 +722,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
         outcome,
         crate::XPresentCompleteRouteOutcome {
             routed: true,
-            mode: XPresentCompletionMode::Copy,
+            mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: Some(AuthorityLayoutComparisonResult::Matched)
         }
     );
@@ -727,7 +730,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
     socket.read_exact(&mut event).unwrap();
     assert_eq!(event[0], 35);
     assert_eq!(event[1], crate::X_PRESENT_MAJOR_OPCODE);
-    assert_eq!(event[11], XPresentCompletionMode::Copy as u8);
+    assert_eq!(event[11], AuthorityPresentCompletionMode::Copy as u8);
     assert_eq!(u16::from_le_bytes(event[8..10].try_into().unwrap()), 1);
     drop(socket);
     frontend.wait_for_clients().unwrap();
@@ -838,7 +841,7 @@ fn present_layout_comparison_never_borrows_the_parents_preference_for_a_child() 
             .update_window_allocation_preferences(Fixture::snapshot(comparison)),
         AuthorityAllocationUpdate::Applied
     );
-    let outcome = fixture.complete(comparison, XPresentCompletionMode::Copy);
+    let outcome = fixture.complete(comparison, AuthorityPresentCompletionMode::Copy);
     assert!(outcome.routed);
     assert_eq!(
         outcome.layout_comparison,
@@ -859,7 +862,7 @@ fn a_busy_runtime_rejects_optional_comparison_without_delaying_complete() {
                 TRANSACTION,
                 11,
                 22,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(comparison),
             ))
             .unwrap();
@@ -875,7 +878,7 @@ fn a_busy_runtime_rejects_optional_comparison_without_delaying_complete() {
         outcome,
         crate::XPresentCompleteRouteOutcome {
             routed: true,
-            mode: XPresentCompletionMode::Copy,
+            mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: Some(AuthorityLayoutComparisonResult::Rejected),
         }
     );

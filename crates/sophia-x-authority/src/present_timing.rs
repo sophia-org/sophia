@@ -8,23 +8,6 @@ mod queue;
 pub use queue::*;
 use sophia_protocol::{AuthorityPresentClockSample, AuthorityPresentClockSource};
 
-/// Exact retirement evidence. Historical samples must never advance a clock,
-/// even when the frontend has not seen the native query that superseded them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XPresentRetirementClock {
-    pub sample: AuthorityPresentClockSample,
-    pub historical: bool,
-}
-
-impl From<AuthorityPresentClockSample> for XPresentRetirementClock {
-    fn from(sample: AuthorityPresentClockSample) -> Self {
-        Self {
-            sample,
-            historical: false,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XPresentTimingError {
     InvalidRemainder,

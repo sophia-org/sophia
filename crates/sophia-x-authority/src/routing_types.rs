@@ -6,15 +6,6 @@ use sophia_protocol::{ClientAdmissionId, SurfaceId, TransactionId};
 use crate::{AuthorityClientId, AuthorityOutputUpdateOutcome, XResourceId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
-pub enum XPresentCompletionMode {
-    Copy = 0,
-    Flip = 1,
-    Skip = 2,
-    SuboptimalCopy = 3,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XAuthorityKeyEvent {
     pub keycode: u8,
     pub pressed: bool,

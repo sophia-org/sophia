@@ -82,7 +82,7 @@ fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
                         transaction,
                         u64::from(serial),
                         u64::from(serial),
-                        XPresentCompletionMode::Copy
+                        AuthorityPresentCompletionMode::Copy
                     ),
                     Ok(true)
                 );
@@ -114,7 +114,7 @@ fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
             }
         }
         assert_eq!(
-            broker.route_present_complete(held, 4000, 4000, XPresentCompletionMode::Flip),
+            broker.route_present_complete(held, 4000, 4000, AuthorityPresentCompletionMode::Flip),
             Ok(true)
         );
         assert_eq!(broker.route_present_idle(held), Ok(true));

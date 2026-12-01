@@ -419,7 +419,7 @@ fn route_external_present_feedback(
     }
     let idle = router.route_present_idle(transaction)?;
     let complete =
-        router.route_present_complete(transaction, ust, msc, XPresentCompletionMode::Copy)?;
+        router.route_present_complete(transaction, ust, msc, AuthorityPresentCompletionMode::Copy)?;
     eprintln!(
         "sophia_external_present_smoke schema=1 label={label:?} stage=present_feedback transaction={} complete_routed={complete} idle_routed={idle}",
         transaction.raw(),

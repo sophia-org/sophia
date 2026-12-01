@@ -248,7 +248,7 @@ fn executed_fake_feedback_keeps_service_alive_after_prepared_queue_empties() {
                     ust: 9_100_000,
                     msc: 800
                 },
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()

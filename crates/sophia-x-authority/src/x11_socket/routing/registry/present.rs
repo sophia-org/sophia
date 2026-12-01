@@ -157,7 +157,7 @@ impl XServerFrontendRouteRegistry {
         transaction: TransactionId,
         ust: u64,
         msc: u64,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
     ) -> Result<bool, XServerFrontendRouteError> {
         self.route_present_complete_with_layout(transaction, ust, msc, mode, None)
             .map(|outcome| outcome.routed)
@@ -168,7 +168,7 @@ impl XServerFrontendRouteRegistry {
         transaction: TransactionId,
         ust: u64,
         msc: u64,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_present_complete_on_clock(transaction,
@@ -179,13 +179,13 @@ impl XServerFrontendRouteRegistry {
         &self,
         transaction: TransactionId,
         clock: XPresentCompletionClock,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         // Reallocation advice is decided here from the current transaction and
         // preference state. A caller-supplied mode cannot replace that decision.
         let mode = match mode {
-            XPresentCompletionMode::SuboptimalCopy => XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::SuboptimalCopy => AuthorityPresentCompletionMode::Copy,
             mode => mode,
         };
         let (presentation, layout_comparison, mode, ust, msc) = {
@@ -213,7 +213,7 @@ impl XServerFrontendRouteRegistry {
                 _ => return Err(XServerFrontendRouteError::PresentClockMismatch { transaction }),
             };
             let layout_comparison = comparison.map(|comparison| {
-                let matched = mode == XPresentCompletionMode::Copy
+                let matched = mode == AuthorityPresentCompletionMode::Copy
                     && runtime.as_ref().is_some_and(|runtime| {
                         presentation.allocation_subject.is_some_and(|subject| {
                             runtime.compare_present_layout(subject, comparison)
@@ -244,7 +244,7 @@ impl XServerFrontendRouteRegistry {
                     },
                 );
             let mode = if advise {
-                XPresentCompletionMode::SuboptimalCopy
+                AuthorityPresentCompletionMode::SuboptimalCopy
             } else {
                 mode
             };

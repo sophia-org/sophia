@@ -173,7 +173,7 @@ impl XServerFrontendProtocolRouter {
         &self,
         transaction: TransactionId,
         sample: crate::AuthorityPresentClockSample,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry.route_bound_present_complete(transaction, sample, mode, comparison)
@@ -188,8 +188,8 @@ impl XServerFrontendProtocolRouter {
         &self,
         transaction: TransactionId,
         retirement: (u64, u64),
-        samples: impl Iterator<Item = crate::XPresentRetirementClock> + Clone,
-        mode: XPresentCompletionMode,
+        samples: impl Iterator<Item = crate::AuthorityPresentRetirementClock> + Clone,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         self.registry.retain_retirement_clock(transaction, samples.clone())?;
@@ -202,7 +202,7 @@ impl XServerFrontendProtocolRouter {
         transaction: TransactionId,
         ust: u64,
         msc: u64,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry
@@ -214,7 +214,7 @@ impl XServerFrontendProtocolRouter {
         transaction: TransactionId,
         ust: u64,
         msc: u64,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
     ) -> Result<bool, XServerFrontendRouteError> {
         self.registry
             .route_present_complete(transaction, ust, msc, mode)
@@ -897,7 +897,7 @@ impl XServerFrontendRouteBroker {
         transaction: TransactionId,
         ust: u64,
         msc: u64,
-        mode: XPresentCompletionMode,
+        mode: AuthorityPresentCompletionMode,
     ) -> Result<bool, XServerFrontendRouteError> {
         self.registry
             .route_present_complete(transaction, ust, msc, mode)

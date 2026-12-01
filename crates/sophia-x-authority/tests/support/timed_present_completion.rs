@@ -78,7 +78,7 @@ fn execution_freezes_the_offset_and_idle_does_not_release_completion_demand() {
             .route_clocked_present_complete(
                 transaction,
                 sample(1, 11),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()
@@ -98,7 +98,7 @@ fn execution_freezes_the_offset_and_idle_does_not_release_completion_demand() {
             .route_clocked_present_complete(
                 successor,
                 sample(2, 802),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()
@@ -119,7 +119,7 @@ fn execution_freezes_the_offset_and_idle_does_not_release_completion_demand() {
             .route_clocked_present_complete(
                 successor,
                 sample(2, 802),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()
@@ -153,7 +153,12 @@ fn complete(
 ) -> bool {
     f.broker
         .protocol_router()
-        .route_clocked_present_complete(transaction, sample, XPresentCompletionMode::Copy, None)
+        .route_clocked_present_complete(
+            transaction,
+            sample,
+            AuthorityPresentCompletionMode::Copy,
+            None,
+        )
         .unwrap()
         .routed
 }
@@ -201,7 +206,7 @@ fn saved_chosen_head_sample_survives_later_queries_and_does_not_release_idle() {
             transaction,
             800_000,
             800,
-            XPresentCompletionMode::Copy
+            AuthorityPresentCompletionMode::Copy
         ),
         Err(XServerFrontendRouteError::PresentClockMismatch { transaction })
     );
@@ -710,7 +715,7 @@ fn racing_retirements_and_clock_observers_deliver_one_completion() {
                 .route_clocked_present_complete(
                     transaction,
                     sample(1, 11),
-                    XPresentCompletionMode::Copy,
+                    AuthorityPresentCompletionMode::Copy,
                     None,
                 )
                 .unwrap()
@@ -722,7 +727,7 @@ fn racing_retirements_and_clock_observers_deliver_one_completion() {
                 .route_clocked_present_complete(
                     transaction,
                     sample(1, 11),
-                    XPresentCompletionMode::Copy,
+                    AuthorityPresentCompletionMode::Copy,
                     None,
                 )
                 .unwrap()

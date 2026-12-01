@@ -4,6 +4,6 @@ use sophia_protocol::AuthorityLayoutComparisonResult;
 pub struct XPresentCompleteRouteOutcome {
     pub routed: bool,
     /// Effective completion mode after current frontend validation.
-    pub mode: crate::XPresentCompletionMode,
+    pub mode: crate::AuthorityPresentCompletionMode,
     pub layout_comparison: Option<AuthorityLayoutComparisonResult>,
 }
