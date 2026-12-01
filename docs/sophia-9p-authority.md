@@ -12,11 +12,13 @@ later milestone and is not activated by that work.
 
 The [one-core decision accepted on 2026-10-09](notes/decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
 requires this frontend to use the shared `sophia-9p` core as an export. The
-scaffold's separate codec and FUSE service claim describe unfinished code,
-not the target architecture. t321 first names the existing authority exchange
-records in `sophia-protocol`; t316 then replaces the scaffold's codec without
-adding an application API. An operator screenshot does not depend on either
-step: its recipient can be a generic client of the portal export.
+checked-in crate now does: it has no codec of its own and attaches through the
+core's `Export` trait. It serves one empty, read-only root for each connection
+the owner has admitted, refuses a connection without an admission, and stops
+serving attached fids when the admission is revoked. No application API,
+content format or input contract exists in it, and nothing in Session listens
+for it. An operator screenshot does not depend on this frontend: its
+recipient can be a generic client of the portal export.
 
 ## Purpose and scope
 

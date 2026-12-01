@@ -366,6 +366,28 @@ device-free test; the
 and separate-codec text; no application API, content format or input
 contract is added.
 
+### Result, November 30
+
+The scaffold at `8d63ea20f` serves an empty, read-only directory through
+the core's `Export` trait. It removes the crate-local wire codec and the
+window, content and input sketch. Only the scaffold's former smoke test
+used that sketch.
+
+The owner supplies a trusted `ClientAdmissionContext` for a specific
+connection. Client claims in Tattach cannot select a different root.
+During review, the socketpair test showed that revocation also forgot
+the transport's identity. The correction at `ff929a1b7` keeps that identity
+until disconnect. Revocation denies future attaches and operations on
+existing fids. Renewing the same admission gets a fresh epoch. Rebinding
+the transport to a different client or namespace is refused.
+
+The device-free `served_root` tests exercise those cases through the
+core's Unix server. The focused core and export suites passed with all
+features enabled. The default offline workspace suite passed on the merge
+tree. Receipts are under `~/.local/state/sophia/t316/`.
+The application API, content format, input contract and Session listener
+remain outside this scaffold.
+
 ## t321
 
 Name the protocol authority contract once. The records the session exchanges

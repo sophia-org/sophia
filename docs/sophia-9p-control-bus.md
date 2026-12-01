@@ -51,9 +51,9 @@ negotiation, bounded records and role-specific lifecycle rules. KDL describes
 its schemas; ordinary role messages are binary, not KDL text. Independent
 clients need not link Sophia libraries or generated bindings.
 
-The checked-in `sophia-9p-authority` crate is a scaffold. Its message and tree
-handlers do not establish Linux 9P2000.L conformance, an integrated application
-frontend, or a replacement WM/shell/control service. Existing clients and wire
+The checked-in `sophia-9p-authority` crate is a scaffold: an export on the
+shared core that serves an empty root to an admitted connection. It is not an
+integrated application frontend or a replacement WM/shell/control service. Existing clients and wire
 contracts remain supported until their replacements pass the migration criteria.
 
 Separately, `sophia-9p` supplies the bounded shared codec and connection core,

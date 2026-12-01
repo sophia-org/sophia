@@ -18,7 +18,9 @@
 //! they come from the Rust desktop SDK's `sophia-9p-records`, and the clients
 //! themselves live in its `sophia-9p-client`, never in this crate.
 //!
-//! The older `sophia-9p-authority` scaffold is unrelated and unused.
+//! `sophia-9p-authority` is the application frontend's export on this core.
+//! It is a scaffold: one empty root per admitted connection, with no
+//! application API yet.
 
 pub mod authentication;
 #[cfg(test)]
