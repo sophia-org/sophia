@@ -58,8 +58,8 @@ fn x11_dispatch_accepts_destroy_window_for_known_namespace_window() {
     assert_eq!(runtime.window_count(), 0);
     assert_eq!(runtime.resource_count(), 0);
     assert_eq!(
-        XAuthorityObservedTransactionBatch::from_dispatch_result(&destroy),
-        Some(XAuthorityObservedTransactionBatch {
+        sophia_x_authority::observed_batch_from_dispatch_result(&destroy),
+        Some(AuthorityObservedTransactionBatch {
             client: None,
             admission: None,
             surface_routes: Vec::new(),

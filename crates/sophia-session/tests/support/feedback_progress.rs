@@ -333,7 +333,7 @@ struct FeedbackClient {
     event_id: u32,
     _frontend: FeedbackFrontend,
     // Resource teardown may publish observations while the frontend joins.
-    observed: mpsc::Receiver<sophia_x_authority::XAuthorityObservedTransactionBatch>,
+    observed: mpsc::Receiver<sophia_protocol::AuthorityObservedTransactionBatch>,
 }
 
 impl FeedbackClient {
@@ -446,7 +446,7 @@ impl FeedbackClient {
         &mut self,
         serial: u32,
         options: u32,
-    ) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+    ) -> sophia_protocol::AuthorityObservedTransactionBatch {
         let mut present = request(X_PRESENT_MAJOR_OPCODE, 1, 72);
         put(&mut present, 4, self.window);
         put(&mut present, 8, self.pixmap);

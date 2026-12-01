@@ -64,7 +64,7 @@ fn override_redirect_window_is_reported_as_client_positioned() {
             ..
         })]
     ));
-    let observed = XAuthorityObservedTransactionBatch::from_dispatch_result(&created).unwrap();
+    let observed = sophia_x_authority::observed_batch_from_dispatch_result(&created).unwrap();
     assert!(matches!(
         observed.surface_presentations.as_slice(),
         [presentation]

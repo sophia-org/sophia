@@ -358,7 +358,7 @@ fn same_iteration_software_admission_release_replaces_original_observation() {
         timeout_msec: 250,
         previous_committed_generation: 0,
     };
-    let software_present = sophia_x_authority::XAuthoritySoftwarePresentSubmission {
+    let software_present = sophia_protocol::AuthoritySoftwarePresentSubmission {
         transaction,
         surface,
         acquire_fence: None,

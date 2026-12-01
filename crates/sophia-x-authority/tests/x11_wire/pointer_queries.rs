@@ -16,7 +16,7 @@ mod pointer_queries {
         acks: mpsc::Receiver<XAuthorityClientControlAck>,
         owners: std::collections::BTreeMap<SurfaceId, AuthorityClientId>,
         deliveries: mpsc::Receiver<XAuthorityClientInputDelivery>,
-        transactions: mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+        transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
         clients: u32,

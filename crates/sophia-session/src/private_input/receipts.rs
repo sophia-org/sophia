@@ -11,9 +11,8 @@
 
 use std::time::Duration;
 
-use sophia_x_authority::{
-    XAuthorityClientControlAck, XAuthorityClientInputDelivery, XAuthorityObservedTransactionBatch,
-};
+use sophia_protocol::AuthorityObservedTransactionBatch;
+use sophia_x_authority::{XAuthorityClientControlAck, XAuthorityClientInputDelivery};
 
 use super::handle::{PrivateInputHandle, PrivateInputUnavailable};
 
@@ -265,7 +264,7 @@ impl PrivateInputHandle {
     /// DRAINED, NEVER PROBED AWAY. Each call returns what is queued and leaves
     /// nothing behind; asking whether anything is there is the same act as
     /// taking it, so there is no separate question that consumes.
-    pub fn drain_transactions(&self) -> Vec<XAuthorityObservedTransactionBatch> {
+    pub fn drain_transactions(&self) -> Vec<AuthorityObservedTransactionBatch> {
         self.runtime
             .transactions
             .lock()
@@ -277,7 +276,7 @@ impl PrivateInputHandle {
     pub fn drain_transactions_within(
         &self,
         within: Duration,
-    ) -> Vec<XAuthorityObservedTransactionBatch> {
+    ) -> Vec<AuthorityObservedTransactionBatch> {
         self.drain_transactions_limited(within, PRIVATE_INPUT_DRAIN_BOUND)
     }
 
@@ -291,7 +290,7 @@ impl PrivateInputHandle {
         &self,
         within: Duration,
         limit: usize,
-    ) -> Vec<XAuthorityObservedTransactionBatch> {
+    ) -> Vec<AuthorityObservedTransactionBatch> {
         self.try_drain_transactions_limited(within, limit)
             .unwrap_or_default()
     }
@@ -307,7 +306,7 @@ impl PrivateInputHandle {
         &self,
         within: Duration,
         limit: usize,
-    ) -> Result<Vec<XAuthorityObservedTransactionBatch>, PrivateInputUnavailable> {
+    ) -> Result<Vec<AuthorityObservedTransactionBatch>, PrivateInputUnavailable> {
         let limit = limit.min(PRIVATE_INPUT_DRAIN_BOUND);
         if limit == 0 {
             return Ok(Vec::new());

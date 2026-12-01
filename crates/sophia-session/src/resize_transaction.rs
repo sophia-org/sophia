@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use sophia_engine::{SafeSurfaceObservation, SurfacePresentationAdmissionState};
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::{LayerSnapshot, Size, SurfaceId, SurfaceTransactionKey, TransactionId};
-use sophia_x_authority::XAuthorityObservedTransactionBatch;
 
 pub use sophia_engine::{
     LayoutEpochCoordinator as ResizeRollbackCoordinator,
@@ -177,9 +177,9 @@ impl ResizeVisualCommitTracker {
 /// what it was presented into -- are measurements it owns, and a layout that
 /// moved underneath them does not change either one.
 pub fn project_authority_batch_onto_layout(
-    mut batch: XAuthorityObservedTransactionBatch,
+    mut batch: AuthorityObservedTransactionBatch,
     layers: &BTreeMap<SurfaceId, LayerSnapshot>,
-) -> XAuthorityObservedTransactionBatch {
+) -> AuthorityObservedTransactionBatch {
     for transaction in &mut batch.transactions {
         if let Some(layer) = layers.get(&transaction.surface) {
             transaction.target_geometry = layer.geometry;

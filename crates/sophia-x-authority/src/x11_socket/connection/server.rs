@@ -42,7 +42,7 @@ pub fn run_x11_core_socket_server_traced(
 pub fn run_x11_core_socket_server_channel(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    sender: SyncSender<AuthorityObservedTransactionBatch>,
 ) -> Result<(), X11SetupSocketError> {
     run_x11_core_socket_server_traced(path, namespace, move |trace| {
         try_emit_x_authority_observation(&sender, &trace)
@@ -122,7 +122,7 @@ pub fn run_x11_core_socket_server_once_config_traced_with_idle_timeout(
 pub fn run_x11_core_socket_server_once_channel(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    sender: SyncSender<AuthorityObservedTransactionBatch>,
 ) -> Result<(), X11SetupSocketError> {
     run_x11_core_socket_server_once_with_trace_observer(path, namespace, None, move |trace| {
         try_emit_x_authority_observation(&sender, &trace)
@@ -135,7 +135,7 @@ pub fn run_x11_core_socket_server_once_channel(
 pub fn run_x11_core_socket_server_once_channels(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     input_receiver: Receiver<XAuthorityInputEvent>,
 ) -> Result<(), X11SetupSocketError> {
     let listener = bind_x11_core_socket_server(path)?;
@@ -171,7 +171,7 @@ pub fn run_x11_core_socket_server_once_channels(
 pub fn run_x11_core_socket_server_once_session_channels(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     input_receiver: Receiver<XAuthorityClientInputEvent>,
     control_receiver: Receiver<XAuthorityClientControlCommand>,
     control_ack_sender: SyncSender<XAuthorityClientControlAck>,
@@ -225,7 +225,7 @@ pub fn run_x11_core_socket_server_once_session_channels(
 pub fn run_x11_core_socket_server_once_routed(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     mut broker: XServerFrontendRouteBroker,
 ) -> Result<(), X11SetupSocketError> {
     let config = XServerFrontendConfig::new(path.as_ref().to_path_buf(), namespace)?;
@@ -266,7 +266,7 @@ pub fn run_x11_core_socket_server_once_routed(
 #[cfg(unix)]
 pub fn run_x_server_frontend_routed_until_stopped(
     config: XServerFrontendConfig,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     broker: XServerFrontendRouteBroker,
     service_commands: Receiver<XServerFrontendServiceCommand>,
 ) -> Result<(), X11SetupSocketError> {
@@ -286,7 +286,7 @@ include!("server/generated_egress.rs");
 #[cfg(unix)]
 pub fn run_x_server_frontend_routed_until_stopped_with_backpressure_observer(
     config: XServerFrontendConfig,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     mut broker: XServerFrontendRouteBroker,
     service_commands: Receiver<XServerFrontendServiceCommand>,
     backpressure_observer: Arc<XAuthorityBackpressureObserver>,
@@ -319,7 +319,7 @@ pub fn run_x_server_frontend_routed_until_stopped_with_backpressure_observer(
             worker_egress.cancel();
             return Err(X11SetupSocketError::new("X11 dispatch ended with unpublished authority effects"));
         }
-        let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace);
+        let batch = crate::observed_batch_from_dispatch_observation(&trace);
         if let Some(clipboard) = &clipboard
             && let Some(response) = &trace.result.response {
             for command in &response.portal_commands {
@@ -458,7 +458,7 @@ fn trace_x_authority_backpressure(event: XAuthorityBackpressureTelemetry) {
 pub fn run_x11_core_socket_server_routed_until_stopped(
     path: impl AsRef<Path>,
     namespace: NamespaceId,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     broker: XServerFrontendRouteBroker,
     service_commands: Receiver<XServerFrontendServiceCommand>,
 ) -> Result<(), X11SetupSocketError> {

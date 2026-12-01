@@ -295,12 +295,12 @@ fn inset_content_retirement_commits_its_distinct_outer_layout_extent() {
         })
     );
 }
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::{AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate};
 use sophia_protocol::{
     AuthorityKind, BufferSource, LayerSnapshot, Rect, Region, ResizeSyncCapability, Size,
     SurfaceId, SurfaceTransaction, SurfaceTransactionReadiness, TransactionId, Transform,
 };
-use sophia_x_authority::XAuthorityObservedTransactionBatch;
 
 fn size(width: i32, height: i32) -> Size {
     Size { width, height }
@@ -441,7 +441,7 @@ fn resize_projection_preserves_generation_chain_and_cpu_updates() {
         generation: 91,
         bytes: Arc::new(vec![1; 640 * 800 * 4]),
     });
-    let batch = XAuthorityObservedTransactionBatch {
+    let batch = AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

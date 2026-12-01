@@ -69,7 +69,7 @@ fn retained_pixels_cannot_return_a_withdrawn_dialog_to_the_wm_snapshot() {
     let mut hidden_update =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(3));
     hidden_update.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: intent.role,
             kind: intent.surface_kind,

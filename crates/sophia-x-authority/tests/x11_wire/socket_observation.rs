@@ -569,7 +569,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
     assert!(batch.surface_routes.is_empty());
     routes.observe(&batch).unwrap();
     assert!(routes.is_empty());
-    routes.observe(&XAuthorityObservedTransactionBatch {
+    routes.observe(&AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

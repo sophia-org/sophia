@@ -77,7 +77,7 @@ impl PersistentLiveLayout {
     /// change, which is a lifecycle event and rare.
     fn batch_can_end_input_eligibility(
         &self,
-        batch: &sophia_x_authority::XAuthorityObservedTransactionBatch,
+        batch: &sophia_protocol::AuthorityObservedTransactionBatch,
     ) -> bool {
         !batch.removed_surfaces.is_empty()
             || batch.surface_presentations.iter().any(|presentation| {
@@ -169,8 +169,8 @@ fn reconcile_live_layout_progress(
 
 fn wm_update_coordinator_batch(
     transaction: TransactionId,
-) -> XAuthorityObservedTransactionBatch {
-    XAuthorityObservedTransactionBatch {
+) -> AuthorityObservedTransactionBatch {
+    AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

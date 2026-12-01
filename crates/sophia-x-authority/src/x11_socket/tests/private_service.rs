@@ -580,7 +580,7 @@ struct Launched {
     finished: Receiver<()>,
     handles: Handles,
     commands: SyncSender<XServerFrontendServiceCommand>,
-    transactions: Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: Receiver<AuthorityObservedTransactionBatch>,
 }
 
 /// Start a service over a pre-built frontend and hand its registry and raster

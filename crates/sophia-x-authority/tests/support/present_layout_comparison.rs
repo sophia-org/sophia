@@ -209,7 +209,7 @@ impl Fixture {
         let sophia_protocol::BufferSource::DmaBuf { handle } = transaction.target_buffer() else {
             panic!("expected DMA Present")
         };
-        let present = XAuthorityPresentSubmission {
+        let present = AuthorityPresentSubmission {
             transaction: response.transaction,
             surface: transaction.surface,
             buffer: BufferHandle::from_raw(handle),
@@ -803,7 +803,7 @@ fn present_layout_comparison_never_borrows_the_parents_preference_for_a_child() 
         let mut runtime = fixture.state.runtime.lock().unwrap();
         create_window(&mut runtime, parent, parent_surface);
         runtime.set_window_parent(NS, WINDOW, parent).unwrap();
-        let present = XAuthorityPresentSubmission {
+        let present = AuthorityPresentSubmission {
             transaction: TRANSACTION,
             surface: parent_surface,
             buffer: fixture.comparison.buffer,

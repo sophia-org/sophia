@@ -24,7 +24,7 @@ fn saw_draw_wait(seen: &SeenTelemetry, from: usize, drawn: RasterFixture) -> boo
 /// no evidence of present backpressure. Do not drain after observing this.
 fn draw_and_learn_surface(
     client: &mut UnixStream,
-    transactions: &Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: &Receiver<AuthorityObservedTransactionBatch>,
     seen: &SeenTelemetry,
 ) -> RasterFixture {
     let window: u32 = 0x0020_0d01;
@@ -512,7 +512,7 @@ fn a_cancelled_submission_keeps_its_batch_in_the_slot() {
     // A DIRECT EGRESS SEAM, labelled as such. Cancellation is already
     // published when the submission is attempted; the wait ends, the
     // envelope and its batch stay where the owner can reach them.
-    let (transaction_sender, transactions) = sync_channel::<XAuthorityObservedTransactionBatch>(1);
+    let (transaction_sender, transactions) = sync_channel::<AuthorityObservedTransactionBatch>(1);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let egress = XAuthorityOrderedEgress::new(
         transaction_sender,
@@ -521,7 +521,7 @@ fn a_cancelled_submission_keeps_its_batch_in_the_slot() {
     );
     // A batch with nothing in it but its identity: the seam is about custody
     // of the envelope, not about what the batch carries.
-    let batch = XAuthorityObservedTransactionBatch {
+    let batch = AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

@@ -7,7 +7,7 @@ pub(super) struct ExplicitPointerGrabQueue {
 }
 
 impl ExplicitPointerGrabQueue {
-    pub(super) fn account(&mut self, batch: &XAuthorityObservedTransactionBatch) {
+    pub(super) fn account(&mut self, batch: &AuthorityObservedTransactionBatch) {
         // Only actual socket observations can certify a socket prerequisite.
         // WM coordinator ticks share TransactionId but are not this stream.
         if batch.client.is_some() {

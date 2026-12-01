@@ -20,7 +20,7 @@ impl PersistentLiveLayout {
 
     fn observe_authority_batch(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
     ) -> LiveAuthorityLayoutObservation {
         let mut output_reservations_changed = false;
         let mut admission_group_error = None;

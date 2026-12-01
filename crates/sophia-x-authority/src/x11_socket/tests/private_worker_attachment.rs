@@ -284,7 +284,7 @@ struct AttachedLaunch {
     finished: Receiver<()>,
     handles: Handles,
     commands: SyncSender<XServerFrontendServiceCommand>,
-    transactions: Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: Receiver<AuthorityObservedTransactionBatch>,
 }
 
 /// Run the crate-internal serve over a real private frontend on a launch

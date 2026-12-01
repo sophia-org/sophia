@@ -175,7 +175,7 @@ fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     observed.client = Some(client);
     add_test_surface_route(&mut observed, surface, client);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -205,7 +205,7 @@ fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     observed.transactions.push(pixels);
     observed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(12),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(45),
@@ -336,7 +336,7 @@ fn released_admission_precedes_newer_same_surface_current_batch() {
             BufferSource::DmaBuf { handle: 367 },
         )],
         cpu_buffer_updates: Vec::new(),
-        present_submissions: vec![sophia_x_authority::XAuthorityPresentSubmission {
+        present_submissions: vec![sophia_protocol::AuthorityPresentSubmission {
             transaction: admitted_transaction,
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(367),
@@ -468,7 +468,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     add_test_surface_route(&mut observed, surface, client);
     observed.presentation_intents.push(intent);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: intent.role,
             kind: intent.surface_kind,
@@ -487,7 +487,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     observed.transactions.push(pixels);
     observed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: pixel_transaction,
             surface,
             buffer,
@@ -635,7 +635,7 @@ fn recovery_cannot_publish_admission_chrome_from_retained_size_without_pixels() 
     add_test_surface_route(&mut observed, surface, client);
     observed.presentation_intents.push(intent);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: intent.role,
             kind: intent.surface_kind,
@@ -777,7 +777,7 @@ fn selected_present_settles_older_present_group_without_committing_it() {
         });
         present
             .present_submissions
-            .push(sophia_x_authority::XAuthorityPresentSubmission {
+            .push(sophia_protocol::AuthorityPresentSubmission {
                 transaction,
                 surface,
                 buffer,
@@ -816,7 +816,7 @@ fn pre_admission_group_with_mixed_transaction_identity_fails_closed() {
     intent.client = Some(client);
     add_test_surface_route(&mut intent, surface, client);
     intent.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -856,7 +856,7 @@ fn pre_admission_group_with_mixed_transaction_identity_fails_closed() {
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(31));
     malformed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(32),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(1),

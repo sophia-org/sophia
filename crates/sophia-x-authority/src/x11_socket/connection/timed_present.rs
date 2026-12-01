@@ -167,7 +167,7 @@ fn execute_timed_present(
         .map_err(|_| X11SetupSocketError::new("timed Present execution ticket invalid"))?
         .expect("preparation cannot disappear while runtime is locked");
     let accepted = execution.response.outcome == crate::XAuthorityResponseOutcome::Accepted;
-    let mut batch = XAuthorityObservedTransactionBatch::from_authority_response(&execution.response);
+    let mut batch = crate::observed_batch_from_authority_response(&execution.response);
     batch.client = Some(reservation.client);
     batch.admission = reservation.admission;
     batch.cpu_buffer_updates = runtime.take_cpu_buffer_updates();
@@ -177,7 +177,7 @@ fn execute_timed_present(
         assert_eq!(update.surface, surface, "timed Present changed a different surface");
         match update.target_buffer() {
             sophia_protocol::BufferSource::DmaBuf { handle } => {
-                let present = XAuthorityPresentSubmission {
+                let present = AuthorityPresentSubmission {
                     transaction, surface, buffer: sophia_protocol::BufferHandle::from_raw(handle),
                     x_offset: child_x.saturating_add(i32::from(execution.offset.0)),
                     y_offset: child_y.saturating_add(i32::from(execution.offset.1)),
@@ -186,7 +186,7 @@ fn execute_timed_present(
                 batch.present_submissions.push(present);
             }
             sophia_protocol::BufferSource::CpuBuffer { .. } => {
-                batch.software_present_submissions.push(crate::XAuthoritySoftwarePresentSubmission {
+                batch.software_present_submissions.push(crate::AuthoritySoftwarePresentSubmission {
                     transaction, surface, acquire_fence: execution.fences.wait,
                     idle_fence: execution.fences.idle,
                 });

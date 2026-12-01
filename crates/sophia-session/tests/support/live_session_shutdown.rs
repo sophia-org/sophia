@@ -4,8 +4,8 @@ use super::super::shutdown::{
     AuthorityWorkWait, disconnect_frontend_for_drain, take_authority_work,
 };
 use super::super::{
-    AuthorityIngressState, SessionQuiescence, SessionQuiescenceDecision, SessionQuiescenceSnapshot,
-    XAuthorityObservedTransactionBatch, XServerFrontendServiceCommand,
+    AuthorityIngressState, AuthorityObservedTransactionBatch, SessionQuiescence,
+    SessionQuiescenceDecision, SessionQuiescenceSnapshot, XServerFrontendServiceCommand,
     drain_queued_authority_batches, observe_authority_ingress, stop_frontend_intake,
 };
 use sophia_protocol::TransactionId;
@@ -171,7 +171,7 @@ fn known_closed_ingress_is_not_polled_again() {
     );
 }
 
-fn batch(transaction: u64) -> XAuthorityObservedTransactionBatch {
+fn batch(transaction: u64) -> AuthorityObservedTransactionBatch {
     super::super::wm_update_coordinator_batch(TransactionId::from_raw(transaction))
 }
 

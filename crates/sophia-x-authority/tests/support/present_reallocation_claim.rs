@@ -30,7 +30,7 @@ fn subject(
             PRESENTER.raw(),
             window,
             PIXMAP,
-            &XAuthorityPresentSubmission {
+            &AuthorityPresentSubmission {
                 transaction: response.transaction,
                 surface: published.surface,
                 buffer: BufferHandle::from_raw(handle),

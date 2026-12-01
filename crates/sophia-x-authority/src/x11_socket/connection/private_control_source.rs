@@ -32,7 +32,7 @@ struct PrivateControlTeardown {
     /// publication. Kept on failure, including its selection/renderer duties.
     removed: Option<PrivateControlRemovalReceipt>,
     properties_removed: bool,
-    pending_publication: Option<XAuthorityObservedTransactionBatch>,
+    pending_publication: Option<AuthorityObservedTransactionBatch>,
     publication_started: bool,
     finished: bool,
 }
@@ -159,7 +159,7 @@ impl PrivateControlClientSource {
             ));
         }
         held.pending_publication =
-            XAuthorityObservedTransactionBatch::from_dispatch_observation(observation);
+            crate::observed_batch_from_dispatch_observation(observation);
         held.publication_started = true;
         Ok(())
     }

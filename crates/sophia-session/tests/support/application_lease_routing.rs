@@ -52,8 +52,9 @@ fn add_surface(
             client,
             admission: Some(admission),
         });
-    batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    batch
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::ClientPositioned,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -67,8 +68,7 @@ fn add_surface(
                 max_size: None,
             },
             generation: 1,
-        },
-    );
+        });
     assert!(!layout.observe_authority_batch(&batch).client_route_invalid);
     LayerSnapshot {
         surface,

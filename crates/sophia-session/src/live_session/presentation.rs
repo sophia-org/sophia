@@ -391,7 +391,7 @@ impl XPresentSessionObserver {
 }
 
 fn production_authority_batch(
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     released_admission_groups: &[LiveAdmissionAuthorityGroup],
     layout: &PersistentLiveLayout,
 ) -> Result<LiveProductionAuthorityBatch, &'static str> {
@@ -526,7 +526,7 @@ fn production_authority_batch(
 
 fn production_software_present_submission(
     transactions: &[sophia_protocol::SurfaceTransaction],
-    submission: sophia_x_authority::XAuthoritySoftwarePresentSubmission,
+    submission: sophia_protocol::AuthoritySoftwarePresentSubmission,
     layout: &PersistentLiveLayout,
 ) -> Result<sophia_backend_live::LiveProductionSoftwarePresentSubmission, &'static str> {
     let mut candidates = transactions.iter().filter(|transaction| {

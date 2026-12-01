@@ -70,7 +70,7 @@ fn live_transaction_observed_size(
 
 fn live_transaction_visual_evidence(
     transaction: &SurfaceTransaction,
-    batch: &sophia_x_authority::XAuthorityObservedTransactionBatch,
+    batch: &sophia_protocol::AuthorityObservedTransactionBatch,
 ) -> sophia_engine::SurfaceVisualEvidence {
     let presented = match transaction.target_buffer() {
         sophia_protocol::BufferSource::DmaBuf { handle } => batch

@@ -1,6 +1,6 @@
 struct SessionLoopChannels<'a> {
     portal_fence: &'a sophia_portal::execution_fence::PortalExecutionFence,
-    authority: &'a Receiver<XAuthorityObservedTransactionBatch>,
+    authority: &'a Receiver<AuthorityObservedTransactionBatch>,
     input: &'a XAuthorityRoutedInputSender,
     control: &'a XServerFrontendControlRouter,
     raster: &'a sophia_x_authority::XServerFrontendRasterRouter,
@@ -62,7 +62,7 @@ struct SessionLoopStartup<'a> {
     input_proof_result: Option<&'a LiveInputProofResult>,
     client_stdout_capture: Option<&'a LiveClientStdoutCapture>,
     require_startup_focus: bool,
-    initial_authority_batch: Option<XAuthorityObservedTransactionBatch>,
+    initial_authority_batch: Option<AuthorityObservedTransactionBatch>,
     output_notifications: usize,
     xtest_evidence: Arc<x_frontend::xtest::LiveXTestEvidence>,
     xtest_scene: Arc<x_frontend::xtest::LiveXTestPointerScene>,

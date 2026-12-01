@@ -51,7 +51,7 @@ fn occupied_outputs() -> (
                 admission: None,
             });
         batch.surface_presentations.push(
-            sophia_x_authority::XAuthoritySurfacePresentationObservation {
+            sophia_protocol::AuthoritySurfacePresentationObservation {
                 surface,
                 role: SurfacePresentationRole::PolicyManaged,
                 kind: LayoutNodeKind::Toplevel,

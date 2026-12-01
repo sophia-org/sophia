@@ -166,7 +166,7 @@ fn drive_routed_service(
                                     response.identity.source_content_generation,
                                 );
                                 let batch =
-                                    XAuthorityObservedTransactionBatch::from_raster_response(
+                                    crate::observed_batch_from_raster_response(
                                         *response,
                                     );
                                 generated_egress.insert(kind,
@@ -625,7 +625,7 @@ impl Drop for PrivateServiceCollection<'_, '_> {
 #[allow(clippy::too_many_arguments)] // Separate durable and same-thread owners are mandatory.
 pub fn run_x_server_frontend_private_until_stopped(
     config: XServerFrontendConfig,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     parts: PrivateFrontendParts,
     owner: &PrivateServiceOwner,
     execution: &mut PrivateServiceExecutionKeeper,
@@ -666,7 +666,7 @@ pub fn run_x_server_frontend_private_until_stopped(
 #[cfg(unix)]
 pub struct PrivateServiceBinding {
     pub config: XServerFrontendConfig,
-    pub transactions: SyncSender<XAuthorityObservedTransactionBatch>,
+    pub transactions: SyncSender<AuthorityObservedTransactionBatch>,
     pub commands: Receiver<XServerFrontendServiceCommand>,
     pub producers: PrivateProducerPort,
     pub backpressure: Arc<XAuthorityBackpressureObserver>,
@@ -729,7 +729,7 @@ pub(crate) fn serve_private_frontend_until_stopped(
     service: &PrivateServiceLease<'_>,
     execution: &mut PrivateServiceExecutionKeeper,
     config: XServerFrontendConfig,
-    transaction_sender: SyncSender<XAuthorityObservedTransactionBatch>,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     service_commands: Receiver<XServerFrontendServiceCommand>,
     mut producers: PrivateProducerPort,
     backpressure_observer: Arc<XAuthorityBackpressureObserver>,
@@ -811,7 +811,7 @@ pub(crate) fn serve_private_frontend_until_stopped(
                 "X11 dispatch ended with unpublished authority effects",
             ));
         }
-        let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace);
+        let batch = crate::observed_batch_from_dispatch_observation(&trace);
         let receipt = batch.as_ref().map(|batch| batch.transaction);
         worker_egress.submit_blocking(XAuthorityBoundedEgressEnvelope::new(
             trace.transaction,

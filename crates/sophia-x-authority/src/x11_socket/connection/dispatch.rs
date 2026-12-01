@@ -2645,7 +2645,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             if transaction.surface != surface {
                                 return None;
                             }
-                            Some(XAuthorityPresentSubmission {
+                            Some(AuthorityPresentSubmission {
                                 transaction: response.transaction,
                                 surface: transaction.surface,
                                 buffer: sophia_protocol::BufferHandle::from_raw(handle),
@@ -2681,7 +2681,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             ) {
                                 return None;
                             }
-                            Some(crate::XAuthoritySoftwarePresentSubmission {
+                            Some(crate::AuthoritySoftwarePresentSubmission {
                                 transaction: response.transaction,
                                 surface: transaction.surface,
                                 acquire_fence: wait_fence.and_then(|fence| {

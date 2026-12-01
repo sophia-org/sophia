@@ -496,7 +496,7 @@ pub(super) struct LifecycleService {
     pub(super) owner: Arc<PrivateServiceOwner>,
     pub(super) access: PrivateProducerAccess,
     pub(super) commands: Option<SyncSender<XServerFrontendServiceCommand>>,
-    pub(super) transactions: Receiver<XAuthorityObservedTransactionBatch>,
+    pub(super) transactions: Receiver<AuthorityObservedTransactionBatch>,
     pub(super) acks: Receiver<XAuthorityClientControlAck>,
     pub(super) deliveries: Receiver<XAuthorityClientInputDelivery>,
     pub(super) raster: XServerFrontendRasterRouter,

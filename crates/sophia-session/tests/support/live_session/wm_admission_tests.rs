@@ -169,8 +169,9 @@ fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
         height: 64,
     };
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(20));
-    batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    batch
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -184,8 +185,7 @@ fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
                 max_size: None,
             },
             generation: 1,
-        },
-    );
+        });
     batch
         .presentation_intents
         .push(sophia_protocol::SurfacePresentationIntent {
@@ -239,7 +239,7 @@ fn pre_admission_group_queue_fails_closed_at_its_fixed_capacity() {
         });
         present
             .present_submissions
-            .push(sophia_x_authority::XAuthorityPresentSubmission {
+            .push(sophia_protocol::AuthorityPresentSubmission {
                 transaction,
                 surface,
                 buffer: sophia_protocol::BufferHandle::from_raw(transaction.raw()),

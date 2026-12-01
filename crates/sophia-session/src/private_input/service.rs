@@ -10,13 +10,14 @@
 //! the maintenance channel outlive the invocation for the same reason, and
 //! nothing reconstructs a keeper afterwards.
 
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::ClientAdmissionId;
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     PrivateAdmissionParticipant, PrivatePortStanding, PrivateProducerAccess, PrivateServiceBinding,
     PrivateServiceFailure, PrivateServiceOwner, PrivateSettlementOwner, PrivateXServerFrontend,
-    XAuthorityClientControlAck, XAuthorityClientInputDelivery, XAuthorityObservedTransactionBatch,
-    XServerFrontendConfig, XServerFrontendServiceCommand,
+    XAuthorityClientControlAck, XAuthorityClientInputDelivery, XServerFrontendConfig,
+    XServerFrontendServiceCommand,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -116,7 +117,7 @@ pub(super) struct PrivateInputRuntime {
     /// would be acting for a service that has ended, and dropping them would
     /// lose observations that were already made. They are kept here so a stop
     /// can say they are owed.
-    pub(super) retained_intake: Mutex<Vec<XAuthorityObservedTransactionBatch>>,
+    pub(super) retained_intake: Mutex<Vec<AuthorityObservedTransactionBatch>>,
     pub(super) access: PrivateProducerAccess,
     pub(super) registry: Arc<Mutex<NamespaceRegistry>>,
     pub(super) admitted: Arc<Mutex<BTreeMap<ClientAdmissionId, PrivateInputAdmissionRecord>>>,
@@ -150,7 +151,7 @@ pub(super) struct PrivateInputRuntime {
     /// behind a bounded wait for deliveries.
     pub(super) acknowledgements: Mutex<Receiver<XAuthorityClientControlAck>>,
     pub(super) deliveries: Mutex<Receiver<XAuthorityClientInputDelivery>>,
-    pub(super) transactions: Mutex<Receiver<XAuthorityObservedTransactionBatch>>,
+    pub(super) transactions: Mutex<Receiver<AuthorityObservedTransactionBatch>>,
     pub(super) closed: Mutex<Receiver<ServiceClosed>>,
     pub(super) thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Session's own transaction clock for the controls it submits. Never a

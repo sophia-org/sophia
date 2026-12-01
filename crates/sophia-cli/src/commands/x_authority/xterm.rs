@@ -291,7 +291,7 @@ struct XtermTwoClientState {
 impl XtermTwoClientState {
     fn observe(
         &mut self,
-        batch: XAuthorityObservedTransactionBatch,
+        batch: AuthorityObservedTransactionBatch,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(client) = batch.client
             && (!batch.transactions.is_empty() || !batch.cpu_buffer_updates.is_empty())
@@ -411,7 +411,7 @@ fn stop_xterm_two_client_probe(
 }
 
 fn wait_for_two_xterm_routes(
-    receiver: &std::sync::mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+    receiver: &std::sync::mpsc::Receiver<AuthorityObservedTransactionBatch>,
     first: &mut std::process::Child,
     second: &mut std::process::Child,
     deadline: std::time::Instant,
@@ -443,7 +443,7 @@ fn wait_for_two_xterm_routes(
 }
 
 fn wait_for_two_xterm_change(
-    receiver: &std::sync::mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+    receiver: &std::sync::mpsc::Receiver<AuthorityObservedTransactionBatch>,
     first: &mut std::process::Child,
     second: &mut std::process::Child,
     deadline: std::time::Instant,
@@ -576,7 +576,7 @@ fn wait_for_xterm_input_deliveries(
 }
 
 fn wait_for_xterm_cpu_state(
-    receiver: &std::sync::mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+    receiver: &std::sync::mpsc::Receiver<AuthorityObservedTransactionBatch>,
     child: &mut std::process::Child,
     deadline: std::time::Instant,
     previous: Option<(u64, u64)>,

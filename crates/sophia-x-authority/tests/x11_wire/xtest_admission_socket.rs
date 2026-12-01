@@ -133,7 +133,7 @@ mod xtest_admission_socket {
         input: XAuthorityRoutedInputSender,
         controls: mpsc::SyncSender<XAuthorityClientControlCommand>,
         acks: mpsc::Receiver<XAuthorityClientControlAck>,
-        transactions: mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+        transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
         clients: u32,

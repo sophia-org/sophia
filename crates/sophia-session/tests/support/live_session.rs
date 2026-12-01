@@ -125,6 +125,7 @@ use sophia_engine::{
     OutputFrameServiceObservation, OutputFrameServiceRequest, OutputNativeFramePhase,
     WmShortcutRegistry, WmShortcutRouter, pointer_offset_for_geometry,
 };
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::AuthorityRoutedInputMode;
 use sophia_protocol::{
     AuthorityKind, DeviceId, InputEventKind, InputEventPacket, NamespaceCapabilities,
@@ -132,9 +133,7 @@ use sophia_protocol::{
     WmActionId, WmBindingRegistration, WmCapabilities, WmModifierMask, WmSessionAction,
 };
 use sophia_protocol::{OutputId, TransactionId};
-use sophia_x_authority::{
-    X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888, XAuthorityObservedTransactionBatch,
-};
+use sophia_x_authority::X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888;
 use sophia_x_authority::{
     XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC,
     XKB_DEFAULT_REPEAT_INTERVAL_MSEC, XkbKeymapSnapshot, XkbRmlvoConfig,
@@ -144,7 +143,7 @@ use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 fn add_test_surface_route(
-    batch: &mut XAuthorityObservedTransactionBatch,
+    batch: &mut AuthorityObservedTransactionBatch,
     surface: SurfaceId,
     client: sophia_protocol::AuthorityClientId,
 ) {
@@ -640,8 +639,8 @@ fn the_protocol_error_tally_names_every_opcode_it_saw() {
         major_code: u8,
         minor_code: u16,
         code: u8,
-    ) -> sophia_x_authority::XAuthorityProtocolErrorObservation {
-        sophia_x_authority::XAuthorityProtocolErrorObservation {
+    ) -> sophia_protocol::AuthorityProtocolErrorObservation {
+        sophia_protocol::AuthorityProtocolErrorObservation {
             code,
             sequence: 1,
             minor_code,
@@ -675,7 +674,7 @@ fn the_protocol_error_tally_names_every_opcode_it_saw() {
 fn the_protocol_error_tally_reports_what_a_reset_discarded() {
     let mut tally = SessionProtocolErrorTally::default();
     for index in 0..SESSION_PROTOCOL_ERROR_TALLY_MAX_ENTRIES {
-        tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+        tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
             code: 1,
             sequence: 1,
             minor_code: u16::try_from(index).unwrap(),
@@ -686,7 +685,7 @@ fn the_protocol_error_tally_reports_what_a_reset_discarded() {
 
     // One opcode past the bound resets, and the count of what went with it
     // survives so the total still reconciles.
-    tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+    tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
         code: 1,
         sequence: 1,
         minor_code: u16::try_from(SESSION_PROTOCOL_ERROR_TALLY_MAX_ENTRIES).unwrap(),
@@ -727,7 +726,7 @@ fn a_clean_protocol_error_tally_still_reports_a_line() {
 fn a_session_failure_carries_the_requests_the_session_refused() {
     let mut tally = SessionProtocolErrorTally::default();
     for _ in 0..7 {
-        tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+        tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
             code: 3,
             sequence: 1,
             minor_code: 8,

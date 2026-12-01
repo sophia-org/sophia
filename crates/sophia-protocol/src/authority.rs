@@ -3,8 +3,11 @@
 //! The X authority is the first implementor. Nothing here names an X11
 //! object: identities are opaque and each record stays passive data.
 pub mod cpu_buffer;
+mod observation;
 
 use std::time::Instant;
+
+pub use observation::*;
 
 pub use cpu_buffer::{
     AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch,
@@ -125,7 +128,7 @@ impl AuthorityInputDeliveryId {
 
 /// The frontend-owned route for one live Engine surface.
 ///
-/// `XAuthorityObservedTransactionBatch::client` names the connection that
+/// `AuthorityObservedTransactionBatch::client` names the connection that
 /// caused a request. That actor may legally operate on another client's
 /// surface in a classic shared namespace, so consumers must use this record
 /// for input, control, and metadata ownership instead.

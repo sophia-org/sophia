@@ -27,7 +27,7 @@ pub(crate) fn collect_x_authority_present_pixmap_authority_batches()
 struct XAuthorityPresentPixmapSmokeArtifacts {
     display: String,
     extension_opcode: u8,
-    batches: Vec<XAuthorityObservedTransactionBatch>,
+    batches: Vec<AuthorityObservedTransactionBatch>,
 }
 
 fn run_x_authority_present_pixmap_smoke_artifacts()
@@ -97,7 +97,7 @@ fn run_x_authority_present_pixmap_smoke_artifacts()
 }
 
 fn runtime_state_from_observed_batches(
-    batches: &[XAuthorityObservedTransactionBatch],
+    batches: &[AuthorityObservedTransactionBatch],
 ) -> Result<sophia_runtime::SessionRuntimeState, Box<dyn std::error::Error>> {
     let transactions = batches
         .iter()
@@ -128,7 +128,7 @@ fn runtime_state_from_observed_batches(
 }
 
 fn authority_intakes_from_observed_batches(
-    batches: &[XAuthorityObservedTransactionBatch],
+    batches: &[AuthorityObservedTransactionBatch],
 ) -> Vec<AuthorityTransactionIntake> {
     batches
         .iter()

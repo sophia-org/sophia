@@ -22,7 +22,7 @@ struct ProducingLaunch {
     controller: PrivateAuthorityController,
     raster: XServerFrontendRasterRouter,
     commands: SyncSender<XServerFrontendServiceCommand>,
-    transactions: Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: Receiver<AuthorityObservedTransactionBatch>,
     acks: Receiver<XAuthorityClientControlAck>,
     deliveries: Receiver<XAuthorityClientInputDelivery>,
     access: PrivateProducerAccess,
@@ -368,7 +368,7 @@ fn map_window(client: &mut UnixStream, window: u32) {
 
 /// The surface the authority reported for the one draw this control made,
 /// read from the observed batch that names it.
-fn learn_drawn_surface(transactions: &Receiver<XAuthorityObservedTransactionBatch>) -> SurfaceId {
+fn learn_drawn_surface(transactions: &Receiver<AuthorityObservedTransactionBatch>) -> SurfaceId {
     let mut seen = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
@@ -391,7 +391,7 @@ fn learn_drawn_surface(transactions: &Receiver<XAuthorityObservedTransactionBatc
 /// setup, which is the sequence number the next event will carry.
 fn selecting_window(
     client: &mut UnixStream,
-    transactions: &Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: &Receiver<AuthorityObservedTransactionBatch>,
     window: u32,
     event_mask: u32,
 ) -> (SurfaceId, u16) {

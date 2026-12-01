@@ -43,7 +43,7 @@ fn pre_admission_pixels_are_quarantined_from_layout_and_runtime() {
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -73,7 +73,7 @@ fn pre_admission_pixels_are_quarantined_from_layout_and_runtime() {
     batch.transactions.push(transaction.clone());
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(11),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(44),
@@ -122,7 +122,7 @@ fn present_batch(
     buffer: u64,
     geometry: Rect,
     request_admission: bool,
-) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+) -> sophia_protocol::AuthorityObservedTransactionBatch {
     let constraints = SurfaceConstraints {
         min_size: None,
         max_size: None,
@@ -162,7 +162,7 @@ fn present_batch(
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -194,7 +194,7 @@ fn present_batch(
     batch.transactions.push(transaction);
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(transaction_id),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(buffer),
@@ -593,7 +593,7 @@ fn map_batch(
     surface: SurfaceId,
     transaction_id: u64,
     geometry: Rect,
-) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+) -> sophia_protocol::AuthorityObservedTransactionBatch {
     let constraints = SurfaceConstraints {
         min_size: None,
         max_size: None,
@@ -605,7 +605,7 @@ fn map_batch(
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,

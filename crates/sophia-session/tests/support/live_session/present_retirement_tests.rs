@@ -129,7 +129,7 @@ fn explicit_software_present_completes_resize_only_after_native_retirement() {
     let candidate = pixels.key();
     presented.transactions.push(pixels);
     presented.software_present_submissions.push(
-        sophia_x_authority::XAuthoritySoftwarePresentSubmission {
+        sophia_protocol::AuthoritySoftwarePresentSubmission {
             transaction,
             surface,
             acquire_fence: None,

@@ -44,7 +44,7 @@ impl XAuthorityRuntime {
         client_id: u64,
         window: crate::XResourceId,
         pixmap: crate::XResourceId,
-        present: &crate::XAuthorityPresentSubmission,
+        present: &crate::AuthorityPresentSubmission,
     ) -> Option<XPresentAllocationSubject> {
         let descriptor = self.dri3_pixmap_descriptor(namespace, pixmap).ok()?;
         let (root, surface, x, y) = self

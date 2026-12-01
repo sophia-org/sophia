@@ -88,7 +88,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
         retained.failure, None,
         "delivery failure cannot turn complete effects into an aborted request"
     );
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&retained).unwrap();
+    let batch = crate::observed_batch_from_dispatch_observation(&retained).unwrap();
     assert_eq!(batch.client, Some(requestor));
     assert_eq!(batch.surface_routes[0].client, owner);
     assert!(batch.surface_presentations[0].mapped);
@@ -113,7 +113,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
         Some(X11ObservedDispatchFailure::UnpublishedEffects)
     );
     assert!(
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&partial).is_none(),
+        crate::observed_batch_from_dispatch_observation(&partial).is_none(),
         "partial effects never certify an applied prefix"
     );
 }
@@ -160,7 +160,7 @@ fn a_departure_mid_dispatch_is_observed_as_the_clients_and_publishes_nothing() {
     let departed = failed_x11_dispatch_observation(Some(trace()), true, false, true).unwrap();
     assert_eq!(departed.failure, Some(X11ObservedDispatchFailure::ClientDeparted));
     assert!(
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&departed).is_none(),
+        crate::observed_batch_from_dispatch_observation(&departed).is_none(),
         "a departed client's ticket resolves with no facts"
     );
 

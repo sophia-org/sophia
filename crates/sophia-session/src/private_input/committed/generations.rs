@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sophia_engine::AuthorityTransactionIntake;
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::{
     ClientAdmissionId, CommittedSurfaceState, SurfaceId, TransactionCommit, TransactionId,
     TransactionOutcome,
 };
-use sophia_x_authority::{PrivateAdmittedConnection, XAuthorityObservedTransactionBatch};
+use sophia_x_authority::PrivateAdmittedConnection;
 
 #[derive(Clone, Copy)]
 struct SourceGeneration {
@@ -32,7 +33,7 @@ impl GenerationLedger {
 
     pub(super) fn prepare(
         &self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
         committed: &[CommittedSurfaceState],
         live: &[PrivateAdmittedConnection],
     ) -> Result<AuthorityTransactionIntake, TransactionOutcome> {
@@ -91,7 +92,7 @@ impl GenerationLedger {
 
     pub(super) fn record(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
         commits: &[TransactionCommit],
     ) {
         // A rejected candidate was still attempted. Reoffering its source

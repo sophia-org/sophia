@@ -261,14 +261,14 @@ fn presented_cpu_snapshot_is_complete_present_evidence() {
     };
     let mut batch = crate::live_session::wm_update_coordinator_batch(transaction.transaction);
     batch.transactions.push(transaction.clone());
-    batch.software_present_submissions.push(
-        sophia_x_authority::XAuthoritySoftwarePresentSubmission {
+    batch
+        .software_present_submissions
+        .push(sophia_protocol::AuthoritySoftwarePresentSubmission {
             transaction: transaction.transaction,
             surface: transaction.surface,
             acquire_fence: None,
             idle_fence: None,
-        },
-    );
+        });
 
     assert_eq!(
         live_transaction_visual_evidence(&transaction, &batch),
@@ -320,7 +320,7 @@ fn backing_snapshot_cannot_impersonate_same_transaction_present() {
     batch.transactions.extend([dma.clone(), backing.clone()]);
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction,
             surface,
             buffer: dma_buffer,
@@ -420,7 +420,7 @@ fn present_candidate_is_not_replaced_by_later_blank_backing_extent() {
     });
     present
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: present_id,
             surface,
             buffer: present_buffer,
@@ -555,7 +555,7 @@ fn a_stronger_pre_admission_candidate_rebases_recovery_and_queues_relayout() {
     batch.transactions.push(frame.clone());
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction,
             surface,
             buffer: dma_buffer,
@@ -665,7 +665,7 @@ fn a_first_candidate_deferred_from_an_in_flight_layout_queues_recovery() {
     batch.transactions.push(frame);
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: frame_transaction,
             surface,
             buffer: dma_buffer,

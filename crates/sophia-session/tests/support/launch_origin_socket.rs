@@ -162,7 +162,7 @@ fn exercise_x_origin<P: OriginPolicy>(
     let registry = origins.clone();
     let seen = Mutex::new(BTreeSet::new());
     let observer: Arc<X11CoreTraceObserver> = Arc::new(move |trace| {
-        if let Some(batch) = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace) {
+        if let Some(batch) = sophia_x_authority::observed_batch_from_dispatch_observation(&trace) {
             for fact in &batch.surface_presentations {
                 if fact.mapped
                     && fact.kind == LayoutNodeKind::Toplevel

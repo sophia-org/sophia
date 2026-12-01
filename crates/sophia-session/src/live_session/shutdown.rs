@@ -1,5 +1,5 @@
 use super::{
-    SessionQuiescence, SessionSender, XAuthorityObservedTransactionBatch,
+    AuthorityObservedTransactionBatch, SessionQuiescence, SessionSender,
     XServerFrontendServiceCommand,
 };
 use std::collections::VecDeque;
@@ -20,12 +20,12 @@ pub(super) enum AuthorityWorkWait {
 
 /// Selects accepted work without polling the frontend or bypassing owner service.
 pub(super) fn take_authority_work(
-    initial: &mut Option<XAuthorityObservedTransactionBatch>,
-    queued: &mut VecDeque<XAuthorityObservedTransactionBatch>,
+    initial: &mut Option<AuthorityObservedTransactionBatch>,
+    queued: &mut VecDeque<AuthorityObservedTransactionBatch>,
     coordinator: Option<sophia_protocol::TransactionId>,
     ingress: AuthorityIngressState,
     owner_service_required: bool,
-) -> Result<XAuthorityObservedTransactionBatch, AuthorityWorkWait> {
+) -> Result<AuthorityObservedTransactionBatch, AuthorityWorkWait> {
     if owner_service_required {
         return Err(AuthorityWorkWait::Service);
     }
@@ -49,8 +49,8 @@ pub(super) fn take_authority_work(
 /// `observe_authority_ingress` so blocking and opportunistic receives cannot
 /// classify the same channel state differently.
 pub(super) fn drain_queued_authority_batches(
-    receiver: &Receiver<XAuthorityObservedTransactionBatch>,
-    queued: &mut VecDeque<XAuthorityObservedTransactionBatch>,
+    receiver: &Receiver<AuthorityObservedTransactionBatch>,
+    queued: &mut VecDeque<AuthorityObservedTransactionBatch>,
     capacity: usize,
     budget: Duration,
     ingress: AuthorityIngressState,

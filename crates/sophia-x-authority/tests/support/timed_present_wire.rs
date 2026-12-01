@@ -13,7 +13,7 @@ struct WireFixture {
     owner: sophia_wake::Wake,
     gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
     observed: Receiver<(TransactionId, u16)>,
-    batches: Receiver<XAuthorityObservedTransactionBatch>,
+    batches: Receiver<AuthorityObservedTransactionBatch>,
     commands: sophia_wake::SignalSender<XServerFrontendServiceCommand>,
     worker: Option<std::thread::JoinHandle<Result<u64, X11SetupSocketError>>>,
 }
@@ -62,7 +62,7 @@ impl WireFixture {
                         .unwrap(),
                 );
             }
-            let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace);
+            let batch = crate::observed_batch_from_dispatch_observation(&trace);
             let receipt = batch.as_ref().map(|b| b.transaction);
             observer_egress.submit_blocking(XAuthorityBoundedEgressEnvelope::new(
                 trace.transaction,

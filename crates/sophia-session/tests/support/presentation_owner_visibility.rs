@@ -13,8 +13,9 @@ fn observe(
     mapped: bool,
 ) {
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(70));
-    batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    batch
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role,
             kind: LayoutNodeKind::Toplevel,
@@ -33,8 +34,7 @@ fn observe(
                 max_size: None,
             },
             generation: 1,
-        },
-    );
+        });
     layout.observe_authority_batch(&batch);
 }
 
@@ -737,7 +737,7 @@ fn only_lifecycle_batches_sweep_input_eligibility() {
         let mut batch =
             crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(98));
         batch.surface_presentations.push(
-            sophia_x_authority::XAuthoritySurfacePresentationObservation {
+            sophia_protocol::AuthoritySurfacePresentationObservation {
                 surface,
                 role,
                 kind: LayoutNodeKind::Toplevel,

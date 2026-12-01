@@ -38,7 +38,7 @@ fn queue(fixture: &Fixture, serial: u32, suboptimal: bool) -> TransactionId {
             PRESENTER.raw(),
             WINDOW,
             PIXMAP,
-            &XAuthorityPresentSubmission {
+            &AuthorityPresentSubmission {
                 transaction: response.transaction,
                 surface: published.surface,
                 buffer: BufferHandle::from_raw(handle),

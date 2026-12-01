@@ -55,7 +55,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     // than from a bare route table, so the surface has to be described as
     // mapped, not merely routed: an unmapped anchor is refused by design.
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,

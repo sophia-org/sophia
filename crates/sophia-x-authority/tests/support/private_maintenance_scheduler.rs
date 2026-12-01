@@ -36,7 +36,7 @@ pub(super) struct MaintainedService {
     pub(super) controller: PrivateAuthorityController,
     pub(super) raster: XServerFrontendRasterRouter,
     pub(super) commands: SyncSender<XServerFrontendServiceCommand>,
-    pub(super) transactions: Receiver<XAuthorityObservedTransactionBatch>,
+    pub(super) transactions: Receiver<AuthorityObservedTransactionBatch>,
     pub(super) acks: Receiver<XAuthorityClientControlAck>,
     pub(super) deliveries: Receiver<XAuthorityClientInputDelivery>,
     pub(super) access: PrivateProducerAccess,

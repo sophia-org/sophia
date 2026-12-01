@@ -30,10 +30,11 @@
 //! intake under the bridge first; only then is the bridge released and the
 //! boundary read again for staging.
 
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::{Rect, SurfaceId, TransactionId, TransactionOutcome};
 use sophia_x_authority::{
     AdmissionRefusal, PrivateAdmittedConnection, XAuthorityClientControlCommand,
-    XAuthorityControlKind, XAuthorityObservedTransactionBatch,
+    XAuthorityControlKind,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
@@ -67,7 +68,7 @@ struct PrivateInputDecision {
 /// routes it carries. It is kept here rather than in intake precisely so that
 /// nothing mistakes it for work still to be committed.
 struct PrivateInputStagedBatch {
-    batch: XAuthorityObservedTransactionBatch,
+    batch: AuthorityObservedTransactionBatch,
     decisions: Vec<PrivateInputDecision>,
     cursor: usize,
 }
@@ -92,7 +93,7 @@ pub(super) struct PrivateInputBridgeEntry {
 #[derive(Default)]
 pub(super) struct PrivateInputBridge {
     /// Taken from the channel, not yet committed.
-    intake: VecDeque<XAuthorityObservedTransactionBatch>,
+    intake: VecDeque<AuthorityObservedTransactionBatch>,
     /// Committed, partly staged. Never recommitted.
     staged: Option<PrivateInputStagedBatch>,
     /// Minted, awaiting the order.
@@ -419,7 +420,7 @@ impl PrivateInputHandle {
 /// state this batch produced rather than from whatever a later batch left.
 fn commit_batch(
     assembly: &mut sophia_engine::QueuedHeadlessCompositorBackendAssembly,
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     mapped: &mut BTreeSet<SurfaceId>,
     generations: &mut generations::GenerationLedger,
     live: &[PrivateAdmittedConnection],
@@ -577,7 +578,7 @@ fn commit_batch(
 /// READS THE LEDGER, NEVER MOVES IT. Moving it is [`apply_ledger`], which runs
 /// only once the entry this decision produces actually exists.
 fn decide(
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     admitted: &BTreeMap<SurfaceId, PrivateInputConnection>,
     live: &[PrivateAdmittedConnection],
     surface: SurfaceId,

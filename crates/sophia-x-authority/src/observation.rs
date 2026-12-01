@@ -1,6 +1,7 @@
+use sophia_protocol::{AuthorityPresentSubmission, AuthoritySoftwarePresentSubmission};
 use std::os::fd::OwnedFd;
 
-use sophia_protocol::{SurfaceId, SurfaceOutputReservations, TransactionId};
+use sophia_protocol::{SurfaceOutputReservations, TransactionId};
 
 use crate::{
     AuthorityClientId, AuthorityCpuBufferUpdate, XDispatchResult, XResourceId,
@@ -105,8 +106,8 @@ pub struct X11DispatchObservation {
     pub received_fds: Vec<OwnedFd>,
     pub dri3_pixmap_import: Option<XAuthorityDri3PixmapImport>,
     pub dri3_fence_import: Option<XAuthorityDri3FenceImport>,
-    pub present_submission: Option<XAuthorityPresentSubmission>,
-    pub software_present_submission: Option<XAuthoritySoftwarePresentSubmission>,
+    pub present_submission: Option<AuthorityPresentSubmission>,
+    pub software_present_submission: Option<AuthoritySoftwarePresentSubmission>,
     pub released_dma_bufs: Vec<sophia_protocol::BufferHandle>,
     pub released_fences: Vec<sophia_protocol::FenceHandle>,
     pub server_reply_fd_count: usize,
@@ -123,30 +124,6 @@ pub struct XAuthorityDri3FenceImport {
     pub fence: XResourceId,
     pub handle: sophia_protocol::FenceHandle,
     pub initially_triggered: bool,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityPresentSubmission {
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub buffer: sophia_protocol::BufferHandle,
-    pub x_offset: i32,
-    pub y_offset: i32,
-    pub acquire_fence: Option<sophia_protocol::FenceHandle>,
-    pub idle_fence: Option<sophia_protocol::FenceHandle>,
-}
-
-/// A complete software Present whose immutable pixels travel as a CPU buffer.
-///
-/// The renderer does not need an X pixmap or DMA-BUF identity, but the
-/// presentation lifecycle still owns acquire/idle fences and page-flip-paced
-/// Complete/Idle feedback.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthoritySoftwarePresentSubmission {
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub acquire_fence: Option<sophia_protocol::FenceHandle>,
-    pub idle_fence: Option<sophia_protocol::FenceHandle>,
 }
 
 /// One authority-generated content-set replacement answering Engine raster

@@ -32,7 +32,7 @@ fn live() -> Vec<PrivateAdmittedConnection> {
     }]
 }
 
-fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
+fn batch(id: u64, previous: u64) -> AuthorityObservedTransactionBatch {
     let transaction = TransactionId::from_raw(id);
     let surface = SurfaceId::new(1, 1);
     let mut response = XAuthorityResponsePacket::accepted(transaction);
@@ -64,7 +64,7 @@ fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
         timeout_msec: 250,
         previous_committed_generation: previous,
     });
-    let mut batch = XAuthorityObservedTransactionBatch::from_dispatch_result(&XDispatchResult {
+    let mut batch = sophia_x_authority::observed_batch_from_dispatch_result(&XDispatchResult {
         response: Some(response),
         outputs: Vec::new(),
         metadata_candidates: Vec::new(),

@@ -38,8 +38,9 @@ fn client_positioned_role_transition_withdraws_surface_from_wm_policy() {
 
     let mut reparent =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(41));
-    reparent.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    reparent
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::ClientPositioned,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -53,8 +54,7 @@ fn client_positioned_role_transition_withdraws_surface_from_wm_policy() {
                 max_size: None,
             },
             generation: 2,
-        },
-    );
+        });
 
     let observation = layout.observe_authority_batch(&reparent);
 
@@ -87,7 +87,7 @@ fn attached_surface_keeps_removed_owner_as_a_non_visible_dependency() {
         ),
     ] {
         batch.surface_presentations.push(
-            sophia_x_authority::XAuthoritySurfacePresentationObservation {
+            sophia_protocol::AuthoritySurfacePresentationObservation {
                 surface,
                 role,
                 kind: sophia_protocol::LayoutNodeKind::Toplevel,
