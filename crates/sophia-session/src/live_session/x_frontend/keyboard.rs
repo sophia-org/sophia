@@ -8,11 +8,6 @@
 pub(in crate::live_session) struct FrontendKeyMapper(sophia_x_authority::XCoreKeyboardMapper);
 
 impl FrontendKeyMapper {
-    #[cfg(test)]
-    pub(in crate::live_session) fn new() -> Self {
-        Self::default()
-    }
-
     pub(in crate::live_session) fn with_locks(caps_lock: bool, num_lock: bool) -> Self {
         Self(sophia_x_authority::XCoreKeyboardMapper::with_locks(
             caps_lock, num_lock,
@@ -25,11 +20,6 @@ impl FrontendKeyMapper {
         pressed: bool,
     ) -> Option<(u8, u16)> {
         self.0.map_evdev_key(evdev_keycode, pressed)
-    }
-
-    #[cfg(test)]
-    pub(in crate::live_session) fn modifier_mask(self) -> u16 {
-        self.0.modifier_mask()
     }
 }
 
@@ -48,3 +38,6 @@ impl FrontendKeyRepeat {
         self.0.evdev_key_repeats(evdev_keycode)
     }
 }
+
+#[path = "../../../tests/support/frontend_key_mapper.rs"]
+mod test_support;
