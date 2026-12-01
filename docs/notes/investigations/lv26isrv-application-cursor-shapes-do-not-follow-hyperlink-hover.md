@@ -49,6 +49,97 @@ the new target. Repeat the transition and move between application windows to
 check that a previous target's shape does not persist. Record the tested build
 and application; protocol or state tests alone do not prove visible acceptance.
 
+## Trace, December 1
+
+Read at `f88fdeb3b`. The defect holds by construction, and the first missing
+transition is publication.
+
+The X frontend receives the request. A window's cursor attribute reaches
+`set_window_cursor` (`runtime/window_cursors.rs`). RENDER `CreateCursor`
+stores the image as premultiplied BGRA with its hotspot, capped at 128 on an
+edge, which is the Engine's `CursorAsset` form (`runtime/render_glyphs.rs`).
+Core `CreateCursor` and `CreateGlyphCursor` are validated and then recorded
+as a resource identifier alone: the bitmaps, the font and the glyph index are
+discarded (`runtime/render_resources.rs`, `create_cursor`). RENDER
+`CreateAnimCursor` and the XFIXES cursor requests are not implemented.
+
+Ownership is implemented. `window_effective_cursor` takes a window's own
+cursor or its nearest ancestor's inside the namespace, and `cursor_under_point`
+takes the deepest viewable window at a root point.
+
+Nothing leaves the authority. The only readers of the effective cursor are
+the XTEST cursor comparison requests, and the only readers of a stored image
+are two wire tests. `sophia_protocol::authority` has no cursor record. The
+Session already has the receiving half: it resolves a theme cursor at startup
+and replaces it live on a configuration reload with `set_cursor_asset` and
+`replace_hardware_cursor_asset`.
+
+One lifetime defect was found on the way. `free_cursor` removes every window
+attribute naming the freed cursor. In X11, `FreeCursor` ends only the
+identifier's association; a window or a grab that holds the cursor keeps it
+until its own reference ends. The reference server counts references for
+this (`dix/cursor.c`, `RefCursor` in `dix/grabs.c` and `dix/events.c`). A
+client that sets a cursor and frees its identifier at once, which is
+ordinary, would lose its cursor here, and a reused identifier must not be
+confused with the cursor the window still shows.
+
+### What a Chromium-family client sends
+
+Brave is not installed on the development machine, so Chromium 158 stood in
+for it. Three runs on a private Xvnc display (X.Org 21.1.16, RENDER and
+XFIXES present) through `xscope`, with a temporary profile, a local page
+holding one link, no network and no devices. The pointer was moved onto the
+link, off it, on and off again. The package is
+`~/.local/state/sophia/development-evidence/t067-cursor-wire-01`.
+
+| Run | Cursor theme known to the client | On hover | On leave |
+| --- | --- | --- | --- |
+| 1 | none | `CreateGlyphCursor` glyph 60 of font `cursor`, then the window's cursor attribute set to it | attribute set back to a glyph 68 cursor |
+| 2 | `XCURSOR_THEME` in the environment only | as run 1 | as run 1 |
+| 3 | `Xcursor.theme` in the root `RESOURCE_MANAGER` property | 24 by 24 depth-32 pixmap, `PutImage`, RENDER `CreatePicture`, RENDER `CreateCursor` with hotspot 7,5, then the attribute set to it | attribute set back to an earlier RENDER cursor |
+
+In every run the cursor assigned on hover was created by the request
+immediately before the assignment, on the same connection, and the same two
+identifiers alternated on the second hover and leave. The attribute was set
+on the client's top-level window. No `FreeCursor` was sent while the page
+was open.
+
+So the client's choice of family depends on whether the root window carries
+a cursor theme resource, which this trace cannot settle for the installed
+desktop. Both families are real. Glyph 60 is `hand2` and glyph 68 is
+`left_ptr` in the standard cursor font.
+
+### Scope of the first slice
+
+Both observed families, end to end: ARGB cursors from RENDER, and glyph
+cursors from the standard `cursor` font resolved to the Session's own cursor
+roles, so that a hand is the configured theme's hand. Core bitmap cursors,
+animated cursors and XFIXES stay out until a capture shows a client needs
+them.
+
+The authority publishes what the pointer should show only when that changes,
+never per motion event: the window under the pointer changed, that window's
+effective cursor changed, or the cursor was replaced. The image travels once
+for each cursor, bounded by the existing 128-pixel cap, and later changes
+name it. A cursor is identified by an authority-issued number, not by its
+X identifier, so a freed and reused identifier cannot alias the cursor a
+window still shows. `FreeCursor` is corrected to reference counting in the
+same slice.
+
+The Session selects by the presented target under the pointer, the same
+target input routing resolves, so a window that appears or leaves under a
+stationary pointer changes the cursor without motion. Its own cursor takes
+priority over chrome, the root, the lock and window-manager interactions;
+an X pointer grab's cursor is the authority's matter and arrives as an
+ordinary publication. Teardown of a client or surface drops what it
+published.
+
+Tests required by the acceptance above, device-free: replacement, leaving a
+target, focus and window changes including a stationary pointer, owner
+teardown, and set, free and reuse of one numeric identifier while the old
+window still shows its cursor. The installed-session hover check stays a
+separate attended step.
+
 ## Connections
 
 `t067` in [todo.md](../../../todo.md) owns task status. This cursor-shape report is
