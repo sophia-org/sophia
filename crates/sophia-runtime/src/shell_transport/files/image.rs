@@ -8,6 +8,11 @@ use sophia_protocol::shell_files::ShellChannelClosedReason as Reason;
 use std::os::fd::{AsRawFd, RawFd};
 use std::time::{Duration, Instant};
 
+pub(super) enum Visit {
+    Full,
+    Publication,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ListenerSubscription {
     pub(super) descriptor: RawFd,
@@ -96,12 +101,18 @@ impl ImageService {
         wire: &mut ShellFileWire,
         now: Instant,
         listener_idle: Option<ListenerSubscription>,
+        visit: Visit,
     ) {
         // One accept per owner turn also drains unauthorized/duplicate joins;
         // their refusal never changes the channel already serving this epoch.
         // A late join stays level-ready for the next visit. Missing or stale
         // observations retain the ordinary duplicate/unauthorized-join drain.
-        let skip_accept = listener_idle.is_some() && listener_idle == self.listener_subscription();
+        // An established peer's inbound packets and new connectors remain level-ready
+        // for the next owner turn. Authorization and pending writes still run below.
+        let defer_input =
+            matches!(visit, Visit::Publication) && matches!(self.state, State::Ready(_));
+        let skip_accept =
+            defer_input || listener_idle.is_some() && listener_idle == self.listener_subscription();
         let accepted = if !skip_accept && self.accept_not_before.is_none_or(|at| now >= at) {
             self.accept_not_before = None;
             match wire.accept_image_peer(&self.listener, self.expected, now) {
@@ -162,6 +173,8 @@ impl ImageService {
             State::Ready(peer) => {
                 if wire.check_image_peer(&peer, now).is_err() {
                     State::Closing(Reason::GrantRevoked)
+                } else if defer_input {
+                    State::Ready(peer)
                 } else {
                     match receive_image_datagram(peer.socket()) {
                         Ok(None) => State::Ready(peer),
@@ -259,9 +272,10 @@ impl ShellFileWire {
         &mut self,
         now: Instant,
         listener_idle: Option<ListenerSubscription>,
+        visit: Visit,
     ) {
         if let Some(mut image) = self.image.take() {
-            image.service(self, now, listener_idle);
+            image.service(self, now, listener_idle, visit);
             self.image = Some(image);
         }
     }

@@ -206,7 +206,7 @@ fn requests_and_parked_reads_recheck_permission_in_each_service_scope() {
         "empty journal read must park"
     );
     let checks = state.lock().unwrap().checks;
-    wire.flush().unwrap();
+    wire.flush(false).unwrap();
     assert!(
         state.lock().unwrap().checks > checks,
         "flush must recheck the parked read"
@@ -215,7 +215,7 @@ fn requests_and_parked_reads_recheck_permission_in_each_service_scope() {
     assert!(client.take_reply().is_none());
     // No new peer input: a local permission change must refuse the parked read.
     state.lock().unwrap().deny_checks = true;
-    wire.flush().unwrap();
+    wire.flush(false).unwrap();
     client.poll().unwrap();
     assert!(matches!(
         client.take_reply(),

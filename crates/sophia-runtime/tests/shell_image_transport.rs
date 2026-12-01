@@ -76,6 +76,21 @@ fn disconnected_transport_reclaims_ring_source_custody() {
     cancellation::isolated_shutdown();
 }
 
+#[test]
+fn owner_scoped_publications_preserve_ring_progress_and_custody() {
+    for case in [
+        Case::Success,
+        Case::BadHello,
+        Case::MissingFd,
+        Case::DuplicateSource,
+        Case::StaleGeneration,
+        Case::Timeout,
+        Case::Disconnect,
+    ] {
+        run_with_owner_turn(case, true);
+    }
+}
+
 fn config() -> (
     ShellImageDiscovery,
     ShellImageLimits,
@@ -339,9 +354,15 @@ fn byte_upload_is_refused(peer: &mut raw::Peer) {
 }
 
 fn run(case: Case) {
+    run_with_owner_turn(case, false);
+}
+
+fn run_with_owner_turn(case: Case, owner_scoped: bool) {
     let epoch = if case == Case::Legacy { 2 } else { 1 };
-    let directory =
-        std::env::temp_dir().join(format!("shell-ring-wire-{}-{case:?}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "shell-ring-wire-{}-{case:?}-{owner_scoped}",
+        std::process::id()
+    ));
     let mut transport = ShellComponentTransport::bind_for_supervised_uid(
         &directory,
         rustix::process::geteuid().as_raw(),
@@ -486,6 +507,12 @@ fn run(case: Case) {
                 .unwrap()
                 .is_some();
         } else {
+            if owner_scoped {
+                match transport.service_owner_turn(&mut epochs) {
+                    Ok(()) | Err(ShellTransportError::NotConnected) => {}
+                    Err(error) => panic!("owner service: {error}"),
+                }
+            }
             match transport.service_content_resources(&mut epochs, 0) {
                 Ok(_) | Err(ShellTransportError::NotConnected) => {}
                 Err(error) => panic!("resource service: {error}"),

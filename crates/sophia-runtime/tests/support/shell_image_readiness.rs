@@ -1,6 +1,6 @@
 //! An owner's wait observation may skip only the idle listener's accept, and
-//! only while the image channel is Ready. Every other service probes; peer
-//! authority is checked on every service either way.
+//! only while the image channel is Ready. Publication-only role visits defer
+//! established image input; every service still checks the peer's authority.
 use super::*;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use std::os::fd::OwnedFd;
@@ -215,8 +215,46 @@ fn idle_observation(
     }
 }
 
+fn publish(
+    transport: &mut ShellComponentTransport,
+    epochs: &mut ContentEpochRegistry,
+    generation: u64,
+) {
+    transport
+        .publish_content_output_facts(
+            epochs,
+            TransactionId::from_raw(8 + generation),
+            generation,
+            vec![ContentOutputFactsEntry {
+                output: ContentOutputId {
+                    id: 2,
+                    generation: 1,
+                },
+                local_width: 64,
+                local_height: 64,
+                scale_numerator: 1,
+                scale_denominator: 1,
+                scale_generation: 1,
+            }],
+        )
+        .unwrap();
+    transport.poll_io(epochs).unwrap();
+}
+
 #[test]
 fn idle_listener_observation_skips_only_the_ready_accept() {
+    for end in [End::RevokeOnOwner, End::RevokeOnFlush, End::LateDescriptor] {
+        check_listener(end);
+    }
+}
+
+enum End {
+    RevokeOnOwner,
+    RevokeOnFlush,
+    LateDescriptor,
+}
+
+fn check_listener(end: End) {
     let directory =
         std::env::temp_dir().join(format!("shell-image-readiness-{}", std::process::id()));
     let mut transport = ShellComponentTransport::bind_for_supervised_uid(
@@ -367,6 +405,12 @@ fn idle_listener_observation_skips_only_the_ready_accept() {
         matches!(join(&image), Join::Pending),
         "the channel stays open"
     );
+    // A role publication must flush its journal without accepting another image peer.
+    let before = transport.wire_turn_count();
+    publish(&mut transport, &mut epochs, 1);
+    assert_eq!(transport.wire_turn_count(), before + 1);
+    assert!(matches!(join(&duplicate), Join::Pending));
+    assert!(matches!(join(&image), Join::Pending));
     transport.service_owner_observed(&mut epochs, None).unwrap();
     assert!(matches!(join(&duplicate), Join::Refused));
     assert!(matches!(join(&image), Join::Pending));
@@ -422,17 +466,50 @@ fn idle_listener_observation_skips_only_the_ready_accept() {
     assert!(matches!(join(&duplicate), Join::Refused));
     assert!(matches!(join(&image), Join::Pending));
 
-    // Revocation: the idle observation skips nothing but the accept. The
-    // peer check on the same visit closes the channel.
     let observation = idle_observation(&mut transport, &mut epochs, Slice::Exact);
-    live.store(false, Ordering::SeqCst);
-    transport
-        .service_owner_observed(&mut epochs, Some(observation))
-        .unwrap();
-    assert!(
-        matches!(join(&image), Join::Refused),
-        "a revoked peer must lose its channel on the observed visit"
-    );
+    match end {
+        End::RevokeOnOwner => {
+            live.store(false, Ordering::SeqCst);
+            transport
+                .service_owner_observed(&mut epochs, Some(observation))
+                .unwrap();
+        }
+        End::RevokeOnFlush | End::LateDescriptor => {
+            transport
+                .service_owner_observed(&mut epochs, Some(observation))
+                .unwrap();
+            if matches!(end, End::LateDescriptor) {
+                use std::os::fd::AsFd;
+                let fd = std::fs::File::open("/dev/null").unwrap();
+                let mut space =
+                    [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+                let mut control = rustix::net::SendAncillaryBuffer::new(&mut space);
+                let rights = [fd.as_fd()];
+                assert!(control.push(rustix::net::SendAncillaryMessage::ScmRights(&rights)));
+                // No offer admits this descriptor. Processing the packet closes the peer.
+                assert_eq!(
+                    rustix::net::sendmsg(
+                        &image,
+                        &[std::io::IoSlice::new(b"invalid")],
+                        &mut control,
+                        SendFlags::NOSIGNAL
+                    )
+                    .unwrap(),
+                    7
+                );
+            } else {
+                live.store(false, Ordering::SeqCst);
+            }
+            let before = transport.wire_turn_count();
+            publish(&mut transport, &mut epochs, 2);
+            assert_eq!(transport.wire_turn_count(), before + 1);
+            if matches!(end, End::LateDescriptor) {
+                assert!(matches!(join(&image), Join::Pending));
+                transport.service_owner_turn(&mut epochs).unwrap();
+            }
+        }
+    }
+    assert!(matches!(join(&image), Join::Refused));
     assert_eq!(transport.poll_fds().len(), 3);
 
     go.send(()).unwrap();
