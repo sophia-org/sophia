@@ -200,8 +200,20 @@ windows are removed before a refused receipt is returned, and the control
 receipt is left unmarked. If destruction itself fails it may have gone part
 of the way; the hold is left as it is and the error is returned, as it was
 before this work. The range is not offered for another attempt, because the
-partial release and the save set are lost with the failure, and no recovery
-is claimed. KillClient AllTemporary attempts each range once; if one fails,
+partial release and the save set are lost with the failure. The routed X
+frontend is the terminal owner of that state. On a client's own disconnect
+the unclassified error leaves its worker, is not absorbed when the worker
+is reaped (only client failure, client disconnect and service shutdown
+are), and ends `drive_routed_service`; the runner then cancels ordered and
+generated egress, shuts down and collects every other worker, and returns
+the error. On KillClient of a retained range the failure is inside a
+request that already changed the runtime, and the runner ends on that
+request's unpublished effects. Two tests drive both through
+`run_x_server_frontend_routed_until_stopped` with a second client
+connected and a failure injected after the first of two windows is
+destroyed: the runner returns the error, the other connection is ended,
+and nothing listens afterwards. This is the runner's boundary only; what
+the Session does when its X frontend returns an error was not examined. KillClient AllTemporary attempts each range once; if one fails,
 the ranges not yet attempted go back with their holds and modes
 (`free_x11_retained_ranges`). A release that finds no hold for its namespace is
 an error and resets nothing. A duplicate client registration is refused

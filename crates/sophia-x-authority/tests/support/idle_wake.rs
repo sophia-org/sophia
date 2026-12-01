@@ -118,3 +118,142 @@ fn idle_frontend_observes_last_command_producer_disconnecting() {
     worker.join().unwrap().unwrap();
     let _ = std::fs::remove_file(path);
 }
+
+/// A range destruction that fails part of the way ends the routed owner.
+///
+/// The failure is injected after the first of the departing client's two
+/// windows is destroyed. Nothing can say what the runtime then holds, so the
+/// owner is not allowed to go on serving it: the runner returns the error,
+/// the other client's worker is shut down and collected, and the listener is
+/// gone. Both ways a range is destroyed are driven: the client's own
+/// disconnect, and KillClient on its retained range.
+fn indeterminate_destruction_ends_the_routed_owner(tag: &str, namespace: u64, retained: bool) {
+    use std::io::{Read, Write};
+    let path = private_service_socket(tag);
+    let slot = sophia_wake::WakeSlot::default();
+    let namespace = NamespaceId::from_raw(namespace);
+    let config = XServerFrontendConfig::new(&path, namespace)
+        .unwrap()
+        .with_service_wake(slot.clone());
+    let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(8).unwrap());
+    let registry = broker.registry.clone();
+    let (transactions, _receiver) = sync_channel(64);
+    let (_commands, inbox) = sync_channel(8);
+    let worker = std::thread::spawn(move || {
+        run_x_server_frontend_routed_until_stopped(config, transactions, broker, inbox)
+    });
+    assert!(waited_for(|| slot.attached()));
+    let connected = || {
+        let mut client = connect_private_client(&path);
+        client
+            .write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            .unwrap();
+        let mut prefix = [0u8; 8];
+        client.read_exact(&mut prefix).unwrap();
+        assert_eq!(prefix[0], 1, "setup accepted");
+        let mut rest = vec![0u8; usize::from(u16::from_le_bytes([prefix[6], prefix[7]])) * 4];
+        client.read_exact(&mut rest).unwrap();
+        let base = u32::from_le_bytes(rest[4..8].try_into().unwrap());
+        (client, base)
+    };
+    let request = |opcode: u8, detail: u8, words: &[u32]| {
+        let mut out = vec![opcode, detail];
+        out.extend_from_slice(&(1 + words.len() as u16).to_le_bytes());
+        for word in words {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out
+    };
+    let (mut departing, base) = connected();
+    let (mut other, _) = connected();
+    if retained {
+        departing.write_all(&request(112, 1, &[])).unwrap();
+    }
+    for window in [base + 1, base + 2] {
+        // parent, x|y, width|height, border|class, visual, value mask
+        let words = [
+            window,
+            crate::X_SETUP_DEFAULT_ROOT,
+            0,
+            0x0010_0010,
+            0x0001_0000,
+            0,
+            0,
+        ];
+        departing.write_all(&request(1, 24, &words)).unwrap();
+    }
+    departing.write_all(&request(43, 0, &[])).unwrap();
+    let mut reply = [0u8; 32];
+    departing.read_exact(&mut reply).unwrap();
+    assert_eq!(reply[0], 1, "both windows were created: {reply:?}");
+    let runtime = registry.runtime.get().unwrap().upgrade().unwrap();
+    let exists = |window: u32| {
+        runtime
+            .lock()
+            .unwrap()
+            .validate_window_access(namespace, XResourceId::new(u64::from(window), 1))
+            .is_ok()
+    };
+    assert!(exists(base + 1) && exists(base + 2));
+    let fail_at_the_second_record = || {
+        crate::runtime::FAIL_RANGE_RELEASE_AT
+            .lock()
+            .unwrap()
+            .insert(namespace, 1);
+    };
+    if retained {
+        drop(departing);
+        assert!(waited_for(|| registry.clients.lock().unwrap().len() == 1));
+        assert!(
+            exists(base + 1) && exists(base + 2),
+            "the range is retained"
+        );
+        fail_at_the_second_record();
+        other.write_all(&request(113, 0, &[base + 1])).unwrap();
+    } else {
+        fail_at_the_second_record();
+        drop(departing);
+    }
+
+    assert!(finished(&worker), "the runner must end, not serve on");
+    let error = worker
+        .join()
+        .unwrap()
+        .expect_err("the runner returns the failure");
+    crate::runtime::FAIL_RANGE_RELEASE_AT
+        .lock()
+        .unwrap()
+        .remove(&namespace);
+    // A disconnect reports the release itself. A KillClient failed inside a
+    // request that had already changed the runtime, and that request's
+    // unpublished effects are what end the owner.
+    let expected = if retained {
+        "X11 dispatch ended with unpublished authority effects"
+    } else {
+        "failed to release X11 client resources"
+    };
+    assert!(error.to_string().contains(expected), "{error}");
+    assert!(!error.client_disconnect && !error.client_failure && !error.service_shutdown);
+    // Part of the way: the first window went and the second did not.
+    assert!(!exists(base + 1) && exists(base + 2));
+    // The other client's worker was shut down and collected with the owner.
+    let mut rest = Vec::new();
+    other.set_read_timeout(Some(BOUND)).unwrap();
+    assert!(
+        other.read_to_end(&mut rest).is_ok(),
+        "the other client's connection is ended, not left open"
+    );
+    // And nothing listens for a new one: this owner serves no more.
+    assert!(std::os::unix::net::UnixStream::connect(&path).is_err());
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_disconnect_whose_destruction_fails_part_way_ends_the_routed_owner() {
+    indeterminate_destruction_ends_the_routed_owner("partial-disconnect", 149, false);
+}
+
+#[test]
+fn a_kill_of_a_retained_range_whose_destruction_fails_part_way_ends_the_routed_owner() {
+    indeterminate_destruction_ends_the_routed_owner("partial-kill", 150, true);
+}
