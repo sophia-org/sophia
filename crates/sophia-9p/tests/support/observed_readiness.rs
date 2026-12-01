@@ -23,6 +23,31 @@ fn observe(server: &Server<StaticExport>) -> Observation {
 }
 
 #[test]
+fn a_ready_guard_precedes_even_buffered_peer_traffic() {
+    let (mut server, mut peer) = server();
+    let (guard, mut signal) = UnixStream::pair().unwrap();
+    let observe = |s: &Server<StaticExport>| s.observe_if_quiet(guard.as_fd()).unwrap();
+    assert!(!observe(&server).unwrap().is_ready());
+    peer.write_all(&support::frame(
+        100,
+        support::NOTAG,
+        support::Body::default().u32(65536).string(b"9P2000.L"),
+    ))
+    .unwrap();
+    assert!(observe(&server).unwrap().is_ready());
+    signal.write_all(b"x").unwrap();
+    assert!(observe(&server).is_none());
+    let mut byte = [0];
+    (&guard).read_exact(&mut byte).unwrap();
+    assert!(server.turn_observed(observe(&server).unwrap()).unwrap());
+    let mut reply = [0; 7];
+    peer.read_exact(&mut reply).unwrap();
+    assert_eq!(reply[4], 101);
+    drop(signal);
+    assert!(observe(&server).is_none());
+}
+
+#[test]
 fn observed_turn_avoids_poll_and_late_input_stays_ready() {
     let (mut server, mut peer) = server();
     let observed = observe(&server);

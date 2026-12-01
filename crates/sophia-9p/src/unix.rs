@@ -13,7 +13,7 @@
 //! its own wait, then calls [`Server::turn`] with a zero timeout.
 
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -463,6 +463,25 @@ impl<E: Export> Server<E> {
             descriptors: [self.reader.as_raw_fd(), descriptor.as_fd().as_raw_fd()],
             interests: [PollFlags::IN, Self::poll_interests(slot)],
         })
+    }
+
+    /// Sample the admitted socket and a caller-owned descriptor together.
+    /// None leaves service to the caller when the descriptor needs attention
+    /// or the server cannot hand off an exact single-socket observation.
+    pub fn observe_if_quiet(&self, guard: BorrowedFd<'_>) -> io::Result<Option<Observation>> {
+        let Some(subscription) = self.subscription() else {
+            return Ok(None);
+        };
+        let mut fds = [
+            PollFd::new(&self.reader, PollFlags::IN),
+            Self::slot_poll_fd(&self.slots[0]),
+            PollFd::from_borrowed_fd(guard, PollFlags::IN),
+        ];
+        match poll(&mut fds, Some(&Timespec::default())) {
+            Ok(_) if fds[2].revents().is_empty() => Ok(subscription.observe(&fds[..2])),
+            Ok(_) | Err(rustix::io::Errno::INTR) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Visit the same borrowed interests without allocating an intermediate list.

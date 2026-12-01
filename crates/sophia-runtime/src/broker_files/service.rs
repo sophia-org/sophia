@@ -104,14 +104,39 @@ impl<A: BrokerFileEffects> BrokerFileService<A> {
     }
     /// Caller-driven bounded service, including idle deadline enforcement.
     pub fn turn(&mut self, maximum: Duration) -> io::Result<bool> {
+        self.service(maximum, None)
+    }
+
+    /// Perform the ordinary idle turn if the supervised child's pidfd is
+    /// quiet. None requires the owner to check the child before serving files.
+    pub fn poll_while_running(
+        &mut self,
+        child: std::os::fd::BorrowedFd<'_>,
+    ) -> io::Result<Option<bool>> {
+        let Some(observation) = self.server.observe_if_quiet(child)? else {
+            return Ok(None);
+        };
+        self.service(Duration::ZERO, Some(observation)).map(Some)
+    }
+
+    fn service(
+        &mut self,
+        maximum: Duration,
+        observation: Option<sophia_9p::unix::Observation>,
+    ) -> io::Result<bool> {
         let now = Instant::now();
         self.server.export_mut().expire(now);
         if self.server.export().custody().closed() {
             self.close()?;
             return Ok(false);
         }
-        let wait = self.server.export().wait(now, maximum);
-        let running = self.server.turn(Some(wait))?;
+        let running = match observation {
+            Some(observation) => self.server.turn_observed(observation)?,
+            None => {
+                let wait = self.server.export().wait(now, maximum);
+                self.server.turn(Some(wait))?
+            }
+        };
         self.server.export_mut().expire(Instant::now());
         let live = running
             && self.server.connection_count() != 0

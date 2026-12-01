@@ -39,6 +39,29 @@ impl<R: Copy + Eq> BrokerFileDriver<R> {
         let result = self.turn(Duration::ZERO);
         self.finish(result)
     }
+
+    /// False requests the ordinary reap and service path before any file work.
+    #[cfg(feature = "native-session")]
+    pub(crate) fn poll_while_running(
+        &mut self,
+        child: std::os::fd::BorrowedFd<'_>,
+    ) -> io::Result<bool> {
+        if self.closed {
+            return Ok(false);
+        }
+        let result = self
+            .service
+            .poll_while_running(child)
+            .and_then(|live| match live {
+                Some(false) => Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "broker service ended",
+                )),
+                Some(true) => Ok(true),
+                None => Ok(false),
+            });
+        self.finish(result)
+    }
     pub fn negotiate(&mut self, timeout: Duration) -> io::Result<()> {
         let result = deadline(timeout).and_then(|deadline| self.negotiate_until(deadline));
         self.finish(result)

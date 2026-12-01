@@ -3,6 +3,7 @@ use crate::broker_file_driver::BrokerFileDriver;
 use crate::broker_file_owner::{BrokerCompletion, BrokerFileOwner};
 use sophia_protocol::broker_files::{BrokerFileLimits, BrokerFileRequest};
 use sophia_runtime::broker_files::{BrokerFileListener, SOPHIA_BROKER_9P_SOCKET_ENV};
+use std::os::fd::{AsFd, OwnedFd};
 
 /// Session-owned host for the metadata authority and Engine's sanitized table.
 ///
@@ -11,6 +12,7 @@ use sophia_runtime::broker_files::{BrokerFileListener, SOPHIA_BROKER_9P_SOCKET_E
 /// the broker; raw X properties never enter this process boundary.
 pub(super) struct LiveMetadataBroker {
     supervisor: ProcessSupervisor,
+    exit_fd: Option<OwnedFd>,
     driver: BrokerFileDriver<sophia_x_authority::XServerFrontendClientId>,
     // Includes surfaces retired before admission, which never enter the broker.
     retired: BTreeSet<SurfaceId>,
@@ -88,8 +90,17 @@ impl LiveMetadataBroker {
             "sophia_live_metadata_broker schema=1 status=ready protected=true peer_pid={} revision=2 transport=9p",
             peer_pid,
         );
+        // The unreaped direct child is the wrapper. The application peer
+        // authenticated by the broker transport may be a different process.
+        let exit_fd = supervisor
+            .child_id()
+            .and_then(|id| rustix::process::Pid::from_raw(id as i32))
+            .and_then(|pid| {
+                rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
+            });
         Ok(Self {
             supervisor,
+            exit_fd,
             driver,
             retired: Default::default(),
             connection_epoch: 1,
@@ -97,11 +108,22 @@ impl LiveMetadataBroker {
     }
 
     pub(super) fn poll(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(fd) = &self.exit_fd
+            && self.driver.poll_while_running(fd.as_fd())?
+        {
+            return Ok(());
+        }
         if self.supervisor.poll()?.is_some() {
             return Err("protected metadata broker exited".into());
         }
         self.driver.poll()?;
         Ok(())
+    }
+
+    pub(super) fn exit_wait_fd(&self) -> Option<rustix::event::PollFd<'_>> {
+        self.exit_fd
+            .as_ref()
+            .map(|fd| rustix::event::PollFd::new(fd, rustix::event::PollFlags::IN))
     }
 
     pub(super) fn drain_candidates(
