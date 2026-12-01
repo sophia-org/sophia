@@ -190,6 +190,24 @@ The next owner-side target is the metadata broker's per-pass child-exit
 check in step 2. Preserve broker traffic service, caller-fresh custody
 checks and the termination deadline.
 
+### Current resumption, shipping mapped-ring hotspots
+
+The latest paired run put the shipping Session at 743.20 µs per presented
+frame and the niri server at 351.03 on the same changing panel. Their
+producers used 184.13 and 41.27 respectively. The existing Session stacks
+predate the mapped control ring. The next measurement is one 25-second
+CPU-clock capture of the shipping Session and producer on crunch. The
+package in `~/.local/state/t331/mapped-hotspots-wtHvXKDA/` passed SSH
+preflight. Its Void binaries match the paired baseline, and its Sophia
+crate sources match master at `6c99c9cab`.
+
+The reducer assigns each in-window sample to its nearest identifiable
+project operation and retains unresolved callers. Replaying the archived
+perf.data reproduced all four thread-group totals over 1,501 completed
+frame intervals. Once the new capture qualifies, use its three largest
+disjoint Session costs and their callers to choose work that can be
+removed while preserving the owning component's obligations.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
