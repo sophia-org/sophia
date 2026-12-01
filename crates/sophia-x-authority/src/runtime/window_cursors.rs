@@ -29,6 +29,7 @@ impl XAuthorityRuntime {
         }
         if cursor == 0 {
             self.window_cursors.remove(&(namespace, window));
+            self.prune_cursor_namespace(namespace);
             return Ok(());
         }
         let cursor = crate::XResourceId::new(u64::from(cursor), 1);
@@ -52,13 +53,13 @@ impl XAuthorityRuntime {
         self.window_cursors.insert((namespace, window), cursor);
     }
 
-    /// Forget every namespace's root cursor: the reset the protocol makes
-    /// when the last connection closes.
-    pub(crate) fn reset_root_cursors(&mut self) {
+    /// Forget a namespace's root cursor: the reset the protocol makes when
+    /// the last connection closes, made for the namespace whose last
+    /// connection and last retained range have gone.
+    pub(crate) fn end_namespace_cursors(&mut self, namespace: NamespaceId) {
         let root = crate::XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
-        self.window_cursors.retain(|(_, window), _| *window != root);
-        self.cursor_namespaces
-            .retain(|_, account| account.objects.load(std::sync::atomic::Ordering::Relaxed) != 0);
+        self.window_cursors.remove(&(namespace, root));
+        self.prune_cursor_namespace(namespace);
     }
 
     /// What a window shows: its own cursor, or the nearest ancestor's.
@@ -148,5 +149,6 @@ impl XAuthorityRuntime {
         window: crate::XResourceId,
     ) {
         self.window_cursors.remove(&(namespace, window));
+        self.prune_cursor_namespace(namespace);
     }
 }

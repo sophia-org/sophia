@@ -912,7 +912,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         .transpose()?;
     #[cfg(all(test, unix))]
     routing_tests::m3_acceptance::writers_started(writers, protocol_routing.as_ref());
-    state.register_client(client_lease)?;
+    state.register_client(client_lease, namespace)?;
     if let Some((worker_id, sender)) = worker_admission
         && let Some(lease) = admission_lease.as_ref()
     {

@@ -249,39 +249,64 @@ fn real_client_resource_teardown_retires_focused_window_publication() {
     assert_destroyed_focus(&fixture, &old);
 }
 
-/// The last connection closing resets the root's cursor. The client's own
-/// FreeCursor-at-close ends only the identifier, so without the reset the
-/// root would go on holding a cursor nothing can name.
+/// A namespace's root cursor lasts as long as the namespace has a
+/// connection or a retained range, and no longer. Another namespace on the
+/// same listener neither keeps it nor loses its own.
 #[test]
-fn the_last_client_leaving_resets_the_root_cursor() {
+fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
     let fixture = destruction_fixture();
     let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let (ours, theirs) = (namespace(), NamespaceId::from_raw(0x7711));
+    let lease = |client: u64, base: u32| XServerFrontendClientLease {
+        client: AuthorityClientId::from_raw(client),
+        resource_id_range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    // Two of ours, one of which will leave a retained range, and one of theirs.
+    fixture.state.register_client(lease(901, 0x200000), ours).unwrap();
+    fixture.state.register_client(lease(902, 0x300000), ours).unwrap();
+    fixture.state.register_client(lease(903, 0x400000), theirs).unwrap();
     {
         let mut runtime = fixture.state.runtime.lock().unwrap();
-        runtime
-            .create_cursor(namespace(), XResourceId::new(0x200260, 1), 1)
-            .unwrap();
-        runtime.set_window_cursor(namespace(), root, 0x200260).unwrap();
-        assert_eq!(runtime.cursor_usage(namespace()), (1, 0));
+        runtime.create_cursor(ours, XResourceId::new(0x200260, 1), 1).unwrap();
+        runtime.set_window_cursor(ours, root, 0x200260).unwrap();
+        runtime.create_cursor(theirs, XResourceId::new(0x400260, 1), 1).unwrap();
+        runtime.set_window_cursor(theirs, root, 0x400260).unwrap();
     }
-    release_x11_client_lease_with_control(
-        &fixture.state,
-        namespace(),
-        XServerFrontendClientLease {
-            client: client(),
-            resource_id_range: crate::XWireClientResourceRange {
-                base: 0x200000,
-                mask: 0xffff,
-            },
-            close_down_mode: crate::XCloseDownMode::Destroy,
-        },
-        &[],
-        None,
-    )
-    .unwrap();
-    let runtime = fixture.state.runtime.lock().unwrap();
-    assert!(runtime.window_effective_cursor(namespace(), root).is_none());
-    assert_eq!(runtime.cursor_usage(namespace()), (0, 0));
+    let shown = |namespace| {
+        let runtime = fixture.state.runtime.lock().unwrap();
+        (
+            runtime.window_effective_cursor(namespace, root).is_some(),
+            runtime.cursor_usage(namespace),
+            runtime.cursor_namespace_accounts(),
+        )
+    };
+    let release = |client: u64, base: u32, namespace| {
+        let lease = fixture.state.release_client(AuthorityClientId::from_raw(client)).unwrap_or(lease(client, base));
+        release_x11_client_lease_with_control(&fixture.state, namespace, lease, &[], None).unwrap();
+    };
+
+    // The client that made the cursor goes. Its FreeCursor-at-close ends
+    // the identifier; the root keeps the cursor because 902 is still here.
+    release(901, 0x200000, ours);
+    assert_eq!(shown(ours), (true, (1, 0), 2));
+
+    // 902 leaves a retained range: its connection is gone and its hold is not.
+    let retained = fixture.state.release_client(AuthorityClientId::from_raw(902)).unwrap();
+    assert_eq!(shown(ours), (true, (1, 0), 2), "a retained range still owns the lifetime");
+
+    // The retained range is freed, as KillClient frees it. Ours ends: the
+    // root lets go of the last holder and the account goes with it.
+    release_x11_client_lease_with_control(&fixture.state, ours, retained, &[], None).unwrap();
+    assert_eq!(shown(ours), (false, (0, 0), 1));
+    assert_eq!(shown(theirs), (true, (1, 0), 1), "theirs is untouched while it is active");
+
+    // A connection admitted now begins a new lifetime with no root cursor.
+    fixture.state.register_client(lease(904, 0x500000), ours).unwrap();
+    assert_eq!(shown(ours), (false, (0, 0), 1));
+
+    release(903, 0x400000, theirs);
+    assert_eq!(shown(theirs), (false, (0, 0), 0));
 }
 
 #[test]

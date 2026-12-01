@@ -342,3 +342,76 @@ fn a_declined_window_keeps_nothing_and_the_older_refusals_come_first() {
         shown,
     );
 }
+
+#[test]
+fn the_authoritys_image_total_holds_across_namespaces() {
+    let mut fixture = RenderFixture::with_argb_pixmap(128, 128);
+    let order = RenderFixture::ORDER;
+    let each = 128 * 128 * 4;
+    let share = sophia_x_authority::X_CURSOR_IMAGE_MAX_NAMESPACE_BYTES / each;
+    assert_eq!(2 * share * each, sophia_x_authority::X_CURSOR_IMAGE_MAX_TOTAL_BYTES);
+    let mut sequence = 0u16;
+    let mut send = |fixture: &mut RenderFixture, namespace: NamespaceId, bytes: Vec<u8>| {
+        sequence += 1;
+        let request = decode_x11_core_request(context(namespace, u64::from(sequence) + 5000, order), &bytes).unwrap();
+        let result = dispatch_x11_wire_request(
+            dispatch_context(namespace, sequence, order, bytes[0]),
+            request,
+            &mut fixture.runtime,
+            &mut fixture.atoms,
+            &mut fixture.properties,
+        );
+        RenderFixture::error_of(&result)
+    };
+    let second = NamespaceId::from_raw(89);
+    let third = NamespaceId::from_raw(90);
+    for (namespace, base) in [(second, 0x0030_0000u32), (third, 0x0040_0000)] {
+        let pixmap = create_pixmap_request(order, 32, base, X_SETUP_DEFAULT_ROOT, 128, 128);
+        assert_eq!(send(&mut fixture, namespace, pixmap), None);
+        let picture = render_create_picture_request(order, base + 1, base, X_RENDER_FORMAT_ARGB32, &[]);
+        assert_eq!(send(&mut fixture, namespace, picture), None);
+    }
+    let mut fill = |fixture: &mut RenderFixture, namespace, picture: u32, first: u32| {
+        (0..share)
+            .map(|index| {
+                let cursor = first + u32::try_from(index).unwrap();
+                send(fixture, namespace, render_create_cursor_request(order, cursor, picture, 0, 0))
+            })
+            .filter(Option::is_none)
+            .count()
+    };
+    assert_eq!(fill(&mut fixture, RenderFixture::NS, RenderFixture::PICTURE, 0x0020_1000), share);
+    assert_eq!(fill(&mut fixture, second, 0x0030_0001, 0x0030_1000), share);
+    assert_eq!(fixture.runtime.cursor_image_bytes(), sophia_x_authority::X_CURSOR_IMAGE_MAX_TOTAL_BYTES);
+    // The third namespace has spent none of its share, and the authority has none left.
+    assert_eq!(fixture.runtime.cursor_usage(third), (0, 0));
+    let over = render_create_cursor_request(order, 0x0040_1000, 0x0040_0001, 0, 0);
+    assert_eq!(send(&mut fixture, third, over.clone()), Some(XErrorCode::BadAlloc));
+    assert_eq!(fixture.runtime.cursor_namespace_accounts(), 2, "a refusal opens no account");
+    // One freed anywhere is room for one anywhere.
+    assert_eq!(send(&mut fixture, second, free_cursor_request(order, 0x0030_1000)), None);
+    assert_eq!(send(&mut fixture, third, over), None);
+}
+
+#[test]
+fn an_account_goes_when_the_last_holder_does_whichever_holder_that_is() {
+    let mut fixture = CursorFixture::new();
+    let ns = CursorFixture::NS;
+    let root = cursor_xid(sophia_x_authority::X_SETUP_DEFAULT_ROOT);
+    let window = cursor_xid(0x7a0001);
+    assert_eq!(fixture.runtime.cursor_namespace_accounts(), 0);
+    // The identifier goes first and the root holds last.
+    fixture.runtime.create_cursor(ns, cursor_xid(0x7a00a0), 1).unwrap();
+    fixture.runtime.set_window_cursor(ns, root, 0x7a00a0).unwrap();
+    fixture.runtime.free_cursor(ns, cursor_xid(0x7a00a0)).unwrap();
+    assert_eq!(fixture.runtime.cursor_namespace_accounts(), 1);
+    fixture.runtime.set_window_cursor(ns, root, 0).unwrap();
+    assert_eq!(fixture.runtime.cursor_namespace_accounts(), 0);
+    // The identifier goes first and a window's destruction lets go last.
+    fixture.runtime.create_cursor(ns, cursor_xid(0x7a00a1), 1).unwrap();
+    fixture.runtime.set_window_cursor(ns, window, 0x7a00a1).unwrap();
+    fixture.runtime.free_cursor(ns, cursor_xid(0x7a00a1)).unwrap();
+    assert_eq!(fixture.runtime.cursor_usage(ns), (1, 0));
+    fixture.runtime.destroy_window(ns, window).unwrap();
+    assert_eq!((fixture.runtime.cursor_usage(ns), fixture.runtime.cursor_namespace_accounts()), ((0, 0), 0));
+}

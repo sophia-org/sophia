@@ -181,10 +181,21 @@ issued twice. No test reaches that refusal.
 Cursor attributes are kept per namespace, the root's included: each
 namespace has its own root cursor. Reading what a window shows checks the
 window and every ancestor on the way against the asking namespace before
-any attribute is read. The root cursors are forgotten when the last
-connection to the listener closes, the moment that already resets
-client-interned atoms. A namespace whose clients have all gone while
-another's remain keeps its root cursor until then; it is one counted object.
+any attribute is read. A namespace's root cursor lasts while the namespace
+has a connection or a retained range on the listener. The socket state
+counts both per namespace under the client-lease lock: a connection adds
+one when it is registered, a retained range inherits its connection's, and
+the count falls when the range's resources are destroyed. At zero the root
+cursor is forgotten, under the runtime and lease locks together, so a
+connection admitted to the same namespace is either counted first and keeps
+the root or begins a new lifetime after it. Another namespace on the
+listener neither keeps the cursor nor loses its own.
+
+A namespace's account is forgotten when its last cursor goes, whichever
+holder lets go last: the identifier, a window, the root, or a window's
+destruction. Only namespaces holding a cursor have one. A publication holds
+the image, not the cursor object, so no publication keeps an account or a
+charge alive; what it holds is one image per pending publication.
 
 `CreateWindow` checks its cursor last, after the identifier, visual, class,
 attribute and size refusals that were already there, and before anything is

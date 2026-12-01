@@ -258,6 +258,11 @@ impl XAuthorityRuntime {
         self.cursor_total.bytes.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// How many namespaces have an account: only those holding a cursor.
+    pub fn cursor_namespace_accounts(&self) -> usize {
+        self.cursor_namespaces.len()
+    }
+
     /// Cursors and image bytes held for one namespace, by every holder.
     pub fn cursor_usage(&self, namespace: NamespaceId) -> (usize, usize) {
         self.cursor_namespaces

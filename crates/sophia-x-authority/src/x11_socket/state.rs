@@ -58,6 +58,11 @@ struct X11CoreClientLeaseState {
     /// mapped, rather than destroyed with the client's own subtree.
     save_sets: BTreeMap<AuthorityClientId, BTreeSet<XResourceId>>,
     retained_ranges: Vec<XRetainedClientRange>,
+    /// Connections and retained ranges per namespace. A namespace's root
+    /// state lasts while this is nonzero; a connection admitted after it
+    /// reached zero begins a new lifetime. Counted under this lock so an
+    /// ending and an admission cannot both see the other's old count.
+    namespace_lifetimes: BTreeMap<NamespaceId, usize>,
 }
 
 #[cfg(unix)]
@@ -78,6 +83,7 @@ impl Default for X11CoreSocketServerState {
                 client_leases: Default::default(),
                 save_sets: Default::default(),
                 retained_ranges: Vec::new(),
+                namespace_lifetimes: Default::default(),
             })),
             next_transaction_id: Arc::new(AtomicU64::new(1)),
             render_device_provider: Default::default(),
@@ -312,19 +318,20 @@ impl X11CoreSocketServerState {
     fn register_client(
         &self,
         lease: XServerFrontendClientLease,
+        namespace: NamespaceId,
     ) -> Result<(), X11SetupSocketError> {
-        if self
+        let mut clients = self
             .clients
             .lock()
-            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?
-            .client_leases
-            .insert(lease.client, lease)
-            .is_some()
-        {
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
+        if clients.client_leases.insert(lease.client, lease).is_some() {
             return Err(X11SetupSocketError::new(
                 "Sophia X Server Frontend assigned a duplicate client identity",
             ));
         }
+        // Held by the connection, then by its retained range if it leaves
+        // one, and given back when its resources are destroyed.
+        *clients.namespace_lifetimes.entry(namespace).or_default() += 1;
         Ok(())
     }
 
@@ -493,13 +500,30 @@ fn release_x11_client_lease_with_control(
     if let Some(source) = control {
         source.record_removal(state, &lease, &release)?;
     }
+    // This range's hold on the namespace ends with its resources. Decided
+    // and acted on under both locks: an admission to the same namespace is
+    // either counted before this and keeps the root, or begins anew after.
+    {
+        let mut clients = state
+            .clients
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
+        let remaining = clients
+            .namespace_lifetimes
+            .get(&namespace)
+            .map_or(0, |held| held.saturating_sub(1));
+        if remaining == 0 {
+            clients.namespace_lifetimes.remove(&namespace);
+            runtime.end_namespace_cursors(namespace);
+        } else {
+            clients.namespace_lifetimes.insert(namespace, remaining);
+        }
+    }
     // Atoms before properties, matching the order request dispatch takes
     // them in. The last client leaving is the one moment the protocol says
     // client-interned atoms become undefined, and the authority outlives its
     // connections, so nothing else would ever say so.
     let forgotten = if state.active_client_count() == 0 && !state.has_retained_ranges() {
-        // The same moment resets the root's cursor.
-        runtime.reset_root_cursors();
         state
             .atoms
             .lock()
