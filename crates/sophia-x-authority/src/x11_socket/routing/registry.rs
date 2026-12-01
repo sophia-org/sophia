@@ -85,6 +85,7 @@ struct XServerFrontendRouteRegistry {
     present_clock_owner: Option<sophia_wake::Notifier>,
     owner_wake: sophia_wake::WakeSlot,
     service_wake: sophia_wake::WakeSlot,
+    pointer_cursor: Arc<Mutex<XPointerCursorDemand>>,
     explicit_pointer_grabs: Option<crate::XAuthorityExplicitPointerGrabClient>,
     input_control_epoch: Arc<AtomicU64>,
     per_client_input_capacity: NonZeroUsize,
@@ -900,6 +901,7 @@ include!("registry/ordered.rs");
 include!("registry/delivery.rs");
 include!("registry/delivery_control.rs");
 include!("registry/pointer_replay.rs");
+include!("registry/pointer_cursor.rs");
 include!("registry/control_backlog.rs");
 include!("registry/present_msc.rs");
 

@@ -118,6 +118,11 @@ impl PreparedPointerPress<'_> {
             state.pointer_activation = PointerActivationState::Changing;
             state.pointer = Some(self.selected);
             state.pointer_implicit = implicit;
+            state.pointer_grab_cursor = if implicit {
+                XGrabCursorChoice::None
+            } else {
+                XGrabCursorChoice::Unrecorded
+            };
             state.pointer_passive_detail = (!implicit).then_some(button);
             state.freeze.activate_pointer(Some(self.stamp), self.selected);
             state.pointer_activation = PointerActivationState::Applied(self.stamp);

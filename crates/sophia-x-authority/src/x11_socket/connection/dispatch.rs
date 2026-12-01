@@ -3027,6 +3027,13 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
             // subwindow forms): take the position and the surface under
             // it now, under the same lock, and route them again after
             // the outputs, so the crossings follow the hierarchy events.
+            // The same requests, and those that set a cursor attribute or
+            // change a grab, may change what the pointer shows.
+            if let Some(routing) = protocol_routing.as_ref()
+                && matches!(major_opcode, 1 | 2 | 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 26 | 27 | 30 | crate::X_INPUT_MAJOR_OPCODE)
+            {
+                routing.mark_pointer_cursor_dirty();
+            }
             if protocol_routing.is_some() && matches!(major_opcode, 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 26 | 27) {
                 let runtime = lock_x11_request_runtime(
                     &state.runtime,

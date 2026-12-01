@@ -420,14 +420,7 @@ pub(crate) enum XRenderCompositeGlyphsError {
 /// The bytes are premultiplied little-endian `[b, g, r, a]`, which is the
 /// engine's `CursorAsset` contract exactly -- RENDER pictures are already
 /// premultiplied, unlike core `CreateCursor`'s source and mask bitmaps.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct XRenderCursorImage {
-    pub width: u16,
-    pub height: u16,
-    pub hotspot_x: u16,
-    pub hotspot_y: u16,
-    pub premultiplied_bgra: Vec<u8>,
-}
+pub type XRenderCursorImage = sophia_protocol::AuthorityCursorImage;
 
 /// Why a RENDER cursor was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -506,13 +499,13 @@ impl XAuthorityRuntime {
                 *channel = (*channel).min(alpha);
             }
         }
-        let form = XCursorForm::Argb(XRenderCursorImage {
+        let form = XCursorForm::Argb(Arc::new(XRenderCursorImage {
             width,
             height,
             hotspot_x,
             hotspot_y,
             premultiplied_bgra: pixels,
-        });
+        }));
         self.insert_cursor(namespace, cursor, generation, form)
             .map_err(|error| match error {
                 XCursorCreateError::Access(_) => XRenderCursorError::IdInUse,
@@ -527,7 +520,7 @@ impl XAuthorityRuntime {
         cursor: crate::XResourceId,
     ) -> Option<&XRenderCursorImage> {
         match self.cursors.get(&cursor)?.form() {
-            XCursorForm::Argb(image) => Some(image),
+            XCursorForm::Argb(image) => Some(image.as_ref()),
             XCursorForm::StandardGlyph { .. } | XCursorForm::Unsupported => None,
         }
     }

@@ -140,6 +140,7 @@ pub(crate) fn observed_batch_from_authority_response(
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     }
 }
 
@@ -340,6 +341,7 @@ pub fn observed_batch_from_dispatch_observation(
         metadata,
         selection_owner_change,
         selection_conversion,
+        pointer_cursor: None,
     })
 }
 
@@ -369,6 +371,39 @@ pub fn observed_batch_from_raster_response(
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
+    }
+}
+
+/// A batch that says only what the pointer should show.
+pub fn observed_batch_from_pointer_cursor(
+    transaction: TransactionId,
+    cursor: sophia_protocol::AuthorityPointerCursor,
+) -> AuthorityObservedTransactionBatch {
+    AuthorityObservedTransactionBatch {
+        client: None,
+        admission: None,
+        surface_routes: Vec::new(),
+        transaction,
+        transactions: Vec::new(),
+        surface_presentations: Vec::new(),
+        presentation_intents: Vec::new(),
+        removed_surfaces: Vec::new(),
+        surface_output_reservations: Vec::new(),
+        cpu_buffer_updates: Vec::new(),
+        raster_responses: Vec::new(),
+        dma_buf_registrations: Vec::new(),
+        fence_registrations: Vec::new(),
+        present_submissions: Vec::new(),
+        software_present_submissions: Vec::new(),
+        released_dma_bufs: Vec::new(),
+        released_fences: Vec::new(),
+        protocol_errors: Vec::new(),
+        expected_protocol_errors: Vec::new(),
+        metadata: Vec::new(),
+        selection_owner_change: false,
+        selection_conversion: false,
+        pointer_cursor: Some(cursor),
     }
 }
 

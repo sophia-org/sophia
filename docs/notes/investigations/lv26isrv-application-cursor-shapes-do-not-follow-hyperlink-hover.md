@@ -224,6 +224,60 @@ exists; it used to be recorded before the identifier was even checked.
 
 Not in this commit: publication, the grab rule, and the Session's selection.
 
+### Second commit, X side: answering what the pointer shows
+
+The Session says which of the authority's surfaces the pointer is over; the
+authority says which cursor that surface asks for there. Neither keeps a
+copy of the other's state.
+
+The Session's side of the exchange is a routed input in a new mode,
+`AuthorityRoutedInputMode::PointerCursorContext { generation }`. The route
+registry takes it before any delivery work
+(`registry/delivery.rs`, `route_engine_input_admitted`): no client hears of
+it, no focus moves and no lease is taken. It records the context (seat,
+surface, generation) and the point inside the surface
+(`registry/pointer_cursor.rs`, `XPointerCursorDemand`). Delivered motion to
+the same surface moves the point. Nothing is resolved on that path.
+
+A flag says the answer may have changed. It is set by a new context, by
+motion that moved the point, by a pointer button, and after any request
+that can change the window under the pointer, a cursor attribute or a grab
+(`connection/dispatch.rs`: core opcodes 1, 2, 4, 5, 7 to 13, 26, 27, 30 and
+the XInput major). The first mark rings the service wake.
+
+The service thread resolves the answer when the cursor's place in the
+ordered stream is free (`connection/private_service.rs`, the third
+generated-egress slot, `XGeneratedEgressKind::Cursor`). What is wanted is
+therefore coalesced as a flag before a ticket exists for it, and admitted
+envelopes are never replaced. The three generators are admitted in rotation.
+`XAuthorityRuntime::pointer_cursor_at` finds the deepest viewable window at
+the point inside the surface's top-level window and reads its effective
+cursor. An answer is published only if its context or its cursor identity
+differs from the last one given a ticket, so a new generation is always
+answered and unchanged motion publishes nothing.
+
+Each answer is complete in itself
+(`sophia_protocol::AuthorityPointerCursor` on
+`AuthorityObservedTransactionBatch::pointer_cursor`): the context, the
+identity, and either the shared image, a standard name, or `Unresolved`.
+There is no definition cache to fall out of step. The image is the same
+allocation the cursor object holds.
+
+A grab decides the cursor only where the request was kept. Core
+`GrabPointer` now decodes its cursor field, and it, `ChangeActivePointerGrab`
+and `XIGrabDevice` record whether they named one
+(`XGrabCursorChoice`). An automatic grab and a grab that said None follow
+the protocol's None rule: the ordinary cursor inside the grab window, the
+grab window's outside it. A grab that named a cursor, a passive grab once
+activated, and any grab made by a path that does not keep the field answer
+`Unresolved`, so the Session shows its own cursor and not whatever the
+application was showing before. Showing a grab's own cursor is follow-up
+work, for core and XInput alike.
+
+Known limit: a button press marks the flag before the press has reached
+the client's writer, so a grab that begins on that press is seen at the
+next mark, usually the next motion.
+
 ## Connections
 
 `t067` in [todo.md](../../../todo.md) owns task status. This cursor-shape report is

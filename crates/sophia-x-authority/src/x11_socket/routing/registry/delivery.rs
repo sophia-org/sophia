@@ -183,6 +183,11 @@ impl XServerFrontendRouteRegistry {
                 AuthorityInputDeliveryOutcome::EpochRevoked)?;
             return Ok(());
         }
+        // A pointer position for cursor resolution alone: no client hears of
+        // it, no focus moves and no lease is taken.
+        if let AuthorityRoutedInputMode::PointerCursorContext { generation } = route.mode {
+            return self.set_pointer_cursor_context(&route.request, generation);
+        }
         if route.mode == AuthorityRoutedInputMode::StateOnly {
             if let InputEventKind::Key { keycode, pressed } = route.request.kind {
                 let mapped = self.xkb_worker.request(XkbWorkerCommand::Key {
@@ -238,6 +243,7 @@ impl XServerFrontendRouteRegistry {
             return self.send_input_delivery(AuthorityClientId::from_raw(0), route.delivery,
                 AuthorityInputDeliveryOutcome::TargetGone);
         };
+        self.observe_pointer_cursor_route(&route.request)?;
         if self.route_is_frozen(&route, surface_route.namespace)? {
             let mut frozen = self
                 .frozen_input

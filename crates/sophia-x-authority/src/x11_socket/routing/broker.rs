@@ -372,6 +372,7 @@ impl XServerFrontendRouteBroker {
                 present_clock_owner: None,
                 owner_wake: owner_wake.clone(),
                 service_wake: service_wake.clone(),
+                pointer_cursor: Default::default(),
                 // Ingress + frozen + every possible client's private queue and
                 // active writer. Terminal receipts retain their credit until
                 // observed, so a slow owner cannot grow an unbounded ledger.

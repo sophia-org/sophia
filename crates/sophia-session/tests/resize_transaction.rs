@@ -464,6 +464,7 @@ fn resize_projection_preserves_generation_chain_and_cpu_updates() {
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     };
     let committed_geometry = Rect {
         x: 20,

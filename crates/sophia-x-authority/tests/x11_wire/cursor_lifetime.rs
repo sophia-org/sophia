@@ -415,3 +415,50 @@ fn an_account_goes_when_the_last_holder_does_whichever_holder_that_is() {
     fixture.runtime.destroy_window(ns, window).unwrap();
     assert_eq!((fixture.runtime.cursor_usage(ns), fixture.runtime.cursor_namespace_accounts()), ((0, 0), 0));
 }
+
+#[test]
+fn a_pointer_grab_records_whether_it_named_a_cursor() {
+    let mut fixture = CursorFixture::new();
+    let order = CursorFixture::ORDER;
+    let ns = CursorFixture::NS;
+    let grab = |cursor: u32| {
+        let mut out = vec![26, 0];
+        push_u16(&mut out, order, 6);
+        push_u32(&mut out, order, 0x7a0001);
+        push_u16(&mut out, order, 0);
+        out.extend_from_slice(&[1, 1]);
+        push_u32(&mut out, order, 0);
+        push_u32(&mut out, order, cursor);
+        push_u32(&mut out, order, 0);
+        out
+    };
+    let choice = |fixture: &CursorFixture| {
+        fixture
+            .runtime
+            .input_authority_mut()
+            .pointer_grab_cursor(ns)
+            .map(|(_, choice)| choice)
+    };
+    fixture.runtime.create_cursor(ns, cursor_xid(0x7a00b0), 1).unwrap();
+    assert_eq!(choice(&fixture), None);
+    assert_eq!(fixture.error(26, grab(0)), None);
+    assert_eq!(choice(&fixture), Some(sophia_x_authority::XGrabCursorChoice::None));
+    assert_eq!(fixture.error(27, resource_request(order, 27, 0)), None);
+    assert_eq!(choice(&fixture), None);
+    assert_eq!(fixture.error(26, grab(0x7a00b0)), None);
+    assert_eq!(choice(&fixture), Some(sophia_x_authority::XGrabCursorChoice::Supplied));
+    // ChangeActivePointerGrab back to None, and to a cursor again.
+    let change = |cursor: u32| {
+        let mut out = vec![30, 0];
+        push_u16(&mut out, order, 4);
+        push_u32(&mut out, order, cursor);
+        push_u32(&mut out, order, 0);
+        push_u16(&mut out, order, 0);
+        push_u16(&mut out, order, 0);
+        out
+    };
+    assert_eq!(fixture.error(30, change(0)), None);
+    assert_eq!(choice(&fixture), Some(sophia_x_authority::XGrabCursorChoice::None));
+    assert_eq!(fixture.error(30, change(0x7a00b0)), None);
+    assert_eq!(choice(&fixture), Some(sophia_x_authority::XGrabCursorChoice::Supplied));
+}

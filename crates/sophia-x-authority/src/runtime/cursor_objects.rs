@@ -44,8 +44,9 @@ impl XCursorIdentity {
 /// What a cursor looks like, as far as this authority kept it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum XCursorForm {
-    /// Pixels a client supplied through RENDER.
-    Argb(XRenderCursorImage),
+    /// Pixels a client supplied through RENDER. Shared with whatever is
+    /// published, so a publication copies nothing.
+    Argb(Arc<XRenderCursorImage>),
     /// A glyph and its mask from the standard cursor font: both fonts were
     /// opened by the name `cursor`, the glyph is even and the mask is the
     /// glyph after it. The number alone would not say this.

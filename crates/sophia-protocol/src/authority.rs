@@ -4,6 +4,7 @@
 //! object: identities are opaque and each record stays passive data.
 mod control;
 pub mod cpu_buffer;
+mod cursor;
 mod injection;
 mod observation;
 mod present_clock;
@@ -12,6 +13,7 @@ mod surface_routes;
 use std::time::Instant;
 
 pub use control::*;
+pub use cursor::*;
 pub use injection::*;
 pub use observation::*;
 pub use present_clock::*;
@@ -119,6 +121,12 @@ pub enum AuthorityRoutedInputMode {
     Deliver,
     Repeat,
     StateOnly,
+    /// A pointer position for cursor resolution alone, in the cursor
+    /// context of this generation. State only: the authority delivers no
+    /// motion or crossing, moves no focus and takes no lease for it.
+    PointerCursorContext {
+        generation: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

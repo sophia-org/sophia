@@ -6,6 +6,8 @@
 enum XGeneratedEgressKind {
     Raster,
     Present,
+    /// What the pointer should show. Self-contained: each carries its image.
+    Cursor,
 }
 
 impl XGeneratedEgressKind {
@@ -13,34 +15,36 @@ impl XGeneratedEgressKind {
         match self {
             Self::Raster => 0,
             Self::Present => 1,
+            Self::Cursor => 2,
         }
     }
 
-    fn other(self) -> Self {
+    fn next(self) -> Self {
         match self {
             Self::Raster => Self::Present,
-            Self::Present => Self::Raster,
+            Self::Present => Self::Cursor,
+            Self::Cursor => Self::Raster,
         }
     }
 }
 
 struct XGeneratedEgress {
-    slots: [Option<XAuthorityBoundedEgressEnvelope>; 2],
+    slots: [Option<XAuthorityBoundedEgressEnvelope>; 3],
     first: XGeneratedEgressKind,
     admission_passes: u64,
 }
 
 impl Default for XGeneratedEgress {
     fn default() -> Self {
-        Self { slots: [None, None], first: XGeneratedEgressKind::Raster, admission_passes: 0 }
+        Self { slots: [None, None, None], first: XGeneratedEgressKind::Raster, admission_passes: 0 }
     }
 }
 
 impl XGeneratedEgress {
-    fn admission_order(&mut self) -> [XGeneratedEgressKind; 2] {
+    fn admission_order(&mut self) -> [XGeneratedEgressKind; 3] {
         self.admission_passes = self.admission_passes.saturating_add(1);
-        let order = [self.first, self.first.other()];
-        self.first = self.first.other();
+        let order = [self.first, self.first.next(), self.first.next().next()];
+        self.first = self.first.next();
         order
     }
 
@@ -58,7 +62,7 @@ impl XGeneratedEgress {
     }
 
     fn try_submit(&mut self, egress: &XAuthorityOrderedEgress) -> Result<bool, X11SetupSocketError> {
-        let mut order = [0, 1];
+        let mut order = [0, 1, 2];
         order.sort_by_key(|&i| self.slots[i].as_ref().map(|e| e.transaction.raw()).unwrap_or(u64::MAX));
         let mut progressed = false;
         for i in order {

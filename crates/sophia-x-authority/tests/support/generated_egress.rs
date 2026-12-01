@@ -24,12 +24,17 @@ fn batch(transaction: u64) -> AuthorityObservedTransactionBatch {
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     }
 }
 
 #[test]
-fn both_generators_keep_custody_and_progress_under_backpressure() {
-    for first in [XGeneratedEgressKind::Raster, XGeneratedEgressKind::Present] {
+fn every_generator_keeps_custody_and_progresses_under_backpressure() {
+    for first in [
+        XGeneratedEgressKind::Raster,
+        XGeneratedEgressKind::Present,
+        XGeneratedEgressKind::Cursor,
+    ] {
         let (sender, receiver) = sync_channel(1);
         let egress = XAuthorityOrderedEgress::new(
             sender,
@@ -42,7 +47,7 @@ fn both_generators_keep_custody_and_progress_under_backpressure() {
         };
         let mut ticket = 1;
         // Continuously ready producers, with a receiver that drains only one
-        // item per pass. The other producer retains exactly one unsent batch.
+        // item per pass. Each of the others retains exactly one unsent batch.
         let mut delivered = Vec::new();
         let mut owners = BTreeMap::new();
         for _ in 0..32 {
@@ -63,18 +68,28 @@ fn both_generators_keep_custody_and_progress_under_backpressure() {
             let item = receiver.try_recv().unwrap();
             delivered.push(owners[&item.transaction.raw()]);
             assert!(receiver.try_recv().is_err());
-            assert_eq!(pending.slots.iter().flatten().count(), 1);
+            assert_eq!(pending.slots.iter().flatten().count(), 2);
         }
         assert_eq!(delivered.len(), 32);
-        assert!(delivered.chunks_exact(2).all(|pair| pair[0] != pair[1]));
+        // Served in turn: no generator is delivered twice before each of
+        // the others has been delivered once.
+        assert!(
+            delivered
+                .windows(3)
+                .all(|turn| { turn[0] != turn[1] && turn[1] != turn[2] && turn[0] != turn[2] })
+        );
         // Cancelling never drops the envelope. All outstanding work is still
         // available to the collection guard after the wait is cancelled.
         egress.cancel();
         assert!(pending.cancel(&egress).is_empty());
         assert!(!pending.pending());
         let retained = pending.take().collect::<Vec<_>>();
-        assert_eq!(retained.len(), 1);
-        assert!(retained[0].cancelled && retained[0].batch.is_some());
+        assert_eq!(retained.len(), 2);
+        assert!(
+            retained
+                .iter()
+                .all(|kept| kept.cancelled && kept.batch.is_some())
+        );
     }
 }
 

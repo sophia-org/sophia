@@ -22,6 +22,26 @@ pub enum XInputGrabError {
     InvalidMode,
 }
 
+/// What an active pointer grab said about the cursor. Only a grab known to
+/// have said None follows the None rule; one whose request was not kept is
+/// not assumed to have said it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum XGrabCursorChoice {
+    /// The wire's None, or an automatic grab, which has no cursor to give.
+    None,
+    /// A cursor of the grab's own. Not shown yet: the Session's is.
+    Supplied,
+    /// The grab was made by a path that does not keep the field.
+    #[default]
+    Unrecorded,
+}
+
+impl XGrabCursorChoice {
+    pub fn of(cursor: Option<XResourceId>) -> Self {
+        cursor.map_or(Self::None, |_| Self::Supplied)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XActiveInputGrab {
     pub owner: u64,
@@ -74,6 +94,7 @@ struct XNamespaceInputAuthority {
     server_grab_waiters: crate::connection_wait::NotifierRegistry,
     freeze: OrderedFreezeState,
     pointer_implicit: bool,
+    pointer_grab_cursor: XGrabCursorChoice,
     pointer_passive_detail: Option<u8>,
     keyboard_passive_detail: Option<u8>,
     /// The window the pointer is in, as the surface owner's writer last
@@ -123,6 +144,7 @@ impl XInputAuthorityState {
         state.pointer_activation = PointerActivationState::Changing;
         state.pointer = Some(grab);
         state.pointer_implicit = false;
+        state.pointer_grab_cursor = XGrabCursorChoice::Unrecorded;
         state.pointer_passive_detail = None;
         state.freeze.activate_pointer(activation, grab);
         state.pointer_activation = activation.map_or(
@@ -130,6 +152,40 @@ impl XInputAuthorityState {
             PointerActivationState::Applied,
         );
         Ok(())
+    }
+
+    /// An explicit grab together with what its request said of the cursor.
+    pub fn grab_pointer_showing(
+        &mut self,
+        namespace: NamespaceId,
+        grab: XActiveInputGrab,
+        cursor: XGrabCursorChoice,
+    ) -> Result<(), XInputGrabError> {
+        self.grab_pointer(namespace, grab)?;
+        self.set_pointer_grab_cursor(namespace, grab.owner, cursor);
+        Ok(())
+    }
+
+    pub fn set_pointer_grab_cursor(
+        &mut self,
+        namespace: NamespaceId,
+        owner: u64,
+        cursor: XGrabCursorChoice,
+    ) {
+        if let Some(state) = self.namespaces.get_mut(&namespace)
+            && state.pointer.is_some_and(|grab| grab.owner == owner)
+        {
+            state.pointer_grab_cursor = cursor;
+        }
+    }
+
+    /// The active pointer grab, automatic or not, and its cursor choice.
+    pub fn pointer_grab_cursor(
+        &self,
+        namespace: NamespaceId,
+    ) -> Option<(XActiveInputGrab, XGrabCursorChoice)> {
+        let state = self.namespaces.get(&namespace)?;
+        Some((state.pointer?, state.pointer_grab_cursor))
     }
 
     /// ChangeActivePointerGrab: the event mask of an active grab the owner
@@ -597,6 +653,12 @@ impl XInputAuthorityState {
         state.pointer_activation = PointerActivationState::Changing;
         state.pointer = Some(active);
         state.pointer_implicit = is_implicit;
+        // A passive grab's cursor field is not kept.
+        state.pointer_grab_cursor = if is_implicit {
+            XGrabCursorChoice::None
+        } else {
+            XGrabCursorChoice::Unrecorded
+        };
         state.pointer_passive_detail = (!is_implicit).then_some(button);
         state.freeze.activate_pointer(activation, active);
         state.pointer_activation = activation.map_or(

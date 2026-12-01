@@ -294,7 +294,7 @@ fn dispatch_x_input_request(
                     } else {
                         runtime
                             .input_authority_mut()
-                            .grab_pointer(
+                            .grab_pointer_showing(
                                 context.namespace,
                                 crate::XActiveInputGrab {
                                     owner: context.client_id,
@@ -307,6 +307,7 @@ fn dispatch_x_input_request(
                                     xi_event_mask_words: event_mask.len() as u8,
                                     route_lease: None,
                                 },
+                                crate::XGrabCursorChoice::of(cursor),
                             )
                             .map_or(1, |_| 0)
                     };

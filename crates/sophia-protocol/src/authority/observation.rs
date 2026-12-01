@@ -120,6 +120,10 @@ pub struct AuthorityObservedTransactionBatch {
     /// Privacy-preserving core selection operation witnesses.
     pub selection_owner_change: bool,
     pub selection_conversion: bool,
+    /// What the pointer should show over one surface, when that changed or
+    /// was asked again. Selected by the surface it names: `client` above is
+    /// who caused a batch and proves nothing about who owns the pointer.
+    pub pointer_cursor: Option<crate::AuthorityPointerCursor>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

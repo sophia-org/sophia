@@ -527,3 +527,146 @@ fn unprepared_private_focus_refuses_before_any_runtime_or_projection_mutation() 
     );
     assert!(!fixture.published());
 }
+
+/// What the pointer shows is answered once per change, for the Session's
+/// context: a new context is always answered, an unchanged cursor is not
+/// answered twice, and a grab whose cursor this authority did not keep
+/// cannot leave an application's cursor showing.
+#[test]
+fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab() {
+    let fixture = destruction_fixture();
+    let registry = &fixture.private.broker.registry;
+    let runtime = &fixture.state.runtime;
+    let ns = namespace();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let (top, child) = (XResourceId::new(0x200270, 1), XResourceId::new(0x200271, 1));
+    let surface = SurfaceId::new(0x270, 1);
+    for (window, parent, x, width) in [(top, root, 0, 100), (child, top, 50, 50)] {
+        let mut runtime = runtime.lock().unwrap();
+        let response = runtime.apply(crate::XAuthorityRequestPacket {
+            transaction: TransactionId::from_raw(812),
+            namespace: ns,
+            kind: crate::XAuthorityRequestKind::CreateWindow {
+                window,
+                surface: SurfaceId::new(u32::try_from(window.local.raw()).unwrap(), 1),
+                geometry: Rect { x, y: 0, width, height: 100 },
+                constraints: sophia_protocol::SurfaceConstraints { min_size: None, max_size: None },
+                generation: 1,
+            },
+        });
+        assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
+        runtime.set_window_parent(ns, window, parent).unwrap();
+        drop(runtime);
+        map_focus_test_window(runtime_of(&fixture), window);
+    }
+    registry.register_surface(client(), ns, surface, top).unwrap();
+    {
+        let mut runtime = runtime.lock().unwrap();
+        let font = XResourceId::new(0x200272, 1);
+        runtime.open_named_font(ns, font, "cursor", 1).unwrap();
+        runtime.create_glyph_cursor(ns, XResourceId::new(0x200273, 1), (font, Some(font)), (60, 61), 1).unwrap();
+        runtime.create_cursor(ns, XResourceId::new(0x200274, 1), 1).unwrap();
+    }
+    let at = |target: SurfaceId, x: f64, kind| sophia_protocol::RoutedInputRequest {
+        serial: 1,
+        seat: sophia_protocol::SeatId::from_raw(1),
+        device: sophia_protocol::DeviceId::from_raw(1),
+        time_msec: 0,
+        target_surface: target,
+        global_position: sophia_protocol::Point { x, y: 10.0 },
+        local_position: sophia_protocol::Point { x, y: 10.0 },
+        kind,
+    };
+    let motion = sophia_protocol::InputEventKind::PointerMotion;
+    let answer = || registry.resolve_pointer_cursor(runtime).unwrap();
+    let identity = |raw: u64| runtime.lock().unwrap().cursor_object(ns, XResourceId::new(raw, 1)).unwrap().identity().raw();
+    let (hand, plain) = (identity(0x200273), identity(0x200274));
+    use sophia_protocol::AuthorityCursorAppearance::{Named, Unresolved};
+
+    assert!(answer().is_none(), "nothing is answered before the Session gives a context");
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "and a change with no context is not one");
+
+    // A context over a tree with no cursor: answered, as the Session's own.
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 1).unwrap();
+    let first = answer().expect("a new context is answered");
+    assert_eq!((first.context.generation, first.identity, first.appearance), (1, 0, Unresolved));
+    assert!(answer().is_none(), "once");
+
+    // The top-level takes the hand while the pointer is still.
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200273).unwrap();
+    assert!(answer().is_none(), "nothing is resolved until something says it may have changed");
+    registry.mark_pointer_cursor_dirty();
+    let shown = answer().expect("the attribute changed under a still pointer");
+    assert_eq!((shown.identity, shown.appearance), (hand, Named("hand2")));
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "a change that changed nothing is not answered");
+
+    // Motion into the child, which inherits: the same cursor, no answer.
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone())).unwrap();
+    assert!(answer().is_none());
+    // The child takes its own while the pointer is still inside it.
+    runtime.lock().unwrap().set_window_cursor(ns, child, 0x200274).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((plain, Unresolved)));
+    // Motion for another surface moves nothing; motion back out does.
+    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion.clone())).unwrap();
+    assert!(answer().is_none());
+    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion.clone())).unwrap();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // A new generation over the same cursor is still answered.
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 2).unwrap();
+    assert_eq!(answer().map(|cursor| (cursor.context.generation, cursor.identity)), Some((2, hand)));
+
+    // A grab on the child that asked for no cursor: outside the child, the
+    // pointer shows the child's.
+    let grab = crate::XActiveInputGrab {
+        owner: client().raw(),
+        window: child,
+        owner_events: false,
+        pointer_mode: 1,
+        keyboard_mode: 1,
+        event_mask: 0,
+        xi_event_mask: [0; 8],
+        xi_event_mask_words: 0,
+        route_lease: None,
+    };
+    let regrab = |choice| {
+        let runtime = runtime.lock().unwrap();
+        let mut authority = runtime.input_authority_mut();
+        authority.ungrab_pointer(ns, client().raw());
+        authority.grab_pointer_showing(ns, grab, choice).unwrap();
+        drop(authority);
+        drop(runtime);
+        registry.mark_pointer_cursor_dirty();
+    };
+    regrab(crate::XGrabCursorChoice::None);
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain));
+    // A grab with a cursor of its own, and one whose request was not kept:
+    // the Session's cursor, not the hand that was showing.
+    regrab(crate::XGrabCursorChoice::Supplied);
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((0, Unresolved)));
+    regrab(crate::XGrabCursorChoice::None);
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain));
+    {
+        let runtime = runtime.lock().unwrap();
+        let mut authority = runtime.input_authority_mut();
+        authority.ungrab_pointer(ns, client().raw());
+        authority.grab_pointer(ns, grab).unwrap();
+    }
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(0), "an unrecorded grab is not assumed to have said None");
+    runtime.lock().unwrap().input_authority_mut().ungrab_pointer(ns, client().raw());
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // The surface stops being routed: the Session's cursor.
+    registry.remove_surface(surface).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((0, Unresolved)));
+}
+
+fn runtime_of(fixture: &Fixture) -> &Mutex<XAuthorityRuntime> {
+    &fixture.state.runtime
+}

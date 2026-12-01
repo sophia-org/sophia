@@ -29,6 +29,7 @@ fn dispatch_core_grab_request(
                     owner_events,
                     pointer_mode,
                     keyboard_mode,
+                    cursor,
                     ..
                 }) => {
                     let status = if validate_window_or_root_access(runtime, context.namespace, window).is_err() {
@@ -36,7 +37,7 @@ fn dispatch_core_grab_request(
                     } else {
                         runtime
                             .input_authority_mut()
-                            .grab_pointer(
+                            .grab_pointer_showing(
                                 context.namespace,
                                 crate::XActiveInputGrab {
                                     owner: context.client_id,
@@ -49,6 +50,7 @@ fn dispatch_core_grab_request(
                                     xi_event_mask_words: 0,
                                     route_lease: None,
                                 },
+                                crate::XGrabCursorChoice::of(cursor),
                             )
                             .map_or(1, |_| 0)
                     };
@@ -83,11 +85,19 @@ fn dispatch_core_grab_request(
                             major_code: context.major_opcode,
                         })]
                     } else {
-                        runtime.input_authority_mut().change_active_pointer_grab(
+                        let mut authority = runtime.input_authority_mut();
+                        if authority.change_active_pointer_grab(
                             context.namespace,
                             context.client_id,
                             event_mask,
-                        );
+                        ) {
+                            authority.set_pointer_grab_cursor(
+                                context.namespace,
+                                context.client_id,
+                                crate::XGrabCursorChoice::of((cursor.local.raw() != 0).then_some(cursor)),
+                            );
+                        }
+                        drop(authority);
                         Vec::new()
                     };
                     XDispatchResult {
