@@ -653,6 +653,19 @@ Document how these cases relate to routed input without confusing physical key
 events with text commits. Reuse t111's text boundary when available; neither
 task imports terminal encoding or authorizes additional injection rights.
 
+### Design for review, November 30
+
+Branch `design/t320-9p-input-injection` carries the design. The
+[proposed seam decision](../decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
+amends the one-core decision: injected records enter the routed synthetic
+ingress the live XTEST injector uses, bound to their target window, under one
+Session-owned permission per namespace. The
+[target text](../../sophia-9p-authority.md#injected-input-target) settles the
+record, completion, refusal, lock, revocation, provenance and key rules and
+lists 26 device-free tests. It names the passive records that would close
+t321's injection clause at implementation and leaves the keymap separate.
+The task stays open until niltempus reviews the decision.
+
 ## t324
 
 The [OSC 7501 investigation](../investigations/0photrwd-osc-7501-reports-program-status-through-admitted-notification-clients.md)
