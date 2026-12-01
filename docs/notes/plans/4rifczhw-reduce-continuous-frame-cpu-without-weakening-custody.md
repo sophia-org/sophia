@@ -220,15 +220,38 @@ resolved project caller. Producer CPU was 190.06 µs/frame, including
 Sampling estimates a path's cost. Any achievable saving is a fraction
 of that cost.
 
-Start with repeated shell file service. Within the file-authentication
-custody samples, 22.0 µs/frame came through the connected owner turn
-and 5.3 through content-resource service. Use the mapped-ring fixture
-to identify when those paths service the same endpoint in one owner
-visit with no intervening actionable work. Count redundant entries
-before changing dispatch. Exercise newly arrived work, peer exit and
-grant revocation between visits. Keep fresh authorization at each
-protected operation. The broker-only candidate covers a caller that
-represented 12.0 µs/frame in this capture.
+**November 30, repeated service check.** In 30 device-hidden replays of
+the shipping mapped-ring fixture, a synchronized peer held the endpoint
+open after receiving its first Rclunk. Forty quiet resource visits after
+an owner turn added zero wire turns and zero authentication polls in each
+replay. A clunk written after that turn stayed queued through the resource
+visit and received the matching Rclunk on the next owner turn. Queuing
+fresh output facts on the same endpoint produced one flush on the next
+resource visit, with two polls of the fixture's supplied authentication
+owner. The following quiet visit added neither. The restored fixture and
+existing late-arrival, disconnect and image revocation tests passed.
+
+The shipping binary has two calls from transport polling into file service,
+one for input and one for a pending publication. Matching their executable
+offsets to the saved desktop stacks resolves the earlier ambiguity. All 41
+resource-service samples entering file service were on publication flushes
+(27.34 µs/frame). These included all eight samples for its file-authentication
+custody polls (5.34 µs/frame). Of the 33 such custody samples on the connected
+owner path, 31 were input and two were publication flushes. The fixture and
+capture close the proposed change to suppress empty resource turns.
+
+Across all identifiable publication flush callers, 53 of 93 samples were
+inside image-channel service (35.35 µs/frame). Of these, 35 were inside
+listener accept (23.34 µs/frame). These nested samples include successful
+or unsuccessful work; the stacks do not record syscall results. The next
+candidate is to separate established image-channel servicing from outbound
+journal flushes. Start by exercising a late connector, incoming descriptor,
+pending mapping reply, revocation and disconnect across the flush/owner
+boundary. Keep replies and fresh authority checks where their operations
+require them. The earlier ir-02 comparison priced skipping an idle receive
+on an observed input turn, a different call site. Compare whole-turn CPU
+in the fixture before proposing a desktop run. Evidence, disassembly and
+reducers are in `~/.local/state/t331/mapped-service-9hXpMDbf/`.
 
 ### Metadata broker exit discovery
 
