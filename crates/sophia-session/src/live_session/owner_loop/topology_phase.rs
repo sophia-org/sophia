@@ -296,7 +296,7 @@
                 output_topology_waiting_attempts = 0;
                 output_topology_waiting_identity = None;
                 *native_scanout = Some(*replacement);
-                cursor_service.installed = None; // built with the configured cursor
+                cursor_service.reconfigured(); // built with the configured cursor
                 native_retirement.admit(native_scanout.as_ref().expect("just adopted"))?;
                 // Open the adopted owner's evidence before resume: a refused
                 // resume closes it through close_native_owner!. This names the

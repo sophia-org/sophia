@@ -15,6 +15,13 @@ pub(super) struct FloatingPointerGestureState {
     active: Option<ActiveFloatingPointerGesture>,
 }
 
+impl FloatingPointerGestureState {
+    /// Whether a move or resize gesture holds the pointer.
+    pub(super) fn engaged(&self) -> bool {
+        self.active.is_some()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct FloatingPointerGestureObservation {
     pub consumed: bool,

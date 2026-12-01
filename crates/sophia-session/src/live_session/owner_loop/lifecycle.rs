@@ -269,7 +269,7 @@
         // that has grabbed the pointer has not taken the cursor -- the Engine
         // owns that -- and someone who cannot find it is exactly as lost
         // either way.
-        if config.cursor_shake_resolution.is_some() && !cursor_shake_refused {
+        if config.cursor_shake_resolution.is_some() && !cursor_service.shake_refused {
             let now_msec =
                 u64::try_from(cursor_shake_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
             let at = pointer

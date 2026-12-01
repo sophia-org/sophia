@@ -301,54 +301,74 @@ answer in the ordered stream.
 
 ## Second commit, Session side: choosing and installing
 
-`live_session/application_cursor.rs` holds the state and has no I/O. The
-owner loop keeps one `CursorService` and drives it from
+`live_session/application_cursor.rs` holds the state and the decisions and
+has no I/O. The owner loop keeps one `CursorService` and drives it from
 `owner_loop/application_cursor_phase.rs`, included in `lifecycle.rs` after
-the shake detector, once per pass.
+the shake detector, once per pass and after the pass's whole input drain.
 
 Where the pointer is comes from two places. A pass with pointer motion uses
 the router's own account: `input/routing/pointer.rs` records, for the last
 motion of the pass, the application surface and local point it built a
 routed request for, or that the motion went to no application
-(`PhysicalInputRouteReport::pointer_cursor_target`). Chrome, captures,
-quarantine, a waiting lease and an application's grab are therefore decided
-by the routing that happened, not by a second opinion. A pass without
-motion uses `presented_cursor_target`, a read-only lookup made only when
-the presentation epoch, the lease or whether something has taken the
-pointer has changed. It uses the router's projection for the pointer's
-output, `presented_application_scope` and the ordinary hit test. Under a
-lease it applies `grab_routed_surface` and requires the lease to be ready,
-in scope and still its owner's; anything else gives no application cursor.
-It takes the lease state by shared reference and sends nothing.
-`ContentCaptureState::holds_motion` is the engine's own capture and
-quarantine test, shared with the router's motion path.
+(`PhysicalInputRouteReport::pointer_cursor_target`). An application's grab
+therefore keeps the target the router gave it. A pass without motion uses
+`presented_cursor_target`, a read-only lookup made only when what it
+depends on changed: the output the pointer is on, that output's own
+projection revision (`input_projection_for_pointer`, not the first head's),
+the lease on the seat and whether it is ready. It uses
+`presented_application_scope` and the ordinary hit test; tab chrome is below
+applications there, as it is for the router. Under a lease it asks
+`ApplicationRouteLeaseState::would_authorize`, the checks of `authorize`
+with nothing recorded, over the same evidence
+(`presented_lease_evidence`): readiness, control epoch, authority session,
+initiating device, bound output, the presented anchor, its owner and the
+scope. Then it applies `grab_routed_surface`. Anything refused gives no
+application cursor.
 
-A different surface, or none, raises the generation and drops the cursor
-that was showing, so the configured cursor shows until the new surface's
-authority answers. The context is sent as one routed input in
-`PointerCursorContext` mode with `try_send`: it never waits for room, a
-refused one is not counted as told, and the latest is offered again on a
-later pass. Within a generation the authority follows delivered motion
-itself. When the pointer rests at a point the authority was not told, the
-point is sent once more in the same generation, because the last motion may
-have been coalesced away; the authority answers that only if the cursor
-differs.
+`CursorService::pass` applies precedence after the drain, whatever the
+router reported: lock or a routing mode other than `Full` clears; a chrome,
+descriptor, reference or launcher capture, a WM presentation over the point
+(`PolicyPresentedInputRouting::pointer_hit`, unless a lease holds the
+sequence), a floating gesture, a pending pointer focus handoff, and shell
+content's capture or quarantine (`ContentCaptureState::holds_motion`, the
+router's own quarantine test) clear as well. So motion followed in the same
+drain by a press that starts a capture leaves no application's cursor
+behind. A visit also ends when its surface has no admitted client route or
+is not in the pointed output's layers, and `lifecycle/seat.rs` clears it
+where the seat is lost, because that path can leave the pass early. Every
+such end raises the generation, so a reply from before it is refused.
+
+The context is sent as one routed input in `PointerCursorContext` mode
+with `try_send`: it never waits for room, a refused one is not counted as
+told, and the latest is offered again on a later pass. Within a visit the
+authority follows delivered motion itself and nothing is sent while the
+pointer moves. Motion marks the visit unsettled, because delivered motion
+is coalesced and can be deferred or dropped. On the first pass with no
+motion and none still held for the frame, the final point is sent once in
+the same generation, whether or not it equals the point of the first query,
+and the authority answers only if the cursor differs.
 
 `owner_loop/authority.rs` hands each batch's `pointer_cursor` to
-`CursorService::answer`. It is used only if its context equals the one held
-now, seat, surface and generation, and the surface still has an admitted
-client route. `batch.client` plays no part.
+`CursorService::answer`. It is used only if its context equals the visit
+held now, seat, surface and generation, and the surface still has an
+admitted client route. `batch.client` plays no part.
 
 `install_cursor` is the one writer of `set_cursor_asset` and
-`replace_hardware_cursor_asset`. Startup calls it directly. Reload, shake
-and a rebuilt native owner only change what is wanted
-(`CursorService::installed = None`, `shake_enlarged`) and the pass installs
-it. A hardware refusal puts the configured asset back in both places; an
-application asset refused once is not offered again.
+`replace_hardware_cursor_asset`. Startup calls it directly; the pass calls
+it when `CursorService::wanted` differs from what is installed. Reload,
+shake and a rebuilt native owner only change what is wanted. An asset the
+hardware says it cannot take by size is declined before any upload. A
+refusal on upload gives `FellBack` when the configured asset went back on
+every head, and `Unknown`, with both errors, when it did not or when the
+configured asset itself was refused; some heads may then show the declined
+asset. Either way the asset is not offered again on that hardware. A
+reload or a replacement native owner (`reconfigured`) forgets the refusal
+and installs afresh.
 
-Lock, a suppressed or control-plane-only routing mode and a pending focus
-handoff give the configured cursor. Coming back is a new visit and shows an
-application's cursor only when it is answered again.
+A reload keeps the new theme and size even when the arrow's pixels did not
+change (`reload_cursor`), and `ApplicationCursor::retheme` draws the named
+role that is showing again at once. An application's own image is not the
+theme's and stays.
 
 Named roles go through `sophia_renderer_live::resolve_application_cursor`
 with the configured theme and size. `sophia_engine::x11_core_hand2_cursor`
@@ -356,13 +376,14 @@ is glyphs 60 and 61 of the X cursor font, decoded from `cursor.pcf`
 (sha256 `ad72bdd05b8baf48fd988dd08ee64a7b9ab4e04c3c72db3c4bc74ae01b7a6246`
 in a local yserver checkout) and checked bit for bit against that decoding.
 
-Limits. Two pointer motions that cross from one application to another
-inside a single pass were seen in a test to report no application for that
-pass; the configured cursor then shows until the next motion or scene
-change. The still-pointer lookup does not repeat the router's output pin
-and presentation binding for a lease, only its readiness, scope and owner.
-A query refused for lack of room is retried on the next owner pass, which
-needs something else to cause one. None of this has run in a live session.
+Limits. The per-pass block that gathers the facts is owner-loop glue and
+has no test of its own; `CursorService::pass` and the lookups under it are
+tested over scripted facts. A query refused for lack of room is retried on
+the next owner pass, which needs something else to cause one. A point
+repair sent while a focus handoff still holds older motion can be followed
+by that motion; the handoff clears the visit while it is pending, so the
+next visit starts from a fresh context. None of this has run in a live
+session.
 
 ## Connections
 

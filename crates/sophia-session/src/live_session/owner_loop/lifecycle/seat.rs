@@ -5,6 +5,7 @@ if let Some(controller) = seat_controller.as_mut() {
             }
             render_owners.seat_active = seat_state == sophia_backend_live::LiveSeatState::Active;
             if !render_owners.seat_active {
+                cursor_service.application.clear();
                 application_launches.revoke_captures();
             }
             if seat_state == sophia_backend_live::LiveSeatState::Active

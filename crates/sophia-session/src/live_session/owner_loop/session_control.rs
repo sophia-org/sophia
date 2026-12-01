@@ -248,12 +248,15 @@ macro_rules! service_core_config_reload {
                             // may resolve to the cursor already on screen --
                             // which is why the asset is compared rather than
                             // the config that produced it.
-                            match config.reload_cursor(&snapshot.cursor) {
+                            let reloaded = config.reload_cursor(&snapshot.cursor);
+                            if reloaded.is_ok() {
+                                // The theme may have changed under an
+                                // unchanged arrow. Installed by the one
+                                // writer in the owner pass.
+                                cursor_service.reloaded(&config.cursor_resolution);
+                            }
+                            match reloaded {
                                 Ok(Some(_)) => {
-                                    // Installed with everything else, by the
-                                    // one writer in the owner pass.
-                                    cursor_service.application.forget_named();
-                                    cursor_service.installed = None;
                                     crate::session_println!(
                                         "sophia_live_cursor schema=1 status=reloaded theme={} size={}",
                                         config.cursor_resolution.effective_theme,
