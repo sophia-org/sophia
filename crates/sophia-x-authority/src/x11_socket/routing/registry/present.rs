@@ -170,7 +170,7 @@ impl XServerFrontendRouteRegistry {
         msc: u64,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_present_complete_on_clock(transaction,
             XPresentCompletionClock::Legacy { ust, msc }, mode, comparison)
     }
@@ -181,7 +181,7 @@ impl XServerFrontendRouteRegistry {
         clock: XPresentCompletionClock,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         // Reallocation advice is decided here from the current transaction and
         // preference state. A caller-supplied mode cannot replace that decision.
         let mode = match mode {
@@ -199,7 +199,7 @@ impl XServerFrontendRouteRegistry {
                 .lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
             let Some(presentation) = pending.get_mut(&transaction) else {
-                return Ok(crate::XPresentCompleteRouteOutcome {
+                return Ok(crate::AuthorityPresentCompleteRouteOutcome {
                     routed: false,
                     mode,
                     layout_comparison: None,
@@ -226,7 +226,7 @@ impl XServerFrontendRouteRegistry {
                 }
             });
             if !presentation.phases.observe_complete() {
-                return Ok(crate::XPresentCompleteRouteOutcome {
+                return Ok(crate::AuthorityPresentCompleteRouteOutcome {
                     routed: false,
                     mode,
                     layout_comparison: None,
@@ -290,7 +290,7 @@ impl XServerFrontendRouteRegistry {
             })
             .collect::<Vec<_>>();
         if subscriptions.is_empty() {
-            return Ok(crate::XPresentCompleteRouteOutcome {
+            return Ok(crate::AuthorityPresentCompleteRouteOutcome {
                 routed: false,
                 mode,
                 layout_comparison,
@@ -318,7 +318,7 @@ impl XServerFrontendRouteRegistry {
             // are still told (t090).
             self.route_protocol_contained(target, event)?;
         }
-        Ok(crate::XPresentCompleteRouteOutcome {
+        Ok(crate::AuthorityPresentCompleteRouteOutcome {
             routed: true,
             mode,
             layout_comparison,

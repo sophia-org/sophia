@@ -61,7 +61,7 @@ fn complete(
     transaction: TransactionId,
     mode: AuthorityPresentCompletionMode,
     comparison: Option<AuthorityLayoutComparison>,
-) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
     fixture
         .broker
         .protocol_router()
@@ -127,7 +127,7 @@ fn suboptimal_completion_is_once_per_accepted_generation() {
                 Some(fixture.comparison)
             )
             .unwrap(),
-            crate::XPresentCompleteRouteOutcome {
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: true,
                 mode: expected,
                 layout_comparison: Some(AuthorityLayoutComparisonResult::Matched),

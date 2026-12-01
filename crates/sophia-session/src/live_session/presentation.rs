@@ -89,7 +89,7 @@ struct XPresentCadenceSummary {
 }
 
 struct XPresentSessionObserver {
-    router: XServerFrontendProtocolRouter,
+    router: x_frontend::presentation::FrontendPresentation,
     displayed_cadence: XPresentCadence,
     diagnostic_events: bool,
     visual_progress_events: bool,
@@ -132,7 +132,7 @@ impl XPresentSessionObserver {
         self.complete_direct
     }
 
-    fn new(router: XServerFrontendProtocolRouter) -> Self {
+    fn new(router: x_frontend::presentation::FrontendPresentation) -> Self {
         let aggregate_progress =
             std::env::var_os("SOPHIA_LIVE_SESSION_PRESENT_AGGREGATE").is_some();
         Self {
@@ -267,7 +267,7 @@ impl XPresentSessionObserver {
                         .map(|(_, comparison)| comparison);
                     match self
                         .router
-                        .route_present_complete_with_evidence(
+                        .complete(
                             transaction, (ust, msc), clocks.clone(), mode, comparison,
                         )
                     {
@@ -322,7 +322,7 @@ impl XPresentSessionObserver {
                 }
                 sophia_backend_live::LivePresentProtocolFeedback::Idle { transaction } => {
                     self.idle = self.idle.saturating_add(1);
-                    match self.router.route_present_idle(transaction) {
+                    match self.router.idle(transaction) {
                         Ok(routed) => {
                             self.idle_routed = self.idle_routed.saturating_add(usize::from(routed));
                             if self.diagnostic_events || self.visual_progress_events {

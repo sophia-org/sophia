@@ -175,7 +175,7 @@ impl XServerFrontendProtocolRouter {
         sample: crate::AuthorityPresentClockSample,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry.route_bound_present_complete(transaction, sample, mode, comparison)
     }
 
@@ -191,7 +191,7 @@ impl XServerFrontendProtocolRouter {
         samples: impl Iterator<Item = crate::AuthorityPresentRetirementClock> + Clone,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
+    ) -> Result<(crate::AuthorityPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         self.registry.retain_retirement_clock(transaction, samples.clone())?;
         self.registry.route_retired_present_complete(transaction,
             (retirement.0, Some(retirement.1)), samples, mode, comparison)
@@ -204,7 +204,7 @@ impl XServerFrontendProtocolRouter {
         msc: u64,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry
             .route_present_complete_with_layout(transaction, ust, msc, mode, comparison)
     }

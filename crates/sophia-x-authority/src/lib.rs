@@ -50,7 +50,6 @@ mod software;
 mod synthetic_executor;
 mod transport;
 mod window;
-mod window_allocation;
 mod wire;
 mod x11_socket;
 
@@ -107,6 +106,5 @@ pub use socket::*;
 pub use software::*;
 pub use transport::*;
 pub use window::*;
-pub use window_allocation::*;
 pub use wire::*;
 pub use x11_socket::*;

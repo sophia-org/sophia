@@ -73,3 +73,12 @@ pub enum AuthorityPresentCompletionMode {
     Skip = 2,
     SuboptimalCopy = 3,
 }
+
+/// What the frontend did with one retired presentation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AuthorityPresentCompleteRouteOutcome {
+    pub routed: bool,
+    /// Effective completion mode after current frontend validation.
+    pub mode: AuthorityPresentCompletionMode,
+    pub layout_comparison: Option<crate::AuthorityLayoutComparisonResult>,
+}

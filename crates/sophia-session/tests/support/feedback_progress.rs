@@ -347,7 +347,11 @@ impl FeedbackClient {
                 .as_nanos(),
         ));
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(32).unwrap());
-        let observer = XPresentSessionObserver::new(broker.protocol_router());
+        let observer = XPresentSessionObserver::new(
+            crate::live_session::x_frontend::presentation::FrontendPresentation::new(
+                broker.protocol_router(),
+            ),
+        );
         let (observations, observed) = mpsc::sync_channel(128);
         let (stop, stopped) = mpsc::sync_channel(1);
         let config = XServerFrontendConfig::new(&socket, NamespaceId::from_raw(997)).unwrap();

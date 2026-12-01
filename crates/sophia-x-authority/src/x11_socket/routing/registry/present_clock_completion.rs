@@ -52,7 +52,7 @@ impl XServerFrontendRouteRegistry {
         sample: crate::AuthorityPresentClockSample,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    ) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_retired_present_complete(transaction, (sample.ust, None), [sample.into()].into_iter(), mode, comparison)
             .map(|(outcome, _)| outcome)
     }
@@ -64,13 +64,13 @@ impl XServerFrontendRouteRegistry {
         samples: impl Iterator<Item = crate::AuthorityPresentRetirementClock> + Clone,
         mode: AuthorityPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
-    ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
+    ) -> Result<(crate::AuthorityPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         let _delivery = self.pending_presentations.completion_delivery.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
         let (selected, reported) = {
             let pending = self.pending_presentations.entries.lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
-            let no_delivery = crate::XPresentCompleteRouteOutcome {
+            let no_delivery = crate::AuthorityPresentCompleteRouteOutcome {
                 routed: false, mode, layout_comparison: None,
             };
             let Some(p) = pending.get(&transaction) else { return Ok((no_delivery, None)); };

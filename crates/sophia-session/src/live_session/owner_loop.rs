@@ -57,7 +57,7 @@ struct SessionLoopStartup<'a> {
     client_render_devices: Option<render_devices::LiveRenderDeviceCoordinator>,
     output_topology_monitor: Option<sophia_backend_live::LiveDrmTopologyMonitor>,
     xauthority: &'a std::path::Path,
-    protocol_router: XServerFrontendProtocolRouter,
+    protocol_router: x_frontend::presentation::FrontendPresentation,
     present_clock_router: x_frontend::present_clock::FrontendPresentClock,
     input_proof_result: Option<&'a LiveInputProofResult>,
     client_stdout_capture: Option<&'a LiveClientStdoutCapture>,
@@ -475,7 +475,7 @@ fn run_session_loop_inner(
         && std::env::var_os("SOPHIA_LIVE_SESSION_DIAGNOSTIC").is_none()
         && std::env::var_os("SOPHIA_LIVE_VISUAL_PROGRESS").is_none();
     crate::session_println!("sophia_present_evidence schema=1 mode={}", if aggregate_present_evidence { "aggregate" } else { "full" });
-    let _x_present_evidence = sophia_x_authority::aggregate_present_evidence(aggregate_present_evidence);
+    let _x_present_evidence = x_frontend::presentation::aggregate_evidence(aggregate_present_evidence);
     let mut present_evidence = NativePresentEvidence::new(aggregate_present_evidence);
     let mut render_inventory_service_at = started;
     let config_watcher = config

@@ -245,7 +245,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 component_ready.turns_observed, component_ready.turns_blind,
             );
             present_evidence.flush();
-            sophia_x_authority::flush_present_evidence();
+            x_frontend::presentation::flush_evidence();
             // Scheduling counters on the same cadence as the resource gauges.
             //
             // These also reach the completion record, but only there, and a
@@ -872,7 +872,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
 }
 if let Err(error) = session_loop_result {
     present_evidence.flush();
-    sophia_x_authority::flush_present_evidence();
+    x_frontend::presentation::flush_evidence();
     let failure_code = crate::diagnostics::failure_code(error.as_ref());
     let original = error.to_string();
     terminal_runtime_error = Some(original.clone());

@@ -371,7 +371,8 @@ pub(crate) fn run_persistent_xterm_session(
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();
     let control_sender = broker.control_router();
     let raster_sender = x_frontend::raster::FrontendRaster::new(broker.raster_router());
-    let protocol_router = broker.protocol_router();
+    let protocol_router =
+        x_frontend::presentation::FrontendPresentation::new(broker.protocol_router());
     let present_clock_router =
         x_frontend::present_clock::FrontendPresentClock::new(broker.present_clock_router());
     let (service_command_sender, service_command_receiver) = sync_channel(1);

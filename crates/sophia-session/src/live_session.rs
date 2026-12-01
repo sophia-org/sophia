@@ -78,10 +78,10 @@ use sophia_x_authority::{
     XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
     XServerFrontendAllocatedPixmap, XServerFrontendConfig, XServerFrontendControlRouter,
     XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
-    XServerFrontendPixmapAllocator, XServerFrontendProtocolRouter,
-    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
-    XServerFrontendRouteBroker, XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization,
-    XkbKeymapSnapshot, run_x_server_frontend_routed_until_stopped,
+    XServerFrontendPixmapAllocator, XServerFrontendRenderDeviceError,
+    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
+    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
+    run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};

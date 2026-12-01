@@ -230,7 +230,7 @@ impl Fixture {
         &self,
         comparison: AuthorityLayoutComparison,
         mode: AuthorityPresentCompletionMode,
-    ) -> crate::XPresentCompleteRouteOutcome {
+    ) -> crate::AuthorityPresentCompleteRouteOutcome {
         self.broker
             .protocol_router()
             .route_present_complete_with_layout(TRANSACTION, 11, 22, mode, Some(comparison))
@@ -241,7 +241,7 @@ impl Fixture {
         let outcome = self.complete(self.comparison, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome,
-            crate::XPresentCompleteRouteOutcome {
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: true,
                 mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: Some(expected)
@@ -252,7 +252,7 @@ impl Fixture {
         );
         assert_eq!(
             self.complete(self.comparison, AuthorityPresentCompletionMode::Copy),
-            crate::XPresentCompleteRouteOutcome {
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: false,
                 mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: None
@@ -570,7 +570,7 @@ fn present_layout_comparison_disconnect_cancels_the_exact_pending_subject() {
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: false,
             mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: None
@@ -720,7 +720,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: true,
             mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: Some(AuthorityLayoutComparisonResult::Matched)
@@ -876,7 +876,7 @@ fn a_busy_runtime_rejects_optional_comparison_without_delaying_complete() {
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: true,
             mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: Some(AuthorityLayoutComparisonResult::Rejected),
