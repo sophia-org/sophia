@@ -212,6 +212,16 @@ fn revocation_refuses_a_fid_that_is_already_attached() {
     assert_eq!(served.error(&tgetattr(0)), ESTALE);
     assert_eq!(served.error(&tattach(3, b"user", b"", NOFID)), EACCES);
 
+    let mut other_namespace = admission(41);
+    other_namespace.namespace.id = NamespaceId::from_raw(99);
+    for changed in [admission(42), other_namespace] {
+        assert_eq!(
+            served.server.export_mut().admit(connection, changed),
+            Err(AdmissionRefusal::DifferentAdmission)
+        );
+        assert_eq!(served.error(&tattach(3, b"user", b"", NOFID)), EACCES);
+    }
+
     // A later admission of the same client is a new epoch: the old fid stays
     // refused while a new attach succeeds.
     served

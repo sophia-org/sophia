@@ -29,11 +29,15 @@ pub enum AdmissionRefusal {
     Invalid,
     /// The connection already holds an admission; revoke it first.
     AlreadyAdmitted,
+    /// A different admission requires a new connection.
+    DifferentAdmission,
+    /// No unused epoch remains.
+    EpochExhausted,
 }
 
 struct Admitted {
     admission: ClientAdmissionContext,
-    epoch: Epoch,
+    live_epoch: Option<Epoch>,
 }
 
 /// Serves each admitted connection its own root.
@@ -63,32 +67,56 @@ impl ApplicationExport {
         if !admission.is_valid() {
             return Err(AdmissionRefusal::Invalid);
         }
-        if self.admitted.contains_key(&connection) {
-            return Err(AdmissionRefusal::AlreadyAdmitted);
+        if let Some(bound) = self.admitted.get(&connection) {
+            if bound.live_epoch.is_some() {
+                return Err(AdmissionRefusal::AlreadyAdmitted);
+            }
+            if bound.admission != admission {
+                return Err(AdmissionRefusal::DifferentAdmission);
+            }
         }
         // Epochs are never reused, so a fid from a revoked admission cannot
         // match a later one on the same connection.
-        self.epochs += 1;
+        self.epochs = self
+            .epochs
+            .checked_add(1)
+            .ok_or(AdmissionRefusal::EpochExhausted)?;
         let epoch = Epoch(self.epochs);
-        self.admitted
-            .insert(connection, Admitted { admission, epoch });
+        self.admitted.insert(
+            connection,
+            Admitted {
+                admission,
+                live_epoch: Some(epoch),
+            },
+        );
         Ok(())
     }
 
     /// Ends the connection's admission. Fids already attached are refused
     /// from the next operation on. False if there was none.
     pub fn revoke(&mut self, connection: ConnectionId) -> bool {
-        self.admitted.remove(&connection).is_some()
+        // Only connection_closed releases the identity bound to this transport.
+        self.admitted
+            .get_mut(&connection)
+            .and_then(|bound| bound.live_epoch.take())
+            .is_some()
     }
 
     pub fn admission(&self, connection: ConnectionId) -> Option<ClientAdmissionContext> {
-        self.admitted.get(&connection).map(|bound| bound.admission)
+        self.admitted
+            .get(&connection)
+            .filter(|bound| bound.live_epoch.is_some())
+            .map(|bound| bound.admission)
     }
 }
 
 impl Export for ApplicationExport {
     type Node = ApplicationRoot;
     type Handle = ();
+
+    fn requires_authentication(&self) -> bool {
+        true
+    }
 
     fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Self::Node>, Errno> {
         // uname, aname and n_uname are claims and are not read.
@@ -98,7 +126,7 @@ impl Export for ApplicationExport {
             .ok_or(Errno::EACCES)?;
         Ok(Attachment {
             root: ApplicationRoot(bound.admission.client_id),
-            epoch: bound.epoch,
+            epoch: bound.live_epoch.ok_or(Errno::EACCES)?,
         })
     }
 
@@ -109,7 +137,8 @@ impl Export for ApplicationExport {
     fn check(&mut self, access: &Access<'_, Self::Node>) -> Result<(), Errno> {
         match self.admitted.get(&access.connection) {
             Some(bound)
-                if bound.epoch == access.epoch && bound.admission.client_id == access.node.0 =>
+                if bound.live_epoch == Some(access.epoch)
+                    && bound.admission.client_id == access.node.0 =>
             {
                 Ok(())
             }
