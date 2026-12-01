@@ -366,6 +366,18 @@ device-free test; the
 and separate-codec text; no application API, content format or input
 contract is added.
 
+### Result, November 30
+
+Branch `feature/t316-9p-authority-export` replaces the scaffold with
+`ApplicationExport`, an implementor of the core's `Export` trait. The crate's
+codec is deleted, and so is the sketched window, content and input tree, which
+only its own smoke test used. The owner binds a `ClientAdmissionContext` to a
+connection; attach derives the root and its epoch from that binding and reads
+none of the client's claims. `tests/served_root.rs` serves it through the core
+over a socket pair: a connection without an admission is refused, an admitted
+root lists as an empty read-only directory, and an attached fid is refused
+after revocation. No listener or Session wiring exists.
+
 ## t321
 
 Name the protocol authority contract once. The records the session exchanges

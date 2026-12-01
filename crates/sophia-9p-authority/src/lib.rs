@@ -1,85 +1,177 @@
-//! Sophia 9P Filesystem Frontend (`sophia-9p-authority`).
+//! The 9P application frontend's export (`sophia-9p-authority`).
 //!
-//! This crate implements a synthetic filesystem display frontend serving
-//! the Plan 9 9P2000 / 9P2000.L protocol over local Unix sockets or FUSE mounts.
+//! This crate is a scaffold. It serves one read-only, empty directory per
+//! admitted connection through the shared `sophia-9p` core and has no wire
+//! code of its own. The application API, content format and input contract
+//! are undecided, so no file below the root exists yet. When they are
+//! decided, this export reduces them to the records in
+//! `sophia_protocol::authority`, as the X authority does.
 //!
-//! Client applications create windows, stream pixel updates, and receive user
-//! input using standard filesystem primitives (`open`, `read`, `write`, `close`).
-//!
-//! For architectural details and normative contracts, see
-//! `docs/sophia-9p-authority.md` and `docs/protocol-frontend-candidates.md`.
+//! See `docs/sophia-9p-authority.md`.
 
-pub mod egress;
-pub mod fs;
-pub mod ingress;
-pub mod protocol;
-pub mod types;
+use std::collections::BTreeMap;
 
-use fs::SyntheticTree;
-use types::{RMessage, TMessage, Tag};
+use sophia_9p::{
+    Access, AttachContext, Attachment, ConnectionId, DirEntry, Entry, Epoch, Errno, Export,
+    NodeKind, OpenFlags, ReadOutcome, WalkName,
+};
+use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId};
 
-/// The central 9P Protocol Authority service managing client connections
-/// and synthetic directory trees.
-#[derive(Clone, Debug, Default)]
-pub struct NinePAuthority {
-    pub tree: SyntheticTree,
+/// The root of one admitted client's tree. It carries the admission it was
+/// derived from, so a fid can never name another client's root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ApplicationRoot(ClientAdmissionId);
+
+/// Why an admission was not bound.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdmissionRefusal {
+    /// The record is not structurally valid.
+    Invalid,
+    /// The connection already holds an admission; revoke it first.
+    AlreadyAdmitted,
 }
 
-impl NinePAuthority {
+struct Admitted {
+    admission: ClientAdmissionContext,
+    epoch: Epoch,
+}
+
+/// Serves each admitted connection its own root.
+///
+/// The owner that runs this export decides who is admitted and for how long.
+/// It binds an admission to the connection it trusts with
+/// [`ApplicationExport::admit`] and ends it with
+/// [`ApplicationExport::revoke`]. Nothing a client says in `Tattach` selects
+/// a root or an admission.
+#[derive(Default)]
+pub struct ApplicationExport {
+    admitted: BTreeMap<ConnectionId, Admitted>,
+    epochs: u64,
+}
+
+impl ApplicationExport {
     pub fn new() -> Self {
-        Self {
-            tree: SyntheticTree::new(),
+        Self::default()
+    }
+
+    /// Binds `admission` to `connection` under a new epoch.
+    pub fn admit(
+        &mut self,
+        connection: ConnectionId,
+        admission: ClientAdmissionContext,
+    ) -> Result<(), AdmissionRefusal> {
+        if !admission.is_valid() {
+            return Err(AdmissionRefusal::Invalid);
+        }
+        if self.admitted.contains_key(&connection) {
+            return Err(AdmissionRefusal::AlreadyAdmitted);
+        }
+        // Epochs are never reused, so a fid from a revoked admission cannot
+        // match a later one on the same connection.
+        self.epochs += 1;
+        let epoch = Epoch(self.epochs);
+        self.admitted
+            .insert(connection, Admitted { admission, epoch });
+        Ok(())
+    }
+
+    /// Ends the connection's admission. Fids already attached are refused
+    /// from the next operation on. False if there was none.
+    pub fn revoke(&mut self, connection: ConnectionId) -> bool {
+        self.admitted.remove(&connection).is_some()
+    }
+
+    pub fn admission(&self, connection: ConnectionId) -> Option<ClientAdmissionContext> {
+        self.admitted.get(&connection).map(|bound| bound.admission)
+    }
+}
+
+impl Export for ApplicationExport {
+    type Node = ApplicationRoot;
+    type Handle = ();
+
+    fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Self::Node>, Errno> {
+        // uname, aname and n_uname are claims and are not read.
+        let bound = self
+            .admitted
+            .get(&context.connection)
+            .ok_or(Errno::EACCES)?;
+        Ok(Attachment {
+            root: ApplicationRoot(bound.admission.client_id),
+            epoch: bound.epoch,
+        })
+    }
+
+    fn connection_closed(&mut self, connection: ConnectionId) {
+        self.admitted.remove(&connection);
+    }
+
+    fn check(&mut self, access: &Access<'_, Self::Node>) -> Result<(), Errno> {
+        match self.admitted.get(&access.connection) {
+            Some(bound)
+                if bound.epoch == access.epoch && bound.admission.client_id == access.node.0 =>
+            {
+                Ok(())
+            }
+            _ => Err(Errno::ESTALE),
         }
     }
 
-    /// Dispatches a single decoded `TMessage` and produces the corresponding `RMessage`.
-    pub fn handle_message(&mut self, _tag: Tag, msg: TMessage) -> Result<RMessage, String> {
-        match msg {
-            TMessage::Version { msize, version } => {
-                let accepted_version = if version.starts_with("9P2000") {
-                    version
-                } else {
-                    "unknown".to_string()
-                };
-                Ok(RMessage::Version {
-                    msize,
-                    version: accepted_version,
-                })
-            }
-            TMessage::Attach { fid, .. } => {
-                let qid = self.tree.attach(fid)?;
-                Ok(RMessage::Attach { qid })
-            }
-            TMessage::Walk {
-                fid,
-                newfid,
-                wnames,
-            } => {
-                let wqids = self.tree.walk(fid, newfid, &wnames)?;
-                Ok(RMessage::Walk { wqids })
-            }
-            TMessage::Open { fid, mode } => {
-                let (qid, iounit) = self.tree.open(fid, mode)?;
-                Ok(RMessage::Open { qid, iounit })
-            }
-            TMessage::Read { fid, offset, count } => {
-                let data = self.tree.read(fid, offset, count)?;
-                Ok(RMessage::Read { data })
-            }
-            TMessage::Write { fid, offset, data } => {
-                let count = self.tree.write(fid, offset, &data)?;
-                Ok(RMessage::Write { count })
-            }
-            TMessage::Clunk { fid } => {
-                self.tree.clunk(fid)?;
-                Ok(RMessage::Clunk)
-            }
-            TMessage::Flush { .. } => Ok(RMessage::Flush),
-            TMessage::Auth { .. } => Err("Authentication not required".to_string()),
-            TMessage::Create { .. } => Err("Permission denied".to_string()),
-            TMessage::Remove { .. } => Err("Permission denied".to_string()),
-            TMessage::Stat { .. } => Err("Stat not implemented".to_string()),
-            TMessage::Wstat { .. } => Err("Wstat not implemented".to_string()),
+    fn lookup(
+        &mut self,
+        _directory: &Self::Node,
+        _name: WalkName<'_>,
+    ) -> Result<Self::Node, Errno> {
+        Err(Errno::ENOENT)
+    }
+
+    fn describe(&self, node: &Self::Node, _handle: Option<&Self::Handle>) -> Entry {
+        Entry {
+            kind: NodeKind::Directory,
+            // Admission identities are unique, so the path is never reused.
+            qid_path: node.0.raw(),
+            qid_version: 0,
+            permissions: 0o500,
+            size: 0,
         }
     }
+
+    fn open(&mut self, _node: &Self::Node, flags: OpenFlags) -> Result<Self::Handle, Errno> {
+        if flags.0 & (OpenFlags::ACCESS_MASK | OpenFlags::TRUNCATE | OpenFlags::APPEND) != 0 {
+            return Err(Errno::EACCES);
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        _node: &Self::Node,
+        _handle: &mut Self::Handle,
+        _offset: u64,
+        _count: u32,
+    ) -> Result<ReadOutcome, Errno> {
+        Err(Errno::EISDIR)
+    }
+
+    fn write(
+        &mut self,
+        _node: &Self::Node,
+        _handle: &mut Self::Handle,
+        _offset: u64,
+        _data: &[u8],
+    ) -> Result<u32, Errno> {
+        Err(Errno::EACCES)
+    }
+
+    fn readdir(
+        &mut self,
+        _directory: &Self::Node,
+        _handle: &mut Self::Handle,
+        _cookie: u64,
+        _max_entries: usize,
+    ) -> Result<Vec<DirEntry>, Errno> {
+        Ok(Vec::new())
+    }
+
+    fn release(&mut self, _node: Self::Node, _handle: Option<Self::Handle>) {}
 }

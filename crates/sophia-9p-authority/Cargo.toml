@@ -7,14 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rustix = { version = "1.1", default-features = false, features = ["event", "fs", "net", "std", "time"] }
-sophia-input-authority = { path = "../sophia-input-authority" }
-sophia-portal = { path = "../sophia-portal" }
+sophia-9p = { path = "../sophia-9p" }
 sophia-protocol = { path = "../sophia-protocol" }
-tracing.workspace = true
 
 [lints]
 workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-sophia-linux-peer = { path = "../sophia-linux-peer" }
