@@ -48,7 +48,7 @@ fn settlement_storage_is_reserved_before_work_is_accepted() {
         third
             .control_producer()
             .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
-                client: XServerFrontendClientId(251),
+                client: AuthorityClientId::from_raw(251),
                 command: XAuthorityControlCommand::ConfigureSurface {
                     transaction: TransactionId::from_raw(9802),
                     surface: SurfaceId::new(251, 1),
@@ -128,7 +128,7 @@ fn review_owner_saturation_cannot_discard_two_already_accepted_controls() {
     let durable = crate::PrivateSettlementOwner::with_capacity(1);
     let (sender, receiver) = sync_channel(1);
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let (authority, issuer, submit) = private_authority();
     let (delivery_sender, _delivery_receiver) = channel();
     let service_keeper = service_owner(&durable, 16);
@@ -230,7 +230,7 @@ fn a_failed_instances_queue_can_still_be_answered() {
     let durable = crate::PrivateSettlementOwner::default();
     let (sender, receiver) = sync_channel(4);
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let (authority, issuer, submit) = private_authority();
     let (delivery_sender, _delivery_receiver) = channel();
     let service_keeper = service_owner(&durable, 16);
@@ -306,7 +306,7 @@ fn recovering_a_failed_queue_takes_the_completion_record_before_it_answers() {
     let durable = crate::PrivateSettlementOwner::default();
     let (sender, receiver) = sync_channel(4);
     let surface = SurfaceId::new(253, 1);
-    let client = XServerFrontendClientId(253);
+    let client = AuthorityClientId::from_raw(253);
     let (authority, issuer, submit) = private_authority();
     let (delivery_sender, _delivery_receiver) = channel();
     let service_keeper = service_owner(&durable, 16);
@@ -551,7 +551,7 @@ fn review_credit_control_writer_pending_retains_credit_and_refuses_next() {
     let (delivery_sender, _delivery_receiver) = channel();
     let (authority, issuer, submit) = private_authority();
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let service_keeper = service_owner(&durable, 16);
     let mut private = crate::PrivateXServerFrontend::new(
         crate::PrivateFrontendParts {
@@ -638,7 +638,7 @@ fn review_credit_control_writer_pending_retains_credit_and_refuses_next() {
 #[test]
 fn review_terminal_recorded_then_observed_reclaims_exactly_once() {
     let namespace = NamespaceId::from_raw(63);
-    let client = XServerFrontendClientId(81);
+    let client = AuthorityClientId::from_raw(81);
     let surface = SurfaceId::new(69, 1);
     let window = XResourceId::new(0x200250, 1);
     let durable = crate::PrivateSettlementOwner::with_capacity(4);
@@ -666,7 +666,7 @@ fn review_terminal_recorded_then_observed_reclaims_exactly_once() {
         .register_surface(client, namespace, surface, window)
         .unwrap();
 
-    let delivery = XAuthorityInputDeliveryId::from_raw(10300);
+    let delivery = AuthorityInputDeliveryId::from_raw(10300);
     private
         .ingress()
         .submit(&service_keeper.lease(), motion_to(surface, delivery))
@@ -716,7 +716,7 @@ fn review_terminal_recorded_then_observed_reclaims_exactly_once() {
 #[test]
 fn review_terminal_unreadable_recovery_cannot_prove_live_delivery_settled() {
     let namespace = NamespaceId::from_raw(64);
-    let client = XServerFrontendClientId(82);
+    let client = AuthorityClientId::from_raw(82);
     let surface = SurfaceId::new(70, 1);
     let window = XResourceId::new(0x200260, 1);
     let durable = crate::PrivateSettlementOwner::with_capacity(4);
@@ -745,7 +745,7 @@ fn review_terminal_unreadable_recovery_cannot_prove_live_delivery_settled() {
         .unwrap();
     private
         .ingress()
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(10400)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(10400)))
         .expect("an open coordinator to accept work");
     assert_eq!(private.route_pending(&service_keeper.lease()).expect("a turn").len(), 1);
     assert_eq!(durable.reserved().expect("a readable owner"), 1);
@@ -772,7 +772,7 @@ fn review_terminal_unreadable_recovery_cannot_prove_live_delivery_settled() {
 #[test]
 fn independent_terminal_kept_shutdown_handle_reclaims_late_completion_once() {
     let namespace = NamespaceId::from_raw(65);
-    let client = XServerFrontendClientId(83);
+    let client = AuthorityClientId::from_raw(83);
     let surface = SurfaceId::new(71, 1);
     let window = XResourceId::new(0x200270, 1);
     let durable = crate::PrivateSettlementOwner::with_capacity(4);
@@ -799,7 +799,7 @@ fn independent_terminal_kept_shutdown_handle_reclaims_late_completion_once() {
         .registry
         .register_surface(client, namespace, surface, window)
         .unwrap();
-    let delivery = XAuthorityInputDeliveryId::from_raw(10500);
+    let delivery = AuthorityInputDeliveryId::from_raw(10500);
     private
         .ingress()
         .submit(&service_keeper.lease(), motion_to(surface, delivery))
@@ -840,7 +840,7 @@ fn independent_terminal_kept_shutdown_handle_reclaims_late_completion_once() {
 #[test]
 fn independent_terminal_dropped_shutdown_handle_retains_late_completion_reclamation() {
     let namespace = NamespaceId::from_raw(66);
-    let client = XServerFrontendClientId(84);
+    let client = AuthorityClientId::from_raw(84);
     let surface = SurfaceId::new(72, 1);
     let window = XResourceId::new(0x200280, 1);
     let durable = crate::PrivateSettlementOwner::with_capacity(4);
@@ -867,7 +867,7 @@ fn independent_terminal_dropped_shutdown_handle_retains_late_completion_reclamat
         .registry
         .register_surface(client, namespace, surface, window)
         .unwrap();
-    let delivery = XAuthorityInputDeliveryId::from_raw(10600);
+    let delivery = AuthorityInputDeliveryId::from_raw(10600);
     private
         .ingress()
         .submit(&service_keeper.lease(), motion_to(surface, delivery))
@@ -925,7 +925,7 @@ fn independent_terminal_dropped_shutdown_handle_retains_late_completion_reclamat
 #[test]
 fn a_control_completion_closes_only_on_a_real_acknowledgement() {
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let command = XAuthorityClientControlCommand {
         client,
@@ -969,7 +969,7 @@ fn a_full_channel_records_the_acknowledgement_rather_than_the_command() {
     // shows an effect happening; what an applied effect looks like is
     // a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied.
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let command = XAuthorityClientControlCommand {
         client,
@@ -1061,7 +1061,7 @@ fn a_full_channel_records_the_acknowledgement_rather_than_the_command() {
 #[test]
 fn a_gone_receiver_is_not_a_published_acknowledgement() {
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let command = XAuthorityClientControlCommand {
         client,
@@ -1111,7 +1111,7 @@ fn a_gone_receiver_is_not_a_published_acknowledgement() {
 #[test]
 fn a_cancellation_edge_does_not_call_a_partly_applied_command_unexecuted() {
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let command = |transaction| XAuthorityClientControlCommand {
         client,
@@ -1164,7 +1164,7 @@ fn a_cancellation_edge_does_not_call_a_partly_applied_command_unexecuted() {
 fn private_with_client(
     acknowledgements: SyncSender<XAuthorityClientControlAck>,
     keeper: &crate::PrivateServiceOwner,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
 ) -> (
     crate::PrivateXServerFrontend,

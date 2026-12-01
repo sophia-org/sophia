@@ -24,7 +24,7 @@ pub(crate) struct PrivateLifecycleInventory {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PrivateLifecycleIdentity {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     admission: sophia_protocol::ClientAdmissionId,
     generation: u64,
     namespace: NamespaceId,
@@ -207,7 +207,7 @@ impl PrivateLifecycleOwner {
     // Common and participant bindings are already held by the admission path.
     fn register_held(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         bound: &PrivateAdmissionBinding,
     ) -> Result<PrivateLifecycleGate, PrivateLifecycleRefusal> {
         if !self.inner.accepting.load(Ordering::Acquire) {
@@ -270,7 +270,7 @@ impl PrivateLifecycleOwner {
     /// Acquire the actual connection's cleanup custody, before writer exposure.
     pub fn register(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: sophia_protocol::ClientAdmissionContext,
     ) -> Result<PrivateConnectionLifecycle, PrivateLifecycleRefusal> {
         self.inner
@@ -339,7 +339,7 @@ impl PrivateLifecycleOwner {
         &self,
         gate: &PrivateLifecycleGate,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<(), PrivateLifecycleRefusal> {
         self.inner
             .participant

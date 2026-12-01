@@ -51,8 +51,8 @@ mod private_applied_focus {
     fn namespace() -> NamespaceId {
         NamespaceId::from_raw(252)
     }
-    fn client() -> XServerFrontendClientId {
-        XServerFrontendClientId::from_raw(252)
+    fn client() -> AuthorityClientId {
+        AuthorityClientId::from_raw(252)
     }
     fn window() -> XResourceId {
         XResourceId::new(0x200252, 1)

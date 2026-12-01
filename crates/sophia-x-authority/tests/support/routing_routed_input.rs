@@ -36,7 +36,7 @@ impl PrivateXServerFrontend {
 #[test]
 fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
     let namespace = NamespaceId::from_raw(21);
-    let client = XServerFrontendClientId(17);
+    let client = AuthorityClientId::from_raw(17);
     let surface = SurfaceId::new(31, 2);
     let admission = sophia_protocol::ClientAdmissionContext::new(
         sophia_protocol::ClientAdmissionId::from_raw(8),
@@ -86,7 +86,7 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
 
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 1,
                 seat: identity.seat,
@@ -102,18 +102,18 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
             },
             route_lease: Some(identity),
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
     assert_eq!(
         lease_receiver.recv().unwrap(),
-        XAuthorityRouteLeaseUpdate {
+        AuthorityRouteLeaseUpdate {
             identity,
             target_surface: surface,
             admission,
-            kind: XAuthorityRouteLeaseUpdateKind::Confirmed,
+            kind: AuthorityRouteLeaseUpdateKind::Confirmed,
         }
     );
     let _ = channels.input.recv().unwrap();
@@ -129,7 +129,7 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
 
     broker
         .route_lease_release_sender()
-        .send(XAuthorityRouteLeaseRelease {
+        .send(AuthorityRouteLeaseRelease {
             identity,
             admission,
         })
@@ -137,11 +137,11 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
     assert_eq!(broker.route_pending(), Ok(1));
     assert_eq!(
         lease_receiver.recv().unwrap(),
-        XAuthorityRouteLeaseUpdate {
+        AuthorityRouteLeaseUpdate {
             identity,
             target_surface: surface,
             admission,
-            kind: XAuthorityRouteLeaseUpdateKind::Released,
+            kind: AuthorityRouteLeaseUpdateKind::Released,
         }
     );
     assert!(
@@ -163,7 +163,7 @@ fn routed_pointer_grab_reports_sanitized_lease_confirmation_and_release() {
 #[test]
 fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
     let namespace = NamespaceId::from_raw(22);
-    let client = XServerFrontendClientId(18);
+    let client = AuthorityClientId::from_raw(18);
     let surface = SurfaceId::new(32, 1);
     let window = XResourceId::new(0x200020, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -200,9 +200,9 @@ fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
         .unwrap();
 
     let sender = broker.routed_input_sender();
-    let delivery = XAuthorityInputDeliveryId::from_raw(44);
+    let delivery = AuthorityInputDeliveryId::from_raw(44);
     sender
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 1,
                 seat: SeatId::from_raw(1),
@@ -215,8 +215,8 @@ fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
             },
             route_lease: None,
             delivery: Some(delivery),
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert!(sender.advance_control_epoch(2));
@@ -247,7 +247,7 @@ fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
 
 #[test]
 fn route_broker_reports_rejected_delivery_for_an_unknown_client() {
-    let client = XServerFrontendClientId(12);
+    let client = AuthorityClientId::from_raw(12);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(1);
     let (delivery_sender, delivery_receiver) = channel();
     let mut broker = XServerFrontendRouteBroker::with_control_and_input_delivery_senders(
@@ -255,7 +255,7 @@ fn route_broker_reports_rejected_delivery_for_an_unknown_client() {
         control_ack_sender,
         delivery_sender,
     );
-    let delivery = XAuthorityInputDeliveryId::from_raw(7);
+    let delivery = AuthorityInputDeliveryId::from_raw(7);
     broker
         .input_sender()
         .expect("an ungated broker to expose raw ingress")
@@ -295,8 +295,8 @@ fn route_broker_reports_rejected_delivery_for_an_unknown_client() {
 
 #[test]
 fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
-    let stalled = XServerFrontendClientId(30);
-    let healthy = XServerFrontendClientId(31);
+    let stalled = AuthorityClientId::from_raw(30);
+    let healthy = AuthorityClientId::from_raw(31);
     let stalled_surface = SurfaceId::new(0x200101, 1);
     let healthy_surface = SurfaceId::new(0x400101, 1);
     let namespace = NamespaceId::from_raw(17);
@@ -330,10 +330,10 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
         )
         .unwrap();
 
-    for (serial, delivery) in [(1, None), (2, Some(XAuthorityInputDeliveryId::from_raw(9)))] {
+    for (serial, delivery) in [(1, None), (2, Some(AuthorityInputDeliveryId::from_raw(9)))] {
         broker
             .routed_input_sender()
-            .send(XAuthorityRoutedInput {
+            .send(AuthorityRoutedInput {
                 request: RoutedInputRequest {
                     serial,
                     seat: SeatId::from_raw(1),
@@ -353,8 +353,8 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
                 },
                 route_lease: None,
                 delivery,
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
             })
             .unwrap();
         assert_eq!(broker.route_pending(), Ok(usize::from(serial == 1)));
@@ -365,14 +365,14 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
         delivery_receiver.recv().unwrap(),
         XAuthorityClientInputDelivery {
             client: stalled,
-            delivery: XAuthorityInputDeliveryId::from_raw(9),
+            delivery: AuthorityInputDeliveryId::from_raw(9),
             outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
         }
     );
 
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 3,
                 seat: SeatId::from_raw(1),
@@ -385,8 +385,8 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -412,7 +412,7 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
 
 #[test]
 fn route_broker_retires_control_after_client_disconnect() {
-    let client = XServerFrontendClientId(13);
+    let client = AuthorityClientId::from_raw(13);
     let surface = SurfaceId::new(14, 1);
     let transaction = TransactionId::from_raw(15);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
@@ -447,7 +447,7 @@ fn route_broker_retires_control_after_client_disconnect() {
 #[test]
 fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
     let namespace = NamespaceId::from_raw(14);
-    let client = XServerFrontendClientId(20);
+    let client = AuthorityClientId::from_raw(20);
     let old_surface = SurfaceId::new(0x200101, 1);
     let replacement = SurfaceId::new(0x200101, 2);
     let window = XResourceId::new(0x200101, 1);
@@ -479,7 +479,7 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
         .unwrap();
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 1,
                 seat: SeatId::from_raw(1),
@@ -492,8 +492,8 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -518,7 +518,7 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
 
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 2,
                 seat: SeatId::from_raw(1),
@@ -531,8 +531,8 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -542,8 +542,8 @@ fn thawed_route_cannot_cross_a_destroy_recreate_surface_generation() {
 #[test]
 fn duplicate_surface_registration_cannot_replace_its_owner() {
     let namespace = NamespaceId::from_raw(15);
-    let owner = XServerFrontendClientId(21);
-    let peer = XServerFrontendClientId(22);
+    let owner = AuthorityClientId::from_raw(21);
+    let peer = AuthorityClientId::from_raw(22);
     let surface = SurfaceId::new(0x200201, 1);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let (_owner_registration, _owner_channels) = broker.registry.register_client(owner).unwrap();
@@ -569,7 +569,7 @@ fn duplicate_surface_registration_cannot_replace_its_owner() {
     );
     assert_eq!(
         broker.registry.surface_route_observation(surface).unwrap(),
-        Some(XAuthoritySurfaceRouteObservation {
+        Some(AuthoritySurfaceRouteObservation {
             surface,
             client: owner,
             admission: None,
@@ -580,8 +580,8 @@ fn duplicate_surface_registration_cannot_replace_its_owner() {
 #[test]
 fn metadata_candidate_uses_the_surface_owner_route() {
     let namespace = NamespaceId::from_raw(16);
-    let owner = XServerFrontendClientId(23);
-    let peer = XServerFrontendClientId(24);
+    let owner = AuthorityClientId::from_raw(23);
+    let peer = AuthorityClientId::from_raw(24);
     let surface = SurfaceId::new(0x200202, 1);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let metadata = broker.take_metadata_candidate_receiver().unwrap();
@@ -612,7 +612,7 @@ fn metadata_candidate_uses_the_surface_owner_route() {
 
 #[test]
 fn control_router_bypasses_broker_ingress() {
-    let client = XServerFrontendClientId(14);
+    let client = AuthorityClientId::from_raw(14);
     let surface = SurfaceId::new(15, 1);
     let transaction = TransactionId::from_raw(16);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
@@ -639,8 +639,8 @@ fn control_router_bypasses_broker_ingress() {
 #[test]
 fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
     let namespace = NamespaceId::from_raw(9);
-    let focused = XServerFrontendClientId(1);
-    let grabber = XServerFrontendClientId(2);
+    let focused = AuthorityClientId::from_raw(1);
+    let grabber = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(10, 1);
     let grab_window = XResourceId::new(0x400001, 1);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
@@ -679,7 +679,7 @@ fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
         .select_xi_events(namespace, grabber.raw(), grab_window, &[(1, vec![1 << 2])]);
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 1,
                 seat: SeatId::from_raw(1),
@@ -695,8 +695,8 @@ fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -713,7 +713,7 @@ fn active_keyboard_grab_redirects_engine_routed_input_and_window() {
 #[test]
 fn routed_axis_emits_one_smooth_xi_motion_and_one_legacy_button_pair() {
     let namespace = NamespaceId::from_raw(11);
-    let client = XServerFrontendClientId(4);
+    let client = AuthorityClientId::from_raw(4);
     let surface = SurfaceId::new(12, 1);
     let window = XResourceId::new(0x200001, 1);
     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
@@ -740,7 +740,7 @@ fn routed_axis_emits_one_smooth_xi_motion_and_one_legacy_button_pair() {
         );
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 3,
                 seat: SeatId::from_raw(1),
@@ -756,8 +756,8 @@ fn routed_axis_emits_one_smooth_xi_motion_and_one_legacy_button_pair() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -800,7 +800,7 @@ fn routed_axis_emits_one_smooth_xi_motion_and_one_legacy_button_pair() {
 #[test]
 fn routed_axis_resolves_smooth_and_emulated_button_selections_independently() {
     let namespace = NamespaceId::from_raw(12);
-    let client = XServerFrontendClientId(5);
+    let client = AuthorityClientId::from_raw(5);
     let surface = SurfaceId::new(13, 1);
     let window = XResourceId::new(0x200002, 1);
     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
@@ -827,7 +827,7 @@ fn routed_axis_resolves_smooth_and_emulated_button_selections_independently() {
         );
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 4,
                 seat: SeatId::from_raw(1),
@@ -843,8 +843,8 @@ fn routed_axis_resolves_smooth_and_emulated_button_selections_independently() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -862,7 +862,7 @@ fn routed_axis_resolves_smooth_and_emulated_button_selections_independently() {
 #[test]
 fn synchronous_keyboard_grab_queues_until_allow_events() {
     let namespace = NamespaceId::from_raw(10);
-    let client = XServerFrontendClientId(3);
+    let client = AuthorityClientId::from_raw(3);
     let surface = SurfaceId::new(11, 1);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(2).unwrap());
     let (_registration, channels) = broker.registry.register_client(client).unwrap();
@@ -892,7 +892,7 @@ fn synchronous_keyboard_grab_queues_until_allow_events() {
         .unwrap();
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 2,
                 seat: SeatId::from_raw(1),
@@ -908,8 +908,8 @@ fn synchronous_keyboard_grab_queues_until_allow_events() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
@@ -1220,7 +1220,7 @@ fn pending_control_gets_the_next_runtime_lock() {
 #[test]
 fn closed_synthetic_admission_refuses_synthetic_routes_only() {
     let namespace = NamespaceId::from_raw(23);
-    let client = XServerFrontendClientId(19);
+    let client = AuthorityClientId::from_raw(19);
     let surface = SurfaceId::new(33, 1);
     let window = XResourceId::new(0x200030, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -1236,7 +1236,7 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
         .register_surface(client, namespace, surface, window)
         .unwrap();
     let sender = broker.routed_input_sender();
-    let key = |delivery: u64, origin: XAuthorityRoutedInputOrigin| XAuthorityRoutedInput {
+    let key = |delivery: u64, origin: AuthorityRoutedInputOrigin| AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: delivery,
             seat: SeatId::from_raw(1),
@@ -1251,14 +1251,14 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
             },
         },
         route_lease: None,
-        delivery: Some(XAuthorityInputDeliveryId::from_raw(delivery)),
-        mode: XAuthorityRoutedInputMode::Deliver,
+        delivery: Some(AuthorityInputDeliveryId::from_raw(delivery)),
+        mode: AuthorityRoutedInputMode::Deliver,
         origin,
     };
     assert!(sender.synthetic_admitted());
     sender.set_synthetic_admitted(false);
     sender
-        .send(key(1, XAuthorityRoutedInputOrigin::Synthetic))
+        .send(key(1, AuthorityRoutedInputOrigin::Synthetic))
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
     assert_eq!(
@@ -1269,7 +1269,7 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
     assert_eq!(channels.input.try_recv(), Err(TryRecvError::Empty));
 
     sender
-        .send(key(2, XAuthorityRoutedInputOrigin::Physical))
+        .send(key(2, AuthorityRoutedInputOrigin::Physical))
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
     assert!(
@@ -1279,7 +1279,7 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
 
     sender.set_synthetic_admitted(true);
     sender
-        .send(key(3, XAuthorityRoutedInputOrigin::Synthetic))
+        .send(key(3, AuthorityRoutedInputOrigin::Synthetic))
         .unwrap();
     assert_eq!(broker.route_pending(), Ok(1));
     assert!(

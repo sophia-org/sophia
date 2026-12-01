@@ -8,7 +8,7 @@ const NS: NamespaceId = NamespaceId::from_raw(298);
 const WINDOW: XResourceId = XResourceId::new(0x400001, 1);
 const PIXMAP: XResourceId = XResourceId::new(0x400002, 1);
 const SURFACE: SurfaceId = SurfaceId::new(298, 1);
-const CLIENT: XServerFrontendClientId = XServerFrontendClientId::from_raw(1);
+const CLIENT: AuthorityClientId = AuthorityClientId::from_raw(1);
 
 struct Fixture {
     state: X11CoreSocketServerState,

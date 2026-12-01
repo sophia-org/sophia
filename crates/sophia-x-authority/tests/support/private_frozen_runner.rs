@@ -1,6 +1,6 @@
 #[test]
 fn frozen_requests_keep_original_custody_allow_controls_and_resume_in_order() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9768));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9768));
     install_prepared_keyboard_freeze(&fixture);
     let lease = fixture.keeper.lease();
     let first = fixture.ingress.submit(&lease, key_service_route(fixture.surface, 997680, 42, false)).unwrap();
@@ -17,7 +17,7 @@ fn frozen_requests_keep_original_custody_allow_controls_and_resume_in_order() {
         (row.custody.token(), Arc::clone(&row.custody.input_completion().unwrap().cell))
     };
     let later_ingress = fixture.runner.ingress_for(&lease, fixture.client, DeviceId::from_raw(2)).unwrap();
-    let later = later_ingress.submit(&lease, button_to(fixture.surface, XAuthorityInputDeliveryId::from_raw(997681), 272, false)).unwrap();
+    let later = later_ingress.submit(&lease, button_to(fixture.surface, AuthorityInputDeliveryId::from_raw(997681), 272, false)).unwrap();
     let control = fixture.runner.control_producer(&lease).unwrap()
         .submit(&lease, configure(fixture.client, fixture.surface, 997682)).unwrap();
     assert!(matches!(fixture.runner.execute_accounted_step().unwrap(),
@@ -55,7 +55,7 @@ fn frozen_requests_keep_original_custody_allow_controls_and_resume_in_order() {
 #[test]
 fn frozen_replacement_refuses_original_without_effect_and_handover_retains_waiting_rows() {
     let durable = PrivateSettlementOwner::with_capacity(5);
-    let mut fixture = prepared_ordered_fixture_with_store(XServerFrontendClientId::from_raw(9769), durable.clone());
+    let mut fixture = prepared_ordered_fixture_with_store(AuthorityClientId::from_raw(9769), durable.clone());
     install_prepared_keyboard_freeze(&fixture);
     fixture.ingress.submit(&fixture.keeper.lease(), key_service_route(fixture.surface, 997690, 42, false)).unwrap();
     fixture.runner.execute_accounted_step().unwrap();
@@ -91,7 +91,7 @@ fn frozen_replacement_refuses_original_without_effect_and_handover_retains_waiti
 #[test]
 fn frozen_original_cancelled_by_shutdown_is_disposed_only_after_exact_publication() {
     let durable = PrivateSettlementOwner::with_capacity(5);
-    let mut fixture = prepared_ordered_fixture_with_store(XServerFrontendClientId::from_raw(9770), durable.clone());
+    let mut fixture = prepared_ordered_fixture_with_store(AuthorityClientId::from_raw(9770), durable.clone());
     install_prepared_keyboard_freeze(&fixture);
     fixture.ingress.submit(&fixture.keeper.lease(), key_service_route(fixture.surface, 997700, 42, false)).unwrap();
     fixture.runner.execute_accounted_step().unwrap();
@@ -109,7 +109,7 @@ fn frozen_original_cancelled_by_shutdown_is_disposed_only_after_exact_publicatio
 
 #[test]
 fn recovery_cancellation_of_a_frozen_request_closes_the_same_common_reservation() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9771));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9771));
     install_prepared_keyboard_freeze(&fixture);
     fixture.ingress.submit(&fixture.keeper.lease(), key_service_route(fixture.surface, 997710, 42, false)).unwrap();
     fixture.runner.execute_accounted_step().unwrap();

@@ -6,10 +6,11 @@
 //! the record it emits is one that held.
 
 use super::{Answer, COOKIE, Client, Evidence, Instance, Order, SCREEN, WAIT, XError, XTEST_MAJOR};
+use sophia_protocol::AuthorityClientId;
 use sophia_session::private_input::PrivateInputGrantPolicy;
 use sophia_x_authority::{
     PrivateAdmittedConnection, XAuthorityClientInputDelivery, XAuthorityControlKind,
-    XAuthorityControlOutcome, XAuthorityInputDeliveryOutcome, XServerFrontendClientId,
+    XAuthorityControlOutcome, XAuthorityInputDeliveryOutcome,
 };
 use std::time::{Duration, Instant};
 
@@ -593,7 +594,7 @@ fn root_size(client: &mut Client) -> (i16, i16) {
 pub(crate) fn newest_admission(
     instance: &Instance,
     client: &mut Client,
-    seen: &mut Vec<XServerFrontendClientId>,
+    seen: &mut Vec<AuthorityClientId>,
 ) -> PrivateAdmittedConnection {
     client.sync();
     let began = Instant::now();
@@ -626,7 +627,7 @@ pub(crate) fn newest_admission(
 pub(crate) fn flushed_deliveries(
     instance: &Instance,
     receipts: &mut Vec<XAuthorityClientInputDelivery>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     count: usize,
 ) {
     let began = Instant::now();

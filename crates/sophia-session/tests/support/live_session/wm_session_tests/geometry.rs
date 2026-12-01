@@ -1,12 +1,12 @@
 fn register_test_routes(layout: &mut PersistentLiveLayout, surfaces: &[SurfaceId]) {
     let mut batch =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    batch.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     for surface in surfaces {
         batch.surface_routes.push(
-            sophia_x_authority::XAuthoritySurfaceRouteObservation {
+            sophia_protocol::AuthoritySurfaceRouteObservation {
                 surface: *surface,
-                client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+                client: sophia_protocol::AuthorityClientId::from_raw(1),
                 admission: None,
             },
         );
@@ -151,7 +151,7 @@ fn move_only_surface_receives_geometry_control_without_becoming_a_resize_obligat
     assert_eq!(commands.len(), 3);
     for (index, surface) in surfaces.iter().copied().enumerate() {
         assert!(commands.contains(&sophia_x_authority::XAuthorityClientControlCommand {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             command: sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
                 transaction,
                 surface,

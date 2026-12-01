@@ -152,7 +152,7 @@ pub(super) fn presented_application_scope(
 pub(super) fn cancel_application_lease(
     state: &mut ApplicationRouteLeaseState,
     client_routes: &XAuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     identity: sophia_protocol::ApplicationRouteLeaseIdentity,
     now_msec: u64,
@@ -177,7 +177,7 @@ pub(super) fn cancel_application_lease(
 pub(super) fn reconcile_lease_presentation(
     state: &mut ApplicationRouteLeaseState,
     client_routes: &XAuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     seat: SeatId,
     pointer_output: Option<sophia_protocol::OutputId>,
@@ -271,7 +271,7 @@ pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
     client_routes: &XAuthorityClientSurfaceRoutes,
     projections: &[sophia_backend_live::LivePresentedInputProjection],
     sender: &S,
-    release_sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     next_delivery: &mut u64,
     now_msec: u64,
     report: &mut PhysicalInputRouteReport,
@@ -366,18 +366,18 @@ pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
             Some(projection.output),
             projection.epoch,
         )?;
-        let delivery = XAuthorityInputDeliveryId::from_raw(*next_delivery);
+        let delivery = AuthorityInputDeliveryId::from_raw(*next_delivery);
         *next_delivery = next_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
         if !route_bounded_input(
             sender,
-            XAuthorityRoutedInput {
+            AuthorityRoutedInput {
                 request,
                 route_lease,
                 delivery: Some(delivery),
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
             },
             sophia_protocol::CapacityClass::Ordered,
             &mut report.ingress_saturation,

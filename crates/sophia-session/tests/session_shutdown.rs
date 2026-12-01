@@ -2,14 +2,14 @@ use std::num::NonZeroUsize;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
+use sophia_protocol::AuthorityClientId;
 use sophia_protocol::{Rect, SurfaceId, TransactionId};
 use sophia_session::session_control::{
     SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure, SessionControlQueue,
 };
 use sophia_x_authority::{
     XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlAck,
-    XAuthorityControlCommand, XAuthorityControlOutcome, XServerFrontendClientId,
-    XServerFrontendRouteBroker,
+    XAuthorityControlCommand, XAuthorityControlOutcome, XServerFrontendRouteBroker,
 };
 
 use sophia_session::session_shutdown::{
@@ -168,7 +168,7 @@ fn quiescence_waits_for_each_accepted_work_domain_without_extending_deadline() {
 
 fn configure(sequence: u64) -> XAuthorityClientControlCommand {
     XAuthorityClientControlCommand {
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         command: XAuthorityControlCommand::ConfigureSurface {
             transaction: TransactionId::from_raw(sequence),
             surface: SurfaceId::new(7, 1),

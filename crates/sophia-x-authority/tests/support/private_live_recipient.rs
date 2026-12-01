@@ -33,7 +33,7 @@ fn fail_live_recipient_capsule(capsule: XAuthorityOrderedDelivery) {
 
 #[test]
 fn live_endpoint_termination_settles_failed_receipt_without_rewriting_it() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9971));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9971));
     attempt_release(&mut fixture, 99710, 272);
     let private = fixture.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -84,7 +84,7 @@ fn live_endpoint_termination_settles_failed_receipt_without_rewriting_it() {
                 &fixture.keeper.lease(),
                 button_to(
                     fixture.surface,
-                    XAuthorityInputDeliveryId::from_raw(99712),
+                    AuthorityInputDeliveryId::from_raw(99712),
                     273,
                     true,
                 )
@@ -96,7 +96,7 @@ fn live_endpoint_termination_settles_failed_receipt_without_rewriting_it() {
 
 #[test]
 fn live_termination_keeps_original_pending_capsule_until_its_authority_accepts() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9972));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9972));
     attempt_release(&mut fixture, 99720, 272);
     let private = fixture.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -164,7 +164,7 @@ fn live_termination_keeps_original_pending_capsule_until_its_authority_accepts()
 
 #[test]
 fn live_termination_visits_charge_once_and_leave_other_native_classes_a_turn() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9973));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9973));
     attempt_release(&mut fixture, 99730, 272);
     attempt_release(&mut fixture, 99732, 273);
     let (socket, _peer) = UnixStream::pair().unwrap();
@@ -278,7 +278,7 @@ fn live_state_only_disposal_requires_its_explicit_source_disposition_and_actual_
 
 #[test]
 fn live_recipient_termination_cannot_supply_the_withheld_native_half() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9975));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9975));
     attempt_run(&mut fixture, 99750, 272, true);
     attempt_run(&mut fixture, 99751, 273, true);
     attempt_run(&mut fixture, 99752, 272, false);

@@ -10,7 +10,7 @@ fn closing_production_keeps_accepted_commands_owned_without_routing_them() {
         .submit(
             &lease,
             configure(
-                XServerFrontendClientId::from_raw(9000),
+                AuthorityClientId::from_raw(9000),
                 SurfaceId::new(9000, 1),
                 98700,
             ),
@@ -23,7 +23,7 @@ fn closing_production_keeps_accepted_commands_owned_without_routing_them() {
         .submit(
             &lease,
             configure(
-                XServerFrontendClientId::from_raw(9000),
+                AuthorityClientId::from_raw(9000),
                 SurfaceId::new(9000, 1),
                 98701,
             ),

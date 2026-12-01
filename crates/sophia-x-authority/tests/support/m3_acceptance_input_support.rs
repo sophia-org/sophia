@@ -54,7 +54,7 @@ impl BConnection {
         }
     }
 
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         self.custody.cleanup_record().client
     }
 
@@ -110,7 +110,7 @@ impl BConnection {
                     &service.owner.lease(),
                     button_to(
                         self.surface,
-                        XAuthorityInputDeliveryId::from_raw(id + offset),
+                        AuthorityInputDeliveryId::from_raw(id + offset),
                         272,
                         pressed,
                     ),
@@ -148,7 +148,7 @@ impl BConnection {
     }
 }
 
-fn b_flushed(service: &LifecycleService, id: u64, client: XServerFrontendClientId) -> Value {
+fn b_flushed(service: &LifecycleService, id: u64, client: AuthorityClientId) -> Value {
     let cell = delivery_cell(&service.registry, id).expect("original producer completion");
     assert!(waited_for(|| cell.answer().is_some()));
     let answer = cell.answer().unwrap();
@@ -156,7 +156,7 @@ fn b_flushed(service: &LifecycleService, id: u64, client: XServerFrontendClientI
         (answer.client, answer.delivery, answer.outcome),
         (
             client,
-            XAuthorityInputDeliveryId::from_raw(id),
+            AuthorityInputDeliveryId::from_raw(id),
             XAuthorityInputDeliveryOutcome::Flushed
         )
     );
@@ -222,7 +222,7 @@ fn b_execute_ready(
 fn b_observed_input(
     service: &LifecycleService,
     ingress: &PrivateIngress,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
 ) -> Value {
     let (pause, release) = Pause::pair();
     let (send, observed) = sync_channel(1);
@@ -269,7 +269,7 @@ fn b_observed_input(
 fn b_submit_when_admitted(
     service: &LifecycleService,
     ingress: &PrivateIngress,
-    mut route: XAuthorityRoutedInput,
+    mut route: AuthorityRoutedInput,
 ) {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {

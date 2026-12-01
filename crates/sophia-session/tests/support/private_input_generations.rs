@@ -22,7 +22,7 @@ fn admission() -> ClientAdmissionContext {
 
 fn live() -> Vec<PrivateAdmittedConnection> {
     vec![PrivateAdmittedConnection {
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         admission: admission().client_id,
         namespace: NamespaceId::from_raw(1),
         connection_generation: 1,
@@ -72,13 +72,11 @@ fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
     .unwrap();
     batch.client = Some(live()[0].client);
     batch.admission = Some(admission());
-    batch
-        .surface_routes
-        .push(XAuthoritySurfaceRouteObservation {
-            surface,
-            client: live()[0].client,
-            admission: Some(admission()),
-        });
+    batch.surface_routes.push(AuthoritySurfaceRouteObservation {
+        surface,
+        client: live()[0].client,
+        admission: Some(admission()),
+    });
     batch
 }
 

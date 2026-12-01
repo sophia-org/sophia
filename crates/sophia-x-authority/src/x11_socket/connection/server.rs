@@ -153,7 +153,7 @@ pub fn run_x11_core_socket_server_once_channels(
             client_routing: None,
         },
         X11ClientAdmissionContext {
-            listener: crate::XServerFrontendListenerId::PRIMARY,
+            listener: crate::AuthorityListenerId::PRIMARY,
             authorization: &XServerFrontendSetupAuthorization::default(),
             admission_policy: None,
             injection_policy: None,
@@ -199,7 +199,7 @@ pub fn run_x11_core_socket_server_once_session_channels(
             client_routing: None,
         },
         X11ClientAdmissionContext {
-            listener: crate::XServerFrontendListenerId::PRIMARY,
+            listener: crate::AuthorityListenerId::PRIMARY,
             authorization: &XServerFrontendSetupAuthorization::default(),
             admission_policy: None,
             injection_policy: None,
@@ -407,7 +407,7 @@ fn x_authority_observation_client_error(
 
 #[cfg(unix)]
 fn trace_x_authority_backpressure(event: XAuthorityBackpressureTelemetry) {
-    let client = event.client.map(XServerFrontendClientId::raw);
+    let client = event.client.map(AuthorityClientId::raw);
     let client_id = client.unwrap_or(0);
     let client_known = client.is_some();
     let waited_msec = u64::try_from(event.waited.as_millis()).unwrap_or(u64::MAX);
@@ -928,7 +928,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_setup_authorization(
             client_routing: None,
         },
         X11ClientAdmissionContext {
-            listener: crate::XServerFrontendListenerId::PRIMARY,
+            listener: crate::AuthorityListenerId::PRIMARY,
             authorization,
             admission_policy,
             injection_policy,

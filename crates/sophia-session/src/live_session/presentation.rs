@@ -169,7 +169,7 @@ impl XPresentSessionObserver {
             &LiveProductionVisualRuntime,
             &sophia_backend_live::LivePresentFeedbackOutcome,
         )
-            -> Option<(TransactionId, sophia_x_authority::XPresentLayoutComparison)>,
+            -> Option<(TransactionId, sophia_protocol::AuthorityLayoutComparison)>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.drain_pending_feedback_observed(runtime, pending, |runtime, outcome| {
             layout.observe_terminal_present_feedback(outcome);
@@ -185,7 +185,7 @@ impl XPresentSessionObserver {
             &LiveProductionVisualRuntime,
             &sophia_backend_live::LivePresentFeedbackOutcome,
         )
-            -> Option<(TransactionId, sophia_x_authority::XPresentLayoutComparison)>,
+            -> Option<(TransactionId, sophia_protocol::AuthorityLayoutComparison)>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         pending.clear();
         runtime.drain_present_feedback_into(pending)?;
@@ -213,7 +213,7 @@ impl XPresentSessionObserver {
         outcome: sophia_backend_live::LivePresentFeedbackOutcome,
         comparison: Option<(
             sophia_protocol::TransactionId,
-            sophia_x_authority::XPresentLayoutComparison,
+            sophia_protocol::AuthorityLayoutComparison,
         )>,
     ) {
         if outcome.idle_fence_triggered {
@@ -277,7 +277,7 @@ impl XPresentSessionObserver {
                             let mode = route.mode;
                             if matches!(
                                 route.layout_comparison,
-                                Some(sophia_x_authority::XPresentLayoutComparisonResult::Matched)
+                                Some(sophia_protocol::AuthorityLayoutComparisonResult::Matched)
                             )
                                 && let Some(comparison) = comparison
                             {

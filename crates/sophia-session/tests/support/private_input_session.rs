@@ -437,7 +437,7 @@ impl Fixture {
     fn deliver_one(
         &mut self,
         submission: &crate::private_input::PrivateInputSubmission,
-    ) -> sophia_x_authority::XAuthorityInputDeliveryId {
+    ) -> sophia_protocol::AuthorityInputDeliveryId {
         let surface = self.admitted_surface();
         self.focus(surface);
         // A FOCUSED BUTTON PRESS. It is a real accepted obligation and needs
@@ -856,9 +856,10 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
         PrivateInputCommitted, PrivateInputCommittedEffect, PrivateInputControlError as Error,
         PrivateInputSubmitted,
     };
+    use sophia_protocol::AuthorityClientId;
     use sophia_x_authority::{
         AdmissionRefusal as Refusal, XAuthorityClientControlCommand, XAuthorityControlCommand,
-        XAuthorityControlKind, XServerFrontendClientId,
+        XAuthorityControlKind,
     };
     let transaction = sophia_protocol::TransactionId::from_raw(7);
     let surface = sophia_protocol::SurfaceId::new(11, 1);
@@ -866,7 +867,7 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
         Error::Refused(
             refusal,
             XAuthorityClientControlCommand {
-                client: XServerFrontendClientId::from_raw(1),
+                client: AuthorityClientId::from_raw(1),
                 command: XAuthorityControlCommand::ClearFocus {
                     transaction,
                     surface,

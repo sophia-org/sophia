@@ -4,7 +4,7 @@
 use super::super::{DeviceRemoval, PhysicalInputRouteReport};
 use super::*;
 use sophia_engine::InputFocusDecision;
-use sophia_x_authority::XAuthorityRoutedInput;
+use sophia_protocol::AuthorityRoutedInput;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 const A: DeviceId = DeviceId::from_raw(257);
@@ -19,8 +19,8 @@ struct Seat {
     seat: SeatId,
     focus: InputFocusState,
     committed: [CommittedSurfaceState; 1],
-    input_sender: SyncSender<XAuthorityRoutedInput>,
-    input_receiver: Receiver<XAuthorityRoutedInput>,
+    input_sender: SyncSender<AuthorityRoutedInput>,
+    input_receiver: Receiver<AuthorityRoutedInput>,
     modifiers: XCoreKeyboardMapper,
     key_repeat: KeyRepeatState,
     key_repeat_map: XkbKeymapSnapshot,

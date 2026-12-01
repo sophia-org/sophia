@@ -147,7 +147,7 @@ fn exercise_x_origin<P: OriginPolicy>(
         launch_origins: origins.clone(),
         registry: Arc::new(Mutex::new(namespaces)),
         namespaces: std::collections::BTreeMap::from([(
-            XServerFrontendListenerId::PRIMARY,
+            AuthorityListenerId::PRIMARY,
             namespace.id,
         )]),
         session_user_id: rustix::process::geteuid().as_raw(),

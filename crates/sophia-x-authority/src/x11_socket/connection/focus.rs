@@ -59,7 +59,7 @@ impl X11FocusChange {
 fn x11_apply_focus_change(
     runtime: &mut XAuthorityRuntime,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     focused_projection: &AtomicU64,
     routing: Option<&XServerFrontendRouteRegistry>,
     claim: Option<&PrivateFocusClaim>,
@@ -235,7 +235,7 @@ impl X11PendingFocusPublication {
 #[cfg_attr(not(test), allow(dead_code))]
 fn x11_apply_dependent_focus_out(
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     focused_projection: &AtomicU64,
     routing: Option<&XServerFrontendRouteRegistry>,
@@ -381,7 +381,7 @@ struct X11FocusRecordContext<'a> {
     byte_order: XByteOrder,
     sequence: u16,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     selections: &'a XCoreEventSelectionState,
     input_authority: Option<&'a crate::XInputAuthorityState>,
     modifiers: u16,
@@ -415,7 +415,7 @@ fn x11_focus_records(
     byte_order: XByteOrder,
     sequence: u16,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     core_event_selections: &Mutex<XCoreEventSelectionState>,
     input_authority: Option<&Arc<Mutex<crate::XInputAuthorityState>>>,
     modifiers: u16,
@@ -707,7 +707,7 @@ fn write_x11_control_records(
 fn x11_dispatch_private_focus(
     runtime: &mut XAuthorityRuntime,
     context: crate::XDispatchContext,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     projection: &AtomicU64,
     routing: &XServerFrontendRouteRegistry,
     window: XResourceId,

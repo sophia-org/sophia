@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    XServerFrontendDmaBufImportFormat, XServerFrontendPixmapAllocator,
+    AuthorityDmaBufImportFormat, XServerFrontendPixmapAllocator,
     XServerFrontendRenderDeviceProvider,
 };
 
@@ -38,7 +38,7 @@ pub struct XServerFrontendDeviceBundle {
     pub(crate) provider: Arc<dyn XServerFrontendRenderDeviceProvider>,
     pub(crate) allocator: Option<Arc<dyn XServerFrontendPixmapAllocator>>,
     formats: BTreeMap<u32, Vec<u64>>,
-    pub(crate) identity: Option<crate::XRenderDeviceIdentity>,
+    pub(crate) identity: Option<crate::AuthorityRenderDeviceIdentity>,
     pixmap_textures: bool,
     available: AtomicBool,
 }
@@ -69,7 +69,7 @@ impl XServerFrontendDeviceBundle {
         generation: u64,
         provider: Arc<dyn XServerFrontendRenderDeviceProvider>,
         allocator: Option<Arc<dyn XServerFrontendPixmapAllocator>>,
-        formats: Vec<XServerFrontendDmaBufImportFormat>,
+        formats: Vec<AuthorityDmaBufImportFormat>,
     ) -> Result<Self, XServerFrontendDeviceBundleError> {
         if generation == 0 {
             return Err(XServerFrontendDeviceBundleError::InvalidGeneration);

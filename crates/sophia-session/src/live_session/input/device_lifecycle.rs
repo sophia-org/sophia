@@ -37,7 +37,7 @@ pub(super) fn release_departed_device(
     keyboard_coverage: &mut PhysicalKeyboardCoverage,
     next_input_delivery: &mut u64,
     time_msec: u64,
-    deliveries: &mut Vec<XAuthorityInputDeliveryId>,
+    deliveries: &mut Vec<AuthorityInputDeliveryId>,
 ) -> Result<DeviceRemoval, Box<dyn std::error::Error>> {
     key_repeat.cancel_device(device);
     virtual_terminal_chord.forget_device(device);

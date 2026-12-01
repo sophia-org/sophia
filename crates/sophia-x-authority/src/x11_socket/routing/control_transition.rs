@@ -404,7 +404,7 @@ enum PrivateOperation {
     /// building that in later would mean reworking capacity policy under a
     /// live order.
     #[allow(dead_code)]
-    LeaseRelease(XAuthorityRouteLeaseRelease),
+    LeaseRelease(AuthorityRouteLeaseRelease),
     /// Control whose application belongs in this order, with the completion
     /// registration made before it was accepted.
     Control(XAuthorityClientControlCommand, Option<ControlCompletionToken>),
@@ -727,7 +727,7 @@ impl PrivateXServerFrontend {
     fn execute_ordered(
         &self,
         outstanding: &PrivateOutstandingRequest,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         act: impl FnOnce(
             &mut sophia_input_authority::ExecutionPermit<'_>,
             &PrivateAdmissionBindings,
@@ -772,7 +772,7 @@ impl PrivateXServerFrontend {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn reservation_role(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
     ) -> Result<PrivateReservationRole, PrivateAdmissionRefusal> {
         self.reservation_role_for(client, device, None)
@@ -780,7 +780,7 @@ impl PrivateXServerFrontend {
 
     pub(crate) fn reservation_role_for(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: Option<sophia_protocol::ClientAdmissionId>,
     ) -> Result<PrivateReservationRole, PrivateAdmissionRefusal> {

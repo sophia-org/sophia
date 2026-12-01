@@ -18,7 +18,7 @@ fn check_freeze(
     origin: &Arc<Origin>,
     authority: &crate::XInputAuthorityState,
     bindings: &PrivateAdmissionBindings,
-    clients: &MutexGuard<'_, BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>,
+    clients: &MutexGuard<'_, BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>,
     previous: Option<&Freeze>,
     keyboard: bool,
 ) -> Result<FreezeCheck, Refusal> {
@@ -42,7 +42,7 @@ fn check_freeze(
     let mut contributors = [None, None];
     for (index, owner) in source.owners().into_iter().enumerate() {
         let Some(owner) = owner else { continue };
-        let client = XServerFrontendClientId::from_raw(owner);
+        let client = AuthorityClientId::from_raw(owner);
         let bound = bindings.bound.get(&client).ok_or(Refusal::FreezeInvalidated)?;
         let current = origin.registry.applied_client(clients, client, bound)
             .map_err(|_| Refusal::FreezeInvalidated)?;
@@ -74,7 +74,7 @@ impl BaseGuards<'_> {
     pub(super) fn freeze(
         &self,
         bindings: &PrivateAdmissionBindings,
-        clients: &MutexGuard<'_, BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>,
+        clients: &MutexGuard<'_, BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>,
         previous: Option<&Freeze>,
         keyboard: bool,
     ) -> Result<FreezeCheck, Refusal> {
@@ -86,7 +86,7 @@ impl Guards<'_> {
     pub(super) fn freeze(
         &self,
         bindings: &PrivateAdmissionBindings,
-        clients: &MutexGuard<'_, BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>,
+        clients: &MutexGuard<'_, BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>,
         previous: Option<&Freeze>,
         keyboard: bool,
     ) -> Result<FreezeCheck, Refusal> {

@@ -7,8 +7,8 @@ mod private_applied_registry {
     fn namespace() -> NamespaceId {
         NamespaceId::from_raw(77)
     }
-    fn client() -> XServerFrontendClientId {
-        XServerFrontendClientId::from_raw(700)
+    fn client() -> AuthorityClientId {
+        AuthorityClientId::from_raw(700)
     }
     fn selections() -> Arc<Mutex<XCoreEventSelectionState>> {
         Arc::new(Mutex::new(XCoreEventSelectionState::default()))

@@ -156,7 +156,7 @@ impl X11CoreSocketServerState {
 
     fn pin_connection_device(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<(Self, X11ClientDevicePin), X11SetupSocketError> {
         self.initialize_legacy_device_bundle()?;
         let mut runtime = self
@@ -259,7 +259,7 @@ impl X11CoreSocketServerState {
 #[cfg(unix)]
 struct X11ClientDevicePin {
     runtime: Arc<Mutex<XAuthorityRuntime>>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 #[cfg(unix)]

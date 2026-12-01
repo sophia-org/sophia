@@ -6,11 +6,11 @@ struct SessionLoopChannels<'a> {
     raster: &'a sophia_x_authority::XServerFrontendRasterRouter,
     control_acknowledgements: &'a Receiver<XAuthorityClientControlAck>,
     input_deliveries: &'a Receiver<XAuthorityClientInputDelivery>,
-    route_lease_updates: &'a Receiver<XAuthorityRouteLeaseUpdate>,
-    route_lease_releases: &'a dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    route_lease_updates: &'a Receiver<AuthorityRouteLeaseUpdate>,
+    route_lease_releases: &'a dyn SessionSender<AuthorityRouteLeaseRelease>,
     explicit_pointer_grabs: &'a sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
     frontend_service: &'a dyn SessionSender<XServerFrontendServiceCommand>,
-    metadata_candidates: &'a Receiver<sophia_x_authority::XAuthorityClientMetadataCandidate>,
+    metadata_candidates: &'a Receiver<sophia_protocol::AuthorityClientMetadataCandidate>,
     /// Every producer above rings this after publishing; see `owner_wake`.
     owner_wake: &'a OwnerWake,
 }

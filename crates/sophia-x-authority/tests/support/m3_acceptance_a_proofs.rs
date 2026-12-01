@@ -22,7 +22,7 @@ pub(crate) fn native_press_entered(registry: &XServerFrontendRouteRegistry) {
 
 #[derive(Debug)]
 struct AReleaseReading {
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     incarnation: sophia_input_authority::HoldIncarnation,
     native_proof: bool,
     native_recorded: bool,
@@ -51,7 +51,7 @@ impl AProofReading {
     fn release(&self, delivery: u64) -> &AReleaseReading {
         self.releases
             .iter()
-            .find(|row| row.delivery == Some(XAuthorityInputDeliveryId::from_raw(delivery)))
+            .find(|row| row.delivery == Some(AuthorityInputDeliveryId::from_raw(delivery)))
             .expect("the original source still owns this release")
     }
 
@@ -176,7 +176,7 @@ fn a_submit_button(
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ),

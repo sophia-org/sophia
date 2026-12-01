@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn retained_pixels_cannot_return_a_withdrawn_dialog_to_the_wm_snapshot() {
     let surface = SurfaceId::new(190, 3);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 0,
         y: 0,

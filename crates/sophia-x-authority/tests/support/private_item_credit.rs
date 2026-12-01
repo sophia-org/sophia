@@ -5,13 +5,13 @@
 fn completed_ordered_input_returns_its_storage_credit_after_item_disposal() {
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9680),
+        AuthorityClientId::from_raw(9680),
         durable.clone(),
     );
     for offset in 0..12 {
         let route = button_to(
             fixture.surface,
-            XAuthorityInputDeliveryId::from_raw(99800 + offset),
+            AuthorityInputDeliveryId::from_raw(99800 + offset),
             272,
             false,
         );
@@ -61,7 +61,7 @@ fn completed_ordered_input_returns_its_storage_credit_after_item_disposal() {
 fn unobserved_or_dropped_ordered_items_keep_their_exact_storage_charge() {
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9681),
+        AuthorityClientId::from_raw(9681),
         durable.clone(),
     );
     fixture
@@ -70,7 +70,7 @@ fn unobserved_or_dropped_ordered_items_keep_their_exact_storage_charge() {
             &fixture.keeper.lease(),
             button_to(
                 fixture.surface,
-                XAuthorityInputDeliveryId::from_raw(99820),
+                AuthorityInputDeliveryId::from_raw(99820),
                 272,
                 false,
             ),
@@ -116,7 +116,7 @@ fn unobserved_or_dropped_ordered_items_keep_their_exact_storage_charge() {
             &fixture.keeper.lease(),
             button_to(
                 fixture.surface,
-                XAuthorityInputDeliveryId::from_raw(99821),
+                AuthorityInputDeliveryId::from_raw(99821),
                 272,
                 false,
             ),
@@ -145,7 +145,7 @@ fn unobserved_or_dropped_ordered_items_keep_their_exact_storage_charge() {
 fn refused_ordered_item_keeps_its_charge_through_retained_handover() {
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9682),
+        AuthorityClientId::from_raw(9682),
         durable.clone(),
     );
     // This recipient selected buttons only. The actual source refuses motion.
@@ -153,7 +153,7 @@ fn refused_ordered_item_keeps_its_charge_through_retained_handover() {
         .ingress
         .submit(
             &fixture.keeper.lease(),
-            motion_to(fixture.surface, XAuthorityInputDeliveryId::from_raw(99822)),
+            motion_to(fixture.surface, AuthorityInputDeliveryId::from_raw(99822)),
         )
         .unwrap();
     let PrivatePreparedRunner {
@@ -176,7 +176,7 @@ fn refused_ordered_item_keeps_its_charge_through_retained_handover() {
     // Fault seam: the accepted recovery entry vanished without an answer.
     // Common's actual refusal cannot stand in for its missing delivery cell.
     private.broker.registry.input_recovery.abort_enqueue(Some(
-        XAuthorityInputDeliveryId::from_raw(99822),
+        AuthorityInputDeliveryId::from_raw(99822),
     ));
     private.deliver_one(None, &mut |_, _| Ok(())).unwrap();
     assert_eq!(private.terminal.undelivered.len(), 1);
@@ -192,7 +192,7 @@ fn refused_ordered_item_keeps_its_charge_through_retained_handover() {
 #[test]
 fn retained_item_buffers_use_the_accepted_store_bound_before_exposure() {
     let fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9683),
+        AuthorityClientId::from_raw(9683),
         PrivateSettlementOwner::with_capacity(40),
     );
     let inventory = &fixture.runner.frontend.as_ref().unwrap().terminal;
@@ -216,7 +216,7 @@ fn retained_request_uses_its_cached_actual_outcome_and_releases_only_its_store()
     let sibling = PrivateSettlementOwner::with_capacity(4);
     sibling.reserve().unwrap();
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9684),
+        AuthorityClientId::from_raw(9684),
         durable.clone(),
     );
     fixture
@@ -225,7 +225,7 @@ fn retained_request_uses_its_cached_actual_outcome_and_releases_only_its_store()
             &fixture.keeper.lease(),
             button_to(
                 fixture.surface,
-                XAuthorityInputDeliveryId::from_raw(99830),
+                AuthorityInputDeliveryId::from_raw(99830),
                 272,
                 false,
             ),
@@ -268,14 +268,14 @@ fn retained_deferred_request_requires_actual_cancellation_before_disposal() {
     use sophia_input_authority::{ExecutionDisposition, RequestExecution};
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9685),
+        AuthorityClientId::from_raw(9685),
         durable.clone(),
     );
     fixture
         .ingress
         .submit(
             &fixture.keeper.lease(),
-            motion_to(fixture.surface, XAuthorityInputDeliveryId::from_raw(99831)),
+            motion_to(fixture.surface, AuthorityInputDeliveryId::from_raw(99831)),
         )
         .unwrap();
     let PrivatePreparedRunner {
@@ -332,14 +332,14 @@ fn retained_failed_application_keeps_item_credit_after_completion_and_revocation
     use sophia_input_authority::{RegistrationError, RequestCompletion, RequestExecution};
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9686),
+        AuthorityClientId::from_raw(9686),
         durable.clone(),
     );
     fixture
         .ingress
         .submit(
             &fixture.keeper.lease(),
-            motion_to(fixture.surface, XAuthorityInputDeliveryId::from_raw(99832)),
+            motion_to(fixture.surface, AuthorityInputDeliveryId::from_raw(99832)),
         )
         .unwrap();
     let PrivatePreparedRunner {

@@ -44,7 +44,7 @@ fn private_service_config(
         .expect("a config")
         .with_max_concurrent_clients(NonZeroUsize::new(clients).expect("a bound"))
         .with_admission_policy(Arc::new(PrivateServiceAdmission(namespaced(
-            XServerFrontendClientId(9300),
+            AuthorityClientId::from_raw(9300),
             namespace,
         ))))
 }
@@ -172,7 +172,7 @@ fn waited_for_value<T>(mut observed: impl FnMut() -> Option<T>) -> Option<T> {
 /// are readings of the same custody; a strong count could never say that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CustodyIdentity {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     place: usize,
     record: usize,
     join: usize,
@@ -670,14 +670,14 @@ fn the_private_adapter_serves_the_order_through_the_prepared_runner() {
     assert_eq!(order.turns, 1);
     assert_eq!(order.taken, 0);
     let ingress = runner
-        .ingress_for(&lease, XServerFrontendClientId::from_raw(9000), DeviceId::from_raw(1))
+        .ingress_for(&lease, AuthorityClientId::from_raw(9000), DeviceId::from_raw(1))
         .expect("the runner's own producer");
     ingress
         .submit(
             &lease,
             button_to(
                 SurfaceId::new(9000, 1),
-                XAuthorityInputDeliveryId::from_raw(93001),
+                AuthorityInputDeliveryId::from_raw(93001),
                 272,
                 true,
             ),

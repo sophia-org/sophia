@@ -8,8 +8,8 @@
 
 #[test]
 fn publishing_an_outcome_does_not_free_a_credit_while_its_focus_out_is_queued() {
-    let focused = XServerFrontendClientId(351);
-    let claimant = XServerFrontendClientId(352);
+    let focused = AuthorityClientId::from_raw(351);
+    let claimant = AuthorityClientId::from_raw(352);
     let focused_surface = SurfaceId::new(351, 1);
     let claimant_surface = SurfaceId::new(352, 1);
     let (acknowledgements, _acks) = sync_channel(8);
@@ -112,7 +112,7 @@ fn publishing_an_outcome_does_not_free_a_credit_while_its_focus_out_is_queued() 
 
 #[test]
 fn a_count_that_cannot_advance_refuses_rather_than_saturating() {
-    let client = XServerFrontendClientId(353);
+    let client = AuthorityClientId::from_raw(353);
     let surface = SurfaceId::new(353, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 52001));
@@ -138,8 +138,8 @@ fn a_count_that_cannot_advance_refuses_rather_than_saturating() {
 /// count the effect it is about to queue.
 #[test]
 fn a_governed_focus_out_that_cannot_be_counted_is_not_queued() {
-    let focused = XServerFrontendClientId(354);
-    let claimant = XServerFrontendClientId(355);
+    let focused = AuthorityClientId::from_raw(354);
+    let claimant = AuthorityClientId::from_raw(355);
     let focused_surface = SurfaceId::new(354, 1);
     let claimant_surface = SurfaceId::new(355, 1);
     let (acknowledgements, _acks) = sync_channel(8);
@@ -245,7 +245,7 @@ fn a_governed_focus_out_that_cannot_be_counted_is_not_queued() {
 
 #[test]
 fn a_published_outcome_is_not_sent_again_while_its_record_survives() {
-    let client = XServerFrontendClientId(356);
+    let client = AuthorityClientId::from_raw(356);
     let surface = SurfaceId::new(356, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
     let command = configure(client, surface, 54001);
@@ -304,7 +304,7 @@ fn a_published_outcome_is_not_sent_again_while_its_record_survives() {
 
 #[test]
 fn a_retry_that_lands_settles_where_it_stands() {
-    let client = XServerFrontendClientId(357);
+    let client = AuthorityClientId::from_raw(357);
     let surface = SurfaceId::new(357, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
     let command = |transaction| configure(client, surface, transaction);
@@ -353,7 +353,7 @@ fn a_retry_that_lands_settles_where_it_stands() {
 
 #[test]
 fn an_operation_that_finished_applying_reports_it_and_owes_nothing() {
-    let client = XServerFrontendClientId(358);
+    let client = AuthorityClientId::from_raw(358);
     let surface = SurfaceId::new(358, 1);
     let (acknowledgements, acks) = sync_channel(1);
     let durable = crate::PrivateSettlementOwner::default();
@@ -430,7 +430,7 @@ fn an_operation_that_finished_applying_reports_it_and_owes_nothing() {
 
 #[test]
 fn an_operation_that_reported_finishing_is_still_not_proved_to_agree() {
-    let client = XServerFrontendClientId(361);
+    let client = AuthorityClientId::from_raw(361);
     let surface = SurfaceId::new(361, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -486,7 +486,7 @@ fn an_operation_that_reported_finishing_is_still_not_proved_to_agree() {
 
 #[test]
 fn an_operation_whose_first_step_never_began_owes_nothing() {
-    let client = XServerFrontendClientId(364);
+    let client = AuthorityClientId::from_raw(364);
     let surface = SurfaceId::new(364, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -525,7 +525,7 @@ fn an_operation_whose_first_step_never_began_owes_nothing() {
 
 #[test]
 fn an_operation_interrupted_inside_a_step_is_not_one_that_never_began() {
-    let client = XServerFrontendClientId(365);
+    let client = AuthorityClientId::from_raw(365);
     let surface = SurfaceId::new(365, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -569,7 +569,7 @@ fn an_operation_interrupted_inside_a_step_is_not_one_that_never_began() {
 
 #[test]
 fn an_operation_caught_between_its_steps_keeps_its_obligation() {
-    let client = XServerFrontendClientId(359);
+    let client = AuthorityClientId::from_raw(359);
     let surface = SurfaceId::new(359, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -626,7 +626,7 @@ fn an_operation_caught_between_its_steps_keeps_its_obligation() {
 
 #[test]
 fn a_kind_whose_steps_are_not_reported_is_retained_rather_than_discharged() {
-    let client = XServerFrontendClientId(360);
+    let client = AuthorityClientId::from_raw(360);
     let surface = SurfaceId::new(360, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -664,7 +664,7 @@ fn a_kind_whose_steps_are_not_reported_is_retained_rather_than_discharged() {
 
 #[test]
 fn an_unreadable_registry_settles_nothing_and_says_so() {
-    let client = XServerFrontendClientId(362);
+    let client = AuthorityClientId::from_raw(362);
     let surface = SurfaceId::new(362, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -706,7 +706,7 @@ fn an_unreadable_registry_settles_nothing_and_says_so() {
 
 #[test]
 fn only_an_operation_being_applied_can_report_progress() {
-    let client = XServerFrontendClientId(363);
+    let client = AuthorityClientId::from_raw(363);
     let surface = SurfaceId::new(363, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
     let command = configure(client, surface, 61001);
@@ -776,7 +776,7 @@ fn only_an_operation_being_applied_can_report_progress() {
 
 #[test]
 fn progress_cannot_be_taken_back_or_skipped() {
-    let client = XServerFrontendClientId(366);
+    let client = AuthorityClientId::from_raw(366);
     let surface = SurfaceId::new(366, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 64001));
@@ -839,7 +839,7 @@ fn progress_cannot_be_taken_back_or_skipped() {
 
 #[test]
 fn an_effect_whose_intent_cannot_be_recorded_does_not_happen() {
-    let client = XServerFrontendClientId(367);
+    let client = AuthorityClientId::from_raw(367);
     let surface = SurfaceId::new(367, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 65001));
@@ -884,7 +884,7 @@ fn an_effect_whose_intent_cannot_be_recorded_does_not_happen() {
 fn unstarted_after_its_writer_went(
     keeper: &crate::PrivateServiceOwner,
     acknowledgements: SyncSender<XAuthorityClientControlAck>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
 ) -> (
@@ -913,7 +913,7 @@ fn unstarted_after_its_writer_went(
 
 #[test]
 fn the_never_started_proof_survives_shutdown_and_reaches_the_retained_handle() {
-    let client = XServerFrontendClientId(368);
+    let client = AuthorityClientId::from_raw(368);
     let surface = SurfaceId::new(368, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -949,7 +949,7 @@ fn the_never_started_proof_survives_shutdown_and_reaches_the_retained_handle() {
 
 #[test]
 fn the_never_started_proof_reaches_the_durable_owner_when_the_handle_goes() {
-    let client = XServerFrontendClientId(369);
+    let client = AuthorityClientId::from_raw(369);
     let surface = SurfaceId::new(369, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -974,7 +974,7 @@ fn the_never_started_proof_reaches_the_durable_owner_when_the_handle_goes() {
 
 #[test]
 fn an_interrupted_operation_keeps_its_credit_through_the_same_transfers() {
-    let client = XServerFrontendClientId(370);
+    let client = AuthorityClientId::from_raw(370);
     let surface = SurfaceId::new(370, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -1024,7 +1024,7 @@ fn an_interrupted_operation_keeps_its_credit_through_the_same_transfers() {
 
 #[test]
 fn one_instances_reconciliation_does_not_reach_anothers_identical_identity() {
-    let client = XServerFrontendClientId(371);
+    let client = AuthorityClientId::from_raw(371);
     let surface = SurfaceId::new(371, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -1086,7 +1086,7 @@ fn one_instances_reconciliation_does_not_reach_anothers_identical_identity() {
 
 #[test]
 fn reconciliation_settles_only_abandoned_operations_with_nothing_still_queued() {
-    let client = XServerFrontendClientId(373);
+    let client = AuthorityClientId::from_raw(373);
     let surface = SurfaceId::new(373, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
 
@@ -1127,7 +1127,7 @@ fn reconciliation_settles_only_abandoned_operations_with_nothing_still_queued() 
 
 #[test]
 fn a_poisoned_owner_still_takes_work_that_has_nowhere_else_to_go() {
-    let client = XServerFrontendClientId(374);
+    let client = AuthorityClientId::from_raw(374);
     let surface = SurfaceId::new(374, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();

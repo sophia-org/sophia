@@ -88,7 +88,7 @@ impl LiveApplicationLaunches {
     pub(super) fn prepare(
         config: &PersistentXtermSessionConfig,
         registry: Arc<Mutex<NamespaceRegistry>>,
-        namespaces: &BTreeMap<sophia_x_authority::XServerFrontendListenerId, NamespaceId>,
+        namespaces: &BTreeMap<sophia_protocol::AuthorityListenerId, NamespaceId>,
         xauthority: &Path,
         session_generation: u64,
         wm: Option<&LiveWmSession>,
@@ -120,8 +120,8 @@ impl LiveApplicationLaunches {
                         _ => None,
                     };
                     let listener = group.map_or(
-                        sophia_x_authority::XServerFrontendListenerId::PRIMARY,
-                        sophia_x_authority::XServerFrontendListenerId,
+                        sophia_protocol::AuthorityListenerId::PRIMARY,
+                        sophia_protocol::AuthorityListenerId,
                     );
                     let namespace = namespaces
                         .get(&listener)

@@ -6,7 +6,7 @@
 /// presume; this presumes, and says so when it is wrong.
 #[cfg(unix)]
 impl XAuthorityOrderedDelivery {
-    pub(crate) fn delivery(&self) -> XAuthorityInputDeliveryId {
+    pub(crate) fn delivery(&self) -> AuthorityInputDeliveryId {
         self.admitted_delivery()
             .expect("this control assembled an admitted capsule")
     }
@@ -57,7 +57,7 @@ fn owes_after_termination(mut custody: PrivateDeliveryCustody) -> bool {
 fn an_unadmitted_custody_is_answered_through_its_own_cell_once() {
     let (deliveries, _receipts) = std::sync::mpsc::channel();
     let recovery = InputRecovery::new(4, Some(deliveries), Arc::default());
-    let client = XServerFrontendClientId::from_raw(7);
+    let client = AuthorityClientId::from_raw(7);
     let custody = PrivateDeliveryCustody::unadmitted(1);
     let finalizer = custody
         .finalizer(&recovery, None, client)

@@ -255,22 +255,22 @@ pub enum AdmissionRefusal {
 pub enum PrivateSendError {
     /// No stamp: a transition is in flight, or routing is otherwise closed.
     /// The work is handed back, unaccepted.
-    Denied(XAuthorityRoutedInput),
+    Denied(AuthorityRoutedInput),
     /// The ingress is full. The work is handed back, and retrying is sensible.
-    Saturated(XAuthorityRoutedInput),
+    Saturated(AuthorityRoutedInput),
     /// The consumer is gone.
-    Disconnected(XAuthorityRoutedInput),
+    Disconnected(AuthorityRoutedInput),
     /// This delivery id is already live. Retrying cannot help, and cancelling
     /// the live one would answer a different request.
-    DeliveryAlreadyTracked(XAuthorityRoutedInput),
+    DeliveryAlreadyTracked(AuthorityRoutedInput),
     /// The recovery ledger or the shared queue cannot be reached.
-    Unavailable(XAuthorityRoutedInput),
+    Unavailable(AuthorityRoutedInput),
     /// The lease offered is not this service's keeper, so this producer may
     /// not accept work now. The work is handed back, unaccepted.
-    ForeignServiceOwner(XAuthorityRoutedInput),
+    ForeignServiceOwner(AuthorityRoutedInput),
     /// Positions are exhausted. Terminal for this instance: what was already
     /// accepted keeps its completion, and nothing further is taken.
-    Exhausted(XAuthorityRoutedInput),
+    Exhausted(AuthorityRoutedInput),
 }
 
 /// A producer's handle to a private frontend.
@@ -414,7 +414,7 @@ impl PrivateIngress {
     pub fn submit(
         &self,
         service: &PrivateServiceLease<'_>,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
     ) -> Result<crate::ReadySequence, PrivateSendError> {
         if !service.keeps_for(&self.admission.custody_keeper) {
             return Err(PrivateSendError::ForeignServiceOwner(route));

@@ -62,7 +62,7 @@ pub(crate) enum PrivateAppliedRefusal {
 struct PrivateAppliedSelectionOrigin {
     authority: sophia_input_authority::AuthorityIdentity,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 /// Only an applied runtime focus operation publishes this state. A queued
@@ -115,7 +115,7 @@ impl PrivateAppliedRoutingState {
 
     fn view<'a>(
         &'a self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         selections: &'a XCoreEventSelectionState,
         authority: &'a crate::XInputAuthorityState,
     ) -> Result<PrivateAppliedRoutingView<'a>, PrivateAppliedRefusal> {
@@ -231,7 +231,7 @@ struct PrivateAppliedRoutingView<'a> {
     state: &'a PrivateAppliedRoutingState,
     selections: &'a XCoreEventSelectionState,
     authority: &'a crate::XInputAuthorityState,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     selection_revision: u64,
     budget: PrivateTraversalBudget,
 }

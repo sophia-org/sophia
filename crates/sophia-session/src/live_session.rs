@@ -59,6 +59,10 @@ use sophia_engine::{
     PointerFocusHandoffState, WmShortcutRouter,
 };
 use sophia_protocol::{
+    AuthorityInputDeliveryId, AuthorityRouteLeaseRelease, AuthorityRouteLeaseUpdate,
+    AuthorityRouteLeaseUpdateKind, AuthorityRoutedInput, AuthorityRoutedInputMode,
+};
+use sophia_protocol::{
     ClientAdmissionContext, DeviceId, NamespaceCapabilities, NamespaceId, NamespaceProfile, Point,
     SeatId, SessionApplicationId, WmActionId, WmSessionAction,
 };
@@ -66,9 +70,7 @@ use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityClientInputDelivery,
     XAuthorityClientSurfaceRoutes, XAuthorityControlCommand, XAuthorityControlKind,
-    XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome, XAuthorityRouteLeaseRelease,
-    XAuthorityRouteLeaseUpdate, XAuthorityRouteLeaseUpdateKind, XAuthorityRoutedInput,
-    XAuthorityRoutedInputMode, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
+    XAuthorityInputDeliveryOutcome, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
     XPresentCompletionMode, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
     XServerFrontendAdmissionRequest, XServerFrontendAllocatedPixmap, XServerFrontendConfig,
     XServerFrontendControlRouter, XServerFrontendPixmapAllocation,

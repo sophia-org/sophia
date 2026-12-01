@@ -14,7 +14,7 @@
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateReachedResources {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     /// The compositor surface containing the reached window, when registered.
     /// An X root or unregistered target can have no compositor surface.
@@ -50,7 +50,7 @@ impl PrivateHoldRecord {
 
 #[cfg(unix)]
 impl PrivateReachedResources {
-    pub fn client(self) -> XServerFrontendClientId {
+    pub fn client(self) -> AuthorityClientId {
         self.client
     }
     pub fn window(self) -> XResourceId {
@@ -250,8 +250,8 @@ impl PrivateDeliveryCustody {
     fn finalizer(
         &self,
         recovery: &InputRecovery,
-        delivery: Option<XAuthorityInputDeliveryId>,
-        client: XServerFrontendClientId,
+        delivery: Option<AuthorityInputDeliveryId>,
+        client: AuthorityClientId,
     ) -> Option<PrivateDeliveryFinalizer> {
         if let Some(cell) = self.unadmitted.as_ref() {
             return Some(finalizer_for_unadmitted(recovery, cell, client));
@@ -354,7 +354,7 @@ pub struct PrivateSettlingRelease {
     ///
     /// `None` where the release carried no delivery identity, which is not
     /// the same as a receipt that has not arrived.
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     /// What the ledger will do with this release's event.
     ///
     /// The debt is recorded whichever it is: the hold ended, and something was
@@ -369,7 +369,7 @@ pub struct PrivateSettlingRelease {
 #[cfg(unix)]
 impl PrivateSettlingRelease {
     /// The delivery whose receipt settles this debt, if it has one.
-    pub fn delivery(&self) -> Option<XAuthorityInputDeliveryId> {
+    pub fn delivery(&self) -> Option<AuthorityInputDeliveryId> {
         self.delivery
     }
     /// The identity, not the number inside it.

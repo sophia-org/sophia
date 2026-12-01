@@ -16,7 +16,7 @@ mod tests;
 #[derive(Clone, Copy)]
 enum Record {
     Accepted {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         transaction: sophia_protocol::TransactionId,
         window: XResourceId,
         pixmap: XResourceId,
@@ -24,7 +24,7 @@ enum Record {
         pending: usize,
     },
     Delivery {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         transaction: Option<sophia_protocol::TransactionId>,
         sequence: u16,
         event_id: XResourceId,
@@ -213,7 +213,7 @@ pub fn flush_present_evidence() {
 }
 
 pub(crate) fn accepted(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     transaction: sophia_protocol::TransactionId,
     window: XResourceId,
     pixmap: XResourceId,
@@ -231,7 +231,7 @@ pub(crate) fn accepted(
 }
 
 pub(crate) fn delivery(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     transaction: Option<sophia_protocol::TransactionId>,
     status: &'static str,
     event: XClientEvent,

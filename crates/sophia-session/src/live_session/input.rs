@@ -28,8 +28,8 @@ type SessionPointerPlacement = sophia_engine::OutputUnionPointerState;
 trait RoutedInputIngress {
     fn try_send(
         &self,
-        route: XAuthorityRoutedInput,
-    ) -> Result<(), std::sync::mpsc::TrySendError<XAuthorityRoutedInput>>;
+        route: AuthorityRoutedInput,
+    ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>>;
 
     /// The queue's bound, so a saturation report names what was exhausted.
     fn capacity(&self) -> usize;
@@ -38,8 +38,8 @@ trait RoutedInputIngress {
 impl RoutedInputIngress for XAuthorityRoutedInputSender {
     fn try_send(
         &self,
-        route: XAuthorityRoutedInput,
-    ) -> Result<(), std::sync::mpsc::TrySendError<XAuthorityRoutedInput>> {
+        route: AuthorityRoutedInput,
+    ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>> {
         XAuthorityRoutedInputSender::try_send(self, route)
     }
 
@@ -57,7 +57,7 @@ struct ApplicationRouteLeaseUpdateReport {
 }
 
 fn drain_application_route_lease_updates(
-    receiver: &Receiver<XAuthorityRouteLeaseUpdate>,
+    receiver: &Receiver<AuthorityRouteLeaseUpdate>,
     state: &mut ApplicationRouteLeaseState,
 ) -> ApplicationRouteLeaseUpdateReport {
     let mut report = ApplicationRouteLeaseUpdateReport::default();
@@ -65,25 +65,25 @@ fn drain_application_route_lease_updates(
         let admission = update.admission.client_id;
         let authority_session_epoch = update.admission.auth_provenance.session_generation;
         let result = match update.kind {
-            XAuthorityRouteLeaseUpdateKind::Confirmed => state.confirm(
+            AuthorityRouteLeaseUpdateKind::Confirmed => state.confirm(
                 update.identity,
                 update.target_surface,
                 admission,
                 authority_session_epoch,
             ),
-            XAuthorityRouteLeaseUpdateKind::Rejected => state.reject(update.identity),
-            XAuthorityRouteLeaseUpdateKind::Released => {
+            AuthorityRouteLeaseUpdateKind::Rejected => state.reject(update.identity),
+            AuthorityRouteLeaseUpdateKind::Released => {
                 state.frontend_release(update.identity, admission)
             }
         };
         match (update.kind, result) {
-            (XAuthorityRouteLeaseUpdateKind::Confirmed, Ok(_)) => {
+            (AuthorityRouteLeaseUpdateKind::Confirmed, Ok(_)) => {
                 report.confirmed = report.confirmed.saturating_add(1)
             }
-            (XAuthorityRouteLeaseUpdateKind::Rejected, Ok(_)) => {
+            (AuthorityRouteLeaseUpdateKind::Rejected, Ok(_)) => {
                 report.rejected = report.rejected.saturating_add(1)
             }
-            (XAuthorityRouteLeaseUpdateKind::Released, Ok(_)) => {
+            (AuthorityRouteLeaseUpdateKind::Released, Ok(_)) => {
                 report.released = report.released.saturating_add(1)
             }
             (_, Err(_)) => report.stale = report.stale.saturating_add(1),
@@ -237,7 +237,7 @@ fn application_route_lease_for_request(
 fn request_application_route_lease_release(
     state: &mut ApplicationRouteLeaseState,
     client_routes: &XAuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     seat: sophia_protocol::SeatId,
     now_msec: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -256,7 +256,7 @@ fn request_application_route_lease_release(
         let _ = state.acknowledge_release(lease.identity, lease.admission);
         return Ok(());
     };
-    match sender.try_send(XAuthorityRouteLeaseRelease { identity: lease.identity, admission }) {
+    match sender.try_send(AuthorityRouteLeaseRelease { identity: lease.identity, admission }) {
         Ok(()) => {}
         Err(std::sync::mpsc::TrySendError::Full(_)) => {
             // Releasing is already non-routable. The existing bounded release
@@ -274,7 +274,7 @@ fn advance_application_input_security_epoch(
     state: &mut ApplicationRouteLeaseState,
     input_sender: &XAuthorityRoutedInputSender,
     client_routes: &XAuthorityClientSurfaceRoutes,
-    release_sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let revoked = state
         .security_transition()
@@ -296,7 +296,7 @@ fn advance_application_input_security_epoch(
         // Epoch application in the broker clears all active grabs and frozen
         // input. This exact release is a best-effort lifecycle acknowledgement,
         // not the security barrier itself.
-        let _ = release_sender.try_send(XAuthorityRouteLeaseRelease {
+        let _ = release_sender.try_send(AuthorityRouteLeaseRelease {
             identity: lease.identity,
             admission,
         });
@@ -352,7 +352,7 @@ struct PhysicalInputRoutingContext<'a> {
     reference_capture: &'a mut sophia_engine::ReferenceSheetCapture,
     launcher_capture: &'a mut sophia_engine::LauncherCapture,
     launcher_keyboard: &'a mut sophia_engine::LauncherKeyboard,
-    route_lease_release_sender: &'a dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    route_lease_release_sender: &'a dyn SessionSender<AuthorityRouteLeaseRelease>,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
     /// Holds pointer motion so it reaches the frontend at the composition
@@ -585,7 +585,7 @@ fn route_input_events_with_pointer_focus(
     application_route_leases: Option<&mut ApplicationRouteLeaseState>,
     chrome_captures: Option<&mut sophia_engine::ChromeCaptureState>,
     descriptor_captures: Option<&mut sophia_engine::PresentedChromeCaptureState>,
-    route_lease_release_sender: Option<&dyn SessionSender<XAuthorityRouteLeaseRelease>>,
+    route_lease_release_sender: Option<&dyn SessionSender<AuthorityRouteLeaseRelease>>,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
     input_projections: Option<&[sophia_backend_live::LivePresentedInputProjection]>,
@@ -681,7 +681,7 @@ fn deliver_coalesced_inputs(
             request.kind,
             sophia_protocol::InputEventKind::PointerAxis { .. }
         );
-        let delivery = XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+        let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
         *next_input_delivery = next_input_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
@@ -697,12 +697,12 @@ fn deliver_coalesced_inputs(
         };
         if !route_bounded_input(
             input_sender,
-            XAuthorityRoutedInput {
+            AuthorityRoutedInput {
                 request,
                 route_lease,
                 delivery: Some(delivery),
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
             },
             sophia_protocol::CapacityClass::Ordered,
             &mut report.ingress_saturation,

@@ -19,7 +19,7 @@ impl XAuthorityRuntime {
     pub(crate) fn claim_present_reallocation(
         &mut self,
         subject: XPresentAllocationSubject,
-        comparison: crate::XPresentLayoutComparison,
+        comparison: crate::AuthorityLayoutComparison,
     ) -> bool {
         if !self.compare_present_layout(subject, comparison) {
             return false;
@@ -72,7 +72,7 @@ impl XAuthorityRuntime {
     pub(crate) fn compare_present_layout(
         &self,
         subject: XPresentAllocationSubject,
-        comparison: crate::XPresentLayoutComparison,
+        comparison: crate::AuthorityLayoutComparison,
     ) -> bool {
         if comparison.surface != subject.published_surface
             || comparison.buffer != subject.buffer

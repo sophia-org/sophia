@@ -76,12 +76,12 @@ fn b_ordered_input() {
     let original_history = b_history(&service);
     assert_eq!(original_history.1, 1);
     b_pointer_grab(&mut first, true);
-    let mut motion = motion_to(first.surface, XAuthorityInputDeliveryId::from_raw(112044));
+    let mut motion = motion_to(first.surface, AuthorityInputDeliveryId::from_raw(112044));
     motion.request.global_position = Point { x: 2.0, y: 3.0 };
     motion.request.local_position = motion.request.global_position;
     motion.request.time_msec = 41;
     let mut axis = motion.clone();
-    axis.delivery = Some(XAuthorityInputDeliveryId::from_raw(112045));
+    axis.delivery = Some(AuthorityInputDeliveryId::from_raw(112045));
     axis.request.serial = 112045;
     axis.request.time_msec = 42;
     axis.request.kind = InputEventKind::PointerAxis {

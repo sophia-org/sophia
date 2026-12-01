@@ -1,6 +1,6 @@
 #[test]
 fn exact_input_claim_preserves_original_cancellation_across_no_effect_deferral() {
-    let id = XAuthorityInputDeliveryId::from_raw(9761);
+    let id = AuthorityInputDeliveryId::from_raw(9761);
     let (recovery, receipts) = claim_fixture(id);
     let original = recovery.completion_for(id).unwrap().unwrap();
     assert_eq!(
@@ -49,7 +49,7 @@ fn exact_input_claim_preserves_original_cancellation_across_no_effect_deferral()
 
 #[test]
 fn missing_or_replaced_unanswered_input_completion_cannot_be_claimed_or_released() {
-    let id = XAuthorityInputDeliveryId::from_raw(9762);
+    let id = AuthorityInputDeliveryId::from_raw(9762);
     let (recovery, _receipts) = claim_fixture(id);
     let original = recovery.completion_for(id).unwrap().unwrap();
     assert_eq!(
@@ -105,8 +105,8 @@ fn missing_or_replaced_unanswered_input_completion_cannot_be_claimed_or_released
 
 #[test]
 fn prepared_producer_retains_the_original_completion_through_ordered_execution() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9763));
-    let id = XAuthorityInputDeliveryId::from_raw(99763);
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9763));
+    let id = AuthorityInputDeliveryId::from_raw(99763);
     fixture.ingress.submit(&fixture.keeper.lease(), button_to(fixture.surface, id, 272, false)).unwrap();
     let PrivatePreparedRunner { frontend, keyboards, watch, .. } = &mut fixture.runner;
     let private = frontend.as_mut().unwrap();
@@ -129,8 +129,8 @@ fn prepared_producer_never_reclaims_a_missing_or_replaced_accepted_completion() 
         (9764, false, PrivateCompletionMismatch::Missing),
         (9765, true, PrivateCompletionMismatch::Replaced),
     ] {
-        let mut fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(client));
-        let id = XAuthorityInputDeliveryId::from_raw(99000 + client);
+        let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(client));
+        let id = AuthorityInputDeliveryId::from_raw(99000 + client);
         let route = button_to(fixture.surface, id, 272, true);
         fixture.ingress.submit(&fixture.keeper.lease(), route.clone()).unwrap();
         let PrivatePreparedRunner { frontend, keyboards, watch, .. } = &mut fixture.runner;

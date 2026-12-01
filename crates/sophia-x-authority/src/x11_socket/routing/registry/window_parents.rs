@@ -10,7 +10,7 @@ impl XServerFrontendRouteRegistry {
     pub(crate) fn broadcast_protocol_event(
         &self,
         namespace: NamespaceId,
-        except: XServerFrontendClientId,
+        except: AuthorityClientId,
         event: XClientEvent,
     ) -> Result<(), XServerFrontendRouteError> {
         let recipients = self
@@ -38,7 +38,7 @@ impl XServerFrontendRouteRegistry {
 
     fn register_window_parent(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         parent: XResourceId,
     ) -> Result<(), XServerFrontendRouteError> {
@@ -71,7 +71,7 @@ impl XServerFrontendRouteRegistry {
 
     fn remove_window_parent(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
     ) -> Result<(), XServerFrontendRouteError> {
         self.window_parents
@@ -83,7 +83,7 @@ impl XServerFrontendRouteRegistry {
 
     fn window_ancestry(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
     ) -> Result<Vec<XResourceId>, XServerFrontendRouteError> {
         let parents = self
@@ -119,7 +119,7 @@ impl XServerFrontendRouteRegistry {
 
     fn select_randr_input(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         mask: u16,
     ) -> Result<(), XServerFrontendRouteError> {

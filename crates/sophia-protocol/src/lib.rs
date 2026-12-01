@@ -4,6 +4,7 @@
 //! the executable form of the data model in `docs/dod.md`.
 
 pub mod admin_files;
+pub mod authority;
 pub mod broker_files;
 mod byte_cursor;
 pub mod capacity;
@@ -32,6 +33,7 @@ pub mod wm_files;
 pub mod wm_records;
 pub mod wm_rows;
 
+pub use authority::*;
 pub use capacity::*;
 pub use codec_error::BinaryCodecError;
 pub use control_records::*;

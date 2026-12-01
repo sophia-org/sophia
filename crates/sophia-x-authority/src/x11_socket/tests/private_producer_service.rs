@@ -46,10 +46,10 @@ struct ProducedOutcome {
     after: AfterService,
     /// The native holds the returned settlement's terminal inventory still
     /// carried: (client, window, press delivery still pending in custody).
-    retained_holds: Vec<(XServerFrontendClientId, u64, bool)>,
+    retained_holds: Vec<(AuthorityClientId, u64, bool)>,
     /// The same, from the terminal inventories the store retained (an
     /// unwound invocation hands its inventory there).
-    store_holds: Vec<(XServerFrontendClientId, u64, bool)>,
+    store_holds: Vec<(AuthorityClientId, u64, bool)>,
     /// The returned settlement's terminal counts (holds, settling,
     /// delivering, undelivered, pending custody), if a settlement returned.
     terminal: Option<(usize, usize, usize, usize, bool)>,
@@ -75,7 +75,7 @@ fn terminal_counts(terminal: Option<&PrivateTerminalInventory>) -> Option<(usize
     })
 }
 
-fn holds_of(terminal: Option<&PrivateTerminalInventory>) -> Vec<(XServerFrontendClientId, u64, bool)> {
+fn holds_of(terminal: Option<&PrivateTerminalInventory>) -> Vec<(AuthorityClientId, u64, bool)> {
     terminal
         .map(|terminal| {
             terminal
@@ -410,7 +410,7 @@ fn delivery_cell(
 ) -> Option<Arc<PrivateDeliveryCompletion>> {
     registry
         .input_recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(delivery))
+        .completion_for(AuthorityInputDeliveryId::from_raw(delivery))
         .expect("a readable recovery")
 }
 
@@ -581,7 +581,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let focus_in = read_event(&mut client, 15);
     // THE PRESS, THROUGH THE REAL PRODUCER, SERVED BY A LATER TURN.
     let press_position = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96010), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96010), 272, true))
         .expect("the order accepts the press");
     let press = read_event(&mut client, 15);
     let press_cell = delivery_cell(&launched.registry, 96010);
@@ -593,7 +593,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     // THE RELEASE, IN A LATER TURN STILL, RESOLVED AGAINST THE HELD PRESS:
     // the runner's continuing history is what turns it into a delivery.
     let release_submitted = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96011), 272, false))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96011), 272, false))
         .map_err(|refusal| format!("{refusal:?}"));
     let release = read_event(&mut client, 15);
     let release_cell = delivery_cell(&launched.registry, 96011);
@@ -606,7 +606,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let mut chord = Vec::new();
     for (delivery, button, pressed) in [(96020, 274, true), (96021, 274, false)] {
         let submitted = ingress
-            .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(delivery), button, pressed))
+            .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(delivery), button, pressed))
             .map_err(|refusal| format!("{refusal:?}"));
         let event = read_event(&mut client, 15);
         chord.push((submitted.map(|_| ()), event));
@@ -659,12 +659,12 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     );
     assert_eq!(
         press_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((XAuthorityInputDeliveryId::from_raw(96010), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96010), XAuthorityInputDeliveryOutcome::Flushed)),
         "the press is answered for through its own completion"
     );
     assert_eq!(
         release_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((XAuthorityInputDeliveryId::from_raw(96011), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96011), XAuthorityInputDeliveryOutcome::Flushed)),
         "and so is the release"
     );
     let expected_chord = [
@@ -698,7 +698,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     assert_eq!(access.control_producer(&lease).err(), Some(PrivateProducerRefusal::Ended));
     assert!(
         ingress
-            .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96030), 272, true))
+            .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96030), 272, true))
             .is_err(),
         "an issued ingress refuses after the service closed its admission"
     );
@@ -755,7 +755,7 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
         .expect("an ingress");
     let control = launched.access.control_producer(&lease).expect("the control producer");
     ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96110), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96110), 272, true))
         .expect("the order accepts the press");
     let first_press = read_event(&mut client, 15);
     let cell = delivery_cell(&launched.registry, 96110);
@@ -778,7 +778,7 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     let still_nothing = read_event(&mut client, 2);
     let answered_after_focus = cell.as_ref().and_then(|cell| cell.answer());
     let fresh = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96111), 272, false))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96111), 272, false))
         .map_err(|refusal| format!("{refusal:?}"));
     let release = read_event(&mut client, 15);
     let fresh_answer = delivery_cell(&launched.registry, 96111).and_then(|cell| {

@@ -6,7 +6,7 @@
 
 struct ExternalProbeRenderDeviceProvider {
     device: std::fs::File,
-    import_formats: Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>,
+    import_formats: Vec<sophia_protocol::AuthorityDmaBufImportFormat>,
 }
 
 impl ExternalProbeRenderDeviceProvider {
@@ -42,7 +42,7 @@ impl ExternalProbeRenderDeviceProvider {
 #[cfg(feature = "native-session-base")]
 fn measure_dma_buf_import_formats(
     device: &std::fs::File,
-) -> Result<Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>, String> {
+) -> Result<Vec<sophia_protocol::AuthorityDmaBufImportFormat>, String> {
     device
         .try_clone()
         .map_err(|_| sophia_backend_live::LiveDmaBufCapabilityError::DeviceUnavailable)
@@ -51,7 +51,7 @@ fn measure_dma_buf_import_formats(
             formats
                 .into_iter()
                 .map(
-                    |row| sophia_x_authority::XServerFrontendDmaBufImportFormat {
+                    |row| sophia_protocol::AuthorityDmaBufImportFormat {
                         format: row.format,
                         modifiers: row.modifiers,
                     },
@@ -68,12 +68,12 @@ fn measure_dma_buf_import_formats(
 #[cfg(not(feature = "native-session-base"))]
 fn measure_dma_buf_import_formats(
     _device: &std::fs::File,
-) -> Result<Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>, String> {
+) -> Result<Vec<sophia_protocol::AuthorityDmaBufImportFormat>, String> {
     Err("native session feature not built".into())
 }
 
 impl XServerFrontendRenderDeviceProvider for ExternalProbeRenderDeviceProvider {
-    fn dma_buf_import_formats(&self) -> Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<sophia_protocol::AuthorityDmaBufImportFormat> {
         self.import_formats.clone()
     }
 

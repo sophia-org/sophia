@@ -60,7 +60,7 @@ fn complete(
     fixture: &Fixture,
     transaction: TransactionId,
     mode: XPresentCompletionMode,
-    comparison: Option<XPresentLayoutComparison>,
+    comparison: Option<AuthorityLayoutComparison>,
 ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
     fixture
         .broker
@@ -102,7 +102,7 @@ fn next_generation(fixture: &mut Fixture) {
             .lock()
             .unwrap()
             .update_window_allocation_preferences(Fixture::snapshot(fixture.comparison)),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
 }
 
@@ -130,7 +130,7 @@ fn suboptimal_completion_is_once_per_accepted_generation() {
             crate::XPresentCompleteRouteOutcome {
                 routed: true,
                 mode: expected,
-                layout_comparison: Some(XPresentLayoutComparisonResult::Matched),
+                layout_comparison: Some(AuthorityLayoutComparisonResult::Matched),
             }
         );
         expect_complete(&fixture, serial, expected);
@@ -192,9 +192,9 @@ fn clocked_completion_keeps_layout_advice_without_waiting_on_runtime() {
         assert_eq!(
             result.layout_comparison,
             Some(if runtime_busy {
-                XPresentLayoutComparisonResult::Rejected
+                AuthorityLayoutComparisonResult::Rejected
             } else {
-                XPresentLayoutComparisonResult::Matched
+                AuthorityLayoutComparisonResult::Matched
             })
         );
         let mode = if runtime_busy {
@@ -235,9 +235,9 @@ fn suboptimal_completion_nonqualifying_inputs_do_not_consume_the_claim() {
         assert_eq!(
             outcome.layout_comparison,
             comparison.map(|_| if case == 0 {
-                XPresentLayoutComparisonResult::Matched
+                AuthorityLayoutComparisonResult::Matched
             } else {
-                XPresentLayoutComparisonResult::Rejected
+                AuthorityLayoutComparisonResult::Rejected
             }),
             "case={case}"
         );
@@ -349,7 +349,7 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
     assert_eq!(outcome.mode, XPresentCompletionMode::Copy);
     assert_eq!(
         outcome.layout_comparison,
-        Some(XPresentLayoutComparisonResult::Rejected)
+        Some(AuthorityLayoutComparisonResult::Rejected)
     );
     expect_complete(&fixture, 208, XPresentCompletionMode::Copy);
     idle(&fixture, first);
@@ -377,7 +377,7 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
 fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
     for partial in [false, true] {
         let fixture = fixture();
-        let other = XServerFrontendClientId::from_raw(3);
+        let other = AuthorityClientId::from_raw(3);
         let (_registration, channels) = fixture.broker.registry.register_client(other).unwrap();
         let event_id = XResourceId::new(0x600001, 1);
         if partial {
@@ -466,7 +466,7 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
         assert_eq!(outcome.mode, XPresentCompletionMode::Copy);
         assert_eq!(
             outcome.layout_comparison,
-            Some(XPresentLayoutComparisonResult::Matched)
+            Some(AuthorityLayoutComparisonResult::Matched)
         );
         expect_complete(&fixture, 211, XPresentCompletionMode::Copy);
         idle(&fixture, next);

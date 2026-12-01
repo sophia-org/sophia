@@ -53,7 +53,7 @@ fn finish_clients(
                 .commands
                 .send(
                     XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
-                        snapshot: crate::XWindowAllocationPreferences {
+                        snapshot: crate::AuthorityAllocationPreferences {
                             generation: 0,
                             topology_generation: 0,
                             windows: Vec::new(),
@@ -64,7 +64,7 @@ fn finish_clients(
                 .unwrap();
             assert_ne!(
                 answer.recv_timeout(Duration::from_secs(5)).unwrap(),
-                crate::XWindowAllocationUpdate::Applied
+                crate::AuthorityAllocationUpdate::Applied
             );
         }
         let kept = service.owner.inventory.kept.lock().unwrap();

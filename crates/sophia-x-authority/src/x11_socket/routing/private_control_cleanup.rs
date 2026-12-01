@@ -13,7 +13,7 @@ struct PrivateControlExecution {
     // Original generated event payloads survive partial peer routing. A
     // numeric target records intent only; it never authorizes later delivery
     // or retirement against a replacement connection.
-    generated_events: Vec<(Option<XServerFrontendClientId>, XClientEvent)>,
+    generated_events: Vec<(Option<AuthorityClientId>, XClientEvent)>,
     focus_peers: Vec<PrivateControlFocusPeer>,
     dependent_records: Vec<Vec<u8>>,
     protocol_receipts: Vec<Arc<PrivateControlProtocolReceipt>>,
@@ -338,7 +338,7 @@ impl ControlCompletionRegistry {
 #[cfg(unix)]
 fn retain_private_control_events(
     execution: Option<&Arc<Mutex<PrivateControlExecution>>>,
-    events: impl IntoIterator<Item = (Option<XServerFrontendClientId>, XClientEvent)>,
+    events: impl IntoIterator<Item = (Option<AuthorityClientId>, XClientEvent)>,
 ) -> Result<(), X11SetupSocketError> {
     if let Some(execution) = execution {
         let mut operation = execution

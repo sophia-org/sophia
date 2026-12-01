@@ -1,8 +1,6 @@
+use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_session::input_delivery::{InputDeliveryState, settle_input_delivery};
-use sophia_x_authority::{
-    XAuthorityClientInputDelivery, XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome,
-    XServerFrontendClientId,
-};
+use sophia_x_authority::{XAuthorityClientInputDelivery, XAuthorityInputDeliveryOutcome};
 use std::collections::BTreeSet;
 
 #[test]
@@ -11,8 +9,8 @@ fn failed_client_receipt_leaves_other_clients_deliverable_and_settles_once() {
         XAuthorityInputDeliveryOutcome::RouteRejected,
         XAuthorityInputDeliveryOutcome::WriteFailed,
     ] {
-        let failed = XAuthorityInputDeliveryId::from_raw(1);
-        let healthy = XAuthorityInputDeliveryId::from_raw(2);
+        let failed = AuthorityInputDeliveryId::from_raw(1);
+        let healthy = AuthorityInputDeliveryId::from_raw(2);
         let mut state = InputDeliveryState {
             fail_on_client_error: false,
             pending: [failed, healthy].map(|id| (id, pending_ticket(id))).into(),
@@ -21,7 +19,7 @@ fn failed_client_receipt_leaves_other_clients_deliverable_and_settles_once() {
         };
         let mut barrier: BTreeSet<_> = state.pending.keys().copied().collect();
         let receipt = XAuthorityClientInputDelivery {
-            client: XServerFrontendClientId::from_raw(4),
+            client: AuthorityClientId::from_raw(4),
             delivery: failed,
             outcome: failure,
         };
@@ -46,7 +44,7 @@ fn failed_client_receipt_leaves_other_clients_deliverable_and_settles_once() {
             &mut state,
             &mut barrier,
             XAuthorityClientInputDelivery {
-                client: XServerFrontendClientId::from_raw(1),
+                client: AuthorityClientId::from_raw(1),
                 delivery: healthy,
                 outcome: XAuthorityInputDeliveryOutcome::Flushed,
             },
@@ -65,7 +63,7 @@ fn strict_proof_keeps_delivery_failure_and_cannot_claim_a_flush() {
         XAuthorityInputDeliveryOutcome::RouteRejected,
         XAuthorityInputDeliveryOutcome::WriteFailed,
     ] {
-        let delivery = XAuthorityInputDeliveryId::from_raw(3);
+        let delivery = AuthorityInputDeliveryId::from_raw(3);
         let mut state = InputDeliveryState {
             pending: [(delivery, pending_ticket(delivery))].into(),
             events_expected: 1,
@@ -77,7 +75,7 @@ fn strict_proof_keeps_delivery_failure_and_cannot_claim_a_flush() {
                 &mut state,
                 &mut barrier,
                 XAuthorityClientInputDelivery {
-                    client: XServerFrontendClientId::from_raw(4),
+                    client: AuthorityClientId::from_raw(4),
                     delivery,
                     outcome,
                 }
@@ -91,7 +89,7 @@ fn strict_proof_keeps_delivery_failure_and_cannot_claim_a_flush() {
 }
 
 fn pending_ticket(
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> sophia_session::input_delivery::PendingInputDelivery {
     sophia_session::input_delivery::PendingInputDelivery {
         ticket: sophia_x_authority::XAuthorityInputDeliveryTicket {
@@ -108,8 +106,8 @@ fn pending_ticket(
 
 #[test]
 fn a_receipt_from_another_connection_does_not_release_the_barrier() {
-    let id = XAuthorityInputDeliveryId::from_raw(1);
-    let client = XServerFrontendClientId::from_raw(1);
+    let id = AuthorityInputDeliveryId::from_raw(1);
+    let client = AuthorityClientId::from_raw(1);
     let mut pending = pending_ticket(id);
     pending.ticket.client = Some(client);
     let mut state = InputDeliveryState {
@@ -122,7 +120,7 @@ fn a_receipt_from_another_connection_does_not_release_the_barrier() {
             &mut state,
             &mut barrier,
             XAuthorityClientInputDelivery {
-                client: XServerFrontendClientId::from_raw(2),
+                client: AuthorityClientId::from_raw(2),
                 delivery: id,
                 outcome: XAuthorityInputDeliveryOutcome::Flushed,
             }

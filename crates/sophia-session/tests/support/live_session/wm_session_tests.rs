@@ -1219,7 +1219,7 @@ fn presentation_request_produces_a_wm_node_before_pixels_exist() {
         generation: 1,
     };
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(10));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.presentation_intents.push(intent);

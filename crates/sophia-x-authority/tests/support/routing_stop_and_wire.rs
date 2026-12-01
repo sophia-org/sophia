@@ -16,7 +16,7 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
     // The prefix is real -- the source built the frame and five of its bytes
     // actually went -- and the stored progress is explicitly staged, because
     // nothing here produces a naturally interrupted send.
-    let client = XServerFrontendClientId(7891);
+    let client = AuthorityClientId::from_raw(7891);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78910, 272, true);
     // A second admission, so one can be served and another staged mid-frame.
@@ -42,8 +42,8 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -197,7 +197,7 @@ fn a_stop_arriving_after_admission_also_ends_a_wire_mid_frame() {
     // frame begun it must end the wire there too, not simply hand the guard
     // back. Same staging note as the sibling control -- the prefix is real,
     // the stored progress is staged.
-    let client = XServerFrontendClientId(7901);
+    let client = AuthorityClientId::from_raw(7901);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 79010, 272, true);
     attempt_run(&mut f, 79012, 273, true);
@@ -222,8 +222,8 @@ fn a_stop_arriving_after_admission_also_ends_a_wire_mid_frame() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -337,7 +337,7 @@ fn a_stop_that_cannot_take_the_output_claims_nothing_and_says_why() {
     // Failing to acquire the output is not a shutdown error, and recording one
     // would describe a syscall never made. Exclusion is not established, so it
     // is not claimed, and the reason is kept as its own kind.
-    let client = XServerFrontendClientId(7911);
+    let client = AuthorityClientId::from_raw(7911);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 79110, 272, true);
     attempt_run(&mut f, 79112, 273, true);
@@ -362,8 +362,8 @@ fn a_stop_that_cannot_take_the_output_claims_nothing_and_says_why() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -460,7 +460,7 @@ fn a_continuation_place_is_taken_before_exposure_and_kept_while_work_remains() {
     // connection that returned its place while still owing work would let a
     // churn of connections grow retention without limit, which is the whole
     // reason the two share one number.
-    let client = XServerFrontendClientId(7921);
+    let client = AuthorityClientId::from_raw(7921);
     let f = prepared_ordered_fixture(client);
     // UNCONFIGURED ADMITS NOTHING. A connection bound is not the
     // abandoned-work capacity; an owner that inherited one for the other would
@@ -558,7 +558,7 @@ fn a_continuation_place_is_taken_before_exposure_and_kept_while_work_remains() {
         .expect("the place holds it");
     assert_eq!(
         survived.expect("the stranded admission"),
-        XAuthorityInputDeliveryId::from_raw(79210),
+        AuthorityInputDeliveryId::from_raw(79210),
         "accepted before the owner existed, and retained with its queue"
     );
     assert_eq!(
@@ -593,7 +593,7 @@ fn a_whole_serving_owner_moves_into_its_place_with_everything_it_held() {
     // One ownership move. Nothing is unpacked, rebuilt, reselected or looked
     // up again: what arrives is what left, including how far a frame got and
     // why an ending refused.
-    let client = XServerFrontendClientId(7931);
+    let client = AuthorityClientId::from_raw(7931);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 79310, 272, true);
     attempt_run(&mut f, 79312, 273, true);
@@ -618,8 +618,8 @@ fn a_whole_serving_owner_moves_into_its_place_with_everything_it_held() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -729,7 +729,7 @@ fn a_whole_serving_owner_moves_into_its_place_with_everything_it_held() {
             )
         })
         .expect("the place holds it");
-    assert_eq!(checked.0, XAuthorityInputDeliveryId::from_raw(79312));
+    assert_eq!(checked.0, AuthorityInputDeliveryId::from_raw(79312));
     assert_eq!(
         checked.1,
         X11OrderedSendProgress::Sent(5),
@@ -755,7 +755,7 @@ fn an_unreadable_owner_does_not_make_an_accepted_transfer_optional() {
     // The work has been accepted and the place is this connection's. Skipping
     // the move because the aggregate lock is unreadable would drop it, which
     // is the one thing a reserved destination exists to prevent.
-    let client = XServerFrontendClientId(7941);
+    let client = AuthorityClientId::from_raw(7941);
     let f = prepared_ordered_fixture(client);
     let durable = PrivateSettlementOwner::with_capacities(2, 2);
     let slot = durable
@@ -818,7 +818,7 @@ fn driving_a_continuation_does_not_hold_the_store_behind_it() {
     // code held it across the callback, so every other retained connection sat
     // behind whichever one was being driven -- and a close that waits on its
     // output would have taken that wait under the settlement lock.
-    let client = XServerFrontendClientId(7951);
+    let client = AuthorityClientId::from_raw(7951);
     let f = prepared_ordered_fixture(client);
     let durable = PrivateSettlementOwner::with_capacities(2, 2);
     let slot = durable
@@ -868,7 +868,7 @@ fn a_bound_transport_that_could_not_be_served_keeps_its_ending_handle() {
     // connection's output, its permission and -- the part that matters -- the
     // independent handle that can still end a wire nobody will serve. Keeping
     // only the queue there would discard the one thing able to terminate it.
-    let client = XServerFrontendClientId(7971);
+    let client = AuthorityClientId::from_raw(7971);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 79710, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -963,7 +963,7 @@ fn a_bound_transport_that_could_not_be_served_keeps_its_ending_handle() {
         .expect("the place holds it");
     assert_eq!(
         ended.0.expect("the accepted admission came with it"),
-        XAuthorityInputDeliveryId::from_raw(79710)
+        AuthorityInputDeliveryId::from_raw(79710)
     );
     assert!(
         ended.1,
@@ -987,7 +987,7 @@ fn a_handover_waits_for_the_destination_reserved_for_it() {
     // connection's work out of its source and putting it somewhere. The
     // aggregate's reserved place and the record are different storage, and
     // reserving has to make both.
-    let client = XServerFrontendClientId(7981);
+    let client = AuthorityClientId::from_raw(7981);
     let f = prepared_ordered_fixture(client);
     let durable = PrivateSettlementOwner::with_capacities(2, 2);
     let slot = durable
@@ -1087,7 +1087,7 @@ fn reading_the_store_does_not_take_a_record_beneath_it() {
     // Driving holds a record and may enter settlement. A reader that took a
     // record while holding the store would close that cycle from the other
     // side, so the store must be released before any record is read.
-    let client = XServerFrontendClientId(7991);
+    let client = AuthorityClientId::from_raw(7991);
     let f = prepared_ordered_fixture(client);
     let durable = PrivateSettlementOwner::with_capacities(2, 2);
     let slot = durable

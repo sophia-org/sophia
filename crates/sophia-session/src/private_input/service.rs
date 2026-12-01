@@ -655,9 +655,7 @@ impl PrivateInputRuntime {
     /// against what it submitted needs the exact time that went into the
     /// request, so it is returned rather than left for the reader to infer or
     /// mask out.
-    pub(super) fn next_delivery(
-        &self,
-    ) -> Option<(sophia_x_authority::XAuthorityInputDeliveryId, u64)> {
+    pub(super) fn next_delivery(&self) -> Option<(sophia_protocol::AuthorityInputDeliveryId, u64)> {
         // CHECKED, NOT WRAPPING. A counter that wraps hands a second request
         // the identity of a first one that may still be outstanding, and the
         // receipt for either would then answer both. Exhaustion is refused
@@ -665,7 +663,7 @@ impl PrivateInputRuntime {
         let raw = next_identity(&self.next_delivery)?;
         let time_msec = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Some((
-            sophia_x_authority::XAuthorityInputDeliveryId::from_raw(raw),
+            sophia_protocol::AuthorityInputDeliveryId::from_raw(raw),
             time_msec,
         ))
     }

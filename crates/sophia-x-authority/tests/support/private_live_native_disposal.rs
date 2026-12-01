@@ -31,7 +31,7 @@ fn flush_live_native_capsule(capsule: XAuthorityOrderedDelivery) {
 }
 
 fn completed_live_native_fixture() -> PreparedOrderedFixture {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9961));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9961));
     attempt_release(&mut fixture, 99610, 272);
     let private = fixture.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -155,7 +155,7 @@ fn repeated_live_native_service(key: bool) {
         ingress
             .submit(
                 &lease,
-                motion_to(surface, XAuthorityInputDeliveryId::from_raw(99621)),
+                motion_to(surface, AuthorityInputDeliveryId::from_raw(99621)),
             )
             .unwrap();
         let mut motion = expected_button_event(true, sequence, window, 1);
@@ -172,7 +172,7 @@ fn repeated_live_native_service(key: bool) {
             } else {
                 button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(id),
+                    AuthorityInputDeliveryId::from_raw(id),
                     272,
                     pressed,
                 )

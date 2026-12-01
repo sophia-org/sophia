@@ -15,7 +15,7 @@ mod private_keyboard_topology {
     impl<'a> Topology<'a> {
         pub(super) fn from_applied(
             state: &'a PrivateAppliedRoutingState,
-            client: XServerFrontendClientId,
+            client: AuthorityClientId,
             selections: &'a XCoreEventSelectionState,
         ) -> Result<Self, R> {
             if !state.published {

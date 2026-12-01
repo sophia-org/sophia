@@ -129,7 +129,7 @@ fn wire_bytes(capsule: &XAuthorityOrderedDelivery, readiness: &PrivateWorkerRead
 
 fn registry_sender(
     registry: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> PrivateGatedOrderedSender {
     let guard = registry.clients.lock().expect("a readable registry");
     guard
@@ -826,11 +826,11 @@ static PAUSED_AFTER_REGISTRATION_DROP: Mutex<
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PausedFrame {
     registry: usize,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 impl PausedFrame {
-    fn of(registry: &XServerFrontendRouteRegistry, client: XServerFrontendClientId) -> Self {
+    fn of(registry: &XServerFrontendRouteRegistry, client: AuthorityClientId) -> Self {
         Self {
             registry: Arc::as_ptr(&registry.clients) as usize,
             client,
@@ -843,7 +843,7 @@ impl PausedFrame {
 /// connection without a registry can have no pause armed.
 pub(super) fn stage_after_registration_drop(
     registry: Option<&XServerFrontendRouteRegistry>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) {
     let Some(registry) = registry else {
         return;
@@ -866,7 +866,7 @@ pub(super) fn stage_after_registration_drop(
 }
 
 /// Whether an armed pause for this connection has not yet been reached.
-fn pause_pending(registry: &XServerFrontendRouteRegistry, client: XServerFrontendClientId) -> bool {
+fn pause_pending(registry: &XServerFrontendRouteRegistry, client: AuthorityClientId) -> bool {
     let frame = PausedFrame::of(registry, client);
     PAUSED_AFTER_REGISTRATION_DROP
         .lock()
@@ -878,7 +878,7 @@ fn pause_pending(registry: &XServerFrontendRouteRegistry, client: XServerFronten
 /// Arm the pause for a connection's thread; the returned sender releases it.
 fn pause_after_registration_drop(
     registry: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> SyncSender<()> {
     let (release, paused) = sync_channel::<()>(1);
     PAUSED_AFTER_REGISTRATION_DROP

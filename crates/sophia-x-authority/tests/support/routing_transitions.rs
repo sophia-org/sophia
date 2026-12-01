@@ -149,11 +149,11 @@ impl TransitionThroughPrivate for crate::TransitionAccess<'_> {
 
 fn button_to(
     surface: SurfaceId,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     button: u32,
     pressed: bool,
-) -> XAuthorityRoutedInput {
-    XAuthorityRoutedInput {
+) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: 1,
             seat: SeatId::from_raw(1),
@@ -166,13 +166,13 @@ fn button_to(
         },
         route_lease: None,
         delivery: Some(delivery),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     }
 }
 
-fn motion_to(surface: SurfaceId, delivery: XAuthorityInputDeliveryId) -> XAuthorityRoutedInput {
-    XAuthorityRoutedInput {
+fn motion_to(surface: SurfaceId, delivery: AuthorityInputDeliveryId) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: 1,
             seat: SeatId::from_raw(1),
@@ -185,15 +185,15 @@ fn motion_to(surface: SurfaceId, delivery: XAuthorityInputDeliveryId) -> XAuthor
         },
         route_lease: None,
         delivery: Some(delivery),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     }
 }
 
 #[test]
 fn a_transition_in_flight_refuses_to_stamp_new_routed_input() {
     let namespace = NamespaceId::from_raw(24);
-    let client = XServerFrontendClientId(20);
+    let client = AuthorityClientId::from_raw(20);
     let surface = SurfaceId::new(34, 1);
     let window = XResourceId::new(0x200040, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -216,7 +216,7 @@ fn a_transition_in_flight_refuses_to_stamp_new_routed_input() {
 
     // Open, so work is stamped and accepted.
     sender
-        .send(motion_to(surface, XAuthorityInputDeliveryId::from_raw(50)))
+        .send(motion_to(surface, AuthorityInputDeliveryId::from_raw(50)))
         .expect("an open coordinator to admit work");
 
     gate.with(|coordinator| {
@@ -236,7 +236,7 @@ fn a_transition_in_flight_refuses_to_stamp_new_routed_input() {
     // than queued against a revision that is being replaced.
     assert!(
         sender
-            .send(motion_to(surface, XAuthorityInputDeliveryId::from_raw(51)))
+            .send(motion_to(surface, AuthorityInputDeliveryId::from_raw(51)))
             .is_err(),
         "a transition in flight must refuse new routed input"
     );
@@ -245,7 +245,7 @@ fn a_transition_in_flight_refuses_to_stamp_new_routed_input() {
 #[test]
 fn input_stamped_before_a_transition_is_not_delivered_after_it() {
     let namespace = NamespaceId::from_raw(25);
-    let client = XServerFrontendClientId(21);
+    let client = AuthorityClientId::from_raw(21);
     let surface = SurfaceId::new(35, 1);
     let window = XResourceId::new(0x200050, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -265,7 +265,7 @@ fn input_stamped_before_a_transition_is_not_delivered_after_it() {
         .register_surface(client, namespace, surface, window)
         .unwrap();
     let sender = broker.routed_input_sender();
-    let delivery = XAuthorityInputDeliveryId::from_raw(52);
+    let delivery = AuthorityInputDeliveryId::from_raw(52);
     sender
         .send(motion_to(surface, delivery))
         .expect("an open coordinator to admit work");
@@ -306,7 +306,7 @@ fn input_stamped_before_a_transition_is_not_delivered_after_it() {
 #[test]
 fn a_sender_taken_before_the_gate_was_installed_is_still_gated() {
     let namespace = NamespaceId::from_raw(26);
-    let client = XServerFrontendClientId(22);
+    let client = AuthorityClientId::from_raw(22);
     let surface = SurfaceId::new(36, 1);
     let window = XResourceId::new(0x200060, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -347,7 +347,7 @@ fn a_sender_taken_before_the_gate_was_installed_is_still_gated() {
     // it cannot keep stamping from the bare counter into a gated broker.
     assert!(
         early_sender
-            .send(motion_to(surface, XAuthorityInputDeliveryId::from_raw(53)))
+            .send(motion_to(surface, AuthorityInputDeliveryId::from_raw(53)))
             .is_err(),
         "a sender taken before the gate must not route around it"
     );
@@ -382,7 +382,7 @@ fn the_lockless_epoch_advance_is_refused_under_a_gate() {
 #[test]
 fn the_privileged_apply_clears_every_population_and_reports_them_together() {
     let namespace = NamespaceId::from_raw(27);
-    let client = XServerFrontendClientId(23);
+    let client = AuthorityClientId::from_raw(23);
     let surface = SurfaceId::new(37, 1);
     let window = XResourceId::new(0x200070, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -423,7 +423,7 @@ fn the_privileged_apply_clears_every_population_and_reports_them_together() {
         .unwrap();
     // A synchronous grab freezes delivery, so this lands in the frozen queue
     // rather than reaching the client.
-    let delivery = XAuthorityInputDeliveryId::from_raw(60);
+    let delivery = AuthorityInputDeliveryId::from_raw(60);
     broker
         .routed_input_sender()
         .send(motion_to(surface, delivery))
@@ -523,7 +523,7 @@ fn the_privileged_apply_does_not_stamp_without_the_session_snapshot() {
 #[test]
 fn a_publication_transition_preserves_grabs_and_frozen_input() {
     let namespace = NamespaceId::from_raw(28);
-    let client = XServerFrontendClientId(24);
+    let client = AuthorityClientId::from_raw(24);
     let surface = SurfaceId::new(38, 1);
     let window = XResourceId::new(0x200080, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -564,7 +564,7 @@ fn a_publication_transition_preserves_grabs_and_frozen_input() {
         .unwrap();
     broker
         .routed_input_sender()
-        .send(motion_to(surface, XAuthorityInputDeliveryId::from_raw(70)))
+        .send(motion_to(surface, AuthorityInputDeliveryId::from_raw(70)))
         .expect("an open coordinator to admit work");
     assert_eq!(broker.route_pending(), Ok(1));
 
@@ -607,7 +607,7 @@ fn a_publication_transition_preserves_grabs_and_frozen_input() {
 #[test]
 fn a_foreign_token_is_refused_before_anything_is_destroyed() {
     let namespace = NamespaceId::from_raw(29);
-    let client = XServerFrontendClientId(25);
+    let client = AuthorityClientId::from_raw(25);
     let surface = SurfaceId::new(39, 1);
     let window = XResourceId::new(0x200090, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -698,7 +698,7 @@ fn a_foreign_token_is_refused_before_anything_is_destroyed() {
 #[test]
 fn an_authority_with_no_transition_open_cannot_drive_anothers() {
     let namespace = NamespaceId::from_raw(30);
-    let client = XServerFrontendClientId(26);
+    let client = AuthorityClientId::from_raw(26);
     let surface = SurfaceId::new(40, 1);
     let window = XResourceId::new(0x2000a0, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -785,7 +785,7 @@ fn an_authority_with_no_transition_open_cannot_drive_anothers() {
 fn gated_broker_with_grab(
     gate: &crate::ControlEpochGate,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     window: XResourceId,
 ) -> (
@@ -836,7 +836,7 @@ fn gated_broker_with_grab(
 #[test]
 fn another_coordinators_transition_cannot_clear_this_brokers_populations() {
     let namespace = NamespaceId::from_raw(31);
-    let client = XServerFrontendClientId(27);
+    let client = AuthorityClientId::from_raw(27);
     let surface = SurfaceId::new(41, 1);
     let window = XResourceId::new(0x2000b0, 1);
     let (gate, _authority, _issuer) = control_gate();
@@ -889,7 +889,7 @@ fn another_coordinators_transition_cannot_clear_this_brokers_populations() {
 #[test]
 fn an_ungated_broker_refuses_a_privileged_transition_entirely() {
     let namespace = NamespaceId::from_raw(32);
-    let client = XServerFrontendClientId(28);
+    let client = AuthorityClientId::from_raw(28);
     let surface = SurfaceId::new(42, 1);
     let window = XResourceId::new(0x2000c0, 1);
     let (gate, mut instance, issuer) = control_gate();
@@ -971,7 +971,7 @@ fn one_brokers_receipts_cannot_be_delivered_by_another() {
     let (mut broker, deliveries, _lease) = gated_broker_with_grab(
         &gate,
         NamespaceId::from_raw(33),
-        XServerFrontendClientId(29),
+        AuthorityClientId::from_raw(29),
         SurfaceId::new(43, 1),
         XResourceId::new(0x2000d0, 1),
     );
@@ -981,7 +981,7 @@ fn one_brokers_receipts_cannot_be_delivered_by_another() {
         .routed_input_sender()
         .send(motion_to(
             SurfaceId::new(43, 1),
-            XAuthorityInputDeliveryId::from_raw(80),
+            AuthorityInputDeliveryId::from_raw(80),
         ))
         .expect("an open coordinator to admit work");
     assert_eq!(broker.route_pending(), Ok(1));
@@ -991,7 +991,7 @@ fn one_brokers_receipts_cannot_be_delivered_by_another() {
     let (other_broker, other_deliveries, _other_lease) = gated_broker_with_grab(
         &gate,
         NamespaceId::from_raw(33),
-        XServerFrontendClientId(29),
+        AuthorityClientId::from_raw(29),
         SurfaceId::new(43, 1),
         XResourceId::new(0x2000d0, 1),
     );
@@ -1076,8 +1076,8 @@ fn reserved_request(
 #[test]
 fn a_synthetic_press_goes_to_the_grab_holder_rather_than_focus() {
     let namespace = NamespaceId::from_raw(34);
-    let grab_holder = XServerFrontendClientId(30);
-    let focused = XServerFrontendClientId(31);
+    let grab_holder = AuthorityClientId::from_raw(30);
+    let focused = AuthorityClientId::from_raw(31);
     let surface = SurfaceId::new(44, 1);
     let window = XResourceId::new(0x2000e0, 1);
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -1122,7 +1122,7 @@ fn a_synthetic_press_goes_to_the_grab_holder_rather_than_focus() {
 #[test]
 fn a_synthetic_press_follows_focus_when_nothing_is_grabbed() {
     let namespace = NamespaceId::from_raw(35);
-    let focused = XServerFrontendClientId(32);
+    let focused = AuthorityClientId::from_raw(32);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();

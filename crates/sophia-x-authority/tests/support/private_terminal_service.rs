@@ -46,7 +46,7 @@ fn stopped_native_service(key: bool, withhold_custody: bool) {
         ingress
             .submit(
                 &lease,
-                motion_to(surface, XAuthorityInputDeliveryId::from_raw(99000)),
+                motion_to(surface, AuthorityInputDeliveryId::from_raw(99000)),
             )
             .unwrap();
         let mut motion = expected_button_event(true, sequence, window, 1);
@@ -59,7 +59,7 @@ fn stopped_native_service(key: bool, withhold_custody: bool) {
     } else {
         button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(99002),
+            AuthorityInputDeliveryId::from_raw(99002),
             272,
             true,
         )

@@ -24,7 +24,7 @@ type ConvertedFixture = (
 
 fn converted_fixture(
     durable: &PrivateSettlementOwner,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     delivery: u64,
 ) -> ConvertedFixture {
     // The owner is handed back rather than kept here: one that died as this
@@ -154,7 +154,7 @@ fn a_connections_output_lives_in_a_home_its_registration_does_not_own() {
     // readable from the same home after the registration is destroyed --
     // without anything having been moved in between.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8381);
+    let client = AuthorityClientId::from_raw(8381);
     let (private, registration, cell, frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83810);
 
@@ -192,7 +192,7 @@ fn a_connections_output_lives_in_a_home_its_registration_does_not_own() {
         .expect("the capsule accepted before it ended");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83810)
+        AuthorityInputDeliveryId::from_raw(83810)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -226,7 +226,7 @@ fn a_live_connections_home_is_not_driven_by_the_retained_drive() {
     // the connection is still serving on, and hand the result to whoever is
     // borrowing it. Standing is what separates them.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8382);
+    let client = AuthorityClientId::from_raw(8382);
     let (private, registration, cell, frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83820);
     assert_eq!(durable.continuations_reserved(), Some(1));
@@ -261,7 +261,7 @@ fn a_live_connections_home_is_not_driven_by_the_retained_drive() {
         .expect("the capsule the drive did not take");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83820)
+        AuthorityInputDeliveryId::from_raw(83820)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -297,7 +297,7 @@ fn the_drive_does_not_hold_the_store_while_it_waits_on_one_connections_home() {
     // that -- and it is not a deadlock observation: the drive waits on that
     // home either way, and what is asked is whether it waits holding the store.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8384);
+    let client = AuthorityClientId::from_raw(8384);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83840);
     let home = Arc::clone(&registration.ordered_home);
@@ -348,7 +348,7 @@ fn a_running_connection_is_not_reported_as_retained_work() {
     // connection that has not ended, through a record its own registration is
     // still using.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8385);
+    let client = AuthorityClientId::from_raw(8385);
     let (private, registration, cell, frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83850);
 
@@ -376,7 +376,7 @@ fn a_running_connection_is_not_reported_as_retained_work() {
         .expect("its capsule is still there");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83850)
+        AuthorityInputDeliveryId::from_raw(83850)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -406,7 +406,7 @@ fn a_retained_home_refuses_a_binding_that_arrives_after_its_connection_ended() {
     // connection nobody will serve, behind whoever is already responsible for
     // finishing what is in it. The offer comes back instead.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8383);
+    let client = AuthorityClientId::from_raw(8383);
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
     let (registration, channels) = private
@@ -460,7 +460,7 @@ fn a_retained_home_refuses_a_binding_that_arrives_after_its_connection_ended() {
         .expect("the capsule accepted before it ended");
     assert_eq!(
         carried.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83830)
+        AuthorityInputDeliveryId::from_raw(83830)
     );
     assert_eq!(order_pass_frames(&carried), frames);
     assert!(Arc::ptr_eq(
@@ -481,7 +481,7 @@ fn a_conversion_leaves_the_store_holding_the_place_its_connection_held() {
     // it is in.
     let durable = PrivateSettlementOwner::default();
     let capability = durable.settlement_ref();
-    let client = XServerFrontendClientId(8351);
+    let client = AuthorityClientId::from_raw(8351);
     let (private, registration, cell, frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83510);
     let place = registration
@@ -535,7 +535,7 @@ fn a_conversion_leaves_the_store_holding_the_place_its_connection_held() {
     };
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83510)
+        AuthorityInputDeliveryId::from_raw(83510)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -568,7 +568,7 @@ fn a_store_owned_holder_left_in_its_store_does_not_keep_it_alive() {
     // -- that an owner in the credit would close.
     let durable = PrivateSettlementOwner::default();
     let capability = durable.settlement_ref();
-    let client = XServerFrontendClientId(8352);
+    let client = AuthorityClientId::from_raw(8352);
     let (private, registration, cell, _frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83520);
     let outer = hand_place_to_store(&durable, &registration);
@@ -598,13 +598,13 @@ fn a_refused_holder_preparation_leaves_the_lease_and_the_work_where_they_were() 
     // have taken the place out of the connection's hands before finding out it
     // had nowhere to put it.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8353);
+    let client = AuthorityClientId::from_raw(8353);
     let (private, registration, cell, frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83530);
     let lease = lease_of(&registration);
     let place = lease.index;
 
-    let other = XServerFrontendClientId(8363);
+    let other = AuthorityClientId::from_raw(8363);
     let (other_registration, _other_channels) = private
         .broker
         .registry
@@ -671,10 +671,10 @@ fn a_conversion_with_a_foreign_destination_is_refused_without_touching_anything(
     // provenance of a place a testing-only property.
     let one = PrivateSettlementOwner::default();
     let two = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8360);
+    let client = AuthorityClientId::from_raw(8360);
     let (private_one, registration_one, cell, frames, _wire, _private_one_keeper) =
         converted_fixture(&one, client, 83600);
-    let other = XServerFrontendClientId(8361);
+    let other = AuthorityClientId::from_raw(8361);
     let (private_two, registration_two, _cell_two, _frames_two, _wire_two, _private_two_keeper) =
         converted_fixture(&two, other, 83610);
     let lease = lease_of(&registration_one);
@@ -704,7 +704,7 @@ fn a_conversion_with_a_foreign_destination_is_refused_without_touching_anything(
     assert_eq!(two.continuations_abandoned(), Some(0));
 
     // AND A PROMISE MADE FOR ANOTHER PLACE IN THIS STORE IS REFUSED TOO.
-    let neighbour = XServerFrontendClientId(8368);
+    let neighbour = AuthorityClientId::from_raw(8368);
     let (neighbour_registration, _neighbour_channels) = private_one
         .broker
         .registry
@@ -781,7 +781,7 @@ fn a_promise_made_for_one_reservation_is_not_committed_against_its_successor() {
     );
 
     // THE SAME NUMBER, A DIFFERENT CONNECTION.
-    let successor_id = XServerFrontendClientId(8372);
+    let successor_id = AuthorityClientId::from_raw(8372);
     let (successor, successor_registration, cell, frames, wire_weak, _successor_keeper) =
         converted_fixture(&durable, successor_id, 83720);
     let successor_lease = lease_of(&successor_registration);
@@ -817,7 +817,7 @@ fn a_promise_made_for_one_reservation_is_not_committed_against_its_successor() {
     };
     assert_eq!(
         landed.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83720)
+        AuthorityInputDeliveryId::from_raw(83720)
     );
     assert_eq!(order_pass_frames(&landed), frames);
     assert!(Arc::ptr_eq(
@@ -835,7 +835,7 @@ fn a_credit_over_a_place_whose_connection_never_bound_will_not_free_it() {
     // frees the place out from under a binding that is still coming, and the
     // next connection takes it.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8369);
+    let client = AuthorityClientId::from_raw(8369);
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
     let (registration, _channels) = private
@@ -874,7 +874,7 @@ fn a_credit_accounts_for_its_place_exactly_once() {
     // through; the credit takes that duty on, and must not discharge it twice
     // or discharge a duty the lease already discharged.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8354);
+    let client = AuthorityClientId::from_raw(8354);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83540);
     let outer = hand_place_to_store(&durable, &registration);
@@ -901,7 +901,7 @@ fn a_credit_refuses_to_free_a_place_that_still_owes_work() {
     // that still holds capsules destroys them unanswered, which is the loss
     // the precondition existed to prevent.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8355);
+    let client = AuthorityClientId::from_raw(8355);
     let (private, registration, cell, frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83550);
     let outer = hand_place_to_store(&durable, &registration);
@@ -931,7 +931,7 @@ fn a_credit_refuses_to_free_a_place_that_still_owes_work() {
     };
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83550)
+        AuthorityInputDeliveryId::from_raw(83550)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -949,7 +949,7 @@ fn a_credit_frees_a_place_whose_record_finished_owing_nothing() {
     // gone, its queue reported Disconnected as it was drained, its wire was
     // ended and its closure established.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8356);
+    let client = AuthorityClientId::from_raw(8356);
     let (private, registration, _cell, _frames, wire_weak, _private_keeper) =
         converted_fixture(&durable, client, 83560);
     let outer = hand_place_to_store(&durable, &registration);
@@ -1013,7 +1013,7 @@ fn an_old_credit_cannot_reach_or_free_the_place_its_successor_took() {
     // A NUMBER IS NOT AN IDENTITY. A place is returned when the work in it is
     // settled, and the next connection to reserve one takes that same index.
     let durable = PrivateSettlementOwner::default();
-    let first = XServerFrontendClientId(8364);
+    let first = AuthorityClientId::from_raw(8364);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, first, 83640);
     let index = registration
@@ -1043,7 +1043,7 @@ fn an_old_credit_cannot_reach_or_free_the_place_its_successor_took() {
     );
 
     // A SUCCESSOR TAKES THE SAME INDEX, through ordinary registration.
-    let second = XServerFrontendClientId(8365);
+    let second = AuthorityClientId::from_raw(8365);
     let (successor, successor_registration, successor_cell, successor_frames, successor_wire, _successor_keeper) =
         converted_fixture(&durable, second, 83650);
     let successor_place = successor_registration
@@ -1081,7 +1081,7 @@ fn an_old_credit_cannot_reach_or_free_the_place_its_successor_took() {
         .expect("the successor's own capsule");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83650)
+        AuthorityInputDeliveryId::from_raw(83650)
     );
     assert_eq!(order_pass_frames(&capsule), successor_frames);
     assert!(Arc::ptr_eq(
@@ -1103,7 +1103,7 @@ fn a_returned_place_leaves_no_holder_behind_naming_it() {
     // THE OTHER HALF OF THE SAME PROBLEM. The credit checking its place keeps
     // a stale holder harmless; this keeps one from being left there at all.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8366);
+    let client = AuthorityClientId::from_raw(8366);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83660);
     let outer = hand_place_to_store(&durable, &registration);
@@ -1148,7 +1148,7 @@ fn a_credits_operation_keeps_the_store_it_found_until_the_operation_ends() {
     // operation finishes and reports success into storage nobody can reach.
     let durable = PrivateSettlementOwner::default();
     let capability = durable.settlement_ref();
-    let client = XServerFrontendClientId(8367);
+    let client = AuthorityClientId::from_raw(8367);
     let (private, registration, cell, frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 83670);
     let outer = hand_place_to_store(&durable, &registration);
@@ -1175,7 +1175,7 @@ fn a_credits_operation_keeps_the_store_it_found_until_the_operation_ends() {
     };
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83670)
+        AuthorityInputDeliveryId::from_raw(83670)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(

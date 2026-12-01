@@ -1,6 +1,9 @@
 #![cfg(unix)]
 
-use sophia_protocol::{DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, NamespaceId, TransactionId};
+use sophia_protocol::{
+    AuthorityDmaBufImportFormat, DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, NamespaceId,
+    TransactionId,
+};
 use sophia_x_authority::*;
 use std::{
     fs::File,
@@ -14,8 +17,8 @@ use std::{
     time::Duration,
 };
 
-fn row(format: u32, modifiers: Vec<u64>) -> XServerFrontendDmaBufImportFormat {
-    XServerFrontendDmaBufImportFormat { format, modifiers }
+fn row(format: u32, modifiers: Vec<u64>) -> AuthorityDmaBufImportFormat {
+    AuthorityDmaBufImportFormat { format, modifiers }
 }
 
 #[test]
@@ -186,7 +189,7 @@ impl XServerFrontendRenderDeviceProvider for Provider {
             .map(OwnedFd::from)
             .map_err(|_| XServerFrontendRenderDeviceError::OpenFailed)
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
         self.snapshots.fetch_add(1, Ordering::SeqCst);
         vec![row(DRM_FORMAT_XRGB8888, self.modifiers.clone())]
     }

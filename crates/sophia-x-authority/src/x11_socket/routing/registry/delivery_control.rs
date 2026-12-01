@@ -31,7 +31,7 @@ impl XServerFrontendRouteRegistry {
     /// partway, a full acknowledgement channel, or an unwind. A registration
     /// can outlive its writer -- returning on a full channel is exactly that
     /// -- so this is a fact about the writer, not about the registration.
-    fn mark_control_writer_gone(&self, client: XServerFrontendClientId) {
+    fn mark_control_writer_gone(&self, client: AuthorityClientId) {
         if let Ok(clients) = self.clients.lock()
             && let Some(senders) = clients.get(&client)
         {
@@ -45,7 +45,7 @@ impl XServerFrontendRouteRegistry {
     /// An unreadable registry answers no, because accepting work on a
     /// question nobody could answer is how work is accepted for a writer that
     /// has gone.
-    fn control_writer_present(&self, client: XServerFrontendClientId) -> bool {
+    fn control_writer_present(&self, client: AuthorityClientId) -> bool {
         self.clients
             .lock()
             .ok()
@@ -64,7 +64,7 @@ impl XServerFrontendRouteRegistry {
     /// client, or there is nothing to route it to.
     fn enter_routing_execution(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         completion: Option<ControlCompletionToken>,
     ) -> Option<ControlExecutorLease> {
         match (self.control_completion.get(), completion) {

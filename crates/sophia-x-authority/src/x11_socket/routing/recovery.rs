@@ -6,12 +6,12 @@ pub const X_AUTHORITY_INPUT_DELIVERY_DEADLINE: Duration = Duration::from_secs(6)
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 pub struct XAuthorityInputDeliveryTicket {
-    pub delivery: XAuthorityInputDeliveryId,
+    pub delivery: AuthorityInputDeliveryId,
     pub surface: SurfaceId,
     pub seat: SeatId,
     pub control_epoch: u64,
     pub admitted_at: Instant,
-    pub client: Option<XServerFrontendClientId>,
+    pub client: Option<AuthorityClientId>,
 }
 
 /// The ledger could not be read, so nothing is established about whether this
@@ -29,7 +29,7 @@ pub(crate) enum PrivateCompletionMismatch {
 
 #[cfg(unix)]
 struct PrivateAcceptedInputCompletion {
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     cell: Arc<PrivateDeliveryCompletion>,
     recovery: InputRecovery,
 }
@@ -113,14 +113,14 @@ struct DeferredCancellation {
     receipt: XAuthorityClientInputDelivery,
     /// What the ticket was bound to when this was deferred. `None` means the
     /// delivery had no recipient, so the receipt names none either.
-    bound: Option<XServerFrontendClientId>,
+    bound: Option<AuthorityClientId>,
 }
 
 #[cfg(unix)]
 #[derive(Default)]
 struct InputRecoveryState {
-    tickets: BTreeMap<XAuthorityInputDeliveryId, TrackedInputDelivery>,
-    connections: BTreeMap<XServerFrontendClientId, InputRecoveryConnection>,
+    tickets: BTreeMap<AuthorityInputDeliveryId, TrackedInputDelivery>,
+    connections: BTreeMap<AuthorityClientId, InputRecoveryConnection>,
 }
 
 #[cfg(unix)]
@@ -181,7 +181,7 @@ pub enum RecoveryAdmissionRefusal {
     LedgerFull,
     /// This delivery id is already live. Retrying cannot help, and cancelling
     /// the live one would answer a different request.
-    DeliveryAlreadyTracked(XAuthorityInputDeliveryId),
+    DeliveryAlreadyTracked(AuthorityInputDeliveryId),
     /// The ledger cannot be read. Nothing can be tracked until that is over.
     LedgerUnavailable,
 }
@@ -211,7 +211,7 @@ impl InputRecovery {
         self.admission_deadline.store(false, Ordering::Release);
     }
 
-    fn admit(&self, route: &XAuthorityRoutedInput, epoch: u64, now: Instant) -> bool {
+    fn admit(&self, route: &AuthorityRoutedInput, epoch: u64, now: Instant) -> bool {
         self.admit_typed(route, epoch, now).is_ok()
     }
 
@@ -224,7 +224,7 @@ impl InputRecovery {
     /// them.
     fn admit_typed(
         &self,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         epoch: u64,
         now: Instant,
     ) -> Result<(), RecoveryAdmissionRefusal> {
@@ -235,7 +235,7 @@ impl InputRecovery {
     /// lookup by delivery id cannot recover which cell acceptance promised.
     fn admit_with_completion(
         &self,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         epoch: u64,
         now: Instant,
     ) -> Result<Option<PrivateAcceptedInputCompletion>, RecoveryAdmissionRefusal> {
@@ -279,7 +279,7 @@ impl InputRecovery {
         }))
     }
 
-    fn abort_enqueue(&self, delivery: Option<XAuthorityInputDeliveryId>) {
+    fn abort_enqueue(&self, delivery: Option<AuthorityInputDeliveryId>) {
         if let Some(id) = delivery
             && let Ok(mut state) = self.state.lock()
         {
@@ -293,7 +293,7 @@ impl InputRecovery {
     /// A caller told only "absent" would treat a poisoned ledger as every
     /// delivery having finished, which is the most dangerous reading
     /// available: it frees whatever those deliveries were holding.
-    fn delivery_state(&self, id: XAuthorityInputDeliveryId) -> DeliveryState {
+    fn delivery_state(&self, id: AuthorityInputDeliveryId) -> DeliveryState {
         let Ok(state) = self.state.lock() else {
             return DeliveryState::Unavailable;
         };
@@ -314,8 +314,8 @@ impl InputRecovery {
     fn adjudicate_for_held(
         &self,
         completion: &Arc<PrivateDeliveryCompletion>,
-        client: XServerFrontendClientId,
-        delivery: XAuthorityInputDeliveryId,
+        client: AuthorityClientId,
+        delivery: AuthorityInputDeliveryId,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> PrivateAdjudication {
         // LABELLED ACCEPTANCE FAULT, TEST BUILDS ONLY, BEFORE THIS TAKES ANY
@@ -340,8 +340,8 @@ impl InputRecovery {
     fn adjudicated_for_held(
         &self,
         completion: &Arc<PrivateDeliveryCompletion>,
-        client: XServerFrontendClientId,
-        delivery: XAuthorityInputDeliveryId,
+        client: AuthorityClientId,
+        delivery: AuthorityInputDeliveryId,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> PrivateAdjudication {
         // An admission whose answer this handle already holds is finished,
@@ -385,7 +385,7 @@ impl InputRecovery {
     /// will never be answerable and the other says nothing at all.
     fn completion_for(
         &self,
-        id: XAuthorityInputDeliveryId,
+        id: AuthorityInputDeliveryId,
     ) -> Result<Option<Arc<PrivateDeliveryCompletion>>, PrivateCompletionUnreadable> {
         let state = self.state.lock().map_err(|_| PrivateCompletionUnreadable)?;
         Ok(state
@@ -394,7 +394,7 @@ impl InputRecovery {
             .map(|entry| Arc::clone(&entry.completion)))
     }
 
-    fn ticket(&self, id: XAuthorityInputDeliveryId) -> Option<XAuthorityInputDeliveryTicket> {
+    fn ticket(&self, id: AuthorityInputDeliveryId) -> Option<XAuthorityInputDeliveryTicket> {
         self.state
             .lock()
             .ok()?
@@ -412,14 +412,14 @@ impl InputRecovery {
     /// waiting for. This does not observe, so it frees no place.
     fn settled(
         &self,
-        id: XAuthorityInputDeliveryId,
+        id: AuthorityInputDeliveryId,
     ) -> Option<XAuthorityClientInputDelivery> {
         self.state.lock().ok()?.tickets.get(&id)?.terminal
     }
 
     // Cancellation before resolution leaves a bounded tombstone until the
     // frontend consumes the ingress/frozen entry. It cannot resurrect later.
-    fn begin_routing(&self, id: Option<XAuthorityInputDeliveryId>) -> bool {
+    fn begin_routing(&self, id: Option<AuthorityInputDeliveryId>) -> bool {
         let Some(id) = id else { return true };
         let Ok(mut state) = self.state.lock() else {
             return false;
@@ -447,7 +447,7 @@ impl InputRecovery {
     ///
     /// Whoever claims must resolve, however the execution ends, or the
     /// delivery can never be cancelled again.
-    fn claim_execution(&self, id: Option<XAuthorityInputDeliveryId>) -> ExecutionClaim {
+    fn claim_execution(&self, id: Option<AuthorityInputDeliveryId>) -> ExecutionClaim {
         self.claim_execution_matching(id, None)
             .unwrap_or(ExecutionClaim::Unavailable)
     }
@@ -456,7 +456,7 @@ impl InputRecovery {
     /// execute whatever admission currently occupies the same numeric id.
     fn claim_execution_for_held(
         &self,
-        id: XAuthorityInputDeliveryId,
+        id: AuthorityInputDeliveryId,
         completion: &Arc<PrivateDeliveryCompletion>,
     ) -> Result<ExecutionClaim, PrivateCompletionMismatch> {
         match self.claim_execution_matching(Some(id), Some(completion)) {
@@ -467,7 +467,7 @@ impl InputRecovery {
 
     fn claim_execution_matching(
         &self,
-        id: Option<XAuthorityInputDeliveryId>,
+        id: Option<AuthorityInputDeliveryId>,
         completion: Option<&Arc<PrivateDeliveryCompletion>>,
     ) -> Result<ExecutionClaim, PrivateCompletionMismatch> {
         let Some(id) = id else {
@@ -512,13 +512,13 @@ impl InputRecovery {
     /// The unknown case is counted as applied. A cancellation published over
     /// an effect that did happen is the failure this exists to prevent; a
     /// delivery left owed an outcome is answered by the deadline.
-    fn resolve_claim(&self, id: Option<XAuthorityInputDeliveryId>, may_have_applied: bool) {
+    fn resolve_claim(&self, id: Option<AuthorityInputDeliveryId>, may_have_applied: bool) {
         self.resolve_claim_matching(id, None, may_have_applied);
     }
 
     fn resolve_claim_for_held(
         &self,
-        id: XAuthorityInputDeliveryId,
+        id: AuthorityInputDeliveryId,
         completion: &Arc<PrivateDeliveryCompletion>,
         may_have_applied: bool,
     ) {
@@ -527,7 +527,7 @@ impl InputRecovery {
 
     fn resolve_claim_matching(
         &self,
-        id: Option<XAuthorityInputDeliveryId>,
+        id: Option<AuthorityInputDeliveryId>,
         completion: Option<&Arc<PrivateDeliveryCompletion>>,
         may_have_applied: bool,
     ) {
@@ -598,8 +598,8 @@ impl InputRecovery {
 
     fn bind(
         &self,
-        id: Option<XAuthorityInputDeliveryId>,
-        client: XServerFrontendClientId,
+        id: Option<AuthorityInputDeliveryId>,
+        client: AuthorityClientId,
     ) -> Result<bool, XServerFrontendRouteError> {
         let mut state = self
             .state
@@ -636,8 +636,8 @@ impl InputRecovery {
 
     fn active(
         &self,
-        id: Option<XAuthorityInputDeliveryId>,
-        client: XServerFrontendClientId,
+        id: Option<AuthorityInputDeliveryId>,
+        client: AuthorityClientId,
     ) -> bool {
         let Ok(state) = self.state.lock() else {
             return false;
@@ -727,8 +727,8 @@ impl InputRecovery {
 
     fn finish(
         &self,
-        client: XServerFrontendClientId,
-        id: Option<XAuthorityInputDeliveryId>,
+        client: AuthorityClientId,
+        id: Option<AuthorityInputDeliveryId>,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         let Some(delivery) = id else { return Ok(()) };
@@ -835,7 +835,7 @@ impl InputRecovery {
         // cleanup off the published list would skip exactly that case --
         // leaving this client's grabs and selections installed after its
         // socket is gone.
-        let mut revoked: Vec<XServerFrontendClientId> = Vec::new();
+        let mut revoked: Vec<AuthorityClientId> = Vec::new();
         for ticket in &expired {
             if let Some(client) = ticket.client {
                 if !revoked.contains(&client) {
@@ -858,7 +858,7 @@ impl InputRecovery {
                 self.terminal_locked(
                     &mut state,
                     XAuthorityClientInputDelivery {
-                        client: XServerFrontendClientId(0),
+                        client: AuthorityClientId::from_raw(0),
                         delivery: ticket.delivery,
                         outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
                     },
@@ -907,7 +907,7 @@ impl InputRecovery {
 impl XAuthorityRoutedInputSender {
     pub fn delivery_ticket(
         &self,
-        id: XAuthorityInputDeliveryId,
+        id: AuthorityInputDeliveryId,
     ) -> Option<XAuthorityInputDeliveryTicket> {
         self.recovery.ticket(id)
     }
@@ -923,7 +923,7 @@ impl XAuthorityRoutedInputSender {
     }
     pub fn disconnect_input_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<(), XServerFrontendRouteError> {
         self.recovery
             .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
@@ -934,8 +934,8 @@ impl XAuthorityRoutedInputSender {
 impl X11InputEventReceiver {
     fn delivery_active(
         &self,
-        client: XServerFrontendClientId,
-        id: Option<XAuthorityInputDeliveryId>,
+        client: AuthorityClientId,
+        id: Option<AuthorityInputDeliveryId>,
     ) -> bool {
         match self {
             Self::Routed {
@@ -950,7 +950,7 @@ impl X11InputEventReceiver {
 #[cfg(unix)]
 struct X11InputWriterRecoveryGuard<'a> {
     receiver: &'a X11InputEventReceiver,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 #[cfg(unix)]
@@ -972,8 +972,8 @@ impl Drop for X11InputWriterRecoveryGuard<'_> {
 #[cfg(unix)]
 struct X11InputDeliveryGuard<'a> {
     receiver: &'a X11InputEventReceiver,
-    client: XServerFrontendClientId,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    client: AuthorityClientId,
+    delivery: Option<AuthorityInputDeliveryId>,
     settled: std::cell::Cell<bool>,
 }
 #[cfg(unix)]

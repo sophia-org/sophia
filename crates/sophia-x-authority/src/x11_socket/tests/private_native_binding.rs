@@ -1,9 +1,9 @@
 // These exercise the native source operation with a real recovery ticket and
 // common permit. The callback changes recovery after actual target resolution,
 // before the source's mandatory bind; this is not a producer/consumer turn test.
-fn admitted_native_press(fixture: &Fixture, delivery: u64) -> XAuthorityRoutedInput {
+fn admitted_native_press(fixture: &Fixture, delivery: u64) -> AuthorityRoutedInput {
     let mut route = fixture.route(272, true);
-    route.delivery = Some(XAuthorityInputDeliveryId::from_raw(delivery));
+    route.delivery = Some(AuthorityInputDeliveryId::from_raw(delivery));
     fixture
         .private
         .broker
@@ -16,7 +16,7 @@ fn admitted_native_press(fixture: &Fixture, delivery: u64) -> XAuthorityRoutedIn
 
 fn press_with_recovery_transition(
     fixture: &Fixture,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     storage: &mut Option<Hold>,
     applied: &Cell<bool>,
     after_resolution: impl FnOnce(&InputRecovery),

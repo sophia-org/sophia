@@ -17,8 +17,8 @@ fn read_event(peer: &mut UnixStream, order: XByteOrder) -> Vec<u8> {
 #[test]
 fn three_windows_reuse_buffers_while_one_exact_present_remains_held() {
     for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
-        let owner = XServerFrontendClientId::from_raw(1);
-        let gpu = XServerFrontendClientId::from_raw(2);
+        let owner = AuthorityClientId::from_raw(1);
+        let gpu = AuthorityClientId::from_raw(2);
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(16).unwrap());
         let (_owner, owner_channels) = broker.registry.register_client(owner).unwrap();
         let (_gpu, channels) = broker.registry.register_client(gpu).unwrap();

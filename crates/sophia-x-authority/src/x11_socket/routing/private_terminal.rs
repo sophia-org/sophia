@@ -257,7 +257,7 @@ enum PrivateOrderedItem {
         /// terminal owner answers with, and a completion token does not
         /// contain them -- a request identity and a delivery identity are
         /// different things, and one cannot be reconstructed from the other.
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
     },
     /// The consumer refused, and the work it was accepted for comes back.
     ///
@@ -268,7 +268,7 @@ enum PrivateOrderedItem {
         sequence: crate::ReadySequence,
         refusal: PrivateExecutionRefusal,
         custody: PrivateOutstandingRequest,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
     },
     /// An earlier operation this path does not execute, parked where it sits.
     ///

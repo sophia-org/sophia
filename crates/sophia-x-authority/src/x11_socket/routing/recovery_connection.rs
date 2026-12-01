@@ -47,7 +47,7 @@ impl InputRecovery {
     /// an exact disconnect compares against.
     fn register(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         occupant: Option<&Arc<std::sync::OnceLock<PrivateAppliedClientState>>>,
     ) -> Result<(), XServerFrontendRouteError> {
         self.state
@@ -68,7 +68,7 @@ impl InputRecovery {
 
     fn attach_lifecycle(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         gate: PrivateLifecycleGate,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut held = self
@@ -88,7 +88,7 @@ impl InputRecovery {
 
     fn attach(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         socket: UnixStream,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut state = self
@@ -119,9 +119,9 @@ impl InputRecovery {
     fn disconnect_locked(
         &self,
         state: &mut InputRecoveryState,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         outcome: XAuthorityInputDeliveryOutcome,
-        rejected: Option<XAuthorityInputDeliveryId>,
+        rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<(), XServerFrontendRouteError> {
         if let Some(connection) = state.connections.get_mut(&client) {
             // Revocation and shutdown precede terminal settlement. The ledger
@@ -165,7 +165,7 @@ impl InputRecovery {
 
     fn disconnect(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         self.disconnect_rejecting(client, outcome, None)
@@ -173,9 +173,9 @@ impl InputRecovery {
 
     fn disconnect_rejecting(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         outcome: XAuthorityInputDeliveryOutcome,
-        rejected: Option<XAuthorityInputDeliveryId>,
+        rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut state = self
             .state
@@ -202,10 +202,10 @@ impl InputRecovery {
     /// asked for.
     fn disconnect_exact(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         occupant: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
         outcome: XAuthorityInputDeliveryOutcome,
-        rejected: Option<XAuthorityInputDeliveryId>,
+        rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<bool, XServerFrontendRouteError> {
         let mut state = self
             .state
@@ -258,7 +258,7 @@ impl InputRecovery {
     fn finish_disconnect_under(
         &self,
         _ledger: &std::sync::MutexGuard<'_, InputRecoveryState>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         disconnected: Result<(), XServerFrontendRouteError>,
     ) -> Result<(), XServerFrontendRouteError> {
         if self.lifecycle.get().is_some() {

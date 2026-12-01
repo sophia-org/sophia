@@ -1,13 +1,13 @@
 use crate::live_session::*;
 use sophia_engine::{ApplicationRouteLeaseBinding, ApplicationRouteLeaseReadiness};
 use sophia_protocol::{
+    AuthorityExplicitPointerGrabAnchor as Anchor,
+    AuthorityExplicitPointerGrabRequestKind as Control,
+    AuthorityExplicitPointerGrabResponse as Response,
+};
+use sophia_protocol::{
     ClientAdmissionContext, InputEventKind, InputEventPacket, NamespaceCapabilities,
     NamespaceProfile, OutputId, Point,
-};
-use sophia_x_authority::{
-    XAuthorityExplicitPointerGrabAnchor as Anchor,
-    XAuthorityExplicitPointerGrabRequestKind as Control,
-    XAuthorityExplicitPointerGrabResponse as Response,
 };
 use std::sync::mpsc::SyncSender;
 
@@ -35,7 +35,7 @@ fn add_surface(
     admission: ClientAdmissionContext,
     x: i32,
 ) -> LayerSnapshot {
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(admission.client_id.raw());
+    let client = sophia_protocol::AuthorityClientId::from_raw(admission.client_id.raw());
     let geometry = Rect {
         x,
         y: 0,
@@ -47,7 +47,7 @@ fn add_surface(
     batch.admission = Some(admission);
     batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
             client,
             admission: Some(admission),
@@ -293,7 +293,7 @@ fn held_events_keep_button_order_and_revalidate_current_scope() {
     .unwrap();
     let serials: Vec<_> = receiver
         .try_iter()
-        .map(|r: XAuthorityRoutedInput| r.request.serial)
+        .map(|r: AuthorityRoutedInput| r.request.serial)
         .collect();
     assert_eq!(serials, [1, 3, 4]);
     assert_eq!(report.pointer_buttons_routed, 2);
@@ -424,8 +424,8 @@ struct GrabFixture {
     held: PendingLeaseInput,
     client: sophia_x_authority::XAuthorityExplicitPointerGrabClient,
     owner: sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
-    release_sender: SyncSender<XAuthorityRouteLeaseRelease>,
-    _releases: Receiver<XAuthorityRouteLeaseRelease>,
+    release_sender: SyncSender<AuthorityRouteLeaseRelease>,
+    _releases: Receiver<AuthorityRouteLeaseRelease>,
     admission: ClientAdmissionContext,
     surface: SurfaceId,
 }
@@ -523,7 +523,7 @@ fn prepare_waits_for_accounted_receipt_and_synthetic_ticks_cannot_satisfy_it() {
         .account(&wm_update_coordinator_batch(TransactionId::from_raw(999)));
     assert_eq!(fixture.service().deferred, 1);
     let mut observed = wm_update_coordinator_batch(TransactionId::from_raw(6));
-    observed.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    observed.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     fixture.pending.account(&observed);
     assert_eq!(fixture.service().deferred, 1);
     observed.transaction = TransactionId::from_raw(7);
@@ -540,7 +540,7 @@ fn queued_prepare_cannot_cross_a_control_epoch_change() {
     assert_eq!(fixture.service().rejected, 1);
     assert!(matches!(response.join().unwrap(), Response::Rejected(_)));
     let mut observed = wm_update_coordinator_batch(TransactionId::from_raw(7));
-    observed.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    observed.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     fixture.pending.account(&observed);
     fixture.service();
     assert!(fixture.state.lease(SeatId::from_raw(1)).is_none());
@@ -892,7 +892,7 @@ fn route_pointer_batch_paced(
     .unwrap();
     let delivered = receiver
         .try_iter()
-        .map(|routed: XAuthorityRoutedInput| routed.request)
+        .map(|routed: AuthorityRoutedInput| routed.request)
         .collect::<Vec<_>>();
     (report, delivered)
 }

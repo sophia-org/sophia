@@ -273,7 +273,7 @@ mod xtest_admission_socket {
         fn physical_key(&mut self, keycode: u32, pressed: bool) {
             self.serial += 1;
             self.input
-                .send(XAuthorityRoutedInput {
+                .send(AuthorityRoutedInput {
                     request: RoutedInputRequest {
                         serial: self.serial,
                         seat: SeatId::from_raw(1),
@@ -286,8 +286,8 @@ mod xtest_admission_socket {
                     },
                     route_lease: None,
                     delivery: None,
-                    mode: XAuthorityRoutedInputMode::StateOnly,
-                    origin: XAuthorityRoutedInputOrigin::Physical,
+                    mode: AuthorityRoutedInputMode::StateOnly,
+                    origin: AuthorityRoutedInputOrigin::Physical,
                 })
                 .unwrap();
         }

@@ -51,7 +51,7 @@ impl XServerFrontendRouteRegistry {
         transaction: TransactionId,
         sample: crate::XPresentClockSample,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_retired_present_complete(transaction, (sample.ust, None), [sample.into()].into_iter(), mode, comparison)
             .map(|(outcome, _)| outcome)
@@ -63,7 +63,7 @@ impl XServerFrontendRouteRegistry {
         retirement: (u64, Option<u64>),
         samples: impl Iterator<Item = crate::XPresentRetirementClock> + Clone,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         let _delivery = self.pending_presentations.completion_delivery.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;

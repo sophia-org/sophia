@@ -3,7 +3,7 @@ use std::os::fd::OwnedFd;
 use sophia_protocol::{SurfaceId, SurfaceOutputReservations, TransactionId};
 
 use crate::{
-    XAuthorityCpuBufferUpdate, XDispatchResult, XResourceId, XServerFrontendClientId,
+    AuthorityClientId, XAuthorityCpuBufferUpdate, XDispatchResult, XResourceId,
     XWireClientResourceRange,
 };
 
@@ -85,7 +85,7 @@ pub enum X11ObservedDispatchFailure {
 pub struct X11DispatchObservation {
     /// Global authority order, distinct from the client-local X11 sequence.
     pub transaction: TransactionId,
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub admission: Option<sophia_protocol::ClientAdmissionContext>,
     pub resource_id_range: XWireClientResourceRange,
     pub sequence: u16,
@@ -96,7 +96,7 @@ pub struct X11DispatchObservation {
     pub result: XDispatchResult,
     /// Authoritative owner routes for the live surfaces changed by this
     /// dispatch. The causing client above is not necessarily their owner.
-    pub surface_routes: Vec<crate::XAuthoritySurfaceRouteObservation>,
+    pub surface_routes: Vec<crate::AuthoritySurfaceRouteObservation>,
     /// Complete, protocol-neutral reservation snapshots changed by this
     /// dispatch. Protocol property IDs and bytes remain authority-private.
     pub surface_output_reservations: Vec<SurfaceOutputReservations>,

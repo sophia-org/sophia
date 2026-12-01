@@ -1,3 +1,4 @@
+use sophia_protocol::{AuthorityClientId, AuthoritySurfaceRouteObservation};
 use sophia_protocol::{
     AuthorityKind, AuthorityLocalId, AuthoritySurface, BufferSource, NamespaceId, Rect, Region,
     SurfaceConstraints, SurfaceId, SurfacePresentationIntentKind, SurfacePresentationRole,
@@ -6,15 +7,14 @@ use sophia_protocol::{
 use sophia_x_authority::{
     X_ATOM_NONE, X_RANDR_GET_OUTPUT_PROPERTY_MINOR_OPCODE, X_RANDR_MAJOR_OPCODE,
     X11DispatchObservation, X11ObservedRequestStage, XAuthorityObservedTransactionBatch,
-    XAuthorityResponsePacket, XAuthoritySoftwarePresentSubmission,
-    XAuthoritySurfaceRouteObservation, XClientError, XClientOutput, XDispatchResult, XErrorCode,
-    XServerFrontendClientId, XWireClientResourceRange,
+    XAuthorityResponsePacket, XAuthoritySoftwarePresentSubmission, XClientError, XClientOutput,
+    XDispatchResult, XErrorCode, XWireClientResourceRange,
 };
 
 fn observation(outputs: Vec<XClientOutput>) -> X11DispatchObservation {
     X11DispatchObservation {
         transaction: TransactionId::from_raw(1),
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         admission: None,
         resource_id_range: XWireClientResourceRange {
             base: 0x0020_0000,
@@ -92,7 +92,7 @@ fn reparent_to_client_positioned_emits_policy_withdrawal() {
 fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
     let presented = SurfaceId::new(0x0020_0103, 1);
     let helper = SurfaceId::new(0x0020_0104, 1);
-    let client = XServerFrontendClientId::from_raw(1);
+    let client = AuthorityClientId::from_raw(1);
     let mut trace = observation(Vec::new());
     let mut response = XAuthorityResponsePacket::accepted(TransactionId::from_raw(1));
     response.transactions.push(SurfaceTransaction {
@@ -150,12 +150,12 @@ fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
     }
     trace.result.response = Some(response);
     trace.surface_routes = vec![
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: presented,
             client,
             admission: None,
         },
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: helper,
             client,
             admission: None,
@@ -166,7 +166,7 @@ fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
 
     assert_eq!(
         batch.surface_routes,
-        [XAuthoritySurfaceRouteObservation {
+        [AuthoritySurfaceRouteObservation {
             surface: presented,
             client,
             admission: None,
@@ -184,10 +184,10 @@ fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
 #[test]
 fn a_client_positioned_map_publishes_its_owner_route_before_any_drawing() {
     let surface = SurfaceId::new(0x0020_0105, 2);
-    let owner = XServerFrontendClientId::from_raw(1);
+    let owner = AuthorityClientId::from_raw(1);
     let mut trace = observation(Vec::new());
     trace.major_opcode = 8;
-    trace.client = XServerFrontendClientId::from_raw(2);
+    trace.client = AuthorityClientId::from_raw(2);
     let mut response = XAuthorityResponsePacket::accepted(trace.transaction);
     response.surfaces.push(AuthoritySurface {
         authority: AuthorityKind::SophiaX,
@@ -212,14 +212,14 @@ fn a_client_positioned_map_publishes_its_owner_route_before_any_drawing() {
         },
         generation: 1,
     });
-    let route = XAuthoritySurfaceRouteObservation {
+    let route = AuthoritySurfaceRouteObservation {
         surface,
         client: owner,
         admission: None,
     };
     trace.surface_routes = vec![
         route,
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: SurfaceId::new(surface.index(), surface.generation() - 1),
             client: owner,
             admission: None,

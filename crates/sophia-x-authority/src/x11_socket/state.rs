@@ -13,7 +13,7 @@ pub struct X11CoreSocketServerState {
     next_transaction_id: Arc<AtomicU64>,
     render_device_provider: Arc<std::sync::OnceLock<Arc<dyn XServerFrontendRenderDeviceProvider>>>,
     pixmap_allocator: Option<Arc<dyn XServerFrontendPixmapAllocator>>,
-    legacy_device_formats: Arc<std::sync::OnceLock<Vec<crate::XServerFrontendDmaBufImportFormat>>>,
+    legacy_device_formats: Arc<std::sync::OnceLock<Vec<crate::AuthorityDmaBufImportFormat>>>,
     devices: Arc<Mutex<X11DeviceBundles>>,
     connection_device: Option<Option<Arc<crate::XServerFrontendDeviceBundle>>>,
 }
@@ -52,11 +52,11 @@ impl core::fmt::Debug for X11CoreSocketServerState {
 struct X11CoreClientLeaseState {
     next_client_resource_range: u16,
     next_client_id: u64,
-    client_leases: BTreeMap<XServerFrontendClientId, XServerFrontendClientLease>,
+    client_leases: BTreeMap<AuthorityClientId, XServerFrontendClientLease>,
     /// Windows a client asked to have saved when it departs (ChangeSaveSet):
     /// reparented to the nearest surviving ancestor and re-mapped if they were
     /// mapped, rather than destroyed with the client's own subtree.
-    save_sets: BTreeMap<XServerFrontendClientId, BTreeSet<XResourceId>>,
+    save_sets: BTreeMap<AuthorityClientId, BTreeSet<XResourceId>>,
     retained_ranges: Vec<XRetainedClientRange>,
 }
 
@@ -286,7 +286,7 @@ impl X11CoreSocketServerState {
         let resource_id_base =
             u32::from(clients.next_client_resource_range) * X11_CLIENT_RESOURCE_RANGE_SIZE;
         clients.next_client_resource_range = clients.next_client_resource_range.saturating_add(1);
-        let client = XServerFrontendClientId(clients.next_client_id);
+        let client = AuthorityClientId::from_raw(clients.next_client_id);
         clients.next_client_id = clients.next_client_id.checked_add(1).ok_or_else(|| {
             X11SetupSocketError::new("Sophia X Server Frontend exhausted client identities")
         })?;
@@ -330,7 +330,7 @@ impl X11CoreSocketServerState {
 
     fn release_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<XServerFrontendClientLease, X11SetupSocketError> {
         self.clients
             .lock()
@@ -344,7 +344,7 @@ impl X11CoreSocketServerState {
 
     fn set_close_down_mode(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         mode: crate::XCloseDownMode,
     ) -> Result<(), X11SetupSocketError> {
         let mut clients = self
@@ -359,7 +359,7 @@ impl X11CoreSocketServerState {
 
     fn change_save_set(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         mode: crate::XSaveSetMode,
     ) -> Result<(), X11SetupSocketError> {
@@ -381,7 +381,7 @@ impl X11CoreSocketServerState {
 
     fn take_save_set(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<BTreeSet<XResourceId>, X11SetupSocketError> {
         Ok(self
             .clients
@@ -450,7 +450,7 @@ impl X11CoreSocketServerState {
     fn client_for_resource(
         &self,
         resource: XResourceId,
-    ) -> Result<Option<XServerFrontendClientId>, X11SetupSocketError> {
+    ) -> Result<Option<AuthorityClientId>, X11SetupSocketError> {
         let raw = u32::try_from(resource.local.raw()).ok();
         let clients = self
             .clients

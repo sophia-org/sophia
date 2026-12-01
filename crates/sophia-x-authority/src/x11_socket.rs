@@ -30,24 +30,24 @@ use std::{
 use crate::connection_wait::{ConnectionNotifier, ConnectionWait, ConnectionWake};
 #[cfg(unix)]
 use crate::{
-    ControlDependentRefusal, X_ATOM_NAME_NET_WM_STRUT, X_ATOM_NAME_NET_WM_STRUT_PARTIAL,
-    X_ATOM_NAME_WM_DELETE_WINDOW, X_ATOM_NAME_WM_PROTOCOLS, X_SETUP_CLIENT_PREFIX_LEN,
-    X_SETUP_DEFAULT_RESOURCE_ID_MASK, X_SETUP_DEFAULT_ROOT, X11DispatchObservation,
-    X11ObservedDispatchFailure, X11ObservedRequestStage, XAtomTable, XAuthorityBackpressureFailure,
-    XAuthorityBackpressureTelemetry, XAuthorityBackpressureTelemetryKind,
-    XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityClientInputDelivery,
-    XAuthorityClientInputEvent, XAuthorityClientMetadataCandidate, XAuthorityControlAck,
-    XAuthorityControlCommand, XAuthorityControlKind, XAuthorityControlOutcome,
-    XAuthorityDri3FenceImport, XAuthorityDri3PixmapImport, XAuthorityInputDeliveryId,
+    AuthorityClientId, AuthorityClientMetadataCandidate, AuthorityInputDeliveryId,
+    AuthorityRouteLeaseRelease, AuthorityRouteLeaseUpdate, AuthorityRouteLeaseUpdateKind,
+    AuthorityRoutedInput, AuthorityRoutedInputMode, AuthorityRoutedInputOrigin,
+    AuthoritySurfaceRouteObservation, ControlDependentRefusal, X_ATOM_NAME_NET_WM_STRUT,
+    X_ATOM_NAME_NET_WM_STRUT_PARTIAL, X_ATOM_NAME_WM_DELETE_WINDOW, X_ATOM_NAME_WM_PROTOCOLS,
+    X_SETUP_CLIENT_PREFIX_LEN, X_SETUP_DEFAULT_RESOURCE_ID_MASK, X_SETUP_DEFAULT_ROOT,
+    X11DispatchObservation, X11ObservedDispatchFailure, X11ObservedRequestStage, XAtomTable,
+    XAuthorityBackpressureFailure, XAuthorityBackpressureTelemetry,
+    XAuthorityBackpressureTelemetryKind, XAuthorityClientControlAck,
+    XAuthorityClientControlCommand, XAuthorityClientInputDelivery, XAuthorityClientInputEvent,
+    XAuthorityControlAck, XAuthorityControlCommand, XAuthorityControlKind,
+    XAuthorityControlOutcome, XAuthorityDri3FenceImport, XAuthorityDri3PixmapImport,
     XAuthorityInputDeliveryOutcome, XAuthorityInputEvent, XAuthorityKeyEvent,
     XAuthorityObservedTransactionBatch, XAuthorityOrderedDelivery, XAuthorityPointerEvent,
     XAuthorityPointerEventKind, XAuthorityPresentSubmission, XAuthorityResponsePacket,
-    XAuthorityRouteLeaseRelease, XAuthorityRouteLeaseUpdate, XAuthorityRouteLeaseUpdateKind,
-    XAuthorityRoutedInput, XAuthorityRoutedInputMode, XAuthorityRoutedInputOrigin,
-    XAuthorityRuntime, XAuthorityServedConnection, XAuthoritySurfaceRouteObservation, XByteOrder,
-    XClientEvent, XDispatchContext, XDispatchResult, XPresentCompletionMode, XPropertyTable,
-    XRasterFallbackCause, XResourceId, XServerFrontendAdmissionError,
-    XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest, XServerFrontendClientId,
+    XAuthorityRuntime, XAuthorityServedConnection, XByteOrder, XClientEvent, XDispatchContext,
+    XDispatchResult, XPresentCompletionMode, XPropertyTable, XRasterFallbackCause, XResourceId,
+    XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy, XServerFrontendAdmissionRequest,
     XServerFrontendConfig, XServerFrontendPeerCredentials, XServerFrontendPixmapAllocator,
     XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
     XServerFrontendRouteError, XServerFrontendServiceCommand, XServerFrontendSetupAuthorization,
@@ -312,7 +312,7 @@ impl std::error::Error for X11SetupSocketError {}
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct XServerFrontendClientLease {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     resource_id_range: crate::XWireClientResourceRange,
     /// What becomes of the range when the connection ends: destroyed, or
     /// retained until a KillClient names it (SetCloseDownMode).
@@ -326,7 +326,7 @@ struct XServerFrontendClientLease {
 #[cfg(unix)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct XRetainedClientRange {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     namespace: NamespaceId,
     range: crate::XWireClientResourceRange,
     temporary: bool,
@@ -422,7 +422,7 @@ struct X11CoreClientWorkerCompletion {
 #[cfg(unix)]
 #[derive(Debug)]
 struct X11CoreClientWorker {
-    listener: crate::XServerFrontendListenerId,
+    listener: crate::AuthorityListenerId,
     thread: std::thread::JoinHandle<()>,
     shutdown: UnixStream,
 }

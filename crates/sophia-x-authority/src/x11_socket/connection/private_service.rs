@@ -115,13 +115,13 @@ fn drive_routed_service(
                 acknowledgement,
             }) => {
                 let mut outcome = frontend.update_output_topology(snapshot.clone())?;
-                if matches!(outcome, XAuthorityOutputUpdateOutcome::Applied { .. }) {
+                if matches!(outcome, sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. }) {
                     let notifications = broker
                         .broker()?
                         .registry
                         .broadcast_randr_update(&snapshot)
                         .map_err(|error| X11SetupSocketError::new(error.to_string()))?;
-                    if let XAuthorityOutputUpdateOutcome::Applied {
+                    if let sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                         notifications: delivered,
                         ..
                     } = &mut outcome

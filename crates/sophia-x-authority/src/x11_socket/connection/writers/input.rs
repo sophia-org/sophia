@@ -15,7 +15,7 @@ struct X11InputWriterState {
     input_authority: Option<Arc<Mutex<crate::XInputAuthorityState>>>,
     standalone_query_authority: Option<Arc<Mutex<crate::XInputAuthorityState>>>,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 /// What one attempt to write an input event achieved.

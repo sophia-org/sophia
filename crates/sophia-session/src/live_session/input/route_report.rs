@@ -44,7 +44,7 @@ pub(super) struct PhysicalInputRouteReport {
     pub(super) keys_routed: usize,
     pub(super) pointer_events: usize,
     pub(super) pointer_routed: usize,
-    pub(super) deliveries: Vec<XAuthorityInputDeliveryId>,
+    pub(super) deliveries: Vec<AuthorityInputDeliveryId>,
     pub(super) emergency_exit: bool,
     pub(super) return_suppressed: bool,
     pub(super) virtual_terminal: Option<u8>,
@@ -71,5 +71,5 @@ pub(super) struct PhysicalInputRouteReport {
     /// Releases issued for departed devices' keys. Tracked apart from
     /// `deliveries`: these are releases the seat owes, so they extend the
     /// release barrier the way a flush does.
-    pub(super) device_release_deliveries: Vec<XAuthorityInputDeliveryId>,
+    pub(super) device_release_deliveries: Vec<AuthorityInputDeliveryId>,
 }

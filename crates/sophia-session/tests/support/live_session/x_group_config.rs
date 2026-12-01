@@ -105,9 +105,8 @@ fn named_x_groups_and_xtest_are_explicit_and_bounded() {
 
 #[test]
 fn live_x_admission_refuses_unknown_listener_without_allocating_identity() {
-    use sophia_x_authority::{
-        XServerFrontendAdmissionRequest, XServerFrontendListenerId, XServerFrontendPeerCredentials,
-    };
+    use sophia_protocol::AuthorityListenerId;
+    use sophia_x_authority::{XServerFrontendAdmissionRequest, XServerFrontendPeerCredentials};
     let mut registry = NamespaceRegistry::new(1).unwrap();
     let shared =
         registry.create_namespace(NamespaceProfile::ClassicShared, NamespaceCapabilities::NONE);
@@ -119,12 +118,12 @@ fn live_x_admission_refuses_unknown_listener_without_allocating_identity() {
         registry: registry.clone(),
         session_user_id: 1000,
         namespaces: std::collections::BTreeMap::from([
-            (XServerFrontendListenerId::PRIMARY, shared.id),
-            (XServerFrontendListenerId(7), confined.id),
+            (AuthorityListenerId::PRIMARY, shared.id),
+            (AuthorityListenerId(7), confined.id),
         ]),
     };
     let mut request = XServerFrontendAdmissionRequest {
-        listener: XServerFrontendListenerId(99),
+        listener: AuthorityListenerId(99),
         peer_credentials: Some(XServerFrontendPeerCredentials {
             process_start_time: None,
             process_id: 1,
@@ -139,7 +138,7 @@ fn live_x_admission_refuses_unknown_listener_without_allocating_identity() {
         Err(XServerFrontendAdmissionError::Denied)
     ));
     assert_eq!(registry.lock().unwrap().admission_count(), 0);
-    request.listener = XServerFrontendListenerId(7);
+    request.listener = AuthorityListenerId(7);
     let admission = policy.admit(request).unwrap();
     assert_eq!(admission.namespace, confined);
     policy.revoke(admission).unwrap();

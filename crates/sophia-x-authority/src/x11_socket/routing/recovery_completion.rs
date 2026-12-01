@@ -51,8 +51,8 @@ pub(crate) enum PrivateAdjudication {
 fn finalizer_from_held(
     recovery: &InputRecovery,
     completion: &Arc<PrivateDeliveryCompletion>,
-    delivery: XAuthorityInputDeliveryId,
-    client: XServerFrontendClientId,
+    delivery: AuthorityInputDeliveryId,
+    client: AuthorityClientId,
 ) -> PrivateDeliveryFinalizer {
     PrivateDeliveryFinalizer {
         recovery: recovery.clone(),
@@ -75,7 +75,7 @@ fn finalizer_from_held(
 fn finalizer_for_unadmitted(
     recovery: &InputRecovery,
     unadmitted: &Arc<PrivateUnadmittedCompletion>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> PrivateDeliveryFinalizer {
     PrivateDeliveryFinalizer {
         recovery: recovery.clone(),
@@ -107,8 +107,8 @@ pub(crate) struct PrivateDeliveryFinalizer {
     recovery: InputRecovery,
     completion: Arc<PrivateDeliveryCompletion>,
     /// `None` for a delivery nobody admitted: it has no identity to name.
-    delivery: Option<XAuthorityInputDeliveryId>,
-    client: XServerFrontendClientId,
+    delivery: Option<AuthorityInputDeliveryId>,
+    client: AuthorityClientId,
     /// Where the answer goes when nobody admitted this delivery. Exclusive
     /// with `delivery` being `Some`.
     unadmitted: Option<Arc<PrivateUnadmittedCompletion>>,

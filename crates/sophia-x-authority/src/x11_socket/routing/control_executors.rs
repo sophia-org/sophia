@@ -80,7 +80,7 @@ pub struct ControlExecutorLease {
 #[cfg(unix)]
 struct ControlExecutorHold {
     registry: ControlCompletionRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 #[cfg(unix)]
@@ -103,7 +103,7 @@ impl Drop for ControlExecutorLease {
 #[cfg(unix)]
 impl ControlCompletionRegistry {
     /// Record that a client is registered and a writer is about to start.
-    pub fn expect_writer(&self, client: XServerFrontendClientId) {
+    pub fn expect_writer(&self, client: AuthorityClientId) {
         let Ok(mut inner) = self.inner.lock() else {
             return;
         };
@@ -111,7 +111,7 @@ impl ControlCompletionRegistry {
     }
 
     /// Record that a client's writer has started.
-    pub fn writer_started(&self, client: XServerFrontendClientId) {
+    pub fn writer_started(&self, client: AuthorityClientId) {
         let Ok(mut inner) = self.inner.lock() else {
             return;
         };
@@ -124,7 +124,7 @@ impl ControlCompletionRegistry {
     ///
     /// Routing calls in flight are unaffected: while any is held, this client
     /// is still executing and nothing of its is abandoned.
-    pub fn writer_stopped(&self, client: XServerFrontendClientId) {
+    pub fn writer_stopped(&self, client: AuthorityClientId) {
         self.release_executor(client, |executors| executors.running = false);
     }
 
@@ -140,7 +140,7 @@ impl ControlCompletionRegistry {
     /// nothing to perform. `false` is a registry that could not be read, and
     /// a caller freeing a number on the strength of this must not treat that
     /// as done.
-    pub fn cancel_expected_writer(&self, client: XServerFrontendClientId) -> bool {
+    pub fn cancel_expected_writer(&self, client: AuthorityClientId) -> bool {
         self.release_executor(client, |executors| executors.expected = false)
     }
 
@@ -149,7 +149,7 @@ impl ControlCompletionRegistry {
     ///
     /// `None` means nothing could. Taking the lease is the check, so there is
     /// no gap between deciding a client has an executor and being one.
-    pub fn enter_routing(&self, client: XServerFrontendClientId) -> Option<ControlExecutorLease> {
+    pub fn enter_routing(&self, client: AuthorityClientId) -> Option<ControlExecutorLease> {
         let mut inner = self.inner.lock().ok()?;
         let executors = inner.executors.get_mut(&client)?;
         if !executors.admits() {
@@ -164,7 +164,7 @@ impl ControlCompletionRegistry {
         })
     }
 
-    fn leave_routing(&self, client: XServerFrontendClientId) {
+    fn leave_routing(&self, client: AuthorityClientId) {
         self.release_executor(client, |executors| {
             executors.routing = executors.routing.saturating_sub(1);
         });
@@ -180,7 +180,7 @@ impl ControlCompletionRegistry {
     /// established no-op; an unreadable registry is not.
     fn release_executor(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         release: impl FnOnce(&mut ControlExecutors),
     ) -> bool {
         let Ok(mut inner) = self.inner.lock() else {
@@ -198,14 +198,14 @@ impl ControlCompletionRegistry {
         true
     }
 
-    fn executing(inner: &ControlCompletions, client: XServerFrontendClientId) -> bool {
+    fn executing(inner: &ControlCompletions, client: AuthorityClientId) -> bool {
         inner
             .executors
             .get(&client)
             .is_some_and(ControlExecutors::any)
     }
 
-    fn admits(inner: &ControlCompletions, client: XServerFrontendClientId) -> bool {
+    fn admits(inner: &ControlCompletions, client: AuthorityClientId) -> bool {
         inner
             .executors
             .get(&client)

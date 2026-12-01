@@ -1,7 +1,7 @@
 //! What an adapter is given, and the whole of what it can do.
 
+use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_protocol::{DeviceId, InputEventKind, Point, SurfaceId};
-use sophia_x_authority::{XAuthorityInputDeliveryId, XServerFrontendClientId};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// can tell which connection it acted on without holding anything that acts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PrivateInputConnection {
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub admission: sophia_protocol::ClientAdmissionId,
     pub connection_generation: u64,
 }
@@ -21,7 +21,7 @@ pub struct PrivateInputConnection {
 pub struct PrivateInputAccepted {
     /// The delivery this submission will be answered against. The receipt for
     /// it arrives through the handle's delivery drain.
-    pub delivery: XAuthorityInputDeliveryId,
+    pub delivery: AuthorityInputDeliveryId,
     pub sequence: sophia_x_authority::ReadySequence,
     /// The serial Session put in the request.
     ///
@@ -171,7 +171,7 @@ impl PrivateInputSubmission {
                 held.checked_add(1)
             })
             .map_err(|_| PrivateInputSubmitError::Exhausted)?;
-        let route = sophia_x_authority::XAuthorityRoutedInput {
+        let route = sophia_protocol::AuthorityRoutedInput {
             request: sophia_protocol::RoutedInputRequest {
                 serial,
                 seat: self.runtime.seat,
@@ -184,8 +184,8 @@ impl PrivateInputSubmission {
             },
             route_lease: None,
             delivery: Some(delivery),
-            mode: sophia_x_authority::XAuthorityRoutedInputMode::Deliver,
-            origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Synthetic,
+            mode: sophia_protocol::AuthorityRoutedInputMode::Deliver,
+            origin: sophia_protocol::AuthorityRoutedInputOrigin::Synthetic,
         };
         match self.ingress.submit(&self.runtime.owner.lease(), route) {
             Ok(sequence) => Ok(PrivateInputAccepted {

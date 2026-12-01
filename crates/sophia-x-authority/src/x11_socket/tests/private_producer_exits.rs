@@ -28,7 +28,7 @@ fn interrupted_routing(point: PrivateRoutingPoint) -> InterruptedRouting {
     let sequence = runner
         .control_producer(&lease)
         .expect("its own owner")
-        .submit(&lease, configure(XServerFrontendClientId::from_raw(9000), SurfaceId::new(9000, 1), 97000))
+        .submit(&lease, configure(AuthorityClientId::from_raw(9000), SurfaceId::new(9000, 1), 97000))
         .expect("accepted");
     let store = owner.store();
     let owed_before = store.owed();
@@ -144,7 +144,7 @@ fn held_press(
         .ingress_for(&lease, client_id, DeviceId::from_raw(1))
         .expect("an ingress");
     ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(delivery), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(delivery), 272, true))
         .expect("accepted");
     let press = read_event(&mut client, 15);
     assert_eq!(press, Some(expected_button_event(true, sequence, window, 1)), "the press was delivered");
@@ -289,15 +289,15 @@ fn a_service_whose_runner_cannot_be_prepared_fails_before_its_loop_and_ends_its_
     let (registration, _channels) = private
         .broker
         .registry
-        .register_client_with_admission(XServerFrontendClientId::from_raw(7), Some(admitted(XServerFrontendClientId::from_raw(7))))
+        .register_client_with_admission(AuthorityClientId::from_raw(7), Some(admitted(AuthorityClientId::from_raw(7))))
         .expect("registers");
     private
         .broker
         .registry
-        .attach_private_lifecycle(&registration, admitted(XServerFrontendClientId::from_raw(7)))
+        .attach_private_lifecycle(&registration, admitted(AuthorityClientId::from_raw(7)))
         .expect("attaches");
     let _exposed = private
-        .ingress_for(XServerFrontendClientId::from_raw(7), DeviceId::from_raw(1))
+        .ingress_for(AuthorityClientId::from_raw(7), DeviceId::from_raw(1))
         .expect("the frontend exposes an ingress");
     let lease = owner.lease();
     let mut execution = PrivateServiceExecutionKeeper::new();
@@ -397,7 +397,7 @@ fn producers_refuse_during_collection(unwind: bool) {
     );
     let standing_while_collecting = launched.access.standing();
     let submit_while_collecting = ingress
-        .submit(&lease, button_to(SurfaceId::new(1, 1), XAuthorityInputDeliveryId::from_raw(96130), 272, true))
+        .submit(&lease, button_to(SurfaceId::new(1, 1), AuthorityInputDeliveryId::from_raw(96130), 272, true))
         .map(|_| ())
         .map_err(|refusal| format!("{refusal:?}"));
     let control_while_collecting = control
@@ -466,7 +466,7 @@ fn a_submission_is_refused_the_moment_the_exit_closes_admission_before_anything_
     // A press before the exit, to show the same ingress accepts while
     // admission is open.
     ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96150), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96150), 272, true))
         .expect("accepted while open");
     assert_eq!(read_event(&mut client, 15), Some(expected_button_event(true, sequence, window, 1)));
     let release = pause_after_admission_closed(&launched.registry);
@@ -489,7 +489,7 @@ fn a_submission_is_refused_the_moment_the_exit_closes_admission_before_anything_
     );
     let standing = launched.access.standing();
     let refused = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96152), 272, false))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96152), 272, false))
         .map(|_| ())
         .map_err(|refusal| format!("{refusal:?}"));
     let refused_control = control

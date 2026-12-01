@@ -4,7 +4,7 @@
 fn route_colormap_events(
     routing: &XServerFrontendRouteRegistry,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     let mut retained = Vec::new();

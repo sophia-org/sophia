@@ -2,7 +2,7 @@
 #[test]
 fn a_real_focus_writer_distinguishes_an_unmapped_target_from_bad_authority() {
     let surface = SurfaceId::new(252, 1);
-    let client = XServerFrontendClientId(252);
+    let client = AuthorityClientId::from_raw(252);
     let state = writer_runtime(surface);
     let namespace = NamespaceId::from_raw(252);
     let window = XResourceId::new(0x200252, 1);
@@ -42,7 +42,7 @@ fn lifecycle_writer_answer(
         command, focus: None, claim: None, completion: None,
     }).unwrap();
     let (writer, _peer) = writer_start(None, state, receiver, None, acks,
-        XServerFrontendClientId(252), windows, Arc::new(AtomicUsize::new(0)));
+        AuthorityClientId::from_raw(252), windows, Arc::new(AtomicUsize::new(0)));
     let answer = answered.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
     assert_eq!(answer.acknowledgement.transaction, command.transaction());
     assert_eq!(answer.acknowledgement.surface, command.surface());
@@ -59,7 +59,7 @@ fn a_real_writer_classifies_destruction_after_the_route_lookup() {
     state.runtime.lock().unwrap().destroy_window(
         NamespaceId::from_raw(252), XResourceId::new(0x200252, 1)).unwrap();
     for command in [
-        configure(XServerFrontendClientId(252), surface, 149).command,
+        configure(AuthorityClientId::from_raw(252), surface, 149).command,
         XAuthorityControlCommand::FocusSurface { transaction: TransactionId::from_raw(150), surface },
         XAuthorityControlCommand::WithdrawSurface { transaction: TransactionId::from_raw(151), surface },
         XAuthorityControlCommand::AdmitSurface { transaction: TransactionId::from_raw(152), surface,

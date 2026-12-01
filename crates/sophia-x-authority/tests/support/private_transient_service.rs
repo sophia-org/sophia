@@ -56,7 +56,7 @@ fn service_motion_and_axis_use_the_original_request_and_reclaim_exact_writer_rec
     for offset in 0..TRANSIENTS {
         let id = 98501 + offset;
         let axis = offset % 2 == 1;
-        let mut route = motion_to(surface, XAuthorityInputDeliveryId::from_raw(id));
+        let mut route = motion_to(surface, AuthorityInputDeliveryId::from_raw(id));
         route.request.global_position = Point { x: 2.0, y: 3.0 };
         route.request.local_position = route.request.global_position;
         route.request.time_msec = 30 + offset;
@@ -141,7 +141,7 @@ fn service_motion_and_axis_use_the_original_request_and_reclaim_exact_writer_rec
         assert_eq!(
             answer.map(|a| (a.delivery, a.outcome)),
             Some((
-                XAuthorityInputDeliveryId::from_raw(*id),
+                AuthorityInputDeliveryId::from_raw(*id),
                 XAuthorityInputDeliveryOutcome::Flushed
             ))
         );
@@ -173,7 +173,7 @@ fn execute_transient_fixture(
     id: u64,
     kind: InputEventKind,
 ) -> sophia_input_authority::RequestToken {
-    let mut route = motion_to(f.surface, XAuthorityInputDeliveryId::from_raw(id));
+    let mut route = motion_to(f.surface, AuthorityInputDeliveryId::from_raw(id));
     route.request.kind = kind;
     f.ingress.submit(&f.keeper.lease(), route).unwrap();
     let PrivatePreparedRunner {
@@ -200,7 +200,7 @@ fn execute_transient_fixture(
 
 #[test]
 fn transient_full_queue_preserves_exact_pair_token_and_accumulator_without_reselection() {
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(9652));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(9652));
     // Four original source events occupy the four actual ordered slots.
     // No fake Full return and no supplied filler capsule.
     for (id, button) in [(98600, 272), (98602, 273)] {
@@ -284,19 +284,19 @@ fn transient_full_queue_preserves_exact_pair_token_and_accumulator_without_resel
     );
     assert_eq!(
         f.channels.ordered.try_recv().unwrap().delivery(),
-        XAuthorityInputDeliveryId::from_raw(98600)
+        AuthorityInputDeliveryId::from_raw(98600)
     );
     assert_eq!(private.dispatch_one_press(), Some(true));
     for expected in [98601, 98602, 98603] {
         assert_eq!(
             f.channels.ordered.try_recv().unwrap().delivery(),
-            XAuthorityInputDeliveryId::from_raw(expected)
+            AuthorityInputDeliveryId::from_raw(expected)
         );
     }
     let capsule = f.channels.ordered.try_recv().unwrap();
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(98604)
+        AuthorityInputDeliveryId::from_raw(98604)
     );
     assert_eq!(order_pass_frames(&capsule), frames);
     assert!(Arc::ptr_eq(
@@ -325,7 +325,7 @@ fn transient_axis_smooth_and_emulated_selections_are_independent_and_accumulate_
         (3, 1 << 5, 0, vec![5]),
         (4, 0, 1 << 3, vec![5]),
     ] {
-        let mut f = prepared_ordered_fixture(XServerFrontendClientId(9660 + offset));
+        let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(9660 + offset));
         f.selections
             .lock()
             .unwrap()

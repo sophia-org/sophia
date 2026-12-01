@@ -249,7 +249,7 @@ impl XServerFrontendRouteRegistry {
 }
 
 #[cfg(unix)]
-fn x11_focus_claim_route_error(client: XServerFrontendClientId, cause: PrivateAppliedRegistryRefusal) -> XServerFrontendRouteError {
+fn x11_focus_claim_route_error(client: AuthorityClientId, cause: PrivateAppliedRegistryRefusal) -> XServerFrontendRouteError {
     let refusal = match cause {
         PrivateAppliedRegistryRefusal::AuthorityUnavailable | PrivateAppliedRegistryRefusal::RegistryUnavailable |
         PrivateAppliedRegistryRefusal::SelectionUnavailable | PrivateAppliedRegistryRefusal::PublicationUnavailable => crate::XFocusClaimRefusal::Unreachable,

@@ -6,7 +6,7 @@ fn prepared_runner_fixture() -> (
     Receiver<XAuthorityClientControlAck>,
     Receiver<XAuthorityClientInputDelivery>,
 ) {
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let durable = PrivateServiceOwner::established_over(
         &PrivateSettlementOwner::default(),
         NonZeroUsize::new(16).unwrap(),
@@ -115,7 +115,7 @@ fn prepared_runner_fixture() -> (
 fn a_prepared_runner_owns_state_before_exposing_its_real_producer() {
     let (mut runner, durable, _registration, channels, _acks, _deliveries) =
         prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let seat = SeatId::from_raw(1);
     assert_eq!(runner.seat(), seat);
     assert!(runner.frontend.as_ref().unwrap().native_owner.is_some());
@@ -140,7 +140,7 @@ fn a_prepared_runner_owns_state_before_exposing_its_real_producer() {
     ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(9000),
+            AuthorityInputDeliveryId::from_raw(9000),
             272,
             true,
         ))
@@ -170,7 +170,7 @@ fn a_prepared_runner_owns_state_before_exposing_its_real_producer() {
     assert_eq!(queued.len(), 1, "and one event reached the recipient");
     assert_eq!(
         queued[0].delivery(),
-        XAuthorityInputDeliveryId::from_raw(9000)
+        AuthorityInputDeliveryId::from_raw(9000)
     );
     let second = runner.service_turn(&durable.lease()).unwrap();
     assert_eq!(second.taken, 0);
@@ -183,7 +183,7 @@ fn a_prepared_runner_owns_state_before_exposing_its_real_producer() {
 fn native_preparation_is_retained_and_a_second_runner_cannot_replace_it() {
     let (mut runner, durable, _registration, _channels, _acks, _deliveries) =
         prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let namespace = runner.namespace();
     // The connection state this instance already carries. Attaching a second
     // one here would be refused as a different state for the same connection,
@@ -224,14 +224,14 @@ fn losing_a_prepared_runner_closes_its_producers_and_carries_its_hold() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
     ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(9001),
+            AuthorityInputDeliveryId::from_raw(9001),
             272,
             true,
         ))
@@ -241,7 +241,7 @@ fn losing_a_prepared_runner_closes_its_producers_and_carries_its_hold() {
     assert!(matches!(
         ingress.submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(9002),
+            AuthorityInputDeliveryId::from_raw(9002),
             272,
             false
         )),
@@ -270,7 +270,7 @@ fn focus_encoding_takes_input_authority_before_event_selections() {
         XByteOrder::LittleEndian,
         1,
         NamespaceId::from_raw(1),
-        XServerFrontendClientId::from_raw(1),
+        AuthorityClientId::from_raw(1),
         &selections,
         Some(&authority),
         0,
@@ -307,7 +307,7 @@ fn runner_accounts_a_routed_control_and_a_park_once_and_never_charges_idle_or_bl
         .control_producer(&_durable.lease())
         .expect("its own owner")
         .submit(&_durable.lease(), configure(
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             SurfaceId::new(9000, 1),
             91000,
         ))
@@ -331,7 +331,7 @@ fn runner_accounts_a_routed_control_and_a_park_once_and_never_charges_idle_or_bl
         .frontend()
         .submit(&_durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(91001),
+            AuthorityInputDeliveryId::from_raw(91001),
             272,
             true,
         ))
@@ -357,14 +357,14 @@ fn runner_checks_its_allowance_before_taking_accepted_work() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
     let sequence = ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(91001),
+            AuthorityInputDeliveryId::from_raw(91001),
             272,
             true,
         ))
@@ -410,14 +410,14 @@ fn unwatchable_work_finishes_accounting_without_becoming_an_effect() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
     let sequence = ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(91002),
+            AuthorityInputDeliveryId::from_raw(91002),
             272,
             true,
         ))
@@ -455,14 +455,14 @@ fn runner_charges_common_wait_and_supervision_can_end_it_independently() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
     let sequence = ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(91004),
+            AuthorityInputDeliveryId::from_raw(91004),
             272,
             true,
         ))
@@ -521,14 +521,14 @@ fn runner_failure_refuses_a_detached_producer_while_common_is_held() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
     ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(92001),
+            AuthorityInputDeliveryId::from_raw(92001),
             272,
             true,
         ))
@@ -558,7 +558,7 @@ fn runner_failure_refuses_a_detached_producer_while_common_is_held() {
                     &keeper.lease(),
                     button_to(
                         SurfaceId::new(9000, 1),
-                        XAuthorityInputDeliveryId::from_raw(92002),
+                        AuthorityInputDeliveryId::from_raw(92002),
                         272,
                         false,
                     ),
@@ -591,7 +591,7 @@ fn idle_runner_loss_closes_an_actual_connection_attached_after_preparation() {
         prepared_runner_fixture();
     let ingress = runner
         .ingress_for(&durable.lease(),
-            XServerFrontendClientId::from_raw(9000),
+            AuthorityClientId::from_raw(9000),
             DeviceId::from_raw(1),
         )
         .unwrap();
@@ -605,7 +605,7 @@ fn idle_runner_loss_closes_an_actual_connection_attached_after_preparation() {
         .lock()
         .unwrap()
         .set_input_authority(registry.input_authority.clone());
-    let context = admitted(XServerFrontendClientId::from_raw(9000));
+    let context = admitted(AuthorityClientId::from_raw(9000));
     let (mut client, mut server) = UnixStream::pair().unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(3)))
@@ -622,7 +622,7 @@ fn idle_runner_loss_closes_an_actual_connection_attached_after_preparation() {
                 client_routing: Some(registry),
             },
             X11ClientAdmissionContext {
-                listener: crate::XServerFrontendListenerId::PRIMARY,
+                listener: crate::AuthorityListenerId::PRIMARY,
                 authorization: &XServerFrontendSetupAuthorization::default(),
                 injection_policy: None,
                 admission_policy: Some(Arc::new(LifecycleSetupPolicy(context))),
@@ -667,7 +667,7 @@ fn idle_runner_loss_closes_an_actual_connection_attached_after_preparation() {
     assert!(matches!(
         ingress.submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(92003),
+            AuthorityInputDeliveryId::from_raw(92003),
             272,
             true
         )),
@@ -699,7 +699,7 @@ fn a_refused_actual_setup_returns_its_watchdog_slot() {
             client_routing: Some(registry),
         },
         X11ClientAdmissionContext {
-            listener: crate::XServerFrontendListenerId::PRIMARY,
+            listener: crate::AuthorityListenerId::PRIMARY,
             authorization: &XServerFrontendSetupAuthorization::default(),
             injection_policy: None,
                 admission_policy: None,
@@ -740,7 +740,7 @@ fn unprepared_frontend_teardown_closes_actual_setup_before_waiting_for_common() 
             .lock()
             .unwrap()
             .set_input_authority(registry.input_authority.clone());
-        let context = admitted(XServerFrontendClientId::from_raw(92010));
+        let context = admitted(AuthorityClientId::from_raw(92010));
         let (mut client, mut server) = UnixStream::pair().unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -757,7 +757,7 @@ fn unprepared_frontend_teardown_closes_actual_setup_before_waiting_for_common() 
                     client_routing: Some(registry),
                 },
                 X11ClientAdmissionContext {
-                    listener: crate::XServerFrontendListenerId::PRIMARY,
+                    listener: crate::AuthorityListenerId::PRIMARY,
                     authorization: &XServerFrontendSetupAuthorization::default(),
                     injection_policy: None,
                 admission_policy: Some(Arc::new(LifecycleSetupPolicy(context))),
@@ -823,12 +823,12 @@ fn a_terminal_step_whose_watch_refuses_is_blocked_and_keeps_its_entry() {
     // watch is installed and no step is assigned a blocked result.
     let (mut runner, durable, _registration, channels, _acks, deliveries) =
         prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let ingress = runner.ingress_for(&durable.lease(), client, DeviceId::from_raw(1)).unwrap();
     let sequence = ingress
         .submit(&durable.lease(), button_to(
             SurfaceId::new(9000, 1),
-            XAuthorityInputDeliveryId::from_raw(91004),
+            AuthorityInputDeliveryId::from_raw(91004),
             272,
             true,
         ))
@@ -846,7 +846,7 @@ fn a_terminal_step_whose_watch_refuses_is_blocked_and_keeps_its_entry() {
         .broker
         .registry
         .input_recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(91004))
+        .completion_for(AuthorityInputDeliveryId::from_raw(91004))
         .unwrap()
         .unwrap();
     assert_eq!(private.terminal.turn.len(), 1, "the decided item is owned");

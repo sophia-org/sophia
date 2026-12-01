@@ -60,7 +60,7 @@ impl XServerFrontendRouteRegistry {
         let serial = self
             .replay_serial
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let route = XAuthorityRoutedInput {
+        let route = AuthorityRoutedInput {
             request: sophia_protocol::RoutedInputRequest {
                 serial,
                 seat: memory.seat,
@@ -73,8 +73,8 @@ impl XServerFrontendRouteRegistry {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Synthetic,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Synthetic,
         };
         let Ok(stamp) = sender.stamp() else {
             // A control transition in flight: nothing is routed against a

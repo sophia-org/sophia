@@ -120,7 +120,7 @@ fn joined_evidence(seen: &CleanupSeen) -> Option<Arc<PrivateJoinEvidence>> {
 
 #[test]
 fn a_collected_connections_deferred_cleanup_is_discharged_from_its_own_facts() {
-    let f = worker_fixture(XServerFrontendClientId(9501));
+    let f = worker_fixture(AuthorityClientId::from_raw(9501));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -160,7 +160,7 @@ fn a_collected_connections_deferred_cleanup_is_discharged_from_its_own_facts() {
 
 #[test]
 fn a_panicked_worker_is_discharged_with_its_exact_payload_named_from_the_home() {
-    let f = worker_fixture(XServerFrontendClientId(9502));
+    let f = worker_fixture(AuthorityClientId::from_raw(9502));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -193,7 +193,7 @@ fn a_panicked_worker_is_discharged_with_its_exact_payload_named_from_the_home() 
 
 #[test]
 fn a_repeated_visit_answers_the_same_report_and_runs_nothing_again() {
-    let f = worker_fixture(XServerFrontendClientId(9503));
+    let f = worker_fixture(AuthorityClientId::from_raw(9503));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -218,7 +218,7 @@ fn a_stale_visit_after_a_successor_took_the_number_touches_nothing_of_the_succes
     // under the released number; whether the predecessor's lifecycle binding
     // permits re-admission is a separate boundary (the lifecycle owner's own
     // drive), exercised as a labelled fixture step below, not by the visit.
-    let f = worker_fixture(XServerFrontendClientId(9504));
+    let f = worker_fixture(AuthorityClientId::from_raw(9504));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let client = f.fixture.client;
@@ -281,7 +281,7 @@ fn a_stale_visit_after_a_successor_took_the_number_touches_nothing_of_the_succes
 
 #[test]
 fn a_visit_without_the_collections_token_refuses_and_runs_nothing() {
-    let f = worker_fixture(XServerFrontendClientId(9505));
+    let f = worker_fixture(AuthorityClientId::from_raw(9505));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -321,7 +321,7 @@ fn a_visit_without_the_collections_token_refuses_and_runs_nothing() {
 #[test]
 fn an_unrequested_undecided_or_unestablished_destruction_is_not_reinterpreted() {
     // Unrequested: the registration is alive.
-    let f = worker_fixture(XServerFrontendClientId(9506));
+    let f = worker_fixture(AuthorityClientId::from_raw(9506));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -357,7 +357,7 @@ fn an_unrequested_undecided_or_unestablished_destruction_is_not_reinterpreted() 
 
 #[test]
 fn a_worker_held_or_handed_on_without_a_custody_join_is_refused_before_any_effect() {
-    let f = worker_fixture(XServerFrontendClientId(9507));
+    let f = worker_fixture(AuthorityClientId::from_raw(9507));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -389,7 +389,7 @@ fn a_worker_held_or_handed_on_without_a_custody_join_is_refused_before_any_effec
 
 #[test]
 fn an_unreadable_fence_commits_the_obligation_but_withholds_the_namespace_cleanup() {
-    let f = worker_fixture(XServerFrontendClientId(9508));
+    let f = worker_fixture(AuthorityClientId::from_raw(9508));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -436,7 +436,7 @@ fn an_unreadable_fence_commits_the_obligation_but_withholds_the_namespace_cleanu
 
 #[test]
 fn a_poisoned_number_keyed_table_leaves_the_number_unestablished_and_is_not_retried() {
-    let f = worker_fixture(XServerFrontendClientId(9509));
+    let f = worker_fixture(AuthorityClientId::from_raw(9509));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -473,7 +473,7 @@ fn a_poisoned_number_keyed_table_leaves_the_number_unestablished_and_is_not_retr
 
 #[test]
 fn an_interruption_after_the_claim_stays_interrupted_and_owned() {
-    let f = worker_fixture(XServerFrontendClientId(9510));
+    let f = worker_fixture(AuthorityClientId::from_raw(9510));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -506,7 +506,7 @@ fn an_interruption_after_the_claim_stays_interrupted_and_owned() {
 }
 
 fn interrupted_between_lease_and_commit(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     point: PrivateDeferredCleanupPoint,
     expected_destination: &'static str,
 ) {
@@ -562,7 +562,7 @@ fn interrupted_between_lease_and_commit(
 #[test]
 fn an_interruption_after_the_lease_left_the_record_returns_it() {
     interrupted_between_lease_and_commit(
-        XServerFrontendClientId(9511),
+        AuthorityClientId::from_raw(9511),
         PrivateDeferredCleanupPoint::AfterLeaseTaken,
         "reserved",
     );
@@ -571,7 +571,7 @@ fn an_interruption_after_the_lease_left_the_record_returns_it() {
 #[test]
 fn an_interruption_after_the_destination_was_prepared_returns_both() {
     interrupted_between_lease_and_commit(
-        XServerFrontendClientId(9512),
+        AuthorityClientId::from_raw(9512),
         PrivateDeferredCleanupPoint::AfterDestinationPrepared,
         "reserved",
     );
@@ -579,7 +579,7 @@ fn an_interruption_after_the_destination_was_prepared_returns_both() {
 
 #[test]
 fn a_record_without_its_lease_refuses_before_committing_and_keeps_the_number() {
-    let f = worker_fixture(XServerFrontendClientId(9514));
+    let f = worker_fixture(AuthorityClientId::from_raw(9514));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -625,7 +625,7 @@ fn a_record_without_its_lease_refuses_before_committing_and_keeps_the_number() {
 #[test]
 fn a_refusal_after_effects_keeps_them_while_an_early_refusal_has_none() {
     // Early: refused before any effect (no join), progress empty.
-    let f = worker_fixture(XServerFrontendClientId(9513));
+    let f = worker_fixture(AuthorityClientId::from_raw(9513));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -688,7 +688,7 @@ fn a_refusal_after_effects_keeps_them_while_an_early_refusal_has_none() {
 // added, and nothing here says anything about concurrent visitors.
 #[test]
 fn review_holder_refusal_restores_the_lease_and_later_resumes_exactly_once() {
-    let f = worker_fixture(XServerFrontendClientId(9651));
+    let f = worker_fixture(AuthorityClientId::from_raw(9651));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -728,7 +728,7 @@ fn review_holder_refusal_restores_the_lease_and_later_resumes_exactly_once() {
 
 #[test]
 fn review_unreadable_home_keeps_its_poison_and_exact_join_evidence() {
-    let f = worker_fixture(XServerFrontendClientId(9652));
+    let f = worker_fixture(AuthorityClientId::from_raw(9652));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
@@ -759,7 +759,7 @@ fn review_unreadable_home_keeps_its_poison_and_exact_join_evidence() {
 #[test]
 fn review_joined_home_adds_no_store_cycle_through_the_actual_panic_payload() {
     let (store, join, custody_weak, home) = {
-        let f = worker_fixture(XServerFrontendClientId(9653));
+        let f = worker_fixture(AuthorityClientId::from_raw(9653));
         f.permit();
         let custody = custody_for(&f, &f.fixture.keeper);
         let registry = worker_registry(&f.fixture.runner);

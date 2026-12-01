@@ -5,7 +5,7 @@
 #[cfg(unix)]
 fn prepare_key_custody(
     registry: &XServerFrontendRouteRegistry,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     pending: &mut Option<PrivateDeliveryCustody>,
     next_order: &mut u64,
     notes: &mut PrivateTransactionNotes<'_>,
@@ -15,7 +15,7 @@ fn prepare_key_custody(
         notes.custody_retained = true;
         return Err(StaleRequest);
     }
-    let cell = if route.mode == XAuthorityRoutedInputMode::StateOnly {
+    let cell = if route.mode == AuthorityRoutedInputMode::StateOnly {
         // Reserved before the effect, with no invented delivery identity or
         // writer cell. The source records its explicit suppression disposition.
         None
@@ -56,7 +56,7 @@ fn resolve_and_apply_key(
     registry: &XServerFrontendRouteRegistry,
     holds: &mut Vec<PrivateHoldRecord>,
     settling: &mut Vec<PrivateSettlingRelease>,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     grant: sophia_input_authority::GrantId,
     capability: sophia_input_authority::DeviceCapability,
     native: &private_native::Owner,

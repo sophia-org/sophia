@@ -81,7 +81,7 @@ impl PrivateDeliveryObserver {
     /// delivery and then still be able to test what draining does.
     pub fn settled(
         &self,
-        delivery: XAuthorityInputDeliveryId,
+        delivery: AuthorityInputDeliveryId,
     ) -> Option<XAuthorityClientInputDelivery> {
         self.recovery.settled(delivery)
     }
@@ -93,7 +93,7 @@ impl PrivateDeliveryObserver {
     /// this is what actually shows an observation releasing something. Three
     /// answers, because an unreadable ledger is not an ended delivery: reading
     /// absence into a poisoned ledger would free everything at once.
-    pub fn state(&self, delivery: XAuthorityInputDeliveryId) -> DeliveryState {
+    pub fn state(&self, delivery: AuthorityInputDeliveryId) -> DeliveryState {
         self.recovery.delivery_state(delivery)
     }
 }

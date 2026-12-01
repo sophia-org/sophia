@@ -7,7 +7,7 @@
 
 
 #[cfg(unix)]
-fn configure(client: XServerFrontendClientId, surface: SurfaceId, transaction: u64) -> XAuthorityClientControlCommand {
+fn configure(client: AuthorityClientId, surface: SurfaceId, transaction: u64) -> XAuthorityClientControlCommand {
     XAuthorityClientControlCommand {
         client,
         command: XAuthorityControlCommand::ConfigureSurface {
@@ -28,7 +28,7 @@ fn a_control_credit_is_released_exactly_once_when_its_outcome_is_recorded() {
     // The acknowledgement helper and the credit accounting, driven directly.
     // No command is applied here; a_writer_applies_a_control_and_its_credit_is
     // _released_once drives the production writer against the real runtime.
-    let client = XServerFrontendClientId(252);
+    let client = AuthorityClientId::from_raw(252);
     let surface = SurfaceId::new(252, 1);
     let (acknowledgements, ack_receiver) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -104,7 +104,7 @@ fn a_control_credit_is_released_exactly_once_when_its_outcome_is_recorded() {
 
 #[test]
 fn a_refused_control_leaves_no_registration_to_answer_for_it() {
-    let client = XServerFrontendClientId(255);
+    let client = AuthorityClientId::from_raw(255);
     let surface = SurfaceId::new(255, 1);
     let (acknowledgements, _ack_receiver) = sync_channel(8);
     // One credit for the whole owner, so the second submit is refused.
@@ -147,7 +147,7 @@ fn a_refused_control_leaves_no_registration_to_answer_for_it() {
 
 #[test]
 fn a_registration_only_answers_to_the_registry_that_issued_it() {
-    let client = XServerFrontendClientId(256);
+    let client = AuthorityClientId::from_raw(256);
     let surface = SurfaceId::new(256, 1);
     let issuer = crate::ControlCompletionRegistry::with_capacity(2).expect("an unused origin");
     let other = crate::ControlCompletionRegistry::with_capacity(2).expect("an unused origin");
@@ -175,7 +175,7 @@ fn a_registration_only_answers_to_the_registry_that_issued_it() {
 
 #[test]
 fn an_owed_outcome_is_not_given_up_as_though_it_were_unexecuted() {
-    let client = XServerFrontendClientId(257);
+    let client = AuthorityClientId::from_raw(257);
     let surface = SurfaceId::new(257, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(2).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 16001));
@@ -211,7 +211,7 @@ fn an_owed_outcome_is_not_given_up_as_though_it_were_unexecuted() {
 
 #[test]
 fn a_poisoned_registry_answers_for_nothing_and_frees_nothing() {
-    let client = XServerFrontendClientId(258);
+    let client = AuthorityClientId::from_raw(258);
     let surface = SurfaceId::new(258, 1);
     let (acknowledgements, _ack_receiver) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -276,7 +276,7 @@ fn a_poisoned_registry_answers_for_nothing_and_frees_nothing() {
 
 #[test]
 fn a_command_queued_to_a_writer_is_never_cancelled_as_unexecuted() {
-    let client = XServerFrontendClientId(259);
+    let client = AuthorityClientId::from_raw(259);
     let surface = SurfaceId::new(259, 1);
     let (acknowledgements, _ack_receiver) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -324,7 +324,7 @@ fn a_command_queued_to_a_writer_is_never_cancelled_as_unexecuted() {
 
 #[test]
 fn a_rejected_control_leaves_no_record_behind_to_answer_again() {
-    let client = XServerFrontendClientId(260);
+    let client = AuthorityClientId::from_raw(260);
     let surface = SurfaceId::new(260, 1);
     let (acknowledgements, ack_receiver) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -357,7 +357,7 @@ fn a_rejected_control_leaves_no_record_behind_to_answer_again() {
 
 #[test]
 fn a_control_writer_records_that_its_client_has_none_when_it_stops() {
-    let client = XServerFrontendClientId(261);
+    let client = AuthorityClientId::from_raw(261);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(2).unwrap());
     let (registration, _client_channels) = broker.registry.register_client(client).unwrap();
@@ -416,7 +416,7 @@ fn a_control_writer_records_that_its_client_has_none_when_it_stops() {
 
 #[test]
 fn a_writer_that_unwinds_still_records_that_its_client_has_none() {
-    let client = XServerFrontendClientId(262);
+    let client = AuthorityClientId::from_raw(262);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(2).unwrap());
     let (registration, _channels) = broker.registry.register_client(client).unwrap();
     let routing = broker.registry.clone();
@@ -441,7 +441,7 @@ fn a_writer_that_unwinds_still_records_that_its_client_has_none() {
 fn a_recorded_outcome_is_republished_once_the_channel_drains() {
     // Registry and retry contract, driven directly. The real-writer form is
     // a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied.
-    let client = XServerFrontendClientId(263);
+    let client = AuthorityClientId::from_raw(263);
     let surface = SurfaceId::new(263, 1);
     // One slot, filled, so the writer's acknowledgement cannot be published.
     let (acknowledgements, ack_receiver) = sync_channel(1);
@@ -581,8 +581,8 @@ fn completion_ack(
 #[test]
 fn an_acknowledgement_for_another_operation_cannot_settle_this_one() {
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
-    let mine = configure(XServerFrontendClientId(301), SurfaceId::new(301, 1), 21001);
-    let theirs = configure(XServerFrontendClientId(302), SurfaceId::new(302, 1), 21002);
+    let mine = configure(AuthorityClientId::from_raw(301), SurfaceId::new(301, 1), 21001);
+    let theirs = configure(AuthorityClientId::from_raw(302), SurfaceId::new(302, 1), 21002);
     let token = accepted(&registry, mine);
     assert_eq!(
         registry.claim_execution(token),
@@ -620,7 +620,7 @@ fn an_acknowledgement_for_another_operation_cannot_settle_this_one() {
 #[test]
 fn an_established_outcome_is_not_replaced_by_a_later_contradiction() {
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
-    let command = configure(XServerFrontendClientId(303), SurfaceId::new(303, 1), 21003);
+    let command = configure(AuthorityClientId::from_raw(303), SurfaceId::new(303, 1), 21003);
     let token = accepted(&registry, command);
     assert_eq!(
         registry.claim_execution(token),
@@ -658,7 +658,7 @@ fn an_established_outcome_is_not_replaced_by_a_later_contradiction() {
 #[test]
 fn a_retired_registration_cannot_answer_for_a_later_one() {
     let registry = crate::ControlCompletionRegistry::with_capacity(1).expect("an unused origin");
-    let old = configure(XServerFrontendClientId(304), SurfaceId::new(304, 1), 21004);
+    let old = configure(AuthorityClientId::from_raw(304), SurfaceId::new(304, 1), 21004);
     // One identity left. Exhaustion is reachable only by placing the counter
     // near its end, and that setter stays here in the test rather than in
     // production src.
@@ -668,7 +668,7 @@ fn a_retired_registration_cannot_answer_for_a_later_one() {
 
     // The counter cannot advance, so registration refuses rather than issue
     // the identity it just gave away.
-    let new = configure(XServerFrontendClientId(305), SurfaceId::new(305, 1), 21005);
+    let new = configure(AuthorityClientId::from_raw(305), SurfaceId::new(305, 1), 21005);
     assert!(matches!(
         registry.register(new),
         Err((crate::ControlCompletionRefusal::Exhausted, returned))
@@ -696,12 +696,12 @@ fn an_exhausted_registry_refuses_rather_than_issue_one_identity_twice() {
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     registry.inner.lock().unwrap().next_incarnation = u64::MAX - 1;
     let first = accepted(&registry, configure(
-            XServerFrontendClientId(307),
+            AuthorityClientId::from_raw(307),
             SurfaceId::new(307, 1),
             21008,
         ));
     let second = registry.register(configure(
-        XServerFrontendClientId(308),
+        AuthorityClientId::from_raw(308),
         SurfaceId::new(308, 1),
         21009,
     ));
@@ -784,7 +784,7 @@ fn writer_start(
     control: impl Into<sophia_wake::channel::Receiver<X11RoutedControl>>,
     completion: Option<crate::ControlCompletionRegistry>,
     acknowledgements: SyncSender<XAuthorityClientControlAck>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     windows: Arc<Mutex<BTreeMap<SurfaceId, XResourceId>>>,
     priority: Arc<AtomicUsize>,
 ) -> (X11ControlWriter, std::os::unix::net::UnixStream) {
@@ -856,7 +856,7 @@ fn writer_configure_notify(peer: &mut std::os::unix::net::UnixStream, width: u16
 
 #[test]
 fn a_writer_applies_a_control_and_its_credit_is_released_once() {
-    let client = XServerFrontendClientId(290);
+    let client = AuthorityClientId::from_raw(290);
     let surface = SurfaceId::new(290, 1);
     let durable = crate::PrivateSettlementOwner::default();
     let (acknowledgements, acks) = sync_channel(2);
@@ -906,7 +906,7 @@ fn a_writer_applies_a_control_and_its_credit_is_released_once() {
 
 #[test]
 fn a_claimed_control_is_not_cancelled_out_from_under_its_writer() {
-    let client = XServerFrontendClientId(293);
+    let client = AuthorityClientId::from_raw(293);
     let surface = SurfaceId::new(293, 1);
     let durable = crate::PrivateSettlementOwner::default();
     let (acknowledgements, acks) = sync_channel(4);
@@ -991,7 +991,7 @@ fn a_claimed_control_is_not_cancelled_out_from_under_its_writer() {
 
 #[test]
 fn a_writer_refused_the_claim_produces_no_effect_and_no_outcome() {
-    let client = XServerFrontendClientId(294);
+    let client = AuthorityClientId::from_raw(294);
     let surface = SurfaceId::new(294, 1);
     let state = writer_runtime(surface);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
@@ -1082,7 +1082,7 @@ fn a_writer_refused_the_claim_produces_no_effect_and_no_outcome() {
 
 #[test]
 fn a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied() {
-    let client = XServerFrontendClientId(291);
+    let client = AuthorityClientId::from_raw(291);
     let surface = SurfaceId::new(291, 1);
     let durable = crate::PrivateSettlementOwner::default();
     // One slot, filled by a real earlier instance's rejection rather than a
@@ -1092,7 +1092,7 @@ fn a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied() {
     let (mut private, channels, _registration, _deliveries) =
         private_with_client(acknowledgements.clone(), &owner_of_durable, client, surface);
     let state = writer_runtime(surface);
-    let earlier_client = XServerFrontendClientId(292);
+    let earlier_client = AuthorityClientId::from_raw(292);
     let earlier_surface = SurfaceId::new(292, 1);
     let (earlier, _channels, _registration, _deliveries) = private_with_client(
         acknowledgements.clone(),

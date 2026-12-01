@@ -1,6 +1,7 @@
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
+use sophia_protocol::AuthorityClientId;
 use sophia_protocol::{
     MetadataDisclosure, MetadataDisclosureRule, SurfaceId, TransactionId, TrustLevel,
 };
@@ -12,7 +13,6 @@ use sophia_session::session_control::{
 use sophia_x_authority::{
     XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlAck,
     XAuthorityControlCommand, XAuthorityControlKind, XAuthorityControlOutcome,
-    XServerFrontendClientId,
 };
 
 fn surface(index: u32) -> SurfaceId {
@@ -92,7 +92,7 @@ fn control(
         },
     };
     XAuthorityClientControlCommand {
-        client: XServerFrontendClientId::from_raw(client),
+        client: AuthorityClientId::from_raw(client),
         command,
     }
 }

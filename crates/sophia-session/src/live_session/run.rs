@@ -129,7 +129,7 @@ pub(crate) fn run_persistent_xterm_session(
         .create_namespace(config.namespace_profile, config.x_groups.recipe_capabilities(
             socket_directories::ClientGroup::Shared, config.namespace_capabilities, &config.core_config_state.active().session.namespace_policy));
     let mut x_namespaces = std::collections::BTreeMap::from([
-        (sophia_x_authority::XServerFrontendListenerId::PRIMARY, x_namespace.id),
+        (sophia_protocol::AuthorityListenerId::PRIMARY, x_namespace.id),
     ]);
     let mut group_listeners = Vec::new();
     let group_layout = socket_directories::SocketDirectoryLayout::prepare(display_number)?;
@@ -139,13 +139,13 @@ pub(crate) fn run_persistent_xterm_session(
             .map_err(|_| "Sophia namespace registry lock was poisoned")?
             .create_namespace(NamespaceProfile::Confined, config.x_groups.recipe_capabilities(
                 socket_directories::ClientGroup::Confined(*id), NamespaceCapabilities::NONE, &config.core_config_state.active().session.namespace_policy));
-        let listener = sophia_x_authority::XServerFrontendListenerId(*id);
+        let listener = sophia_protocol::AuthorityListenerId(*id);
         x_namespaces.insert(listener, context.id);
         group_listeners.push((listener, path.clone(), context));
     }
     let xtest_listener = match config.x_groups.xtest {
-        Some(socket_directories::ClientGroup::Confined(id)) => sophia_x_authority::XServerFrontendListenerId(id),
-        _ => sophia_x_authority::XServerFrontendListenerId::PRIMARY,
+        Some(socket_directories::ClientGroup::Confined(id)) => sophia_protocol::AuthorityListenerId(id),
+        _ => sophia_protocol::AuthorityListenerId::PRIMARY,
     };
     // The lock role has a private policy namespace and no portal participation.
     // It does not join any X listener's namespace or change X admission.
@@ -287,8 +287,8 @@ pub(crate) fn run_persistent_xterm_session(
     let portal_fence = sophia_portal::execution_fence::PortalExecutionFence::default();
     let group_namespace = |group: socket_directories::ClientGroup| {
         let listener = match group {
-            socket_directories::ClientGroup::Shared => sophia_x_authority::XServerFrontendListenerId::PRIMARY,
-            socket_directories::ClientGroup::Confined(id) => sophia_x_authority::XServerFrontendListenerId(id),
+            socket_directories::ClientGroup::Shared => sophia_protocol::AuthorityListenerId::PRIMARY,
+            socket_directories::ClientGroup::Confined(id) => sophia_protocol::AuthorityListenerId(id),
         };
         x_namespaces.get(&listener).copied().ok_or("clipboard rule names an unavailable namespace")
     };
@@ -478,7 +478,7 @@ pub(crate) fn run_persistent_xterm_session(
         })?;
         let outcome = ack_receiver.recv_timeout(Duration::from_secs(1))?;
         let notifications = match outcome {
-            sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied {
+            sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                 notifications, ..
             } => notifications,
             outcome => {

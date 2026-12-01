@@ -1,7 +1,7 @@
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct XResolvedKeyboardInput {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     target_window: Option<XResourceId>,
     event: XAuthorityInputEvent,
 }
@@ -15,7 +15,7 @@ enum XKeyboardRouteResolution {
 
 #[cfg(unix)]
 fn resolve_x_keyboard_input(
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     surface_route: XServerFrontendSurfaceRoute,
     input_authority: &Arc<Mutex<crate::XInputAuthorityState>>,
     xkb_worker: &XkbKeyboardWorker,
@@ -25,7 +25,7 @@ fn resolve_x_keyboard_input(
     let InputEventKind::Key { keycode, pressed } = route.request.kind else {
         return Ok(XKeyboardRouteResolution::Rejected);
     };
-    let repeated = route.mode == XAuthorityRoutedInputMode::Repeat;
+    let repeated = route.mode == AuthorityRoutedInputMode::Repeat;
     if repeated && !pressed {
         return Ok(XKeyboardRouteResolution::Rejected);
     }
@@ -37,7 +37,7 @@ fn resolve_x_keyboard_input(
         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
         .keyboard_grab(surface_route.namespace)
     {
-        client = XServerFrontendClientId(grab.owner);
+        client = AuthorityClientId::from_raw(grab.owner);
         target_window = Some(if grab.owner_events && client == surface_route.client {
             surface_route.window
         } else {
@@ -85,7 +85,7 @@ fn resolve_x_keyboard_input(
         None
     };
     if let Some(grab) = passive {
-        client = XServerFrontendClientId(grab.owner);
+        client = AuthorityClientId::from_raw(grab.owner);
         target_window = Some(if grab.owner_events && client == surface_route.client {
             surface_route.window
         } else {

@@ -2,7 +2,7 @@
 // registration, recovery and native authority. No display or wire client.
 fn lifecycle_integrated_route(
     f: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> (
     XServerFrontendClientRouteRegistration,
     XServerFrontendClientRouteChannels,
@@ -36,7 +36,7 @@ fn lifecycle_integration_query_cleanup_and_issue_execute_gate() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
     let owner = f.terminal.lifecycle.clone();
-    let client = XServerFrontendClientId(7601);
+    let client = AuthorityClientId::from_raw(7601);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let gate = lifecycle_gate(&registration);
     let role = f.reservation_role(client, DeviceId::from_raw(1)).unwrap();
@@ -81,7 +81,7 @@ fn lifecycle_integration_registration_drop_under_common_only_requests() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
     let owner = f.terminal.lifecycle.clone();
-    let client = XServerFrontendClientId(7602);
+    let client = AuthorityClientId::from_raw(7602);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let gate = lifecycle_gate(&registration);
     owner
@@ -116,7 +116,7 @@ fn lifecycle_integration_old_lease_cannot_close_new_incarnation() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
     let owner = f.terminal.lifecycle.clone();
-    let client = XServerFrontendClientId(7603);
+    let client = AuthorityClientId::from_raw(7603);
     f.admission_participant()
         .admit(client, admitted(client))
         .unwrap();
@@ -145,13 +145,13 @@ fn lifecycle_integration_capacity_refusal_does_not_publish_binding() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
     for n in 0..16 {
-        let client = XServerFrontendClientId(7700 + n);
+        let client = AuthorityClientId::from_raw(7700 + n);
         f.admission_participant()
             .admit(client, admitted(client))
             .unwrap();
     }
     for n in 0..32 {
-        let client = XServerFrontendClientId(7800 + n);
+        let client = AuthorityClientId::from_raw(7800 + n);
         assert_eq!(
             f.admission_participant().admit(client, admitted(client)),
             Err(PrivateAdmissionRefusal::ClientRecordsExhausted)
@@ -176,7 +176,7 @@ fn lifecycle_integration_zero_hold_debt_survives_handle_and_durable_handover() {
     let durable = f.durable.clone();
     let owner = f.terminal.lifecycle.clone();
     for n in 0..3 {
-        let client = XServerFrontendClientId(7900 + n);
+        let client = AuthorityClientId::from_raw(7900 + n);
         f.admission_participant()
             .admit(client, admitted(client))
             .unwrap();
@@ -203,7 +203,7 @@ fn lifecycle_integration_poison_is_unavailable_not_settled() {
     let f = private_for_roles(&service_keeper);
     let durable = f.durable.clone();
     let owner = f.terminal.lifecycle.clone();
-    let client = XServerFrontendClientId(7606);
+    let client = AuthorityClientId::from_raw(7606);
     f.admission_participant()
         .admit(client, admitted(client))
         .unwrap();
@@ -228,7 +228,7 @@ fn lifecycle_integration_poison_is_unavailable_not_settled() {
 fn lifecycle_integration_recovery_closure_runs_without_delivery_receipt() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
-    let client = XServerFrontendClientId(7607);
+    let client = AuthorityClientId::from_raw(7607);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let owner = f.terminal.lifecycle.clone();
     let gate = lifecycle_gate(&registration);
@@ -270,7 +270,7 @@ fn lifecycle_integration_query_owner_finish_and_drop_do_not_repeat_cleanup() {
         .lock()
         .unwrap()
         .set_input_authority(f.broker.registry.input_authority.clone());
-    let client = XServerFrontendClientId(7608);
+    let client = AuthorityClientId::from_raw(7608);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let owner = f.terminal.lifecycle.clone();
     let gate = lifecycle_gate(&registration);
@@ -314,7 +314,7 @@ fn lifecycle_integration_query_owner_finish_and_drop_do_not_repeat_cleanup() {
 
 #[test]
 fn lifecycle_integration_native_hold_debt_is_not_query_cleanup() {
-    let client = XServerFrontendClientId(7609);
+    let client = AuthorityClientId::from_raw(7609);
     let surface = SurfaceId::new(7609, 1);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { keeper, runner, ingress, channels, registration, .. } = &mut fixture;
@@ -379,7 +379,7 @@ fn lifecycle_integration_actual_setup_both_orders_closes_exact_query_owner() {
             .lock()
             .unwrap()
             .set_input_authority(registry.input_authority.clone());
-        let context = admitted(XServerFrontendClientId(7610));
+        let context = admitted(AuthorityClientId::from_raw(7610));
         let (mut client, mut server) = UnixStream::pair().unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -396,7 +396,7 @@ fn lifecycle_integration_actual_setup_both_orders_closes_exact_query_owner() {
                     client_routing: Some(registry),
                 },
                 X11ClientAdmissionContext {
-                    listener: crate::XServerFrontendListenerId::PRIMARY,
+                    listener: crate::AuthorityListenerId::PRIMARY,
                     authorization: &XServerFrontendSetupAuthorization::default(),
                     injection_policy: None,
                 admission_policy: Some(Arc::new(LifecycleSetupPolicy(context))),
@@ -469,8 +469,8 @@ fn lifecycle_integration_namespace_revocation_retains_exact_native_cleanup() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
     let owner = f.terminal.lifecycle.clone();
-    let first = XServerFrontendClientId(7611);
-    let other = XServerFrontendClientId(7612);
+    let first = AuthorityClientId::from_raw(7611);
+    let other = AuthorityClientId::from_raw(7612);
     let (a, _ca) = lifecycle_integrated_route(&f, first);
     let (b, _cb) = lifecycle_integrated_route(&f, other);
     let ga = lifecycle_gate(&a);
@@ -503,8 +503,8 @@ fn lifecycle_integration_live_origin_cannot_resolve_a_closing_recipient() {
     let f = private_for_roles(&service_keeper);
     let registry = &f.broker.registry;
     let namespace = NamespaceId::from_raw(7613);
-    let sender = XServerFrontendClientId(7613);
-    let recipient = XServerFrontendClientId(7614);
+    let sender = AuthorityClientId::from_raw(7613);
+    let recipient = AuthorityClientId::from_raw(7614);
     let mut registrations = Vec::new();
     for client in [sender, recipient] {
         let admission = namespaced(client, namespace);
@@ -580,7 +580,7 @@ fn lifecycle_integration_actual_setup_binds_before_its_first_fallible_attachment
     let registry = private.broker.registry.clone();
 
     // The one lease, taken by a connection that keeps it.
-    let first = XServerFrontendClientId(8481);
+    let first = AuthorityClientId::from_raw(8481);
     let (held, _held_channels) = registry
         .register_client_with_admission(first, Some(admitted(first)))
         .expect("a place and a row");
@@ -594,7 +594,7 @@ fn lifecycle_integration_actual_setup_binds_before_its_first_fallible_attachment
         .lock()
         .unwrap()
         .set_input_authority(registry.input_authority.clone());
-    let context = admitted(XServerFrontendClientId(8482));
+    let context = admitted(AuthorityClientId::from_raw(8482));
     let (mut client, mut server) = UnixStream::pair().unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(3)))
@@ -613,7 +613,7 @@ fn lifecycle_integration_actual_setup_binds_before_its_first_fallible_attachment
                 client_routing: Some(registry),
             },
             X11ClientAdmissionContext {
-                listener: crate::XServerFrontendListenerId::PRIMARY,
+                listener: crate::AuthorityListenerId::PRIMARY,
                 authorization: &XServerFrontendSetupAuthorization::default(),
                 injection_policy: None,
                 admission_policy: Some(Arc::new(LifecycleSetupPolicy(context))),
@@ -671,7 +671,7 @@ fn lifecycle_integration_actual_setup_binds_before_its_first_fallible_attachment
 fn lifecycle_integration_close_wakes_a_parked_connection() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
-    let client = XServerFrontendClientId(7631);
+    let client = AuthorityClientId::from_raw(7631);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let gate = lifecycle_gate(&registration);
 
@@ -703,7 +703,7 @@ fn lifecycle_integration_close_wakes_a_parked_connection() {
 fn lifecycle_integration_a_new_incarnation_does_not_inherit_a_departed_wake() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let f = private_for_roles(&service_keeper);
-    let client = XServerFrontendClientId(7632);
+    let client = AuthorityClientId::from_raw(7632);
     let (registration, _channels) = lifecycle_integrated_route(&f, client);
     let gate = lifecycle_gate(&registration);
     let departed = crate::ConnectionNotifier::new().unwrap();
@@ -716,7 +716,7 @@ fn lifecycle_integration_a_new_incarnation_does_not_inherit_a_departed_wake() {
     // than cleared, so the next connection can park at all -- inheriting the
     // old one would leave the new client unable to register and silently
     // unwakeable.
-    let (next, _channels) = lifecycle_integrated_route(&f, XServerFrontendClientId(7633));
+    let (next, _channels) = lifecycle_integrated_route(&f, AuthorityClientId::from_raw(7633));
     let next_gate = lifecycle_gate(&next);
     let fresh = crate::ConnectionNotifier::new().unwrap();
     assert!(

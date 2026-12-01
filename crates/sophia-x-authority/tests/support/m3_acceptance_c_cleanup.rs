@@ -871,8 +871,8 @@ fn c_indeterminate_send() {
     let (unknown_surface, unknown_sequence, unknown_ingress) =
         focus_window(&unknown, &mut unknown_peer, 0x320a01, 12051);
     let unknown_client = unknown_custody.cleanup_record().client;
-    let press = XAuthorityInputDeliveryId::from_raw(12080);
-    let release = XAuthorityInputDeliveryId::from_raw(12081);
+    let press = AuthorityInputDeliveryId::from_raw(12080);
+    let release = AuthorityInputDeliveryId::from_raw(12081);
     unknown_ingress
         .submit(
             &unknown.owner.lease(),
@@ -947,7 +947,7 @@ fn c_indeterminate_send() {
     // admission minted, with no copy of the capsule left to send again.
     let retained_release = phases
         .iter()
-        .find(|seen| seen.delivery == Some(XAuthorityInputDeliveryId::from_raw(12081)))
+        .find(|seen| seen.delivery == Some(AuthorityInputDeliveryId::from_raw(12081)))
         .unwrap_or_else(|| panic!("the release this case submitted is retained: {phases:?}"));
     assert_eq!(
         retained_release.dispatch,

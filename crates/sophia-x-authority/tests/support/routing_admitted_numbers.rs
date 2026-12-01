@@ -16,7 +16,7 @@ fn an_unreadable_boundary_still_stops_the_worker_it_admitted() {
     // BOTH ENTRY POINTS ARE EXERCISED, because the bug was reachable through
     // each: the custody's own departure and a context's.
     for through_context in [false, true] {
-        let client = XServerFrontendClientId(if through_context { 9010 } else { 9009 });
+        let client = AuthorityClientId::from_raw(if through_context { 9010 } else { 9009 });
         let f = worker_fixture(client);
         f.permit();
         let custody = custody_for(&f, &f.fixture.keeper);
@@ -81,7 +81,7 @@ fn a_repeated_departure_ask_does_not_go_back_to_the_worker_slot() {
     // slot again would spend a second decision on a connection that has one --
     // and would wait for a slot somebody else may be holding, which is what
     // this control makes true while it asks.
-    let f = worker_fixture(XServerFrontendClientId(9008));
+    let f = worker_fixture(AuthorityClientId::from_raw(9008));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let starting = custody.prepare_control().expect("its own owner");
@@ -136,7 +136,7 @@ fn a_start_admitted_before_departure_still_cannot_spawn_after_it() {
     // that order, through the connection's own admission boundary and the
     // approved startup transaction, so the worker-slot decision is what has to
     // refuse.
-    let f = worker_fixture(XServerFrontendClientId(9011));
+    let f = worker_fixture(AuthorityClientId::from_raw(9011));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
@@ -193,7 +193,7 @@ fn a_number_is_not_free_because_its_row_went() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9101);
+    let client = AuthorityClientId::from_raw(9101);
     let (registration, channels) = private
         .broker
         .registry
@@ -240,7 +240,7 @@ fn a_number_is_not_free_because_its_row_went() {
     );
 
     // AND A DIFFERENT NUMBER IS UNAFFECTED.
-    let neighbour = XServerFrontendClientId(9102);
+    let neighbour = AuthorityClientId::from_raw(9102);
     let (other, _other_channels) = private
         .broker
         .registry
@@ -304,7 +304,7 @@ fn a_number_stays_held_while_its_endings_effects_run() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9103);
+    let client = AuthorityClientId::from_raw(9103);
     let (registration, _channels) = private
         .broker
         .registry
@@ -363,7 +363,7 @@ fn a_number_stays_held_while_its_endings_effects_run() {
         // control is holding, so dropping it inline would be this thread
         // waiting for a lock it holds itself -- which would look exactly like
         // the queueing this asserts does not happen.
-        let neighbour = XServerFrontendClientId(9104);
+        let neighbour = AuthorityClientId::from_raw(9104);
         let admitted_neighbour =
             registry.register_client_with_admission(neighbour, Some(admitted(neighbour)));
         let neighbour_ok = admitted_neighbour.is_ok();
@@ -410,7 +410,7 @@ fn a_number_whose_ending_could_not_finish_stays_held() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9105);
+    let client = AuthorityClientId::from_raw(9105);
     let (registration, _channels) = private
         .broker
         .registry
@@ -463,7 +463,7 @@ fn an_old_senders_failure_does_not_remove_the_connection_that_took_its_number() 
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9106);
+    let client = AuthorityClientId::from_raw(9106);
     let (registration, channels) = private
         .broker
         .registry
@@ -554,7 +554,7 @@ fn a_stale_cleanup_request_does_not_run_against_the_successor() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9107);
+    let client = AuthorityClientId::from_raw(9107);
     let (registration, _channels) = private
         .broker
         .registry
@@ -636,7 +636,7 @@ fn a_refused_publication_changes_nothing_under_the_number_it_could_not_take() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9109);
+    let client = AuthorityClientId::from_raw(9109);
     let (registration, channels) = private
         .broker
         .registry
@@ -744,7 +744,7 @@ fn a_successor_admitted_after_the_release_has_only_its_own_state() {
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
     let registry = &private.broker.registry;
-    let client = XServerFrontendClientId(9111);
+    let client = AuthorityClientId::from_raw(9111);
     let namespace = admitted(client).namespace.id;
     let window = XResourceId::new(0x9111, 1);
     let selection = 0x9111;
@@ -950,7 +950,7 @@ fn two_attempts_at_one_number_cannot_both_have_it() {
     let keeper = service_owner(&durable, 8);
     let private = private_over(&keeper, 8);
     let registry = private.broker.registry.clone();
-    let client = XServerFrontendClientId(9112);
+    let client = AuthorityClientId::from_raw(9112);
 
     let (first, second) = std::thread::scope(|scope| {
         let contender = registry.clone();
@@ -1013,7 +1013,7 @@ fn an_operation_view_ending_does_not_give_the_number_back() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9113);
+    let client = AuthorityClientId::from_raw(9113);
     let (registration, channels) = private
         .broker
         .registry
@@ -1064,11 +1064,11 @@ fn a_refused_attempt_at_an_excluded_number_consumes_no_place() {
     let keeper = service_owner(&durable, 3);
     let private = private_over(&keeper, 3);
     let registry = &private.broker.registry;
-    let first = XServerFrontendClientId(9114);
+    let first = AuthorityClientId::from_raw(9114);
     let (held, channels) = registry
         .register_client_with_admission(first, Some(admitted(first)))
         .expect("the first of three");
-    let second = XServerFrontendClientId(9115);
+    let second = AuthorityClientId::from_raw(9115);
     let (_second, _second_channels) = registry
         .register_client_with_admission(second, Some(admitted(second)))
         .expect("the second of three");
@@ -1102,7 +1102,7 @@ fn a_refused_attempt_at_an_excluded_number_consumes_no_place() {
     }
 
     // THE THIRD PLACE IS STILL THERE.
-    let third = XServerFrontendClientId(9116);
+    let third = AuthorityClientId::from_raw(9116);
     let (_third, _third_channels) = registry
         .register_client_with_admission(third, Some(admitted(third)))
         .expect("the third of three");
@@ -1112,7 +1112,7 @@ fn a_refused_attempt_at_an_excluded_number_consumes_no_place() {
     // capacity runs out first is this service's own arrangement -- here the
     // publication home's -- and the point is that it runs out at the fourth
     // and not at the third.
-    let fourth = XServerFrontendClientId(9117);
+    let fourth = AuthorityClientId::from_raw(9117);
     let saturated = registry
         .register_client_with_admission(fourth, Some(admitted(fourth)))
         .err()
@@ -1141,7 +1141,7 @@ fn a_refused_attempt_at_an_excluded_number_consumes_no_place() {
 /// still holds its record. What is asserted is the number's standing
 /// afterwards and what a successor is told -- not that the effect ran.
 fn an_ending_that_could_not(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     poison: impl FnOnce(&XServerFrontendRouteRegistry),
 ) {
     let durable = PrivateSettlementOwner::default();

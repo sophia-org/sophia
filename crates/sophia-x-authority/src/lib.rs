@@ -68,12 +68,14 @@ pub use dispatch::*;
 pub use drawing::*;
 pub use event::*;
 pub use explicit_pointer_grab::*;
+// The contract records live in sophia-protocol; callers import them there.
 pub use focus_events::*;
 pub use font::*;
 pub use frontend_config::*;
 pub use frontend_types::*;
 pub use ready_stream::*;
 pub use software::geometry::arc::XArc;
+pub(crate) use sophia_protocol::authority::*;
 pub use synthetic_executor::*;
 
 /// Whether the operator asked to watch protocol traffic.

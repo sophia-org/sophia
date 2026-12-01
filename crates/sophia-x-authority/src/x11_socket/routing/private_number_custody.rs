@@ -163,7 +163,7 @@ enum PrivateNumberRefusal {
 #[cfg_attr(not(test), allow(dead_code))] // Held by a caller no production site has yet.
 struct PrivateNumberRight {
     occupancy: PrivateNumberOccupancy,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     incarnation: std::sync::Weak<std::sync::OnceLock<PrivateAppliedClientState>>,
 }
 
@@ -171,7 +171,7 @@ struct PrivateNumberRight {
 #[cfg(unix)]
 #[derive(Clone)]
 pub(crate) struct PrivateNumberOccupancy {
-    held: Arc<Mutex<BTreeMap<XServerFrontendClientId, PrivateNumberClaim>>>,
+    held: Arc<Mutex<BTreeMap<AuthorityClientId, PrivateNumberClaim>>>,
 }
 
 #[cfg(unix)]
@@ -197,7 +197,7 @@ impl PrivateNumberOccupancy {
     /// it.
     fn claim(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         incarnation: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
     ) -> Result<PrivateNumberRight, PrivateNumberRefusal> {
         let Ok(mut held) = self.held.lock() else {
@@ -221,7 +221,7 @@ impl PrivateNumberOccupancy {
     }
 
     /// What is known about this number, if anything holds it.
-    fn state_of(&self, client: XServerFrontendClientId) -> Option<PrivateNumberStanding> {
+    fn state_of(&self, client: AuthorityClientId) -> Option<PrivateNumberStanding> {
         let held = self.held.lock().ok()?;
         held.get(&client).map(|claim| claim.standing)
     }

@@ -18,7 +18,7 @@ impl PrivateXServerFrontend {
     pub(crate) fn submit(
         &self,
         service: &PrivateServiceLease<'_>,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
     ) -> Result<crate::ReadySequence, PrivateSendError> {
         self.ingress().submit(service, route)
     }
@@ -52,7 +52,7 @@ impl PrivateXServerFrontend {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn ingress_for(
         &mut self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
     ) -> Result<PrivateIngress, PrivateAdmissionRefusal> {
         self.ingress_for_admission(client, device, None)
@@ -60,7 +60,7 @@ impl PrivateXServerFrontend {
 
     pub(crate) fn ingress_for_admission(
         &mut self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: Option<sophia_protocol::ClientAdmissionId>,
     ) -> Result<PrivateIngress, PrivateAdmissionRefusal> {

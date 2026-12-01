@@ -9,9 +9,9 @@ struct RouteLeaseOutbox {
 
 #[cfg(unix)]
 struct RouteLeaseOutboxState {
-    sender: Option<sophia_wake::SignalSender<XAuthorityRouteLeaseUpdate>>,
+    sender: Option<sophia_wake::SignalSender<AuthorityRouteLeaseUpdate>>,
     capacity: usize,
-    pending: VecDeque<XAuthorityRouteLeaseUpdate>,
+    pending: VecDeque<AuthorityRouteLeaseUpdate>,
     reserved: usize,
     disconnected: bool,
     accepted: u64,
@@ -28,7 +28,7 @@ struct RouteLeaseReservation {
 #[cfg(unix)]
 impl RouteLeaseOutbox {
     fn new(
-        sender: Option<sophia_wake::SignalSender<XAuthorityRouteLeaseUpdate>>,
+        sender: Option<sophia_wake::SignalSender<AuthorityRouteLeaseUpdate>>,
         capacity: usize,
     ) -> Self {
         Self {
@@ -82,7 +82,7 @@ impl RouteLeaseOutbox {
 impl RouteLeaseReservation {
     fn commit(
         mut self,
-        update: XAuthorityRouteLeaseUpdate,
+        update: AuthorityRouteLeaseUpdate,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut state = self
             .outbox

@@ -99,12 +99,10 @@ fn prepare_bundle(
         device: file,
         import_formats: formats
             .into_iter()
-            .map(
-                |row| sophia_x_authority::XServerFrontendDmaBufImportFormat {
-                    format: row.format,
-                    modifiers: row.modifiers,
-                },
-            )
+            .map(|row| sophia_protocol::AuthorityDmaBufImportFormat {
+                format: row.format,
+                modifiers: row.modifiers,
+            })
             .collect(),
     });
     Bundle::new(generation, provider, Some(Arc::new(allocator)))

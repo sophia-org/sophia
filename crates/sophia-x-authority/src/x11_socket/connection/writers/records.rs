@@ -11,7 +11,7 @@
 fn x11_surface_geometry_records(
     byte_order: XByteOrder,
     event_sequence: u16,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     geometry: Rect,
     admit: bool,
@@ -136,7 +136,7 @@ fn x11_surface_geometry_records(
 fn x11_presentation_property_records(
     byte_order: XByteOrder,
     sequence: u16,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     changed: &[crate::XAtom],
     selections: &XCoreEventSelectionState,

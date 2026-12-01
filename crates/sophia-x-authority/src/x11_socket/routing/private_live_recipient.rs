@@ -25,7 +25,7 @@ impl PrivateDeliveryCustody {
             ),
             Some(PrivatePendingDelivery::Unwrapped { emission, .. }) => (
                 emission.delivery(),
-                XServerFrontendClientId::from_raw(emission.connection().recipient),
+                AuthorityClientId::from_raw(emission.connection().recipient),
                 emission.endpoint(),
             ),
             None => return,

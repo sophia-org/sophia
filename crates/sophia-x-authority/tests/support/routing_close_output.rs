@@ -11,7 +11,7 @@ fn a_close_ends_the_socket_without_the_output_lock_it_may_be_stalled_under() {
     // (e) Ending a connection must not need the mutex a stalled write holds --
     // that is exactly when ending it is what is needed. The lock is held here
     // for the whole close.
-    let client = XServerFrontendClientId(7741);
+    let client = AuthorityClientId::from_raw(7741);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77410, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -49,7 +49,7 @@ fn a_close_under_a_held_claim_transfers_a_deferral_rather_than_an_answer() {
     // claim it holds. Counting it as an answer would tell a caller the
     // admission was settled when what actually happened is that someone else
     // now owes the report.
-    let client = XServerFrontendClientId(7761);
+    let client = AuthorityClientId::from_raw(7761);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77610, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -60,7 +60,7 @@ fn a_close_under_a_held_claim_transfers_a_deferral_rather_than_an_answer() {
     }
 
     // A real execution claim on this exact delivery, taken the ordinary way.
-    let delivery = XAuthorityInputDeliveryId::from_raw(77610);
+    let delivery = AuthorityInputDeliveryId::from_raw(77610);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
         ExecutionClaim::Claimed,
@@ -90,11 +90,11 @@ fn a_close_under_a_held_claim_transfers_a_deferral_rather_than_an_answer() {
 fn a_close_does_not_answer_a_capsule_belonging_to_another_endpoint() {
     // (d) This socket ending says nothing about another endpoint's recipient,
     // so a refused capsule is carried out still held rather than answered.
-    let client = XServerFrontendClientId(7751);
+    let client = AuthorityClientId::from_raw(7751);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77510, 272, true);
 
-    let other = XServerFrontendClientId(7752);
+    let other = AuthorityClientId::from_raw(7752);
     let other_window = XResourceId::new(0x307752, 1);
     let (other_registration, _other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -196,7 +196,7 @@ fn a_close_does_not_answer_a_capsule_belonging_to_another_endpoint() {
     };
     assert_eq!(
         held.delivery().delivery(),
-        XAuthorityInputDeliveryId::from_raw(77512)
+        AuthorityInputDeliveryId::from_raw(77512)
     );
     assert_eq!(
         held.cause(),
@@ -215,7 +215,7 @@ fn a_close_retains_the_exact_capsule_when_the_authority_cannot_answer() {
     // The ordinary Refused branch: the authority takes nothing, so the close
     // consumes nothing. The capsule stays whole -- same completion, same
     // finalizer, same encoded bytes -- and its cell stays unanswered.
-    let client = XServerFrontendClientId(7781);
+    let client = AuthorityClientId::from_raw(7781);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77810, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -242,7 +242,7 @@ fn a_close_retains_the_exact_capsule_when_the_authority_cannot_answer() {
     let capsule = owner.queue.try_recv().expect("the actual queued source press");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(77810)
+        AuthorityInputDeliveryId::from_raw(77810)
     );
     assert!(Arc::ptr_eq(&cell, &capsule.finalizer().unwrap().completion));
     assert_eq!(Arc::strong_count(capsule.finalizer().unwrap()), 1);
@@ -293,7 +293,7 @@ fn a_close_retains_the_exact_capsule_when_the_authority_cannot_answer() {
     let retained = held.delivery();
     assert_eq!(
         retained.delivery(),
-        XAuthorityInputDeliveryId::from_raw(77810)
+        AuthorityInputDeliveryId::from_raw(77810)
     );
     assert!(Arc::ptr_eq(&cell, &retained.finalizer().unwrap().completion));
     assert!(Arc::ptr_eq(
@@ -327,7 +327,7 @@ fn a_close_offers_the_end_of_a_connection_whatever_caused_it() {
         X11OrderedCloseCause::PreparationFailed,
         X11OrderedCloseCause::SupervisorStopped,
     ] {
-        let client = XServerFrontendClientId(7791);
+        let client = AuthorityClientId::from_raw(7791);
         let mut f = prepared_ordered_fixture(client);
         attempt_run(&mut f, 77910, 272, true);
         let private = f.runner.frontend.as_mut().unwrap();
@@ -356,7 +356,7 @@ fn a_quiet_close_keeps_its_receiver_until_the_producers_are_actually_gone() {
     // An empty queue is not a stopped producer. While a sender for it is held
     // anywhere, a later capsule can still arrive, so a close that treated
     // Empty as the end would drop the receiver and lose whatever came next.
-    let client = XServerFrontendClientId(7801);
+    let client = AuthorityClientId::from_raw(7801);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78010, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -446,7 +446,7 @@ fn an_unusable_output_is_not_reported_as_an_empty_queue() {
     // Idle says there was nothing to do. An output this connection cannot take
     // says the opposite: something is owed and cannot be done. A caller told
     // the first would stop asking.
-    let client = XServerFrontendClientId(7811);
+    let client = AuthorityClientId::from_raw(7811);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78110, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -493,7 +493,7 @@ fn a_started_close_cannot_be_served_normally_again() {
     // the real finalizer -- a failure manufactured by a forbidden write,
     // recorded ahead of the ending the close was establishing. Two owners of
     // one admission is the whole problem.
-    let client = XServerFrontendClientId(7821);
+    let client = AuthorityClientId::from_raw(7821);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78210, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -538,11 +538,11 @@ fn a_close_reports_backpressure_rather_than_retaining_past_its_bound() {
     // Retention has to come from what is being retained. Growing the store
     // while holding custody is not reservation: it is finding out at the worst
     // moment that there was no room.
-    let client = XServerFrontendClientId(7831);
+    let client = AuthorityClientId::from_raw(7831);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78310, 272, true);
 
-    let other = XServerFrontendClientId(7832);
+    let other = AuthorityClientId::from_raw(7832);
     let other_window = XResourceId::new(0x307832, 1);
     let (other_registration, _other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -617,7 +617,7 @@ fn a_close_reports_backpressure_rather_than_retaining_past_its_bound() {
         f.ingress
             .submit(&f.keeper.lease(), button_to(
                 f.surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 true,
             ))
@@ -729,7 +729,7 @@ fn an_unterminated_close_publishes_nothing_and_a_real_retry_publishes_once() {
     // would silently exercise the happy path while looking like it covered
     // both. The refused termination is written directly instead. The retry
     // below is real: it calls the actual shutdown on the actual socket.
-    let client = XServerFrontendClientId(7841);
+    let client = AuthorityClientId::from_raw(7841);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78410, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -822,7 +822,7 @@ fn a_close_stops_retrying_a_termination_that_keeps_refusing() {
     // The retry is bounded. A close that kept asking forever is one that never
     // finishes, and whoever is waiting for this connection to end waits with
     // it. Staged at the state, as above.
-    let client = XServerFrontendClientId(7851);
+    let client = AuthorityClientId::from_raw(7851);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78510, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -930,7 +930,7 @@ fn a_serving_owner_holds_its_connections_permission_not_one_of_its_own() {
     // frame -- is the branch this host gives me no honest way to reach, so
     // what this pins is the wiring: bar through the owner's own handle and
     // every writer of that socket is stopped.
-    let client = XServerFrontendClientId(7861);
+    let client = AuthorityClientId::from_raw(7861);
     let f = prepared_ordered_fixture(client);
     let (socket, _peer) = UnixStream::pair().expect("a socket pair");
     let output = X11ClientOutput::shared(socket, 0);
@@ -992,7 +992,7 @@ fn an_ordered_step_yields_to_control_and_acts_on_being_stopped() {
     // Taking the raw lock skipped two things every other non-control writer
     // observes: the control-priority yield, and this writer's own stop. A stop
     // nothing acts on makes a join unbounded however carefully it was set.
-    let client = XServerFrontendClientId(7871);
+    let client = AuthorityClientId::from_raw(7871);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78710, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -1016,8 +1016,8 @@ fn an_ordered_step_yields_to_control_and_acts_on_being_stopped() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -1098,7 +1098,7 @@ fn a_stop_set_while_waiting_for_the_output_is_seen_before_taking_custody() {
     // serialization. This closes it from the other side: the stop is set while
     // the owner is blocked on the mutex, so it can only be seen by asking
     // again under the guard.
-    let client = XServerFrontendClientId(7881);
+    let client = AuthorityClientId::from_raw(7881);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 78810, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -1122,8 +1122,8 @@ fn a_stop_set_while_waiting_for_the_output_is_seen_before_taking_custody() {
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1

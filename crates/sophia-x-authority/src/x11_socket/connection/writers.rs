@@ -363,7 +363,7 @@ fn spawn_x11_protocol_event_writer(
     output_wire: Arc<X11WirePermission>,
     byte_order: XByteOrder,
     sequence: Arc<AtomicU16>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     receiver: impl Into<X11ProtocolReceiver>,
 ) -> Result<X11ProtocolEventWriter, X11SetupSocketError> {
     let receiver = receiver.into();
@@ -429,7 +429,7 @@ fn spawn_x11_protocol_event_writer(
 }
 
 #[cfg(unix)]
-fn trace_written_selection_event(client: XServerFrontendClientId, event: XClientEvent) {
+fn trace_written_selection_event(client: AuthorityClientId, event: XClientEvent) {
     if std::env::var_os("SOPHIA_LIVE_SESSION_DIAGNOSTIC").is_none() {
         return;
     }

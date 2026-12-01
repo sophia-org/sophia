@@ -11,9 +11,9 @@
 fn separate_ordered_sender(
     private: &mut crate::PrivateXServerFrontend,
     ingress: &mut crate::PrivateIngress,
-    recipient: XServerFrontendClientId,
+    recipient: AuthorityClientId,
 ) -> (XServerFrontendClientRouteRegistration, XServerFrontendClientRouteChannels) {
-    let sender = XServerFrontendClientId(recipient.raw() + 50_000);
+    let sender = AuthorityClientId::from_raw(recipient.raw() + 50_000);
     let context = namespaced(sender, NamespaceId::from_raw(recipient.raw()));
     let registry = &private.broker.registry;
     let (registration, channels) = registry
@@ -31,7 +31,7 @@ fn a_join_leaves_the_source_obligation_alone_so_a_later_press_still_runs() {
     // installs a second source obligation and leaves it retained on the
     // disagreement the source reports, and the third press is then refused
     // WrongPhase for a phase the executor put there itself.
-    let client = XServerFrontendClientId(2401);
+    let client = AuthorityClientId::from_raw(2401);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -61,7 +61,7 @@ fn a_join_leaves_the_source_obligation_alone_so_a_later_press_still_runs() {
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 true,
             ))
@@ -85,7 +85,7 @@ fn a_join_leaves_the_source_obligation_alone_so_a_later_press_still_runs() {
         .expect("the first press owes its recipient an event");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(2401)
+        AuthorityInputDeliveryId::from_raw(2401)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(private.terminal.holds.len(), 1);
@@ -120,7 +120,7 @@ fn a_join_leaves_the_source_obligation_alone_so_a_later_press_still_runs() {
         .expect("a different button still presses: the join left no phase behind it");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(2403)
+        AuthorityInputDeliveryId::from_raw(2403)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(
@@ -132,8 +132,8 @@ fn a_join_leaves_the_source_obligation_alone_so_a_later_press_still_runs() {
 
 #[test]
 fn an_ordered_press_binds_its_delivery_to_the_client_that_receives_it() {
-    let client = XServerFrontendClientId(992);
-    let delivery = XAuthorityInputDeliveryId::from_raw(992);
+    let client = AuthorityClientId::from_raw(992);
+    let delivery = AuthorityInputDeliveryId::from_raw(992);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -188,7 +188,7 @@ fn an_ordered_press_binds_its_delivery_to_the_client_that_receives_it() {
         .expect("the press reached the client's queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(992)
+        AuthorityInputDeliveryId::from_raw(992)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(
@@ -225,9 +225,9 @@ fn an_ordered_press_binds_its_delivery_to_the_client_that_receives_it() {
 
 #[test]
 fn a_press_whose_recipient_is_already_gone_leaves_no_hold() {
-    let client = XServerFrontendClientId(993);
+    let client = AuthorityClientId::from_raw(993);
     let surface = SurfaceId::new(993, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(993);
+    let delivery = AuthorityInputDeliveryId::from_raw(993);
         let PreparedOrderedFixture {
         keeper,
         mut runner, mut ingress, channels, deliveries, registration, durable,
@@ -309,7 +309,7 @@ fn a_press_whose_recipient_is_already_gone_leaves_no_hold() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(9931),
+            AuthorityInputDeliveryId::from_raw(9931),
             272,
             false,
         ))
@@ -352,7 +352,7 @@ fn a_press_whose_recipient_is_already_gone_leaves_no_hold() {
 
 #[test]
 fn a_release_to_a_gone_recipient_still_lifts_the_button() {
-    let client = XServerFrontendClientId(994);
+    let client = AuthorityClientId::from_raw(994);
     let surface = SurfaceId::new(994, 1);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
@@ -377,7 +377,7 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(9941),
+            AuthorityInputDeliveryId::from_raw(9941),
             272,
             true,
         ))
@@ -393,7 +393,7 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(9941)
+        AuthorityInputDeliveryId::from_raw(9941)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(projected_buttons(private, namespace, seat), 0x100);
@@ -424,7 +424,7 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(9942),
+            AuthorityInputDeliveryId::from_raw(9942),
             272,
             false,
         ))
@@ -470,7 +470,7 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
     );
     assert_eq!(
         private.terminal.settling[0].delivery(),
-        Some(XAuthorityInputDeliveryId::from_raw(9942)),
+        Some(AuthorityInputDeliveryId::from_raw(9942)),
         "and still records which delivery would have answered it: what is \
          unknown is the receipt, not which delivery it belongs to"
     );
@@ -481,11 +481,11 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
 
 #[test]
 fn a_grabbed_press_binds_its_delivery_to_the_grab_owner_not_the_surface() {
-    let client = XServerFrontendClientId(995);
-    let owner = XServerFrontendClientId(996);
+    let client = AuthorityClientId::from_raw(995);
+    let owner = AuthorityClientId::from_raw(996);
     let surface = SurfaceId::new(995, 1);
     let namespace = NamespaceId::from_raw(client.raw());
-    let delivery = XAuthorityInputDeliveryId::from_raw(995);
+    let delivery = AuthorityInputDeliveryId::from_raw(995);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, registration, durable,
@@ -626,9 +626,9 @@ fn a_grabbed_press_binds_its_delivery_to_the_grab_owner_not_the_surface() {
 
 #[test]
 fn an_unreadable_ledger_is_not_a_delivery_that_ended() {
-    let client = XServerFrontendClientId(997);
+    let client = AuthorityClientId::from_raw(997);
     let surface = SurfaceId::new(997, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(997);
+    let delivery = AuthorityInputDeliveryId::from_raw(997);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, registration, durable,
@@ -701,7 +701,7 @@ fn held_button(
     ingress
         .submit(service, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(delivery),
+            AuthorityInputDeliveryId::from_raw(delivery),
             272,
             true,
         ))
@@ -717,7 +717,7 @@ fn held_button(
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(delivery)
+        AuthorityInputDeliveryId::from_raw(delivery)
     );
     assert_eq!(private.terminal.holds.len(), 1);
     (cell, capsule)
@@ -725,7 +725,7 @@ fn held_button(
 
 #[test]
 fn a_release_whose_delivery_ended_does_not_end_its_hold() {
-    let client = XServerFrontendClientId(998);
+    let client = AuthorityClientId::from_raw(998);
     let surface = SurfaceId::new(998, 1);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
@@ -761,7 +761,7 @@ fn a_release_whose_delivery_ended_does_not_end_its_hold() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(9982),
+            AuthorityInputDeliveryId::from_raw(9982),
             272,
             false,
         ))
@@ -775,7 +775,7 @@ fn a_release_whose_delivery_ended_does_not_end_its_hold() {
         .recover(std::time::Instant::now(), true)
         .expect("the ledger to be readable");
     let cancelled = release_cell.answer().expect("the actual original cancellation");
-    assert_eq!(cancelled.delivery, XAuthorityInputDeliveryId::from_raw(9982));
+    assert_eq!(cancelled.delivery, AuthorityInputDeliveryId::from_raw(9982));
     assert_eq!(cancelled.outcome, XAuthorityInputDeliveryOutcome::EpochRevoked);
 
     let turn = private
@@ -824,7 +824,7 @@ fn a_release_whose_delivery_ended_does_not_end_its_hold() {
 
 #[test]
 fn a_release_does_not_move_the_ledger_when_nobody_can_read_the_deliveries() {
-    let client = XServerFrontendClientId(999);
+    let client = AuthorityClientId::from_raw(999);
     let surface = SurfaceId::new(999, 1);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
@@ -858,7 +858,7 @@ fn a_release_does_not_move_the_ledger_when_nobody_can_read_the_deliveries() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(9992),
+            AuthorityInputDeliveryId::from_raw(9992),
             272,
             false,
         ))
@@ -900,7 +900,7 @@ fn a_release_does_not_move_the_ledger_when_nobody_can_read_the_deliveries() {
 
 /// A ledger with one admitted, unbound delivery.
 fn claim_fixture(
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> (
     InputRecovery,
     Receiver<XAuthorityClientInputDelivery>,
@@ -923,7 +923,7 @@ fn claim_fixture(
 
 #[test]
 fn a_cancellation_arriving_under_a_claim_does_not_publish_over_the_effect() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(4001);
+    let delivery = AuthorityInputDeliveryId::from_raw(4001);
     let (recovery, receipts) = claim_fixture(delivery);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -959,7 +959,7 @@ fn a_cancellation_arriving_under_a_claim_does_not_publish_over_the_effect() {
 
 #[test]
 fn a_cancellation_that_lost_to_an_execution_applying_nothing_still_stands() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(4002);
+    let delivery = AuthorityInputDeliveryId::from_raw(4002);
     let (recovery, receipts) = claim_fixture(delivery);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -993,7 +993,7 @@ fn a_cancellation_that_lost_to_an_execution_applying_nothing_still_stands() {
 
 #[test]
 fn one_delivery_cannot_be_claimed_by_two_executions() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(4003);
+    let delivery = AuthorityInputDeliveryId::from_raw(4003);
     let (recovery, _receipts) = claim_fixture(delivery);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -1015,8 +1015,8 @@ fn one_delivery_cannot_be_claimed_by_two_executions() {
 
 #[test]
 fn an_ordered_turn_gives_its_claim_back() {
-    let client = XServerFrontendClientId(1001);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1001);
+    let client = AuthorityClientId::from_raw(1001);
+    let delivery = AuthorityInputDeliveryId::from_raw(1001);
         let PreparedOrderedFixture {
         keeper,
         mut runner,
@@ -1055,7 +1055,7 @@ fn an_ordered_turn_gives_its_claim_back() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(1001)
+        AuthorityInputDeliveryId::from_raw(1001)
     );
     assert_eq!(capsule.client(), client);
 
@@ -1077,11 +1077,11 @@ fn an_ordered_turn_gives_its_claim_back() {
 
 #[test]
 fn a_release_whose_delivery_another_execution_holds_applies_nothing() {
-    let client = XServerFrontendClientId(1002);
+    let client = AuthorityClientId::from_raw(1002);
     let surface = SurfaceId::new(1002, 1);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
-    let release = XAuthorityInputDeliveryId::from_raw(10022);
+    let release = AuthorityInputDeliveryId::from_raw(10022);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, registration, durable,

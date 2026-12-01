@@ -9,7 +9,7 @@ struct RasterFixture {
     surface: SurfaceId,
     generation: u64,
     transaction: TransactionId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 fn saw_draw_wait(seen: &SeenTelemetry, from: usize, drawn: RasterFixture) -> bool {
@@ -74,7 +74,7 @@ fn raster_requirement_for(drawn: RasterFixture) -> sophia_protocol::SurfaceRaste
 #[test]
 fn a_raster_fixture_requires_a_fresh_wait_from_its_own_client_and_later_ticket() {
     let drawn = RasterFixture { surface: SurfaceId::new(1, 1), generation: 7,
-        transaction: TransactionId::from_raw(8), client: XServerFrontendClientId::from_raw(1) };
+        transaction: TransactionId::from_raw(8), client: AuthorityClientId::from_raw(1) };
     let event = |client, ticket| XAuthorityBackpressureTelemetry {
         kind: XAuthorityBackpressureTelemetryKind::Wait, client: Some(client),
         transaction: TransactionId::from_raw(ticket), waited: Duration::ZERO, failure: None,
@@ -83,7 +83,7 @@ fn a_raster_fixture_requires_a_fresh_wait_from_its_own_client_and_later_ticket()
     let from = 1;
     assert!(!saw_draw_wait(&seen, from, drawn), "historical wait is not proof");
     seen.lock().unwrap().push(event(drawn.client, 8));
-    seen.lock().unwrap().push(event(XServerFrontendClientId::from_raw(2), 10));
+    seen.lock().unwrap().push(event(AuthorityClientId::from_raw(2), 10));
     assert!(!saw_draw_wait(&seen, from, drawn), "old ticket or another client is not proof");
     seen.lock().unwrap().push(event(drawn.client, 10));
     assert!(saw_draw_wait(&seen, from, drawn));

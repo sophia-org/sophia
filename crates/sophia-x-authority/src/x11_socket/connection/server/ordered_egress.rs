@@ -12,7 +12,7 @@
 struct XAuthorityBoundedEgressEnvelope {
     transaction: TransactionId,
     batch: Option<XAuthorityObservedTransactionBatch>,
-    client: Option<XServerFrontendClientId>,
+    client: Option<AuthorityClientId>,
     observed_batch: bool,
     waiting_since: Option<Instant>,
     /// Whether this envelope's wait was cancelled. A cancelled envelope is

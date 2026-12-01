@@ -1,7 +1,7 @@
 #[cfg(unix)]
 #[derive(Debug)]
 struct FrontendListener {
-    id: crate::XServerFrontendListenerId,
+    id: crate::AuthorityListenerId,
     namespace: NamespaceId,
     socket: UnixListener,
     path: Option<BoundListenerPath>,
@@ -56,7 +56,7 @@ impl Drop for BoundListenerPath {
 #[cfg(unix)]
 impl FrontendListener {
     fn new(
-        id: crate::XServerFrontendListenerId,
+        id: crate::AuthorityListenerId,
         namespace: NamespaceId,
         path: &std::path::Path,
         socket: UnixListener,
@@ -92,11 +92,11 @@ impl XServerFrontend {
 
     /// Fixed shares prevent incomplete setup on one group from occupying
     /// another group's slots. The primary receives any division remainder.
-    fn listener_has_capacity(&self, id: crate::XServerFrontendListenerId) -> bool {
+    fn listener_has_capacity(&self, id: crate::AuthorityListenerId) -> bool {
         let limit = self.config.max_concurrent_clients().get();
         let count = self.listeners.len();
         let quota = limit / count
-            + if id == crate::XServerFrontendListenerId::PRIMARY {
+            + if id == crate::AuthorityListenerId::PRIMARY {
                 limit % count
             } else {
                 0
@@ -117,7 +117,7 @@ impl XServerFrontend {
         nonblocking: bool,
         concurrent: bool,
     ) -> Result<
-        Option<(UnixStream, crate::XServerFrontendListenerId, NamespaceId)>,
+        Option<(UnixStream, crate::AuthorityListenerId, NamespaceId)>,
         X11SetupSocketError,
     > {
         loop {

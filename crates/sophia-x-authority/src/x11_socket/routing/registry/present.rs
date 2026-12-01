@@ -16,7 +16,7 @@ enum XPresentCompletionClock {
 impl XServerFrontendRouteRegistry {
     fn select_present_input(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         event_id: XResourceId,
         window: XResourceId,
         mask: u32,
@@ -44,7 +44,7 @@ impl XServerFrontendRouteRegistry {
     fn present_configure_subscribers(
         &self,
         window: XResourceId,
-    ) -> Result<Vec<(XServerFrontendClientId, XResourceId)>, XServerFrontendRouteError> {
+    ) -> Result<Vec<(AuthorityClientId, XResourceId)>, XServerFrontendRouteError> {
         Ok(self
             .present_subscriptions
             .lock()
@@ -60,7 +60,7 @@ impl XServerFrontendRouteRegistry {
     fn queue_present(
         &self,
         transaction: TransactionId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         pixmap: XResourceId,
         serial: u32,
@@ -169,7 +169,7 @@ impl XServerFrontendRouteRegistry {
         ust: u64,
         msc: u64,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.route_present_complete_on_clock(transaction,
             XPresentCompletionClock::Legacy { ust, msc }, mode, comparison)
@@ -180,7 +180,7 @@ impl XServerFrontendRouteRegistry {
         transaction: TransactionId,
         clock: XPresentCompletionClock,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         // Reallocation advice is decided here from the current transaction and
         // preference state. A caller-supplied mode cannot replace that decision.
@@ -220,9 +220,9 @@ impl XServerFrontendRouteRegistry {
                         })
                     });
                 if matched {
-                    crate::XPresentLayoutComparisonResult::Matched
+                    crate::AuthorityLayoutComparisonResult::Matched
                 } else {
-                    crate::XPresentLayoutComparisonResult::Rejected
+                    crate::AuthorityLayoutComparisonResult::Rejected
                 }
             });
             if !presentation.phases.observe_complete() {
@@ -235,7 +235,7 @@ impl XServerFrontendRouteRegistry {
             let _ = self.pending_presentations.completed.fetch_update(
                 Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(1)));
             let advise = presentation.suboptimal
-                && layout_comparison == Some(crate::XPresentLayoutComparisonResult::Matched)
+                && layout_comparison == Some(crate::AuthorityLayoutComparisonResult::Matched)
                 && comparison.zip(presentation.allocation_subject).is_some_and(
                     |(comparison, subject)| {
                         runtime.as_mut().is_some_and(|runtime| {

@@ -127,7 +127,7 @@ struct PrivateTerminalInventory {
     /// capsule and phase that selected it -- so another connection with a
     /// later stamp never gets a turn. Connections are taken in cyclic order
     /// from here, and the event stamp decides only within one of them.
-    last_offered: Option<XServerFrontendClientId>,
+    last_offered: Option<AuthorityClientId>,
 
     /// Releases whose delivery was decided and whose debt is still open.
     settling: Vec<PrivateSettlingRelease>,

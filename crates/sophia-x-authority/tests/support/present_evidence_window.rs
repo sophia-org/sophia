@@ -6,7 +6,7 @@ fn a_success_burst_keeps_only_the_exact_recent_tail_and_counts_every_attempt() {
     for serial in 0..1000u32 {
         window.push(
             Record::Accepted {
-                client: XServerFrontendClientId::from_raw(1),
+                client: AuthorityClientId::from_raw(1),
                 transaction: sophia_protocol::TransactionId::from_raw(u64::from(serial) + 1),
                 window: XResourceId {
                     local: sophia_protocol::AuthorityLocalId::new(1, 1),

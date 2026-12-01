@@ -39,7 +39,7 @@ fn enqueued_observation(namespace: u64, window: u32) -> (Value, Vec<String>) {
     );
 
     let delivery = 14_000 + namespace;
-    let wanted = XAuthorityInputDeliveryId::from_raw(delivery);
+    let wanted = AuthorityInputDeliveryId::from_raw(delivery);
     let home = Arc::clone(&custody.cleanup_record().ordered_home);
     let held_home = home
         .state
@@ -376,7 +376,7 @@ struct RefusedReading {
     /// The completion the retained item is still carrying, as the original
     /// handle, to be compared with the one this request's admission minted.
     carried: Option<Arc<PrivateDeliveryCompletion>>,
-    route_delivery: Option<XAuthorityInputDeliveryId>,
+    route_delivery: Option<AuthorityInputDeliveryId>,
     completion: Option<sophia_input_authority::RequestCompletion>,
     phase: Option<PrivateRequestPhase>,
     /// Whether the item still held its accepted-item credit, and the store it
@@ -459,7 +459,7 @@ fn credit_is_against(
 struct RefusedItem {
     /// The completion it is carrying, as the original handle.
     carried: Option<Arc<PrivateDeliveryCompletion>>,
-    route_delivery: Option<XAuthorityInputDeliveryId>,
+    route_delivery: Option<AuthorityInputDeliveryId>,
     completion: Option<sophia_input_authority::RequestCompletion>,
     phase: PrivateRequestPhase,
     /// Whether the item still holds its accepted-item credit, and which store
@@ -522,7 +522,7 @@ fn refused_publication(namespace: u64, window: u32) -> (Value, Vec<String>) {
     let client = custody.cleanup_record().client;
     let producers = leased_producers(&service, client, C_PRODUCERS);
     let delivery = 12_070 + namespace;
-    let wanted = XAuthorityInputDeliveryId::from_raw(delivery);
+    let wanted = AuthorityInputDeliveryId::from_raw(delivery);
 
     // THE ARRANGEMENT'S OWN CREDIT IS SPENT FIRST. The focus work above took
     // credits and gave them back; waiting for the store to be empty is what

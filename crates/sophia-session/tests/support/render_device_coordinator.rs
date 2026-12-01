@@ -1,8 +1,6 @@
 use super::*;
-use sophia_x_authority::{
-    XServerFrontendDmaBufImportFormat, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider,
-};
+use sophia_protocol::AuthorityDmaBufImportFormat;
+use sophia_x_authority::{XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider};
 use std::{
     fs::File,
     sync::atomic::{AtomicUsize, Ordering},
@@ -15,7 +13,7 @@ impl XServerFrontendRenderDeviceProvider for Provider {
     ) -> Result<std::os::fd::OwnedFd, XServerFrontendRenderDeviceError> {
         Ok(File::open("/dev/null").unwrap().into())
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
         Vec::new()
     }
 }

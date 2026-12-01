@@ -102,7 +102,7 @@ struct InputDeliveryPhase<'a> {
     sender: Option<&'a XAuthorityRoutedInputSender>,
     receiver: &'a Receiver<XAuthorityClientInputDelivery>,
     state: &'a mut InputDeliveryState,
-    client_key_release_barrier: &'a mut BTreeSet<XAuthorityInputDeliveryId>,
+    client_key_release_barrier: &'a mut BTreeSet<AuthorityInputDeliveryId>,
     proof_started_at: &'a mut Option<Instant>,
     post_input_deadline: &'a mut Option<Instant>,
 }

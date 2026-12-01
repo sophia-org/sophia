@@ -52,7 +52,7 @@ impl RealReader {
         }
     }
 
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         self.custody.cleanup_record().client
     }
 
@@ -137,7 +137,7 @@ impl RealReader {
 fn submit_within(
     ingress: &PrivateIngress,
     lease: &PrivateServiceLease<'_>,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
     seconds: u64,
 ) {
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -213,7 +213,7 @@ fn healthy_peer_continues(
     submit_within(
         keys,
         &lease,
-        axis_to(healthy.surface, XAuthorityInputDeliveryId::from_raw(scroll), 1_000 + first_id),
+        axis_to(healthy.surface, AuthorityInputDeliveryId::from_raw(scroll), 1_000 + first_id),
         3,
     );
     for kind in [4u8, 5] {
@@ -281,7 +281,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     let mut others = Vec::new();
     for (offset, pressed) in [(0u64, true), (1, false)] {
         let id = 11_603_000 + offset;
-        submit_within(&buttons, &lease, button_to(stalled.surface, XAuthorityInputDeliveryId::from_raw(id), 272, pressed), 3);
+        submit_within(&buttons, &lease, button_to(stalled.surface, AuthorityInputDeliveryId::from_raw(id), 272, pressed), 3);
         assert_eq!(
             read_event(&mut stalled.peer, 3),
             Some(expected_button_event(pressed, stalled.sequence, stalled.window, 1)),
@@ -305,7 +305,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
             "the stalled reader's writer was not stopped within a minute: {round} deliveries flushed"
         );
         let id = 11_603_000 + round;
-        submit_within(&buttons, &lease, axis_to(stalled.surface, XAuthorityInputDeliveryId::from_raw(id), 30 + round), 3);
+        submit_within(&buttons, &lease, axis_to(stalled.surface, AuthorityInputDeliveryId::from_raw(id), 30 + round), 3);
         round += 1;
         // A BRIEF SILENCE MEANS THE SEND IS BLOCKED, or the writer is merely
         // descheduled. Either way the healthy peer is exercised now and the

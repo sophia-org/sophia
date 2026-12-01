@@ -152,7 +152,7 @@ impl X11OrderedRefusedDelivery {
     }
     /// Who these bytes were owed to, which is not this writer's endpoint.
     #[cfg_attr(not(test), allow(dead_code))] // Read by controls.
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         self.delivery.client()
     }
 }

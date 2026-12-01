@@ -12,7 +12,7 @@ fn a_fencing_that_waits_on_a_handover_leaves_its_evidence_readable() {
     // A handover admitted before this asks holds the gate until it is done;
     // nothing of this connection's is held behind that wait, so a caller can
     // still read the join result and this attempt's standing.
-    let g = fence_fixture(XServerFrontendClientId(8428));
+    let g = fence_fixture(AuthorityClientId::from_raw(8428));
     cancel_connection_worker(&g.f.stop, &g.f.wake);
     let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -70,8 +70,8 @@ fn fencing_one_connection_leaves_another_connections_gate_open() {
     // inserted after a closure and then found could have been anything.
     // Fixture capsules, carrying their own completions; no claim is made that
     // either recipient would have admitted them.
-    let g = fence_fixture(XServerFrontendClientId(8429));
-    let other = worker_fixture(XServerFrontendClientId(8430));
+    let g = fence_fixture(AuthorityClientId::from_raw(8429));
+    let other = worker_fixture(AuthorityClientId::from_raw(8430));
     // The target's own worker is stopped and joined first, so what is queued
     // for it below stays queued: a running body would serve it, which is that
     // component's business and not this one's.
@@ -121,7 +121,7 @@ fn fencing_one_connection_leaves_another_connections_gate_open() {
             .expect("what was accepted for it before the fencing");
         assert_eq!(
             survived.delivery(),
-            XAuthorityInputDeliveryId::from_raw(delivery)
+            AuthorityInputDeliveryId::from_raw(delivery)
         );
         assert_eq!(order_pass_frames(&survived), *frames);
         assert!(Arc::ptr_eq(
@@ -154,7 +154,7 @@ fn a_fence_is_not_delayed_by_a_diagnostic_somebody_is_holding() {
     // does NOT establish that a fencing can run before the reaping call has
     // returned from its own diagnostic read -- the reap here finishes first --
     // and that is a separate claim needing a separate control.
-    let f = worker_fixture(XServerFrontendClientId(8431));
+    let f = worker_fixture(AuthorityClientId::from_raw(8431));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || panic!("held while the gate is closed"));
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -207,7 +207,7 @@ fn a_connections_obligation_is_named_and_housed_before_it_is_published() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8441);
+    let client = AuthorityClientId::from_raw(8441);
     let (registration, _channels) = private
         .broker
         .registry
@@ -255,7 +255,7 @@ fn every_connection_at_the_bound_already_has_its_destination() {
     let held: Vec<_> = [8442u64, 8443]
         .iter()
         .map(|raw| {
-            let client = XServerFrontendClientId(*raw);
+            let client = AuthorityClientId::from_raw(*raw);
             private
                 .broker
                 .registry
@@ -303,7 +303,7 @@ fn a_preparation_that_is_never_committed_leaves_the_destination_reserved() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8444);
+    let client = AuthorityClientId::from_raw(8444);
     let (registration, _channels) = private
         .broker
         .registry
@@ -361,7 +361,7 @@ fn a_name_outlives_its_connection_and_its_conversion() {
     // registration being destroyed, and its place becoming the store's own
     // responsibility.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8445);
+    let client = AuthorityClientId::from_raw(8445);
     let (private, registration, cell, frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 84450);
     let identity = registration
@@ -387,7 +387,7 @@ fn a_name_outlives_its_connection_and_its_conversion() {
         .expect("the capsule accepted before it ended");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(84450)
+        AuthorityInputDeliveryId::from_raw(84450)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -404,7 +404,7 @@ fn a_name_stops_resolving_when_its_place_goes_back() {
     // arrives -- because between those two a caller acting on "still current"
     // would be acting on a place that is free.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8446);
+    let client = AuthorityClientId::from_raw(8446);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 84460);
     let identity = registration
@@ -457,7 +457,7 @@ fn a_name_stops_resolving_when_its_place_goes_back() {
     );
 
     // A SUCCESSOR TAKES THE SAME NUMBER AND GETS A DIFFERENT NAME.
-    let second = XServerFrontendClientId(8447);
+    let second = AuthorityClientId::from_raw(8447);
     let (successor, successor_registration, successor_cell, successor_frames, _successor_wire, _successor_keeper) =
         converted_fixture(&durable, second, 84470);
     let successor_identity = successor_registration
@@ -486,7 +486,7 @@ fn a_name_stops_resolving_when_its_place_goes_back() {
         .expect("the successor's own capsule");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(84470)
+        AuthorityInputDeliveryId::from_raw(84470)
     );
     assert_eq!(order_pass_frames(&capsule), successor_frames);
     assert!(Arc::ptr_eq(
@@ -507,8 +507,8 @@ fn a_name_from_another_store_resolves_to_nothing_here() {
     let first = private_over(&service_keeper, 2);
     let service_keeper = service_owner(&two, 2);
     let second = private_over(&service_keeper, 2);
-    let a = XServerFrontendClientId(8448);
-    let b = XServerFrontendClientId(8449);
+    let a = AuthorityClientId::from_raw(8448);
+    let b = AuthorityClientId::from_raw(8449);
     let (one_registration, _one_channels) = first
         .broker
         .registry
@@ -557,7 +557,7 @@ fn a_lookup_keeps_the_store_it_found_until_its_act_is_over() {
     // interval. Nothing is injected and no thread is raced.
     let durable = PrivateSettlementOwner::default();
     let capability = durable.settlement_ref();
-    let client = XServerFrontendClientId(8451);
+    let client = AuthorityClientId::from_raw(8451);
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
     let (registration, _channels) = private
@@ -611,7 +611,7 @@ fn a_name_whose_store_has_gone_says_so_and_holds_nothing_up() {
     {
         let durable = PrivateSettlementOwner::default();
         capability = durable.settlement_ref();
-        let client = XServerFrontendClientId(8450);
+        let client = AuthorityClientId::from_raw(8450);
         let service_keeper = service_owner(&durable, 2);
         let private = private_over(&service_keeper, 2);
         let (registration, _channels) = private
@@ -676,7 +676,7 @@ fn a_stale_preparations_drop_leaves_its_successors_promise_alone() {
     assert_eq!(durable.continuations_reserved(), Some(0));
 
     // A REAL SUCCESSOR AT THE SAME NUMBER, with a preparation of its own.
-    let client = XServerFrontendClientId(8452);
+    let client = AuthorityClientId::from_raw(8452);
     let (successor, channels) = private
         .broker
         .registry
@@ -715,7 +715,7 @@ fn a_stale_lease_cannot_prepare_its_successors_destination() {
     // Preparing on the strength of it takes the successor's destination and
     // leaves the successor unable to prepare its own.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8453);
+    let client = AuthorityClientId::from_raw(8453);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 84530);
     let stale_lease = lease_of(&registration);
@@ -730,7 +730,7 @@ fn a_stale_lease_cannot_prepare_its_successors_destination() {
     assert_eq!(durable.continuations_reserved(), Some(0));
 
     // A REAL SUCCESSOR TAKES THE NUMBER.
-    let second = XServerFrontendClientId(8454);
+    let second = AuthorityClientId::from_raw(8454);
     let (successor, successor_registration, successor_cell, successor_frames, _wire, _successor_keeper) =
         converted_fixture(&durable, second, 84540);
     let successor_lease = lease_of(&successor_registration);
@@ -760,7 +760,7 @@ fn a_stale_lease_cannot_prepare_its_successors_destination() {
         .expect("the successor's own capsule");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(84540)
+        AuthorityInputDeliveryId::from_raw(84540)
     );
     assert_eq!(order_pass_frames(&capsule), successor_frames);
     assert!(Arc::ptr_eq(
@@ -796,7 +796,7 @@ fn a_conversion_whose_place_moved_on_disturbs_nothing() {
     // successor is left untouched is established either way, and it is the
     // part a caller depends on.
     let durable = PrivateSettlementOwner::default();
-    let client = XServerFrontendClientId(8455);
+    let client = AuthorityClientId::from_raw(8455);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
         converted_fixture(&durable, client, 84550);
     let lease = lease_of(&registration);
@@ -812,7 +812,7 @@ fn a_conversion_whose_place_moved_on_disturbs_nothing() {
     settle_and_return(&durable, place);
 
     // A REAL SUCCESSOR AT THE SAME NUMBER, with its own destination reserved.
-    let second = XServerFrontendClientId(8456);
+    let second = AuthorityClientId::from_raw(8456);
     let (successor, successor_registration, successor_cell, successor_frames, _wire, _successor_keeper) =
         converted_fixture(&durable, second, 84560);
     assert_eq!(
@@ -861,7 +861,7 @@ fn a_publication_that_is_refused_leaves_exactly_the_first_connections_reservatio
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8457);
+    let client = AuthorityClientId::from_raw(8457);
     let (first, _channels) = private
         .broker
         .registry
@@ -921,7 +921,7 @@ fn a_publication_that_is_refused_leaves_exactly_the_first_connections_reservatio
 fn spare_registration(
     f: &PreparedOrderedFixture,
 ) -> XServerFrontendClientRouteRegistration {
-    let client = XServerFrontendClientId(f.client.raw() + 900_000);
+    let client = AuthorityClientId::from_raw(f.client.raw() + 900_000);
     f.runner
         .frontend
         .as_ref()
@@ -944,7 +944,7 @@ struct PrivateCommitFixture {
     place: usize,
 }
 
-fn commit_fixture(client: XServerFrontendClientId, panicking: bool) -> PrivateCommitFixture {
+fn commit_fixture(client: AuthorityClientId, panicking: bool) -> PrivateCommitFixture {
     let f = worker_fixture(client);
     f.permit();
     let gate = f.fixture.registration.handover_gate();
@@ -989,7 +989,7 @@ fn a_commitment_waits_for_the_evidence_it_rests_on() {
     // recorded what the gate said, and a join that has published no result,
     // are both reasons this connection's obligation cannot yet be stated --
     // and neither is a reason to go and produce one.
-    let c = commit_fixture(XServerFrontendClientId(8461), false);
+    let c = commit_fixture(AuthorityClientId::from_raw(8461), false);
     let durable = c.g.f.fixture.durable.clone();
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
     let lease = lease_of(&c.g.f.fixture.registration);
@@ -1053,7 +1053,7 @@ fn a_commitment_keeps_the_exact_evidence_after_the_frames_that_made_it_go() {
     // the reaping record, the fencing record, the commitment context, the
     // borrowed view -- goes away below, and the payload is read afterwards out
     // of the home the custody has owned throughout.
-    let c = commit_fixture(XServerFrontendClientId(8462), true);
+    let c = commit_fixture(AuthorityClientId::from_raw(8462), true);
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
     let durable = c.g.f.fixture.durable.clone();
     let place = c.place;
@@ -1168,7 +1168,7 @@ fn a_commitment_records_what_the_gate_said_whichever_it_was() {
             PrivateHandoverFence::Unreadable,
         ),
     ] {
-        let c = commit_fixture(XServerFrontendClientId(client), false);
+        let c = commit_fixture(AuthorityClientId::from_raw(client), false);
         let durable = c.g.f.fixture.durable.clone();
         let outer = durable.clone();
         let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);

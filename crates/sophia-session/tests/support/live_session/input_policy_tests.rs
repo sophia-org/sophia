@@ -6,17 +6,16 @@ use crate::live_session::{
     pointer_focus_surface,
 };
 use sophia_engine::{ApplicationRouteLeasePhase, ApplicationRouteLeaseState, InputFocusDecision};
+use sophia_protocol::AuthorityInputDeliveryId;
 use sophia_protocol::TransactionId;
-use sophia_x_authority::{
-    XAuthorityClientInputDelivery, XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome,
-};
+use sophia_x_authority::{XAuthorityClientInputDelivery, XAuthorityInputDeliveryOutcome};
 use std::collections::{BTreeMap, BTreeSet};
 
 include!("input_policy_tests/pointer_gestures.rs");
 
 #[test]
 fn flushed_input_delivery_retires_its_client_key_release_barrier() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(7);
+    let delivery = AuthorityInputDeliveryId::from_raw(7);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -26,7 +25,7 @@ fn flushed_input_delivery_retires_its_client_key_release_barrier() {
     let (sender, receiver) = sync_channel(1);
     sender
         .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
             outcome: XAuthorityInputDeliveryOutcome::Flushed,
         })
@@ -52,7 +51,7 @@ fn flushed_input_delivery_retires_its_client_key_release_barrier() {
 
 #[test]
 fn target_gone_delivery_retires_without_poisoning_the_session() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(8);
+    let delivery = AuthorityInputDeliveryId::from_raw(8);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -62,7 +61,7 @@ fn target_gone_delivery_retires_without_poisoning_the_session() {
     let (sender, receiver) = sync_channel(1);
     sender
         .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
             outcome: XAuthorityInputDeliveryOutcome::TargetGone,
         })
@@ -94,7 +93,7 @@ fn target_gone_delivery_retires_without_poisoning_the_session() {
 /// happened and the revocation was read as a delivery fault.
 #[test]
 fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(9);
+    let delivery = AuthorityInputDeliveryId::from_raw(9);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -104,7 +103,7 @@ fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
     let (sender, receiver) = sync_channel(1);
     sender
         .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
             outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
         })
@@ -132,7 +131,7 @@ fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
 /// A route that genuinely could not be delivered still ends the session.
 #[test]
 fn route_rejected_delivery_remains_fatal() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(10);
+    let delivery = AuthorityInputDeliveryId::from_raw(10);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -142,7 +141,7 @@ fn route_rejected_delivery_remains_fatal() {
     let (sender, receiver) = sync_channel(1);
     sender
         .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
             outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
         })
@@ -318,8 +317,8 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
     let managed = SurfaceId::new(41, 1);
     let child = SurfaceId::new(42, 1);
     let other = SurfaceId::new(43, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(9);
-    let other_client = sophia_x_authority::XServerFrontendClientId::from_raw(10);
+    let client = sophia_protocol::AuthorityClientId::from_raw(9);
+    let other_client = sophia_protocol::AuthorityClientId::from_raw(10);
     let geometry = Rect {
         x: 100,
         y: 50,
@@ -370,7 +369,7 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
         batch.client = Some(route_client);
         batch
             .surface_routes
-            .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+            .push(sophia_protocol::AuthoritySurfaceRouteObservation {
                 surface,
                 client: route_client,
                 admission: None,
@@ -642,12 +641,12 @@ fn keyboard_focus_handoff_preserves_client_text_until_frontend_focus_applies() {
     let mut handoff = KeyboardFocusHandoffState::default();
     let mut routes = XAuthorityClientSurfaceRoutes::default();
     let mut route_batch = super::super::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    route_batch.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    route_batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     route_batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             admission: None,
         });
     route_batch.transactions.push(SurfaceTransaction {
@@ -975,7 +974,7 @@ fn the_newest_head_composition_spans_every_pipeline_stage() {
 }
 
 fn pending_delivery_fixture(
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> crate::input_delivery::PendingInputDelivery {
     crate::input_delivery::PendingInputDelivery {
         ticket: sophia_x_authority::XAuthorityInputDeliveryTicket {

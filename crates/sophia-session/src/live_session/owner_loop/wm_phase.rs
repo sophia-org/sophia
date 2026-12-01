@@ -544,7 +544,7 @@
                                 )?;
                                 if !matches!(
                                     ack_receiver.recv_timeout(Duration::from_secs(1))?,
-                                    sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied { .. }
+                                    sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. }
                                 ) {
                                     return Err("X frontend rejected topology rollback".into());
                                 }
@@ -662,7 +662,7 @@
                             },
                         )?;
                         match ack_receiver.recv_timeout(Duration::from_secs(1))? {
-                            sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied { .. } => {
+                            sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. } => {
                                 execution.frontend_candidate_published = true;
                                 active_output_topology_preparation = Some(execution.clone());
                                 tracing::info!(

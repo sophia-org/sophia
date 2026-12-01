@@ -2,8 +2,8 @@ use super::super::*;
 use crate::session_control::{SESSION_CONTROL_CAPACITY, SessionControlQueue};
 use sophia_protocol::RoutedInputRequest;
 
-fn release_route(id: u64) -> XAuthorityRoutedInput {
-    XAuthorityRoutedInput {
+fn release_route(id: u64) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: id,
             seat: SeatId::from_raw(1),
@@ -18,9 +18,9 @@ fn release_route(id: u64) -> XAuthorityRoutedInput {
             },
         },
         route_lease: None,
-        delivery: Some(XAuthorityInputDeliveryId::from_raw(id)),
-        mode: sophia_x_authority::XAuthorityRoutedInputMode::Deliver,
-        origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+        delivery: Some(AuthorityInputDeliveryId::from_raw(id)),
+        mode: sophia_protocol::AuthorityRoutedInputMode::Deliver,
+        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
     }
 }
 
@@ -53,7 +53,7 @@ fn input_recovery_deadline_releases_the_owner_control_barrier() {
         let transaction = TransactionId::from_raw(11);
         let surface = SurfaceId::new(22, 5);
         let command = sophia_x_authority::XAuthorityClientControlCommand {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(2),
+            client: sophia_protocol::AuthorityClientId::from_raw(2),
             command: if close {
                 XAuthorityControlCommand::CloseSurface {
                     transaction,
@@ -133,8 +133,8 @@ fn input_recovery_seat_revoke_cancels_unresolved_key_and_pointer_before_handoff(
     input.send(key).unwrap();
     input.send(pointer).unwrap();
     let ids = [
-        XAuthorityInputDeliveryId::from_raw(1),
-        XAuthorityInputDeliveryId::from_raw(2),
+        AuthorityInputDeliveryId::from_raw(1),
+        AuthorityInputDeliveryId::from_raw(2),
     ];
     let now = input.delivery_ticket(ids[0]).unwrap().admitted_at;
     let mut state = InputDeliveryState {
@@ -172,7 +172,7 @@ fn input_recovery_seat_revoke_cancels_unresolved_key_and_pointer_before_handoff(
     input.send(release_route(3)).unwrap();
     assert_eq!(
         input
-            .delivery_ticket(XAuthorityInputDeliveryId::from_raw(3))
+            .delivery_ticket(AuthorityInputDeliveryId::from_raw(3))
             .unwrap()
             .control_epoch,
         2

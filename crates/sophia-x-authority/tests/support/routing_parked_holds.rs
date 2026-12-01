@@ -8,7 +8,7 @@
 
 #[test]
 fn a_later_turn_does_not_overwrite_an_unresolved_current_item() {
-    let client = XServerFrontendClientId(881);
+    let client = AuthorityClientId::from_raw(881);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, surface, window, .. } = &mut fixture;
@@ -27,7 +27,7 @@ fn a_later_turn_does_not_overwrite_an_unresolved_current_item() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(881),
+            AuthorityInputDeliveryId::from_raw(881),
             272,
             true,
         ))
@@ -45,7 +45,7 @@ fn a_later_turn_does_not_overwrite_an_unresolved_current_item() {
     // busy, because the outcome of the item now held was never taken. A turn
     // that dequeued into the same slot would overwrite the only record of an
     // item already taken, whose application nobody can describe.
-    let other = XServerFrontendClientId(882);
+    let other = AuthorityClientId::from_raw(882);
     let _other_registration = admit_role_client(private, other);
     private
         .broker
@@ -63,7 +63,7 @@ fn a_later_turn_does_not_overwrite_an_unresolved_current_item() {
         .expect("a second ingress")
         .submit(&lease, button_to(
             SurfaceId::new(882, 1),
-            XAuthorityInputDeliveryId::from_raw(882),
+            AuthorityInputDeliveryId::from_raw(882),
             272,
             true,
         ))
@@ -84,7 +84,7 @@ fn a_later_turn_does_not_overwrite_an_unresolved_current_item() {
 
 #[test]
 fn a_duplicate_that_owes_no_event_still_completes_so_its_hold_can_be_released() {
-    let client = XServerFrontendClientId(891);
+    let client = AuthorityClientId::from_raw(891);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, ingress, channels, surface, window, .. } = &mut fixture;
@@ -104,7 +104,7 @@ fn a_duplicate_that_owes_no_event_still_completes_so_its_hold_can_be_released() 
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -125,7 +125,7 @@ fn a_duplicate_that_owes_no_event_still_completes_so_its_hold_can_be_released() 
         .expect("the press reached its recipient");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(891)
+        AuthorityInputDeliveryId::from_raw(891)
     );
     assert_eq!(capsule.client(), client);
 
@@ -168,14 +168,14 @@ fn a_duplicate_that_owes_no_event_still_completes_so_its_hold_can_be_released() 
         .expect("and it owed an event, which was queued");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(893)
+        AuthorityInputDeliveryId::from_raw(893)
     );
     assert_eq!(capsule.client(), client);
 }
 
 #[test]
 fn a_parked_operation_is_handed_to_the_durable_owner_at_shutdown() {
-    let client = XServerFrontendClientId(901);
+    let client = AuthorityClientId::from_raw(901);
     let surface = SurfaceId::new(901, 1);
     let durable = crate::PrivateSettlementOwner::default();
     let (sender, _receiver) = sync_channel(8);
@@ -257,7 +257,7 @@ fn a_parked_operation_is_handed_to_the_durable_owner_at_shutdown() {
 
 #[test]
 fn an_unreadable_observation_retains_its_entry_without_losing_the_event() {
-    let client = XServerFrontendClientId(911);
+    let client = AuthorityClientId::from_raw(911);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, ingress, channels, surface, window, .. } = &mut fixture;
@@ -271,7 +271,7 @@ fn an_unreadable_observation_retains_its_entry_without_losing_the_event() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(911),
+            AuthorityInputDeliveryId::from_raw(911),
             272,
             true,
         ))
@@ -295,7 +295,7 @@ fn an_unreadable_observation_retains_its_entry_without_losing_the_event() {
 
     let recovery = private.broker.registry.input_recovery.clone();
     let cell = recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(911))
+        .completion_for(AuthorityInputDeliveryId::from_raw(911))
         .expect("a readable recovery")
         .expect("the admission minted a cell");
 
@@ -326,7 +326,7 @@ fn an_unreadable_observation_retains_its_entry_without_losing_the_event() {
     );
     assert_eq!(
         handed[0].delivery(),
-        XAuthorityInputDeliveryId::from_raw(911)
+        AuthorityInputDeliveryId::from_raw(911)
     );
     assert!(
         Arc::ptr_eq(
@@ -343,7 +343,7 @@ fn an_unreadable_observation_retains_its_entry_without_losing_the_event() {
 
 #[test]
 fn a_parked_control_is_answered_exactly_once_after_shutdown() {
-    let client = XServerFrontendClientId(921);
+    let client = AuthorityClientId::from_raw(921);
     let surface = SurfaceId::new(921, 1);
     let durable = crate::PrivateSettlementOwner::default();
     let (sender, acks) = sync_channel(8);
@@ -452,7 +452,7 @@ fn a_parked_control_is_answered_exactly_once_after_shutdown() {
 
 #[test]
 fn an_accepted_handover_is_observed_rather_than_offered_again() {
-    let client = XServerFrontendClientId(941);
+    let client = AuthorityClientId::from_raw(941);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, ingress, channels, surface, window, .. } = &mut fixture;
@@ -466,7 +466,7 @@ fn an_accepted_handover_is_observed_rather_than_offered_again() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(941),
+            AuthorityInputDeliveryId::from_raw(941),
             272,
             true,
         ))
@@ -479,7 +479,7 @@ fn an_accepted_handover_is_observed_rather_than_offered_again() {
 
     let recovery = private.broker.registry.input_recovery.clone();
     let cell = recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(941))
+        .completion_for(AuthorityInputDeliveryId::from_raw(941))
         .expect("a readable recovery")
         .expect("the admission minted a cell");
 
@@ -497,7 +497,7 @@ fn an_accepted_handover_is_observed_rather_than_offered_again() {
     assert_eq!(queued.len(), 1, "the event reached its recipient exactly once");
     assert_eq!(
         queued[0].delivery(),
-        XAuthorityInputDeliveryId::from_raw(941)
+        AuthorityInputDeliveryId::from_raw(941)
     );
     assert!(
         Arc::ptr_eq(
@@ -548,7 +548,7 @@ fn an_accepted_handover_is_observed_rather_than_offered_again() {
 
 #[test]
 fn a_parked_control_whose_registry_is_unreadable_is_kept_whole() {
-    let client = XServerFrontendClientId(951);
+    let client = AuthorityClientId::from_raw(951);
     let surface = SurfaceId::new(951, 1);
     let durable = crate::PrivateSettlementOwner::default();
     let (sender, _acks) = sync_channel(8);
@@ -645,7 +645,7 @@ fn a_parked_control_whose_registry_is_unreadable_is_kept_whole() {
 
 #[test]
 fn what_an_instance_still_owes_reaches_the_durable_owner() {
-    let client = XServerFrontendClientId(961);
+    let client = AuthorityClientId::from_raw(961);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, ingress, durable, registration: _, channels: _, surface, window, .. } = &mut fixture;
@@ -661,7 +661,7 @@ fn what_an_instance_still_owes_reaches_the_durable_owner() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(961),
+            AuthorityInputDeliveryId::from_raw(961),
             272,
             true,
         ))
@@ -707,7 +707,7 @@ fn what_an_instance_still_owes_reaches_the_durable_owner() {
 
 #[test]
 fn a_retained_hold_keeps_the_capabilities_needed_to_answer_it() {
-    let client = XServerFrontendClientId(971);
+    let client = AuthorityClientId::from_raw(971);
     // Taken by value rather than borrowed: this control drops the producer,
     // the routes and the instance and then asks whether what they were
     // keeping alive is gone. References into a fixture that outlived them
@@ -741,7 +741,7 @@ fn a_retained_hold_keeps_the_capabilities_needed_to_answer_it() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(971),
+            AuthorityInputDeliveryId::from_raw(971),
             272,
             true,
         ))
@@ -821,7 +821,7 @@ fn a_retained_hold_keeps_the_capabilities_needed_to_answer_it() {
 /// which instance a retained inventory kept.
 fn instance_handing_over_a_retained_hold(
     keeper: &crate::PrivateServiceOwner,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     namespace: NamespaceId,
     delivery: u64,
@@ -918,7 +918,7 @@ fn instance_handing_over_a_retained_hold(
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(delivery),
+            AuthorityInputDeliveryId::from_raw(delivery),
             button,
             true,
         ))
@@ -958,7 +958,7 @@ fn two_instances_owing_the_same_names_each_answer_through_their_own_origin() {
     // visible rather than indistinguishable.
     let first = instance_handing_over_a_retained_hold(
         &owner_of_durable,
-        XServerFrontendClientId(981),
+        AuthorityClientId::from_raw(981),
         surface,
         namespace,
         981,
@@ -966,7 +966,7 @@ fn two_instances_owing_the_same_names_each_answer_through_their_own_origin() {
     );
     let second = instance_handing_over_a_retained_hold(
         &owner_of_durable,
-        XServerFrontendClientId(982),
+        AuthorityClientId::from_raw(982),
         surface,
         namespace,
         982,
@@ -1016,7 +1016,7 @@ fn two_instances_owing_the_same_names_each_answer_through_their_own_origin() {
 
 #[test]
 fn an_ordered_press_whose_delivery_ended_does_not_execute() {
-    let client = XServerFrontendClientId(991);
+    let client = AuthorityClientId::from_raw(991);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -1033,7 +1033,7 @@ fn an_ordered_press_whose_delivery_ended_does_not_execute() {
     let PrivatePreparedRunner { frontend, keyboards, watch, .. } = runner;
     let private = frontend.as_mut().expect("a live runner");
     let watch = watch.as_ref().expect("a sealed watch");
-    let delivery = XAuthorityInputDeliveryId::from_raw(991);
+    let delivery = AuthorityInputDeliveryId::from_raw(991);
 
     let lease = keeper.lease();
     ingress
@@ -1066,7 +1066,7 @@ fn an_ordered_press_whose_delivery_ended_does_not_execute() {
     );
     let cancelled = cell.answer().expect("the original cancellation was published");
     assert_eq!(cancelled, XAuthorityClientInputDelivery {
-        client: XServerFrontendClientId::from_raw(0),
+        client: AuthorityClientId::from_raw(0),
         delivery,
         outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
     });
@@ -1134,7 +1134,7 @@ fn control_watchdog() -> private_watchdog::PrivateWatchdogOwner {
 }
 
 fn ordered_ingress_fixture(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
 ) -> OrderedIngressFixture {
     let durable = crate::PrivateSettlementOwner::default();

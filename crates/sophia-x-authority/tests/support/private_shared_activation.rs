@@ -17,18 +17,18 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
     let mut events = Vec::new();
     for (delivery, button) in [(97110, 272), (97111, 274)] {
         submitted.push(ingress.submit(&lease, button_to(surface,
-            XAuthorityInputDeliveryId::from_raw(delivery), button, true)).is_ok());
+            AuthorityInputDeliveryId::from_raw(delivery), button, true)).is_ok());
         events.push(read_event(&mut client, 3));
     }
     submitted.push(ingress.submit(&lease, button_to(surface,
-        XAuthorityInputDeliveryId::from_raw(97112), 272, false)).is_ok());
+        AuthorityInputDeliveryId::from_raw(97112), 272, false)).is_ok());
     // An earlier release has no native proof while the other button holds the
     // shared activation. Its own recipient half must remain unanswered too.
     let early_wire = read_event(&mut client, 1);
     let early_answer = delivery_cell(&launched.registry, 97112)
         .and_then(|cell| cell.answer());
     submitted.push(ingress.submit(&lease, button_to(surface,
-        XAuthorityInputDeliveryId::from_raw(97113), 274, false)).is_ok());
+        AuthorityInputDeliveryId::from_raw(97113), 274, false)).is_ok());
     events.push(read_event(&mut client, 3));
     events.push(read_event(&mut client, 3));
     let answers: Vec<_> = [97110, 97111, 97112, 97113].into_iter().map(|delivery| {
@@ -43,7 +43,7 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
     let repressed = loop {
         if ingress.submit(&lease, button_to(surface,
-            XAuthorityInputDeliveryId::from_raw(97114), 272, true)).is_ok() {
+            AuthorityInputDeliveryId::from_raw(97114), 272, true)).is_ok() {
             break true;
         }
         if std::time::Instant::now() >= deadline { break false; }
@@ -51,7 +51,7 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
     };
     let repress = read_event(&mut client, 3);
     let released = ingress.submit(&lease, button_to(surface,
-        XAuthorityInputDeliveryId::from_raw(97115), 272, false)).is_ok();
+        AuthorityInputDeliveryId::from_raw(97115), 272, false)).is_ok();
     let rerelease = read_event(&mut client, 3);
     launched.commands.send(XServerFrontendServiceCommand::StopAndDisconnect)
         .expect("service command");
@@ -85,7 +85,7 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
 // transfer with the inventory, then become idle until source work changes.
 #[test]
 fn shared_activation_scan_is_bounded_retained_and_idle_without_new_source_work() {
-    let mut fixture = prepared_ordered_fixture(XServerFrontendClientId(9731));
+    let mut fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9731));
     for (id, button) in [(97310, 272), (97320, 274), (97330, 273)] {
         attempt_release(&mut fixture, id, button);
     }

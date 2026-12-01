@@ -1,5 +1,9 @@
 #![cfg(unix)]
 
+use sophia_protocol::{
+    AuthorityAllocationPreference, AuthorityAllocationPreferences, AuthorityAllocationUpdate,
+    AuthorityDmaBufImportFormat, AuthorityDrmDeviceHint, AuthorityRenderDeviceIdentity,
+};
 use sophia_protocol::{DRM_FORMAT_XRGB8888, NamespaceId, SurfaceId};
 use sophia_x_authority::*;
 use std::{
@@ -17,7 +21,7 @@ use std::{
 const TILED: u64 = 0x0200_0000_0040_1b03;
 
 struct Provider {
-    identity: Option<XRenderDeviceIdentity>,
+    identity: Option<AuthorityRenderDeviceIdentity>,
     modifiers: Vec<u64>,
     observations: AtomicUsize,
 }
@@ -25,21 +29,21 @@ impl XServerFrontendRenderDeviceProvider for Provider {
     fn open_render_device_fd(&self) -> Result<OwnedFd, XServerFrontendRenderDeviceError> {
         Ok(File::open("/dev/null").unwrap().into())
     }
-    fn render_device_identity(&self) -> Option<XRenderDeviceIdentity> {
+    fn render_device_identity(&self) -> Option<AuthorityRenderDeviceIdentity> {
         self.observations.fetch_add(1, Ordering::SeqCst);
         self.identity
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
-        vec![XServerFrontendDmaBufImportFormat {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
+        vec![AuthorityDmaBufImportFormat {
             format: DRM_FORMAT_XRGB8888,
             modifiers: self.modifiers.clone(),
         }]
     }
 }
 
-fn identity() -> XRenderDeviceIdentity {
+fn identity() -> AuthorityRenderDeviceIdentity {
     let stat = rustix::fs::fstat(File::open("/dev/null").unwrap()).unwrap();
-    XRenderDeviceIdentity {
+    AuthorityRenderDeviceIdentity {
         device: stat.st_dev,
         inode: stat.st_ino,
         device_number: stat.st_rdev,
@@ -148,21 +152,21 @@ fn hint(client: &mut Client, number: u64) {
 
 fn preference(
     surface: SurfaceId,
-    identity: Option<XRenderDeviceIdentity>,
-) -> XWindowAllocationPreference {
+    identity: Option<AuthorityRenderDeviceIdentity>,
+) -> AuthorityAllocationPreference {
     let number = identity.map_or_else(
         || self::identity().device_number,
         |identity| identity.device_number,
     );
-    XWindowAllocationPreference {
+    AuthorityAllocationPreference {
         surface,
         identity,
         context: None,
-        device: XDrmDeviceHint {
+        device: AuthorityDrmDeviceHint {
             major: rustix::fs::major(number),
             minor: rustix::fs::minor(number),
         },
-        formats: vec![XServerFrontendDmaBufImportFormat {
+        formats: vec![AuthorityDmaBufImportFormat {
             format: DRM_FORMAT_XRGB8888,
             modifiers: vec![TILED, 0, TILED],
         }],
@@ -192,20 +196,20 @@ fn tiled_preferences_require_exact_available_connection_identity() {
         generation += 1;
         assert_eq!(
             frontend
-                .update_window_allocation_preferences(XWindowAllocationPreferences {
+                .update_window_allocation_preferences(AuthorityAllocationPreferences {
                     generation,
                     topology_generation,
                     windows,
                 })
                 .unwrap(),
-            XWindowAllocationUpdate::Applied
+            AuthorityAllocationUpdate::Applied
         );
     };
     publish(
         &frontend,
         vec![preference(
             old.surface,
-            Some(XRenderDeviceIdentity {
+            Some(AuthorityRenderDeviceIdentity {
                 inode: first.inode + 1,
                 ..first
             }),
@@ -219,15 +223,15 @@ fn tiled_preferences_require_exact_available_connection_identity() {
     for candidate in [
         Some(first),
         None,
-        Some(XRenderDeviceIdentity {
+        Some(AuthorityRenderDeviceIdentity {
             inode: first.inode + 1,
             ..first
         }),
-        Some(XRenderDeviceIdentity {
+        Some(AuthorityRenderDeviceIdentity {
             device: first.device + 1,
             ..first
         }),
-        Some(XRenderDeviceIdentity {
+        Some(AuthorityRenderDeviceIdentity {
             device_number: rustix::fs::makedev(226, 129),
             ..first
         }),
@@ -243,12 +247,10 @@ fn tiled_preferences_require_exact_available_connection_identity() {
         assert_eq!(query(&mut old), (expected, vec![0, TILED]));
     }
     let mut both_formats = preference(old.surface, Some(first));
-    both_formats
-        .formats
-        .push(XServerFrontendDmaBufImportFormat {
-            format: sophia_protocol::DRM_FORMAT_ARGB8888,
-            modifiers: vec![0, TILED],
-        });
+    both_formats.formats.push(AuthorityDmaBufImportFormat {
+        format: sophia_protocol::DRM_FORMAT_ARGB8888,
+        modifiers: vec![0, TILED],
+    });
     publish(&frontend, vec![both_formats]);
     hint(&mut old, first.device_number);
     assert_eq!(query(&mut old), (vec![0, TILED], vec![0, TILED]));
@@ -267,17 +269,17 @@ fn tiled_preferences_require_exact_available_connection_identity() {
     inconsistent.device.minor += 1;
     assert_eq!(
         frontend
-            .update_window_allocation_preferences(XWindowAllocationPreferences {
+            .update_window_allocation_preferences(AuthorityAllocationPreferences {
                 generation: 100,
                 topology_generation,
                 windows: vec![inconsistent],
             })
             .unwrap(),
-        XWindowAllocationUpdate::Invalid
+        AuthorityAllocationUpdate::Invalid
     );
     assert_eq!(query(&mut old), (vec![0, TILED], vec![0, TILED]));
 
-    let second = XRenderDeviceIdentity {
+    let second = AuthorityRenderDeviceIdentity {
         inode: first.inode + 1,
         ..first
     };
@@ -416,7 +418,7 @@ fn a_connection_admitted_without_a_device_cannot_borrow_a_later_bundle() {
     let mut new = client(&mut frontend);
     assert_eq!(
         frontend
-            .update_window_allocation_preferences(XWindowAllocationPreferences {
+            .update_window_allocation_preferences(AuthorityAllocationPreferences {
                 generation: 1,
                 topology_generation,
                 windows: vec![
@@ -425,7 +427,7 @@ fn a_connection_admitted_without_a_device_cannot_borrow_a_later_bundle() {
                 ],
             })
             .unwrap(),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert_eq!(query(&mut old), (vec![], vec![]));
     assert_eq!(query(&mut new), (vec![0, TILED], vec![0, TILED]));

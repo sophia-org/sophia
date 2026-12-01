@@ -5,7 +5,7 @@ impl XAuthorityRuntime {
     /// Latches the fixed provider's inventory; oversized input advertises no explicit layouts.
     pub fn set_dma_buf_import_formats(
         &mut self,
-        formats: Vec<crate::XServerFrontendDmaBufImportFormat>,
+        formats: Vec<crate::AuthorityDmaBufImportFormat>,
     ) {
         if self.dma_buf_import_formats.is_some() {
             return;

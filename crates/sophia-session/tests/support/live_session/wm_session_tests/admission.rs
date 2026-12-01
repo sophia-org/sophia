@@ -59,7 +59,7 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
 
     let mut routed =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(5));
-    routed.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    routed.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     routed
         .presentation_intents
         .push(sophia_protocol::SurfacePresentationIntent {
@@ -78,9 +78,9 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
             generation: 1,
         });
     routed.surface_routes.push(
-        sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             admission: None,
         },
     );
@@ -129,7 +129,7 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
 #[test]
 fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     let surface = SurfaceId::new(6, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 10,
         y: 15,
@@ -410,7 +410,7 @@ fn released_admission_precedes_newer_same_surface_current_batch() {
 #[test]
 fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     let surface = SurfaceId::new(7, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 10,
         y: 15,
@@ -607,7 +607,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
 #[test]
 fn recovery_cannot_publish_admission_chrome_from_retained_size_without_pixels() {
     let surface = SurfaceId::new(71, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 20,
         y: 30,
@@ -812,7 +812,7 @@ fn pre_admission_group_with_mixed_transaction_identity_fails_closed() {
     };
     let mut intent =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(30));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     intent.client = Some(client);
     add_test_surface_route(&mut intent, surface, client);
     intent.surface_presentations.push(

@@ -40,12 +40,12 @@ fn occupied_outputs() -> (
             min_size: None,
             max_size: None,
         };
-        let client = sophia_x_authority::XServerFrontendClientId::from_raw(index as u64 + 1);
+        let client = sophia_protocol::AuthorityClientId::from_raw(index as u64 + 1);
         let mut batch = wm_update_coordinator_batch(TransactionId::from_raw(index as u64 + 1));
         batch.client = Some(client);
         batch
             .surface_routes
-            .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+            .push(sophia_protocol::AuthoritySurfaceRouteObservation {
                 surface,
                 client,
                 admission: None,

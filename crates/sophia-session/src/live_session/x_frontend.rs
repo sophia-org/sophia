@@ -8,7 +8,7 @@ pub(super) struct LiveXAdmissionPolicy {
     pub(super) launch_origins: Arc<Mutex<crate::launch_origin::LaunchOriginRegistry>>,
     pub(super) registry: Arc<Mutex<NamespaceRegistry>>,
     pub(super) namespaces:
-        std::collections::BTreeMap<sophia_x_authority::XServerFrontendListenerId, NamespaceId>,
+        std::collections::BTreeMap<sophia_protocol::AuthorityListenerId, NamespaceId>,
     pub(super) session_user_id: u32,
 }
 
@@ -205,20 +205,20 @@ fn shared_pixmap_error(
 
 pub(super) struct LiveXRenderDeviceProvider {
     pub(super) device: std::fs::File,
-    pub(super) import_formats: Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat>,
+    pub(super) import_formats: Vec<sophia_protocol::AuthorityDmaBufImportFormat>,
 }
 
 impl XServerFrontendRenderDeviceProvider for LiveXRenderDeviceProvider {
-    fn render_device_identity(&self) -> Option<sophia_x_authority::XRenderDeviceIdentity> {
+    fn render_device_identity(&self) -> Option<sophia_protocol::AuthorityRenderDeviceIdentity> {
         let stat = rustix::fs::fstat(&self.device).ok()?;
-        Some(sophia_x_authority::XRenderDeviceIdentity {
+        Some(sophia_protocol::AuthorityRenderDeviceIdentity {
             device: stat.st_dev,
             inode: stat.st_ino,
             device_number: stat.st_rdev,
         })
     }
 
-    fn dma_buf_import_formats(&self) -> Vec<sophia_x_authority::XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<sophia_protocol::AuthorityDmaBufImportFormat> {
         self.import_formats.clone()
     }
 

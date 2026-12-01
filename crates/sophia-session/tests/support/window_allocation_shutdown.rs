@@ -6,12 +6,12 @@ use crate::live_session::shutdown::{
 use crate::live_session::{
     SessionQuiescence, SessionQuiescenceDecision, SessionQuiescenceSnapshot,
 };
-use sophia_x_authority::XWindowAllocationUpdate;
+use sophia_protocol::AuthorityAllocationUpdate;
 use std::sync::mpsc::SyncSender;
 
 fn update(
     receiver: &Receiver<XServerFrontendServiceCommand>,
-) -> SyncSender<XWindowAllocationUpdate> {
+) -> SyncSender<AuthorityAllocationUpdate> {
     let XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
         acknowledgement, ..
     } = receiver.recv().unwrap()
@@ -87,7 +87,7 @@ fn allocation_shutdown_cancels_pending_ack_without_promoting_or_losing_applied_m
         let (sender, receiver) = sync_channel(2);
         publisher.poll_snapshot(now, 1, &sender, Vec::new).unwrap();
         update(&receiver)
-            .send(XWindowAllocationUpdate::Applied)
+            .send(AuthorityAllocationUpdate::Applied)
             .unwrap();
         publisher
             .poll_snapshot(now, 1, &sender, || panic!("cadence must hold"))
@@ -98,7 +98,7 @@ fn allocation_shutdown_cancels_pending_ack_without_promoting_or_losing_applied_m
             .unwrap();
         let ack = update(&receiver);
         let ack = if late_ack {
-            ack.send(XWindowAllocationUpdate::Applied).unwrap();
+            ack.send(AuthorityAllocationUpdate::Applied).unwrap();
             Some(ack)
         } else {
             drop(ack);
@@ -113,7 +113,7 @@ fn allocation_shutdown_cancels_pending_ack_without_promoting_or_losing_applied_m
         ));
         drop(receiver);
         if let Some(ack) = ack {
-            assert!(ack.send(XWindowAllocationUpdate::Applied).is_err());
+            assert!(ack.send(AuthorityAllocationUpdate::Applied).is_err());
         }
         publisher
             .poll_snapshot(now + Duration::from_secs(2), 3, &sender, || {
@@ -173,7 +173,7 @@ fn allocation_shutdown_active_full_queue_retries_without_consuming_generation() 
         .poll_snapshot(now + Duration::from_secs(1), 1, &sender, Vec::new)
         .unwrap();
     update(&receiver)
-        .send(XWindowAllocationUpdate::Applied)
+        .send(AuthorityAllocationUpdate::Applied)
         .unwrap();
     publisher
         .poll_snapshot(now + Duration::from_secs(1), 1, &sender, Vec::new)

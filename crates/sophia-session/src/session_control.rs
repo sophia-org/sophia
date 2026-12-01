@@ -2,11 +2,11 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
+use sophia_protocol::AuthorityClientId;
 use sophia_protocol::{SurfaceId, TransactionId};
 use sophia_x_authority::{
     XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlKind,
-    XAuthorityControlOutcome, XServerFrontendClientId, XServerFrontendControlRouter,
-    XServerFrontendRouteError,
+    XAuthorityControlOutcome, XServerFrontendControlRouter, XServerFrontendRouteError,
 };
 
 pub const SESSION_CONTROL_CAPACITY: usize = 32;
@@ -15,7 +15,7 @@ pub const SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT: Duration = Duration::from_mil
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionControlKey {
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub kind: XAuthorityControlKind,
     pub transaction: TransactionId,
     pub surface: SurfaceId,
@@ -182,7 +182,7 @@ struct PendingControl {
 #[derive(Debug, Default)]
 pub struct SessionControlQueue {
     pending: VecDeque<PendingControl>,
-    revoked_clients: BTreeSet<XServerFrontendClientId>,
+    revoked_clients: BTreeSet<AuthorityClientId>,
     metrics: SessionControlMetrics,
     /// Set by `begin_quiescence` (t187): what was pending is retired, what
     /// is enqueued afterwards completes at once, and a late acknowledgement
@@ -303,7 +303,7 @@ impl SessionControlQueue {
 
     pub fn revoke_client(
         &mut self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         now: Instant,
         completions: &mut Vec<SessionControlCompletion>,
     ) {

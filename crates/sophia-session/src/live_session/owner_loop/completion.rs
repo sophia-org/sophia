@@ -94,7 +94,7 @@
                         },
                     ) {
                         Ok(()) => match ack_receiver.recv_timeout(Duration::from_secs(1)) {
-                            Ok(sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied {
+                            Ok(sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                                 ..
                             }) => {
                                 if let Err(error) = output_topology_owner

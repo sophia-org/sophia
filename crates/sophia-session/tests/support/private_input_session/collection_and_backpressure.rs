@@ -189,7 +189,7 @@ fn observing_a_receipt_releases_the_place_its_delivery_took() {
 /// Wait for one delivery's terminal answer to be exactly `Flushed`.
 fn await_flushed(
     runtime: &std::sync::Arc<crate::private_input::service::PrivateInputRuntime>,
-    delivery: sophia_x_authority::XAuthorityInputDeliveryId,
+    delivery: sophia_protocol::AuthorityInputDeliveryId,
 ) {
     let settled = spin_for(
         &mut (),

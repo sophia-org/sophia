@@ -78,8 +78,8 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             .id;
         let namespaces = BTreeMap::from([(
             group.map_or(
-                sophia_x_authority::XServerFrontendListenerId::PRIMARY,
-                sophia_x_authority::XServerFrontendListenerId,
+                sophia_protocol::AuthorityListenerId::PRIMARY,
+                sophia_protocol::AuthorityListenerId,
             ),
             namespace,
         )]);

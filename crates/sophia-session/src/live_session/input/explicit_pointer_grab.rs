@@ -3,7 +3,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct ExplicitPointerGrabQueue {
     applied: Option<TransactionId>,
-    requests: VecDeque<sophia_x_authority::XAuthorityExplicitPointerGrabRequest>,
+    requests: VecDeque<sophia_protocol::AuthorityExplicitPointerGrabRequest>,
 }
 
 impl ExplicitPointerGrabQueue {
@@ -34,19 +34,19 @@ pub(super) struct ExplicitPointerGrabControlReport {
 
 fn explicit_pointer_grab_rejection(
     error: sophia_engine::ApplicationRouteLeaseError,
-) -> sophia_x_authority::XAuthorityExplicitPointerGrabRejection {
+) -> sophia_protocol::AuthorityExplicitPointerGrabRejection {
     match error {
         sophia_engine::ApplicationRouteLeaseError::SeatAlreadyOwned => {
-            sophia_x_authority::XAuthorityExplicitPointerGrabRejection::AlreadyOwned
+            sophia_protocol::AuthorityExplicitPointerGrabRejection::AlreadyOwned
         }
         sophia_engine::ApplicationRouteLeaseError::NoLease
         | sophia_engine::ApplicationRouteLeaseError::IdentityMismatch
         | sophia_engine::ApplicationRouteLeaseError::StaleAuthoritySession
         | sophia_engine::ApplicationRouteLeaseError::StaleControlEpoch
         | sophia_engine::ApplicationRouteLeaseError::StalePresentation => {
-            sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Stale
+            sophia_protocol::AuthorityExplicitPointerGrabRejection::Stale
         }
-        _ => sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Invalid,
+        _ => sophia_protocol::AuthorityExplicitPointerGrabRejection::Invalid,
     }
 }
 
@@ -56,7 +56,7 @@ pub(super) fn drain_explicit_pointer_grab_controls(
     pending: &mut ExplicitPointerGrabQueue,
     layout: &PersistentLiveLayout,
     held_input: &mut PendingLeaseInput,
-    release_sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     seat_owned: bool,
     focus: &InputFocusState,
     seat: SeatId,
@@ -75,16 +75,16 @@ pub(super) fn drain_explicit_pointer_grab_controls(
             if let Some(identity) = explicit_request_identity(request.kind) {
                 cancel_application_lease(state, client_routes, release_sender, held_input, identity, now_msec)?;
             }
-            let _ = owner.respond(request.id, sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
-                sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Stale,
+            let _ = owner.respond(request.id, sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
+                sophia_protocol::AuthorityExplicitPointerGrabRejection::Stale,
             ))?;
             report.cancelled += 1;
             continue;
         }
-        if let sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Prepare { after_observation, control_epoch, .. } = request.kind {
+        if let sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Prepare { after_observation, control_epoch, .. } = request.kind {
             if control_epoch != state.control_epoch() {
-                let _ = owner.respond(request.id, sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
-                    sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Stale,
+                let _ = owner.respond(request.id, sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
+                    sophia_protocol::AuthorityExplicitPointerGrabRejection::Stale,
                 ))?;
                 report.rejected += 1;
                 continue;
@@ -97,24 +97,24 @@ pub(super) fn drain_explicit_pointer_grab_controls(
         }
         let admission = request.admission;
         let response = match request.kind {
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Prepare {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Prepare {
                 anchor,
                 replaces,
                 ..
             } => {
                 if seat_owned {
-                    let _ = owner.respond(request.id, sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
-                        sophia_x_authority::XAuthorityExplicitPointerGrabRejection::AlreadyOwned,
+                    let _ = owner.respond(request.id, sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
+                        sophia_protocol::AuthorityExplicitPointerGrabRejection::AlreadyOwned,
                     ))?;
                     report.rejected += 1;
                     continue;
                 }
                 let surface = match anchor {
-                    sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::Surface(surface) => {
+                    sophia_protocol::AuthorityExplicitPointerGrabAnchor::Surface(surface) => {
                         (client_routes.admission_for_surface(surface) == Some(admission) && layout.input_eligible(surface))
                             .then_some(surface)
                     }
-                    sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault => {
+                    sophia_protocol::AuthorityExplicitPointerGrabAnchor::AdmissionDefault => {
                         focus
                             .focused_surface(seat)
                             .filter(|surface| {
@@ -133,19 +133,19 @@ pub(super) fn drain_explicit_pointer_grab_controls(
                 };
                 let Some(surface) = surface else {
                     let reason = match anchor {
-                        sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::Surface(surface)
+                        sophia_protocol::AuthorityExplicitPointerGrabAnchor::Surface(surface)
                             if client_routes.admission_for_surface(surface) != Some(admission) => "anchor_admission",
-                        sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::Surface(surface)
+                        sophia_protocol::AuthorityExplicitPointerGrabAnchor::Surface(surface)
                             if !layout.mapped_surfaces.contains(&surface) => "anchor_unmapped",
-                        sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::Surface(_) => "anchor_owner",
-                        sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault => "no_anchor",
+                        sophia_protocol::AuthorityExplicitPointerGrabAnchor::Surface(_) => "anchor_owner",
+                        sophia_protocol::AuthorityExplicitPointerGrabAnchor::AdmissionDefault => "no_anchor",
                     };
                     crate::session_println!("sophia_live_explicit_pointer_grab schema=2 status=rejected reason={reason}");
                     report.rejected = report.rejected.saturating_add(1);
                     owner.respond(
                         request.id,
-                        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
-                            sophia_x_authority::XAuthorityExplicitPointerGrabRejection::NotViewable,
+                        sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
+                            sophia_protocol::AuthorityExplicitPointerGrabRejection::NotViewable,
                         ),
                     )?;
                     continue;
@@ -174,19 +174,19 @@ pub(super) fn drain_explicit_pointer_grab_controls(
                 match result {
                     Ok(lease) => {
                         report.prepared = report.prepared.saturating_add(1);
-                        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Prepared(
+                        sophia_protocol::AuthorityExplicitPointerGrabResponse::Prepared(
                             lease.identity,
                         )
                     }
                     Err(error) => {
                         report.rejected = report.rejected.saturating_add(1);
-                        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
+                        sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
                             explicit_pointer_grab_rejection(error),
                         )
                     }
                 }
             }
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Activate {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Activate {
                 identity,
             } => {
                 let result = state
@@ -209,59 +209,59 @@ pub(super) fn drain_explicit_pointer_grab_controls(
                 match result {
                     Ok(_) => {
                         report.activated = report.activated.saturating_add(1);
-                        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Activated
+                        sophia_protocol::AuthorityExplicitPointerGrabResponse::Activated
                     }
                     Err(error) => {
                         report.rejected = report.rejected.saturating_add(1);
-                        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
+                        sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
                             explicit_pointer_grab_rejection(error),
                         )
                     }
                 }
             }
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::BeginRelease {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::BeginRelease {
                 identity,
             } => match state.request_exact_release(identity, admission.client_id, now_msec) {
-                Ok(_) => sophia_x_authority::XAuthorityExplicitPointerGrabResponse::ReleaseReady,
+                Ok(_) => sophia_protocol::AuthorityExplicitPointerGrabResponse::ReleaseReady,
                 Err(error) => {
                     report.rejected = report.rejected.saturating_add(1);
-                    sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
+                    sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
                         explicit_pointer_grab_rejection(error),
                     )
                 }
             },
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::FinishRelease {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::FinishRelease {
                 identity,
             } => match state.acknowledge_release(identity, admission.client_id) {
                 Ok(_) => {
                     report.released = report.released.saturating_add(1);
-                    sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Released
+                    sophia_protocol::AuthorityExplicitPointerGrabResponse::Released
                 }
                 Err(error) => {
                     report.rejected = report.rejected.saturating_add(1);
-                    sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
+                    sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
                         explicit_pointer_grab_rejection(error),
                     )
                 }
             },
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Abort { identity } => {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Abort { identity } => {
                 if state.lease(identity.seat).is_some_and(|lease| {
                     lease.identity == identity && lease.admission == admission.client_id
                         && lease.authority_session_epoch == admission.auth_provenance.session_generation
                 }) {
                     cancel_application_lease(state, client_routes, release_sender, held_input, identity, now_msec)?;
                     report.aborted += 1;
-                    sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Aborted
+                    sophia_protocol::AuthorityExplicitPointerGrabResponse::Aborted
                 } else {
                     report.rejected += 1;
-                    sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Rejected(
-                        sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Stale,
+                    sophia_protocol::AuthorityExplicitPointerGrabResponse::Rejected(
+                        sophia_protocol::AuthorityExplicitPointerGrabRejection::Stale,
                     )
                 }
             }
         };
         let identity = match response {
-            sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Prepared(identity) => Some(identity),
+            sophia_protocol::AuthorityExplicitPointerGrabResponse::Prepared(identity) => Some(identity),
             _ => explicit_request_identity(request.kind),
         };
         if owner.respond(request.id, response)? == sophia_x_authority::XAuthorityExplicitPointerGrabResponseDisposition::Cancelled {
@@ -274,8 +274,8 @@ pub(super) fn drain_explicit_pointer_grab_controls(
     Ok(report)
 }
 
-fn explicit_request_identity(kind: sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind) -> Option<sophia_protocol::ApplicationRouteLeaseIdentity> {
-    use sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::*;
+fn explicit_request_identity(kind: sophia_protocol::AuthorityExplicitPointerGrabRequestKind) -> Option<sophia_protocol::ApplicationRouteLeaseIdentity> {
+    use sophia_protocol::AuthorityExplicitPointerGrabRequestKind::*;
     match kind {
         Prepare { .. } => None,
         Activate { identity } | BeginRelease { identity } | FinishRelease { identity } | Abort { identity } => Some(identity),

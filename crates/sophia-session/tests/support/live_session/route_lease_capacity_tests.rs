@@ -3,12 +3,12 @@ use sophia_engine::{
     ApplicationRouteLeaseBinding, ApplicationRouteLeaseCandidate, ApplicationRouteLeaseOrigin,
     ApplicationRouteLeaseState, ApplicationRouteScope,
 };
+use sophia_protocol::{AuthorityRouteLeaseUpdate, AuthorityRouteLeaseUpdateKind};
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
     DeviceId, NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile, OutputId,
     SeatId, SurfaceId,
 };
-use sophia_x_authority::{XAuthorityRouteLeaseUpdate, XAuthorityRouteLeaseUpdateKind};
 use std::sync::mpsc::sync_channel;
 use std::time::Instant;
 
@@ -59,11 +59,11 @@ fn route_lease_stale_drain_returns_capacity_wake_without_command() {
     let commands = sophia_wake::SignalSender::new(commands, slot);
     wake.clear().unwrap();
     updates
-        .try_send(XAuthorityRouteLeaseUpdate {
+        .try_send(AuthorityRouteLeaseUpdate {
             identity: old.identity,
             target_surface: old.target_surface,
             admission: admission(),
-            kind: XAuthorityRouteLeaseUpdateKind::Confirmed,
+            kind: AuthorityRouteLeaseUpdateKind::Confirmed,
         })
         .unwrap();
     service_application_route_leases(
@@ -115,13 +115,13 @@ fn route_lease_old_notifications_cannot_change_replacement() {
     slot.set(wake.notifier());
     let commands = sophia_wake::SignalSender::new(commands, slot);
     for kind in [
-        XAuthorityRouteLeaseUpdateKind::Confirmed,
-        XAuthorityRouteLeaseUpdateKind::Released,
-        XAuthorityRouteLeaseUpdateKind::Rejected,
+        AuthorityRouteLeaseUpdateKind::Confirmed,
+        AuthorityRouteLeaseUpdateKind::Released,
+        AuthorityRouteLeaseUpdateKind::Rejected,
     ] {
         wake.clear().unwrap();
         updates
-            .try_send(XAuthorityRouteLeaseUpdate {
+            .try_send(AuthorityRouteLeaseUpdate {
                 identity: old.identity,
                 target_surface: old.target_surface,
                 admission: admission(),

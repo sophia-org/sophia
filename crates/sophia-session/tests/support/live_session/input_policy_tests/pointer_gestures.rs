@@ -19,13 +19,13 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     .unwrap();
     let mut routes = XAuthorityClientSurfaceRoutes::default();
     let mut batch = super::super::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    batch.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(3));
+    batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(3));
     batch.admission = Some(admission);
     batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(3),
+            client: sophia_protocol::AuthorityClientId::from_raw(3),
             admission: Some(admission),
         });
     batch
@@ -93,8 +93,8 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     let prepare = std::thread::spawn(move || {
         prepare_client.request(
             admission,
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: sophia_x_authority::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: sophia_protocol::AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
                 replaces: None,
                 // No observation prerequisite: this request does not depend on
                 // anything the frontend published after it.
@@ -126,7 +126,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
         std::thread::yield_now();
     };
     assert_eq!(report.prepared, 1);
-    let sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Prepared(identity) =
+    let sophia_protocol::AuthorityExplicitPointerGrabResponse::Prepared(identity) =
         prepare.join().unwrap().unwrap()
     else {
         panic!("root grab was not prepared");
@@ -137,7 +137,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     let activate = std::thread::spawn(move || {
         activate_client.request(
             admission,
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::Activate { identity },
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::Activate { identity },
         )
     });
     while owner.pending() == 0 {
@@ -165,7 +165,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     assert_eq!(activation_report.activated, 1);
     assert_eq!(
         activate.join().unwrap().unwrap(),
-        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Activated
+        sophia_protocol::AuthorityExplicitPointerGrabResponse::Activated
     );
     assert_eq!(
         leases.lease(seat).unwrap().phase,
@@ -176,7 +176,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     let release = std::thread::spawn(move || {
         release_client.request(
             admission,
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::BeginRelease { identity },
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::BeginRelease { identity },
         )
     });
     while owner.pending() == 0 {
@@ -205,7 +205,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     }
     assert_eq!(
         release.join().unwrap().unwrap(),
-        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::ReleaseReady
+        sophia_protocol::AuthorityExplicitPointerGrabResponse::ReleaseReady
     );
     assert!(matches!(
         leases.lease(seat).unwrap().phase,
@@ -215,7 +215,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     let finish = std::thread::spawn(move || {
         client.request(
             admission,
-            sophia_x_authority::XAuthorityExplicitPointerGrabRequestKind::FinishRelease {
+            sophia_protocol::AuthorityExplicitPointerGrabRequestKind::FinishRelease {
                 identity,
             },
         )
@@ -245,7 +245,7 @@ fn explicit_pointer_grab_control_activates_and_releases_a_presented_root_anchor(
     assert_eq!(release_report.released, 1);
     assert_eq!(
         finish.join().unwrap().unwrap(),
-        sophia_x_authority::XAuthorityExplicitPointerGrabResponse::Released
+        sophia_protocol::AuthorityExplicitPointerGrabResponse::Released
     );
     assert_eq!(leases.lease(seat), None);
 }

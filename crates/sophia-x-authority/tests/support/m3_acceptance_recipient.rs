@@ -35,7 +35,7 @@ fn recipient_debt(service: &LifecycleService, id: u64) -> Option<RecipientDebt> 
                 .terminal
                 .settling
                 .iter()
-                .find(|release| release.delivery() == Some(XAuthorityInputDeliveryId::from_raw(id)))
+                .find(|release| release.delivery() == Some(AuthorityInputDeliveryId::from_raw(id)))
                 .map(|release| RecipientDebt {
                     native: release.native_recorded,
                     recipient: release.custody.recipient_termination,
@@ -77,7 +77,7 @@ fn a_recipient_disconnect() {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11701),
+                AuthorityInputDeliveryId::from_raw(11701),
                 272,
                 true,
             ),
@@ -105,7 +105,7 @@ fn a_recipient_disconnect() {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11702),
+                AuthorityInputDeliveryId::from_raw(11702),
                 272,
                 false,
             ),
@@ -143,7 +143,7 @@ fn a_recipient_disconnect() {
                 .settling
                 .iter()
                 .find(|release| {
-                    release.delivery() == Some(XAuthorityInputDeliveryId::from_raw(11702))
+                    release.delivery() == Some(AuthorityInputDeliveryId::from_raw(11702))
                 })
                 .unwrap()
                 .native()
@@ -190,13 +190,13 @@ fn a_recipient_disconnect() {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11703),
+                AuthorityInputDeliveryId::from_raw(11703),
                 272,
                 false,
             ),
         )
         .unwrap();
-    let live = json!({"submitting":submitting.0,"recipient":receiving.0,"reply":reply.to_vec(),"port":"Ready","accepted_after_recipient_end":11703});
+    let live = json!({"submitting":submitting.raw(),"recipient":receiving.raw(),"reply":reply.to_vec(),"port":"Ready","accepted_after_recipient_end":11703});
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();
     assert!(closed.succeeded, "{:?}", closed.error);

@@ -8,7 +8,7 @@
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct KeyRepeatRouteReport {
     routed: usize,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     ingress_saturation: RoutedInputIngressSaturation,
 }
 
@@ -79,13 +79,13 @@ fn route_due_key_repeat(
     let Some(pulse) = key_repeat.take_due(seat, now_msec) else {
         return Ok(report);
     };
-    let delivery = XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+    let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
     *next_input_delivery = next_input_delivery
         .checked_add(1)
         .ok_or("live-session input delivery ID exhausted")?;
     if route_bounded_input(
         input_sender,
-        XAuthorityRoutedInput {
+        AuthorityRoutedInput {
             request: sophia_protocol::RoutedInputRequest {
                 serial: delivery.raw(),
                 seat: pulse.target.seat,
@@ -101,8 +101,8 @@ fn route_due_key_repeat(
             },
             route_lease: None,
             delivery: Some(delivery),
-            mode: XAuthorityRoutedInputMode::Repeat,
-            origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Repeat,
+            origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
         },
         sophia_protocol::CapacityClass::Ordered,
         &mut report.ingress_saturation,
@@ -117,7 +117,7 @@ fn flush_client_pressed_keys(
     surface: SurfaceId,
     client_keys: &mut SessionClientKeyState,
     scratch: &mut Vec<SessionClientPressedKey>,
-    deliveries: &mut Vec<XAuthorityInputDeliveryId>,
+    deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
     modifiers: &mut XCoreKeyboardMapper,
@@ -141,7 +141,7 @@ fn flush_client_pressed_keys(
 fn flush_all_client_pressed_keys(
     client_keys: &mut SessionClientKeyState,
     scratch: &mut Vec<SessionClientPressedKey>,
-    deliveries: &mut Vec<XAuthorityInputDeliveryId>,
+    deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
     modifiers: &mut XCoreKeyboardMapper,
@@ -165,7 +165,7 @@ fn flush_all_client_pressed_keys(
 fn flush_copied_client_pressed_keys(
     client_keys: &mut SessionClientKeyState,
     scratch: &[SessionClientPressedKey],
-    deliveries: &mut Vec<XAuthorityInputDeliveryId>,
+    deliveries: &mut Vec<AuthorityInputDeliveryId>,
     input_sender: &impl RoutedInputIngress,
     ingress_saturation: &mut RoutedInputIngressSaturation,
     modifiers: &mut XCoreKeyboardMapper,
@@ -177,7 +177,7 @@ fn flush_copied_client_pressed_keys(
         let Some((_x_keycode, _state)) = modifiers.map_evdev_key(key.keycode, false) else {
             return Err("pressed-key ledger contains an unmappable key".into());
         };
-        let delivery = XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+        let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
         *next_input_delivery = next_input_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
@@ -186,7 +186,7 @@ fn flush_copied_client_pressed_keys(
         // barrier that clears it.
         if !route_bounded_input(
             input_sender,
-            XAuthorityRoutedInput {
+            AuthorityRoutedInput {
                 request: sophia_protocol::RoutedInputRequest {
                     serial: delivery.raw(),
                     seat: key.seat,
@@ -202,8 +202,8 @@ fn flush_copied_client_pressed_keys(
                 },
                 route_lease: None,
                 delivery: Some(delivery),
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
             },
             sophia_protocol::CapacityClass::TerminatingBoundary,
             ingress_saturation,
@@ -235,7 +235,7 @@ fn clear_client_pressed_keys_state_only(
             .ok_or("live-session input delivery ID exhausted")?;
         if !route_bounded_input(
             input_sender,
-            XAuthorityRoutedInput {
+            AuthorityRoutedInput {
                 request: sophia_protocol::RoutedInputRequest {
                     serial,
                     seat: key.seat,
@@ -251,8 +251,8 @@ fn clear_client_pressed_keys_state_only(
                 },
                 route_lease: None,
                 delivery: None,
-                mode: XAuthorityRoutedInputMode::StateOnly,
-                origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::StateOnly,
+                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
             },
             sophia_protocol::CapacityClass::TerminatingBoundary,
             ingress_saturation,

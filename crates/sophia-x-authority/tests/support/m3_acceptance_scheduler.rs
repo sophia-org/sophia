@@ -45,7 +45,7 @@ fn scheduler_accounting_and_maintenance() -> (Value, Vec<String>) {
                 &service.owner.lease(),
                 button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(11071 + offset),
+                    AuthorityInputDeliveryId::from_raw(11071 + offset),
                     272,
                     pressed,
                 ),
@@ -81,7 +81,7 @@ fn scheduler_accounting_and_maintenance() -> (Value, Vec<String>) {
                     lease,
                     button_to(
                         surface,
-                        XAuthorityInputDeliveryId::from_raw(11073),
+                        AuthorityInputDeliveryId::from_raw(11073),
                         272,
                         true,
                     ),
@@ -222,7 +222,7 @@ fn scheduler_guard_supervision() -> (Value, Vec<String>) {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11081),
+                AuthorityInputDeliveryId::from_raw(11081),
                 272,
                 true,
             ),
@@ -261,7 +261,7 @@ fn scheduler_guard_supervision() -> (Value, Vec<String>) {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11082),
+                AuthorityInputDeliveryId::from_raw(11082),
                 272,
                 true
             )

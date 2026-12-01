@@ -433,7 +433,7 @@ fn refused_metadata_publication_keeps_its_actual_candidate_after_native_teardown
     let (service, client, surface, source) = completed_source_fixture();
     // Labelled pressure fixture: fill the original publication channel before
     // the real source derives and attempts its own candidate.
-    let filler = crate::XAuthorityClientMetadataCandidate {
+    let filler = crate::AuthorityClientMetadataCandidate {
         client: source.endpoint.client,
         candidate: sophia_protocol::ReducedMetadataCandidate {
             surface,

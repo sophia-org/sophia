@@ -22,7 +22,7 @@ fn a_preparation_that_loses_a_race_recovers_what_the_winner_published() {
     // nothing is published, lets the winner publish, poisons the home by an
     // ordinary caught panic under its own mutex, and only then runs the
     // preparation whose resolution must fail.
-    let f = worker_fixture(XServerFrontendClientId(8721));
+    let f = worker_fixture(AuthorityClientId::from_raw(8721));
     let losing = custody_for(&f, &f.fixture.keeper);
     let winning = custody_for(&f, &f.fixture.keeper);
 
@@ -66,7 +66,7 @@ fn a_preparation_that_loses_a_race_recovers_what_the_winner_published() {
 
     // AND A SOURCE NOBODY PREPARED STILL GETS THE REFUSAL. Recovering a
     // published binding is not recovering a poisoned home into eligibility.
-    let unprepared = worker_fixture(XServerFrontendClientId(8722));
+    let unprepared = worker_fixture(AuthorityClientId::from_raw(8722));
     let never = custody_for(&unprepared, &unprepared.fixture.keeper);
     let breaking = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _held = unprepared
@@ -100,7 +100,7 @@ fn a_preparation_that_loses_a_race_recovers_what_the_winner_published() {
 /// store, and separation between two stores is not the question.
 fn serving_sibling(
     f: &PrivateWorkerFixture,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     promote: bool,
 ) -> (
     XServerFrontendClientRouteRegistration,
@@ -187,7 +187,7 @@ fn a_connections_fence_source_names_the_gate_its_queue_was_minted_with() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8801);
+    let client = AuthorityClientId::from_raw(8801);
     let (registration, _channels) = private
         .broker
         .registry
@@ -269,9 +269,9 @@ fn fencing_one_connection_through_its_custody_leaves_its_sibling_alone() {
     // TWO REAL CONNECTIONS OF ONE INSTANCE. A fencing takes its join, its gate
     // and its result home from one custody, so there is nothing to give it
     // that belongs to the other.
-    let f = worker_fixture(XServerFrontendClientId(8802));
+    let f = worker_fixture(AuthorityClientId::from_raw(8802));
     let (sibling, _sibling_stop, _sibling_notice, _sibling_peer) =
-        serving_sibling(&f, XServerFrontendClientId(8803), true);
+        serving_sibling(&f, AuthorityClientId::from_raw(8803), true);
     let keeper = &f.fixture.keeper;
     let custody = custody_for(&f, keeper);
     let PrivateCustodyReach::Reached(sibling_custody) = sibling
@@ -288,7 +288,7 @@ fn fencing_one_connection_through_its_custody_leaves_its_sibling_alone() {
     let frames = order_pass_frames(&capsule);
     let sibling_sender = capture_gated_sender(
         f.fixture.runner.frontend.as_ref().expect("a live runner"),
-        XServerFrontendClientId(8803),
+        AuthorityClientId::from_raw(8803),
     );
     produced_send(&sibling_sender, capsule);
 
@@ -343,7 +343,7 @@ fn a_fencing_survives_the_view_that_recorded_it() {
     // and costs nothing; a later one records; and what it recorded is still
     // there after that view ends ordinarily AND after another unwinds holding
     // one.
-    let f = worker_fixture(XServerFrontendClientId(8804));
+    let f = worker_fixture(AuthorityClientId::from_raw(8804));
     let custody = custody_for(&f, &f.fixture.keeper);
 
     // TOO EARLY: no join has published, so no gate is touched and no attempt
@@ -417,7 +417,7 @@ fn two_eligible_views_make_one_attempt() {
     // while that is true. Where the winner has got to is not established --
     // it may not have reached the gate's mutex at all -- and this control
     // does not say it has.
-    let f = worker_fixture(XServerFrontendClientId(8805));
+    let f = worker_fixture(AuthorityClientId::from_raw(8805));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || {});
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -486,7 +486,7 @@ fn a_registration_and_its_keeper_reach_one_cleanup_record() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8901);
+    let client = AuthorityClientId::from_raw(8901);
     let (registration, _channels) = private
         .broker
         .registry
@@ -549,7 +549,7 @@ fn a_refused_duplicate_leaves_no_cleanup_record_behind() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8902);
+    let client = AuthorityClientId::from_raw(8902);
     let (first, _channels) = private
         .broker
         .registry
@@ -612,7 +612,7 @@ fn keeping_a_cleanup_record_neither_runs_it_nor_repeats_it() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8903);
+    let client = AuthorityClientId::from_raw(8903);
     let (registration, _channels) = private
         .broker
         .registry
@@ -690,7 +690,7 @@ fn a_connection_with_a_lifecycle_lease_closes_it_when_its_registration_goes() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8904);
+    let client = AuthorityClientId::from_raw(8904);
     let (registration, _channels) = private
         .broker
         .registry
@@ -740,7 +740,7 @@ fn a_poisoned_lifecycle_cell_still_closes_this_connections_gate() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8905);
+    let client = AuthorityClientId::from_raw(8905);
     let (registration, _channels) = private
         .broker
         .registry
@@ -795,7 +795,7 @@ fn a_connection_can_depart_before_anything_prepares_it() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9001);
+    let client = AuthorityClientId::from_raw(9001);
     let (registration, _channels) = private
         .broker
         .registry
@@ -837,7 +837,7 @@ fn a_connection_can_depart_before_anything_prepares_it() {
 fn a_context_obtained_before_departure_cannot_start_afterwards() {
     // A CONTEXT IS STILL A CONTEXT; what it must not be is a way in. This one
     // is prepared first, departs through the source, and then tries to start.
-    let f = worker_fixture(XServerFrontendClientId(9002));
+    let f = worker_fixture(AuthorityClientId::from_raw(9002));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
 
@@ -891,7 +891,7 @@ fn a_departure_reaching_an_admitted_start_stops_it_before_waiting() {
     // THE OVERLAP IS WITNESSED BY HOLDING THE SPAWNER, not by sleeping: the
     // start cannot leave its transaction while this control holds it, and the
     // stop is observed while that is true.
-    let f = worker_fixture(XServerFrontendClientId(9003));
+    let f = worker_fixture(AuthorityClientId::from_raw(9003));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
     let (enter, entered) = std::sync::mpsc::channel::<()>();
@@ -970,7 +970,7 @@ fn one_departure_decision_is_recorded_however_many_ask() {
     // ONE DEPARTURE, ONE HISTORY. A second ask reports what the first
     // established rather than deciding again, and a view ending takes nothing
     // with it.
-    let f = worker_fixture(XServerFrontendClientId(9004));
+    let f = worker_fixture(AuthorityClientId::from_raw(9004));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     // STARTED THROUGH THE REGISTERED SEAM, so this connection's pair is
@@ -1022,9 +1022,9 @@ fn a_departure_leaves_a_same_store_sibling_exactly_as_it_was() {
     // ONE CONNECTION'S DECISION IS ONE CONNECTION'S. A sibling of the same
     // instance keeps its admission, its stop, its gate, its standing and the
     // exact work already accepted for it.
-    let f = worker_fixture(XServerFrontendClientId(9005));
+    let f = worker_fixture(AuthorityClientId::from_raw(9005));
     let (sibling, sibling_stop, _sibling_notice, _peer) =
-        serving_sibling(&f, XServerFrontendClientId(9006), true);
+        serving_sibling(&f, AuthorityClientId::from_raw(9006), true);
     let keeper = &f.fixture.keeper;
     let custody = custody_for(&f, keeper);
     let PrivateCustodyReach::Reached(sibling_custody) = sibling
@@ -1040,7 +1040,7 @@ fn a_departure_leaves_a_same_store_sibling_exactly_as_it_was() {
     let frames = order_pass_frames(&capsule);
     let sender = capture_gated_sender(
         f.fixture.runner.frontend.as_ref().expect("a live runner"),
-        XServerFrontendClientId(9006),
+        AuthorityClientId::from_raw(9006),
     );
     produced_send(&sender, capsule);
 
@@ -1100,7 +1100,7 @@ fn an_unreadable_admission_boundary_admits_nothing() {
     //
     // The boundary is poisoned by an ordinary caught panic under its own lock,
     // and nothing in it is rewritten.
-    let f = worker_fixture(XServerFrontendClientId(9007));
+    let f = worker_fixture(AuthorityClientId::from_raw(9007));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
     assert_eq!(custody.startup_admitted(), Some(true));

@@ -9,7 +9,7 @@ fn public_policy_snapshot_retains_an_admitted_surface_while_it_is_hidden() {
     };
     let mut layout = PersistentLiveLayout::default();
     let mut observed = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     observed.client = Some(client);
     add_test_surface_route(&mut observed, surface, client);
     observed.surface_presentations.push(

@@ -125,6 +125,7 @@ use sophia_engine::{
     OutputFrameServiceObservation, OutputFrameServiceRequest, OutputNativeFramePhase,
     WmShortcutRegistry, WmShortcutRouter, pointer_offset_for_geometry,
 };
+use sophia_protocol::AuthorityRoutedInputMode;
 use sophia_protocol::{
     AuthorityKind, DeviceId, InputEventKind, InputEventPacket, NamespaceCapabilities,
     NamespaceProfile, Point, SeatId, SurfaceId, SurfaceTransaction, SurfaceTransactionReadiness,
@@ -133,7 +134,6 @@ use sophia_protocol::{
 use sophia_protocol::{OutputId, TransactionId};
 use sophia_x_authority::{
     X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888, XAuthorityObservedTransactionBatch,
-    XAuthorityRoutedInputMode,
 };
 use sophia_x_authority::{
     XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC,
@@ -146,11 +146,11 @@ use std::time::{Duration, Instant};
 fn add_test_surface_route(
     batch: &mut XAuthorityObservedTransactionBatch,
     surface: SurfaceId,
-    client: sophia_x_authority::XServerFrontendClientId,
+    client: sophia_protocol::AuthorityClientId,
 ) {
     batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
             client,
             admission: batch.admission,
@@ -1159,7 +1159,7 @@ fn closing_surface_clears_pressed_keys_without_client_delivery_barrier() {
     assert_eq!(client_keys.pending_len(), 0);
     assert_eq!(next_delivery, 10);
     assert_eq!(routed.delivery, None);
-    assert_eq!(routed.mode, XAuthorityRoutedInputMode::StateOnly);
+    assert_eq!(routed.mode, AuthorityRoutedInputMode::StateOnly);
     assert_eq!(
         routed.request.kind,
         InputEventKind::Key {

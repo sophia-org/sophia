@@ -557,7 +557,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
     let batch = std::iter::from_fn(|| receiver.try_recv().ok())
         .find(|batch| !batch.transactions.is_empty())
         .expect("present transaction batch");
-    assert_eq!(batch.client.map(XServerFrontendClientId::raw), Some(1));
+    assert_eq!(batch.client.map(AuthorityClientId::raw), Some(1));
     assert_eq!(batch.transaction, TransactionId::from_raw(2));
     assert_eq!(batch.transactions.len(), 1);
     assert_eq!(
@@ -793,7 +793,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     assert_ne!(routes[0].0, routes[1].0);
     for (index, (_, surface)) in routes.iter().copied().enumerate() {
         input_sender
-            .send(XAuthorityRoutedInput {
+            .send(AuthorityRoutedInput {
                 request: RoutedInputRequest {
                     serial: 20 + index as u64,
                     seat: SeatId::from_raw(1),
@@ -809,8 +809,8 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
                 },
                 route_lease: None,
                 delivery: None,
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
             })
             .unwrap();
     }
@@ -822,7 +822,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         0x0020_0701
     );
     input_sender
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 30,
                 seat: SeatId::from_raw(1),
@@ -838,8 +838,8 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Repeat,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Repeat,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     let first_repeat = read_x_record(&mut first);
@@ -1302,7 +1302,7 @@ fn routed_service_applies_topology_update_and_notifies_randr_subscriber() {
         .unwrap();
     assert_eq!(
         ack_receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
-        XAuthorityOutputUpdateOutcome::Applied {
+        AuthorityOutputUpdateOutcome::Applied {
             generation: 2,
             notifications: 4,
         }

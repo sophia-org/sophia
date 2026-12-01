@@ -14,8 +14,8 @@ use sophia_protocol::{
 };
 
 use crate::{
-    X11DispatchObservation, XAuthorityCpuBufferUpdate, XClientOutput, XDispatchResult,
-    XServerFrontendClientId,
+    AuthorityClientId, X11DispatchObservation, XAuthorityCpuBufferUpdate, XClientOutput,
+    XDispatchResult,
 };
 
 pub const X_AUTHORITY_OBSERVED_TRANSACTION_CHANNEL_CAPACITY: usize = 256;
@@ -154,14 +154,14 @@ pub struct XAuthorityObservedTransactionBatch {
     /// The frontend connection that caused this batch, when the source is an
     /// X11 socket dispatch. Direct authority dispatches have no connection and
     /// therefore retain `None`.
-    pub client: Option<XServerFrontendClientId>,
+    pub client: Option<AuthorityClientId>,
     /// Session-issued admission facts for the causing frontend connection.
     /// Engine may compare these opaque identities but receives no X resource ID.
     pub admission: Option<sophia_protocol::ClientAdmissionContext>,
     /// Frontend-owned routes for live surfaces named by this observation.
     /// These remain stable when another classic-shared client causes the
     /// transaction.
-    pub surface_routes: Vec<crate::XAuthoritySurfaceRouteObservation>,
+    pub surface_routes: Vec<crate::AuthoritySurfaceRouteObservation>,
     pub transaction: TransactionId,
     pub transactions: Vec<SurfaceTransaction>,
     /// Protocol-neutral presentation facts reduced from authority-private
@@ -492,7 +492,7 @@ pub struct XAuthorityClientSurfaceRoutes {
     clients: BTreeMap<
         SurfaceId,
         (
-            XServerFrontendClientId,
+            AuthorityClientId,
             Option<sophia_protocol::ClientAdmissionContext>,
         ),
     >,
@@ -558,11 +558,11 @@ impl XAuthorityClientSurfaceRoutes {
         Ok(())
     }
 
-    pub fn client_for_surface(&self, surface: SurfaceId) -> Option<XServerFrontendClientId> {
+    pub fn client_for_surface(&self, surface: SurfaceId) -> Option<AuthorityClientId> {
         self.clients.get(&surface).map(|(client, _)| *client)
     }
 
-    pub fn surfaces_for_client(&self, client: XServerFrontendClientId) -> Vec<SurfaceId> {
+    pub fn surfaces_for_client(&self, client: AuthorityClientId) -> Vec<SurfaceId> {
         self.clients
             .iter()
             .filter_map(|(surface, (owner, _))| (*owner == client).then_some(*surface))
@@ -652,7 +652,7 @@ pub enum XAuthorityBackpressureFailure {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XAuthorityBackpressureTelemetry {
     pub kind: XAuthorityBackpressureTelemetryKind,
-    pub client: Option<XServerFrontendClientId>,
+    pub client: Option<AuthorityClientId>,
     pub transaction: TransactionId,
     pub waited: Duration,
     pub failure: Option<XAuthorityBackpressureFailure>,

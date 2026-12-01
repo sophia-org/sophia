@@ -31,21 +31,21 @@ struct XServerFrontendRouteRegistry {
     /// connection's ending from acting by number on the connection that took
     /// the number next.
     occupancy: PrivateNumberOccupancy,
-    clients: Arc<Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>>,
+    clients: Arc<Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>>,
     surfaces: Arc<Mutex<BTreeMap<SurfaceId, XServerFrontendSurfaceRoute>>>,
     focused_surface: Arc<Mutex<Option<XServerFrontendSurfaceRoute>>>,
     window_parents:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), XResourceId>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
     core_event_subscriptions:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), u32>>>,
-    randr_subscriptions: Arc<Mutex<BTreeMap<XServerFrontendClientId, (XResourceId, u16)>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), u32>>>,
+    randr_subscriptions: Arc<Mutex<BTreeMap<AuthorityClientId, (XResourceId, u16)>>>,
     /// Selections a client watches, keyed by the window it named when it
     /// subscribed. One client may watch several selections, and the same
     /// selection through different windows, so the window is part of the key
     /// rather than a value that the next subscription overwrites.
     xfixes_selection_subscriptions: XFixesSelectionSubscriptions,
     present_subscriptions:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), XPresentSubscription>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XPresentSubscription>>>,
     pending_presentations: Arc<XPendingPresentRegistry>,
     /// The last (ust, msc) any completion carried: the presentation clock a
     /// NotifyMSC answer reads. `None` until the first frame completes.
@@ -78,7 +78,7 @@ struct XServerFrontendRouteRegistry {
     control_completion: Arc<std::sync::OnceLock<ControlCompletionRegistry>>,
     acknowledgement_sender: sophia_wake::SignalSender<XAuthorityClientControlAck>,
     input_delivery_sender: Option<Sender<XAuthorityClientInputDelivery>>,
-    metadata_candidate_sender: sophia_wake::SignalSender<XAuthorityClientMetadataCandidate>,
+    metadata_candidate_sender: sophia_wake::SignalSender<AuthorityClientMetadataCandidate>,
     route_lease_updates: RouteLeaseOutbox,
     /// Configured before serving clients, only by a caller that services the
     /// per-window admission clock. Standalone frontends keep immediate Present.
@@ -95,13 +95,13 @@ struct XServerFrontendRouteRegistry {
     /// Controls a full per-client channel would not take, kept per client in
     /// the order they were routed; the private path's, see
     /// `registry/control_backlog.rs` for its bound and its lock order.
-    control_backlog: Arc<Mutex<BTreeMap<XServerFrontendClientId, VecDeque<XDeferredRoutedControl>>>>,
+    control_backlog: Arc<Mutex<BTreeMap<AuthorityClientId, VecDeque<XDeferredRoutedControl>>>>,
 }
 
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct XServerFrontendSurfaceRoute {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     namespace: NamespaceId,
     admission: Option<ClientAdmissionContext>,
     window: XResourceId,
@@ -118,7 +118,7 @@ struct XPresentSubscription {
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct XPendingPresent {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     admission: Option<ClientAdmissionContext>,
     window: XResourceId,
     pixmap: XResourceId,
@@ -154,12 +154,12 @@ struct XPendingPresentRegistry {
 #[cfg(unix)]
 #[derive(Clone, Debug)]
 struct XDeferredRoutedInput {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     control_epoch: u64,
     /// Kept alongside the epoch so a thaw validates the stamp the work was
     /// given, rather than half of it. Zero where no coordinator is present.
     publication: u64,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
 }
 
 #[cfg(unix)]
@@ -168,7 +168,7 @@ struct XAuthorityEpochRoutedInput {
     control_epoch: u64,
     /// Zero when no coordinator is present, where publication plays no part.
     publication: u64,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
     /// The request reserved for this work, when it was reserved before being
     /// published.
     ///
@@ -395,7 +395,7 @@ impl XServerFrontendRouteRegistry {
     #[cfg_attr(not(test), allow(dead_code))]
     fn register_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<
         (
             XServerFrontendClientRouteRegistration,
@@ -408,7 +408,7 @@ impl XServerFrontendRouteRegistry {
 
     fn register_client_with_admission(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: Option<ClientAdmissionContext>,
     ) -> Result<
         (
@@ -483,7 +483,7 @@ impl XServerFrontendRouteRegistry {
     /// this moment on (t195).
     fn register_client_in_namespace(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: Option<ClientAdmissionContext>,
         namespace: Option<NamespaceId>,
     ) -> Result<
@@ -695,7 +695,7 @@ impl XServerFrontendRouteRegistry {
     /// registration back does not: taken means published.
     fn publish_registered_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         senders: XServerFrontendClientRouteSenders,
         cleanup: &mut Option<Arc<PrivateCleanupRecord>>,
         custody: &mut Option<PrivateRegisteredCustody>,
@@ -816,7 +816,7 @@ impl XServerFrontendRouteRegistry {
 
     fn register_surface(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         namespace: NamespaceId,
         surface: SurfaceId,
         window: XResourceId,
@@ -856,13 +856,13 @@ impl XServerFrontendRouteRegistry {
     fn surface_route_observation(
         &self,
         surface: SurfaceId,
-    ) -> Result<Option<XAuthoritySurfaceRouteObservation>, XServerFrontendRouteError> {
+    ) -> Result<Option<AuthoritySurfaceRouteObservation>, XServerFrontendRouteError> {
         Ok(self
             .surfaces
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .get(&surface)
-            .map(|route| XAuthoritySurfaceRouteObservation {
+            .map(|route| AuthoritySurfaceRouteObservation {
                 surface,
                 client: route.client,
                 admission: route.admission,
@@ -884,7 +884,7 @@ impl XServerFrontendRouteRegistry {
             })?;
         match self
             .metadata_candidate_sender
-            .try_send(XAuthorityClientMetadataCandidate { client, candidate })
+            .try_send(AuthorityClientMetadataCandidate { client, candidate })
         {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(XServerFrontendRouteError::MetadataQueueFull),

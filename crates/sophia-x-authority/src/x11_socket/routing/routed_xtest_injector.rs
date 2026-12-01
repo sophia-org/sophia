@@ -67,7 +67,7 @@ impl RoutedXTestInjector {
         let serial = self
             .serial
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let route = XAuthorityRoutedInput {
+        let route = AuthorityRoutedInput {
             request: sophia_protocol::RoutedInputRequest {
                 serial,
                 seat: self.seat,
@@ -86,8 +86,8 @@ impl RoutedXTestInjector {
             // routing begins and finishes as a no-op in that ledger, and what
             // says this work finished is the barrier, not a receipt.
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Synthetic,
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Synthetic,
         };
         let request = self
             .requests

@@ -19,7 +19,7 @@ fn client_resource_cleanup_releases_colors_without_freeing_a_peers_references() 
         &state,
         namespace,
         XServerFrontendClientLease {
-            client: XServerFrontendClientId(1),
+            client: AuthorityClientId::from_raw(1),
             resource_id_range: crate::XWireClientResourceRange {
                 base: 0x200000,
                 mask: 0xffff,

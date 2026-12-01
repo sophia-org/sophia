@@ -3,7 +3,7 @@ fn private_guarded_deferral_keeps_original_request_and_executes_once() {
     use sophia_input_authority::{
         ExecutionDisposition as D, RequestCompletion as C, RequestExecution as E,
     };
-    let client = XServerFrontendClientId::from_raw(9750);
+    let client = AuthorityClientId::from_raw(9750);
     let fixture = prepared_ordered_fixture(client);
     let private = fixture.runner.frontend.as_ref().unwrap();
     let role = private
@@ -77,7 +77,7 @@ fn private_guarded_deferral_keeps_original_request_and_executes_once() {
 #[test]
 fn dropping_a_deferred_private_request_does_not_dispose_its_accepted_cell() {
     use sophia_input_authority::{ExecutionDisposition as D, RequestExecution as E};
-    let client = XServerFrontendClientId::from_raw(9751);
+    let client = AuthorityClientId::from_raw(9751);
     let fixture = prepared_ordered_fixture(client);
     let private = fixture.runner.frontend.as_ref().unwrap();
     let role = private
@@ -102,7 +102,7 @@ fn dropping_a_deferred_private_request_does_not_dispose_its_accepted_cell() {
 
 #[test]
 fn an_entered_private_request_cannot_be_relabelled_as_effect_free_deferral() {
-    let client = XServerFrontendClientId::from_raw(9752);
+    let client = AuthorityClientId::from_raw(9752);
     let fixture = prepared_ordered_fixture(client);
     let private = fixture.runner.frontend.as_ref().unwrap();
     let role = private
@@ -133,7 +133,7 @@ fn an_entered_private_request_cannot_be_relabelled_as_effect_free_deferral() {
 #[test]
 fn deferred_private_request_rechecks_its_exact_admission_before_the_source() {
     use sophia_input_authority::{ExecutionDisposition as D, RequestExecution as E};
-    let client = XServerFrontendClientId::from_raw(9753);
+    let client = AuthorityClientId::from_raw(9753);
     let fixture = prepared_ordered_fixture(client);
     let private = fixture.runner.frontend.as_ref().unwrap();
     let role = private

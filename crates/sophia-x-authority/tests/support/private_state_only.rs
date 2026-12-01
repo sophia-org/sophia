@@ -1,12 +1,12 @@
-fn state_only_key_route(surface: SurfaceId, serial: u64, keycode: u32) -> XAuthorityRoutedInput {
+fn state_only_key_route(surface: SurfaceId, serial: u64, keycode: u32) -> AuthorityRoutedInput {
     let mut route = key_service_route(surface, serial, keycode, false);
     route.delivery = None;
-    route.mode = XAuthorityRoutedInputMode::StateOnly;
+    route.mode = AuthorityRoutedInputMode::StateOnly;
     route
 }
 
 fn state_only_fixture(client: u64) -> PreparedOrderedFixture {
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId::from_raw(client));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(client));
     // Actual pointer source operations establish its query observation. The
     // active keyboard grab selects the fixture's real registered endpoint.
     attempt_release(&mut f, client * 100, 272);
@@ -39,7 +39,7 @@ fn state_only_fixture(client: u64) -> PreparedOrderedFixture {
 fn state_only_execute(
     f: &mut PreparedOrderedFixture,
     secondary: Option<&PrivateIngress>,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
 ) -> PrivateOrderedRun {
     let lease = f.keeper.lease();
     let ingress = secondary.unwrap_or(&f.ingress);

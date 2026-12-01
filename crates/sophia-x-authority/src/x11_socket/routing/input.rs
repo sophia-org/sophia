@@ -77,7 +77,7 @@ type X11ReceivedInputEvent = (
     Option<crate::XPointerGrabCrossing>,
     Option<crate::XPointerGrabTarget>,
     Option<XResourceId>,
-    Option<XAuthorityInputDeliveryId>,
+    Option<AuthorityInputDeliveryId>,
 );
 
 #[cfg(unix)]
@@ -90,19 +90,19 @@ impl X11InputEventReceiver {
     }
 
     #[cfg(test)]
-    fn recv_timeout(&self, client: XServerFrontendClientId) -> Result<X11ReceivedInputEvent, RecvTimeoutError> {
+    fn recv_timeout(&self, client: AuthorityClientId) -> Result<X11ReceivedInputEvent, RecvTimeoutError> {
         self.receive_with_wait(client, &AtomicBool::new(false), Some(Duration::from_millis(10)))
     }
 
     fn receive(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         stop: &AtomicBool,
     ) -> Result<X11ReceivedInputEvent, RecvTimeoutError> {
         self.receive_with_wait(client, stop, None)
     }
 
-    fn receive_with_wait(&self, client: XServerFrontendClientId, stop: &AtomicBool, timeout: Option<Duration>) -> Result<X11ReceivedInputEvent, RecvTimeoutError> {
+    fn receive_with_wait(&self, client: AuthorityClientId, stop: &AtomicBool, timeout: Option<Duration>) -> Result<X11ReceivedInputEvent, RecvTimeoutError> {
         match self {
             Self::Plain(receiver) => receiver
                 .recv_timeout(Duration::from_millis(10))
@@ -143,8 +143,8 @@ impl X11InputEventReceiver {
 
     fn send_delivery(
         &self,
-        client: XServerFrontendClientId,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        client: AuthorityClientId,
+        delivery: Option<AuthorityInputDeliveryId>,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> Result<(), X11SetupSocketError> {
         if let Self::Routed { recovery: Some(recovery), .. } = self {
@@ -195,7 +195,7 @@ impl X11ControlChannels {
     }
 
     #[cfg(test)]
-    fn recv_timeout(&self, client: XServerFrontendClientId) -> Result<X11RoutedControl, RecvTimeoutError> {
+    fn recv_timeout(&self, client: AuthorityClientId) -> Result<X11RoutedControl, RecvTimeoutError> {
         match self {
             Self::ClientBound { receiver, .. } => receiver.recv_timeout(Duration::from_millis(10)),
             Self::Routed { .. } => self.receive(client, &AtomicBool::new(false)),
@@ -204,7 +204,7 @@ impl X11ControlChannels {
 
     fn receive(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         stop: &AtomicBool,
     ) -> Result<X11RoutedControl, RecvTimeoutError> {
         match self {
@@ -318,7 +318,7 @@ impl X11ControlChannels {
     /// has already happened; only the acknowledgement is retained.
     fn send_ack_for(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         acknowledgement: XAuthorityControlAck,
         token: Option<ControlCompletionToken>,
     ) -> Result<(), X11SetupSocketError> {
@@ -378,11 +378,11 @@ impl XServerFrontendRouteRegistry {
     fn route_resolved_input(
         &self,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         surface_window: XResourceId,
         target_window: Option<XResourceId>,
         event: XAuthorityInputEvent,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        delivery: Option<AuthorityInputDeliveryId>,
         grab_crossing: Option<crate::XPointerGrabCrossing>,
         grab_target: Option<crate::XPointerGrabTarget>,
         propagation_stop: Option<XResourceId>,
@@ -547,7 +547,7 @@ impl XServerFrontendRouteRegistry {
     fn route_to_selecting_peers(
         &self,
         namespace: NamespaceId,
-        owner: XServerFrontendClientId,
+        owner: AuthorityClientId,
         surface_window: XResourceId,
         target_window: Option<XResourceId>,
         event: XAuthorityInputEvent,
@@ -668,7 +668,7 @@ impl XServerFrontendRouteRegistry {
 
     fn route_is_frozen(
         &self,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         namespace: NamespaceId,
     ) -> Result<bool, XServerFrontendRouteError> {
         let authority = self
@@ -767,7 +767,7 @@ impl XServerFrontendRouteRegistry {
     /// surface as it did before.
     fn source_under_surface(
         &self,
-        owner: XServerFrontendClientId,
+        owner: AuthorityClientId,
         source_window: Option<XResourceId>,
         surface_window: XResourceId,
     ) -> Result<Option<XResourceId>, XServerFrontendRouteError> {
@@ -782,7 +782,7 @@ impl XServerFrontendRouteRegistry {
 
     pub(crate) fn pointer_propagation_stop(
         &self,
-        owner: XServerFrontendClientId,
+        owner: AuthorityClientId,
         source_window: XResourceId,
         surface_window: XResourceId,
         mask: u32,

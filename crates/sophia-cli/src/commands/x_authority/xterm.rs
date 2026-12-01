@@ -283,8 +283,8 @@ pub(crate) fn run_x_authority_xterm_two_client_smoke()
 #[derive(Default)]
 struct XtermTwoClientState {
     routes: XAuthorityClientSurfaceRoutes,
-    clients: BTreeSet<sophia_x_authority::XServerFrontendClientId>,
-    surfaces: BTreeMap<sophia_x_authority::XServerFrontendClientId, SurfaceId>,
+    clients: BTreeSet<sophia_protocol::AuthorityClientId>,
+    surfaces: BTreeMap<sophia_protocol::AuthorityClientId, SurfaceId>,
     buffers: BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
 }
 
@@ -342,7 +342,7 @@ impl XtermTwoClientState {
 
     fn surface_for_client(
         &self,
-        client: sophia_x_authority::XServerFrontendClientId,
+        client: sophia_protocol::AuthorityClientId,
     ) -> Result<SurfaceId, Box<dyn std::error::Error>> {
         self.surfaces
             .get(&client)
@@ -360,7 +360,7 @@ impl XtermTwoClientState {
 fn focus_xterm_client(
     sender: &std::sync::mpsc::SyncSender<XAuthorityClientControlCommand>,
     acknowledgements: &std::sync::mpsc::Receiver<sophia_x_authority::XAuthorityClientControlAck>,
-    client: sophia_x_authority::XServerFrontendClientId,
+    client: sophia_protocol::AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -482,11 +482,11 @@ fn ensure_xterm_two_client_alive(
 
 fn send_xterm_text_to_client(
     sender: &std::sync::mpsc::SyncSender<XAuthorityClientInputEvent>,
-    client: sophia_x_authority::XServerFrontendClientId,
+    client: sophia_protocol::AuthorityClientId,
     text: &[u8],
     time_msec: &mut u32,
     next_delivery: &mut u64,
-) -> Result<Vec<XAuthorityInputDeliveryId>, Box<dyn std::error::Error>> {
+) -> Result<Vec<AuthorityInputDeliveryId>, Box<dyn std::error::Error>> {
     let mut deliveries = Vec::new();
     for byte in text.iter().copied().chain(std::iter::once(b'\n')) {
         let events = match byte {
@@ -504,7 +504,7 @@ fn send_xterm_text_to_client(
             }
         };
         for (keycode, pressed, state, modifiers_after) in events {
-            let delivery = XAuthorityInputDeliveryId::from_raw(*next_delivery);
+            let delivery = AuthorityInputDeliveryId::from_raw(*next_delivery);
             *next_delivery = next_delivery
                 .checked_add(1)
                 .ok_or("two-client xterm smoke exhausted input delivery IDs")?;
@@ -538,7 +538,7 @@ fn send_xterm_text_to_client(
 
 fn wait_for_xterm_input_deliveries(
     receiver: &std::sync::mpsc::Receiver<sophia_x_authority::XAuthorityClientInputDelivery>,
-    deliveries: &[XAuthorityInputDeliveryId],
+    deliveries: &[AuthorityInputDeliveryId],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut pending = deliveries.iter().copied().collect::<BTreeSet<_>>();
     // GL clients can expose their first Present before their event loop
@@ -581,7 +581,7 @@ fn wait_for_xterm_cpu_state(
     deadline: std::time::Instant,
     previous: Option<(u64, u64)>,
     latest: &mut std::collections::BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
-    route: &mut Option<(sophia_x_authority::XServerFrontendClientId, SurfaceId)>,
+    route: &mut Option<(sophia_protocol::AuthorityClientId, SurfaceId)>,
 ) -> Result<(u64, u64), Box<dyn std::error::Error>> {
     let mut candidate = None;
     while std::time::Instant::now() < deadline {

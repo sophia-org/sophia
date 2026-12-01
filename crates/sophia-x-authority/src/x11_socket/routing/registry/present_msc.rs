@@ -1,7 +1,7 @@
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct XPresentMscDelivery {
-    recipient: XServerFrontendClientId,
+    recipient: AuthorityClientId,
     event: XClientEvent,
 }
 

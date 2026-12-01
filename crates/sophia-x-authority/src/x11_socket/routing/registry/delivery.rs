@@ -6,13 +6,13 @@
 /// other capability and settles nothing.
 #[cfg(unix)]
 pub(crate) struct XServerFrontendStalledRecipient {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     occupant: Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
 }
 
 #[cfg(unix)]
 impl XServerFrontendStalledRecipient {
-    pub(crate) fn client(&self) -> XServerFrontendClientId {
+    pub(crate) fn client(&self) -> AuthorityClientId {
         self.client
     }
 }
@@ -115,7 +115,7 @@ impl XServerFrontendRouteRegistry {
 
     fn release_route_lease(
         &self,
-        release: XAuthorityRouteLeaseRelease,
+        release: AuthorityRouteLeaseRelease,
     ) -> Result<(), XServerFrontendRouteError> {
         let notification = self.route_lease_updates.reserve()?;
         let client = self
@@ -135,7 +135,7 @@ impl XServerFrontendRouteRegistry {
         let Some(notification) = notification else {
             return Ok(());
         };
-        notification.commit(XAuthorityRouteLeaseUpdate {
+        notification.commit(AuthorityRouteLeaseUpdate {
             identity: release.identity,
             target_surface: self
                 .surfaces
@@ -147,7 +147,7 @@ impl XServerFrontendRouteRegistry {
                 })
                 .unwrap_or(SurfaceId::INVALID),
             admission: release.admission,
-            kind: XAuthorityRouteLeaseUpdateKind::Released,
+            kind: AuthorityRouteLeaseUpdateKind::Released,
         })
     }
 
@@ -159,7 +159,7 @@ impl XServerFrontendRouteRegistry {
     /// a single equality can express.
     fn route_engine_input_admitted(
         &self,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
         stamp: crate::ControlStamp,
         admitted: bool,
     ) -> Result<(), XServerFrontendRouteError> {
@@ -178,12 +178,12 @@ impl XServerFrontendRouteRegistry {
             // it as the receiving client: grab routing never happened.
             let client = self.surfaces.lock()
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-                .get(&route.request.target_surface).map_or(XServerFrontendClientId(0), |route| route.client);
+                .get(&route.request.target_surface).map_or(AuthorityClientId::from_raw(0), |route| route.client);
             self.send_input_delivery(client, route.delivery,
                 XAuthorityInputDeliveryOutcome::EpochRevoked)?;
             return Ok(());
         }
-        if route.mode == XAuthorityRoutedInputMode::StateOnly {
+        if route.mode == AuthorityRoutedInputMode::StateOnly {
             if let InputEventKind::Key { keycode, pressed } = route.request.kind {
                 let mapped = self.xkb_worker.request(XkbWorkerCommand::Key {
                     seat: route.request.seat,
@@ -210,7 +210,7 @@ impl XServerFrontendRouteRegistry {
         // completing press, and only with both held: either modifier may be
         // pressed synthetically on its own, and Ctrl-Backspace is a key. A
         // physical route never carries this origin and is never delayed by it.
-        if route.origin == XAuthorityRoutedInputOrigin::Synthetic
+        if route.origin == AuthorityRoutedInputOrigin::Synthetic
             && let InputEventKind::Key { keycode, pressed: true } = route.request.kind
             && keycode == crate::X_AUTHORITY_RESERVED_CHORD_KEY
         {
@@ -235,7 +235,7 @@ impl XServerFrontendRouteRegistry {
             .copied()
             ;
         let Some(surface_route) = surface_route else {
-            return self.send_input_delivery(XServerFrontendClientId(0), route.delivery,
+            return self.send_input_delivery(AuthorityClientId::from_raw(0), route.delivery,
                 XAuthorityInputDeliveryOutcome::TargetGone);
         };
         if self.route_is_frozen(&route, surface_route.namespace)? {
@@ -329,7 +329,7 @@ impl XServerFrontendRouteRegistry {
                     )
                 };
                 if let Some(grab) = pointer_grab_before {
-                    client = XServerFrontendClientId(grab.owner);
+                    client = AuthorityClientId::from_raw(grab.owner);
                     // The surface's own client keeps the surface as the
                     // writer's base under its implicit grab; the grab
                     // window itself travels as the grab target (t158).
@@ -393,7 +393,7 @@ impl XServerFrontendRouteRegistry {
                     )
                 };
                 if let Some(grab) = pointer_grab_before {
-                    client = XServerFrontendClientId(grab.owner);
+                    client = AuthorityClientId::from_raw(grab.owner);
                     // The surface's own client keeps the surface as the
                     // writer's base under its implicit grab; the grab
                     // window itself travels as the grab target (t158).
@@ -502,7 +502,7 @@ impl XServerFrontendRouteRegistry {
                         .lock()
                         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;
                     if authority.pointer_grab(surface_route.namespace).is_none() {
-                        button_lease_update = Some(XAuthorityRouteLeaseUpdateKind::Confirmed);
+                        button_lease_update = Some(AuthorityRouteLeaseUpdateKind::Confirmed);
                     }
                     let delivered = implicit.is_some();
                     let implicit = implicit.unwrap_or(crate::XActiveInputGrab {
@@ -532,7 +532,7 @@ impl XServerFrontendRouteRegistry {
                     {
                         grab_crossing = Some(crate::XPointerGrabCrossing { window: grab.window, mode: 1 });
                     }
-                    client = XServerFrontendClientId(grab.owner);
+                    client = AuthorityClientId::from_raw(grab.owner);
                     let implicit_now = authority.pointer_grab_is_implicit(surface_route.namespace);
                     target_window = Some(
                         if (grab.owner_events || implicit_now) && client == surface_route.client {
@@ -555,7 +555,7 @@ impl XServerFrontendRouteRegistry {
                         grab_crossing = Some(crate::XPointerGrabCrossing { window: ended.window, mode: 2 });
                     }
                     if authority.pointer_grab(surface_route.namespace).is_none() {
-                        button_lease_update = Some(XAuthorityRouteLeaseUpdateKind::Released);
+                        button_lease_update = Some(AuthorityRouteLeaseUpdateKind::Released);
                     }
                 }
                 // One propagation for every recipient of a button event: it
@@ -614,7 +614,7 @@ impl XServerFrontendRouteRegistry {
                     )
                 };
                 if let Some(grab) = pointer_grab_before {
-                    client = XServerFrontendClientId(grab.owner);
+                    client = AuthorityClientId::from_raw(grab.owner);
                     // The surface's own client keeps the surface as the
                     // writer's base under its implicit grab; the grab
                     // window itself travels as the grab target (t158).
@@ -754,16 +754,16 @@ impl XServerFrontendRouteRegistry {
             let reported_kind = if result.is_ok() {
                 kind
             } else {
-                if kind == XAuthorityRouteLeaseUpdateKind::Confirmed {
+                if kind == AuthorityRouteLeaseUpdateKind::Confirmed {
                     self.input_authority
                         .lock()
                         .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                         .ungrab_pointer(surface_route.namespace, client.raw());
                 }
-                XAuthorityRouteLeaseUpdateKind::Rejected
+                AuthorityRouteLeaseUpdateKind::Rejected
             };
             if let Some(notification) = notification {
-                notification.commit(XAuthorityRouteLeaseUpdate {
+                notification.commit(AuthorityRouteLeaseUpdate {
                     identity,
                     target_surface: route.request.target_surface,
                     admission,
@@ -776,7 +776,7 @@ impl XServerFrontendRouteRegistry {
 
     fn route_protocol(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         event: XClientEvent,
     ) -> Result<(), XServerFrontendRouteError> {
         self.route_protocol_to_watcher(client, event)
@@ -802,7 +802,7 @@ impl XServerFrontendRouteRegistry {
     /// adds its own row removal on top.
     pub(crate) fn route_protocol_contained(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         event: XClientEvent,
     ) -> Result<(), XServerFrontendRouteError> {
         match self.route_protocol_to_watcher(client, event) {
@@ -845,7 +845,7 @@ impl XServerFrontendRouteRegistry {
     /// connection that stalled and not whoever holds its number next.
     fn route_protocol_to_watcher(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         event: XClientEvent,
     ) -> Result<(), XServerFrontendWatcherRefusal> {
         let (incarnation, sender) = match self.client_senders(client) {
@@ -890,7 +890,7 @@ impl XServerFrontendRouteRegistry {
 
     fn client_senders(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<XServerFrontendClientRouteSenders, XServerFrontendRouteError> {
         self.clients
             .lock()
@@ -906,7 +906,7 @@ impl XServerFrontendRouteRegistry {
     /// would revoke a connection nothing was wrong with.
     fn route_to_client<T>(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         incarnation: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
         sender: impl X11RouteSender<T>,
         value: T,
@@ -929,7 +929,7 @@ impl XServerFrontendRouteRegistry {
     /// between a check and a removal is not the one removed.
     fn remove_row_of(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         incarnation: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
     ) -> Result<bool, XServerFrontendRouteError> {
         let mut clients = self
@@ -954,8 +954,8 @@ impl XServerFrontendRouteRegistry {
 
     fn send_input_delivery(
         &self,
-        client: XServerFrontendClientId,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        client: AuthorityClientId,
+        delivery: Option<AuthorityInputDeliveryId>,
         outcome: XAuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         self.input_recovery.finish(client, delivery, outcome)

@@ -14,7 +14,7 @@ mod pointer_queries {
         input: XAuthorityRoutedInputSender,
         controls: mpsc::SyncSender<XAuthorityClientControlCommand>,
         acks: mpsc::Receiver<XAuthorityClientControlAck>,
-        owners: std::collections::BTreeMap<SurfaceId, XServerFrontendClientId>,
+        owners: std::collections::BTreeMap<SurfaceId, AuthorityClientId>,
         deliveries: mpsc::Receiver<XAuthorityClientInputDelivery>,
         transactions: mpsc::Receiver<XAuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
@@ -22,7 +22,7 @@ mod pointer_queries {
         clients: u32,
         serial: u64,
         lease: Option<sophia_protocol::ApplicationRouteLeaseIdentity>,
-        lease_updates: mpsc::Receiver<XAuthorityRouteLeaseUpdate>,
+        lease_updates: mpsc::Receiver<AuthorityRouteLeaseUpdate>,
     }
 
     impl Fixture {
@@ -143,11 +143,11 @@ mod pointer_queries {
             kind: InputEventKind,
             global: (f64, f64),
             local: (f64, f64),
-        ) -> XAuthorityInputDeliveryId {
+        ) -> AuthorityInputDeliveryId {
             self.serial += 1;
-            let id = XAuthorityInputDeliveryId::from_raw(self.serial);
+            let id = AuthorityInputDeliveryId::from_raw(self.serial);
             self.input
-                .send(XAuthorityRoutedInput {
+                .send(AuthorityRoutedInput {
                     request: RoutedInputRequest {
                         serial: self.serial,
                         seat: SeatId::from_raw(1),
@@ -166,8 +166,8 @@ mod pointer_queries {
                     },
                     route_lease: self.lease,
                     delivery: Some(id),
-                    mode: XAuthorityRoutedInputMode::Deliver,
-                    origin: XAuthorityRoutedInputOrigin::Physical,
+                    mode: AuthorityRoutedInputMode::Deliver,
+                    origin: AuthorityRoutedInputOrigin::Physical,
                 })
                 .unwrap();
             id

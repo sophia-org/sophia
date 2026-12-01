@@ -1,8 +1,9 @@
 //! Session accounting for terminal input delivery outcomes.
 
+use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
 use sophia_x_authority::{
-    XAuthorityClientInputDelivery, XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome,
-    XAuthorityInputDeliveryTicket, XAuthorityRoutedInputSender, XServerFrontendClientId,
+    XAuthorityClientInputDelivery, XAuthorityInputDeliveryOutcome, XAuthorityInputDeliveryTicket,
+    XAuthorityRoutedInputSender,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -11,8 +12,8 @@ pub struct InputDeliveryState {
     pub fail_on_client_error: bool,
     pub events_failed: usize,
     pub next: u64,
-    pub pending: BTreeMap<XAuthorityInputDeliveryId, PendingInputDelivery>,
-    pub recovered_clients: BTreeSet<XServerFrontendClientId>,
+    pub pending: BTreeMap<AuthorityInputDeliveryId, PendingInputDelivery>,
+    pub recovered_clients: BTreeSet<AuthorityClientId>,
     pub events_expected: usize,
     pub events_flushed: usize,
     pub wait_started_at: Option<Instant>,
@@ -42,7 +43,7 @@ impl Default for InputDeliveryState {
 /// proof sessions retain strict delivery requirements.
 pub fn settle_input_delivery(
     state: &mut InputDeliveryState,
-    release_barrier: &mut BTreeSet<XAuthorityInputDeliveryId>,
+    release_barrier: &mut BTreeSet<AuthorityInputDeliveryId>,
     delivery: XAuthorityClientInputDelivery,
 ) -> Result<Option<XAuthorityInputDeliveryOutcome>, XAuthorityClientInputDelivery> {
     let Some(pending) = state.pending.get(&delivery.delivery) else {
@@ -94,7 +95,7 @@ pub struct PendingInputDelivery {
 
 #[derive(Clone, Copy, Debug)]
 pub enum InputDeliveryError {
-    MissingTicket(XAuthorityInputDeliveryId),
+    MissingTicket(AuthorityInputDeliveryId),
     ClientFailure(XAuthorityClientInputDelivery),
     ProofTimeout,
 }
@@ -110,7 +111,7 @@ impl InputDeliveryState {
     pub fn track(
         &mut self,
         sender: &XAuthorityRoutedInputSender,
-        ids: impl IntoIterator<Item = XAuthorityInputDeliveryId>,
+        ids: impl IntoIterator<Item = AuthorityInputDeliveryId>,
         release_barrier: bool,
     ) -> Result<(), InputDeliveryError> {
         for id in ids {

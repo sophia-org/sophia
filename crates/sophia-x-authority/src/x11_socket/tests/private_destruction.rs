@@ -95,7 +95,7 @@ struct DestructionObserved {
 fn observe_destruction(
     custody: &PrivateEvidenceCustody,
     registry: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     stop: Option<&AtomicBool>,
 ) -> DestructionObserved {
     let record = custody.cleanup_record();
@@ -257,7 +257,7 @@ fn worker_registry(runner: &PrivatePreparedRunner) -> &XServerFrontendRouteRegis
 #[test]
 fn never_started_destruction_runs_the_synchronous_cleanup_and_records_it() {
     let p = plain_private(4);
-    let client = XServerFrontendClientId(9201);
+    let client = AuthorityClientId::from_raw(9201);
     let (registration, _channels) = p
         .private
         .broker
@@ -290,7 +290,7 @@ fn never_started_destruction_runs_the_synchronous_cleanup_and_records_it() {
 
 #[test]
 fn a_context_obtained_before_destruction_cannot_start_afterwards_and_calls_no_spawner() {
-    let f = worker_fixture(XServerFrontendClientId(9202));
+    let f = worker_fixture(AuthorityClientId::from_raw(9202));
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
@@ -320,7 +320,7 @@ fn a_context_obtained_before_destruction_cannot_start_afterwards_and_calls_no_sp
 
 #[test]
 fn an_already_established_nothing_started_is_used_by_destruction() {
-    let f = worker_fixture(XServerFrontendClientId(9203));
+    let f = worker_fixture(AuthorityClientId::from_raw(9203));
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
@@ -343,10 +343,10 @@ fn an_already_established_nothing_started_is_used_by_destruction() {
 
 #[test]
 fn destroying_one_registration_leaves_a_same_store_sibling_and_its_queued_work_alone() {
-    let f = worker_fixture(XServerFrontendClientId(9204));
+    let f = worker_fixture(AuthorityClientId::from_raw(9204));
     f.permit();
     let client = f.fixture.client;
-    let sibling = XServerFrontendClientId(9205);
+    let sibling = AuthorityClientId::from_raw(9205);
     let registry = worker_registry(&f.fixture.runner);
     let (sibling_registration, sibling_channels) = registry
         .register_client_with_admission(sibling, Some(admitted(sibling)))
@@ -433,7 +433,7 @@ fn destroying_one_registration_leaves_a_same_store_sibling_and_its_queued_work_a
 #[test]
 fn a_missing_keeper_leaves_destruction_deferred_rather_than_never_started() {
     let p = plain_private(4);
-    let client = XServerFrontendClientId(9206);
+    let client = AuthorityClientId::from_raw(9206);
     let (registration, _channels) = p
         .private
         .broker
@@ -487,7 +487,7 @@ fn a_missing_keeper_leaves_destruction_deferred_rather_than_never_started() {
 #[test]
 fn a_second_destruction_request_against_a_decided_record_is_inert() {
     let p = plain_private(4);
-    let client = XServerFrontendClientId(9207);
+    let client = AuthorityClientId::from_raw(9207);
     let (registration, _channels) = p
         .private
         .broker
@@ -532,8 +532,8 @@ fn an_ordinary_destruction_during_thread_teardown_runs_like_any_other() {
     // locals go. Both destructions must decide, record and tear down exactly
     // as a destruction on a live thread does.
     let p = plain_private(4);
-    let first = XServerFrontendClientId(9208);
-    let second = XServerFrontendClientId(9209);
+    let first = AuthorityClientId::from_raw(9208);
+    let second = AuthorityClientId::from_raw(9209);
     let (first_registration, _first_channels) = p
         .private
         .broker

@@ -67,7 +67,7 @@ fn refusal_name(refusal: &PrivateSendError) -> &'static str {
 /// asking while the loop is held would wait on the thing being held.
 fn leased_producers(
     service: &LifecycleService,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     count: u64,
 ) -> Vec<PrivateIngress> {
     let lease = service.owner.lease();
@@ -90,9 +90,9 @@ fn leased_producers(
 /// a partial send however long it is driven.
 fn axis_to(
     surface: SurfaceId,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     at: u64,
-) -> XAuthorityRoutedInput {
+) -> AuthorityRoutedInput {
     let mut route = motion_to(surface, delivery);
     route.request.global_position = Point { x: 2.0, y: 3.0 };
     route.request.local_position = route.request.global_position;
@@ -109,7 +109,7 @@ fn receipt_for(
     deliveries: &Receiver<XAuthorityClientInputDelivery>,
     delivery: u64,
 ) -> XAuthorityInputDeliveryOutcome {
-    let wanted = XAuthorityInputDeliveryId::from_raw(delivery);
+    let wanted = AuthorityInputDeliveryId::from_raw(delivery);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         match deliveries.recv_timeout(Duration::from_millis(50)) {
@@ -145,8 +145,8 @@ fn press_and_release(
     first_delivery: u64,
 ) -> Value {
     let lease = service.owner.lease();
-    let press = XAuthorityInputDeliveryId::from_raw(first_delivery);
-    let release = XAuthorityInputDeliveryId::from_raw(first_delivery + 1);
+    let press = AuthorityInputDeliveryId::from_raw(first_delivery);
+    let release = AuthorityInputDeliveryId::from_raw(first_delivery + 1);
     // THE PRECONDITION IS STATED, NOT ASSUMED. This helper's waits below read
     // the store's total, which only answers for the request in hand when that
     // request is the only one outstanding. A neighbour's credit retiring while
@@ -231,7 +231,7 @@ fn fill_until_refused(
     let mut accepted = 0;
     for offset in 0..ceiling {
         let ingress = &producers[offset % producers.len()];
-        let delivery = XAuthorityInputDeliveryId::from_raw(first_delivery + offset as u64);
+        let delivery = AuthorityInputDeliveryId::from_raw(first_delivery + offset as u64);
         match ingress.submit(&lease, button_to(surface, delivery, 272, false)) {
             Ok(_) => accepted += 1,
             Err(refusal) => return (accepted, Some(refusal_name(&refusal))),
@@ -356,7 +356,7 @@ fn c_capacity() {
             &lease,
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(12190),
+                AuthorityInputDeliveryId::from_raw(12190),
                 272,
                 false,
             ),
@@ -367,7 +367,7 @@ fn c_capacity() {
             &lease,
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(12191),
+                AuthorityInputDeliveryId::from_raw(12191),
                 272,
                 false,
             ),
@@ -379,7 +379,7 @@ fn c_capacity() {
             &lease,
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(12192),
+                AuthorityInputDeliveryId::from_raw(12192),
                 272,
                 false,
             ),
@@ -716,7 +716,7 @@ fn interrupted_custody(service: &LifecycleService) -> Interrupted {
             inventory
                 .holds
                 .iter()
-                .map(|hold| (hold.reached.client.0, hold.reached.window.local.raw()))
+                .map(|hold| (hold.reached.client.raw(), hold.reached.window.local.raw()))
                 .collect()
         }),
         settling: mine.map_or(0, |inventory| inventory.settling.len()),
@@ -869,7 +869,7 @@ fn c_interrupted_ownership() {
         // work is this connection's press on this window, and nothing else.
         assert_eq!(
             retained.hold_identities,
-            vec![(client.0, u64::from(window))],
+            vec![(client.raw(), u64::from(window))],
             "{kind}: the retained hold is this invocation's own, unresolved: {retained:?}"
         );
         assert_eq!(
@@ -1024,7 +1024,7 @@ fn c_poison() {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(12290),
+                AuthorityInputDeliveryId::from_raw(12290),
                 272,
                 false,
             ),
@@ -1182,7 +1182,7 @@ fn c_exact_origin() {
             &first.owner.lease(),
             button_to(
                 surface_b,
-                XAuthorityInputDeliveryId::from_raw(12290),
+                AuthorityInputDeliveryId::from_raw(12290),
                 272,
                 false,
             ),
@@ -1206,7 +1206,7 @@ fn c_exact_origin() {
             &second.owner.lease(),
             button_to(
                 surface_b,
-                XAuthorityInputDeliveryId::from_raw(12291),
+                AuthorityInputDeliveryId::from_raw(12291),
                 272,
                 false,
             ),
@@ -1256,7 +1256,7 @@ fn c_exact_origin() {
                     &first.owner.lease(),
                     button_to(
                         surface_a,
-                        XAuthorityInputDeliveryId::from_raw(delivery),
+                        AuthorityInputDeliveryId::from_raw(delivery),
                         button,
                         true,
                     ),
@@ -1271,7 +1271,7 @@ fn c_exact_origin() {
                 &first.owner.lease(),
                 button_to(
                     surface_a,
-                    XAuthorityInputDeliveryId::from_raw(12302),
+                    AuthorityInputDeliveryId::from_raw(12302),
                     272,
                     false,
                 ),
@@ -1294,7 +1294,7 @@ fn c_exact_origin() {
                 &first.owner.lease(),
                 button_to(
                     surface_a,
-                    XAuthorityInputDeliveryId::from_raw(12303),
+                    AuthorityInputDeliveryId::from_raw(12303),
                     274,
                     false,
                 ),
@@ -1404,7 +1404,7 @@ fn c_exact_origin() {
             (
                 "colliding_origin",
                 json!({
-                    "client_number": client_a.0,
+                    "client_number": client_a.raw(),
                     "same_number_on_both": client_a == client_b,
                     "distinct_client_tables": true,
                     "first_origin": first_origin,
@@ -1449,5 +1449,5 @@ fn c_exact_origin() {
 /// NEVER BY A CLIENT NUMBER ALONE: two live origins can hold the same number,
 /// and a seam that matched on it would fire inside somebody else's handover.
 type HandoverSeam = Box<dyn FnOnce() + Send>;
-static HANDOVER_SEAMS: Mutex<Vec<(usize, Option<XAuthorityInputDeliveryId>, HandoverSeam)>> =
+static HANDOVER_SEAMS: Mutex<Vec<(usize, Option<AuthorityInputDeliveryId>, HandoverSeam)>> =
     Mutex::new(Vec::new());

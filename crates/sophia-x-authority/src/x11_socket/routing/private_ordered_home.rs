@@ -77,7 +77,7 @@ struct PrivateOrderedHome {
     /// store must not own its registry through a retained output home.
     origin: std::sync::OnceLock<
         std::sync::Weak<
-            Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>,
+            Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>,
         >,
     >,
     /// Set only by the exact occupied-slot return, never by later absence.

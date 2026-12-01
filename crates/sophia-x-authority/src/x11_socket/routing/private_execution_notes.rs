@@ -124,7 +124,7 @@ enum PrivateExecutionAttempt {
 #[cfg(unix)]
 struct PrivateDeliveryClaim<'a> {
     recovery: &'a InputRecovery,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     completion: Option<&'a Arc<PrivateDeliveryCompletion>>,
     /// Read at drop, not at construction. The transaction writes through this
     /// as it goes, so every way out of the execution -- a decision, an error

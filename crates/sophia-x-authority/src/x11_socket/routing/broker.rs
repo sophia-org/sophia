@@ -53,12 +53,12 @@ pub struct XServerFrontendRouteBroker {
     /// already returned, so clearing this on the last drop would let an
     /// instance become private with unanswerable work behind it.
     raw_ingress_exposed: Arc<AtomicBool>,
-    route_lease_release_sender: SyncSender<XAuthorityRouteLeaseRelease>,
-    route_lease_release_receiver: Receiver<XAuthorityRouteLeaseRelease>,
+    route_lease_release_sender: SyncSender<AuthorityRouteLeaseRelease>,
+    route_lease_release_receiver: Receiver<AuthorityRouteLeaseRelease>,
     control_sender: SyncSender<XAuthorityClientControlCommand>,
     control_receiver: Receiver<XAuthorityClientControlCommand>,
     acknowledgement_receiver: Option<Receiver<XAuthorityClientControlAck>>,
-    metadata_candidate_receiver: Option<Receiver<XAuthorityClientMetadataCandidate>>,
+    metadata_candidate_receiver: Option<Receiver<AuthorityClientMetadataCandidate>>,
     source_payload_receiver: Option<Receiver<crate::ClipboardSourcePayload>>,
     raster_sender: sophia_wake::SignalSender<sophia_protocol::SurfaceRasterRequirements>,
     raster_receiver: Receiver<sophia_protocol::SurfaceRasterRequirements>,
@@ -174,7 +174,7 @@ impl XServerFrontendProtocolRouter {
         transaction: TransactionId,
         sample: crate::XPresentClockSample,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry.route_bound_present_complete(transaction, sample, mode, comparison)
     }
@@ -190,7 +190,7 @@ impl XServerFrontendProtocolRouter {
         retirement: (u64, u64),
         samples: impl Iterator<Item = crate::XPresentRetirementClock> + Clone,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<(crate::XPresentCompleteRouteOutcome, Option<(u64, u64)>), XServerFrontendRouteError> {
         self.registry.retain_retirement_clock(transaction, samples.clone())?;
         self.registry.route_retired_present_complete(transaction,
@@ -203,7 +203,7 @@ impl XServerFrontendProtocolRouter {
         ust: u64,
         msc: u64,
         mode: XPresentCompletionMode,
-        comparison: Option<crate::XPresentLayoutComparison>,
+        comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
         self.registry
             .route_present_complete_with_layout(transaction, ust, msc, mode, comparison)
@@ -326,7 +326,7 @@ impl XServerFrontendRouteBroker {
         capacities: XServerFrontendRouteCapacities,
         acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
         input_delivery_sender: Sender<XAuthorityClientInputDelivery>,
-        route_lease_update_sender: SyncSender<XAuthorityRouteLeaseUpdate>,
+        route_lease_update_sender: SyncSender<AuthorityRouteLeaseUpdate>,
         xkb_config: crate::XkbRmlvoConfig,
     ) -> Result<Self, crate::XkbKeyboardError> {
         crate::XkbKeyboardState::new(&xkb_config)?;
@@ -347,7 +347,7 @@ impl XServerFrontendRouteBroker {
         acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
         acknowledgement_receiver: Option<Receiver<XAuthorityClientControlAck>>,
         input_delivery_sender: Option<Sender<XAuthorityClientInputDelivery>>,
-        route_lease_update_sender: Option<SyncSender<XAuthorityRouteLeaseUpdate>>,
+        route_lease_update_sender: Option<SyncSender<AuthorityRouteLeaseUpdate>>,
     ) -> Self {
         let (input_sender, input_receiver) = sync_channel(capacities.input.get());
         let (routed_input_sender, routed_input_receiver) = sync_channel(capacities.input.get());
@@ -492,7 +492,7 @@ impl XServerFrontendRouteBroker {
         }
     }
 
-    pub fn route_lease_release_sender(&self) -> SyncSender<XAuthorityRouteLeaseRelease> {
+    pub fn route_lease_release_sender(&self) -> SyncSender<AuthorityRouteLeaseRelease> {
         self.raw_service_ingress.store(true, Ordering::Release);
         self.route_lease_release_sender.clone()
     }
@@ -510,7 +510,7 @@ impl XServerFrontendRouteBroker {
 
     pub fn take_metadata_candidate_receiver(
         &mut self,
-    ) -> Option<Receiver<XAuthorityClientMetadataCandidate>> {
+    ) -> Option<Receiver<AuthorityClientMetadataCandidate>> {
         self.metadata_candidate_receiver.take()
     }
 
@@ -766,7 +766,7 @@ impl XServerFrontendRouteBroker {
                         None => {
                             route.control_epoch == self.input_control_epoch.load(Ordering::Acquire)
                         }
-                    } && (route.route.origin != XAuthorityRoutedInputOrigin::Synthetic
+                    } && (route.route.origin != AuthorityRoutedInputOrigin::Synthetic
                         // Checked again here, after the epoch: an injection
                         // that saw the switch open before a lock closed it is
                         // still refused on delivery.

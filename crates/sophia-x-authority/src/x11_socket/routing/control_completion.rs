@@ -34,7 +34,7 @@ pub struct ControlCompletionToken {
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ControlOperationIdentity {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     kind: XAuthorityControlKind,
     transaction: TransactionId,
     surface: SurfaceId,
@@ -106,7 +106,7 @@ enum ControlPhase {
     /// What survives is the obligation and the storage reserved for it, so the
     /// credit is not freed while an effect this operation started is still
     /// able to happen.
-    Settled(XServerFrontendClientId),
+    Settled(AuthorityClientId),
     /// An outcome is established and its acknowledgement has not been
     /// published. The effect has happened, so this is republished, never
     /// replayed, and never replaced: the first established outcome is what
@@ -121,7 +121,7 @@ impl ControlPhase {
     ///
     /// An owed acknowledgement names its client as surely as an unexecuted
     /// command does, so nothing is exempt from a per-client edge.
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         match self {
             Self::Reserved(command)
             | Self::Accepted(command)
@@ -277,7 +277,7 @@ struct ControlCompletions {
     /// caller that checked liveness elsewhere and then claimed would have a
     /// gap between the two, and a sweep landing in it turns an untouched
     /// record into an applying one after the sweep has passed.
-    executors: BTreeMap<XServerFrontendClientId, ControlExecutors>,
+    executors: BTreeMap<AuthorityClientId, ControlExecutors>,
     next_incarnation: u64,
     capacity: usize,
 }
@@ -513,7 +513,7 @@ impl ControlCompletionRegistry {
     /// connection's custody slot, so a custody must outlive its own client's
     /// unanswered records. Cross-client output debts are checked separately
     /// by exact recipient identity before custody is retired.
-    pub fn outstanding_for(&self, client: XServerFrontendClientId) -> Option<usize> {
+    pub fn outstanding_for(&self, client: AuthorityClientId) -> Option<usize> {
         self.inner.lock().ok().map(|inner| {
             inner
                 .records
@@ -605,7 +605,7 @@ impl ControlCompletionRegistry {
     /// Called where nothing is left that could establish an outcome for them.
     /// Nothing is published and nothing is replayed: what each names now is
     /// the cleanup it is owed.
-    fn abandon_unexecutable(inner: &mut ControlCompletions, client: XServerFrontendClientId) {
+    fn abandon_unexecutable(inner: &mut ControlCompletions, client: AuthorityClientId) {
         for held in inner.records.iter_mut() {
             if held.phase.client() != client {
                 continue;
@@ -644,7 +644,7 @@ impl ControlCompletionRegistry {
     /// Counts, not payloads. This runs on a teardown path, and a caller that
     /// wanted the abandoned operations themselves asks for them separately
     /// rather than having a vector built for it on the way out.
-    pub fn reconcile_client(&self, client: XServerFrontendClientId) -> ControlReconciliation {
+    pub fn reconcile_client(&self, client: AuthorityClientId) -> ControlReconciliation {
         let Ok(mut inner) = self.inner.lock() else {
             return ControlReconciliation::unavailable();
         };

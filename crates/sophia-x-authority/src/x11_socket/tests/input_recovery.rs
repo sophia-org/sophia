@@ -2,8 +2,8 @@
 use super::*;
 use sophia_protocol::{DeviceId, Point, RoutedInputRequest};
 
-fn route(id: u64, surface: SurfaceId) -> XAuthorityRoutedInput {
-    XAuthorityRoutedInput {
+fn route(id: u64, surface: SurfaceId) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: id,
             seat: SeatId::from_raw(1),
@@ -18,9 +18,9 @@ fn route(id: u64, surface: SurfaceId) -> XAuthorityRoutedInput {
             },
         },
         route_lease: None,
-        delivery: Some(XAuthorityInputDeliveryId::from_raw(id)),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        delivery: Some(AuthorityInputDeliveryId::from_raw(id)),
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     }
 }
 
@@ -36,7 +36,7 @@ fn ledger(capacity: usize) -> (InputRecovery, Receiver<XAuthorityClientInputDeli
 fn input_recovery_keeps_absolute_deadline_and_five_second_startup_grace() {
     let (recovery, receipts) = ledger(3);
     let now = Instant::now();
-    let client = XServerFrontendClientId(1);
+    let client = AuthorityClientId::from_raw(1);
     let old = route(1, SurfaceId::new(11, 3));
     recovery.register(client, None).unwrap();
     assert!(recovery.admit(&old, 7, now));
@@ -92,14 +92,14 @@ fn input_recovery_cancel_before_routing_cannot_resurrect_or_release_capacity_ear
 #[test]
 fn input_recovery_wrong_client_duplicate_and_late_receipts_cannot_settle() {
     let (recovery, receipts) = ledger(2);
-    let client = XServerFrontendClientId(1);
+    let client = AuthorityClientId::from_raw(1);
     let request = route(1, SurfaceId::new(11, 3));
     recovery.register(client, None).unwrap();
     assert!(recovery.admit(&request, 1, Instant::now()));
     recovery.bind(request.delivery, client).unwrap();
     recovery
         .finish(
-            XServerFrontendClientId(2),
+            AuthorityClientId::from_raw(2),
             request.delivery,
             XAuthorityInputDeliveryOutcome::Flushed,
         )
@@ -114,7 +114,7 @@ fn input_recovery_wrong_client_duplicate_and_late_receipts_cannot_settle() {
         .unwrap();
     let receipt = receipts.try_recv().unwrap();
     assert!(!recovery.observe(XAuthorityClientInputDelivery {
-        client: XServerFrontendClientId(2),
+        client: AuthorityClientId::from_raw(2),
         ..receipt
     }));
     assert!(recovery.observe(receipt));
@@ -131,8 +131,8 @@ fn input_recovery_wrong_client_duplicate_and_late_receipts_cannot_settle() {
 fn input_recovery_disconnect_interrupts_a_blocked_writer_without_its_mutex() {
     let (recovery, receipts) = ledger(3);
     let now = Instant::now();
-    let client = XServerFrontendClientId(1);
-    let healthy = XServerFrontendClientId(2);
+    let client = AuthorityClientId::from_raw(1);
+    let healthy = AuthorityClientId::from_raw(2);
     recovery.register(client, None).unwrap();
     recovery.register(healthy, None).unwrap();
     let (mut socket, _nonreading_peer) = UnixStream::pair().unwrap();
@@ -199,8 +199,8 @@ fn input_recovery_disconnect_interrupts_a_blocked_writer_without_its_mutex() {
 #[test]
 fn input_recovery_routing_binds_the_grab_receiver_and_revokes_only_its_grab() {
     let namespace = NamespaceId::from_raw(1);
-    let owner = XServerFrontendClientId(1);
-    let grabber = XServerFrontendClientId(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let grabber = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(11, 3);
     let window = XResourceId::new(0x200001, 1);
     let (ack, _acks) = sync_channel(4);
@@ -263,14 +263,14 @@ fn input_recovery_routing_binds_the_grab_receiver_and_revokes_only_its_grab() {
     broker.route_pending().unwrap();
     let next = owner_channels.input.try_recv().unwrap();
     assert_eq!(next.client, owner);
-    assert_eq!(next.delivery, Some(XAuthorityInputDeliveryId::from_raw(2)));
+    assert_eq!(next.delivery, Some(AuthorityInputDeliveryId::from_raw(2)));
     assert!(grab_channels.input.try_recv().is_err());
 }
 
 #[test]
 fn input_recovery_writer_exit_settles_current_and_queued_deliveries() {
     let (recovery, receipts) = ledger(3);
-    let client = XServerFrontendClientId(1);
+    let client = AuthorityClientId::from_raw(1);
     recovery.register(client, None).unwrap();
     for id in 1..=2 {
         let request = route(id, SurfaceId::new(11, 3));
@@ -291,7 +291,7 @@ fn input_recovery_writer_exit_settles_current_and_queued_deliveries() {
         let _current = X11InputDeliveryGuard {
             receiver: &receiver,
             client,
-            delivery: Some(XAuthorityInputDeliveryId::from_raw(1)),
+            delivery: Some(AuthorityInputDeliveryId::from_raw(1)),
             settled: std::cell::Cell::new(false),
         };
         // Unwinding any writer error settles the current event, then revokes
@@ -313,7 +313,7 @@ fn input_recovery_writer_exit_settles_current_and_queued_deliveries() {
 fn input_recovery_expiration_and_completion_have_one_winner() {
     for completion_first in [true, false] {
         let (recovery, receipts) = ledger(2);
-        let client = XServerFrontendClientId(1);
+        let client = AuthorityClientId::from_raw(1);
         let request = route(1, SurfaceId::new(11, 3));
         let now = Instant::now();
         recovery.register(client, None).unwrap();
@@ -357,7 +357,7 @@ fn input_recovery_expiration_and_completion_have_one_winner() {
 fn input_recovery_frozen_cancellation_and_disconnect_release_their_queue_credit() {
     for disconnect in [false, true] {
         let namespace = NamespaceId::from_raw(1);
-        let client = XServerFrontendClientId(1);
+        let client = AuthorityClientId::from_raw(1);
         let surface = SurfaceId::new(11, 3);
         let window = XResourceId::new(0x200001, 1);
         let (acks, _ack_receiver) = sync_channel(4);

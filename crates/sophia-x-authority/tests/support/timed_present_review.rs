@@ -4,7 +4,7 @@ use super::*;
 struct OtherWindow {
     window: XResourceId,
     surface: SurfaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     preparation: TransactionId,
     _registration: XServerFrontendClientRouteRegistration,
     _channels: XServerFrontendClientRouteChannels,
@@ -13,7 +13,7 @@ struct OtherWindow {
 fn add_window(fixture: &Fixture, number: u32) -> OtherWindow {
     let window = XResourceId::new(0x500000 + u64::from(number), 1);
     let surface = SurfaceId::new(298 + number, 1);
-    let client = XServerFrontendClientId::from_raw(u64::from(number) + 1);
+    let client = AuthorityClientId::from_raw(u64::from(number) + 1);
     let (registration, channels) = fixture.broker.registry.register_client(client).unwrap();
     fixture
         .broker
@@ -546,7 +546,7 @@ fn timed_present_multiple_clients_execute_without_owner_round_trips() {
             .registry
             .queue_present(
                 TransactionId::from_raw(id),
-                XServerFrontendClientId::from_raw(origin.0),
+                AuthorityClientId::from_raw(origin.0),
                 origin.2,
                 PIXMAP,
                 id as u32,
@@ -607,7 +607,7 @@ fn timed_present_multiple_clients_execute_without_owner_round_trips() {
         .load(Ordering::Relaxed)
         == (2 * TOTAL + 1) as u64));
     let elapsed = started.elapsed();
-    let mut completed = BTreeMap::<XServerFrontendClientId, usize>::new();
+    let mut completed = BTreeMap::<AuthorityClientId, usize>::new();
     for index in 0..TOTAL {
         let batch = output.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(batch.transaction.raw(), (TOTAL + index + 1) as u64);

@@ -198,7 +198,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
     };
     let surface = created.surface_presentations[0].surface;
     let creator_admission = created.admission.expect("creator admission");
-    assert_eq!(created.client.map(XServerFrontendClientId::raw), Some(1));
+    assert_eq!(created.client.map(AuthorityClientId::raw), Some(1));
     assert!(created.surface_routes.is_empty());
 
     let mut peer = connect_x_socket(&socket_path);
@@ -217,7 +217,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
         let batch = transaction_receiver
             .recv_timeout(Duration::from_secs(1))
             .unwrap();
-        if batch.client.map(XServerFrontendClientId::raw) == Some(2)
+        if batch.client.map(AuthorityClientId::raw) == Some(2)
             && batch
                 .surface_presentations
                 .iter()
@@ -227,9 +227,9 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
         }
     };
     assert_ne!(mapped.admission, Some(creator_admission));
-    assert_eq!(mapped.surface_routes, [XAuthoritySurfaceRouteObservation {
+    assert_eq!(mapped.surface_routes, [AuthoritySurfaceRouteObservation {
         surface,
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         admission: Some(creator_admission),
     }], "mapping publishes the creator route before drawing, not the requesting peer route");
 
@@ -259,7 +259,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
         let batch = transaction_receiver
             .recv_timeout(Duration::from_secs(1))
             .unwrap();
-        if batch.client.map(XServerFrontendClientId::raw) == Some(2)
+        if batch.client.map(AuthorityClientId::raw) == Some(2)
             && batch
                 .transactions
                 .iter()
@@ -274,9 +274,9 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
     assert_ne!(drawn.transaction, TransactionId::from_raw(3));
     assert_eq!(
         drawn.surface_routes,
-        [XAuthoritySurfaceRouteObservation {
+        [AuthoritySurfaceRouteObservation {
             surface,
-            client: XServerFrontendClientId::from_raw(1),
+            client: AuthorityClientId::from_raw(1),
             admission: Some(creator_admission),
         }]
     );
@@ -285,11 +285,11 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
     assert_eq!(
         routes
             .client_for_surface(surface)
-            .map(XServerFrontendClientId::raw),
+            .map(AuthorityClientId::raw),
         Some(1)
     );
     let mut conflicting = drawn.clone();
-    conflicting.surface_routes[0].client = XServerFrontendClientId::from_raw(2);
+    conflicting.surface_routes[0].client = AuthorityClientId::from_raw(2);
     assert!(matches!(
         routes.observe(&conflicting),
         Err(XAuthorityClientSurfaceRouteError::ConflictingObservation { surface: rejected })
@@ -298,7 +298,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
     assert_eq!(
         routes
             .client_for_surface(surface)
-            .map(XServerFrontendClientId::raw),
+            .map(AuthorityClientId::raw),
         Some(1)
     );
 
@@ -312,7 +312,7 @@ fn classic_peer_mutation_preserves_creator_route_and_global_transaction() {
             break batch;
         }
     };
-    assert_eq!(removed.client.map(XServerFrontendClientId::raw), Some(2));
+    assert_eq!(removed.client.map(AuthorityClientId::raw), Some(2));
     assert!(removed.surface_routes.is_empty());
     routes.observe(&removed).unwrap();
     assert!(routes.is_empty());
@@ -436,7 +436,7 @@ fn routed_service_revokes_one_live_admission_without_disrupting_its_classic_peer
     let first_client = initial_batches
         .iter()
         .find_map(|batch| {
-            (batch.client.map(XServerFrontendClientId::raw) == Some(1))
+            (batch.client.map(AuthorityClientId::raw) == Some(1))
                 .then(|| batch.client.unwrap())
         })
         .unwrap();
@@ -682,7 +682,7 @@ fn routed_service_backpressure_blocks_without_disconnect_and_drains_in_order() {
         .unwrap();
     assert_eq!(
         ack_receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
-        XAuthorityOutputUpdateOutcome::Applied {
+        AuthorityOutputUpdateOutcome::Applied {
             generation: 2,
             notifications: 0,
         }
@@ -800,7 +800,7 @@ fn routed_service_cancellation_releases_authority_backpressured_worker() {
             break event;
         }
     };
-    assert_eq!(waiting.client, Some(XServerFrontendClientId::from_raw(1)));
+    assert_eq!(waiting.client, Some(AuthorityClientId::from_raw(1)));
     drop(client);
     service_sender
         .send(XServerFrontendServiceCommand::StopAccepting)

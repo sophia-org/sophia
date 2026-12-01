@@ -1,5 +1,5 @@
 fn service_application_route_leases(
-    receiver: &Receiver<XAuthorityRouteLeaseUpdate>,
+    receiver: &Receiver<AuthorityRouteLeaseUpdate>,
     leases: &mut ApplicationRouteLeaseState,
     seat: sophia_protocol::SeatId,
     started: Instant,

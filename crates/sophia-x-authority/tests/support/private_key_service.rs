@@ -9,7 +9,7 @@ struct KeyServiceReleaseObservation {
     proof: Option<sophia_input_authority::HoldIncarnation>,
     status: private_native::Status,
     native_recorded: bool,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     answer: Option<XAuthorityClientInputDelivery>,
     receipt_seen: Option<XAuthorityInputDeliveryOutcome>,
 }
@@ -41,10 +41,10 @@ fn key_service_route(
     id: u64,
     evdev: u32,
     pressed: bool,
-) -> XAuthorityRoutedInput {
+) -> AuthorityRoutedInput {
     let mut route = button_to(
         surface,
-        XAuthorityInputDeliveryId::from_raw(id),
+        AuthorityInputDeliveryId::from_raw(id),
         272,
         pressed,
     );
@@ -91,7 +91,7 @@ fn key_service_pointer_pair(
                 &launched.owner.lease(),
                 button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(first_id + offset),
+                    AuthorityInputDeliveryId::from_raw(first_id + offset),
                     272,
                     pressed,
                 ),
@@ -186,7 +186,7 @@ fn service_shift_a_chord_uses_one_history_and_settles_exact_native_and_writer_ob
             cell.answer()
                 .map(|answer| (answer.delivery, answer.outcome)),
             Some((
-                XAuthorityInputDeliveryId::from_raw(id),
+                AuthorityInputDeliveryId::from_raw(id),
                 XAuthorityInputDeliveryOutcome::Flushed
             ))
         );
@@ -250,7 +250,7 @@ fn service_shift_a_chord_uses_one_history_and_settles_exact_native_and_writer_ob
 #[test]
 fn service_state_only_press_is_refused_before_native_application() {
     assert_unsupported_key_service_mode(
-        XAuthorityRoutedInputMode::StateOnly,
+        AuthorityRoutedInputMode::StateOnly,
         PrivateExecutionRefusal::StateOnlyUnsupported,
         "producer-key-state-only",
     );
@@ -259,14 +259,14 @@ fn service_state_only_press_is_refused_before_native_application() {
 #[test]
 fn service_repeat_key_is_explicitly_refused_before_native_application() {
     assert_unsupported_key_service_mode(
-        XAuthorityRoutedInputMode::Repeat,
+        AuthorityRoutedInputMode::Repeat,
         PrivateExecutionRefusal::RepeatUnsupported,
         "producer-key-repeat",
     );
 }
 
 fn assert_unsupported_key_service_mode(
-    mode: XAuthorityRoutedInputMode,
+    mode: AuthorityRoutedInputMode,
     expected: PrivateExecutionRefusal,
     tag: &str,
 ) {

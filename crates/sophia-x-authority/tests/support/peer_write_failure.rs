@@ -49,7 +49,7 @@ fn peer_failure_writer(
             input_authority: None,
             standalone_query_authority: None,
             namespace: NamespaceId::from_raw(1),
-            client: XServerFrontendClientId::from_raw(1),
+            client: AuthorityClientId::from_raw(1),
         },
         X11InputEventReceiver::Routed {
             receiver: receiver.into(),
@@ -64,7 +64,7 @@ fn peer_failure_writer(
 fn peer_failure_event(kind: &str) -> XAuthorityClientInputEvent {
     let window = XResourceId::new(0x200001, 1);
     let mut route = XAuthorityClientInputEvent {
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         event: XAuthorityInputEvent::Pointer(XAuthorityPointerEvent {
             kind: XAuthorityPointerEventKind::Motion,
             surface: SurfaceId::new(1, 1),
@@ -84,7 +84,7 @@ fn peer_failure_event(kind: &str) -> XAuthorityClientInputEvent {
         grab_crossing: None,
         grab_target: None,
         propagation_stop: None,
-        delivery: Some(XAuthorityInputDeliveryId::from_raw(91)),
+        delivery: Some(AuthorityInputDeliveryId::from_raw(91)),
     };
     match kind {
         "xi" => {}
@@ -153,7 +153,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
         sender.send(peer_failure_event(kind)).unwrap();
         drop(sender);
         let receipt = receipts.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(receipt.delivery, XAuthorityInputDeliveryId::from_raw(91));
+        assert_eq!(receipt.delivery, AuthorityInputDeliveryId::from_raw(91));
         assert_eq!(
             receipt.outcome,
             XAuthorityInputDeliveryOutcome::ClientDisconnected,
@@ -166,7 +166,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
         frontend.workers.insert(
             worker_id,
             X11CoreClientWorker {
-                listener: crate::XServerFrontendListenerId::PRIMARY,
+                listener: crate::AuthorityListenerId::PRIMARY,
                 thread: std::thread::spawn(|| {}),
                 shutdown,
             },
@@ -221,7 +221,7 @@ fn peer_write_failure_protocol_writer_exits_cleanly() {
         Arc::new(X11WirePermission::open()),
         XByteOrder::LittleEndian,
         Arc::new(AtomicU16::new(1)),
-        XServerFrontendClientId::from_raw(1),
+        AuthorityClientId::from_raw(1),
         receiver,
     )
     .unwrap();

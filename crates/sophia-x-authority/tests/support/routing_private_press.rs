@@ -58,8 +58,8 @@ fn a_synthetic_press_with_nobody_entitled_is_refused_without_effect() {
 #[test]
 fn a_server_grab_does_not_make_its_holder_the_recipient() {
     let namespace = NamespaceId::from_raw(37);
-    let server_holder = XServerFrontendClientId(40);
-    let focused = XServerFrontendClientId(41);
+    let server_holder = AuthorityClientId::from_raw(40);
+    let focused = AuthorityClientId::from_raw(41);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -118,7 +118,7 @@ fn a_server_grab_does_not_make_its_holder_the_recipient() {
 #[test]
 fn a_synthetic_press_while_admission_is_closed_is_refused_without_effect() {
     let namespace = NamespaceId::from_raw(39);
-    let focused = XServerFrontendClientId(43);
+    let focused = AuthorityClientId::from_raw(43);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -176,7 +176,7 @@ fn a_synthetic_press_while_admission_is_closed_is_refused_without_effect() {
 #[test]
 fn desired_release_after_focus_disappears_still_releases_recorded_hold() {
     let namespace = NamespaceId::from_raw(38);
-    let grab_holder = XServerFrontendClientId(42);
+    let grab_holder = AuthorityClientId::from_raw(42);
     let surface = SurfaceId::new(45, 1);
     let window = XResourceId::new(0x2000f0, 1);
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -265,7 +265,7 @@ fn desired_release_after_focus_disappears_still_releases_recorded_hold() {
 #[test]
 fn desired_duplicate_press_does_not_report_new_delivery() {
     let namespace = NamespaceId::from_raw(39);
-    let grab_holder = XServerFrontendClientId(43);
+    let grab_holder = AuthorityClientId::from_raw(43);
     let surface = SurfaceId::new(46, 1);
     let window = XResourceId::new(0x200100, 1);
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -324,8 +324,8 @@ fn desired_duplicate_press_does_not_report_new_delivery() {
 #[test]
 fn desired_joined_press_reports_the_incarnation_not_the_proposal() {
     let namespace = NamespaceId::from_raw(40);
-    let first_focus = XServerFrontendClientId(77);
-    let later_focus = XServerFrontendClientId(88);
+    let first_focus = AuthorityClientId::from_raw(77);
+    let later_focus = AuthorityClientId::from_raw(88);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -408,7 +408,7 @@ fn desired_joined_press_reports_the_incarnation_not_the_proposal() {
 #[test]
 fn desired_foreign_authority_cannot_execute_through_bound_broker() {
     let namespace = NamespaceId::from_raw(41);
-    let focused = XServerFrontendClientId(50);
+    let focused = AuthorityClientId::from_raw(50);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, _bound_instance, _bound_issuer, _bound_submit) = control_gate_with_submit();
@@ -467,8 +467,8 @@ fn desired_foreign_authority_cannot_execute_through_bound_broker() {
 #[test]
 fn desired_release_after_focus_changes_reports_original_recipient() {
     let namespace = NamespaceId::from_raw(42);
-    let first_focus = XServerFrontendClientId(77);
-    let later_focus = XServerFrontendClientId(88);
+    let first_focus = AuthorityClientId::from_raw(77);
+    let later_focus = AuthorityClientId::from_raw(88);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
     let (delivery_sender, _delivery_receiver) = channel();
     let (gate, mut instance, issuer, submit) = control_gate_with_submit();
@@ -560,7 +560,7 @@ fn desired_release_after_focus_changes_reports_original_recipient() {
 #[test]
 fn a_gated_broker_keeps_working_after_a_different_gate_is_refused() {
     let namespace = NamespaceId::from_raw(43);
-    let client = XServerFrontendClientId(60);
+    let client = AuthorityClientId::from_raw(60);
     let surface = SurfaceId::new(47, 1);
     let window = XResourceId::new(0x200110, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -603,7 +603,7 @@ fn a_gated_broker_keeps_working_after_a_different_gate_is_refused() {
     // constructor work that refuses on exposed ingress or queued raw work.
     broker
         .routed_input_sender()
-        .send(motion_to(surface, XAuthorityInputDeliveryId::from_raw(90)))
+        .send(motion_to(surface, AuthorityInputDeliveryId::from_raw(90)))
         .expect("the installed gate to admit work");
     assert_eq!(broker.route_pending(), Ok(1));
     assert!(
@@ -662,7 +662,7 @@ fn reinstalling_the_same_gate_does_not_disturb_a_transition_in_flight() {
 #[test]
 fn an_ordinary_broker_that_exposed_raw_ingress_stays_ordinary() {
     let namespace = NamespaceId::from_raw(44);
-    let client = XServerFrontendClientId(61);
+    let client = AuthorityClientId::from_raw(61);
     let surface = SurfaceId::new(48, 1);
     let window = XResourceId::new(0x200120, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -804,7 +804,7 @@ fn a_frontend_built_private_stamps_from_the_gate_it_was_built_with() {
     // never involved in. Open: admitted.
     let sender = private.ingress();
     sender
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(95)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(95)))
         .expect("an open coordinator to admit work");
 
     // Close THIS gate. If the sender were stamping from anything else, it
@@ -818,7 +818,7 @@ fn a_frontend_built_private_stamps_from_the_gate_it_was_built_with() {
 
     assert!(
         sender
-            .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(96)))
+            .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(96)))
             .is_err(),
         "the sender must stamp from the coordinator this frontend was built with"
     );
@@ -827,7 +827,7 @@ fn a_frontend_built_private_stamps_from_the_gate_it_was_built_with() {
 #[test]
 fn the_private_host_delivers_each_admitted_input_exactly_once() {
     let namespace = NamespaceId::from_raw(46);
-    let client = XServerFrontendClientId(63);
+    let client = AuthorityClientId::from_raw(63);
     let surface = SurfaceId::new(50, 1);
     let window = XResourceId::new(0x200140, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -863,7 +863,7 @@ fn the_private_host_delivers_each_admitted_input_exactly_once() {
         sender
             .submit(&service_keeper.lease(), motion_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
             ))
             .expect("an open coordinator to admit work");
     }
@@ -914,7 +914,7 @@ fn the_private_host_never_drains_raw_ingress() {
 #[test]
 fn the_private_host_revokes_work_whose_revision_closed_before_it_ran() {
     let namespace = NamespaceId::from_raw(47);
-    let client = XServerFrontendClientId(64);
+    let client = AuthorityClientId::from_raw(64);
     let surface = SurfaceId::new(51, 1);
     let window = XResourceId::new(0x200150, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -945,7 +945,7 @@ fn the_private_host_revokes_work_whose_revision_closed_before_it_ran() {
         .register_surface(client, namespace, surface, window)
         .unwrap();
 
-    let delivery = XAuthorityInputDeliveryId::from_raw(110);
+    let delivery = AuthorityInputDeliveryId::from_raw(110);
     private
         .ingress()
         .submit(&service_keeper.lease(), motion_to(surface, delivery))
@@ -979,7 +979,7 @@ fn the_private_host_revokes_work_whose_revision_closed_before_it_ran() {
 #[test]
 fn a_full_ready_stream_leaves_work_in_its_channel_rather_than_destroying_it() {
     let namespace = NamespaceId::from_raw(48);
-    let client = XServerFrontendClientId(65);
+    let client = AuthorityClientId::from_raw(65);
     let surface = SurfaceId::new(52, 1);
     let window = XResourceId::new(0x200160, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(16);
@@ -1014,7 +1014,7 @@ fn a_full_ready_stream_leaves_work_in_its_channel_rather_than_destroying_it() {
         sender
             .submit(&service_keeper.lease(), motion_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(200 + delivery),
+                AuthorityInputDeliveryId::from_raw(200 + delivery),
             ))
             .expect("an open coordinator to admit work");
     }
@@ -1040,7 +1040,7 @@ fn a_full_ready_stream_leaves_work_in_its_channel_rather_than_destroying_it() {
 #[test]
 fn a_private_producer_is_told_denial_apart_from_saturation() {
     let namespace = NamespaceId::from_raw(49);
-    let client = XServerFrontendClientId(66);
+    let client = AuthorityClientId::from_raw(66);
     let surface = SurfaceId::new(53, 1);
     let window = XResourceId::new(0x200170, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -1073,7 +1073,7 @@ fn a_private_producer_is_told_denial_apart_from_saturation() {
 
     // Open: accepted.
     private
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(300)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(300)))
         .expect("an open coordinator to accept work");
 
     // Fill the bounded ingress. These are saturation, not policy.
@@ -1081,7 +1081,7 @@ fn a_private_producer_is_told_denial_apart_from_saturation() {
     for delivery in 301..320u64 {
         match private.submit(&service_keeper.lease(), motion_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(delivery),
+            AuthorityInputDeliveryId::from_raw(delivery),
         )) {
             Ok(_) => {}
             Err(crate::PrivateSendError::Saturated(_)) => {
@@ -1102,7 +1102,7 @@ fn a_private_producer_is_told_denial_apart_from_saturation() {
     })
     .expect("the gate");
 
-    match private.submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(330))) {
+    match private.submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(330))) {
         Err(crate::PrivateSendError::Denied(_)) => {}
         other => panic!("a closed revision is a denial, not {other:?}"),
     }
@@ -1111,7 +1111,7 @@ fn a_private_producer_is_told_denial_apart_from_saturation() {
 #[test]
 fn nothing_accepted_is_lost_when_a_pass_cannot_admit_it_all() {
     let namespace = NamespaceId::from_raw(50);
-    let client = XServerFrontendClientId(67);
+    let client = AuthorityClientId::from_raw(67);
     let surface = SurfaceId::new(54, 1);
     let window = XResourceId::new(0x200180, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(8);
@@ -1144,7 +1144,7 @@ fn nothing_accepted_is_lost_when_a_pass_cannot_admit_it_all() {
     // shared order rather than left in channels for a later pass to collect.
     private
         .ingress()
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(9001)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(9001)))
         .expect("an open coordinator to accept work");
     private
         .control_producer()

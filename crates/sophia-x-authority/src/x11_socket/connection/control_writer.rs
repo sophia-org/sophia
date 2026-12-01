@@ -26,7 +26,7 @@
 #[cfg(unix)]
 struct X11ControlWriterSeal<'a> {
     routing: Option<&'a XServerFrontendRouteRegistry>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 #[cfg(unix)]
@@ -73,7 +73,7 @@ fn spawn_x11_control_writer(
     control_runtime_pending: Arc<AtomicUsize>,
     resource_id_range: crate::XWireClientResourceRange,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     protocol_routing: Option<XServerFrontendRouteRegistry>,
     channels: X11ControlChannels,
 ) -> Result<X11ControlWriter, X11SetupSocketError> {

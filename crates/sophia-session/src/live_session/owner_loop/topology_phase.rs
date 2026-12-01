@@ -401,7 +401,7 @@
                         },
                     )?;
                     match ack_receiver.recv_timeout(Duration::from_secs(1))? {
-                        sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied { .. } => {}
+                        sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. } => {}
                         outcome => {
                             return Err(format!(
                                 "X frontend rejected owner topology publication: {outcome:?}"

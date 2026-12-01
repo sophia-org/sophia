@@ -4,10 +4,10 @@
 
 fn announcement_to(
     surface: SurfaceId,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     kind: InputEventKind,
-) -> XAuthorityRoutedInput {
-    XAuthorityRoutedInput {
+) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: 1,
             seat: SeatId::from_raw(1),
@@ -20,15 +20,15 @@ fn announcement_to(
         },
         route_lease: None,
         delivery: Some(delivery),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     }
 }
 
 #[test]
 fn a_device_announcement_routed_to_a_client_is_rejected_and_delivers_nothing() {
     let namespace = NamespaceId::from_raw(26);
-    let client = XServerFrontendClientId(22);
+    let client = AuthorityClientId::from_raw(22);
     let surface = SurfaceId::new(36, 1);
     let window = XResourceId::new(0x200060, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(4);
@@ -57,7 +57,7 @@ fn a_device_announcement_routed_to_a_client_is_rejected_and_delivers_nothing() {
         ),
         (62, InputEventKind::DeviceRemoved),
     ] {
-        let delivery = XAuthorityInputDeliveryId::from_raw(raw);
+        let delivery = AuthorityInputDeliveryId::from_raw(raw);
         sender
             .send(announcement_to(surface, delivery, kind))
             .expect("an open broker to admit work");

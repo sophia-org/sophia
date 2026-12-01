@@ -1,3 +1,4 @@
+use sophia_protocol::authority::*;
 use sophia_protocol::{
     AxisSpan, BufferSource, ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance,
     ClientAuthenticationMethod, DeviceId, InputEventKind, LayoutNodeKind, NamespaceCapabilities,

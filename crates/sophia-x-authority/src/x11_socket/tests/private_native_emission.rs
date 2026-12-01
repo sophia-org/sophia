@@ -18,7 +18,7 @@ fn encoded(
 fn emission_keeps_source_identity_and_bytes_after_selection_and_geometry_change() {
     let fixture = Fixture::new();
     let mut route = fixture.route(272, true);
-    route.delivery = Some(XAuthorityInputDeliveryId::from_raw(773));
+    route.delivery = Some(AuthorityInputDeliveryId::from_raw(773));
     let mut hold = None;
     fixture
         .press_route(&fixture.role, &route, &mut hold)
@@ -86,7 +86,7 @@ fn release_emission_uses_each_retained_targets_current_coordinates_and_its_own_d
         );
     let mut hold = None;
     let mut press = fixture.route(272, true);
-    press.delivery = Some(XAuthorityInputDeliveryId::from_raw(900));
+    press.delivery = Some(AuthorityInputDeliveryId::from_raw(900));
     fixture
         .press_route(&fixture.role, &press, &mut hold)
         .unwrap();
@@ -115,7 +115,7 @@ fn release_emission_uses_each_retained_targets_current_coordinates_and_its_own_d
             &[(crate::X_INPUT_POINTER_SOURCE_ID, vec![0, 0])],
         );
     let mut release = fixture.route(272, false);
-    release.delivery = Some(XAuthorityInputDeliveryId::from_raw(901));
+    release.delivery = Some(AuthorityInputDeliveryId::from_raw(901));
     release.request.global_position = Point { x: 90.0, y: 100.0 };
     release.request.local_position = Point {
         x: -777.0,
@@ -269,7 +269,7 @@ pub(super) fn emissions_for_one_writer_fixture(
     let fixture = Fixture::new();
     let take = |delivery: u64, button: u32| {
         let mut route = fixture.route(button, true);
-        route.delivery = Some(XAuthorityInputDeliveryId::from_raw(delivery));
+        route.delivery = Some(AuthorityInputDeliveryId::from_raw(delivery));
         let mut hold = None;
         fixture
             .press_route(&fixture.role, &route, &mut hold)
@@ -298,7 +298,7 @@ pub(super) fn emission_and_endpoint_for_writer_fixture(
 ) {
     let fixture = Fixture::new();
     let mut route = fixture.route(272, true);
-    route.delivery = Some(XAuthorityInputDeliveryId::from_raw(delivery));
+    route.delivery = Some(AuthorityInputDeliveryId::from_raw(delivery));
     let mut hold = None;
     fixture
         .press_route(&fixture.role, &route, &mut hold)
@@ -314,7 +314,7 @@ pub(super) fn emission_and_endpoint_for_writer_fixture(
 pub(super) fn emission_for_writer_fixture(delivery: u64) -> super::super::PrivateOrderedEmission {
     let fixture = Fixture::new();
     let mut route = fixture.route(272, true);
-    route.delivery = Some(XAuthorityInputDeliveryId::from_raw(delivery));
+    route.delivery = Some(AuthorityInputDeliveryId::from_raw(delivery));
     let mut hold = None;
     fixture
         .press_route(&fixture.role, &route, &mut hold)
@@ -332,7 +332,7 @@ fn capsule_assembly_derives_every_identity_and_returns_missing_delivery_whole() 
     assert_eq!(capsule.client().raw(), connection.recipient);
     assert_eq!(capsule.recipient(), connection);
     assert_eq!(capsule.incarnation(), incarnation);
-    assert_eq!(capsule.delivery(), XAuthorityInputDeliveryId::from_raw(891));
+    assert_eq!(capsule.delivery(), AuthorityInputDeliveryId::from_raw(891));
     assert_eq!(
         encoded(capsule.emission(), XByteOrder::LittleEndian, 2),
         before

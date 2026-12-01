@@ -32,7 +32,7 @@ fn an_execution_refusal_answers_the_delivery_and_frees_the_grant_for_the_next_re
     // REFUSED BEFORE THE AUTHORITY: a repeat-mode key is declined by the
     // executor's own checks, which never enter common.
     let mut repeat = key_service_route(surface, 96411, 42, true);
-    repeat.mode = XAuthorityRoutedInputMode::Repeat;
+    repeat.mode = AuthorityRoutedInputMode::Repeat;
     ingress.submit(&lease, repeat).unwrap();
     assert_eq!(read_event(&mut client, 1), None, "nothing is delivered for a refused request");
 
@@ -44,7 +44,7 @@ fn an_execution_refusal_answers_the_delivery_and_frees_the_grant_for_the_next_re
     assert_eq!(
         (receipt.delivery, receipt.outcome),
         (
-            XAuthorityInputDeliveryId::from_raw(96411),
+            AuthorityInputDeliveryId::from_raw(96411),
             XAuthorityInputDeliveryOutcome::RouteRejected
         )
     );

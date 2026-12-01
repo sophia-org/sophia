@@ -18,7 +18,7 @@ fn a_service_that_ends_leaves_its_connections_evidence_with_its_owner() {
     let home;
     {
         let private = private_over(&keeper, 2);
-        let client = XServerFrontendClientId(8510);
+        let client = AuthorityClientId::from_raw(8510);
         let (registration, _channels) = private
             .broker
             .registry
@@ -102,7 +102,7 @@ fn a_service_cannot_be_prepared_over_a_keeper_that_is_not_its_own() {
     // an owner over the very same store, which is the closest a wrong one can
     // be.
     let mut runner = prepared.expect("its own owner prepared it");
-    let client = XServerFrontendClientId(8514);
+    let client = AuthorityClientId::from_raw(8514);
     let (registration, _channels) = runner
         .frontend
         .as_ref()
@@ -186,7 +186,7 @@ fn a_service_cannot_be_prepared_over_a_keeper_that_is_not_its_own() {
 /// so that its place can afterwards be finished and returned.
 fn bound_on(
     private: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> XServerFrontendClientRouteRegistration {
     let (registration, channels) = private
         .broker
@@ -217,7 +217,7 @@ fn an_inventory_refuses_a_second_home_and_a_foreign_name() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 3);
     let private = private_over(&keeper, 3);
-    let client = XServerFrontendClientId(8511);
+    let client = AuthorityClientId::from_raw(8511);
     let (registration, _channels) = private
         .broker
         .registry
@@ -265,7 +265,7 @@ fn an_inventory_refuses_a_second_home_and_a_foreign_name() {
     let elsewhere = PrivateSettlementOwner::default();
     let stranger_keeper = service_owner(&elsewhere, 2);
     let stranger = private_over(&stranger_keeper, 2);
-    let outsider = XServerFrontendClientId(8512);
+    let outsider = AuthorityClientId::from_raw(8512);
     let (foreign, _foreign_channels) = stranger
         .broker
         .registry
@@ -309,7 +309,7 @@ fn a_registry_cannot_be_given_a_second_keeper() {
     );
 
     // AND CONNECTIONS STILL GO TO THE OWNER IT WAS BUILT WITH.
-    let client = XServerFrontendClientId(8513);
+    let client = AuthorityClientId::from_raw(8513);
     let (registration, _channels) = private
         .broker
         .registry
@@ -340,7 +340,7 @@ fn a_producer_asks_again_at_every_acceptance() {
     let keeper = service_owner(&durable, 2);
     let stranger = service_owner(&durable, 2);
     let mut private = private_over(&keeper, 2);
-    let client = XServerFrontendClientId(8515);
+    let client = AuthorityClientId::from_raw(8515);
     let surface = SurfaceId::new(8515, 1);
     let namespace = NamespaceId::from_raw(8515);
     let admission = namespaced(client, namespace);
@@ -366,7 +366,7 @@ fn a_producer_asks_again_at_every_acceptance() {
         ingress
             .submit(
                 &keeper.lease(),
-                button_to(surface, XAuthorityInputDeliveryId::from_raw(85150), 272, true),
+                button_to(surface, AuthorityInputDeliveryId::from_raw(85150), 272, true),
             )
             .is_ok(),
         "a live keeper accepts"
@@ -376,7 +376,7 @@ fn a_producer_asks_again_at_every_acceptance() {
     // comes back in hand, unaccepted, which is what a refusal owes a producer.
     let refused = ingress.submit(
         &stranger.lease(),
-        button_to(surface, XAuthorityInputDeliveryId::from_raw(85151), 272, false),
+        button_to(surface, AuthorityInputDeliveryId::from_raw(85151), 272, false),
     );
     assert!(
         matches!(refused, Err(PrivateSendError::ForeignServiceOwner(_))),
@@ -434,7 +434,7 @@ fn a_connections_worker_source_is_inert_and_names_one_slot_sink_and_home() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 3);
     let private = private_over(&keeper, 3);
-    let client = XServerFrontendClientId(8601);
+    let client = AuthorityClientId::from_raw(8601);
     let (registration, _channels) = private
         .broker
         .registry
@@ -500,7 +500,7 @@ fn a_started_worker_stays_with_its_source_after_the_view_that_started_it_ends() 
     // THAT IS ALL THIS ORDER ESTABLISHES. The helper calls and lock reads
     // above it can still fail first, and no cleanup guard is armed, so this is
     // not a claim that every failure path collects the worker.
-    let f = worker_fixture(XServerFrontendClientId(8602));
+    let f = worker_fixture(AuthorityClientId::from_raw(8602));
     f.permit();
     let (release, held) = std::sync::mpsc::channel::<()>();
     let home;
@@ -570,7 +570,7 @@ fn a_caller_that_unwinds_after_startup_leaves_the_handle_with_its_owner() {
     // NOT A GENERAL CLAIM ABOUT FAILURE PATHS. The helper calls and lock reads
     // before that point can fail on their own, and nothing here arms a
     // release-and-join guard that would run if they did.
-    let f = worker_fixture(XServerFrontendClientId(8603));
+    let f = worker_fixture(AuthorityClientId::from_raw(8603));
     f.permit();
     let (release, held) = std::sync::mpsc::channel::<()>();
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -611,7 +611,7 @@ fn a_control_context_takes_its_credentials_from_its_own_serving_owner() {
     // NOT FROM WHOEVER PREPARED IT. The stop and the notice are the ones this
     // connection's own serving owner published, resolved under the one
     // acquisition of the home that establishes that owner is there and live.
-    let f = worker_fixture(XServerFrontendClientId(8701));
+    let f = worker_fixture(AuthorityClientId::from_raw(8701));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody
         .prepare_control()
@@ -666,9 +666,9 @@ fn one_connections_context_cannot_stop_its_sibling() {
     // owner -- which this control asserts rather than assumes, because two
     // fixtures would be two stores and separation between those is not the
     // question. Each derives its own credentials from its own serving owner.
-    let f = worker_fixture(XServerFrontendClientId(8702));
+    let f = worker_fixture(AuthorityClientId::from_raw(8702));
     let (sibling, sibling_stop, sibling_notice, _sibling_peer) =
-        serving_sibling(&f, XServerFrontendClientId(8703), true);
+        serving_sibling(&f, AuthorityClientId::from_raw(8703), true);
     let keeper = &f.fixture.keeper;
     assert!(
         keeper
@@ -707,7 +707,7 @@ fn one_connections_context_cannot_stop_its_sibling() {
     let frames = order_pass_frames(&capsule);
     let sibling_sender = capture_gated_sender(
         f.fixture.runner.frontend.as_ref().expect("a live runner"),
-        XServerFrontendClientId(8703),
+        AuthorityClientId::from_raw(8703),
     );
     produced_send(&sibling_sender, capsule);
 
@@ -752,7 +752,7 @@ fn cancelling_through_a_context_does_not_wait_on_the_home_it_came_from() {
     // THE HOME IS HELD BY THIS CONTROL for the whole cancellation, which is
     // the same lock a borrowing worker would hold. This says nothing about how
     // long anything takes.
-    let f = worker_fixture(XServerFrontendClientId(8704));
+    let f = worker_fixture(AuthorityClientId::from_raw(8704));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
 
@@ -774,7 +774,7 @@ fn cancelling_through_a_context_does_not_wait_on_the_home_it_came_from() {
     // settlement store's own guard held by this control. That is the store,
     // not the owner's custody inventory -- naming the wrong lock would be
     // claiming a separation this does not test.
-    let other = worker_fixture(XServerFrontendClientId(8705));
+    let other = worker_fixture(AuthorityClientId::from_raw(8705));
     let other_custody = custody_for(&other, &other.fixture.keeper);
     let other_context = other_custody.prepare_control().expect("its own owner");
     let held = other.fixture.durable.records_even_if_poisoned();
@@ -790,7 +790,7 @@ fn a_departure_that_wins_leaves_the_spawner_uncalled() {
     // NO MORE STARTS MEANS NO MORE STARTS. Departure and startup use the same
     // registered slot, so a start that arrives afterwards never reaches its
     // spawner -- which is the only way to be sure no thread was made.
-    let f = worker_fixture(XServerFrontendClientId(8706));
+    let f = worker_fixture(AuthorityClientId::from_raw(8706));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
 
@@ -827,7 +827,7 @@ fn a_stop_reaches_a_worker_whose_destination_is_still_held() {
     // slot for the whole transaction; a cancellation arriving in that window
     // must still be able to set the stop and publish the recheck, because it
     // needs neither the slot nor the home to find them.
-    let f = worker_fixture(XServerFrontendClientId(8707));
+    let f = worker_fixture(AuthorityClientId::from_raw(8707));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
     let (enter, entered) = std::sync::mpsc::channel::<()>();
@@ -876,7 +876,7 @@ fn a_body_driven_by_its_own_context_stops_when_that_context_says_so() {
     // END TO END THROUGH THE REGISTERED SEAM. The approved body runs on the
     // handles this context derived and the exit sink this source owns; the
     // same context cancels it; and its custody joins it.
-    let f = worker_fixture(XServerFrontendClientId(8708));
+    let f = worker_fixture(AuthorityClientId::from_raw(8708));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
@@ -935,7 +935,7 @@ fn preparing_a_control_context_refuses_each_shape_as_itself() {
 
     // NOTHING BOUND: a registered connection whose setup never arrived. Its
     // home is live and empty, so there is no owner to take credentials from.
-    let bare = XServerFrontendClientId(8711);
+    let bare = AuthorityClientId::from_raw(8711);
     let (bare_registration, _bare_channels) = private
         .broker
         .registry
@@ -967,7 +967,7 @@ fn preparing_a_control_context_refuses_each_shape_as_itself() {
 
     // UNSTOPPABLE: a real serving owner bound without a stop of its own. Its
     // binding said so, and nothing here mints a replacement.
-    let unstoppable = worker_fixture_bound(XServerFrontendClientId(8712), false);
+    let unstoppable = worker_fixture_bound(AuthorityClientId::from_raw(8712), false);
     let unstoppable_custody = custody_for(&unstoppable, &unstoppable.fixture.keeper);
     assert_eq!(
         unstoppable_custody.prepare_control().err(),
@@ -977,10 +977,10 @@ fn preparing_a_control_context_refuses_each_shape_as_itself() {
 
     // RETAINED: its connection has ended. Driving is not how retained work is
     // finished, and this is not that borrower's home.
-    let ended = worker_fixture(XServerFrontendClientId(8713));
+    let ended = worker_fixture(AuthorityClientId::from_raw(8713));
     let ended_custody = custody_for(&ended, &ended.fixture.keeper);
     assert!(ended_custody.prepare_control().is_ok(), "live to begin with");
-    let later = worker_fixture(XServerFrontendClientId(8714));
+    let later = worker_fixture(AuthorityClientId::from_raw(8714));
     let later_custody = custody_for(&later, &later.fixture.keeper);
 
     // ONE EXACT CAPSULE, ACCEPTED BEFORE ANY OF THIS, so the refusal below has
@@ -1019,9 +1019,9 @@ fn preparing_a_control_context_refuses_each_shape_as_itself() {
     // its setup, which is a payload and is not an owner to take credentials
     // from. Nothing is staged -- this is the shape a connection has between
     // binding and promotion.
-    let host = worker_fixture(XServerFrontendClientId(8718));
+    let host = worker_fixture(AuthorityClientId::from_raw(8718));
     let (unpromoted, _unpromoted_stop, _unpromoted_notice, _unpromoted_peer) =
-        serving_sibling(&host, XServerFrontendClientId(8719), false);
+        serving_sibling(&host, AuthorityClientId::from_raw(8719), false);
     let PrivateCustodyReach::Reached(setup_custody) = unpromoted
         .registered_custody(&host.fixture.keeper.lease())
         .expect("its own custody")
@@ -1036,7 +1036,7 @@ fn preparing_a_control_context_refuses_each_shape_as_itself() {
     // UNREADABLE: a holder panicked inside the home. Not recovered into
     // eligibility -- the lock WAS acquired, and what is unknown is what is in
     // there, which is the thing preparation would be asserting.
-    let broken = worker_fixture(XServerFrontendClientId(8720));
+    let broken = worker_fixture(AuthorityClientId::from_raw(8720));
     let broken_custody = custody_for(&broken, &broken.fixture.keeper);
     let poisoning = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _held = broken
@@ -1082,7 +1082,7 @@ fn a_stale_name_prepares_nothing_for_the_connection_that_took_its_place() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 3);
     let private = private_over(&keeper, 3);
-    let first = bound_on(&private, XServerFrontendClientId(8715));
+    let first = bound_on(&private, AuthorityClientId::from_raw(8715));
     let PrivateCustodyReach::Reached(first_custody) = first
         .registered_custody(&keeper.lease())
         .expect("its own custody")
@@ -1094,7 +1094,7 @@ fn a_stale_name_prepares_nothing_for_the_connection_that_took_its_place() {
     settle_and_return(&durable, place);
 
     // A REAL SUCCESSOR TAKES THAT NUMBER.
-    let successor = bound_on(&private, XServerFrontendClientId(8716));
+    let successor = bound_on(&private, AuthorityClientId::from_raw(8716));
     assert_eq!(
         successor.maintenance_identity().expect("a name").place(),
         place
@@ -1115,7 +1115,7 @@ fn a_permit_that_cannot_be_published_stops_this_connection_and_keeps_its_worker(
     // connection to stop, wakes it, and keeps the handle where it is to be
     // joined. A startup holding somebody else's stop would set a flag its own
     // worker never looks at.
-    let f = worker_fixture(XServerFrontendClientId(8717));
+    let f = worker_fixture(AuthorityClientId::from_raw(8717));
     let custody = custody_for(&f, &f.fixture.keeper);
     let context = custody.prepare_control().expect("its own owner");
 

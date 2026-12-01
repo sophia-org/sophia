@@ -1,8 +1,8 @@
 #[test]
 fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
     let surface = SurfaceId::new(0x0020_0001, 7);
-    let owner = XServerFrontendClientId::from_raw(1);
-    let requestor = XServerFrontendClientId::from_raw(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let requestor = AuthorityClientId::from_raw(2);
     let transaction = TransactionId::from_raw(29);
     let mut response = XAuthorityResponsePacket::accepted(transaction);
     response.surfaces.push(sophia_protocol::AuthoritySurface {
@@ -68,7 +68,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
             outputs: Vec::new(),
             metadata_candidates: Vec::new(),
         },
-        surface_routes: vec![crate::XAuthoritySurfaceRouteObservation {
+        surface_routes: vec![crate::AuthoritySurfaceRouteObservation {
             surface,
             client: owner,
             admission: None,
@@ -130,7 +130,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
 fn a_departure_mid_dispatch_is_observed_as_the_clients_and_publishes_nothing() {
     let trace = || X11DispatchObservation {
         transaction: TransactionId::from_raw(9),
-        client: XServerFrontendClientId(4),
+        client: AuthorityClientId::from_raw(4),
         admission: None,
         resource_id_range: crate::XWireClientResourceRange {
             base: 0x0020_0000,
