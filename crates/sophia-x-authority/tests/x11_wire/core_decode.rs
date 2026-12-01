@@ -465,6 +465,7 @@ fn active_keyboard_pointer_key_and_allow_events_requests_decode() {
             owner_events: true,
             pointer_mode: 1,
             keyboard_mode: 0,
+            cursor: None,
             time: 7,
         })
     );

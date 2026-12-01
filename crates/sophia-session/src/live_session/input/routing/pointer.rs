@@ -6,6 +6,10 @@
                 // Modal capture prevents application delivery, but the owner
                 // still needs observed motion to update the visible cursor.
                 report.pointer_events = report.pointer_events.saturating_add(1);
+                if matches!(kind, sophia_protocol::InputEventKind::PointerMotion) {
+                    // Until this motion is routed to an application below.
+                    report.pointer_cursor_target = Some((event.device, None));
+                }
                 if is_button {
                     report.pointer_buttons_observed =
                         report.pointer_buttons_observed.saturating_add(1);
@@ -521,6 +525,11 @@
                     local_position: local,
                     kind,
                 };
+                if matches!(kind, sophia_protocol::InputEventKind::PointerMotion) {
+                    report.pointer_cursor_target = Some((event.device, Some(application_cursor::PresentedCursorTarget {
+                        seat: event.seat, device: event.device, surface, global, local,
+                    })));
+                }
                 let starts_focus_handoff = held_lease.is_none() && pointer_press_starts_focus_handoff(
                     &kind,
                     applied_client_focus,

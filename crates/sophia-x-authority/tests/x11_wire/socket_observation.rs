@@ -592,6 +592,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     })
     .unwrap();
     assert!(routes.is_empty());

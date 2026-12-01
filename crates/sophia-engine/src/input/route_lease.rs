@@ -463,18 +463,28 @@ impl ApplicationRouteLeaseState {
     /// and the generational barriers. The revision is recorded only after every
     /// check passes, so a failed validation cannot advance what the lease
     /// claims to have been seen against.
-    pub fn authorize(
-        &mut self,
+    /// Every check `authorize` makes, recording nothing: whether this
+    /// evidence would be accepted for the lease now, and on which output.
+    pub fn would_authorize(
+        &self,
         identity: ApplicationRouteLeaseIdentity,
-        evidence: ApplicationRouteTargetEvidence,
-    ) -> Result<ApplicationRouteLease, ApplicationRouteLeaseError> {
-        let control_epoch = self.control_epoch;
-        let lease = *self.exact_mut(identity)?;
+        evidence: &ApplicationRouteTargetEvidence,
+    ) -> Result<OutputId, ApplicationRouteLeaseError> {
+        if identity.control_epoch != self.control_epoch {
+            return Err(ApplicationRouteLeaseError::StaleControlEpoch);
+        }
+        let lease = *self
+            .leases
+            .get(&identity.seat)
+            .ok_or(ApplicationRouteLeaseError::NoLease)?;
+        if lease.identity != identity {
+            return Err(ApplicationRouteLeaseError::IdentityMismatch);
+        }
         match lease.routing_readiness() {
             ApplicationRouteLeaseReadiness::ReadyForEvidenceValidation => {}
             readiness => return Err(ApplicationRouteLeaseError::NotRoutable(readiness)),
         }
-        if lease.identity.control_epoch != control_epoch {
+        if lease.identity.control_epoch != self.control_epoch {
             return Err(ApplicationRouteLeaseError::StaleControlEpoch);
         }
         if lease.authority_session_epoch != evidence.authority_session_epoch {
@@ -507,6 +517,15 @@ impl ApplicationRouteLeaseState {
         if !lease.scope.covers(evidence.resolved_scope) {
             return Err(ApplicationRouteLeaseError::OutsideScope);
         }
+        Ok(output)
+    }
+
+    pub fn authorize(
+        &mut self,
+        identity: ApplicationRouteLeaseIdentity,
+        evidence: ApplicationRouteTargetEvidence,
+    ) -> Result<ApplicationRouteLease, ApplicationRouteLeaseError> {
+        let output = self.would_authorize(identity, &evidence)?;
         // Recorded only now. Refreshing before the checks would let a failed
         // validation still advance what the lease claims to have been seen
         // against.

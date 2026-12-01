@@ -735,7 +735,7 @@ impl XAuthorityRuntime {
          self.window_visuals.remove(&window);
          self.window_gravities.remove(&window);
          self.window_bit_gravities.remove(&window);
-         self.release_window_cursor(window);
+         self.release_window_cursor(namespace, window);
          self.input_only_windows.remove(&window);
          self.glx_drawables.retain(|_, record| match record.backing {
              XGlxDrawableBacking::Window(underlying) => underlying != window,
@@ -860,7 +860,12 @@ impl XAuthorityRuntime {
              })
          });
 
-         for record in records {
+         for (index, record) in records.into_iter().enumerate() {
+             #[cfg(test)]
+             if FAIL_RANGE_RELEASE_AT.lock().unwrap().get(&namespace) == Some(&index) {
+                 return Err(XAuthorityRuntimeError::UnknownResource);
+             }
+             let _ = index;
              match record.kind {
                  XResourceKind::Window => {
                      // The subtree, not just the named window. A window
@@ -976,3 +981,10 @@ pub struct XDestroyedWindow {
 }
 
 include!("windows/lifecycle.rs");
+
+/// Test-only: the record index at which a namespace's range release fails,
+/// after the records before it have been released. Keyed by namespace so one
+/// test's failure is no other test's.
+#[cfg(test)]
+pub(crate) static FAIL_RANGE_RELEASE_AT: Mutex<BTreeMap<NamespaceId, usize>> =
+    Mutex::new(BTreeMap::new());

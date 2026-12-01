@@ -58,6 +58,11 @@ struct X11CoreClientLeaseState {
     /// mapped, rather than destroyed with the client's own subtree.
     save_sets: BTreeMap<AuthorityClientId, BTreeSet<XResourceId>>,
     retained_ranges: Vec<XRetainedClientRange>,
+    /// Connections and retained ranges per namespace. A namespace's root
+    /// state lasts while this is nonzero; a connection admitted after it
+    /// reached zero begins a new lifetime. Counted under this lock so an
+    /// ending and an admission cannot both see the other's old count.
+    namespace_lifetimes: BTreeMap<NamespaceId, usize>,
 }
 
 #[cfg(unix)]
@@ -78,6 +83,7 @@ impl Default for X11CoreSocketServerState {
                 client_leases: Default::default(),
                 save_sets: Default::default(),
                 retained_ranges: Vec::new(),
+                namespace_lifetimes: Default::default(),
             })),
             next_transaction_id: Arc::new(AtomicU64::new(1)),
             render_device_provider: Default::default(),
@@ -312,19 +318,22 @@ impl X11CoreSocketServerState {
     fn register_client(
         &self,
         lease: XServerFrontendClientLease,
+        namespace: NamespaceId,
     ) -> Result<(), X11SetupSocketError> {
-        if self
+        let mut clients = self
             .clients
             .lock()
-            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?
-            .client_leases
-            .insert(lease.client, lease)
-            .is_some()
-        {
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
+        // Refused without replacing the lease already there.
+        if clients.client_leases.contains_key(&lease.client) {
             return Err(X11SetupSocketError::new(
                 "Sophia X Server Frontend assigned a duplicate client identity",
             ));
         }
+        clients.client_leases.insert(lease.client, lease);
+        // Held by the connection, then by its retained range if it leaves
+        // one, and given back when its resources are destroyed.
+        *clients.namespace_lifetimes.entry(namespace).or_default() += 1;
         Ok(())
     }
 
@@ -475,6 +484,35 @@ fn release_x11_client_lease_with_control(
     save_set: &[XResourceId],
     control: Option<&PrivateControlClientSource>,
 ) -> Result<crate::XAuthorityClientResourceRelease, X11SetupSocketError> {
+    let release = release_x11_client_range(state, namespace, lease, save_set, |lease, release| {
+        control.map_or(Ok(()), |source| source.record_removal(state, lease, release))
+    })?;
+    if let Some(source) = control {
+        source.teardown.lock().map_err(|_| X11SetupSocketError::new("control teardown unavailable"))?.properties_removed = true;
+    }
+    Ok(release)
+}
+
+/// Destroy a departed range's resources and end its hold on the namespace.
+///
+/// The hold ends exactly once, when the resources are destroyed, whatever
+/// `record` then answers: a receipt that cannot be written is reported and
+/// does not leave a hold with nothing behind it, and the properties of the
+/// windows that went are removed before that refusal is returned. If the
+/// destruction itself fails it may have gone part of the way: the hold is
+/// left as it is and the error is returned. Nothing here offers that range
+/// for another attempt, because what was and was not destroyed is not known.
+#[cfg(unix)]
+fn release_x11_client_range(
+    state: &X11CoreSocketServerState,
+    namespace: NamespaceId,
+    lease: XServerFrontendClientLease,
+    save_set: &[XResourceId],
+    record: impl FnOnce(
+        &XServerFrontendClientLease,
+        &crate::XAuthorityClientResourceRelease,
+    ) -> Result<(), X11SetupSocketError>,
+) -> Result<crate::XAuthorityClientResourceRelease, X11SetupSocketError> {
     // Keep authority resource destruction and property removal together. X11
     // request dispatch acquires the runtime lock before the property lock, so
     // this prevents another client observing a destroyed window with stale
@@ -485,14 +523,47 @@ fn release_x11_client_lease_with_control(
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
     runtime.release_client_colors(namespace, lease.client.raw());
     runtime.cancel_client_prepared_presents(lease.client.raw());
-    let release = runtime
-        .release_client_resource_range_with_save_set(namespace, lease.resource_id_range, save_set)
-        .map_err(|error| {
-            X11SetupSocketError::new(format!("failed to release X11 client resources: {error:?}"))
-        })?;
-    if let Some(source) = control {
-        source.record_removal(state, &lease, &release)?;
-    }
+    let release = match runtime.release_client_resource_range_with_save_set(
+        namespace,
+        lease.resource_id_range,
+        save_set,
+    ) {
+        Ok(release) => release,
+        Err(error) => {
+            return Err(X11SetupSocketError::new(format!(
+                "failed to release X11 client resources: {error:?}"
+            )));
+        }
+    };
+    // This range's hold on the namespace ends with its resources. Decided
+    // and acted on under both locks: an admission to the same namespace is
+    // either counted before this and keeps the root, or begins anew after.
+    let hold = {
+        let mut clients = state
+            .clients
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 client lease lock poisoned"))?;
+        match clients.namespace_lifetimes.get(&namespace).copied() {
+            Some(1) => {
+                clients.namespace_lifetimes.remove(&namespace);
+                runtime.end_namespace_cursors(namespace);
+                Ok(())
+            }
+            Some(held) if held > 1 => {
+                clients.namespace_lifetimes.insert(namespace, held - 1);
+                Ok(())
+            }
+            // A range nobody counted. The root is left as it is: resetting
+            // it on a count this code cannot account for could take a live
+            // namespace's cursor.
+            _ => Err(X11SetupSocketError::new(
+                "X11 client range released without a namespace hold",
+            )),
+        }
+    };
+    // Asked now and reported at the end: what follows is this state's own
+    // cleanup and is owed whatever the receipt answered.
+    let receipt = record(&lease, &release);
     // Atoms before properties, matching the order request dispatch takes
     // them in. The last client leaving is the one moment the protocol says
     // client-interned atoms become undefined, and the authority outlives its
@@ -519,8 +590,59 @@ fn release_x11_client_lease_with_control(
     if !forgotten.is_empty() {
         properties.remove_atoms(&forgotten);
     }
-    if let Some(source) = control {
-        source.teardown.lock().map_err(|_| X11SetupSocketError::new("control teardown unavailable"))?.properties_removed = true;
+    receipt?;
+    hold?;
+    Ok(release)
+}
+
+/// Free each of these retained ranges, each attempted at most once. If one
+/// fails, the ranges not yet attempted go back as they were, with their
+/// holds and modes, and the failure is returned.
+#[cfg(unix)]
+fn free_x11_retained_ranges(
+    state: &X11CoreSocketServerState,
+    ranges: Vec<XRetainedClientRange>,
+    mut free: impl FnMut(XRetainedClientRange) -> Result<(), X11SetupSocketError>,
+) -> Result<(), X11SetupSocketError> {
+    let mut ranges = ranges.into_iter();
+    while let Some(retained) = ranges.next() {
+        if let Err(error) = free(retained) {
+            for unattempted in ranges {
+                state.retain_client_range(unattempted)?;
+            }
+            return Err(error);
+        }
     }
+    Ok(())
+}
+
+/// Keep a departed client's range, with its hold on the namespace.
+///
+/// The range is stored before anything that can fail is reported, so the
+/// hold its connection took always has a range a KillClient can find.
+#[cfg(unix)]
+fn retain_x11_client_range(
+    state: &X11CoreSocketServerState,
+    namespace: NamespaceId,
+    lease: &XServerFrontendClientLease,
+    save_set: &[XResourceId],
+    temporary: bool,
+    record: impl FnOnce(&crate::XAuthorityClientResourceRelease) -> Result<(), X11SetupSocketError>,
+) -> Result<crate::XAuthorityClientResourceRelease, X11SetupSocketError> {
+    let retained = state
+        .runtime
+        .lock()
+        .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
+        .retain_client_resource_range(namespace, lease.resource_id_range, save_set);
+    state.retain_client_range(XRetainedClientRange {
+        client: lease.client,
+        namespace,
+        range: lease.resource_id_range,
+        temporary,
+    })?;
+    let release = retained.map_err(|error| {
+        X11SetupSocketError::new(format!("failed to retain X11 client resources: {error:?}"))
+    })?;
+    record(&release)?;
     Ok(release)
 }

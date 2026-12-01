@@ -120,6 +120,8 @@ pub enum XCoreRequest {
         owner_events: bool,
         pointer_mode: u8,
         keyboard_mode: u8,
+        /// The cursor the grab asks for; `None` is the wire's None.
+        cursor: Option<XResourceId>,
         time: u32,
     },
     UngrabPointer {

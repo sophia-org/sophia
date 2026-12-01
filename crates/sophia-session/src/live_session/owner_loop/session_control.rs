@@ -248,17 +248,15 @@ macro_rules! service_core_config_reload {
                             // may resolve to the cursor already on screen --
                             // which is why the asset is compared rather than
                             // the config that produced it.
-                            match config.reload_cursor(&snapshot.cursor) {
-                                Ok(Some(asset)) => {
-                                    scene.set_cursor_asset(asset.clone());
-                                    if let Some(native) = native_scanout.as_mut()
-                                        && let Err(error) =
-                                            native.replace_hardware_cursor_asset(asset)
-                                    {
-                                        crate::session_eprintln!(
-                                            "sophia_live_cursor schema=1 status=reload_declined detail={error}"
-                                        );
-                                    }
+                            let reloaded = config.reload_cursor(&snapshot.cursor);
+                            if reloaded.is_ok() {
+                                // The theme may have changed under an
+                                // unchanged arrow. Installed by the one
+                                // writer in the owner pass.
+                                cursor_service.reloaded(&config.cursor_resolution);
+                            }
+                            match reloaded {
+                                Ok(Some(_)) => {
                                     crate::session_println!(
                                         "sophia_live_cursor schema=1 status=reloaded theme={} size={}",
                                         config.cursor_resolution.effective_theme,
@@ -364,6 +362,7 @@ macro_rules! track_client_key_flush {
 macro_rules! release_surface_input_standing {
     ($surface:expr, $reason:expr) => {{
         let surface = $surface;
+        cursor_service.surface_ineligible(surface);
         if keyboard_focus_handoff.target() == Some(surface) {
             keyboard_focus_handoff = KeyboardFocusHandoffState::default();
             deferred_physical_key_timings.clear();

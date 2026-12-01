@@ -912,7 +912,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
         .transpose()?;
     #[cfg(all(test, unix))]
     routing_tests::m3_acceptance::writers_started(writers, protocol_routing.as_ref());
-    state.register_client(client_lease)?;
+    state.register_client(client_lease, namespace)?;
     if let Some((worker_id, sender)) = worker_admission
         && let Some(lease) = admission_lease.as_ref()
     {
@@ -3027,6 +3027,13 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
             // subwindow forms): take the position and the surface under
             // it now, under the same lock, and route them again after
             // the outputs, so the crossings follow the hierarchy events.
+            // The same requests, and those that set a cursor attribute or
+            // change a grab, may change what the pointer shows.
+            if let Some(routing) = protocol_routing.as_ref()
+                && matches!(major_opcode, 1 | 2 | 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 26 | 27 | 30 | crate::X_INPUT_MAJOR_OPCODE)
+            {
+                routing.mark_pointer_cursor_dirty();
+            }
             if protocol_routing.is_some() && matches!(major_opcode, 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 26 | 27) {
                 let runtime = lock_x11_request_runtime(
                     &state.runtime,
@@ -3540,24 +3547,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 release_x11_client_lease_with_control(state, namespace, client_lease, &save_set, None)?
             }
         }
-        Some(temporary) => {
-            let release = {
-                let mut runtime = state.runtime.lock()
-                    .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
-                runtime.retain_client_resource_range(namespace, resource_id_range, &save_set)
-                    .map_err(|error| X11SetupSocketError::new(format!("failed to retain X11 client resources: {error:?}")))?
-            };
-            if let Some(source) = &control_cleanup_source {
-                source.record_removal(state, &client_lease, &release)?;
-            }
-            state.retain_client_range(XRetainedClientRange {
-                client,
-                namespace,
-                range: resource_id_range,
-                temporary,
-            })?;
-            release
-        }
+        Some(temporary) => retain_x11_client_range(state, namespace, &client_lease, &save_set, temporary, |release| {
+            control_cleanup_source.as_ref().map_or(Ok(()), |source| source.record_removal(state, &client_lease, release))
+        })?,
     };
     release.released_dma_bufs.extend(state.runtime.lock()
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?

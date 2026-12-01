@@ -93,6 +93,9 @@ inline-tests crates/sophia-backend-live/src/production_session/native_scanout/pe
 inline-tests crates/sophia-x-authority/src/x11_socket/routing/registry/present_clock_completion.rs
 # t289: bounded missing-sample fault controls; assertions live in tests/support.
 inline-tests crates/sophia-x-authority/src/runtime/present_admission_recovery.rs
+# t067: one injected range-release failure, keyed by namespace; no test bodies.
+# The tests are in crates/sophia-x-authority/tests/support/idle_wake.rs.
+inline-tests crates/sophia-x-authority/src/runtime/windows.rs
 
 # Thread-local, one-shot post-receipt fault and intake inspection; tests live in support/private_input_session.
 inline-tests crates/sophia-session/src/private_input/committed.rs

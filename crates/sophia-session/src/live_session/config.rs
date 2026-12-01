@@ -302,14 +302,13 @@ impl PersistentXtermSessionConfig {
         core: &sophia_config::CursorConfig,
     ) -> Result<Option<sophia_engine::CursorAsset>, Box<dyn std::error::Error>> {
         let (base, shake) = resolve_desktop_cursor(self.input_profile.current().cursor.as_ref(), core)?;
-        if base.asset.digest() == self.cursor_resolution.asset.digest() {
-            self.cursor_shake_resolution = shake;
-            return Ok(None);
-        }
+        // The theme and size are kept even when the arrow is unchanged: two
+        // themes can share an arrow and differ in every other role.
+        let changed = base.asset.digest() != self.cursor_resolution.asset.digest();
         let asset = base.asset.clone();
         self.cursor_resolution = base;
         self.cursor_shake_resolution = shake;
-        Ok(Some(asset))
+        Ok(changed.then_some(asset))
     }
 
     pub(super) fn keyboard_mapper(&self) -> FrontendKeyMapper {

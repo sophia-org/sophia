@@ -147,6 +147,20 @@ fn drive_routed_service(
                     continue;
                 }
                 if !generated_egress.vacant(kind) { continue; }
+                if kind == XGeneratedEgressKind::Cursor {
+                    // Resolved only while its place is free, so a change
+                    // made under backpressure waits as a flag, not a queue.
+                    if let Some(cursor) = broker.broker()?.registry
+                        .resolve_pointer_cursor(&frontend.state.runtime)
+                        .map_err(|error| X11SetupSocketError::new(error.to_string()))?
+                    {
+                        let transaction = frontend.state.allocate_transaction()?;
+                        generated_egress.insert(kind, XAuthorityBoundedEgressEnvelope::new(transaction,
+                            Some(crate::observed_batch_from_pointer_cursor(transaction, cursor))));
+                        progressed = true;
+                    }
+                    continue;
+                }
 
                 match broker.broker()?.try_recv_raster_requirements() {
                     Ok(requirements) => {

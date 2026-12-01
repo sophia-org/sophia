@@ -21,9 +21,10 @@ fn apply_x11_kill_client(
     released_fences: &mut Vec<sophia_protocol::FenceHandle>,
 ) -> Result<bool, X11SetupSocketError> {
     let Some(resource) = resource else {
-        for retained in state.take_retained_temporary_ranges()? {
-            free_x11_retained_range(state, routing, retained, transaction, output, released_dma_bufs, released_fences)?;
-        }
+        let temporary = state.take_retained_temporary_ranges()?;
+        free_x11_retained_ranges(state, temporary, |retained| {
+            free_x11_retained_range(state, routing, retained, transaction, output, released_dma_bufs, released_fences)
+        })?;
         return Ok(false);
     };
     if let Some(owner) = state.client_for_resource(resource)? {

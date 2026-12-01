@@ -109,6 +109,7 @@ impl PreparedPointerPress<'_> {
     /// Preparation already reserved the serial and retains the exclusive
     /// namespace borrow; this commit has no remaining allocation or refusal.
     pub(crate) fn commit_stamped(self) -> PointerActivationCommit {
+        self.authority.pointer_grab_changed();
         if let Some((implicit, button)) = self.activation {
             let state = self
                 .authority
@@ -118,6 +119,11 @@ impl PreparedPointerPress<'_> {
             state.pointer_activation = PointerActivationState::Changing;
             state.pointer = Some(self.selected);
             state.pointer_implicit = implicit;
+            state.pointer_grab_cursor = if implicit {
+                XGrabCursorChoice::None
+            } else {
+                XGrabCursorChoice::Unrecorded
+            };
             state.pointer_passive_detail = (!implicit).then_some(button);
             state.freeze.activate_pointer(Some(self.stamp), self.selected);
             state.pointer_activation = PointerActivationState::Applied(self.stamp);
@@ -201,6 +207,7 @@ impl XInputAuthorityState {
         released_button: u8,
         pointer: &crate::XCorePointerMapper,
     ) -> PointerActivationRetirement {
+        self.pointer_grab_changed();
         use PointerActivationRetirement as R;
         if stamp.namespace != namespace { return R::Replaced; }
         let Some(state) = self.namespaces.get_mut(&namespace) else { return R::Unavailable; };

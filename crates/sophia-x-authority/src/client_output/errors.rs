@@ -185,3 +185,25 @@ pub fn x_selection_failure_event(
         property: X_ATOM_NONE,
     }
 }
+
+/// A refused cursor: past a budget is an Alloc error, anything else is what
+/// the runtime's refusal already means.
+pub(crate) fn x_error_from_cursor_create(
+    error: crate::XCursorCreateError,
+    context: crate::XDispatchContext,
+    cursor: crate::XResourceId,
+) -> XClientError {
+    let resource_id = u32::try_from(cursor.local.raw()).unwrap_or(0);
+    match error {
+        crate::XCursorCreateError::Access(error) => {
+            x_error_from_runtime(error, context.sequence, context.major_opcode, 0, resource_id)
+        }
+        crate::XCursorCreateError::OverBudget => XClientError {
+            code: XErrorCode::BadAlloc,
+            sequence: context.sequence,
+            resource_id: 0,
+            minor_code: 0,
+            major_code: context.major_opcode,
+        },
+    }
+}

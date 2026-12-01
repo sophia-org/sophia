@@ -5,6 +5,7 @@ if let Some(controller) = seat_controller.as_mut() {
             }
             render_owners.seat_active = seat_state == sophia_backend_live::LiveSeatState::Active;
             if !render_owners.seat_active {
+                cursor_service.invalidate();
                 application_launches.revoke_captures();
             }
             if seat_state == sophia_backend_live::LiveSeatState::Active
@@ -52,6 +53,7 @@ if let Some(controller) = seat_controller.as_mut() {
                     route_lease_release_sender,
                 )?;
                 revoke_floating_pointer_interaction!("virtual_terminal");
+                cursor_service.invalidate();
                 revoke_chrome_captures!("virtual_terminal");
                 keyboard_focus_handoff = KeyboardFocusHandoffState::default();
                 deferred_physical_key_timings.clear();

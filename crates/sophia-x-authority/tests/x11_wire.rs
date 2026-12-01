@@ -51,6 +51,7 @@ include!("x11_wire/border_geometry.rs");
 include!("x11_wire/background_none.rs");
 include!("x11_wire/replay_stacking.rs");
 include!("x11_wire/cursor_errors.rs");
+include!("x11_wire/cursor_lifetime.rs");
 include!("x11_wire/text_fill_style.rs");
 include!("x11_wire/win_gravity.rs");
 include!("x11_wire/gravity_notify.rs");

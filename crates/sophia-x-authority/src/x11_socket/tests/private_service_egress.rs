@@ -544,6 +544,7 @@ fn a_cancelled_submission_keeps_its_batch_in_the_slot() {
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     };
     let mut slot = Some(XAuthorityBoundedEgressEnvelope::new(
         TransactionId::from_raw(9314),

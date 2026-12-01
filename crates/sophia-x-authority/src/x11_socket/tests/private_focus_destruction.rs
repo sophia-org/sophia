@@ -230,6 +230,15 @@ fn real_client_resource_teardown_retires_focused_window_publication() {
     fixture
         .apply(&old, X11FocusChange::Surface { window: window() })
         .unwrap();
+    let registered = XServerFrontendClientLease {
+        client: client(),
+        resource_id_range: crate::XWireClientResourceRange {
+            base: 0x200000,
+            mask: 0xffff,
+        },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    fixture.state.register_client(registered, namespace()).unwrap();
     let release = release_x11_client_lease_with_control(
         &fixture.state,
         namespace(),
@@ -247,6 +256,179 @@ fn real_client_resource_teardown_retires_focused_window_publication() {
     .unwrap();
     assert_eq!(release.destroyed_windows, [window()]);
     assert_destroyed_focus(&fixture, &old);
+}
+
+/// A namespace's root cursor lasts as long as the namespace has a
+/// connection or a retained range, and no longer. Another namespace on the
+/// same listener neither keeps it nor loses its own.
+#[test]
+fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
+    let fixture = destruction_fixture();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let (ours, theirs) = (namespace(), NamespaceId::from_raw(0x7711));
+    let lease = |client: u64, base: u32| XServerFrontendClientLease {
+        client: AuthorityClientId::from_raw(client),
+        resource_id_range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    // Two of ours, one of which will leave a retained range, and one of theirs.
+    fixture.state.register_client(lease(901, 0x200000), ours).unwrap();
+    fixture.state.register_client(lease(902, 0x300000), ours).unwrap();
+    fixture.state.register_client(lease(903, 0x400000), theirs).unwrap();
+    {
+        let mut runtime = fixture.state.runtime.lock().unwrap();
+        runtime.create_cursor(ours, XResourceId::new(0x200260, 1), 1).unwrap();
+        runtime.set_window_cursor(ours, root, 0x200260).unwrap();
+        runtime.create_cursor(theirs, XResourceId::new(0x400260, 1), 1).unwrap();
+        runtime.set_window_cursor(theirs, root, 0x400260).unwrap();
+    }
+    let shown = |namespace| {
+        let runtime = fixture.state.runtime.lock().unwrap();
+        (
+            runtime.window_effective_cursor(namespace, root).is_some(),
+            runtime.cursor_usage(namespace),
+            runtime.cursor_namespace_accounts(),
+        )
+    };
+    let release = |client: u64, namespace| {
+        let lease = fixture.state.release_client(AuthorityClientId::from_raw(client)).unwrap();
+        release_x11_client_lease_with_control(&fixture.state, namespace, lease, &[], None).unwrap();
+    };
+
+    // The client that made the cursor goes. Its FreeCursor-at-close ends
+    // the identifier; the root keeps the cursor because 902 is still here.
+    release(901, ours);
+    assert_eq!(shown(ours), (true, (1, 0), 2));
+
+    // 902 leaves a retained range, by the function its connection's end
+    // uses: its connection is gone and its hold is not.
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(902)).unwrap();
+    retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| Ok(())).unwrap();
+    assert_eq!(shown(ours), (true, (1, 0), 2), "a retained range still owns the lifetime");
+
+    // KillClient names a resource in the range: found, taken and freed by
+    // the functions KillClient uses. Ours ends: the root lets go of the last
+    // holder and the account goes with it.
+    let retained = fixture
+        .state
+        .take_retained_range_for_resource(XResourceId::new(0x300001, 1))
+        .unwrap()
+        .expect("the retained range is found by a resource in it");
+    let mut output = XDispatchResult { response: None, outputs: Vec::new(), metadata_candidates: Vec::new() };
+    free_x11_retained_range(&fixture.state, None, retained, TransactionId::from_raw(77), &mut output, &mut Vec::new(), &mut Vec::new()).unwrap();
+    assert_eq!(shown(ours), (false, (0, 0), 1));
+    assert_eq!(shown(theirs), (true, (1, 0), 1), "theirs is untouched while it is active");
+
+    // A connection admitted now begins a new lifetime with no root cursor.
+    fixture.state.register_client(lease(904, 0x500000), ours).unwrap();
+    assert_eq!(shown(ours), (false, (0, 0), 1));
+
+    release(903, theirs);
+    assert_eq!(shown(theirs), (false, (0, 0), 0));
+}
+
+/// A receipt that cannot be written does not leave a hold behind it, and a
+/// range that could not be recorded as retained is still there to be found.
+#[test]
+fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
+    let fixture = destruction_fixture();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let ours = namespace();
+    let lease = |client: u64, base: u32| XServerFrontendClientLease {
+        client: AuthorityClientId::from_raw(client),
+        resource_id_range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    let refused = || Err(X11SetupSocketError::new("receipt refused"));
+    let holds = || fixture.state.clients.lock().unwrap().namespace_lifetimes.get(&ours).copied();
+    let set_root = |cursor: u32| {
+        let mut runtime = fixture.state.runtime.lock().unwrap();
+        runtime.create_cursor(ours, XResourceId::new(u64::from(cursor), 1), 1).unwrap();
+        runtime.set_window_cursor(ours, root, cursor).unwrap();
+    };
+    let root_shown = || fixture.state.runtime.lock().unwrap().window_effective_cursor(ours, root).is_some();
+
+    // Destroyed, receipt refused: the error is reported and the hold is gone.
+    fixture.state.register_client(lease(911, 0x200000), ours).unwrap();
+    assert!(fixture.state.register_client(lease(911, 0x900000), ours).is_err(), "a duplicate is refused");
+    assert_eq!(holds(), Some(1), "and it neither replaced the lease nor took a hold");
+    set_root(0x200261);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(911)).unwrap();
+    assert_eq!(departed.resource_id_range.base, 0x200000);
+    // The fixture's window is in this range, and has a property.
+    let property_count = || fixture.state.properties.lock().unwrap().properties_for_window(ours, window()).len();
+    fixture
+        .state
+        .properties
+        .lock()
+        .unwrap()
+        .apply_change(
+            ours,
+            crate::XPropertyChange {
+                mode: crate::XPropertyMode::Replace,
+                window: window(),
+                property: 7,
+                property_type: 8,
+                format: 8,
+                bytes: b"kept until the window goes".to_vec(),
+            },
+        )
+        .unwrap();
+    assert_eq!(property_count(), 1);
+    let error = release_x11_client_range(&fixture.state, ours, departed, &[], |_, release| {
+        assert_eq!(release.destroyed_windows, [window()]);
+        refused()
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("receipt refused"), "{error}");
+    assert_eq!((holds(), root_shown()), (None, false));
+    assert_eq!(property_count(), 0, "the destroyed window's properties went despite the refusal");
+
+    // Retained, receipt refused: the error is reported, the hold stays and
+    // the range it belongs to can be found and freed.
+    fixture.state.register_client(lease(912, 0x300000), ours).unwrap();
+    set_root(0x300261);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(912)).unwrap();
+    assert!(retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| refused()).is_err());
+    assert_eq!((holds(), root_shown()), (Some(1), true));
+    let retained = fixture
+        .state
+        .take_retained_range_for_resource(XResourceId::new(0x300261, 1))
+        .unwrap()
+        .expect("the range is discoverable after the failed receipt");
+    let again = lease(912, retained.range.base);
+    release_x11_client_range(&fixture.state, retained.namespace, again, &[], |_, _| Ok(())).unwrap();
+    assert_eq!((holds(), root_shown()), (None, false));
+
+    // AllTemporary: the first range fails, the second is not attempted and
+    // is not lost, and neither is attempted twice.
+    let range = |client: u64, base: u32| XRetainedClientRange {
+        client: AuthorityClientId::from_raw(client),
+        namespace: ours,
+        range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        temporary: true,
+    };
+    fixture.state.retain_client_range(range(921, 0x600000)).unwrap();
+    fixture.state.retain_client_range(range(922, 0x700000)).unwrap();
+    let taken = fixture.state.take_retained_temporary_ranges().unwrap();
+    let mut attempted = Vec::new();
+    let failed = free_x11_retained_ranges(&fixture.state, taken, |retained| {
+        attempted.push(retained.range.base);
+        Err(X11SetupSocketError::new("first range failed"))
+    });
+    assert!(failed.unwrap_err().to_string().contains("first range failed"));
+    assert_eq!(attempted, [0x600000]);
+    let left = fixture.state.take_retained_temporary_ranges().unwrap();
+    assert_eq!(left.iter().map(|retained| (retained.range.base, retained.temporary)).collect::<Vec<_>>(), [(0x700000, true)]);
+
+    // A range whose hold is missing is reported and resets nothing.
+    fixture.state.register_client(lease(913, 0x400000), ours).unwrap();
+    set_root(0x400261);
+    fixture.state.clients.lock().unwrap().namespace_lifetimes.remove(&ours);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(913)).unwrap();
+    let missing = release_x11_client_range(&fixture.state, ours, departed, &[], |_, _| Ok(()));
+    assert!(missing.unwrap_err().to_string().contains("without a namespace hold"));
+    assert!(root_shown(), "and the root was not reset on a count that was not there");
 }
 
 #[test]
@@ -344,4 +526,171 @@ fn unprepared_private_focus_refuses_before_any_runtime_or_projection_mutation() 
         root().local.raw()
     );
     assert!(!fixture.published());
+}
+
+/// What the pointer shows is answered once per change, for the Session's
+/// context: a new context is always answered, an unchanged cursor is not
+/// answered twice, and a grab whose cursor this authority did not keep
+/// cannot leave an application's cursor showing.
+#[test]
+fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab() {
+    let fixture = destruction_fixture();
+    let registry = &fixture.private.broker.registry;
+    let runtime = &fixture.state.runtime;
+    let ns = namespace();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let (top, child) = (XResourceId::new(0x200270, 1), XResourceId::new(0x200271, 1));
+    let surface = SurfaceId::new(0x270, 1);
+    for (window, parent, x, width) in [(top, root, 0, 100), (child, top, 50, 50)] {
+        let mut runtime = runtime.lock().unwrap();
+        let response = runtime.apply(crate::XAuthorityRequestPacket {
+            transaction: TransactionId::from_raw(812),
+            namespace: ns,
+            kind: crate::XAuthorityRequestKind::CreateWindow {
+                window,
+                surface: SurfaceId::new(u32::try_from(window.local.raw()).unwrap(), 1),
+                geometry: Rect { x, y: 0, width, height: 100 },
+                constraints: sophia_protocol::SurfaceConstraints { min_size: None, max_size: None },
+                generation: 1,
+            },
+        });
+        assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
+        runtime.set_window_parent(ns, window, parent).unwrap();
+        drop(runtime);
+        map_focus_test_window(runtime_of(&fixture), window);
+    }
+    registry.register_surface(client(), ns, surface, top).unwrap();
+    {
+        let mut runtime = runtime.lock().unwrap();
+        let font = XResourceId::new(0x200272, 1);
+        runtime.open_named_font(ns, font, "cursor", 1).unwrap();
+        runtime.create_glyph_cursor(ns, XResourceId::new(0x200273, 1), (font, Some(font)), (60, 61), 1).unwrap();
+        runtime.create_cursor(ns, XResourceId::new(0x200274, 1), 1).unwrap();
+    }
+    let at = |target: SurfaceId, x: f64, kind| sophia_protocol::RoutedInputRequest {
+        serial: 1,
+        seat: sophia_protocol::SeatId::from_raw(1),
+        device: sophia_protocol::DeviceId::from_raw(1),
+        time_msec: 0,
+        target_surface: target,
+        global_position: sophia_protocol::Point { x, y: 10.0 },
+        local_position: sophia_protocol::Point { x, y: 10.0 },
+        kind,
+    };
+    let motion = sophia_protocol::InputEventKind::PointerMotion;
+    let answer = || registry.resolve_pointer_cursor(runtime).unwrap();
+    let identity = |raw: u64| runtime.lock().unwrap().cursor_object(ns, XResourceId::new(raw, 1)).unwrap().identity().raw();
+    let (hand, plain) = (identity(0x200273), identity(0x200274));
+    use sophia_protocol::AuthorityCursorAppearance::{Named, Unresolved};
+
+    assert!(answer().is_none(), "nothing is answered before the Session gives a context");
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "and a change with no context is not one");
+
+    // A context over a tree with no cursor: answered, as the Session's own.
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 1).unwrap();
+    let first = answer().expect("a new context is answered");
+    assert_eq!((first.context.generation, first.identity, first.appearance), (1, 0, Unresolved));
+    assert!(answer().is_none(), "once");
+
+    // The top-level takes the hand while the pointer is still.
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200273).unwrap();
+    assert!(answer().is_none(), "nothing is resolved until something says it may have changed");
+    registry.mark_pointer_cursor_dirty();
+    let shown = answer().expect("the attribute changed under a still pointer");
+    assert_eq!((shown.identity, shown.appearance), (hand, Named("hand2")));
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "a change that changed nothing is not answered");
+
+    // A change made while an answer is being read is not lost to that
+    // reading: the flag was taken first, so the change sets it again.
+    registry.mark_pointer_cursor_dirty();
+    let wanted = registry.take_pointer_cursor_demand().unwrap().unwrap();
+    let sampled = registry.sample_pointer_cursor(wanted, runtime).unwrap();
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200274).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert!(registry.settle_pointer_cursor(wanted, sampled).unwrap().is_none(), "the hand was already answered");
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain), "the change made during the reading");
+    runtime.lock().unwrap().set_window_cursor(ns, top, 0x200273).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // Motion into the child, which inherits: the same cursor, no answer.
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    assert!(answer().is_none());
+    // The child takes its own while the pointer is still inside it.
+    runtime.lock().unwrap().set_window_cursor(ns, child, 0x200274).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((plain, Unresolved)));
+    // Motion for another surface moves nothing; motion back out does.
+    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    assert!(answer().is_none());
+    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // Motion on another seat, and synthetic motion, which did not move the
+    // presented pointer, leave the point where it is.
+    let mut other_seat = at(surface, 60.0, motion.clone());
+    other_seat.seat = sophia_protocol::SeatId::from_raw(2);
+    registry.observe_pointer_cursor_route(&other_seat, crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Synthetic).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert!(answer().is_none(), "still over the top-level, not the child");
+
+    // A new generation over the same cursor is still answered.
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 2).unwrap();
+    assert_eq!(answer().map(|cursor| (cursor.context.generation, cursor.identity)), Some((2, hand)));
+
+    // From here no grab change is marked by hand: installing or ending the
+    // grab is itself what says the answer may have changed.
+    // The runtime shares the registry's input authority, as every service
+    // start arranges.
+    runtime.lock().unwrap().set_input_authority(registry.input_authority.clone());
+    // A grab on the child that asked for no cursor: outside the child, the
+    // pointer shows the child's.
+    let grab = crate::XActiveInputGrab {
+        owner: client().raw(),
+        window: child,
+        owner_events: false,
+        pointer_mode: 1,
+        keyboard_mode: 1,
+        event_mask: 0,
+        xi_event_mask: [0; 8],
+        xi_event_mask_words: 0,
+        route_lease: None,
+    };
+    let regrab = |choice| {
+        let runtime = runtime.lock().unwrap();
+        let mut authority = runtime.input_authority_mut();
+        authority.ungrab_pointer(ns, client().raw());
+        authority.grab_pointer_showing(ns, grab, choice).unwrap();
+        drop(authority);
+        drop(runtime);
+        };
+    regrab(crate::XGrabCursorChoice::None);
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain));
+    // A grab with a cursor of its own, and one whose request was not kept:
+    // the Session's cursor, not the hand that was showing.
+    regrab(crate::XGrabCursorChoice::Supplied);
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((0, Unresolved)));
+    regrab(crate::XGrabCursorChoice::None);
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(plain));
+    {
+        let runtime = runtime.lock().unwrap();
+        let mut authority = runtime.input_authority_mut();
+        authority.ungrab_pointer(ns, client().raw());
+        authority.grab_pointer(ns, grab).unwrap();
+    }
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(0), "an unrecorded grab is not assumed to have said None");
+    runtime.lock().unwrap().input_authority_mut().ungrab_pointer(ns, client().raw());
+    assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
+
+    // The surface stops being routed: the Session's cursor.
+    registry.remove_surface(surface).unwrap();
+    registry.mark_pointer_cursor_dirty();
+    assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((0, Unresolved)));
+}
+
+fn runtime_of(fixture: &Fixture) -> &Mutex<XAuthorityRuntime> {
+    &fixture.state.runtime
 }

@@ -193,6 +193,7 @@ fn wm_update_coordinator_batch(
         metadata: Vec::new(),
         selection_owner_change: false,
         selection_conversion: false,
+        pointer_cursor: None,
     }
 }
 

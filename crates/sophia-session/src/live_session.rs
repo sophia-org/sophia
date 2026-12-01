@@ -95,6 +95,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod application_cursor;
 mod application_launches;
 mod developer_launches;
 use developer_launches::LiveDeveloperLaunches;

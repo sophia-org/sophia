@@ -82,6 +82,7 @@ fn x11_dispatch_accepts_destroy_window_for_known_namespace_window() {
             metadata: Vec::new(),
             selection_owner_change: false,
             selection_conversion: false,
+            pointer_cursor: None,
         })
     );
 }

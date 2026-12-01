@@ -15,17 +15,20 @@ fn client_resource_cleanup_releases_colors_without_freeing_a_peers_references() 
             }
         }
     }
-    release_x11_client_lease_with_control(
-        &state,
-        namespace,
-        XServerFrontendClientLease {
+    let departing = XServerFrontendClientLease {
             client: AuthorityClientId::from_raw(1),
             resource_id_range: crate::XWireClientResourceRange {
                 base: 0x200000,
                 mask: 0xffff,
             },
             close_down_mode: crate::XCloseDownMode::Destroy,
-        },
+        };
+    state.register_client(departing, namespace).unwrap();
+    let departing = state.release_client(AuthorityClientId::from_raw(1)).unwrap();
+    release_x11_client_lease_with_control(
+        &state,
+        namespace,
+        departing,
         &[],
         None,
     )

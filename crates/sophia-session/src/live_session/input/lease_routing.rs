@@ -243,25 +243,36 @@ pub(super) fn authorize_presented_lease(
     revision: u64,
     layers: &[LayerSnapshot],
 ) -> Result<sophia_engine::ApplicationRouteLease, sophia_engine::ApplicationRouteLeaseError> {
+    let evidence =
+        presented_lease_evidence(lease, event.device, client_routes, scope, output, revision, layers)?;
+    state.authorize(lease.identity, evidence)
+}
+
+/// What the presented scene says about a lease's target, for `authorize`
+/// and for the read-only `would_authorize` alike.
+pub(super) fn presented_lease_evidence(
+    lease: sophia_engine::ApplicationRouteLease,
+    device: sophia_protocol::DeviceId,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    scope: ApplicationRouteScope,
+    output: sophia_protocol::OutputId,
+    revision: u64,
+    layers: &[LayerSnapshot],
+) -> Result<sophia_engine::ApplicationRouteTargetEvidence, sophia_engine::ApplicationRouteLeaseError>
+{
     let owner = client_routes
         .admission_for_surface(lease.target_surface)
         .ok_or(sophia_engine::ApplicationRouteLeaseError::IdentityMismatch)?;
-    state.authorize(
-        lease.identity,
-        sophia_engine::ApplicationRouteTargetEvidence {
-            resolved_scope: scope,
-            target_surface: lease.target_surface,
-            target_admission: owner.client_id,
-            target_eligible: sophia_engine::scene_contains_input_surface(
-                layers,
-                lease.target_surface,
-            ),
-            presentation_revision: revision,
-            output,
-            device: event.device,
-            authority_session_epoch: owner.auth_provenance.session_generation,
-        },
-    )
+    Ok(sophia_engine::ApplicationRouteTargetEvidence {
+        resolved_scope: scope,
+        target_surface: lease.target_surface,
+        target_admission: owner.client_id,
+        target_eligible: sophia_engine::scene_contains_input_surface(layers, lease.target_surface),
+        presentation_revision: revision,
+        output,
+        device,
+        authority_session_epoch: owner.auth_provenance.session_generation,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

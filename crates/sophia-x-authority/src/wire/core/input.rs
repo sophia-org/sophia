@@ -266,6 +266,9 @@ fn decode_grab_pointer(
         owner_events: bytes[1] != 0,
         pointer_mode: bytes[10],
         keyboard_mode: bytes[11],
+        cursor: Some(context.byte_order.u32(&bytes[16..20]))
+            .filter(|raw| *raw != 0)
+            .map(|raw| XResourceId::new(u64::from(raw), 1)),
         time: context.byte_order.u32(&bytes[20..24]),
     }))
 }

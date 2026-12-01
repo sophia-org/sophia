@@ -234,6 +234,7 @@
                             );
                         }
                     }
+                    cursor_service.answer(batch.pointer_cursor.as_ref(), &layout.client_routes, &config.cursor_resolution);
                     if batch.selection_conversion {
                         selection_conversions = selection_conversions.saturating_add(1);
                         if config.firefox_proof_requested() {

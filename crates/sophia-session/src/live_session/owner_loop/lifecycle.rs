@@ -269,7 +269,7 @@
         // that has grabbed the pointer has not taken the cursor -- the Engine
         // owns that -- and someone who cannot find it is exactly as lost
         // either way.
-        if config.cursor_shake_resolution.is_some() && !cursor_shake_refused {
+        if config.cursor_shake_resolution.is_some() && !cursor_service.shake_refused {
             let now_msec =
                 u64::try_from(cursor_shake_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
             let at = pointer
@@ -290,32 +290,15 @@
                         .unwrap_or(&config.cursor_resolution),
                     sophia_engine::CursorShakeAction::Restore => &config.cursor_resolution,
                 };
-                scene.set_cursor_asset(resolution.asset.clone());
-                if let Some(native) = native_scanout.as_mut() {
-                    // A refusal here is not a session failure. The cursor the
-                    // operator has stays on screen, which is worse than the
-                    // one they asked for and much better than no desktop.
-                    if let Err(error) =
-                        native.replace_hardware_cursor_asset(resolution.asset.clone())
-                    {
-                        crate::session_eprintln!(
-                            "sophia_live_cursor schema=1 status=shake_declined action={action:?} detail={error}"
-                        );
-                        // Leave the base cursor installed rather than whatever
-                        // partial state a multi-head refusal stopped at.
-                        let _ = native
-                            .replace_hardware_cursor_asset(config.cursor_resolution.asset.clone());
-                        scene.set_cursor_asset(config.cursor_resolution.asset.clone());
-                        cursor_shake_refused = true;
-                    }
-                }
+                cursor_service.shake_enlarged =
+                    matches!(action, sophia_engine::CursorShakeAction::Enlarge);
                 crate::session_println!(
                     "sophia_live_cursor schema=1 status=shake action={action:?} size={}",
                     resolution.effective_nominal_size,
                 );
-                cursor_updates.dirty = pointer.position().is_some();
             }
         }
+        include!("application_cursor_phase.rs");
         // A locked head shows the cover and nothing else, the cursor
         // included; a hide that fails, mid-topology say, is tried again.
         if session_lock.holds_input() {
