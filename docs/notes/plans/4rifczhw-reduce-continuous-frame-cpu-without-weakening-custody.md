@@ -204,7 +204,10 @@ child's termination deadline remain with the supervisor.
 
 The device-hidden tests covered simultaneous socket and guard readiness,
 protected metadata routing, the wrapper's exit wake and reap, and the
-fallback without a registered pidfd. A release-build diagnostic used
+fallback without a registered pidfd. The full device-hidden workspace
+check passed. A separate Linux check observed an exited, unreaped child
+before opening its pidfd and confirmed that a replacement child had
+independent readiness. A release-build diagnostic used
 one protected broker and alternated the guarded and fallback paths.
 Each of twelve pairs ran 40,000 idle visits per arm after warm-up.
 Each visit included a zero-time owner wait, with the extra pidfd in the
