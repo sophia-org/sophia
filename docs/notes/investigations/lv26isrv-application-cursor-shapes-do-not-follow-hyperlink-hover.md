@@ -191,6 +191,18 @@ connection admitted to the same namespace is either counted first and keeps
 the root or begins a new lifetime after it. Another namespace on the
 listener neither keeps the cursor nor loses its own.
 
+The hold ends exactly once, when a range's resources are destroyed
+(`release_x11_client_range`), before the control receipt is written, so a
+receipt that fails is reported and leaves no hold behind. A range that is
+kept is stored before its receipt (`retain_x11_client_range`), so the hold
+always has a range a KillClient can find. If destruction itself fails,
+nothing is known to be gone: the hold stays and the range is stored as a
+temporary retained range. A release that finds no hold for its namespace is
+an error and resets nothing. A duplicate client registration is refused
+without replacing the lease or taking a hold. This lifetime is the X
+authority's own, for its cursor state; it says nothing about Session
+admission.
+
 A namespace's account is forgotten when its last cursor goes, whichever
 holder lets go last: the identifier, a window, the root, or a window's
 destruction. Only namespaces holding a cursor have one. A publication holds

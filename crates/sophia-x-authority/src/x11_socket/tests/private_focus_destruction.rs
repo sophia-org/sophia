@@ -230,6 +230,15 @@ fn real_client_resource_teardown_retires_focused_window_publication() {
     fixture
         .apply(&old, X11FocusChange::Surface { window: window() })
         .unwrap();
+    let registered = XServerFrontendClientLease {
+        client: client(),
+        resource_id_range: crate::XWireClientResourceRange {
+            base: 0x200000,
+            mask: 0xffff,
+        },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    fixture.state.register_client(registered, namespace()).unwrap();
     let release = release_x11_client_lease_with_control(
         &fixture.state,
         namespace(),
@@ -281,23 +290,32 @@ fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
             runtime.cursor_namespace_accounts(),
         )
     };
-    let release = |client: u64, base: u32, namespace| {
-        let lease = fixture.state.release_client(AuthorityClientId::from_raw(client)).unwrap_or(lease(client, base));
+    let release = |client: u64, namespace| {
+        let lease = fixture.state.release_client(AuthorityClientId::from_raw(client)).unwrap();
         release_x11_client_lease_with_control(&fixture.state, namespace, lease, &[], None).unwrap();
     };
 
     // The client that made the cursor goes. Its FreeCursor-at-close ends
     // the identifier; the root keeps the cursor because 902 is still here.
-    release(901, 0x200000, ours);
+    release(901, ours);
     assert_eq!(shown(ours), (true, (1, 0), 2));
 
-    // 902 leaves a retained range: its connection is gone and its hold is not.
-    let retained = fixture.state.release_client(AuthorityClientId::from_raw(902)).unwrap();
+    // 902 leaves a retained range, by the function its connection's end
+    // uses: its connection is gone and its hold is not.
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(902)).unwrap();
+    retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| Ok(())).unwrap();
     assert_eq!(shown(ours), (true, (1, 0), 2), "a retained range still owns the lifetime");
 
-    // The retained range is freed, as KillClient frees it. Ours ends: the
-    // root lets go of the last holder and the account goes with it.
-    release_x11_client_lease_with_control(&fixture.state, ours, retained, &[], None).unwrap();
+    // KillClient names a resource in the range: found, taken and freed by
+    // the functions KillClient uses. Ours ends: the root lets go of the last
+    // holder and the account goes with it.
+    let retained = fixture
+        .state
+        .take_retained_range_for_resource(XResourceId::new(0x300001, 1))
+        .unwrap()
+        .expect("the retained range is found by a resource in it");
+    let mut output = XDispatchResult { response: None, outputs: Vec::new(), metadata_candidates: Vec::new() };
+    free_x11_retained_range(&fixture.state, None, retained, TransactionId::from_raw(77), &mut output, &mut Vec::new(), &mut Vec::new()).unwrap();
     assert_eq!(shown(ours), (false, (0, 0), 1));
     assert_eq!(shown(theirs), (true, (1, 0), 1), "theirs is untouched while it is active");
 
@@ -305,8 +323,66 @@ fn a_root_cursor_ends_with_its_namespaces_last_range_and_not_with_anothers() {
     fixture.state.register_client(lease(904, 0x500000), ours).unwrap();
     assert_eq!(shown(ours), (false, (0, 0), 1));
 
-    release(903, 0x400000, theirs);
+    release(903, theirs);
     assert_eq!(shown(theirs), (false, (0, 0), 0));
+}
+
+/// A receipt that cannot be written does not leave a hold behind it, and a
+/// range that could not be recorded as retained is still there to be found.
+#[test]
+fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
+    let fixture = destruction_fixture();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let ours = namespace();
+    let lease = |client: u64, base: u32| XServerFrontendClientLease {
+        client: AuthorityClientId::from_raw(client),
+        resource_id_range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        close_down_mode: crate::XCloseDownMode::Destroy,
+    };
+    let refused = || Err(X11SetupSocketError::new("receipt refused"));
+    let holds = || fixture.state.clients.lock().unwrap().namespace_lifetimes.get(&ours).copied();
+    let set_root = |cursor: u32| {
+        let mut runtime = fixture.state.runtime.lock().unwrap();
+        runtime.create_cursor(ours, XResourceId::new(u64::from(cursor), 1), 1).unwrap();
+        runtime.set_window_cursor(ours, root, cursor).unwrap();
+    };
+    let root_shown = || fixture.state.runtime.lock().unwrap().window_effective_cursor(ours, root).is_some();
+
+    // Destroyed, receipt refused: the error is reported and the hold is gone.
+    fixture.state.register_client(lease(911, 0x200000), ours).unwrap();
+    assert!(fixture.state.register_client(lease(911, 0x900000), ours).is_err(), "a duplicate is refused");
+    assert_eq!(holds(), Some(1), "and it neither replaced the lease nor took a hold");
+    set_root(0x200261);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(911)).unwrap();
+    assert_eq!(departed.resource_id_range.base, 0x200000);
+    let error = release_x11_client_range(&fixture.state, ours, departed, &[], |_, _| refused()).unwrap_err();
+    assert!(error.to_string().contains("receipt refused"), "{error}");
+    assert_eq!((holds(), root_shown()), (None, false));
+
+    // Retained, receipt refused: the error is reported, the hold stays and
+    // the range it belongs to can be found and freed.
+    fixture.state.register_client(lease(912, 0x300000), ours).unwrap();
+    set_root(0x300261);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(912)).unwrap();
+    assert!(retain_x11_client_range(&fixture.state, ours, &departed, &[], false, |_| refused()).is_err());
+    assert_eq!((holds(), root_shown()), (Some(1), true));
+    let retained = fixture
+        .state
+        .take_retained_range_for_resource(XResourceId::new(0x300261, 1))
+        .unwrap()
+        .expect("the range is discoverable after the failed receipt");
+    let again = lease(912, retained.range.base);
+    release_x11_client_range(&fixture.state, retained.namespace, again, &[], |_, _| Ok(())).unwrap();
+    assert_eq!((holds(), root_shown()), (None, false));
+
+    // A range whose hold is missing is reported and resets nothing.
+    fixture.state.register_client(lease(913, 0x400000), ours).unwrap();
+    set_root(0x400261);
+    fixture.state.clients.lock().unwrap().namespace_lifetimes.remove(&ours);
+    let departed = fixture.state.release_client(AuthorityClientId::from_raw(913)).unwrap();
+    let missing = release_x11_client_range(&fixture.state, ours, departed, &[], |_, _| Ok(()));
+    assert!(missing.unwrap_err().to_string().contains("without a namespace hold"));
+    assert!(root_shown(), "and the root was not reset on a count that was not there");
 }
 
 #[test]
