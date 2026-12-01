@@ -13,10 +13,10 @@ use sophia_protocol::{Rect, Size};
 use super::raster_ops::copy_buffer_region;
 use super::render_ops::mask_rect_to_shape;
 use super::{
-    X_AUTHORITY_CPU_BUFFER_FORMAT_ARGB8888, X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
-    X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES,
-    XAuthorityCpuBufferPatchBatch, XAuthorityCpuBufferSnapshot, XAuthorityCpuBufferUpdate,
-    XResourceId, XSoftwareBufferStore, coalesce_damage, packed_patch_region,
+    AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatchBatch, AuthorityCpuBufferSnapshot,
+    AuthorityCpuBufferUpdate, X_AUTHORITY_CPU_BUFFER_FORMAT_ARGB8888,
+    X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888, X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES, XResourceId,
+    XSoftwareBufferStore, coalesce_damage, packed_patch_region,
 };
 
 impl XSoftwareBufferStore {
@@ -44,7 +44,7 @@ impl XSoftwareBufferStore {
         damage: &[Rect],
         shape: Option<&[Rect]>,
         stacking: &XPresentStacking,
-    ) -> Option<XAuthorityCpuBufferUpdate> {
+    ) -> Option<AuthorityCpuBufferUpdate> {
         let (source_drawable, source_size) = {
             let source_buffer = self.buffers.get(&source)?;
             (source_buffer.drawable, source_buffer.size)
@@ -60,7 +60,7 @@ impl XSoftwareBufferStore {
                 .saturating_add(source_size.height)
                 .clamp(1, presentation_size.height),
         };
-        let desired_size = if source_drawable == presentation {
+        let desired_size = if source_drawable == presentation.local {
             presentation_size
         } else {
             self.presentations
@@ -99,9 +99,9 @@ impl XSoftwareBufferStore {
                 .map_or(0, |buffer| buffer.generation);
             self.presentations.insert(
                 presentation,
-                XAuthorityCpuBufferSnapshot {
+                AuthorityCpuBufferSnapshot {
                     handle,
-                    drawable: presentation,
+                    drawable: presentation.local,
                     size: desired_size,
                     stride: u32::try_from(stride).ok()?,
                     format: X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
@@ -201,40 +201,40 @@ impl XSoftwareBufferStore {
         // sides of the wire, so raising it would have to move the encoder, both
         // guards, and the renderer's capacity refusal together.
         if replace {
-            return Some(XAuthorityCpuBufferUpdate::Replace(
+            return Some(AuthorityCpuBufferUpdate::Replace(
                 presentation_buffer.clone(),
             ));
         }
-        let presentation_damage =
-            if presentation_damage.len() > X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS {
-                let coalesced =
-                    coalesce_damage(presentation_damage, X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
-                // Past a point a merged cover stops being cheaper than the buffer.
-                // Half the area is where it has lost the argument: the batch still
-                // carries per-rectangle headers and the receiver still walks them,
-                // for a saving that is no longer most of the frame.
-                //
-                // Only a coalesced list is measured. A short damage list is sent as
-                // it stands whatever it covers, which is the behaviour every
-                // existing caller and regression already depends on.
-                let buffer_area = usize::try_from(presentation_buffer.size.width)
-                    .ok()?
-                    .saturating_mul(usize::try_from(presentation_buffer.size.height).ok()?);
-                if coverage_area(&coalesced).saturating_mul(2) >= buffer_area {
-                    return Some(XAuthorityCpuBufferUpdate::Replace(
-                        presentation_buffer.clone(),
-                    ));
-                }
-                coalesced
-            } else {
-                presentation_damage
-            };
+        let presentation_damage = if presentation_damage.len() > AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS
+        {
+            let coalesced =
+                coalesce_damage(presentation_damage, AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS);
+            // Past a point a merged cover stops being cheaper than the buffer.
+            // Half the area is where it has lost the argument: the batch still
+            // carries per-rectangle headers and the receiver still walks them,
+            // for a saving that is no longer most of the frame.
+            //
+            // Only a coalesced list is measured. A short damage list is sent as
+            // it stands whatever it covers, which is the behaviour every
+            // existing caller and regression already depends on.
+            let buffer_area = usize::try_from(presentation_buffer.size.width)
+                .ok()?
+                .saturating_mul(usize::try_from(presentation_buffer.size.height).ok()?);
+            if coverage_area(&coalesced).saturating_mul(2) >= buffer_area {
+                return Some(AuthorityCpuBufferUpdate::Replace(
+                    presentation_buffer.clone(),
+                ));
+            }
+            coalesced
+        } else {
+            presentation_damage
+        };
         let patches = presentation_damage
             .into_iter()
             .map(|rect| packed_patch_region(presentation_buffer, rect))
             .collect::<Option<Vec<_>>>()?;
-        Some(XAuthorityCpuBufferUpdate::PatchBatch(
-            XAuthorityCpuBufferPatchBatch {
+        Some(AuthorityCpuBufferUpdate::PatchBatch(
+            AuthorityCpuBufferPatchBatch {
                 handle: presentation_buffer.handle,
                 drawable: presentation_buffer.drawable,
                 size: presentation_buffer.size,

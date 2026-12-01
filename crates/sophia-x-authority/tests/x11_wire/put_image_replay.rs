@@ -239,7 +239,7 @@ fn xterm_startup_sequence_replays_exact_authority_rasters_at_both_densities() {
         "each density must own a distinct backing handle"
     );
 
-    let [XAuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
+    let [AuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
         panic!("late density must publish one immutable derived replacement");
     };
     assert_eq!(
@@ -285,7 +285,7 @@ fn put_image_replay_keeps_fully_covered_pixels_exact() {
             .unwrap(),
         "the 0.75 density class must replay from the journal",
     );
-    let [XAuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
+    let [AuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
         panic!("the 0.75 class must publish one derived replacement");
     };
     let pixels = xrgb_pixels(&store.bytes);
@@ -504,7 +504,7 @@ fn partial_coverage_is_weighted_as_light_not_as_encoded_bytes() {
             .unwrap(),
         "a half-density store must replay from the journal",
     );
-    let [XAuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
+    let [AuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
         panic!("the 0.5 class must publish one derived replacement");
     };
     let stored = xrgb_pixels(&store.bytes);

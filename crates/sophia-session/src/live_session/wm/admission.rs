@@ -7,7 +7,7 @@ struct LiveSurfaceControlStage {
 struct LiveAdmissionAuthorityGroup {
     transaction: TransactionId,
     transactions: Vec<SurfaceTransaction>,
-    cpu_buffer_updates: Vec<sophia_x_authority::XAuthorityCpuBufferUpdate>,
+    cpu_buffer_updates: Vec<sophia_protocol::AuthorityCpuBufferUpdate>,
     present_submissions: Vec<sophia_x_authority::XAuthorityPresentSubmission>,
     software_present_submissions: Vec<sophia_x_authority::XAuthoritySoftwarePresentSubmission>,
     superseded: bool,

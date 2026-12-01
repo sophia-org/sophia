@@ -1,4 +1,5 @@
 use sophia_portal::{ClipboardPortal, PortalCommand};
+use sophia_protocol::authority::*;
 use sophia_protocol::{
     AuthorityKind, BufferSource, IpcCodecError, IpcMessageKind, NamespaceId, PortalDecision,
     PortalGrant, PortalGrantState, PortalTransfer, PortalTransferId, PortalTransferKind, Rect,

@@ -72,13 +72,13 @@ fn software_present_materializes_pixmap_pixels_for_the_renderer() {
 
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(response.transactions.len(), 1);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime
         .take_cpu_buffer_update()
         .expect("software Present must export immutable pixels")
     else {
         panic!("first software Present must replace the presentation buffer");
     };
-    assert_eq!(snapshot.drawable, window);
+    assert_eq!(XResourceId { local: snapshot.drawable }, window);
     assert!(snapshot.bytes.contains(&0x5a));
     assert_eq!(
         response.transactions[0].target_buffer(),
@@ -134,7 +134,7 @@ fn software_present_materializes_pixmap_pixels_for_the_renderer() {
         None,
         Some(update_region),
     );
-    let XAuthorityCpuBufferUpdate::PatchBatch(batch) = runtime
+    let AuthorityCpuBufferUpdate::PatchBatch(batch) = runtime
         .take_cpu_buffer_update()
         .expect("later software Present must export damage patches")
     else {
@@ -172,10 +172,10 @@ fn software_present_materializes_pixmap_pixels_for_the_renderer() {
         }
     }).collect::<Vec<_>>());
     let mut materialized = std::collections::BTreeMap::new();
-    XAuthorityCpuBufferUpdate::Replace(snapshot.clone())
+    AuthorityCpuBufferUpdate::Replace(snapshot.clone())
         .apply_to(&mut materialized)
         .unwrap();
-    XAuthorityCpuBufferUpdate::PatchBatch(batch)
+    AuthorityCpuBufferUpdate::PatchBatch(batch)
         .apply_to(&mut materialized)
         .unwrap();
     let materialized = materialized.get(&snapshot.handle).unwrap();
@@ -279,17 +279,17 @@ fn present_shm_clear_and_core_draw_share_one_surface_generation_stream() {
         );
     }
     let updates = [present_update, shm_update, clear_update, core_update];
-    assert!(matches!(updates[0], XAuthorityCpuBufferUpdate::Replace(_)));
+    assert!(matches!(updates[0], AuthorityCpuBufferUpdate::Replace(_)));
     assert!(updates[1..]
         .iter()
-        .all(|update| matches!(update, XAuthorityCpuBufferUpdate::PatchBatch(_))));
+        .all(|update| matches!(update, AuthorityCpuBufferUpdate::PatchBatch(_))));
     assert!(updates
         .iter()
         .all(|update| update.handle() == updates[0].handle()));
     assert_eq!(
         updates
             .iter()
-            .map(XAuthorityCpuBufferUpdate::generation)
+            .map(AuthorityCpuBufferUpdate::generation)
             .collect::<Vec<_>>(),
         [1, 2, 3, 4]
     );
@@ -435,11 +435,11 @@ fn over_capacity_damage_coalesces_to_a_batch_equivalent_to_replacement() {
         },
     );
     let update = runtime.take_cpu_buffer_update().unwrap();
-    let XAuthorityCpuBufferUpdate::PatchBatch(batch) = &update else {
+    let AuthorityCpuBufferUpdate::PatchBatch(batch) = &update else {
         panic!("a sixty-four-rectangle damage list must still patch: {update:?}");
     };
     assert!(
-        batch.patches.len() <= X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS,
+        batch.patches.len() <= AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS,
         "a coalesced batch must fit the transport bound, got {}",
         batch.patches.len()
     );

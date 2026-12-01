@@ -111,7 +111,7 @@ fn fixed_text_late_density_replay_produces_distinct_coverage_raster() {
         "fixed text journal should replay at 0.75 density",
     );
     assert_eq!(response.transaction.content.variants().len(), 2);
-    let [XAuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
+    let [AuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
     else {
         panic!("late density must publish one immutable derived replacement");
     };

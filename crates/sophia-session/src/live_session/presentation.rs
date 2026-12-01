@@ -558,7 +558,7 @@ fn production_software_present_submission(
 
 fn production_cpu_buffer_update(
     transactions: &[sophia_protocol::SurfaceTransaction],
-    update: &sophia_x_authority::XAuthorityCpuBufferUpdate,
+    update: &sophia_protocol::AuthorityCpuBufferUpdate,
 ) -> Result<sophia_backend_live::LiveProductionCpuBufferUpdate, &'static str> {
     let mut owners = transactions.iter().filter(|transaction| {
         transaction.content.variants().iter().any(|variant| {
@@ -603,10 +603,10 @@ fn production_authority_group_index(
 }
 
 fn renderer_cpu_buffer_update(
-    update: &sophia_x_authority::XAuthorityCpuBufferUpdate,
+    update: &sophia_protocol::AuthorityCpuBufferUpdate,
 ) -> sophia_backend_live::LiveCpuBufferUpdate {
     match update {
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(buffer) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::Replace(buffer) => {
             sophia_backend_live::LiveCpuBufferUpdate::Replace(
                 sophia_backend_live::LiveCpuBufferSource {
                     pixel_version: None,
@@ -621,7 +621,7 @@ fn renderer_cpu_buffer_update(
                 },
             )
         }
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Patch(patch) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::Patch(patch) => {
             sophia_backend_live::LiveCpuBufferUpdate::Patch(
                 sophia_backend_live::LiveCpuBufferPatch {
                     handle: patch.handle,
@@ -634,7 +634,7 @@ fn renderer_cpu_buffer_update(
                 },
             )
         }
-        sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(batch) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(batch) => {
             sophia_backend_live::LiveCpuBufferUpdate::PatchBatch(
                 sophia_backend_live::LiveCpuBufferPatchBatch {
                     handle: batch.handle,

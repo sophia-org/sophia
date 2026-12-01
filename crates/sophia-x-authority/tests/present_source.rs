@@ -1,3 +1,4 @@
+use sophia_protocol::AuthorityCpuBufferUpdate;
 use sophia_protocol::{
     BufferSource, NamespaceId, Rect, Region, Size, SurfaceConstraints, SurfaceId, TransactionId,
 };
@@ -157,11 +158,16 @@ fn firefox_strip_uploads_present_on_the_parent_and_preserve_later_patches() {
     );
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(response.transactions[0].surface, SURFACE);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("first publication must replace")
     };
-    assert_eq!(snapshot.drawable, PARENT);
+    assert_eq!(
+        XResourceId {
+            local: snapshot.drawable
+        },
+        PARENT
+    );
     assert_eq!(response.transactions[0].raster_extent(), snapshot.size);
     for y in 0..height {
         let start = ((y + offset) * snapshot.size.width * 4 + offset * 4) as usize;
@@ -190,7 +196,7 @@ fn firefox_strip_uploads_present_on_the_parent_and_preserve_later_patches() {
     );
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(response.transactions[0].surface, SURFACE);
-    let XAuthorityCpuBufferUpdate::PatchBatch(batch) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::PatchBatch(batch) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("later publication must patch")
     };
@@ -533,7 +539,7 @@ fn a_prepared_cpu_present_keeps_the_backing_through_free_and_xid_reuse() {
         .map(|execution| execution.response)
         .unwrap();
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("first presentation replaces");
     };

@@ -911,10 +911,10 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
         timeout_msec: 250,
         previous_committed_generation,
     };
-    let base = sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(
-        sophia_x_authority::XAuthorityCpuBufferSnapshot {
+    let base = sophia_protocol::AuthorityCpuBufferUpdate::Replace(
+        sophia_protocol::AuthorityCpuBufferSnapshot {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(10, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(10, 1),
             size,
             stride: 16,
             format: 0,
@@ -922,15 +922,15 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
             bytes: Arc::new(vec![0; 64]),
         },
     );
-    let patch = sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(
-        sophia_x_authority::XAuthorityCpuBufferPatchBatch {
+    let patch = sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(
+        sophia_protocol::AuthorityCpuBufferPatchBatch {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(10, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(10, 1),
             size,
             stride: 16,
             format: 0,
             generation: 2,
-            patches: vec![sophia_x_authority::XAuthorityCpuBufferPatchRegion {
+            patches: vec![sophia_protocol::AuthorityCpuBufferPatchRegion {
                 rect: geometry,
                 bytes: vec![1; 64].into(),
             }],
@@ -977,11 +977,11 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
     assert_eq!(layout.released_admission_groups.len(), 2);
     assert!(matches!(
         layout.released_admission_groups[0].cpu_buffer_updates[0],
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(_)
+        sophia_protocol::AuthorityCpuBufferUpdate::Replace(_)
     ));
     assert!(matches!(
         layout.released_admission_groups[1].cpu_buffer_updates[0],
-        sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(_)
+        sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(_)
     ));
     assert_eq!(
         layout.released_admission_groups[0].transactions[0]

@@ -962,7 +962,7 @@ fn a_live_density_variant_publishes_patches_that_replay_like_replacements() {
     let XSurfaceRasterOutcome::Satisfied(response) = outcome else {
         panic!("the 0.75 class must replay from the journal: {outcome:?}");
     };
-    let [XAuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
+    let [AuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
     else {
         panic!("materializing a variant publishes one derived replacement");
     };

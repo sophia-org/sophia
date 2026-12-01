@@ -19,11 +19,11 @@ fn content_batch(transaction: u64) -> XAuthorityObservedTransactionBatch {
     batch
 }
 
-fn cpu_buffer_replacement(handle: u64) -> sophia_x_authority::XAuthorityCpuBufferUpdate {
-    sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(
-        sophia_x_authority::XAuthorityCpuBufferSnapshot {
+fn cpu_buffer_replacement(handle: u64) -> sophia_protocol::AuthorityCpuBufferUpdate {
+    sophia_protocol::AuthorityCpuBufferUpdate::Replace(
+        sophia_protocol::AuthorityCpuBufferSnapshot {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(handle, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(handle, 1),
             size: Size {
                 width: 2,
                 height: 2,

@@ -57,7 +57,7 @@ fn doubled(store: &mut XAuthorityRasterStore, presentation: XResourceId) -> Surf
     class
 }
 
-fn assert_doubled(snapshot: &XAuthorityCpuBufferSnapshot, expected: &[u8]) {
+fn assert_doubled(snapshot: &AuthorityCpuBufferSnapshot, expected: &[u8]) {
     assert_eq!(
         snapshot.size,
         Size {
@@ -114,7 +114,7 @@ fn journal_keeps_the_owned_image_allocation_after_replaying_variants() {
     assert_eq!(updates.len(), 1);
     assert!(matches!(
         &updates[0],
-        XAuthorityCpuBufferUpdate::PatchBatch(_)
+        AuthorityCpuBufferUpdate::PatchBatch(_)
     ));
     let mut expected = baseline.clone();
     expected[4..12].copy_from_slice(&source);

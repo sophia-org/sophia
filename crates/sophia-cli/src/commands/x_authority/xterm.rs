@@ -285,7 +285,7 @@ struct XtermTwoClientState {
     routes: XAuthorityClientSurfaceRoutes,
     clients: BTreeSet<sophia_protocol::AuthorityClientId>,
     surfaces: BTreeMap<sophia_protocol::AuthorityClientId, SurfaceId>,
-    buffers: BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
+    buffers: BTreeMap<u64, AuthorityCpuBufferSnapshot>,
 }
 
 impl XtermTwoClientState {
@@ -580,7 +580,7 @@ fn wait_for_xterm_cpu_state(
     child: &mut std::process::Child,
     deadline: std::time::Instant,
     previous: Option<(u64, u64)>,
-    latest: &mut std::collections::BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
+    latest: &mut std::collections::BTreeMap<u64, AuthorityCpuBufferSnapshot>,
     route: &mut Option<(sophia_protocol::AuthorityClientId, SurfaceId)>,
 ) -> Result<(u64, u64), Box<dyn std::error::Error>> {
     let mut candidate = None;

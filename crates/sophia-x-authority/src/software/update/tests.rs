@@ -4,9 +4,9 @@ use super::*;
 
 #[test]
 fn packed_cpu_patch_is_independent_of_later_drawable_writes() {
-    let mut source = XAuthorityCpuBufferSnapshot {
+    let mut source = AuthorityCpuBufferSnapshot {
         handle: 1,
-        drawable: XResourceId::new(1, 1),
+        drawable: sophia_protocol::AuthorityLocalId::new(1, 1),
         size: Size {
             width: 2,
             height: 2,

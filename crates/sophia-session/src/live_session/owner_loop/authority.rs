@@ -379,7 +379,7 @@
                                 batch
                                     .cpu_buffer_updates
                                     .iter()
-                                    .map(sophia_x_authority::XAuthorityCpuBufferUpdate::patch_rects)
+                                    .map(sophia_protocol::AuthorityCpuBufferUpdate::patch_rects)
                                     .sum::<usize>(),
                             );
                         metrics.cpu_buffer_payload_bytes =
@@ -387,7 +387,7 @@
                                 batch
                                     .cpu_buffer_updates
                                     .iter()
-                                    .map(sophia_x_authority::XAuthorityCpuBufferUpdate::payload_bytes)
+                                    .map(sophia_protocol::AuthorityCpuBufferUpdate::payload_bytes)
                                     .sum::<usize>(),
                             );
                         metrics.dma_buf_registrations_observed = metrics

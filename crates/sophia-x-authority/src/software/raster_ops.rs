@@ -17,7 +17,7 @@ use sophia_protocol::{Rect, Size};
 use crate::font::pcf::XGlyph;
 use crate::{XGraphicsContextValues, XPoint};
 
-use super::XAuthorityCpuBufferSnapshot;
+use super::AuthorityCpuBufferSnapshot;
 
 /// The bytes of a snapshot, ready to be written.
 ///
@@ -30,13 +30,13 @@ use super::XAuthorityCpuBufferSnapshot;
 /// consumed by the session and the registry takes its own reference -- so a
 /// draw mutates in place and allocates nothing. Called once per operation
 /// rather than once per pixel, because the refcount check is per call.
-pub(super) fn bytes_mut(buffer: &mut XAuthorityCpuBufferSnapshot) -> &mut Vec<u8> {
+pub(super) fn bytes_mut(buffer: &mut AuthorityCpuBufferSnapshot) -> &mut Vec<u8> {
     Arc::make_mut(&mut buffer.bytes)
 }
 
 pub(super) fn copy_buffer_region(
-    source: &XAuthorityCpuBufferSnapshot,
-    destination: &mut XAuthorityCpuBufferSnapshot,
+    source: &AuthorityCpuBufferSnapshot,
+    destination: &mut AuthorityCpuBufferSnapshot,
     source_rect: Rect,
     destination_x: i32,
     destination_y: i32,
@@ -111,11 +111,11 @@ pub(super) fn copy_buffer_region(
 pub(super) enum XFillPattern<'a> {
     Solid(u32),
     Tile {
-        pixels: &'a XAuthorityCpuBufferSnapshot,
+        pixels: &'a AuthorityCpuBufferSnapshot,
         origin: (i32, i32),
     },
     Stipple {
-        pixels: &'a XAuthorityCpuBufferSnapshot,
+        pixels: &'a AuthorityCpuBufferSnapshot,
         origin: (i32, i32),
         foreground: u32,
         /// `None` leaves an unset bit untouched.
@@ -149,7 +149,7 @@ impl XFillPattern<'_> {
 }
 
 /// Read one pixel of a pattern, wrapping so it repeats.
-fn sample(pixels: &XAuthorityCpuBufferSnapshot, x: i32, y: i32) -> Option<u32> {
+fn sample(pixels: &AuthorityCpuBufferSnapshot, x: i32, y: i32) -> Option<u32> {
     if pixels.size.width <= 0 || pixels.size.height <= 0 {
         return None;
     }
@@ -169,7 +169,7 @@ fn sample(pixels: &XAuthorityCpuBufferSnapshot, x: i32, y: i32) -> Option<u32> {
 /// its identifier.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct XClipMask<'a> {
-    pub pixels: Option<&'a XAuthorityCpuBufferSnapshot>,
+    pub pixels: Option<&'a AuthorityCpuBufferSnapshot>,
     pub origin: (i32, i32),
 }
 
@@ -201,7 +201,7 @@ impl XClipMask<'_> {
     /// only on its own destination and on a source read before the draw.
     pub(super) fn restore_withheld(
         &self,
-        buffer: &mut XAuthorityCpuBufferSnapshot,
+        buffer: &mut AuthorityCpuBufferSnapshot,
         before: &[u8],
         rect: Rect,
     ) {
@@ -236,7 +236,7 @@ impl XClipMask<'_> {
 
 /// Fill a rectangle from a pattern, under a clip mask.
 pub(super) fn fill_rect_masked(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rect: Rect,
     pattern: XFillPattern<'_>,
     clip_mask: XClipMask<'_>,
@@ -273,7 +273,7 @@ pub(super) fn fill_rect_masked(
 }
 
 pub(super) fn fill_rect(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rect: Rect,
     pixel: u32,
     gc: &XGraphicsContextValues,
@@ -303,7 +303,7 @@ pub(super) fn fill_rect(
 /// Background painting has no graphics context, so this is not `fill_rect`
 /// with a default one: there is no clip to test, no raster function to apply
 /// and no plane mask. The window is simply that colour.
-pub(super) fn fill_solid(buffer: &mut XAuthorityCpuBufferSnapshot, pixel: u32) {
+pub(super) fn fill_solid(buffer: &mut AuthorityCpuBufferSnapshot, pixel: u32) {
     let value = pixel.to_le_bytes();
     for chunk in bytes_mut(buffer).chunks_exact_mut(4) {
         chunk.copy_from_slice(&value);
@@ -313,7 +313,7 @@ pub(super) fn fill_solid(buffer: &mut XAuthorityCpuBufferSnapshot, pixel: u32) {
 /// Repeats `tile` across a whole buffer from its origin, as a background
 /// pixmap is repeated across the window it backs.
 pub(super) fn tile_solid(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     tile: &[u8],
     tile_size: Size,
     tile_stride: usize,
@@ -357,7 +357,7 @@ pub(super) fn tile_solid(
 }
 
 pub(super) fn set_pixel(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     x: i32,
     y: i32,
     pixel: u32,
@@ -384,7 +384,7 @@ pub(super) fn set_pixel(
 }
 
 pub(super) fn draw_line(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     from: XPoint,
     to: XPoint,
     width: i32,
@@ -428,7 +428,7 @@ pub(super) fn draw_line(
 }
 
 pub(super) fn draw_rectangle_outline(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rectangle: Rect,
     line_width: i32,
     gc: &XGraphicsContextValues,
@@ -493,7 +493,7 @@ pub(super) fn draw_rectangle_outline(
     }
 }
 
-pub(super) fn copy_xrgb8888(buffer: &mut XAuthorityCpuBufferSnapshot, rect: Rect, data: &[u8]) {
+pub(super) fn copy_xrgb8888(buffer: &mut AuthorityCpuBufferSnapshot, rect: Rect, data: &[u8]) {
     let Some((left, top, right, bottom)) = clipped_bounds(buffer.size, rect) else {
         return;
     };
@@ -530,7 +530,7 @@ pub(super) fn copy_xrgb8888(buffer: &mut XAuthorityCpuBufferSnapshot, rect: Rect
 }
 
 pub(super) fn put_image_pixels(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rect: Rect,
     data: &[u8],
     semantics: Option<&super::XPutImageSemantics>,
@@ -580,7 +580,7 @@ pub(super) fn put_image_pixels(
 /// context's clip, raster function and plane mask exactly as a filled
 /// rectangle does. Glyphs are any size the face declares, not one cell.
 pub(super) fn draw_glyph(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     left: i32,
     top: i32,
     glyph: &XGlyph,
@@ -607,24 +607,7 @@ pub(super) fn draw_glyph(
     }
 }
 
-pub(super) fn clipped_bounds(size: Size, rect: Rect) -> Option<(usize, usize, usize, usize)> {
-    if size.width <= 0 || size.height <= 0 || rect.width <= 0 || rect.height <= 0 {
-        return None;
-    }
-    let left = rect.x.max(0).min(size.width);
-    let top = rect.y.max(0).min(size.height);
-    let right = rect.x.saturating_add(rect.width).max(0).min(size.width);
-    let bottom = rect.y.saturating_add(rect.height).max(0).min(size.height);
-    if right <= left || bottom <= top {
-        return None;
-    }
-    Some((
-        usize::try_from(left).ok()?,
-        usize::try_from(top).ok()?,
-        usize::try_from(right).ok()?,
-        usize::try_from(bottom).ok()?,
-    ))
-}
+pub(super) use sophia_protocol::authority::cpu_buffer::clipped_bounds;
 
 pub(super) fn pixel_in_clip(x: usize, y: usize, gc: &XGraphicsContextValues) -> bool {
     pixel_in_clip_rects(x, y, gc)

@@ -128,7 +128,7 @@ fn canonical_and_exact_750(
         .take_cpu_buffer_updates()
         .into_iter()
         .find_map(|update| match update {
-            XAuthorityCpuBufferUpdate::Replace(snapshot) if snapshot.size.width == 80 => {
+            AuthorityCpuBufferUpdate::Replace(snapshot) if snapshot.size.width == 80 => {
                 Some(snapshot)
             }
             _ => None,
@@ -144,7 +144,7 @@ fn canonical_and_exact_750(
             .unwrap(),
         "the 0.75 class must replay from the journal",
     );
-    let [XAuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
+    let [AuthorityCpuBufferUpdate::Replace(derived)] = response.cpu_buffer_updates.as_slice()
     else {
         panic!("late density must publish one derived replacement");
     };

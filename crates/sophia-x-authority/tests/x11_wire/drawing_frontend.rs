@@ -77,7 +77,7 @@ fn poly_segment_paints_its_segments_rather_than_only_reporting_them() {
     let response = drawn.response.unwrap();
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(response.transactions.len(), 1);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime
         .take_cpu_buffer_update()
         .expect("the segments reached the raster")
     else {
@@ -321,7 +321,7 @@ fn points_and_arcs_paint_rather_than_only_reporting_damage() {
             &mut properties,
         );
         assert!(drawn.outputs.is_empty(), "opcode {opcode} is not an error");
-        let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime
+        let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime
             .take_cpu_buffer_update()
             .unwrap_or_else(|| panic!("opcode {opcode} reached the raster"))
         else {

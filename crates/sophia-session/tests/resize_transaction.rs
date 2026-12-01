@@ -295,14 +295,12 @@ fn inset_content_retirement_commits_its_distinct_outer_layout_extent() {
         })
     );
 }
+use sophia_protocol::{AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate};
 use sophia_protocol::{
     AuthorityKind, BufferSource, LayerSnapshot, Rect, Region, ResizeSyncCapability, Size,
     SurfaceId, SurfaceTransaction, SurfaceTransactionReadiness, TransactionId, Transform,
 };
-use sophia_x_authority::{
-    XAuthorityCpuBufferSnapshot, XAuthorityCpuBufferUpdate, XAuthorityObservedTransactionBatch,
-    XResourceId,
-};
+use sophia_x_authority::XAuthorityObservedTransactionBatch;
 
 fn size(width: i32, height: i32) -> Size {
     Size { width, height }
@@ -434,9 +432,9 @@ fn resize_projection_preserves_generation_chain_and_cpu_updates() {
         timeout_msec: 250,
         previous_committed_generation: 90,
     };
-    let update = XAuthorityCpuBufferUpdate::Replace(XAuthorityCpuBufferSnapshot {
+    let update = AuthorityCpuBufferUpdate::Replace(AuthorityCpuBufferSnapshot {
         handle: 9,
-        drawable: XResourceId::new(9, 1),
+        drawable: sophia_protocol::AuthorityLocalId::new(9, 1),
         size: size(640, 800),
         stride: 2_560,
         format: u32::from_le_bytes(*b"XR24"),

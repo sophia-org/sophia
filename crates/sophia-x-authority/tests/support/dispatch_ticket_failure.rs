@@ -33,14 +33,12 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
     });
     let pixels = Arc::new(vec![0x12, 0x34, 0x56, 0xff]);
     let cpu_update =
-        crate::XAuthorityCpuBufferUpdate::Replace(crate::XAuthorityCpuBufferSnapshot {
+        crate::AuthorityCpuBufferUpdate::Replace(crate::AuthorityCpuBufferSnapshot {
             handle: 41,
-            drawable: crate::XResourceId {
-                local: sophia_protocol::AuthorityLocalId::new(
-                    surface.index().into(),
-                    surface.generation(),
-                ),
-            },
+            drawable: sophia_protocol::AuthorityLocalId::new(
+                surface.index().into(),
+                surface.generation(),
+            ),
             size: sophia_protocol::Size {
                 width: 1,
                 height: 1,
@@ -95,7 +93,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
     assert_eq!(batch.surface_routes[0].client, owner);
     assert!(batch.surface_presentations[0].mapped);
     assert_eq!(batch.surface_presentations[0].surface, surface);
-    let [crate::XAuthorityCpuBufferUpdate::Replace(snapshot)] = batch.cpu_buffer_updates.as_slice()
+    let [crate::AuthorityCpuBufferUpdate::Replace(snapshot)] = batch.cpu_buffer_updates.as_slice()
     else {
         panic!("completed CPU update must survive failure");
     };

@@ -367,10 +367,10 @@ fn same_iteration_software_admission_release_replaces_original_observation() {
     let mut observed = wm_update_coordinator_batch(transaction);
     observed.transactions.push(pixels.clone());
     observed.software_present_submissions.push(software_present);
-    let cpu_update = sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(
-        sophia_x_authority::XAuthorityCpuBufferSnapshot {
+    let cpu_update = sophia_protocol::AuthorityCpuBufferUpdate::Replace(
+        sophia_protocol::AuthorityCpuBufferSnapshot {
             handle: 192,
-            drawable: sophia_x_authority::XResourceId::new(192, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(192, 1),
             size: Size {
                 width: geometry.width,
                 height: geometry.height,

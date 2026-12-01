@@ -298,7 +298,7 @@ fn x11_put_image_preserves_a_non_gray_xrgb_palette_without_channel_swaps() {
         put.response.unwrap().outcome,
         XAuthorityResponseOutcome::Accepted
     );
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("the first palette upload must publish a replacement buffer");
     };

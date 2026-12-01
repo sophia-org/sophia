@@ -3,7 +3,7 @@ use std::os::fd::OwnedFd;
 use sophia_protocol::{SurfaceId, SurfaceOutputReservations, TransactionId};
 
 use crate::{
-    AuthorityClientId, XAuthorityCpuBufferUpdate, XDispatchResult, XResourceId,
+    AuthorityClientId, AuthorityCpuBufferUpdate, XDispatchResult, XResourceId,
     XWireClientResourceRange,
 };
 
@@ -100,7 +100,7 @@ pub struct X11DispatchObservation {
     /// Complete, protocol-neutral reservation snapshots changed by this
     /// dispatch. Protocol property IDs and bytes remain authority-private.
     pub surface_output_reservations: Vec<SurfaceOutputReservations>,
-    pub cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     pub received_fd_count: usize,
     pub received_fds: Vec<OwnedFd>,
     pub dri3_pixmap_import: Option<XAuthorityDri3PixmapImport>,
@@ -156,7 +156,7 @@ pub struct XAuthoritySoftwarePresentSubmission {
 pub struct XAuthorityRasterRequirementResponse {
     pub identity: sophia_protocol::SurfaceRasterResponseIdentity,
     pub transaction: sophia_protocol::SurfaceTransaction,
-    pub cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
 }
 
 /// Outcome of answering one Engine raster requirement.

@@ -735,12 +735,12 @@ fn x11_sixteen_bit_text_draws_what_eight_bit_text_draws_for_the_same_characters(
         eight_response.transactions[0].damage,
         "the same characters dirty the same rectangle"
     );
-    let XAuthorityCpuBufferUpdate::Replace(eight_pixels) =
+    let AuthorityCpuBufferUpdate::Replace(eight_pixels) =
         eight.take_cpu_buffer_update().expect("the 8-bit draw reached the raster")
     else {
         panic!("the first update replaces the buffer");
     };
-    let XAuthorityCpuBufferUpdate::Replace(sixteen_pixels) =
+    let AuthorityCpuBufferUpdate::Replace(sixteen_pixels) =
         sixteen.take_cpu_buffer_update().expect("the 16-bit draw reached the raster")
     else {
         panic!("the first update replaces the buffer");

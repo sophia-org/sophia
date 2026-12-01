@@ -42,11 +42,11 @@ pub(crate) use render_traps::{
 };
 
 use render_ops::{render_composite_rect, render_fill_rect};
-pub use update::{
-    X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, XAuthorityCpuBufferPatch, XAuthorityCpuBufferPatchBatch,
-    XAuthorityCpuBufferPatchRegion, XAuthorityCpuBufferSnapshot, XAuthorityCpuBufferUpdate,
-    XAuthorityCpuDrawResult,
+pub(crate) use sophia_protocol::{
+    AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch,
+    AuthorityCpuBufferPatchRegion, AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate,
 };
+pub use update::XAuthorityCpuDrawResult;
 use update::{packed_patch_region, patch_is_representable};
 
 pub const X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
@@ -59,11 +59,11 @@ pub const X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Default)]
 pub(crate) struct XSoftwareBufferStore {
     next_handle: u64,
-    buffers: BTreeMap<XResourceId, XAuthorityCpuBufferSnapshot>,
-    presentations: BTreeMap<XResourceId, XAuthorityCpuBufferSnapshot>,
+    buffers: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
+    presentations: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
     export_damage: BTreeMap<XResourceId, XPixmapExportDamage>,
     /// Each window's background tile, as the pixmap was when it was set.
-    window_tiles: BTreeMap<XResourceId, XAuthorityCpuBufferSnapshot>,
+    window_tiles: BTreeMap<XResourceId, AuthorityCpuBufferSnapshot>,
 }
 
 impl XSoftwareBufferStore {
@@ -78,10 +78,10 @@ impl XSoftwareBufferStore {
     pub(crate) fn presentation_snapshot(
         &self,
         drawable: XResourceId,
-    ) -> Option<&XAuthorityCpuBufferSnapshot> {
+    ) -> Option<&AuthorityCpuBufferSnapshot> {
         self.presentations.get(&drawable)
     }
-    pub fn remove(&mut self, drawable: XResourceId) -> Option<XAuthorityCpuBufferSnapshot> {
+    pub fn remove(&mut self, drawable: XResourceId) -> Option<AuthorityCpuBufferSnapshot> {
         self.presentations.remove(&drawable);
         self.export_damage.remove(&drawable);
         self.window_tiles.remove(&drawable);
@@ -95,7 +95,7 @@ impl XSoftwareBufferStore {
             self.export_damage.insert(to, damage);
         }
         if let Some(mut buffer) = self.buffers.remove(&from) {
-            buffer.drawable = to;
+            buffer.drawable = to.local;
             self.buffers.insert(to, buffer);
         }
     }
@@ -105,7 +105,7 @@ impl XSoftwareBufferStore {
     /// Copied rather than borrowed because the destination is borrowed
     /// mutably for the fill, and a pattern may legally be the destination
     /// itself.
-    fn pattern_pixels(&self, gc: &XGraphicsContextValues) -> Option<XAuthorityCpuBufferSnapshot> {
+    fn pattern_pixels(&self, gc: &XGraphicsContextValues) -> Option<AuthorityCpuBufferSnapshot> {
         let source = match gc.fill_style {
             crate::X_FILL_TILED => gc.tile,
             crate::X_FILL_STIPPLED | crate::X_FILL_OPAQUE_STIPPLED => gc.stipple,
@@ -118,7 +118,7 @@ impl XSoftwareBufferStore {
     ///
     /// Copied for the same reason as a pattern: the mask may legally be the
     /// destination, which is about to be borrowed mutably.
-    fn clip_mask_pixels(&self, gc: &XGraphicsContextValues) -> Option<XAuthorityCpuBufferSnapshot> {
+    fn clip_mask_pixels(&self, gc: &XGraphicsContextValues) -> Option<AuthorityCpuBufferSnapshot> {
         gc.clip_mask
             .and_then(|mask| self.buffers.get(&mask).cloned())
     }
@@ -639,7 +639,7 @@ impl XSoftwareBufferStore {
         drawable: XResourceId,
         size: Size,
         handle: u64,
-    ) -> Option<(&mut XAuthorityCpuBufferSnapshot, bool)> {
+    ) -> Option<(&mut AuthorityCpuBufferSnapshot, bool)> {
         let width = usize::try_from(size.width).ok()?;
         let height = usize::try_from(size.height).ok()?;
         if width == 0 || height == 0 {
@@ -660,9 +660,9 @@ impl XSoftwareBufferStore {
             let generation = previous.map_or(0, |buffer| buffer.generation);
             self.buffers.insert(
                 drawable,
-                XAuthorityCpuBufferSnapshot {
+                AuthorityCpuBufferSnapshot {
                     handle,
-                    drawable,
+                    drawable: drawable.local,
                     size,
                     stride: u32::try_from(stride).ok()?,
                     format: X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888,
@@ -759,10 +759,10 @@ fn union_rect(left: Rect, right: Rect) -> Rect {
 /// foreground -- which is how a double dash's off dashes take the
 /// background, tiled or stippled as the GC says.
 fn paint_spans(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     spans: &geometry::wide_line::XInkedSpans,
     gc: &XGraphicsContextValues,
-    pattern_pixels: Option<&XAuthorityCpuBufferSnapshot>,
+    pattern_pixels: Option<&AuthorityCpuBufferSnapshot>,
 ) {
     let no_mask = XClipMask {
         pixels: None,
@@ -796,9 +796,9 @@ fn paint_spans(
 /// `before` is the destination's bytes as the request found them, held only
 /// when there is a mask; `damage` bounds everything the request wrote.
 fn withhold(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     gc: &XGraphicsContextValues,
-    mask_pixels: Option<&XAuthorityCpuBufferSnapshot>,
+    mask_pixels: Option<&AuthorityCpuBufferSnapshot>,
     before: Option<&Vec<u8>>,
     damage: Option<Rect>,
 ) {
@@ -813,7 +813,7 @@ fn withhold(
 }
 
 fn finish_immutable_update(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     handle: u64,
     replaced: bool,
     damage: Option<Rect>,

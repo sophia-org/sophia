@@ -100,10 +100,10 @@ impl XSoftwareBufferStore {
             }
         };
         damage.rects.push(rect);
-        if damage.rects.len() > X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS {
+        if damage.rects.len() > AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS {
             damage.rects = coalesce_damage(
                 std::mem::take(&mut damage.rects),
-                X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS,
+                AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS,
             );
         }
         // Overlapping covers must not turn one bounded backing into an oversized upload.

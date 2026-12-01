@@ -2,7 +2,14 @@
 //!
 //! The X authority is the first implementor. Nothing here names an X11
 //! object: identities are opaque and each record stays passive data.
+pub mod cpu_buffer;
+
 use std::time::Instant;
+
+pub use cpu_buffer::{
+    AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch,
+    AuthorityCpuBufferPatchRegion, AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate,
+};
 
 use crate::{
     ApplicationRouteLeaseIdentity, ClientAdmissionContext, RoutedInputRequest, SurfaceId,

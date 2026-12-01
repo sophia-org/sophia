@@ -629,7 +629,7 @@ fn cpu_buffer_submissions_use_stable_damage_generations_and_resize_replacement()
         }),
     );
     let first = runtime.take_cpu_buffer_update().unwrap();
-    assert!(matches!(first, XAuthorityCpuBufferUpdate::Replace(_)));
+    assert!(matches!(first, AuthorityCpuBufferUpdate::Replace(_)));
     let first_handle = first.handle();
     runtime.apply_core_draw(
         TransactionId::from_raw(22),
@@ -645,7 +645,7 @@ fn cpu_buffer_submissions_use_stable_damage_generations_and_resize_replacement()
     let second = runtime.take_cpu_buffer_update().unwrap();
     assert!(matches!(
         second,
-        XAuthorityCpuBufferUpdate::PatchBatch(_)
+        AuthorityCpuBufferUpdate::PatchBatch(_)
     ));
     assert_eq!(second.handle(), first_handle);
 
@@ -685,7 +685,7 @@ fn cpu_buffer_submissions_use_stable_damage_generations_and_resize_replacement()
         }),
     );
     let replacement = runtime.take_cpu_buffer_update().unwrap();
-    assert!(matches!(replacement, XAuthorityCpuBufferUpdate::Replace(_)));
+    assert!(matches!(replacement, AuthorityCpuBufferUpdate::Replace(_)));
     assert_ne!(replacement.handle(), second.handle());
     assert_eq!(replacement.generation(), 3);
     replacement.apply_to(&mut materialized).unwrap();
@@ -982,10 +982,10 @@ fn descendant_software_drawing_reduces_to_its_toplevel_surface() {
             height: 4,
         })
     );
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = update else {
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = update else {
         panic!("presentation composition must preserve immutable replacements");
     };
-    assert_eq!(snapshot.drawable, toplevel);
+    assert_eq!(XResourceId { local: snapshot.drawable }, toplevel);
     assert_eq!(
         snapshot.size,
         Size {
@@ -1070,11 +1070,11 @@ fn offscreen_pixmap_upload_survives_copy_into_presented_window() {
     );
     assert_eq!(copy.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(copy.transactions.len(), 1);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) =
+    let AuthorityCpuBufferUpdate::Replace(snapshot) =
         runtime.take_cpu_buffer_update().expect("window copy update")
     else {
         panic!("first window copy must replace its CPU buffer");
     };
-    assert_eq!(snapshot.drawable, window);
+    assert_eq!(XResourceId { local: snapshot.drawable }, window);
     assert!(snapshot.bytes.contains(&0x7f));
 }

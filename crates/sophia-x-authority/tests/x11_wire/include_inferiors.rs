@@ -11,7 +11,7 @@ struct InferiorsFixture {
     sequence: u16,
     presented: std::collections::BTreeMap<XResourceId, (i32, Vec<u8>)>,
     /// Every request's presentation updates, since each dispatch clears them.
-    updates: Vec<sophia_x_authority::XAuthorityCpuBufferUpdate>,
+    updates: Vec<sophia_protocol::AuthorityCpuBufferUpdate>,
 }
 
 impl InferiorsFixture {

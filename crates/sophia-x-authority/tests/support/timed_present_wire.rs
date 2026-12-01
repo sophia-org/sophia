@@ -510,9 +510,9 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
         .cpu_buffer_updates
         .iter()
         .flat_map(|update| match update {
-            crate::XAuthorityCpuBufferUpdate::Replace(snapshot) => vec![snapshot.bytes.as_slice()],
-            crate::XAuthorityCpuBufferUpdate::Patch(patch) => vec![patch.bytes.as_slice()],
-            crate::XAuthorityCpuBufferUpdate::PatchBatch(batch) => {
+            crate::AuthorityCpuBufferUpdate::Replace(snapshot) => vec![snapshot.bytes.as_slice()],
+            crate::AuthorityCpuBufferUpdate::Patch(patch) => vec![patch.bytes.as_slice()],
+            crate::AuthorityCpuBufferUpdate::PatchBatch(batch) => {
                 batch.patches.iter().map(|p| p.bytes.as_slice()).collect()
             }
         })

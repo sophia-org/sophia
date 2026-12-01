@@ -14,7 +14,7 @@ use sophia_protocol::{
 };
 
 use crate::{
-    AuthorityClientId, X11DispatchObservation, XAuthorityCpuBufferUpdate, XClientOutput,
+    AuthorityClientId, AuthorityCpuBufferUpdate, X11DispatchObservation, XClientOutput,
     XDispatchResult,
 };
 
@@ -176,7 +176,7 @@ pub struct XAuthorityObservedTransactionBatch {
     /// Complete output-reservation snapshots for surfaces changed by this
     /// batch. Empty reservations explicitly clear a previous snapshot.
     pub surface_output_reservations: Vec<SurfaceOutputReservations>,
-    pub cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     /// Exact identities for authority-generated raster responses in this
     /// batch. Ordinary client request batches leave this empty.
     pub raster_responses: Vec<sophia_protocol::SurfaceRasterResponseIdentity>,

@@ -10,7 +10,7 @@ use sophia_protocol::{Rect, SurfaceRasterClass};
 use crate::font::pcf::XGlyph;
 use crate::{X_GX_COPY, XGraphicsContextValues};
 
-use super::XAuthorityCpuBufferSnapshot;
+use super::AuthorityCpuBufferSnapshot;
 use super::raster_ops::{draw_line, draw_rectangle_outline, fill_rect, set_pixel};
 use super::raster_variants::{XAuthorityRasterCommand, XOwnedImagePixels, XOwnedTextDraw};
 
@@ -82,7 +82,7 @@ fn projected_gc(gc: &XGraphicsContextValues, density: u32) -> XGraphicsContextVa
 /// Over-reporting is safe: the extent is what the patch will carry, and the
 /// bytes it carries are read from the variant after this call.
 pub(super) fn apply_command(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     class: SurfaceRasterClass,
     command: &XAuthorityRasterCommand,
 ) -> Option<Rect> {
@@ -279,7 +279,7 @@ fn union_rect(left: Rect, right: Rect) -> Rect {
 /// to full coverage of one source pixel, so the derived store reproduces the
 /// canonical drawable bit for bit.
 fn blit_projected_image(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     density: u32,
     image: &XOwnedImagePixels,
     gc: &XGraphicsContextValues,
@@ -385,7 +385,7 @@ fn source_pixel(image: &XOwnedImagePixels, stride: usize, sx: i32, sy: i32) -> O
 /// draw fills and what the glyphs are rasterised inside, so it contains every
 /// pixel this call can touch.
 fn draw_projected_text(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     density: u32,
     draw: &XOwnedTextDraw,
     gc: &XGraphicsContextValues,
@@ -445,7 +445,7 @@ fn draw_projected_text(
 /// The glyph's own pixels are projected, so a face of any cell size scales the
 /// same way the fixed face did.
 fn draw_coverage_glyph(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     density: u32,
     left: i32,
     top: i32,
@@ -506,7 +506,7 @@ pub(super) fn overlap_scaled(destination: i32, source: i32, density: u32) -> i64
 }
 
 pub(super) fn blend_copy_pixel(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     x: i32,
     y: i32,
     source: u32,
@@ -562,7 +562,7 @@ pub(super) fn blend_copy_pixel(
 }
 
 fn copy_projected_area(
-    snapshot: &mut XAuthorityCpuBufferSnapshot,
+    snapshot: &mut AuthorityCpuBufferSnapshot,
     source: Rect,
     destination_x: i32,
     destination_y: i32,

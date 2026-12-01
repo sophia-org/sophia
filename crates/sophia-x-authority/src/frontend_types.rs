@@ -406,7 +406,7 @@ pub struct XServerFrontendPixmapPatch {
 /// Pixels to publish into a provider-owned pixmap backing.
 ///
 /// Bounded by the limits the CPU patch path already enforces:
-/// `X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS` rectangles and
+/// `AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS` rectangles and
 /// `X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES` in total.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XServerFrontendPixmapUpdate {
