@@ -56,13 +56,13 @@ impl RoutedXTestInjector {
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
         kind: sophia_protocol::InputEventKind,
-    ) -> Result<crate::XTestAccepted, crate::XTestInjectionRefusal> {
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         let Some(barrier) = self.barrier.get() else {
-            return Err(crate::XTestInjectionRefusal::Unavailable);
+            return Err(sophia_protocol::authority::InjectionRefusal::Unavailable);
         };
         // A locked seat takes no synthetic input; delivery checks again.
         if !self.sender.synthetic_admitted() {
-            return Err(crate::XTestInjectionRefusal::Denied);
+            return Err(sophia_protocol::authority::InjectionRefusal::Denied);
         }
         let serial = self
             .serial
@@ -98,8 +98,8 @@ impl RoutedXTestInjector {
         // retry mends.
         self.sender
             .send_with_completion(route, ticket)
-            .map(|()| crate::XTestAccepted { sequence: None })
-            .map_err(|_| crate::XTestInjectionRefusal::Disconnected)
+            .map(|()| sophia_protocol::authority::InjectionAccepted { sequence: None })
+            .map_err(|_| sophia_protocol::authority::InjectionRefusal::Disconnected)
     }
 }
 
@@ -113,7 +113,7 @@ impl crate::XTestInjector for RoutedXTestInjector {
         target: sophia_protocol::SurfaceId,
         keycode: u32,
         pressed: bool,
-    ) -> Result<crate::XTestAccepted, crate::XTestInjectionRefusal> {
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         self.submit(
             target,
             sophia_protocol::Point::default(),
@@ -129,7 +129,7 @@ impl crate::XTestInjector for RoutedXTestInjector {
         pressed: bool,
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
-    ) -> Result<crate::XTestAccepted, crate::XTestInjectionRefusal> {
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         // The routed event is delivered at the position it carries, so a
         // button must carry the pointer's; the origin put every press there.
         self.submit(
@@ -145,7 +145,7 @@ impl crate::XTestInjector for RoutedXTestInjector {
         target: sophia_protocol::SurfaceId,
         global: sophia_protocol::Point,
         local: sophia_protocol::Point,
-    ) -> Result<crate::XTestAccepted, crate::XTestInjectionRefusal> {
+    ) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         self.submit(
             target,
             global,

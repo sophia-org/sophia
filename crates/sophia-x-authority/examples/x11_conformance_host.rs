@@ -13,6 +13,7 @@
 //! amount of protocol traffic stands in for one. Those purposes cannot run
 //! against a server that refuses to synthesise input, and they are the only
 //! ones in the selection that test delivery against the focus contract.
+use sophia_protocol::authority::InjectionIssueRefusal;
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, DeviceId,
     NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile, SeatId,
@@ -20,9 +21,8 @@ use sophia_protocol::{
 use sophia_x_authority::{
     RoutedXTestInjector, X_AUTHORITY_OBSERVED_TRANSACTION_CHANNEL_CAPACITY,
     XAuthorityRoutedInputSender, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
-    XServerFrontendAdmissionRequest, XServerFrontendConfig, XServerFrontendInjectionError,
-    XServerFrontendInjectionPolicy, XServerFrontendRouteBroker, XTestInjector,
-    run_x_server_frontend_routed_until_stopped,
+    XServerFrontendAdmissionRequest, XServerFrontendConfig, XServerFrontendInjectionPolicy,
+    XServerFrontendRouteBroker, XTestInjector, run_x_server_frontend_routed_until_stopped,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -50,9 +50,9 @@ impl XServerFrontendInjectionPolicy for HostXTestInjectionPolicy {
         &self,
         context: ClientAdmissionContext,
         _device: DeviceId,
-    ) -> Result<Box<dyn XTestInjector>, XServerFrontendInjectionError> {
+    ) -> Result<Box<dyn XTestInjector>, InjectionIssueRefusal> {
         if context.namespace.id != self.admitted {
-            return Err(XServerFrontendInjectionError::Denied);
+            return Err(InjectionIssueRefusal::Denied);
         }
         Ok(Box::new(RoutedXTestInjector::new(
             self.sender.clone(),

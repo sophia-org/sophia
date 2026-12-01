@@ -492,7 +492,7 @@ impl XTestConnection {
         }
     }
 
-    fn submit(&self, plan: XTestPlan) -> Result<crate::XTestAccepted, crate::XTestInjectionRefusal> {
+    fn submit(&self, plan: XTestPlan) -> Result<sophia_protocol::authority::InjectionAccepted, sophia_protocol::authority::InjectionRefusal> {
         match plan {
             XTestPlan::Key {
                 target,
@@ -543,7 +543,7 @@ impl XTestConnection {
                         end => Ok(end),
                     };
                 }
-                Err(crate::XTestInjectionRefusal::Saturated) => {
+                Err(sophia_protocol::authority::InjectionRefusal::Saturated) => {
                     if !self.gate_open() {
                         return Ok(XTestWaitEnd::Cancelled);
                     }

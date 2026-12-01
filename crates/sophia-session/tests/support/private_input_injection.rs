@@ -20,12 +20,13 @@ use super::{
     PrivateInputLifetimeOwner, PrivateInputReadiness, PrivateInputService,
 };
 use sophia_input_authority::{InstanceId, SeatBinding};
+use sophia_protocol::authority::InjectionIssueRefusal;
 use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
     DeviceId, NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile, OutputId,
     OutputTopologyEntry, OutputTopologySnapshot, Rect, SeatId, Size,
 };
-use sophia_x_authority::{XServerFrontendInjectionError, XServerFrontendInjectionPolicy};
+use sophia_x_authority::XServerFrontendInjectionPolicy;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::time::Duration;
@@ -100,7 +101,7 @@ fn a_policy_with_no_runtime_offers_no_injection() {
     let policy = PrivateInputInjectionPolicy::new();
     assert_eq!(
         policy.issue(stranger(), DeviceId::from_raw(1)).err(),
-        Some(XServerFrontendInjectionError::Unavailable),
+        Some(InjectionIssueRefusal::Unavailable),
         "an unpublished policy states an absence, not a denial"
     );
 }
@@ -134,7 +135,7 @@ fn a_service_that_has_ended_offers_no_injection() {
         // Published and live: this admission is refused on its own terms.
         assert_eq!(
             policy.issue(stranger(), DeviceId::from_raw(1)).err(),
-            Some(XServerFrontendInjectionError::Denied)
+            Some(InjectionIssueRefusal::Denied)
         );
         let outcome = handle.stop();
         assert!(outcome.failure.is_none(), "{outcome:?}");
@@ -143,7 +144,7 @@ fn a_service_that_has_ended_offers_no_injection() {
     // decide with. An absence, again, rather than a denial.
     assert_eq!(
         policy.issue(stranger(), DeviceId::from_raw(1)).err(),
-        Some(XServerFrontendInjectionError::Unavailable)
+        Some(InjectionIssueRefusal::Unavailable)
     );
     std::fs::remove_dir_all(&directory).unwrap();
 }

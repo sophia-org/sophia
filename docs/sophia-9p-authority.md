@@ -99,8 +99,16 @@ in-process path for third-party code: each authority keeps its own queues,
 bridges and recovery machinery, and the Session holds them through small
 concrete handles. t316 rebuilds this crate against the contract.
 
-Two exchanges are not yet named there. Synthetic input injection still uses
-the X authority's own policy types, and its 9P form is t320's design. Routed
+Synthetic input injection is named there in part. The answers an injector
+gives (accepted, and why issue or a request was refused) are protocol
+records. The traits that issue and drive an injector stay with the X
+authority, and no grant record exists: the X policy decides from the
+admission context, which is not an injection grant. The grant record belongs
+to the separately authorized implementation of the
+[injected input design](#injected-input-target), which is the first caller
+that would consume one.
+
+One exchange is not yet named there. Routed
 key events are built with the X core keyboard mapper and an XKB keymap
 snapshot; a protocol-neutral keymap record is undecided.
 

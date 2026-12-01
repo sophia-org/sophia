@@ -24,6 +24,7 @@ impl FrontendInput {
     }
 
     /// The frontend's own sender, for X adapters that inject through it.
+    #[cfg(feature = "native-session")]
     pub(crate) fn frontend_sender(&self) -> XAuthorityRoutedInputSender {
         self.sender.clone()
     }
