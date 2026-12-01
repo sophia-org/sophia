@@ -195,18 +195,40 @@ checks and the termination deadline.
 The latest paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks
-predate the mapped control ring. The next measurement is one 25-second
-CPU-clock capture of the shipping Session and producer on crunch. The
-package in `~/.local/state/t331/mapped-hotspots-wtHvXKDA/` passed SSH
-preflight. Its Void binaries match the paired baseline, and its Sophia
-crate sources match master at `6c99c9cab`.
+predate the mapped control ring. The November 30 capture sampled the shipping Session and producer for 25
+seconds. The Void binaries match the paired baseline, and their Sophia
+crate sources match master at `6c99c9cab`. Postflight found zero late
+slots and tty4 was restored. Perf recorded 1,400 samples. Of those, 1,398
+fell inside 1,501 completed frame intervals. Each sample contributed its
+period to one group based on its nearest identifiable project operation.
+The raw data, complete caller breakdown and archive replay are under
+`~/.local/state/t331/mapped-hotspots-wtHvXKDA/`.
 
-The reducer assigns each in-window sample to its nearest identifiable
-project operation and retains unresolved callers. Replaying the archived
-perf.data reproduced all four thread-group totals over 1,501 completed
-frame intervals. Once the new capture qualifies, use its three largest
-disjoint Session costs and their callers to choose work that can be
-removed while preserving the owning component's obligations.
+Sampled Session CPU was 742.25 µs/frame, including 694.23 on the owner,
+30.68 on validation and 17.34 on other threads. The three largest disjoint
+Session groups were:
+
+| Operation | µs/frame | Caller evidence and opportunity |
+| --- | ---: | --- |
+| Child supervision and launch custody | 96.70 | Exact-process custody polling split between request authorization (34.0) and file-authentication service (32.7). Broker, shell and WM child polling accounted for the other 30.0. |
+| Scanout preparation | 66.69 | The largest individual caller checked panel opacity (12.0). Investigate carrying an opacity result from validation of the same immutable pixels to overlay admission. |
+| Waiting and waking | 55.35 | Owner wake reception spent 35.3 in the wait call. This is CPU executing the wait path. Consolidating service visits could reduce entries. |
+
+Image and FD transport followed at 54.0 µs/frame. A further 53.4 had no
+resolved project caller. Producer CPU was 190.06 µs/frame, including
+76.69 in the mapped ring transport and 40.68 in the image adapter.
+Sampling estimates a path's cost. Any achievable saving is a fraction
+of that cost.
+
+Start with repeated shell file service. Within the file-authentication
+custody samples, 22.0 µs/frame came through the connected owner turn
+and 5.3 through content-resource service. Use the mapped-ring fixture
+to identify when those paths service the same endpoint in one owner
+visit with no intervening actionable work. Count redundant entries
+before changing dispatch. Exercise newly arrived work, peer exit and
+grant revocation between visits. Keep fresh authorization at each
+protected operation. The broker-only candidate covers a caller that
+represented 12.0 µs/frame in this capture.
 
 ### Metadata broker exit discovery
 
