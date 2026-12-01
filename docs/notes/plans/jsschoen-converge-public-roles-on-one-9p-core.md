@@ -664,9 +664,9 @@ scoped to it. The Session's per-namespace switch is shared with XTEST; the
 grants are separate. The
 [target text](../../sophia-9p-authority.md#injected-input-target) settles the
 record, admission, terminal outcome, refusal, lock, revocation, hold and key
-rules, separates what exists from required new work, and lists 36 device-free
+rules, separates what exists from required new work, and lists 39 device-free
 tests. It names the passive records that would close t321's injection clause
-at implementation and leaves the keymap separate. The first draft was revised
+at implementation and leaves the keymap separate. The draft was revised twice
 after review on the same date.
 The task stays open until niltempus reviews the decision.
 

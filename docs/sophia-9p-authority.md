@@ -259,6 +259,22 @@ outcome is recorded in the Session's journal whether or not anyone reads it.
 The time of the effect is the commit. Reading the result is a later and
 separate event and says nothing about when the effect happened.
 
+A refused write is not an outcome. It was never accepted, has no sequence and
+occupies nothing; the journal records it as a refusal. A write refused
+because the seat is locked and a record accepted before a lock and cancelled
+after it are different rows and must not be reported as the same thing.
+
+An accepted record carries a deadline stamped at acceptance. The delivery
+owner holds one decision for the record, and commit and expiry compete for it
+exactly once: whichever takes it decides, and the other finds it taken and
+does nothing. Expiry is the delivery owner's own timer and does not depend on
+the routed queue being serviced, so a stalled queue still expires its
+records. On expiry the outcome is cancelled, expired; the injector's pending
+request is released at once, with no reader's help; and the record can never
+take effect, whenever the queue later reaches it. The unread result may still
+occupy the injector's result budget until it is read or its fid is clunked.
+The interval is not chosen here.
+
 The driver may read the outcome from the fid that wrote the record:
 
 - The result is one fixed-size record: sequence, outcome, cause. A read
@@ -269,10 +285,16 @@ The driver may read the outcome from the fid that wrote the record:
   by the reply that is sent.
 - `Tflush` of a waiting read ends the read. The record and its outcome are
   unaffected and the result stays in the cell.
-- A read on a fid with nothing outstanding returns zero bytes at once. A
-  driver whose `Rwrite` was lost or flushed reads to learn which happened: a
-  result with a new sequence means the write was accepted, zero bytes means
-  it was not. It must not write the record again before it knows.
+- A read on a fid with nothing outstanding returns zero bytes at once.
+- A driver whose `Rwrite` was flushed can learn whether the write was
+  accepted only under these conditions: it reads on the same live fid that
+  wrote; it is the fid's one caller, with its requests serialized; no earlier
+  read consumed a result; and the write and its flush were ordered before the
+  read. Then a result with a new sequence means accepted and zero bytes means
+  not accepted. Outside those conditions, and always after transport loss,
+  clunk or revocation, the outcome may be unknown to the driver. Nothing
+  replays a record automatically, and a driver that writes it again accepts
+  that it may be applied twice. The journal is where an operator finds out.
 - The cell is freed when the result has been sent, or when the writing fid is
   clunked and the outcome is terminal. Clunking does not cancel an accepted
   record: the effect may still commit, the outcome goes to the journal only,
@@ -280,6 +302,29 @@ The driver may read the outcome from the fid that wrote the record:
   outcome is never delivered to another fid.
 - The unread-result budget is the cell: one result per injector, never a
   queue.
+
+The export settles reads, and the core settles sending. The result belongs
+to the open instance of the fid that wrote, not to its number: a fid clunked
+and opened again, or a new fid given a recycled number, starts with nothing
+outstanding and cannot claim the old result. The core dispatches one
+connection's requests in order, so competing reads do not race inside the
+export: the first read the export answers takes the result out of the cell,
+and any other read finds nothing outstanding. From that answer on the result
+is the core's reply, queued for the transport, and three cases differ:
+
+- A read that was still waiting when its `Tflush` arrived was never answered.
+  It took nothing and the result stays in the cell.
+- A read already answered has taken the result, whether its reply is queued
+  or partly written. A `Tflush` or a clunk arriving then does not put it
+  back. If the transport fails before the reply is whole, the driver has not
+  seen the outcome and cannot ask again.
+- The export keeps its authority guard across the transport write
+  (`Export::with_delivery`). If the grant ends while a result is partly
+  written, the guard refuses and the core closes the connection. The driver
+  is left with a broken stream and no result.
+
+In each case the outcome itself is unchanged and journaled, the effect
+happened once or not at all, and no hold cleanup waited on the read.
 
 After revocation the driver's fids answer `ESTALE`, including a waiting read.
 The record's outcome is still decided and journaled, as cancelled or, if it
@@ -355,7 +400,10 @@ and in its ledger.
 The delivery owner owns per-source holds. Each key or button a driver holds
 is recorded against that driver, that grant generation and that window, apart
 from physical state and from other drivers. A hold is a contribution to the
-target window's delivered state only:
+target window's delivered state only. This is a proposed grant semantic for
+niltempus to accept: granting a driver a namespace means that what the driver
+holds combines with physical input inside the driven window, and nowhere
+else.
 
 - it is not part of the seat's modifier state, so a physical key delivered to
   any other window is unaltered by it;
@@ -425,11 +473,11 @@ Required new work, none of it authorized here:
 - Admission with a completion that never blocks. The live X injector's
   `send_with_completion` uses a queue send that can wait; the file needs the
   reserve-then-try form above.
-- An expiry for accepted synthetic work. No enforceable one exists: the
-  six-second delivery deadline covers tracked deliveries, and a synthetic
-  record carries no delivery identity. Until one is designed and measured,
-  the only bounds on an accepted record are the commit-time checks and the
-  cancellations they produce.
+- The expiry for accepted synthetic work. Its semantics are specified under
+  *The terminal outcome*; nothing enforces one today. The six-second delivery
+  deadline covers tracked deliveries, and a synthetic record carries no
+  delivery identity. The timer, the single decision it shares with commit and
+  the interval, chosen from measurement, are new work.
 - Proof that a record stamped with an old epoch is cancelled at commit on the
   shared routed path. The stamp exists; this design did not verify the drop
   for records without a delivery identity.
@@ -506,44 +554,59 @@ Commit owner:
 21. Accept a record, destroy the window, commit: cancelled; the window's
     fids are `ESTALE` and its name is not reissued.
 22. A press completing the reserved chord is cancelled as a protected action.
+23. Accept a record and stall the routed queue past the deadline: the outcome
+    is cancelled, expired, once; the pending request is released with no
+    reader; a second write is refused only by the unread result and is
+    accepted after that is read; when the queue is serviced late the record
+    applies nothing.
 
 Two namespaces:
 
-23. The table under *Holds and provenance*, row by row, with a physical key
+24. The table under *Holds and provenance*, row by row, with a physical key
     source scripted alongside the driver: B receives no altered key, no
     repeat, no shortcut effect, no pointer grab and no cleanup event.
-24. An injected Shift held in `a` does not complete a Session or
+25. An injected Shift held in `a` does not complete a Session or
     window-manager shortcut with a physical key.
-25. An injected button held in `a` does not capture the physical pointer; a
+26. An injected button held in `a` does not capture the physical pointer; a
     physical click in `b` is delivered to `b` unchanged.
 
 Revoke, lock and cleanup:
 
-26. Closing the namespace switch ends an X caller and a 9P driver in the
+27. Closing the namespace switch ends an X caller and a 9P driver in the
     same turn.
-27. A reconnected driver, and a reissued grant on the same connection, see
+28. A reconnected driver, and a reissued grant on the same connection, see
     no earlier result and hold nothing.
-28. A write while locked is `EACCES`, nothing is enqueued and the cell is
+29. A write while locked is `EACCES`, nothing is enqueued and the cell is
     free.
-29. Holds at lock are retired; after unlock nothing is replayed and a new
+30. Holds at lock are retired; after unlock nothing is replayed and a new
     write is accepted.
-30. Physical and injected holds of one key in one window: retiring the
+31. Physical and injected holds of one key in one window: retiring the
     driver leaves the physical hold and delivers no release.
-31. Two drivers holding one key in one window: retiring one leaves the
+32. Two drivers holding one key in one window: retiring one leaves the
     other.
-32. A sole injected hold retired by revocation, by disconnect and by focus
+33. A sole injected hold retired by revocation, by disconnect and by focus
     replacement delivers one release to the original window each time.
-33. Cleanup of a revoked driver's holds succeeds with the routed queue full
+34. Cleanup of a revoked driver's holds succeeds with the routed queue full
     and with no reader.
-34. A held injected key repeats to its window only and stops at retirement.
+35. A held injected key repeats to its window only and stops at retirement.
 
 Records:
 
-35. The journal names driver, generation, namespace, window, kind and
-    terminal outcome for cases 1, 16, 20 and 28, and contains no keycode or
-    coordinate.
-36. The X injector and the 9P export report the same refusal cause for a
+36. The journal names driver, generation, namespace, window, kind and
+    terminal outcome for the accepted records of cases 1, 16, 20 and 23, and
+    contains no keycode or coordinate.
+37. The locked write of case 29 is journaled as a refusal with no sequence.
+    It is distinguishable from case 19, an accepted record cancelled after
+    the epoch advanced.
+38. The X injector and the 9P export report the same refusal cause for a
     locked seat and for a closed switch.
+39. (file, one wire test) On one connection: a write is accepted; two reads
+    are sent and one is flushed while waiting; the outcome arrives; exactly
+    one read returns the result and the other returns zero bytes or was
+    flushed; a third read returns zero bytes; the fid is clunked and its
+    number reused by a new open, whose read returns zero bytes. Repeated
+    with the connection closed while the result is partly written: the
+    journal holds the outcome once and nothing is applied twice.
 
 ## Plan 9 applications and application services
 

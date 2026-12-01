@@ -46,7 +46,9 @@ written to an application's event file directly, and nothing impersonates a
 seat device. The ingress supplies three things that exist today: the lock gate
 on synthetic input, the control-epoch stamp, and the reserved-chord refusal.
 It does not supply admission without blocking, an expiry for accepted
-synthetic work, per-source holds or target validation. Those are new work,
+synthetic work, per-source holds or target validation. The expiry's
+semantics are fixed in the target text: a deadline stamped at acceptance
+competes with commit exactly once, and an expired record never takes effect. Those are new work,
 listed in the target text, and belong to the owners named below.
 
 **The owner that commits the effect decides.** The application authority's
@@ -66,7 +68,10 @@ an injected press already holds. A key or button a driver holds is a
 contribution to that window's delivered state and to nothing else. It is not
 part of the seat's modifier state, so it cannot alter a physical key delivered
 to another window, complete a Session or window-manager shortcut, or open a
-pointer grab over physical input. The delivery owner keeps these holds in a
+pointer grab over physical input. Inside the target window an injected hold
+does combine with physical input: a physical key typed there while a driver
+holds Shift arrives shifted. That is the proposed meaning of a driver grant
+and is for niltempus to accept. The delivery owner keeps these holds in a
 ledger of its own, by driver and grant generation, and retires them when the
 grant, the focus, the epoch or the window ends. The public routed record
 carries only `Synthetic` and the common device; the source identity stays in
