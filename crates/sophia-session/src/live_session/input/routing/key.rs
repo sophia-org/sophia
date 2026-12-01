@@ -68,7 +68,7 @@
                                 discard_preempted_policy_release(&mut policy_presentation, event.seat, event.device, event.kind); continue;
                             };
                             let delivery =
-                                XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+                                AuthorityInputDeliveryId::from_raw(*next_input_delivery);
                             *next_input_delivery =
                                 next_input_delivery.checked_add(1).ok_or(
                                     "live-session input delivery ID exhausted",
@@ -78,7 +78,7 @@
                             // pressed and let the epoch close be the barrier.
                             if !route_bounded_input(
                                 input_sender,
-                                XAuthorityRoutedInput {
+                                AuthorityRoutedInput {
                                     request: sophia_protocol::RoutedInputRequest {
                                         serial: release.serial,
                                         seat: release.seat,
@@ -91,8 +91,8 @@
                                     },
                                     route_lease: None,
                                     delivery: Some(delivery),
-                                    mode: XAuthorityRoutedInputMode::Deliver,
-                                    origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                                    mode: AuthorityRoutedInputMode::Deliver,
+                                    origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
                                 },
                                 sophia_protocol::CapacityClass::TerminatingBoundary,
                                 &mut report.ingress_saturation,
@@ -369,13 +369,13 @@
                         .into());
                         }
                     }
-                let delivery = XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+                let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
                 *next_input_delivery = next_input_delivery
                     .checked_add(1)
                     .ok_or("live-session input delivery ID exhausted")?;
                 if !route_bounded_input(
                     input_sender,
-                    XAuthorityRoutedInput {
+                    AuthorityRoutedInput {
                         request: sophia_protocol::RoutedInputRequest {
                             serial: event.serial,
                             seat: event.seat,
@@ -388,8 +388,8 @@
                         },
                         route_lease: None,
                         delivery: Some(delivery),
-                        mode: XAuthorityRoutedInputMode::Deliver,
-                        origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                        mode: AuthorityRoutedInputMode::Deliver,
+                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
                     },
                     if pressed {
                         sophia_protocol::CapacityClass::Ordered

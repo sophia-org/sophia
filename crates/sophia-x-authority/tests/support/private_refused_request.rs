@@ -22,10 +22,10 @@ fn step_refused_request(fixture: &mut PreparedOrderedFixture) {
 #[test]
 fn actual_refusal_answers_its_original_delivery_and_allows_bounded_grant_reuse() {
     let durable = PrivateSettlementOwner::with_capacity(4);
-    let client = XServerFrontendClientId::from_raw(9691);
+    let client = AuthorityClientId::from_raw(9691);
     let mut fixture = prepared_ordered_fixture_with_store(client, durable.clone());
     for offset in 0..12 {
-        let id = XAuthorityInputDeliveryId::from_raw(99910 + offset);
+        let id = AuthorityInputDeliveryId::from_raw(99910 + offset);
         fixture
             .ingress
             .submit(&fixture.keeper.lease(), motion_to(fixture.surface, id))
@@ -47,10 +47,10 @@ fn actual_refusal_answers_its_original_delivery_and_allows_bounded_grant_reuse()
         private.deliver_one(None, &mut |_, _| Ok(())).unwrap();
         assert_eq!(
             cell.answer(),
-            Some(XAuthorityClientInputDelivery {
+            Some(AuthorityClientInputDelivery {
                 client,
                 delivery: id,
-                outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+                outcome: AuthorityInputDeliveryOutcome::RouteRejected,
             })
         );
         assert_eq!(durable.reserved(), Some(0));
@@ -64,10 +64,10 @@ fn actual_refusal_answers_its_original_delivery_and_allows_bounded_grant_reuse()
 fn refused_receipt_publication_keeps_the_item_and_retries_only_its_actual_outcome() {
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9692),
+        AuthorityClientId::from_raw(9692),
         durable.clone(),
     );
-    let id = XAuthorityInputDeliveryId::from_raw(99930);
+    let id = AuthorityInputDeliveryId::from_raw(99930);
     fixture
         .ingress
         .submit(&fixture.keeper.lease(), motion_to(fixture.surface, id))
@@ -99,7 +99,7 @@ fn refused_receipt_publication_keeps_the_item_and_retries_only_its_actual_outcom
     assert_eq!(charges, 1);
     assert_eq!(
         cell.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     assert!(private.terminal.undelivered.is_empty());
     assert_eq!(durable.reserved(), Some(0));
@@ -109,10 +109,10 @@ fn refused_receipt_publication_keeps_the_item_and_retries_only_its_actual_outcom
 fn refused_request_never_answers_a_replacement_delivery_with_the_same_number() {
     let durable = PrivateSettlementOwner::with_capacity(4);
     let mut fixture = prepared_ordered_fixture_with_store(
-        XServerFrontendClientId::from_raw(9693),
+        AuthorityClientId::from_raw(9693),
         durable.clone(),
     );
-    let id = XAuthorityInputDeliveryId::from_raw(99931);
+    let id = AuthorityInputDeliveryId::from_raw(99931);
     let route = motion_to(fixture.surface, id);
     fixture
         .ingress

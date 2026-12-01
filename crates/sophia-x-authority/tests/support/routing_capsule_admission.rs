@@ -16,10 +16,10 @@ fn a_capsule_for_another_connection_is_refused_before_any_byte_of_it_is_written(
     //
     // Both capsules are real: two genuinely admitted connections, each
     // pressing through the source and building its own emission.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(7641));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(7641));
     attempt_run(&mut f, 76410, 272, true);
 
-    let other = XServerFrontendClientId(7642);
+    let other = AuthorityClientId::from_raw(7642);
     let other_window = XResourceId::new(0x307642, 1);
     let (other_registration, _other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -153,7 +153,7 @@ fn a_capsule_for_another_connection_is_refused_before_any_byte_of_it_is_written(
     );
     assert_eq!(
         held.delivery().delivery(),
-        XAuthorityInputDeliveryId::from_raw(76412)
+        AuthorityInputDeliveryId::from_raw(76412)
     );
     assert_eq!(held.client(), other);
     assert!(Arc::ptr_eq(
@@ -185,7 +185,7 @@ fn a_capsule_for_another_connection_is_refused_before_any_byte_of_it_is_written(
             .expect("still held")
             .delivery()
             .delivery(),
-        XAuthorityInputDeliveryId::from_raw(76412),
+        AuthorityInputDeliveryId::from_raw(76412),
         "the first is still the one held"
     );
     assert!(in_flight.is_none());
@@ -220,7 +220,7 @@ fn a_capsule_for_another_connection_is_refused_before_any_byte_of_it_is_written(
 
 /// An admission for this client with a chosen admission id and generation.
 fn admission_with(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     admission: u64,
     generation: u64,
 ) -> sophia_protocol::ClientAdmissionContext {
@@ -252,7 +252,7 @@ fn admission_with(
 /// identity has to survive. It is not evidence that a reconnect misdelivers.
 fn replace_registration(
     private: &mut crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     replacement: sophia_protocol::ClientAdmissionContext,
     previous: sophia_protocol::ClientAdmissionId,
     // TAKEN, NOT BORROWED. A client number belongs to one exact registration
@@ -347,7 +347,7 @@ fn replace_registration(
 /// One real source-built capsule, and a replacement registration for the same
 /// client that did not exist when it was built.
 fn capsule_then_replacement(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     delivery: u64,
     replacement: sophia_protocol::ClientAdmissionContext,
 ) -> (
@@ -412,7 +412,7 @@ fn a_capsule_from_a_replaced_admission_is_refused_though_every_number_agrees() {
     // itself treats a replacement admission inside one session as a different
     // admission, and a delayed revoke naming the old one must not close the
     // new one.
-    let client = XServerFrontendClientId(7651);
+    let client = AuthorityClientId::from_raw(7651);
     let replacement = admission_with(client, 76519, ROLE_SESSION_GENERATION);
     let (runner, durable, original, cell, registration, channels, endpoint) =
         capsule_then_replacement(client, 76510, replacement);
@@ -464,7 +464,7 @@ fn a_capsule_from_a_replaced_admission_is_refused_though_every_number_agrees() {
     let held = refused.as_ref().expect("owned by this writer");
     assert_eq!(
         held.delivery().delivery(),
-        XAuthorityInputDeliveryId::from_raw(76510)
+        AuthorityInputDeliveryId::from_raw(76510)
     );
     assert!(Arc::ptr_eq(
         &cell,
@@ -489,7 +489,7 @@ fn a_capsule_from_a_replaced_registration_is_refused_though_the_admission_agrees
     // context -- same client, same admission id, same namespace, same session
     // generation. Every number on both sides is equal. What differs is the
     // registration, and that is the whole of what distinguishes them.
-    let client = XServerFrontendClientId(7661);
+    let client = AuthorityClientId::from_raw(7661);
     let (runner, durable, original, cell, registration, channels, endpoint) =
         capsule_then_replacement(client, 76610, admitted(client));
     assert_eq!(
@@ -555,7 +555,7 @@ fn a_producer_does_not_send_an_old_capsule_through_a_replacement_entry() {
     //
     // Registration/API seam, as above: nothing a client drives replaces a live
     // registration.
-    let client = XServerFrontendClientId(7681);
+    let client = AuthorityClientId::from_raw(7681);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 76810, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -615,7 +615,7 @@ fn a_producer_does_not_send_an_old_capsule_through_a_replacement_entry() {
     };
     assert_eq!(
         held.delivery(),
-        XAuthorityInputDeliveryId::from_raw(76810)
+        AuthorityInputDeliveryId::from_raw(76810)
     );
     assert!(Arc::ptr_eq(
         &cell,
@@ -639,7 +639,7 @@ fn a_producer_does_not_send_an_old_release_through_a_replacement_entry() {
     // paths have to check the row they send through.
     //
     // Registration/API seam, as elsewhere in this file.
-    let client = XServerFrontendClientId(7691);
+    let client = AuthorityClientId::from_raw(7691);
     let mut f = prepared_ordered_fixture(client);
     attempt_release(&mut f, 76910, 272);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -727,14 +727,14 @@ fn a_serving_owner_keeps_its_own_endpoint_when_its_registration_is_replaced() {
     // through a free function a caller could hand three unrelated things.
     //
     // Registration/API seam, as elsewhere in this file.
-    let client = XServerFrontendClientId(7701);
+    let client = AuthorityClientId::from_raw(7701);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77010, 272, true);
 
     // A genuinely different connection, admitted and grabbed the ordinary way,
     // with its own source-built press. Nothing about this capsule is
     // fabricated: it is what its own endpoint is owed.
-    let other = XServerFrontendClientId(7702);
+    let other = AuthorityClientId::from_raw(7702);
     let other_window = XResourceId::new(0x307702, 1);
     let (other_registration, _other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -952,7 +952,7 @@ fn a_serving_owner_keeps_its_own_endpoint_when_its_registration_is_replaced() {
     let held = owner.refused().expect("owned by this owner");
     assert_eq!(
         held.delivery().delivery(),
-        XAuthorityInputDeliveryId::from_raw(77012)
+        AuthorityInputDeliveryId::from_raw(77012)
     );
     assert_eq!(held.cause(), Some(X11OrderedAdmissionRefusal::ForeignEndpoint));
     assert!(Arc::ptr_eq(
@@ -977,7 +977,7 @@ fn a_serving_owner_keeps_its_own_endpoint_when_its_registration_is_replaced() {
             .expect("still held")
             .delivery()
             .delivery(),
-        XAuthorityInputDeliveryId::from_raw(77012)
+        AuthorityInputDeliveryId::from_raw(77012)
     );
     drop(peer);
     drop(other_registration);
@@ -992,8 +992,8 @@ fn a_serving_constructor_rejects_another_registrations_receiver() {
     // Two real prepared registrations and their actual registry-created
     // receivers. Independent origins make the mismatch unambiguous; no
     // capsule, outcome, socket traffic or production-loop scenario is staged.
-    let a=prepared_ordered_fixture(XServerFrontendClientId(7711));
-    let b=prepared_ordered_fixture(XServerFrontendClientId(7712));
+    let a=prepared_ordered_fixture(AuthorityClientId::from_raw(7711));
+    let b=prepared_ordered_fixture(AuthorityClientId::from_raw(7712));
     let private=a.runner.frontend.as_ref().unwrap();
     let endpoint_a=private.endpoint_for(&a.registration).unwrap();
     let endpoint_b=b.runner.frontend.as_ref().unwrap().endpoint_for(&b.registration).unwrap();
@@ -1028,7 +1028,7 @@ fn a_serving_constructor_rejects_another_registrations_receiver() {
 
 #[test]
 fn a_failed_serving_constructor_preserves_its_original_queued_capsule() {
-    let client=XServerFrontendClientId(7721);
+    let client=AuthorityClientId::from_raw(7721);
     let mut f=prepared_ordered_fixture(client);
     // Real admitted native press and actual original ordered queue handover.
     attempt_run(&mut f,77210,272,true);
@@ -1037,7 +1037,7 @@ fn a_failed_serving_constructor_preserves_its_original_queued_capsule() {
     assert_eq!(private.dispatch_one_press(),Some(true));
     let sender=private.broker.registry.clients.lock().unwrap().get(&client).unwrap().ordered.clone();
     let capsule=f.channels.ordered.try_recv().expect("original queue accepted the actual press");
-    assert_eq!(capsule.delivery(),XAuthorityInputDeliveryId::from_raw(77210));
+    assert_eq!(capsule.delivery(),AuthorityInputDeliveryId::from_raw(77210));
     assert_eq!(capsule.client(),client);
     assert!(Arc::ptr_eq(&original,&capsule.finalizer().unwrap().completion));
     assert!(capsule.endpoint().matches(&private.endpoint_for(&f.registration).unwrap()));
@@ -1116,8 +1116,8 @@ fn serving_owner_for(
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(f.client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(f.client.raw() + 500_000))),
+                AuthorityClientId::from_raw(f.client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(f.client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -1136,7 +1136,7 @@ fn a_close_adjudicates_the_queued_admission_before_letting_its_payload_go() {
     // (a) The disposition is an answer this close established through the
     // capsule's own finalizer, not a client-wide sweep and not a drop whose
     // consequences someone else is assumed to clean up.
-    let client = XServerFrontendClientId(7731);
+    let client = AuthorityClientId::from_raw(7731);
     let mut f = prepared_ordered_fixture(client);
     attempt_run(&mut f, 77310, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -1166,7 +1166,7 @@ fn a_close_adjudicates_the_queued_admission_before_letting_its_payload_go() {
     assert!(owner.retained_unanswered().is_empty() && owner.retained_foreign().is_empty());
     assert_eq!(
         cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected),
         "and the answer is on the admission's own completion"
     );
     // The socket really ended. Read with a deadline: a connection that was

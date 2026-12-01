@@ -129,7 +129,7 @@ pub(crate) fn run_persistent_xterm_session(
         .create_namespace(config.namespace_profile, config.x_groups.recipe_capabilities(
             socket_directories::ClientGroup::Shared, config.namespace_capabilities, &config.core_config_state.active().session.namespace_policy));
     let mut x_namespaces = std::collections::BTreeMap::from([
-        (sophia_x_authority::XServerFrontendListenerId::PRIMARY, x_namespace.id),
+        (sophia_protocol::AuthorityListenerId::PRIMARY, x_namespace.id),
     ]);
     let mut group_listeners = Vec::new();
     let group_layout = socket_directories::SocketDirectoryLayout::prepare(display_number)?;
@@ -139,13 +139,13 @@ pub(crate) fn run_persistent_xterm_session(
             .map_err(|_| "Sophia namespace registry lock was poisoned")?
             .create_namespace(NamespaceProfile::Confined, config.x_groups.recipe_capabilities(
                 socket_directories::ClientGroup::Confined(*id), NamespaceCapabilities::NONE, &config.core_config_state.active().session.namespace_policy));
-        let listener = sophia_x_authority::XServerFrontendListenerId(*id);
+        let listener = sophia_protocol::AuthorityListenerId(*id);
         x_namespaces.insert(listener, context.id);
         group_listeners.push((listener, path.clone(), context));
     }
     let xtest_listener = match config.x_groups.xtest {
-        Some(socket_directories::ClientGroup::Confined(id)) => sophia_x_authority::XServerFrontendListenerId(id),
-        _ => sophia_x_authority::XServerFrontendListenerId::PRIMARY,
+        Some(socket_directories::ClientGroup::Confined(id)) => sophia_protocol::AuthorityListenerId(id),
+        _ => sophia_protocol::AuthorityListenerId::PRIMARY,
     };
     // The lock role has a private policy namespace and no portal participation.
     // It does not join any X listener's namespace or change X admission.
@@ -287,8 +287,8 @@ pub(crate) fn run_persistent_xterm_session(
     let portal_fence = sophia_portal::execution_fence::PortalExecutionFence::default();
     let group_namespace = |group: socket_directories::ClientGroup| {
         let listener = match group {
-            socket_directories::ClientGroup::Shared => sophia_x_authority::XServerFrontendListenerId::PRIMARY,
-            socket_directories::ClientGroup::Confined(id) => sophia_x_authority::XServerFrontendListenerId(id),
+            socket_directories::ClientGroup::Shared => sophia_protocol::AuthorityListenerId::PRIMARY,
+            socket_directories::ClientGroup::Confined(id) => sophia_protocol::AuthorityListenerId(id),
         };
         x_namespaces.get(&listener).copied().ok_or("clipboard rule names an unavailable namespace")
     };
@@ -311,13 +311,13 @@ pub(crate) fn run_persistent_xterm_session(
     let (input_delivery_sender, input_delivery_receiver) = channel();
     let (route_lease_update_sender, route_lease_update_receiver) =
         sync_channel(SESSION_CONTROL_CAPACITY);
+    // A grab request rings the owner after it is queued.
     let (explicit_pointer_grab_client, explicit_pointer_grab_owner) =
-        sophia_x_authority::x_authority_explicit_pointer_grab_bridge(
+        x_frontend::pointer_grab::FrontendPointerGrabs::bridge(
             NonZeroUsize::new(SESSION_CONTROL_CAPACITY)
                 .expect("session explicit pointer-grab capacity is nonzero"),
+            owner_wake.notifier(),
         );
-    // A grab request rings the owner after it is queued.
-    explicit_pointer_grab_client.set_owner_wake(owner_wake.notifier());
     let mut broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
         XServerFrontendRouteCapacities::new(
             NonZeroUsize::new(SESSION_KEY_CAPACITY)
@@ -351,30 +351,30 @@ pub(crate) fn run_persistent_xterm_session(
         SESSION_PRESENT_PROTOCOL_CAPACITY,
         sophia_x_authority::X_PRESENT_PER_CLIENT_CAPACITY,
     );
-    let input_sender = broker.routed_input_sender();
+    let input_sender = crate::input_delivery::FrontendInput::new(broker.routed_input_sender());
     let xtest_evidence = Arc::new(x_frontend::xtest::LiveXTestEvidence::default());
     let xtest_scene = Arc::new(x_frontend::xtest::LiveXTestPointerScene::default());
     if config.admit_xtest {
         // Attached here rather than where the config was built, because the
         // sender an injector needs exists only once the broker does.
-        frontend_config = frontend_config.with_injection_policy(Arc::new(
-            x_frontend::xtest::LiveXTestInjectionPolicy {
-                namespace: xtest_namespace,
-                seat: SeatId::from_raw(SESSION_SEAT_RAW),
-                device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),
-                sender: input_sender.clone(),
-                evidence: Arc::clone(&xtest_evidence),
-                scene: Arc::clone(&xtest_scene),
-            },
-        )
-            as Arc<dyn sophia_x_authority::XServerFrontendInjectionPolicy>);
+        frontend_config = x_frontend::xtest::LiveXTestInjectionPolicy {
+            namespace: xtest_namespace,
+            seat: SeatId::from_raw(SESSION_SEAT_RAW),
+            device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),
+            sender: input_sender.frontend_sender(),
+            evidence: Arc::clone(&xtest_evidence),
+            scene: Arc::clone(&xtest_scene),
+        }
+        .install(frontend_config);
     }
     // The raw sender would return the frontend to its polling service.
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();
-    let control_sender = broker.control_router();
-    let raster_sender = broker.raster_router();
-    let protocol_router = broker.protocol_router();
-    let present_clock_router = broker.present_clock_router();
+    let control_sender = crate::session_control::FrontendControl::new(broker.control_router());
+    let raster_sender = x_frontend::raster::FrontendRaster::new(broker.raster_router());
+    let protocol_router =
+        x_frontend::presentation::FrontendPresentation::new(broker.protocol_router());
+    let present_clock_router =
+        x_frontend::present_clock::FrontendPresentClock::new(broker.present_clock_router());
     let (service_command_sender, service_command_receiver) = sync_channel(1);
     let service_command_sender =
         sophia_wake::SignalSender::new(service_command_sender, frontend_service_wake);
@@ -472,13 +472,10 @@ pub(crate) fn run_persistent_xterm_session(
             .validate()
             .map_err(|error| format!("invalid --inject-output-size topology: {error:?}"))?;
         let (ack_sender, ack_receiver) = sync_channel(1);
-        service_command_sender.send(XServerFrontendServiceCommand::UpdateOutputTopology {
-            snapshot,
-            acknowledgement: ack_sender,
-        })?;
+        FrontendService::new(&service_command_sender).update_output_topology(snapshot, ack_sender)?;
         let outcome = ack_receiver.recv_timeout(Duration::from_secs(1))?;
         let notifications = match outcome {
-            sophia_x_authority::XAuthorityOutputUpdateOutcome::Applied {
+            sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                 notifications, ..
             } => notifications,
             outcome => {
@@ -615,7 +612,7 @@ pub(crate) fn run_persistent_xterm_session(
             route_lease_updates: &route_lease_update_receiver,
             route_lease_releases: &route_lease_release_sender,
             explicit_pointer_grabs: &explicit_pointer_grab_owner,
-            frontend_service: &service_command_sender,
+            frontend_service: FrontendService::new(&service_command_sender),
             metadata_candidates: &metadata_candidate_receiver,
             owner_wake: &owner_wake,
         },
@@ -676,7 +673,7 @@ pub(crate) fn run_persistent_xterm_session(
     // leave a bounded burst in the Engine ingress queue; killing xterm first
     // turns that normal shutdown backlog into a client-queue disconnect.
     let intake_status =
-        match service_command_sender.send(XServerFrontendServiceCommand::StopAccepting) {
+        match FrontendService::new(&service_command_sender).send(AuthorityServiceCommand::StopAccepting) {
             Ok(()) => "requested",
             Err(_) => "already_stopped",
         };
@@ -690,7 +687,7 @@ pub(crate) fn run_persistent_xterm_session(
         outer_cleanup_failures.push(format!("session client cleanup failed: {error}"));
     }
     let cancellation_status =
-        match service_command_sender.send(XServerFrontendServiceCommand::StopAndDisconnect) {
+        match FrontendService::new(&service_command_sender).send(AuthorityServiceCommand::StopAndDisconnect) {
             Ok(()) => "requested",
             Err(_) => "already_stopped",
         };

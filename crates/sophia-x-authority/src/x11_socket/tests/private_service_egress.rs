@@ -9,7 +9,7 @@ struct RasterFixture {
     surface: SurfaceId,
     generation: u64,
     transaction: TransactionId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 fn saw_draw_wait(seen: &SeenTelemetry, from: usize, drawn: RasterFixture) -> bool {
@@ -24,7 +24,7 @@ fn saw_draw_wait(seen: &SeenTelemetry, from: usize, drawn: RasterFixture) -> boo
 /// no evidence of present backpressure. Do not drain after observing this.
 fn draw_and_learn_surface(
     client: &mut UnixStream,
-    transactions: &Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: &Receiver<AuthorityObservedTransactionBatch>,
     seen: &SeenTelemetry,
 ) -> RasterFixture {
     let window: u32 = 0x0020_0d01;
@@ -74,7 +74,7 @@ fn raster_requirement_for(drawn: RasterFixture) -> sophia_protocol::SurfaceRaste
 #[test]
 fn a_raster_fixture_requires_a_fresh_wait_from_its_own_client_and_later_ticket() {
     let drawn = RasterFixture { surface: SurfaceId::new(1, 1), generation: 7,
-        transaction: TransactionId::from_raw(8), client: XServerFrontendClientId::from_raw(1) };
+        transaction: TransactionId::from_raw(8), client: AuthorityClientId::from_raw(1) };
     let event = |client, ticket| XAuthorityBackpressureTelemetry {
         kind: XAuthorityBackpressureTelemetryKind::Wait, client: Some(client),
         transaction: TransactionId::from_raw(ticket), waited: Duration::ZERO, failure: None,
@@ -83,7 +83,7 @@ fn a_raster_fixture_requires_a_fresh_wait_from_its_own_client_and_later_ticket()
     let from = 1;
     assert!(!saw_draw_wait(&seen, from, drawn), "historical wait is not proof");
     seen.lock().unwrap().push(event(drawn.client, 8));
-    seen.lock().unwrap().push(event(XServerFrontendClientId::from_raw(2), 10));
+    seen.lock().unwrap().push(event(AuthorityClientId::from_raw(2), 10));
     assert!(!saw_draw_wait(&seen, from, drawn), "old ticket or another client is not proof");
     seen.lock().unwrap().push(event(drawn.client, 10));
     assert!(saw_draw_wait(&seen, from, drawn));
@@ -512,7 +512,7 @@ fn a_cancelled_submission_keeps_its_batch_in_the_slot() {
     // A DIRECT EGRESS SEAM, labelled as such. Cancellation is already
     // published when the submission is attempted; the wait ends, the
     // envelope and its batch stay where the owner can reach them.
-    let (transaction_sender, transactions) = sync_channel::<XAuthorityObservedTransactionBatch>(1);
+    let (transaction_sender, transactions) = sync_channel::<AuthorityObservedTransactionBatch>(1);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let egress = XAuthorityOrderedEgress::new(
         transaction_sender,
@@ -521,7 +521,7 @@ fn a_cancelled_submission_keeps_its_batch_in_the_slot() {
     );
     // A batch with nothing in it but its identity: the seam is about custody
     // of the envelope, not about what the batch carries.
-    let batch = XAuthorityObservedTransactionBatch {
+    let batch = AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

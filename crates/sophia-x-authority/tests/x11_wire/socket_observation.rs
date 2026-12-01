@@ -557,7 +557,7 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
     let batch = std::iter::from_fn(|| receiver.try_recv().ok())
         .find(|batch| !batch.transactions.is_empty())
         .expect("present transaction batch");
-    assert_eq!(batch.client.map(XServerFrontendClientId::raw), Some(1));
+    assert_eq!(batch.client.map(AuthorityClientId::raw), Some(1));
     assert_eq!(batch.transaction, TransactionId::from_raw(2));
     assert_eq!(batch.transactions.len(), 1);
     assert_eq!(
@@ -565,11 +565,11 @@ fn x11_core_socket_channel_sees_sophia_present_transaction_batch() {
         TransactionId::from_raw(2)
     );
     let surface = batch.transactions[0].surface;
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     assert!(batch.surface_routes.is_empty());
     routes.observe(&batch).unwrap();
     assert!(routes.is_empty());
-    routes.observe(&XAuthorityObservedTransactionBatch {
+    routes.observe(&AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),
@@ -793,7 +793,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     assert_ne!(routes[0].0, routes[1].0);
     for (index, (_, surface)) in routes.iter().copied().enumerate() {
         input_sender
-            .send(XAuthorityRoutedInput {
+            .send(AuthorityRoutedInput {
                 request: RoutedInputRequest {
                     serial: 20 + index as u64,
                     seat: SeatId::from_raw(1),
@@ -809,8 +809,8 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
                 },
                 route_lease: None,
                 delivery: None,
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: AuthorityRoutedInputOrigin::Physical,
             })
             .unwrap();
     }
@@ -822,7 +822,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         0x0020_0701
     );
     input_sender
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 30,
                 seat: SeatId::from_raw(1),
@@ -838,8 +838,8 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             },
             route_lease: None,
             delivery: None,
-            mode: XAuthorityRoutedInputMode::Repeat,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            mode: AuthorityRoutedInputMode::Repeat,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .unwrap();
     let first_repeat = read_x_record(&mut first);
@@ -858,9 +858,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     );
     for (index, (client, surface)) in routes.iter().copied().enumerate() {
         control_sender
-            .send(XAuthorityClientControlCommand {
+            .send(AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::ConfigureSurface {
+                command: AuthorityControlCommand::ConfigureSurface {
                     transaction: TransactionId::from_raw(88 + index as u64),
                     surface,
                     geometry: Rect {
@@ -882,13 +882,13 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         );
     }
     for (index, (client, surface)) in routes.iter().copied().enumerate() {
-        assert!(acknowledgements.contains(&XAuthorityClientControlAck {
+        assert!(acknowledgements.contains(&AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::ConfigureSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::ConfigureSurface,
                 transaction: TransactionId::from_raw(88 + index as u64),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         }));
     }
@@ -934,9 +934,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         height: 201,
     };
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first_client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(100),
                 surface: first_surface,
                 geometry: moved,
@@ -949,7 +949,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     let move_present = read_x_reply(&mut first, XByteOrder::LittleEndian);
     assert_eq!(move_present[0], 35, "Present must precede core configure");
@@ -963,9 +963,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     assert_eq!(read_i16(XByteOrder::LittleEndian, &move_core[18..20]), 81);
 
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first_client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(101),
                 surface: first_surface,
                 geometry: moved,
@@ -978,7 +978,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     first
         .set_read_timeout(Some(Duration::from_millis(100)))
@@ -1302,7 +1302,7 @@ fn routed_service_applies_topology_update_and_notifies_randr_subscriber() {
         .unwrap();
     assert_eq!(
         ack_receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
-        XAuthorityOutputUpdateOutcome::Applied {
+        AuthorityOutputUpdateOutcome::Applied {
             generation: 2,
             notifications: 4,
         }

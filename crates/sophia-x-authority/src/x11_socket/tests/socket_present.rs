@@ -4,23 +4,23 @@
 
 #[test]
 fn routed_control_discards_another_clients_command_and_labels_its_ack() {
-    let first = XServerFrontendClientId(1);
-    let second = XServerFrontendClientId(2);
+    let first = AuthorityClientId::from_raw(1);
+    let second = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(44, 1);
     let (command_sender, command_receiver) = sync_channel(2);
     let (ack_sender, ack_receiver) = sync_channel(1);
-    let command = XAuthorityControlCommand::FocusSurface {
+    let command = AuthorityControlCommand::FocusSurface {
         transaction: TransactionId::from_raw(7),
         surface,
     };
     command_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: second,
             command,
         })
         .unwrap();
     command_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first,
             command,
         })
@@ -39,16 +39,16 @@ fn routed_control_discards_another_clients_command_and_labels_its_ack() {
         channels.recv_timeout(first).unwrap().authority_command(),
         Some(command)
     );
-    let acknowledgement = XAuthorityControlAck {
+    let acknowledgement = AuthorityControlAck {
         kind: command.kind(),
         transaction: command.transaction(),
         surface: command.surface(),
-        outcome: XAuthorityControlOutcome::Delivered,
+        outcome: AuthorityControlOutcome::Delivered,
     };
     channels.send_ack_for(first, acknowledgement, None).unwrap();
     assert_eq!(
         ack_receiver.recv().unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client: first,
             acknowledgement,
         }
@@ -57,7 +57,7 @@ fn routed_control_discards_another_clients_command_and_labels_its_ack() {
 
 #[test]
 fn route_broker_delivers_to_the_registered_client_only() {
-    let client = XServerFrontendClientId(9);
+    let client = AuthorityClientId::from_raw(9);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(2).unwrap());
     let (registration, channels) = broker.registry.register_client(client).unwrap();
     let input = XAuthorityInputEvent::Key(XAuthorityKeyEvent {
@@ -67,7 +67,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         modifiers_after: 0,
         time_msec: 3,
     });
-    let command = XAuthorityControlCommand::FocusSurface {
+    let command = AuthorityControlCommand::FocusSurface {
         transaction: TransactionId::from_raw(8),
         surface: SurfaceId::new(45, 1),
     };
@@ -92,7 +92,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         .unwrap();
     broker
         .control_sender()
-        .send(XAuthorityClientControlCommand { client, command })
+        .send(AuthorityClientControlCommand { client, command })
         .unwrap();
 
     assert_eq!(broker.route_pending(), Ok(2));
@@ -117,11 +117,11 @@ fn route_broker_delivers_to_the_registered_client_only() {
         channels.control.recv().unwrap().authority_command(),
         Some(command)
     );
-    let acknowledgement = XAuthorityControlAck {
+    let acknowledgement = AuthorityControlAck {
         kind: command.kind(),
         transaction: command.transaction(),
         surface: command.surface(),
-        outcome: XAuthorityControlOutcome::Delivered,
+        outcome: AuthorityControlOutcome::Delivered,
     };
     let channels = X11ControlChannels::ClientBound {
         receiver: channels.control,
@@ -135,7 +135,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         broker
             .recv_control_ack_timeout(Duration::from_millis(1))
             .unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client,
             acknowledgement,
         }
@@ -168,7 +168,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
 #[test]
 fn clearing_old_present_selection_preserves_active_window_feedback() {
     let namespace = NamespaceId::from_raw(10);
-    let client = XServerFrontendClientId(9);
+    let client = AuthorityClientId::from_raw(9);
     let surface = SurfaceId::new(11, 1);
     let bootstrap_window = XResourceId::new(0x200009, 1);
     let bootstrap_event = XResourceId::new(0x20000d, 1);
@@ -214,7 +214,7 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
             transaction,
             1_188_203,
             7_668_086,
-            XPresentCompletionMode::Flip,
+            AuthorityPresentCompletionMode::Flip,
         ),
         Ok(true)
     );
@@ -228,7 +228,7 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
             ust: 1_188_203,
             msc: 7_668_086,
             kind: 0,
-            mode: XPresentCompletionMode::Flip as u8,
+            mode: AuthorityPresentCompletionMode::Flip as u8,
         }
     );
     assert_eq!(broker.route_present_idle(transaction), Ok(true));
@@ -248,7 +248,7 @@ fn clearing_old_present_selection_preserves_active_window_feedback() {
 #[test]
 fn present_feedback_reaches_every_matching_event_selection() {
     let namespace = NamespaceId::from_raw(10);
-    let client = XServerFrontendClientId(10);
+    let client = AuthorityClientId::from_raw(10);
     let surface = SurfaceId::new(12, 1);
     let window = XResourceId::new(0x300010, 1);
     let first_event = XResourceId::new(0x300014, 1);
@@ -273,7 +273,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
         Ok(true)
     );
     for event_id in [first_event, second_event] {
@@ -303,7 +303,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
         .unwrap();
     drop(registration);
     assert_eq!(
-        broker.route_present_complete(disconnected, 30, 40, XPresentCompletionMode::Flip,),
+        broker.route_present_complete(disconnected, 30, 40, AuthorityPresentCompletionMode::Flip,),
         Ok(false)
     );
 }
@@ -311,7 +311,7 @@ fn present_feedback_reaches_every_matching_event_selection() {
 #[test]
 fn present_protocol_capacity_covers_both_lifecycle_phases() {
     let namespace = NamespaceId::from_raw(11);
-    let client = XServerFrontendClientId(11);
+    let client = AuthorityClientId::from_raw(11);
     let surface = SurfaceId::new(13, 1);
     let window = XResourceId::new(0x310010, 1);
     let event = XResourceId::new(0x310014, 1);
@@ -342,7 +342,7 @@ fn present_protocol_capacity_covers_both_lifecycle_phases() {
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Copy),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Copy),
         Ok(true)
     );
     assert_eq!(broker.route_present_idle(transaction), Ok(true));
@@ -351,8 +351,8 @@ fn present_protocol_capacity_covers_both_lifecycle_phases() {
 
 #[test]
 fn present_configure_selection_uses_only_masked_matching_windows() {
-    let client = XServerFrontendClientId(11);
-    let other_client = XServerFrontendClientId(12);
+    let client = AuthorityClientId::from_raw(11);
+    let other_client = AuthorityClientId::from_raw(12);
     let window = XResourceId::new(0x400010, 1);
     let other_window = XResourceId::new(0x400011, 1);
     let configure = XResourceId::new(0x400014, 1);
@@ -389,8 +389,8 @@ fn present_configure_selection_uses_only_masked_matching_windows() {
 
 #[test]
 fn client_addressed_input_queue_saturation_does_not_fail_the_broker() {
-    let stalled = XServerFrontendClientId(10);
-    let healthy = XServerFrontendClientId(11);
+    let stalled = AuthorityClientId::from_raw(10);
+    let healthy = AuthorityClientId::from_raw(11);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
     let (_stalled_registration, _stalled_channels) =
         broker.registry.register_client(stalled).unwrap();
@@ -476,8 +476,8 @@ fn present_feedback_reaches_the_client_that_subscribed_not_the_one_that_presente
     // withheld here is not an error the client can see -- it is a client that
     // never draws again.
     let namespace = NamespaceId::from_raw(61);
-    let owner = XServerFrontendClientId::from_raw(1);
-    let watcher = XServerFrontendClientId::from_raw(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let watcher = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(41, 1);
     let window = XResourceId::new(0x300020, 1);
     let event_id = XResourceId::new(0x400021, 1);
@@ -501,7 +501,7 @@ fn present_feedback_reaches_the_client_that_subscribed_not_the_one_that_presente
         .unwrap();
 
     assert_eq!(
-        broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     assert!(
@@ -524,8 +524,8 @@ fn a_present_from_a_client_that_did_not_create_the_window_is_admitted() {
     // Mesa blocks on the feedback -- requiring creator == presenter here
     // silently locked out every client that splits the two.
     let namespace = NamespaceId::from_raw(62);
-    let owner = XServerFrontendClientId::from_raw(1);
-    let presenter = XServerFrontendClientId::from_raw(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let presenter = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(51, 1);
     let window = XResourceId::new(0x300030, 1);
     let event_id = XResourceId::new(0x400031, 1);
@@ -550,7 +550,7 @@ fn a_present_from_a_client_that_did_not_create_the_window_is_admitted() {
         .expect("the window decides the surface; the presenter need not own it");
 
     assert_eq!(
-        broker.route_present_complete(transaction, 11, 21, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 11, 21, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     assert!(matches!(
@@ -568,7 +568,7 @@ fn a_present_from_a_client_that_did_not_create_the_window_is_admitted() {
 #[test]
 fn a_present_to_a_window_without_a_route_names_the_window() {
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(8).unwrap());
-    let presenter = XServerFrontendClientId::from_raw(2);
+    let presenter = AuthorityClientId::from_raw(2);
     let (_registration, _channels) = broker.registry.register_client(presenter).unwrap();
     let window = XResourceId::new(0x300040, 1);
 
@@ -592,8 +592,8 @@ fn a_notify_msc_at_or_behind_the_clock_answers_immediately() {
     // Mesa blocks on this answer. Before any frame completes the clock reads
     // zero, which is exactly the case the vsync probe exercises: target zero.
     let namespace = NamespaceId::from_raw(63);
-    let owner = XServerFrontendClientId::from_raw(1);
-    let watcher = XServerFrontendClientId::from_raw(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let watcher = AuthorityClientId::from_raw(2);
     let surface = SurfaceId::new(52, 1);
     let window = XResourceId::new(0x300050, 1);
     let event_id = XResourceId::new(0x400051, 1);
@@ -633,7 +633,7 @@ fn a_notify_msc_at_or_behind_the_clock_answers_immediately() {
 #[test]
 fn a_notify_msc_ahead_of_the_clock_waits_for_a_completion_to_ripen() {
     let namespace = NamespaceId::from_raw(64);
-    let owner = XServerFrontendClientId::from_raw(1);
+    let owner = AuthorityClientId::from_raw(1);
     let surface = SurfaceId::new(53, 1);
     let window = XResourceId::new(0x300060, 1);
     let event_id = XResourceId::new(0x300061, 1);
@@ -666,7 +666,7 @@ fn a_notify_msc_ahead_of_the_clock_waits_for_a_completion_to_ripen() {
         .queue_present(transaction, owner, window, pixmap, 5, None, false)
         .unwrap();
     assert_eq!(
-        broker.route_present_complete(transaction, 100, 42, XPresentCompletionMode::Flip),
+        broker.route_present_complete(transaction, 100, 42, AuthorityPresentCompletionMode::Flip),
         Ok(true),
     );
     let mut kinds = Vec::new();

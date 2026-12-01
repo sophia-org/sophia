@@ -75,6 +75,33 @@ input authority. Metadata stays at the frontend/broker boundary and is not
 included in the WM's filesystem view. A common codec or executable must not
 merge blind policy with metadata-bearing protection domains.
 
+## The authority contract
+
+An application authority reaches Engine through one seam: the records in
+`sophia_protocol::authority`. The X authority is their first implementor, and
+this frontend targets the same records. Nothing else crosses.
+
+The authority sends observed transaction batches with their surface routes,
+metadata and presentation observations, dma-buf and fence registrations, CPU
+buffer updates, metadata candidates, route lease updates and explicit pointer
+grab requests. The Session sends routed input with its origin, client control
+commands, service commands, output topology and allocation preference updates,
+lease releases, grab responses, present clock samples and presentation
+outcomes. Acknowledgements, input delivery receipts and delivery tickets
+return under the same names. The client surface routes table, which tells the
+Session which client owns a surface, is part of the contract because it reads
+only these records.
+
+The records are passive data. The contract adds no trait and opens no
+in-process path for third-party code: each authority keeps its own queues,
+bridges and recovery machinery, and the Session holds them through small
+concrete handles. t316 rebuilds this crate against the contract.
+
+Two exchanges are not yet named there. Synthetic input injection still uses
+the X authority's own policy types, and its 9P form is t320's design. Routed
+key events are built with the X core keyboard mapper and an XKB keymap
+snapshot; a protocol-neutral keymap record is undecided.
+
 ## File API design space
 
 The following is illustrative. Allocation syntax, formats, IDs, open/close

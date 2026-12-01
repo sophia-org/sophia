@@ -266,11 +266,11 @@ fn x11_image_text_updates_bounded_xrgb_cpu_pixels() {
     let response = result.response.unwrap();
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
     assert_eq!(response.transactions.len(), 1);
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("first CPU buffer update must replace the buffer");
     };
-    assert_eq!(snapshot.drawable, XResourceId::new(0x220801, 1));
+    assert_eq!(XResourceId { local: snapshot.drawable }, XResourceId::new(0x220801, 1));
     assert_eq!(
         snapshot.size,
         Size {

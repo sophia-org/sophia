@@ -8,12 +8,12 @@ use sophia_protocol::{
 };
 
 use crate::{
-    ClipboardSelectionDispatch, ClipboardSelectionExecutionError,
+    AuthorityCpuBufferUpdate, ClipboardSelectionDispatch, ClipboardSelectionExecutionError,
     ClipboardSelectionExecutionOutcome, ClipboardSelectionFailureRequest,
     ClipboardSelectionHandoff, ClipboardSelectionNotify, ClipboardSelectionProxy,
     ClipboardSourcePayload, ClipboardTextProperty, PendingClipboardSelection, X_ATOM_ATOM,
-    X_ATOM_NONE, XAtomTable, XAuthorityCpuBufferUpdate, XAuthorityPortalCommand,
-    XAuthorityRasterCommand, XAuthorityRasterStore, XAuthorityRequestKind, XAuthorityRequestPacket,
+    X_ATOM_NONE, XAtomTable, XAuthorityPortalCommand, XAuthorityRasterCommand,
+    XAuthorityRasterStore, XAuthorityRequestKind, XAuthorityRequestPacket,
     XAuthorityResponsePacket, XAuthorityRuntimeError, XAuthoritySelectionArtifact, XByteOrder,
     XDrawingUpdate, XFontHandle, XGraphicsContextTable, XGraphicsContextValues, XOwnedTextDraw,
     XPoint, XPropertyChange, XPropertyMode, XPropertyTable, XPutImageSemantics, XRasterPoint,
@@ -307,7 +307,7 @@ pub struct XAuthorityRuntime {
     color_allocations: BTreeMap<(NamespaceId, u64, crate::XResourceId), [BTreeMap<u8, u64>; 3]>,
     glx_contexts: BTreeMap<crate::XResourceId, (NamespaceId, u32, bool)>,
     glx_drawables: BTreeMap<crate::XResourceId, XGlxDrawableRecord>,
-    last_cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    last_cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     /// The last accepted CPU Present's window generation, handle and CPU
     /// generation. A patch is precise only against this exact predecessor;
     /// an intervening draw or DMA-BUF Present invalidates the proof.
@@ -579,13 +579,13 @@ impl XAuthorityRuntime {
     /// dispatch. A surface transaction may publish multiple density variants,
     /// so dispatch ownership is a bounded ordered collection rather than a
     /// singleton side channel.
-    pub fn take_cpu_buffer_updates(&mut self) -> Vec<XAuthorityCpuBufferUpdate> {
+    pub fn take_cpu_buffer_updates(&mut self) -> Vec<AuthorityCpuBufferUpdate> {
         core::mem::take(&mut self.last_cpu_buffer_updates)
     }
 
     /// Compatibility accessor for direct runtime tests and single-buffer
     /// callers. Production dispatch uses [`Self::take_cpu_buffer_updates`].
-    pub fn take_cpu_buffer_update(&mut self) -> Option<XAuthorityCpuBufferUpdate> {
+    pub fn take_cpu_buffer_update(&mut self) -> Option<AuthorityCpuBufferUpdate> {
         if self.last_cpu_buffer_updates.is_empty() {
             None
         } else {

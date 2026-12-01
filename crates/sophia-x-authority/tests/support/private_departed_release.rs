@@ -6,7 +6,7 @@
 /// presume; this presumes, and says so when it is wrong.
 #[cfg(unix)]
 impl XAuthorityOrderedDelivery {
-    pub(crate) fn delivery(&self) -> XAuthorityInputDeliveryId {
+    pub(crate) fn delivery(&self) -> AuthorityInputDeliveryId {
         self.admitted_delivery()
             .expect("this control assembled an admitted capsule")
     }
@@ -57,27 +57,27 @@ fn owes_after_termination(mut custody: PrivateDeliveryCustody) -> bool {
 fn an_unadmitted_custody_is_answered_through_its_own_cell_once() {
     let (deliveries, _receipts) = std::sync::mpsc::channel();
     let recovery = InputRecovery::new(4, Some(deliveries), Arc::default());
-    let client = XServerFrontendClientId::from_raw(7);
+    let client = AuthorityClientId::from_raw(7);
     let custody = PrivateDeliveryCustody::unadmitted(1);
     let finalizer = custody
         .finalizer(&recovery, None, client)
         .expect("an unadmitted custody has something to answer for it");
     assert_eq!(
-        finalizer.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        finalizer.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Answered
     );
     assert_eq!(
         custody.writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
     // A second answer for one write is a contradiction; the first stands.
     assert_eq!(
-        finalizer.finalize(XAuthorityInputDeliveryOutcome::WriteFailed),
+        finalizer.finalize(AuthorityInputDeliveryOutcome::WriteFailed),
         PrivateAdjudication::AlreadyAnswered
     );
     assert_eq!(
         custody.writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
     // Settled only once nothing is pending and no attempt is out.
     assert!(custody.writer_settled());
@@ -247,7 +247,7 @@ fn a_departed_sources_release_reaches_its_recipient_and_settles_through_its_own_
         f.runner.frontend().terminal.settling[0]
             .custody
             .writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
     drive_until(&mut f, 16, "the receipt settling the debt", |step| {
         matches!(
@@ -295,7 +295,7 @@ fn a_departed_sources_release_to_a_gone_recipient_finishes_after_a_failed_write(
         f.runner.frontend().terminal.settling[0]
             .custody
             .writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed)
+        Some(AuthorityInputDeliveryOutcome::WriteFailed)
     );
     // A FAILED WRITE IS NOT PROOF EITHER WAY, so the debt stays owed and the
     // capsule is never sent again -- exactly as for a requested release.
@@ -331,7 +331,7 @@ fn a_departed_sources_release_to_a_gone_recipient_finishes_after_a_failed_write(
     assert!(release.custody.recipient_termination);
     assert_eq!(
         release.custody.writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "the failed answer stands; termination is recorded beside it"
     );
     assert!((0..8).any(|_| private.terminal.dispose_live_native_one()));
@@ -373,7 +373,7 @@ fn a_departed_sources_release_to_a_gone_recipient_finishes_when_never_enqueued()
     assert_eq!(release.custody.dispatch, PrivateDispatchPhase::Unrepeatable);
     assert_eq!(
         release.custody.writer_outcome(),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected)
     );
     assert!(!release.owes_delivery_attempt());
     assert!((0..8).any(|_| private.terminal.dispose_live_native_one()));

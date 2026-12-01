@@ -8,11 +8,11 @@
 
 #[test]
 fn a_joining_press_binds_the_recipient_its_hold_reached_not_the_new_target() {
-    let client = XServerFrontendClientId(1003);
+    let client = AuthorityClientId::from_raw(1003);
     let surface = SurfaceId::new(1003, 1);
     let namespace = NamespaceId::from_raw(client.raw());
-    let first = XAuthorityInputDeliveryId::from_raw(10031);
-    let second = XAuthorityInputDeliveryId::from_raw(10032);
+    let first = AuthorityInputDeliveryId::from_raw(10031);
+    let second = AuthorityInputDeliveryId::from_raw(10032);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, registration, durable, selections: _, window: _,
@@ -54,7 +54,7 @@ fn a_joining_press_binds_the_recipient_its_hold_reached_not_the_new_target() {
     // the implicit grab this press took, but A can release its own first --
     // so the owner ungrabs and B grabs, and a fresh resolution of this button
     // now genuinely reaches a different client than the press did.
-    let owner = XServerFrontendClientId(1004);
+    let owner = AuthorityClientId::from_raw(1004);
     let (owner_registration, owner_channels) = private
         .broker
         .registry
@@ -147,7 +147,7 @@ fn a_joining_press_binds_the_recipient_its_hold_reached_not_the_new_target() {
 /// What the ledger records about one delivery's claim lifetime.
 fn claim_state(
     private: &crate::PrivateXServerFrontend,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> (bool, bool) {
     let held = private
         .broker
@@ -162,9 +162,9 @@ fn claim_state(
 
 #[test]
 fn a_refusal_before_the_effect_resolves_the_claim_as_having_applied_nothing() {
-    let client = XServerFrontendClientId(1101);
+    let client = AuthorityClientId::from_raw(1101);
     let surface = SurfaceId::new(1101, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1101);
+    let delivery = AuthorityInputDeliveryId::from_raw(1101);
     let mut fixture = ordered_ingress_fixture(client, surface);
     fixture
         .ingress
@@ -213,8 +213,8 @@ fn an_established_fact_is_reported_even_when_something_may_have_applied() {
     // connection is not undone by an effect having occurred, and returning on
     // the same check left such a delivery deferred and then discarded --
     // answered to nobody, ever.
-    let client = XServerFrontendClientId(1103);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1103);
+    let client = AuthorityClientId::from_raw(1103);
+    let delivery = AuthorityInputDeliveryId::from_raw(1103);
     let (recovery, receipts) = claim_fixture(delivery);
     recovery.register(client, None).unwrap();
     assert_eq!(recovery.claim_execution(Some(delivery)), ExecutionClaim::Claimed);
@@ -222,7 +222,7 @@ fn an_established_fact_is_reported_even_when_something_may_have_applied() {
 
     // The recipient's connection ends while the claim is held.
     recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .unwrap();
     assert!(
         receipts.try_recv().is_err(),
@@ -237,7 +237,7 @@ fn an_established_fact_is_reported_even_when_something_may_have_applied() {
         .expect("an established termination is still reported");
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(receipt.client, client);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::ClientDisconnected);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::ClientDisconnected);
 }
 
 #[test]
@@ -245,11 +245,11 @@ fn a_cancellation_deferred_by_binding_under_a_claim_stands_when_nothing_applied(
     // Recovery API composition, not the private consumer: that consumer now
     // rejects a closing recipient before binding. A race after recipient
     // validation still requires this claim/bind arbitration to remain correct.
-    let client = XServerFrontendClientId(1102);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1102);
+    let client = AuthorityClientId::from_raw(1102);
+    let delivery = AuthorityInputDeliveryId::from_raw(1102);
     let (recovery, receipts) = claim_fixture(delivery);
     recovery.register(client, None).unwrap();
-    recovery.disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected).unwrap();
+    recovery.disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected).unwrap();
     assert_eq!(recovery.claim_execution(Some(delivery)), ExecutionClaim::Claimed);
     assert!(!recovery.bind(Some(delivery), client).unwrap());
     assert!(receipts.try_recv().is_err(), "the claim defers this exact binding cancellation");
@@ -258,14 +258,14 @@ fn a_cancellation_deferred_by_binding_under_a_claim_stands_when_nothing_applied(
     let receipt = receipts.try_recv().expect("no application means the deferred cancellation stands");
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(receipt.client, client);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::ClientDisconnected);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::ClientDisconnected);
     recovery.resolve_claim(Some(delivery), false);
     assert!(receipts.try_recv().is_err(), "resolution cannot publish twice");
 }
 
 #[test]
 fn a_claim_is_given_back_even_when_the_ledger_cannot_be_read() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(4004);
+    let delivery = AuthorityInputDeliveryId::from_raw(4004);
     let (recovery, receipts) = claim_fixture(delivery);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -307,13 +307,13 @@ fn a_claim_is_given_back_even_when_the_ledger_cannot_be_read() {
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
+        AuthorityInputDeliveryOutcome::EpochRevoked
     );
 }
 
 #[test]
 fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(4005);
+    let delivery = AuthorityInputDeliveryId::from_raw(4005);
     let (recovery, receipts) = claim_fixture(delivery);
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -357,9 +357,9 @@ fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
     // at all, which is the opposite failure.
     recovery
         .finish(
-            XServerFrontendClientId(1),
+            AuthorityClientId::from_raw(1),
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::Flushed,
+            AuthorityInputDeliveryOutcome::Flushed,
         )
         .expect("the ledger to be readable");
     assert_eq!(
@@ -367,7 +367,7 @@ fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
             .try_recv()
             .expect("an established outcome to publish")
             .outcome,
-        XAuthorityInputDeliveryOutcome::Flushed,
+        AuthorityInputDeliveryOutcome::Flushed,
         "a writer result is not a denial that the delivery happened, so it \
          publishes"
     );
@@ -375,9 +375,9 @@ fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
 
 #[test]
 fn a_press_that_applied_cannot_be_revoked_afterwards() {
-    let client = XServerFrontendClientId(1203);
+    let client = AuthorityClientId::from_raw(1203);
     let surface = SurfaceId::new(1203, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1203);
+    let delivery = AuthorityInputDeliveryId::from_raw(1203);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, deliveries, registration, durable,
@@ -406,7 +406,7 @@ fn a_press_that_applied_cannot_be_revoked_afterwards() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(1203)
+        AuthorityInputDeliveryId::from_raw(1203)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(
@@ -437,14 +437,14 @@ fn a_press_that_applied_cannot_be_revoked_afterwards() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     assert_eq!(
         deliveries
             .try_recv()
             .expect("an established recipient fact")
             .outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected
+        AuthorityInputDeliveryOutcome::ClientDisconnected
     );
     drop(registration);
     drop(channels);
@@ -453,7 +453,7 @@ fn a_press_that_applied_cannot_be_revoked_afterwards() {
 
 #[test]
 fn a_retained_release_debt_is_named_the_way_the_ledger_names_it() {
-    let client = XServerFrontendClientId(1201);
+    let client = AuthorityClientId::from_raw(1201);
     let surface = SurfaceId::new(1201, 1);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
@@ -487,7 +487,7 @@ fn a_retained_release_debt_is_named_the_way_the_ledger_names_it() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(12012),
+            AuthorityInputDeliveryId::from_raw(12012),
             272,
             false,
         ))
@@ -503,7 +503,7 @@ fn a_retained_release_debt_is_named_the_way_the_ledger_names_it() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(12012)
+        AuthorityInputDeliveryId::from_raw(12012)
     );
     assert_eq!(capsule.client(), client);
     assert_eq!(projected_buttons(private, namespace, seat), 0);
@@ -534,7 +534,7 @@ fn a_retained_release_debt_is_named_the_way_the_ledger_names_it() {
     // still not be attributable to the debt it settles.
     assert_eq!(
         private.terminal.settling[0].delivery(),
-        Some(XAuthorityInputDeliveryId::from_raw(12012)),
+        Some(AuthorityInputDeliveryId::from_raw(12012)),
         "the debt knows which delivery answers it"
     );
     assert_eq!(
@@ -571,7 +571,7 @@ fn a_retained_release_debt_is_named_the_way_the_ledger_names_it() {
 
 #[test]
 fn one_step_takes_one_item_and_marks_it_before_common() {
-    let client = XServerFrontendClientId(1301);
+    let client = AuthorityClientId::from_raw(1301);
     let surface = SurfaceId::new(1301, 1);
         let PreparedOrderedFixture {
         keeper,
@@ -595,7 +595,7 @@ fn one_step_takes_one_item_and_marks_it_before_common() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(13011),
+            AuthorityInputDeliveryId::from_raw(13011),
             272,
             true,
         ))
@@ -603,7 +603,7 @@ fn one_step_takes_one_item_and_marks_it_before_common() {
     second
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(13012),
+            AuthorityInputDeliveryId::from_raw(13012),
             273,
             true,
         ))
@@ -613,7 +613,7 @@ fn one_step_takes_one_item_and_marks_it_before_common() {
     // mutably while the mark runs.
     let common = Arc::clone(&private.authority().common);
     let recovery = private.broker.registry.input_recovery.clone();
-    let first_delivery = XAuthorityInputDeliveryId::from_raw(13011);
+    let first_delivery = AuthorityInputDeliveryId::from_raw(13011);
     let mut marked = Vec::new();
     let step = {
         let mut mark = |sequence: crate::ReadySequence,
@@ -699,7 +699,7 @@ fn one_step_takes_one_item_and_marks_it_before_common() {
 
 #[test]
 fn a_blocked_order_takes_nothing_and_marks_nothing() {
-    let client = XServerFrontendClientId(1302);
+    let client = AuthorityClientId::from_raw(1302);
         let PreparedOrderedFixture {
         keeper,
         mut runner,
@@ -760,10 +760,10 @@ fn a_blocked_order_takes_nothing_and_marks_nothing() {
 
 #[test]
 fn a_suppressed_revocation_still_cleans_up_the_connection_it_revoked() {
-    let client = XServerFrontendClientId(1303);
+    let client = AuthorityClientId::from_raw(1303);
     let surface = SurfaceId::new(1303, 1);
     let namespace = NamespaceId::from_raw(client.raw());
-    let delivery = XAuthorityInputDeliveryId::from_raw(1303);
+    let delivery = AuthorityInputDeliveryId::from_raw(1303);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, deliveries, registration, durable, window,
@@ -818,7 +818,7 @@ fn a_suppressed_revocation_still_cleans_up_the_connection_it_revoked() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(1303)
+        AuthorityInputDeliveryId::from_raw(1303)
     );
     assert_eq!(capsule.client(), client);
 
@@ -855,9 +855,9 @@ fn a_suppressed_revocation_still_cleans_up_the_connection_it_revoked() {
 
 #[test]
 fn a_mark_that_panics_does_not_take_the_work_with_it() {
-    let client = XServerFrontendClientId(1304);
+    let client = AuthorityClientId::from_raw(1304);
     let surface = SurfaceId::new(1304, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1304);
+    let delivery = AuthorityInputDeliveryId::from_raw(1304);
     let mut fixture = ordered_ingress_fixture(client, surface);
     fixture
         .ingress
@@ -923,9 +923,9 @@ fn a_mark_that_panics_does_not_take_the_work_with_it() {
 
 #[test]
 fn private_work_does_not_expire_because_it_waited() {
-    let client = XServerFrontendClientId(1401);
+    let client = AuthorityClientId::from_raw(1401);
     let surface = SurfaceId::new(1401, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1401);
+    let delivery = AuthorityInputDeliveryId::from_raw(1401);
         let PreparedOrderedFixture {
         keeper,
         mut runner, ingress, channels, deliveries, registration, durable,
@@ -984,7 +984,7 @@ fn private_work_does_not_expire_because_it_waited() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(1401)
+        AuthorityInputDeliveryId::from_raw(1401)
     );
     assert_eq!(capsule.client(), client);
 
@@ -994,7 +994,7 @@ fn private_work_does_not_expire_because_it_waited() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     assert_eq!(
         deliveries
@@ -1011,9 +1011,9 @@ fn private_work_does_not_expire_because_it_waited() {
 
 #[test]
 fn a_start_that_refuses_stops_before_the_effect() {
-    let client = XServerFrontendClientId(1501);
+    let client = AuthorityClientId::from_raw(1501);
     let surface = SurfaceId::new(1501, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1501);
+    let delivery = AuthorityInputDeliveryId::from_raw(1501);
     let mut fixture = ordered_ingress_fixture(client, surface);
     fixture
         .ingress
@@ -1051,9 +1051,9 @@ fn a_start_that_refuses_stops_before_the_effect() {
 
 #[test]
 fn nothing_runs_when_nothing_will_watch_it() {
-    let client = XServerFrontendClientId(1502);
+    let client = AuthorityClientId::from_raw(1502);
     let surface = SurfaceId::new(1502, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(1502);
+    let delivery = AuthorityInputDeliveryId::from_raw(1502);
     let mut fixture = ordered_ingress_fixture(client, surface);
     fixture
         .ingress

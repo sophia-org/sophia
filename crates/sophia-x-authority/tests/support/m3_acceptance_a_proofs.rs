@@ -22,14 +22,14 @@ pub(crate) fn native_press_entered(registry: &XServerFrontendRouteRegistry) {
 
 #[derive(Debug)]
 struct AReleaseReading {
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     incarnation: sophia_input_authority::HoldIncarnation,
     native_proof: bool,
     native_recorded: bool,
     dispatch: PrivateDispatchPhase,
     attempt: Option<sophia_input_authority::AttemptToken>,
     completion: Option<usize>,
-    answer: Option<XAuthorityInputDeliveryOutcome>,
+    answer: Option<AuthorityInputDeliveryOutcome>,
     endpoint: String,
     grant: String,
 }
@@ -51,7 +51,7 @@ impl AProofReading {
     fn release(&self, delivery: u64) -> &AReleaseReading {
         self.releases
             .iter()
-            .find(|row| row.delivery == Some(XAuthorityInputDeliveryId::from_raw(delivery)))
+            .find(|row| row.delivery == Some(AuthorityInputDeliveryId::from_raw(delivery)))
             .expect("the original source still owns this release")
     }
 
@@ -176,7 +176,7 @@ fn a_submit_button(
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ),
@@ -191,7 +191,7 @@ fn a_assert_flushed(cell: &Arc<PrivateDeliveryCompletion>) {
     assert!(waited_for(|| cell.answer().is_some()));
     assert_eq!(
         cell.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
 }
 
@@ -215,7 +215,7 @@ fn a_assert_barrier(
     }
     assert_eq!(
         submitted.1.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     submitted
 }
@@ -329,7 +329,7 @@ fn a_recipient_withheld() -> (Value, Vec<String>) {
     a_assert_flushed(&release);
     assert_eq!(
         blocked.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
         &service, &ingress, &mut peer, surface, sequence, window, 11304,
@@ -404,7 +404,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
     }
     assert_eq!(
         blocked.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
         &service, &ingress, &mut peer, surface, sequence, window, 11316,

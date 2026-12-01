@@ -287,7 +287,7 @@ fn dispatch_dri3_request(
                 },
                 XWireRequest::Dri3(crate::XDri3Request::Dri3SetDrmDeviceInUse { window, major, minor }) => {
                     let outputs = match runtime.set_window_render_device_hint(
-                        context.namespace, window, crate::XDrmDeviceHint { major, minor },
+                        context.namespace, window, crate::AuthorityDrmDeviceHint { major, minor },
                     ) {
                         Ok(()) => Vec::new(),
                         Err(error) => vec![XClientOutput::Error(x_error_from_runtime(

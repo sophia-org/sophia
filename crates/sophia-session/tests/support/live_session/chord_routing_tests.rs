@@ -96,7 +96,7 @@ fn route_at(
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,

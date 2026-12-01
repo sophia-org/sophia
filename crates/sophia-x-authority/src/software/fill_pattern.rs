@@ -1,6 +1,6 @@
 //! Which colour a fill takes, pixel by pixel.
 
-use super::{XAuthorityCpuBufferSnapshot, XGraphicsContextValues, raster_ops::XFillPattern};
+use super::{AuthorityCpuBufferSnapshot, XGraphicsContextValues, raster_ops::XFillPattern};
 
 /// Choose the pattern a graphics context's fill style asks for.
 ///
@@ -10,7 +10,7 @@ use super::{XAuthorityCpuBufferSnapshot, XGraphicsContextValues, raster_ops::XFi
 /// silently blank.
 pub(super) fn fill_pattern<'a>(
     gc: &XGraphicsContextValues,
-    pixels: Option<&'a XAuthorityCpuBufferSnapshot>,
+    pixels: Option<&'a AuthorityCpuBufferSnapshot>,
 ) -> XFillPattern<'a> {
     let origin = (
         i32::from(gc.tile_stipple_x_origin),

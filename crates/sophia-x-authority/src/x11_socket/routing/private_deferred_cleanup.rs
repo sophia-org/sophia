@@ -34,7 +34,7 @@
 /// A destruction decision is not this fact, and neither is a caller's word.
 #[cfg(unix)]
 pub struct PrivateConnectionsCollected {
-    registry: Arc<Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>>,
+    registry: Arc<Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>>,
 }
 
 #[cfg(unix)]

@@ -18,7 +18,7 @@ fn resolve_and_apply_pointer(
     registry: &XServerFrontendRouteRegistry,
     holds: &mut Vec<PrivateHoldRecord>,
     settling: &mut Vec<PrivateSettlingRelease>,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     grant: sophia_input_authority::GrantId,
     capability: sophia_input_authority::DeviceCapability,
     native: &private_native::Owner,
@@ -534,7 +534,7 @@ fn resolve_and_apply_pointer(
                         // sends it elsewhere, and owner_events sends it back to
                         // the surface's own window.
                         let grab = prepared.recipient();
-                        let recipient = XServerFrontendClientId::from_raw(grab.owner);
+                        let recipient = AuthorityClientId::from_raw(grab.owner);
                         let window = if grab.owner_events && recipient == surface_route.client {
                             surface_route.window
                         } else {
@@ -575,7 +575,7 @@ fn resolve_and_apply_pointer(
                     .pointer()
                     .map_or(surface_route.window, |hold| hold.plan().delivered_window);
                 let reached = PrivateReachedResources {
-                    client: XServerFrontendClientId::from_raw(incarnation.recipient),
+                    client: AuthorityClientId::from_raw(incarnation.recipient),
                     window: reached_window,
                     surface: Some(route.request.target_surface),
                     namespace: surface_route.namespace,

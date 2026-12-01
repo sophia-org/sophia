@@ -23,7 +23,7 @@ impl IngressRefusalFixture {
         let private = private_for_roles(&keeper);
         let registrations = clients
             .iter()
-            .map(|client| admit_role_client(&private, XServerFrontendClientId(*client)))
+            .map(|client| admit_role_client(&private, AuthorityClientId::from_raw(*client)))
             .collect();
         Self {
             durable,
@@ -34,10 +34,10 @@ impl IngressRefusalFixture {
     }
 
 
-    fn route(client: u64, delivery: u64) -> XAuthorityRoutedInput {
+    fn route(client: u64, delivery: u64) -> AuthorityRoutedInput {
         motion_to(
             SurfaceId::new(u32::try_from(client).expect("a client id that is a surface owner"), 1),
-            XAuthorityInputDeliveryId::from_raw(delivery),
+            AuthorityInputDeliveryId::from_raw(delivery),
         )
     }
 
@@ -48,7 +48,7 @@ impl IngressRefusalFixture {
             .broker
             .registry
             .input_recovery
-            .completion_for(XAuthorityInputDeliveryId::from_raw(delivery))
+            .completion_for(AuthorityInputDeliveryId::from_raw(delivery))
             .expect("a readable ledger")
     }
 
@@ -64,7 +64,7 @@ impl IngressRefusalFixture {
 #[cfg(unix)]
 fn ingress(private: &mut crate::PrivateXServerFrontend, client: u64, device: u64) -> PrivateIngress {
     private
-        .ingress_for(XServerFrontendClientId(client), DeviceId::from_raw(device))
+        .ingress_for(AuthorityClientId::from_raw(client), DeviceId::from_raw(device))
         .expect("a capability for an admitted client")
 }
 
@@ -87,10 +87,10 @@ fn drained(private: &mut crate::PrivateXServerFrontend) -> usize {
 
 /// The refused route, its delivery checked to be the one submitted.
 #[cfg(unix)]
-fn handed_back(route: XAuthorityRoutedInput, delivery: u64) {
+fn handed_back(route: AuthorityRoutedInput, delivery: u64) {
     assert_eq!(
         route.delivery,
-        Some(XAuthorityInputDeliveryId::from_raw(delivery)),
+        Some(AuthorityInputDeliveryId::from_raw(delivery)),
         "the refused work is handed back intact"
     );
 }
@@ -272,7 +272,7 @@ fn a_revoked_admission_is_refused_as_a_denial_at_submission_and_the_work_comes_b
         .private
         .admission_participant()
         .revoke_admission(
-            XServerFrontendClientId(741),
+            AuthorityClientId::from_raw(741),
             sophia_protocol::ClientAdmissionId::from_raw(741),
         )
         .expect("the boundary to revoke");

@@ -24,7 +24,7 @@ mod private_applied_state {
         let (authority, issuer, _) = private_authority();
         let identity = authority.authority_identity(&issuer).unwrap();
         let namespace = NamespaceId::from_raw(54);
-        let client = XServerFrontendClientId::from_raw(7);
+        let client = AuthorityClientId::from_raw(7);
         let mut selections = XCoreEventSelectionState::default();
         selections
             .bind_private_origin(PrivateAppliedSelectionOrigin {
@@ -75,7 +75,7 @@ mod private_applied_state {
         assert_eq!(queued_intent.load(Ordering::Acquire), window(1).local.raw());
         assert!(matches!(
             state.view(
-                XServerFrontendClientId::from_raw(7),
+                AuthorityClientId::from_raw(7),
                 &selections,
                 &authority
             ),
@@ -90,7 +90,7 @@ mod private_applied_state {
         runtime.prepare_input_focus_namespace(state.namespace);
         let projection = AtomicU64::new(0);
         let route = XServerFrontendSurfaceRoute {
-            client: XServerFrontendClientId::from_raw(7),
+            client: AuthorityClientId::from_raw(7),
             namespace: state.namespace,
             admission: None,
             window: root(),
@@ -131,7 +131,7 @@ mod private_applied_state {
         assert!(failed.is_err());
         assert!(matches!(
             state.view(
-                XServerFrontendClientId::from_raw(7),
+                AuthorityClientId::from_raw(7),
                 &selections,
                 &authority
             ),
@@ -141,7 +141,7 @@ mod private_applied_state {
         runtime.prepare_input_focus_namespace(state.namespace);
         let projection = AtomicU64::new(0);
         let unknown_window = XServerFrontendSurfaceRoute {
-            client: XServerFrontendClientId::from_raw(7),
+            client: AuthorityClientId::from_raw(7),
             namespace: state.namespace,
             admission: None,
             window: window(999),
@@ -175,7 +175,7 @@ mod private_applied_state {
         );
         assert!(matches!(
             state.view(
-                XServerFrontendClientId::from_raw(8),
+                AuthorityClientId::from_raw(8),
                 &selections,
                 &authority
             ),
@@ -227,11 +227,11 @@ mod private_applied_state {
         let ordinary = AtomicU16::new(0);
         selections.update(root(), Some(3), None);
         selections.select_xkb_state_notifications(&ordinary, 4, 0, 0, Some((1, 1)));
-        let first = state.view(XServerFrontendClientId::from_raw(7), &selections, &authority)
+        let first = state.view(AuthorityClientId::from_raw(7), &selections, &authority)
             .unwrap().keyboard_for(root(), true).unwrap();
         assert_eq!(first.xkb_state_details, 1);
         selections.select_xkb_state_notifications(&ordinary, 4, 0, 0, Some((2, 2)));
-        let second = state.view(XServerFrontendClientId::from_raw(7), &selections, &authority)
+        let second = state.view(AuthorityClientId::from_raw(7), &selections, &authority)
             .unwrap().keyboard_for(root(), true).unwrap();
         assert_eq!(second.xkb_state_details, 3);
         assert!(second.selection_revision > first.selection_revision);
@@ -535,7 +535,7 @@ mod private_applied_state {
         assert_eq!(authority.pointer_grab(state.namespace), Some(committed));
     }
 
-    fn implicit_for(client: XServerFrontendClientId) -> crate::XActiveInputGrab {
+    fn implicit_for(client: AuthorityClientId) -> crate::XActiveInputGrab {
         crate::XActiveInputGrab {
             owner: client.raw(),
             window: window(1),

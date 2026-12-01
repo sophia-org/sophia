@@ -1,8 +1,8 @@
 #[test]
 fn review_private_deadline_unbound_queued_work_does_not_expire_by_age() {
-    let client = XServerFrontendClientId(6201);
+    let client = AuthorityClientId::from_raw(6201);
     let surface = SurfaceId::new(6201, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(6201);
+    let delivery = AuthorityInputDeliveryId::from_raw(6201);
     let f = ordered_ingress_fixture(client, surface);
     f.ingress.submit(&f._keeper.lease(), button_to(surface, delivery, 272, true)).unwrap();
     let recovery = &f.private.broker.registry.input_recovery;
@@ -16,9 +16,9 @@ fn review_private_deadline_unbound_queued_work_does_not_expire_by_age() {
 
 #[test]
 fn review_private_deadline_enqueued_unwritten_work_keeps_socket_and_ticket() {
-    let client = XServerFrontendClientId(6202);
+    let client = AuthorityClientId::from_raw(6202);
     let surface = SurfaceId::new(6202, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(6202);
+    let delivery = AuthorityInputDeliveryId::from_raw(6202);
         let mut f = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { keeper, runner, ingress, channels, deliveries, .. } = &mut f;
     let PrivatePreparedRunner { frontend, keyboards, watch, .. } = runner;
@@ -61,25 +61,25 @@ fn review_private_deadline_enqueued_unwritten_work_keeps_socket_and_ticket() {
 
 #[test]
 fn review_private_deadline_forced_unbound_revoke_still_ends_work() {
-    let client = XServerFrontendClientId(6203);
+    let client = AuthorityClientId::from_raw(6203);
     let surface = SurfaceId::new(6203, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(6203);
+    let delivery = AuthorityInputDeliveryId::from_raw(6203);
     let f = ordered_ingress_fixture(client, surface);
     f.ingress.submit(&f._keeper.lease(), button_to(surface, delivery, 272, true)).unwrap();
     let recovery = &f.private.broker.registry.input_recovery;
     assert_eq!(recovery.recover(Instant::now(), true).unwrap().len(), 1);
     let receipt = f.deliveries.try_recv().unwrap();
     assert_eq!(receipt.delivery, delivery);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::EpochRevoked);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::EpochRevoked);
     assert_eq!(recovery.claim_execution(Some(delivery)), ExecutionClaim::Ended);
     assert!(f.deliveries.try_recv().is_err());
 }
 
 #[test]
 fn review_private_deadline_forced_bound_revoke_respects_an_applied_claim() {
-    let client = XServerFrontendClientId(6204);
+    let client = AuthorityClientId::from_raw(6204);
     let surface = SurfaceId::new(6204, 1);
-    let delivery = XAuthorityInputDeliveryId::from_raw(6204);
+    let delivery = AuthorityInputDeliveryId::from_raw(6204);
         let mut f = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { keeper, runner, ingress, channels, deliveries, .. } = &mut f;
     let PrivatePreparedRunner { frontend, keyboards, watch, .. } = runner;

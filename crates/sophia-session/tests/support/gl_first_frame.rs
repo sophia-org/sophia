@@ -174,12 +174,10 @@ fn first_frame(api: &str, display_base: u32) {
             device: open(&node),
             import_formats: formats
                 .into_iter()
-                .map(
-                    |row| sophia_x_authority::XServerFrontendDmaBufImportFormat {
-                        format: row.format,
-                        modifiers: row.modifiers,
-                    },
-                )
+                .map(|row| sophia_protocol::AuthorityDmaBufImportFormat {
+                    format: row.format,
+                    modifiers: row.modifiers,
+                })
                 .collect(),
         }))
         .with_pixmap_allocator(Arc::new(LiveXPixmapAllocator::new(open(&node))));

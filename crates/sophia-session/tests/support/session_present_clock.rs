@@ -14,7 +14,7 @@ fn unclocked_notify_debt_never_polls_and_missing_native_owner_loses_it_once() {
         owner: 7,
         incarnation: 9,
     };
-    let bound = XPresentClockSource::Unclocked {
+    let bound = AuthorityPresentClockSource::Unclocked {
         domain: native_source.owner,
         incarnation: native_source.incarnation,
         minimum_period_usec: 16_667,
@@ -63,7 +63,7 @@ fn unclocked_notify_debt_never_polls_and_missing_native_owner_loses_it_once() {
 
 #[test]
 fn explicit_native_loss_keeps_an_unclocked_sources_type() {
-    let bound = XPresentClockSource::Unclocked {
+    let bound = AuthorityPresentClockSource::Unclocked {
         domain: 7,
         incarnation: 9,
         minimum_period_usec: 16_667,
@@ -82,14 +82,14 @@ fn explicit_native_loss_keeps_an_unclocked_sources_type() {
 
 struct Frontend {
     queue: RefCell<XPresentWindowSchedule>,
-    losses: RefCell<Vec<XPresentClockSource>>,
+    losses: RefCell<Vec<AuthorityPresentClockSource>>,
 }
 impl Frontend {
-    fn new(source: XPresentClockSource) -> Self {
+    fn new(source: AuthorityPresentClockSource) -> Self {
         let mut clock = XPresentWindowClock::default();
         clock
             .observe(
-                XPresentClockSample {
+                AuthorityPresentClockSample {
                     source,
                     ust: 10_000,
                     msc: 10,
@@ -116,14 +116,14 @@ impl Frontend {
     }
 }
 impl FrontendClocks for Frontend {
-    fn admissions(&self) -> ClockResult<Vec<XPresentClockAdmission>> {
+    fn admissions(&self) -> ClockResult<Vec<AuthorityPresentClockAdmission>> {
         Ok(Vec::new())
     }
-    fn bind_admission(&self, _: TransactionId, _: XPresentClockSample) -> ClockResult<()> {
+    fn bind_admission(&self, _: TransactionId, _: AuthorityPresentClockSample) -> ClockResult<()> {
         panic!("no unbound admissions")
     }
 
-    fn query_demands(&self) -> ClockResult<Vec<(XPresentClockSource, u64)>> {
+    fn query_demands(&self) -> ClockResult<Vec<(AuthorityPresentClockSource, u64)>> {
         let mut demands = BTreeMap::<_, u64>::new();
         for (source, fields) in self.queue.borrow().clock_demands() {
             demands
@@ -133,15 +133,15 @@ impl FrontendClocks for Frontend {
         }
         Ok(demands.into_iter().collect())
     }
-    fn bound_sources(&self) -> ClockResult<Vec<XPresentClockSource>> {
+    fn bound_sources(&self) -> ClockResult<Vec<AuthorityPresentClockSource>> {
         Ok(self.queue.borrow().clock_sources().collect())
     }
-    fn lose_source(&self, source: XPresentClockSource) -> ClockResult<()> {
+    fn lose_source(&self, source: AuthorityPresentClockSource) -> ClockResult<()> {
         self.queue.borrow_mut().lose_source(source);
         self.losses.borrow_mut().push(source);
         Ok(())
     }
-    fn observe_source(&self, sample: XPresentClockSample) -> ClockResult<()> {
+    fn observe_source(&self, sample: AuthorityPresentClockSample) -> ClockResult<()> {
         self.queue.borrow_mut().observe(sample).unwrap();
         Ok(())
     }
@@ -149,7 +149,9 @@ impl FrontendClocks for Frontend {
 fn hardware(owner: u64, incarnation: u64) -> LiveNativePresentClockSource {
     LiveNativePresentClockSource { owner, incarnation }
 }
-fn live(source_id: LiveNativePresentClockSource) -> BTreeMap<XPresentClockSource, ClockHead> {
+fn live(
+    source_id: LiveNativePresentClockSource,
+) -> BTreeMap<AuthorityPresentClockSource, ClockHead> {
     BTreeMap::from([(
         source(source_id),
         ClockHead {
@@ -248,7 +250,9 @@ fn queries_follow_demand_and_real_observations_without_idle_polling() {
 fn empty_owner_startup_can_service_the_real_frontend_before_client_setup() {
     let broker =
         sophia_x_authority::XServerFrontendRouteBroker::new(NonZeroUsize::new(64).unwrap());
-    let frontend = broker.present_clock_router();
+    let frontend = crate::live_session::x_frontend::present_clock::FrontendPresentClock::new(
+        broker.present_clock_router(),
+    );
     let mut bridge = SessionPresentClocks::default();
     let now = Instant::now();
     bridge
@@ -318,7 +322,7 @@ fn query_failure_loses_the_bound_source_and_fake_demand_stays_in_frontend() {
         .unwrap();
     assert_eq!(*frontend.losses.borrow(), vec![source(native_source)]);
     assert!(bridge.next.is_empty());
-    let frontend = Frontend::new(XPresentClockSource::Fake);
+    let frontend = Frontend::new(AuthorityPresentClockSource::Fake);
     bridge
         .service_with(&frontend, BTreeMap::new(), Instant::now(), |_| {
             panic!("a fake clock never queries hardware")
@@ -338,7 +342,7 @@ fn a_thousand_field_target_uses_a_measured_wake_and_an_earlier_request_interrupt
         let mut clock = XPresentWindowClock::default();
         clock
             .observe(
-                XPresentClockSample {
+                AuthorityPresentClockSample {
                     source: source(native_source),
                     ust: 100_000,
                     msc: 10,
@@ -381,7 +385,7 @@ fn a_thousand_field_target_uses_a_measured_wake_and_an_earlier_request_interrupt
         if interrupt {
             clock
                 .observe(
-                    XPresentClockSample {
+                    AuthorityPresentClockSample {
                         source: source(native_source),
                         ust: 110_000,
                         msc: 11,
@@ -566,7 +570,7 @@ fn real_flips_rearm_a_pending_wake_without_queries_or_synthetic_progress() {
     // They can satisfy the target before another GET_SEQUENCE is needed.
     for msc in 12..=19 {
         let mut heads = live(native_source);
-        let observed = XPresentClockSample {
+        let observed = AuthorityPresentClockSample {
             source: source(native_source),
             msc,
             ust: 110_000 + (msc - 11) * 10_000,
@@ -593,7 +597,7 @@ fn real_flips_rearm_a_pending_wake_without_queries_or_synthetic_progress() {
     // Reaching the preparation lead stops queries, but accepted flips still
     // update bindings held for fences/egress or for executed completion.
     let mut heads = live(native_source);
-    heads.get_mut(&source(native_source)).unwrap().observed = Some(XPresentClockSample {
+    heads.get_mut(&source(native_source)).unwrap().observed = Some(AuthorityPresentClockSample {
         source: source(native_source),
         msc: 20,
         ust: 200_000,

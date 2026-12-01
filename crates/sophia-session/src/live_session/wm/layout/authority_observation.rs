@@ -20,7 +20,7 @@ impl PersistentLiveLayout {
 
     fn observe_authority_batch(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
     ) -> LiveAuthorityLayoutObservation {
         let mut output_reservations_changed = false;
         let mut admission_group_error = None;
@@ -156,13 +156,13 @@ impl PersistentLiveLayout {
         }
         for update in &batch.cpu_buffer_updates {
             match update {
-                sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(buffer) => {
+                sophia_protocol::AuthorityCpuBufferUpdate::Replace(buffer) => {
                     self.cpu_buffer_sizes.insert(buffer.handle, buffer.size);
                 }
-                sophia_x_authority::XAuthorityCpuBufferUpdate::Patch(patch) => {
+                sophia_protocol::AuthorityCpuBufferUpdate::Patch(patch) => {
                     self.cpu_buffer_sizes.insert(patch.handle, patch.size);
                 }
-                sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(batch) => {
+                sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(batch) => {
                     self.cpu_buffer_sizes.insert(batch.handle, batch.size);
                 }
             }

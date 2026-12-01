@@ -10,12 +10,13 @@
 //! the maintenance channel outlive the invocation for the same reason, and
 //! nothing reconstructs a keeper afterwards.
 
+use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::ClientAdmissionId;
+use sophia_protocol::{AuthorityClientControlAck, AuthorityClientInputDelivery};
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     PrivateAdmissionParticipant, PrivatePortStanding, PrivateProducerAccess, PrivateServiceBinding,
     PrivateServiceFailure, PrivateServiceOwner, PrivateSettlementOwner, PrivateXServerFrontend,
-    XAuthorityClientControlAck, XAuthorityClientInputDelivery, XAuthorityObservedTransactionBatch,
     XServerFrontendConfig, XServerFrontendServiceCommand,
 };
 use std::collections::BTreeMap;
@@ -107,7 +108,7 @@ pub(super) struct PrivateInputRuntime {
     /// takes its ticket's place with it for good, because the ledger frees a
     /// place only when the delivery is observed. Holding it here is what lets
     /// a later drain try again.
-    pub(super) retained_receipts: Mutex<std::collections::VecDeque<XAuthorityClientInputDelivery>>,
+    pub(super) retained_receipts: Mutex<std::collections::VecDeque<AuthorityClientInputDelivery>>,
     /// Observed batches taken off the transaction channel at shutdown and
     /// never committed.
     ///
@@ -116,7 +117,7 @@ pub(super) struct PrivateInputRuntime {
     /// would be acting for a service that has ended, and dropping them would
     /// lose observations that were already made. They are kept here so a stop
     /// can say they are owed.
-    pub(super) retained_intake: Mutex<Vec<XAuthorityObservedTransactionBatch>>,
+    pub(super) retained_intake: Mutex<Vec<AuthorityObservedTransactionBatch>>,
     pub(super) access: PrivateProducerAccess,
     pub(super) registry: Arc<Mutex<NamespaceRegistry>>,
     pub(super) admitted: Arc<Mutex<BTreeMap<ClientAdmissionId, PrivateInputAdmissionRecord>>>,
@@ -148,9 +149,9 @@ pub(super) struct PrivateInputRuntime {
     /// shared, so draining through a shared reference needs one. Separate
     /// locks rather than one, because draining acknowledgements must not wait
     /// behind a bounded wait for deliveries.
-    pub(super) acknowledgements: Mutex<Receiver<XAuthorityClientControlAck>>,
-    pub(super) deliveries: Mutex<Receiver<XAuthorityClientInputDelivery>>,
-    pub(super) transactions: Mutex<Receiver<XAuthorityObservedTransactionBatch>>,
+    pub(super) acknowledgements: Mutex<Receiver<AuthorityClientControlAck>>,
+    pub(super) deliveries: Mutex<Receiver<AuthorityClientInputDelivery>>,
+    pub(super) transactions: Mutex<Receiver<AuthorityObservedTransactionBatch>>,
     pub(super) closed: Mutex<Receiver<ServiceClosed>>,
     pub(super) thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Session's own transaction clock for the controls it submits. Never a
@@ -367,13 +368,12 @@ impl PrivateInputRuntime {
             // mapped. The two halves would be deciding the same thing
             // independently, and the frontend would always get there first.
             .with_policy_map_deferred(true)
-            .with_admission_policy(policy)
-            // ONE DECISION, NOT TWO. Discovery and every XTEST request share
-            // the admission this answers with, so a connection Session would
-            // refuse a submission finds the extension absent rather than
-            // present and refusing.
-            .with_injection_policy(Arc::clone(&injection)
-                as Arc<dyn sophia_x_authority::XServerFrontendInjectionPolicy>);
+            .with_admission_policy(policy);
+        // ONE DECISION, NOT TWO. Discovery and every XTEST request share
+        // the admission this answers with, so a connection Session would
+        // refuse a submission finds the extension absent rather than
+        // present and refusing.
+        let frontend_config = injection.install(frontend_config);
 
         let store = PrivateSettlementOwner::with_capacity(settlement_capacity);
         let owner = Arc::new(
@@ -655,9 +655,7 @@ impl PrivateInputRuntime {
     /// against what it submitted needs the exact time that went into the
     /// request, so it is returned rather than left for the reader to infer or
     /// mask out.
-    pub(super) fn next_delivery(
-        &self,
-    ) -> Option<(sophia_x_authority::XAuthorityInputDeliveryId, u64)> {
+    pub(super) fn next_delivery(&self) -> Option<(sophia_protocol::AuthorityInputDeliveryId, u64)> {
         // CHECKED, NOT WRAPPING. A counter that wraps hands a second request
         // the identity of a first one that may still be outstanding, and the
         // receipt for either would then answer both. Exhaustion is refused
@@ -665,7 +663,7 @@ impl PrivateInputRuntime {
         let raw = next_identity(&self.next_delivery)?;
         let time_msec = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         Some((
-            sophia_x_authority::XAuthorityInputDeliveryId::from_raw(raw),
+            sophia_protocol::AuthorityInputDeliveryId::from_raw(raw),
             time_msec,
         ))
     }

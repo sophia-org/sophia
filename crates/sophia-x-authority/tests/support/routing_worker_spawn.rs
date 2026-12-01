@@ -601,7 +601,7 @@ fn a_departing_connection_starts_nothing_whatever_its_history() {
 
 #[test]
 fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
-    let mut f=prepared_ordered_fixture(XServerFrontendClientId(7601));
+    let mut f=prepared_ordered_fixture(AuthorityClientId::from_raw(7601));
     // Four ORIGINAL events fill A: each pair is actually reserved, executed,
     // observed at the common boundary, built and enqueued by production code.
     // Each release's actual sealed native proof is recorded once. No receipt
@@ -645,7 +645,7 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
     // B is a genuine second recipient in the same namespace, admitted with
     // its own selection/connection. Real A-ungrab/B-grab changes subsequent
     // source resolution; no foreign custody or fabricated native hold is used.
-    let other=XServerFrontendClientId(7602);
+    let other=AuthorityClientId::from_raw(7602);
     let other_window=XResourceId::new(0x307602,1);
     let (other_registration,other_channels)={
         let p=f.runner.frontend.as_mut().unwrap();let registry=&p.broker.registry;
@@ -675,7 +675,7 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
     assert!(order<p.terminal.holds[1].custody.order);
     let later=p.terminal.holds[1].custody.completion.as_ref().unwrap().clone();
     let recovery=p.broker.registry.input_recovery.clone();
-    let queue_cells=[76010,76011,76012,76013].map(|id|recovery.completion_for(XAuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
+    let queue_cells=[76010,76011,76012,76013].map(|id|recovery.completion_for(AuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
     let mut seen_b=Vec::new();let mut refused=0;let mut idle=0;
     for _ in 0..32 {
         match p.deliver_one(None, &mut |_,_|Ok(())).unwrap() {
@@ -686,7 +686,7 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
         // Only B is drainable during measurement. A's original four remain
         // untouched until after every actual terminal visit has completed.
         while let Ok(c)=other_channels.ordered.try_recv() {
-            assert_eq!(c.delivery(),XAuthorityInputDeliveryId::from_raw(76015));
+            assert_eq!(c.delivery(),AuthorityInputDeliveryId::from_raw(76015));
             assert_eq!(c.client(),other);
             assert!(Arc::ptr_eq(&later,&c.finalizer().unwrap().completion));
             seen_b.push(c.delivery());
@@ -698,7 +698,7 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
     assert_eq!(old.custody.dispatch,PrivateDispatchPhase::Pending);
     assert_eq!(old.custody.order,order);
     let Some(PrivatePendingDelivery::Capsule(c))=old.custody.pending.as_ref() else{panic!("the original blocked capsule remains inventory-owned")};
-    assert_eq!(c.delivery(),XAuthorityInputDeliveryId::from_raw(76014));
+    assert_eq!(c.delivery(),AuthorityInputDeliveryId::from_raw(76014));
     assert_eq!(c.client(),f.client);
     assert!(Arc::ptr_eq(&original,&c.finalizer().unwrap().completion));
     assert_eq!(order_pass_frames(c),frames);
@@ -712,12 +712,12 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
         assert!(Arc::ptr_eq(&queue_cells[index],&c.finalizer().unwrap().completion));
         seen_a.push(c.delivery());
     }
-    assert_eq!(seen_a,[76010,76011,76012,76013].map(XAuthorityInputDeliveryId::from_raw));
+    assert_eq!(seen_a,[76010,76011,76012,76013].map(AuthorityInputDeliveryId::from_raw));
     assert!(
         refused + idle > 0,
         "the visits were real: {refused} refused dispatches, {idle} idle"
     );
-    assert_eq!(seen_b,[XAuthorityInputDeliveryId::from_raw(76015)],"a genuinely Full older recipient must not consume every later live recipient's turn");
+    assert_eq!(seen_b,[AuthorityInputDeliveryId::from_raw(76015)],"a genuinely Full older recipient must not consume every later live recipient's turn");
 
     // AND THE RETAINED CAPSULE GOES ONCE, NOW THAT THERE IS ROOM. Draining A's
     // four freed its slots; what was refused is offered again unchanged. The
@@ -731,7 +731,7 @@ fn a_full_recipient_does_not_consume_a_live_recipients_turn() {
         .expect("the retained capsule is accepted once its recipient has room");
     assert_eq!(
         retried.delivery(),
-        XAuthorityInputDeliveryId::from_raw(76014)
+        AuthorityInputDeliveryId::from_raw(76014)
     );
     assert_eq!(retried.client(), f.client);
     assert!(Arc::ptr_eq(
@@ -773,7 +773,7 @@ fn an_unrecorded_release_at_the_head_spends_its_connections_turn() {
     // The press path must recognise that and leave it alone: the release
     // belongs to the attempt path, and reaching into it from here would act on
     // a debt the ledger has not authorised.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(7611));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(7611));
     attempt_release(&mut f, 76110, 272);
     // The press it ends comes first and is handed over, which is what leaves
     // the release alone at the head of that connection.
@@ -789,7 +789,7 @@ fn an_unrecorded_release_at_the_head_spends_its_connections_turn() {
 
     // A second connection with its own press, behind the release in stamp
     // order, so a release head that stopped everything would show here.
-    let other = XServerFrontendClientId(7612);
+    let other = AuthorityClientId::from_raw(7612);
     let other_window = XResourceId::new(0x307612, 1);
     let (other_registration, other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -857,11 +857,11 @@ fn an_unrecorded_release_at_the_head_spends_its_connections_turn() {
 
     let recovery = p.broker.registry.input_recovery.clone();
     let press_cell = recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(76110))
+        .completion_for(AuthorityInputDeliveryId::from_raw(76110))
         .unwrap()
         .unwrap();
     let release_cell = recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(76111))
+        .completion_for(AuthorityInputDeliveryId::from_raw(76111))
         .unwrap()
         .unwrap();
     let other_cell = p.terminal.holds[0].custody.completion.as_ref().unwrap().clone();
@@ -888,7 +888,7 @@ fn an_unrecorded_release_at_the_head_spends_its_connections_turn() {
     );
     assert_eq!(
         handed[0].delivery(),
-        XAuthorityInputDeliveryId::from_raw(76112)
+        AuthorityInputDeliveryId::from_raw(76112)
     );
     assert_eq!(handed[0].client(), other);
     assert!(Arc::ptr_eq(
@@ -906,12 +906,12 @@ fn an_unrecorded_release_at_the_head_spends_its_connections_turn() {
 
 #[test]
 fn a_recipients_complete_event_order_is_preserved_across_press_and_release() {
-    let mut f=prepared_ordered_fixture(XServerFrontendClientId(7551));
+    let mut f=prepared_ordered_fixture(AuthorityClientId::from_raw(7551));
     attempt_release(&mut f,75510,272);
     attempt_run(&mut f,75512,273,true);
     let p=f.runner.frontend.as_mut().unwrap();
     let recovery=p.broker.registry.input_recovery.clone();
-    let cells=[75510,75511,75512].map(|id|recovery.completion_for(XAuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
+    let cells=[75510,75511,75512].map(|id|recovery.completion_for(AuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
     let mut seen=Vec::new();
     // Drive the actual terminal arbiter, including native recording/release
     // dispatch. Drain ALL queue entries after every visit, not merely presses.
@@ -919,20 +919,20 @@ fn a_recipients_complete_event_order_is_preserved_across_press_and_release() {
         let _=p.deliver_one(None, &mut |_,_|Ok(())).unwrap();
         while let Ok(capsule)=f.channels.ordered.try_recv() {
             let id=capsule.delivery();
-            let expected=[75510,75511,75512].iter().position(|n|id==XAuthorityInputDeliveryId::from_raw(*n)).expect("only these actual events exist");
+            let expected=[75510,75511,75512].iter().position(|n|id==AuthorityInputDeliveryId::from_raw(*n)).expect("only these actual events exist");
             assert!(Arc::ptr_eq(&cells[expected],&capsule.finalizer().unwrap().completion));
             seen.push(id);
         }
     }
     assert!(cells.iter().all(|c|c.answer().is_none()));
-    assert_eq!(seen,[75510,75511,75512].map(XAuthorityInputDeliveryId::from_raw),"sorting only presses cannot preserve the recipient's complete event order");
+    assert_eq!(seen,[75510,75511,75512].map(AuthorityInputDeliveryId::from_raw),"sorting only presses cannot preserve the recipient's complete event order");
 }
 
 #[test]
 fn an_indeterminate_head_keeps_its_custody_while_another_recipient_progresses() {
-    let mut f=prepared_ordered_fixture(XServerFrontendClientId(7561));
+    let mut f=prepared_ordered_fixture(AuthorityClientId::from_raw(7561));
     attempt_run(&mut f,75610,272,true);attempt_run(&mut f,75611,273,true);
-    let other=XServerFrontendClientId(7562);let other_window=XResourceId::new(0x307562,1);
+    let other=AuthorityClientId::from_raw(7562);let other_window=XResourceId::new(0x307562,1);
     let (other_registration,other_channels)={
         let p=f.runner.frontend.as_mut().unwrap();let registry=&p.broker.registry;
         let context=namespaced(other,f.namespace);
@@ -957,7 +957,7 @@ fn an_indeterminate_head_keeps_its_custody_while_another_recipient_progresses() 
     let p=f.runner.frontend.as_mut().unwrap();assert_eq!(p.terminal.holds.len(),3);
     assert_eq!(p.terminal.holds[0].reached.client(),f.client);assert_eq!(p.terminal.holds[1].reached.client(),f.client);assert_eq!(p.terminal.holds[2].reached.client(),other);
     let recovery=p.broker.registry.input_recovery.clone();
-    let cells=[75610,75611,75612].map(|id|recovery.completion_for(XAuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
+    let cells=[75610,75611,75612].map(|id|recovery.completion_for(AuthorityInputDeliveryId::from_raw(id)).unwrap().unwrap());
     let record=&mut p.terminal.holds[0];let emission=record.native.as_mut().unwrap().take_press_emission().unwrap();
     PrivateXServerFrontend::stow_press_capsule(&mut record.custody,emission,&recovery,f.client);
     // Explicitly staged at the state between the dispatch phase write and
@@ -967,24 +967,24 @@ fn an_indeterminate_head_keeps_its_custody_while_another_recipient_progresses() 
     for _ in 0..8 {
         let _=p.deliver_one(None, &mut |_,_|Ok(())).unwrap();
         while let Ok(c)=f.channels.ordered.try_recv(){
-            let index=if c.delivery()==XAuthorityInputDeliveryId::from_raw(75610){0}else{assert_eq!(c.delivery(),XAuthorityInputDeliveryId::from_raw(75611));1};
+            let index=if c.delivery()==AuthorityInputDeliveryId::from_raw(75610){0}else{assert_eq!(c.delivery(),AuthorityInputDeliveryId::from_raw(75611));1};
             assert!(Arc::ptr_eq(&cells[index],&c.finalizer().unwrap().completion));seen_a.push(c.delivery());
         }
         while let Ok(c)=other_channels.ordered.try_recv(){
-            assert_eq!(c.delivery(),XAuthorityInputDeliveryId::from_raw(75612));assert_eq!(c.client(),other);
+            assert_eq!(c.delivery(),AuthorityInputDeliveryId::from_raw(75612));assert_eq!(c.client(),other);
             assert!(Arc::ptr_eq(&cells[2],&c.finalizer().unwrap().completion));seen_b.push(c.delivery());
         }
     }
     let old_phase=p.terminal.holds[0].custody.dispatch;
-    let old_owned=matches!(p.terminal.holds[0].custody.pending.as_ref(),Some(PrivatePendingDelivery::Capsule(c)) if c.delivery()==XAuthorityInputDeliveryId::from_raw(75610) && Arc::ptr_eq(&cells[0],&c.finalizer().unwrap().completion));
+    let old_owned=matches!(p.terminal.holds[0].custody.pending.as_ref(),Some(PrivatePendingDelivery::Capsule(c)) if c.delivery()==AuthorityInputDeliveryId::from_raw(75610) && Arc::ptr_eq(&cells[0],&c.finalizer().unwrap().completion));
     assert!(cells.iter().all(|c|c.answer().is_none()));
-    assert_eq!(seen_b,[XAuthorityInputDeliveryId::from_raw(75612)],"a distinct exact recipient must progress under retained arbitration");
+    assert_eq!(seen_b,[AuthorityInputDeliveryId::from_raw(75612)],"a distinct exact recipient must progress under retained arbitration");
     assert!(seen_a.is_empty(),"neither the indeterminate head nor any later event may enqueue for its recipient");
     assert_eq!(old_phase,PrivateDispatchPhase::Indeterminate);assert!(old_owned,"the exact unknown-handover capsule stays inventory-owned");
     drop(other_registration);
 }
 
-fn output_refused(f:&mut PreparedOrderedFixture,route:XAuthorityRoutedInput)->PrivateExecutionRefusal {
+fn output_refused(f:&mut PreparedOrderedFixture,route:AuthorityRoutedInput)->PrivateExecutionRefusal {
     f.ingress.submit(&f.keeper.lease(), route).unwrap();
     let PrivatePreparedRunner{frontend,keyboards,watch,..}=&mut f.runner;let p=frontend.as_mut().unwrap();
     assert!(matches!(p.step_once(keyboards,&mut |_,_|Ok(()),watch.as_ref().unwrap()).unwrap(),PrivateOrderedStep::Decided(_)));
@@ -995,14 +995,14 @@ fn output_refused(f:&mut PreparedOrderedFixture,route:XAuthorityRoutedInput)->Pr
 #[test]
 fn an_exhausted_event_order_refuses_before_any_effect() {
     for release in [false,true] {
-        let mut f=prepared_ordered_fixture(XServerFrontendClientId(if release{7572}else{7571}));
+        let mut f=prepared_ordered_fixture(AuthorityClientId::from_raw(if release{7572}else{7571}));
         if release{attempt_run(&mut f,75720,272,true);}
         let p=f.runner.frontend.as_mut().unwrap();
         let held=if release{Some((p.terminal.holds[0].incarnation,p.terminal.holds[0].native.as_ref().unwrap() as *const _ as usize,p.terminal.holds[0].custody.completion.as_ref().unwrap().clone()))}else{None};
         // Counter exhaustion only is staged. The reservation, completion cell,
         // native source call boundary and typed refusal are real.
         p.terminal.next_event_order=u64::MAX;
-        let id=XAuthorityInputDeliveryId::from_raw(if release{75721}else{75710});
+        let id=AuthorityInputDeliveryId::from_raw(if release{75721}else{75710});
         let route=button_to(f.surface,id,272,!release);
         assert!(matches!(output_refused(&mut f,route),PrivateExecutionRefusal::OrderExhausted));
         let p=f.runner.frontend.as_ref().unwrap();
@@ -1028,11 +1028,11 @@ fn an_instrument_recognises_its_admission_after_the_ticket_is_pruned() {
     // an admission whose ticket had been answered and pruned read as one that
     // was never handed over. The identity has to be fixed where the admission
     // mints it, and a lookup that returns nothing is not evidence.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(7621));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(7621));
     attempt_run(&mut f, 76210, 272, true);
     let private = f.runner.frontend.as_mut().unwrap();
     let recovery = private.broker.registry.input_recovery.clone();
-    let id = XAuthorityInputDeliveryId::from_raw(76210);
+    let id = AuthorityInputDeliveryId::from_raw(76210);
     let original = admitted_cell(private, 76210);
     let mut inbox = OrderedInbox::default();
 
@@ -1055,13 +1055,13 @@ fn an_instrument_recognises_its_admission_after_the_ticket_is_pruned() {
     // about the handover changes: the capsule and the custody still carry the
     // cell this admission minted.
     recovery
-        .finish(f.client, Some(id), XAuthorityInputDeliveryOutcome::WriteFailed)
+        .finish(f.client, Some(id), AuthorityInputDeliveryOutcome::WriteFailed)
         .unwrap();
     let answer = original
         .answer()
         .expect("the original admission owns the established answer");
     assert_eq!(answer.delivery, id);
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::WriteFailed);
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::WriteFailed);
     assert!(
         recovery.observe(answer),
         "an ordinary observer consumes and prunes the exact answered ticket"
@@ -1104,14 +1104,14 @@ fn an_instrument_takes_the_admission_asked_for_and_keeps_the_others() {
     // instrument that returned whatever capsule it found first would answer
     // every one of these with the press, and a control built on it would be
     // asserting about an event it never named.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(7631));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(7631));
     let cells: Vec<_> = {
         let mut cells = Vec::new();
         for (id, button, pressed) in [(76310u64, 272u32, true), (76311, 272, false), (76312, 273, true)] {
             f.ingress
                 .submit(&f.keeper.lease(), button_to(
                     f.surface,
-                    XAuthorityInputDeliveryId::from_raw(id),
+                    AuthorityInputDeliveryId::from_raw(id),
                     button,
                     pressed,
                 ))
@@ -1149,7 +1149,7 @@ fn an_instrument_takes_the_admission_asked_for_and_keeps_the_others() {
         .expect("the press is handed over and recognised");
     assert_eq!(
         first.delivery(),
-        XAuthorityInputDeliveryId::from_raw(76310)
+        AuthorityInputDeliveryId::from_raw(76310)
     );
     assert_ne!(
         handover_phase(private, &cells[2]),
@@ -1172,7 +1172,7 @@ fn an_instrument_takes_the_admission_asked_for_and_keeps_the_others() {
             .iter()
             .map(XAuthorityOrderedDelivery::delivery)
             .collect::<Vec<_>>(),
-        [76311, 76312].map(XAuthorityInputDeliveryId::from_raw),
+        [76311, 76312].map(AuthorityInputDeliveryId::from_raw),
         "in their own order, with the one already taken out"
     );
 
@@ -1183,7 +1183,7 @@ fn an_instrument_takes_the_admission_asked_for_and_keeps_the_others() {
         .expect("what is already queued counts without driving anything");
     assert_eq!(
         third.delivery(),
-        XAuthorityInputDeliveryId::from_raw(76312),
+        AuthorityInputDeliveryId::from_raw(76312),
         "the admission asked for, not the first capsule to hand"
     );
     assert!(Arc::ptr_eq(&cells[2], &third.finalizer().unwrap().completion));
@@ -1195,7 +1195,7 @@ fn an_instrument_takes_the_admission_asked_for_and_keeps_the_others() {
             .iter()
             .map(XAuthorityOrderedDelivery::delivery)
             .collect::<Vec<_>>(),
-        [76311].map(XAuthorityInputDeliveryId::from_raw),
+        [76311].map(AuthorityInputDeliveryId::from_raw),
         "unrelated capsules are retained, not consumed by someone else's question"
     );
     assert!(cells.iter().all(|cell| cell.answer().is_none()));

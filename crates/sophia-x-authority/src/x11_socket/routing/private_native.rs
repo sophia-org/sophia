@@ -176,7 +176,7 @@ mod private_native {
         fn lock<'a>(
             &'a self,
             selection_owner: &'a Arc<Mutex<XCoreEventSelectionState>>,
-            client: XServerFrontendClientId,
+            client: AuthorityClientId,
             generation: u64,
             pointer_tree: Option<&'a RetainedPointerTree>,
         ) -> Result<Guards<'a>, Refusal> {
@@ -265,7 +265,7 @@ mod private_native {
     pub(super) struct Hold {
         origin: Arc<Origin>,
         selections: Arc<Mutex<XCoreEventSelectionState>>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         generation: u64,
         /// Exactly which endpoint this hold's events are owed to.
         ///
@@ -313,7 +313,7 @@ mod private_native {
     pub(super) struct RetainedConnection {
         origin: Arc<Origin>,
         selections: Arc<Mutex<XCoreEventSelectionState>>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         generation: u64,
         /// Carried unchanged from the hold, for the same reason the hold keeps
         /// it: cleanup answers for the endpoint the work was accepted under.
@@ -336,7 +336,7 @@ mod private_native {
         #[cfg(all(test, unix))]
         pub(super) fn readdressed(
             mut self,
-            client: XServerFrontendClientId,
+            client: AuthorityClientId,
             generation: u64,
             endpoint: PrivateEndpointIdentity,
         ) -> Self {
@@ -350,7 +350,7 @@ mod private_native {
     #[derive(Clone)]
     struct RetainedPointerTree {
         selections: Arc<Mutex<XCoreEventSelectionState>>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     }
 
     impl Hold {
@@ -383,7 +383,7 @@ mod private_native {
         /// A join delivers where the press went. Resolving a recipient again
         /// would answer a different question -- where the route would reach
         /// now -- and bind this delivery to whoever that is.
-        pub(super) fn client(&self) -> XServerFrontendClientId {
+        pub(super) fn client(&self) -> AuthorityClientId {
             self.client
         }
 
@@ -492,13 +492,13 @@ mod private_native {
             &mut self,
             permit: &mut ExecutionPermit<'_>,
             capability: DeviceCapability,
-            route: &XAuthorityRoutedInput,
+            route: &AuthorityRoutedInput,
             surface_window: XResourceId,
             implicit: crate::XActiveInputGrab,
             storage: &mut Option<Hold>,
             may_have_applied: &Cell<bool>,
             select_client: impl FnOnce(
-                XServerFrontendClientId,
+                AuthorityClientId,
             ) -> Result<
                 PrivateAppliedClientRef<'connection>,
                 PrivateAppliedRegistryRefusal,
@@ -554,7 +554,7 @@ mod private_native {
                 .authority
                 .prepare_pointer_press(self.origin.namespace, button, modifiers, implicit)
                 .map_err(Refusal::Preparation)?;
-            let recipient = XServerFrontendClientId::from_raw(prepared.recipient().owner);
+            let recipient = AuthorityClientId::from_raw(prepared.recipient().owner);
             let client = select_client(recipient).map_err(Refusal::Connection)?;
             if client.client != recipient
                 || client.owner.authority != self.origin.identity
@@ -729,7 +729,7 @@ mod private_native {
         selection_owner: &'a Arc<Mutex<XCoreEventSelectionState>>,
         pointer_selections: Option<MutexGuard<'a, XCoreEventSelectionState>>,
         pointer_tree: Option<&'a RetainedPointerTree>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         generation: u64,
     }
 
@@ -786,7 +786,7 @@ mod private_native {
             &mut self,
             permit: &mut ExecutionPermit<'_>,
             hold: &mut Hold,
-            route: &XAuthorityRoutedInput,
+            route: &AuthorityRoutedInput,
             may_have_applied: &Cell<bool>,
         ) -> Result<
             (
@@ -953,7 +953,7 @@ mod private_native {
     include!("private_native_reconcile.rs");
 
     fn pointer_event(
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         button: u8,
         pressed: bool,
         state: u16,

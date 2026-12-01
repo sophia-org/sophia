@@ -9,7 +9,7 @@
 #[test]
 fn two_producer_classes_share_one_order() {
     let namespace = NamespaceId::from_raw(51);
-    let client = XServerFrontendClientId(68);
+    let client = AuthorityClientId::from_raw(68);
     let surface = SurfaceId::new(55, 1);
     let window = XResourceId::new(0x200190, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(16);
@@ -46,14 +46,14 @@ fn two_producer_classes_share_one_order() {
         let at = input
             .submit(&service_keeper.lease(), motion_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(400 + step),
+                AuthorityInputDeliveryId::from_raw(400 + step),
             ))
             .expect("an open coordinator to accept input");
         expected.push(at.raw());
         let at = control
-            .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+            .submit(&service_keeper.lease(), AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(step + 1),
                     surface,
                 },
@@ -113,13 +113,13 @@ fn two_producer_classes_share_one_order() {
     assert_eq!(
         identities,
         vec![
-            (Some(XAuthorityInputDeliveryId::from_raw(400)), None),
+            (Some(AuthorityInputDeliveryId::from_raw(400)), None),
             (None, Some(TransactionId::from_raw(1))),
-            (Some(XAuthorityInputDeliveryId::from_raw(401)), None),
+            (Some(AuthorityInputDeliveryId::from_raw(401)), None),
             (None, Some(TransactionId::from_raw(2))),
-            (Some(XAuthorityInputDeliveryId::from_raw(402)), None),
+            (Some(AuthorityInputDeliveryId::from_raw(402)), None),
             (None, Some(TransactionId::from_raw(3))),
-            (Some(XAuthorityInputDeliveryId::from_raw(403)), None),
+            (Some(AuthorityInputDeliveryId::from_raw(403)), None),
             (None, Some(TransactionId::from_raw(4))),
         ],
         "each run must name the operation its producer submitted"
@@ -129,7 +129,7 @@ fn two_producer_classes_share_one_order() {
 #[test]
 fn a_send_that_returned_is_never_overtaken_by_one_that_started_later() {
     let namespace = NamespaceId::from_raw(52);
-    let client = XServerFrontendClientId(69);
+    let client = AuthorityClientId::from_raw(69);
     let surface = SurfaceId::new(56, 1);
     let window = XResourceId::new(0x2001a0, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(16);
@@ -162,7 +162,7 @@ fn a_send_that_returned_is_never_overtaken_by_one_that_started_later() {
 
     // A's send completes before B's begins, enforced rather than hoped for.
     let a_at = first
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(500)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(500)))
         .expect("an open coordinator to accept input");
     let gate_for_b = std::sync::Arc::clone(&barrier);
     // SCOPED, because accepting work now asks for a live owner and a lease is
@@ -174,9 +174,9 @@ fn a_send_that_returned_is_never_overtaken_by_one_that_started_later() {
             gate_for_b.wait();
             second.submit(
                 &keeper.lease(),
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client,
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(9),
                         surface,
                     },
@@ -201,7 +201,7 @@ fn a_send_that_returned_is_never_overtaken_by_one_that_started_later() {
 
 #[test]
 fn a_refused_control_comes_back_to_its_producer() {
-    let client = XServerFrontendClientId(70);
+    let client = AuthorityClientId::from_raw(70);
     let surface = SurfaceId::new(57, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(8);
     let (delivery_sender, _delivery_receiver) = channel();
@@ -225,9 +225,9 @@ fn a_refused_control_comes_back_to_its_producer() {
     // about admission capacity has to give it one.
     let (_registration, _channels) = private.broker.registry.register_client(client).unwrap();
     let control = private.control_producer();
-    let command = |transaction| XAuthorityClientControlCommand {
+    let command = |transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },
@@ -250,7 +250,7 @@ fn a_refused_control_comes_back_to_its_producer() {
 
 #[test]
 fn producers_are_refused_once_their_consumer_is_gone() {
-    let client = XServerFrontendClientId(71);
+    let client = AuthorityClientId::from_raw(71);
     let surface = SurfaceId::new(58, 1);
     let window = XResourceId::new(0x2001b0, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(8);
@@ -284,14 +284,14 @@ fn producers_are_refused_once_their_consumer_is_gone() {
 
     // Accepting now would tell a producer its work is queued when nothing can
     // ever run it.
-    match input.submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(600))) {
+    match input.submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(600))) {
         Err(crate::PrivateSendError::Disconnected(_)) => {}
         other => panic!("a gone consumer is a disconnection, not {other:?}"),
     }
     let (refusal, _returned) = control
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1),
                 surface,
             },
@@ -303,7 +303,7 @@ fn producers_are_refused_once_their_consumer_is_gone() {
 #[test]
 fn an_unreachable_queue_is_not_reported_as_a_finished_one() {
     let namespace = NamespaceId::from_raw(54);
-    let client = XServerFrontendClientId(72);
+    let client = AuthorityClientId::from_raw(72);
     let surface = SurfaceId::new(59, 1);
     let window = XResourceId::new(0x2001c0, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(8);
@@ -333,7 +333,7 @@ fn an_unreachable_queue_is_not_reported_as_a_finished_one() {
     // Accepted, and owed a run.
     private
         .ingress()
-        .submit(&service_keeper.lease(), motion_to(surface, XAuthorityInputDeliveryId::from_raw(8201)))
+        .submit(&service_keeper.lease(), motion_to(surface, AuthorityInputDeliveryId::from_raw(8201)))
         .expect("an open coordinator to accept work");
 
     // The queue becomes unreachable while that work is still in it.
@@ -359,7 +359,7 @@ fn an_unreachable_queue_is_not_reported_as_a_finished_one() {
 #[test]
 fn accepted_work_is_answered_when_its_consumer_goes_away() {
     let namespace = NamespaceId::from_raw(55);
-    let client = XServerFrontendClientId(73);
+    let client = AuthorityClientId::from_raw(73);
     let surface = SurfaceId::new(60, 1);
     let window = XResourceId::new(0x2001d0, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(8);
@@ -386,7 +386,7 @@ fn accepted_work_is_answered_when_its_consumer_goes_away() {
         .register_surface(client, namespace, surface, window)
         .unwrap();
 
-    let delivery = XAuthorityInputDeliveryId::from_raw(8300);
+    let delivery = AuthorityInputDeliveryId::from_raw(8300);
     private
         .ingress()
         .submit(&service_keeper.lease(), motion_to(surface, delivery))
@@ -403,13 +403,13 @@ fn accepted_work_is_answered_when_its_consumer_goes_away() {
         delivery_receiver
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("accepted work must be settled when its consumer disappears"),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
             // Not TargetGone: the client and its surface are still
             // registered, and it is the authority that stopped. A receipt that
             // is merely terminal is weaker than one that is true.
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         }
     );
 }
@@ -452,9 +452,9 @@ fn one_turn_of_service_is_bounded_while_a_producer_keeps_refilling() {
             while !stop_for_producer.load(std::sync::atomic::Ordering::Acquire) {
                 let _ = control.submit(
                     &keeper.lease(),
-                    XAuthorityClientControlCommand {
-                        client: XServerFrontendClientId(999),
-                        command: XAuthorityControlCommand::FocusSurface {
+                    AuthorityClientControlCommand {
+                        client: AuthorityClientId::from_raw(999),
+                        command: AuthorityControlCommand::FocusSurface {
                             transaction: TransactionId::from_raw(transaction),
                             surface: SurfaceId::new(61, 1),
                         },
@@ -482,7 +482,7 @@ fn one_turn_of_service_is_bounded_while_a_producer_keeps_refilling() {
 #[test]
 fn accepted_control_is_acknowledged_when_its_consumer_goes_away() {
     let namespace = NamespaceId::from_raw(57);
-    let client = XServerFrontendClientId(75);
+    let client = AuthorityClientId::from_raw(75);
     let surface = SurfaceId::new(62, 1);
     let window = XResourceId::new(0x2001f0, 1);
     let (control_ack_sender, control_ack_receiver) = sync_channel(8);
@@ -511,9 +511,9 @@ fn accepted_control_is_acknowledged_when_its_consumer_goes_away() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(4242),
                 surface,
             },
@@ -531,14 +531,14 @@ fn accepted_control_is_acknowledged_when_its_consumer_goes_away() {
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(4242));
     assert_eq!(
         ack.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected,
+        AuthorityControlOutcome::AuthorityRejected,
         "the authority stopped; the client did not go anywhere"
     );
 }
 
 #[test]
 fn every_control_run_names_its_own_transaction() {
-    let client = XServerFrontendClientId(76);
+    let client = AuthorityClientId::from_raw(76);
     let surface = SurfaceId::new(63, 1);
     let (control_ack_sender, _control_ack_receiver) = sync_channel(16);
     let (delivery_sender, _delivery_receiver) = channel();
@@ -569,9 +569,9 @@ fn every_control_run_names_its_own_transaction() {
     // of all the others.
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::ClearFocus {
+            command: AuthorityControlCommand::ClearFocus {
                 transaction: TransactionId::from_raw(5150),
                 surface,
             },
@@ -594,7 +594,7 @@ fn every_control_run_names_its_own_transaction() {
 #[test]
 fn a_full_acknowledgement_channel_retains_the_obligation() {
     let namespace = NamespaceId::from_raw(59);
-    let client = XServerFrontendClientId(77);
+    let client = AuthorityClientId::from_raw(77);
     let surface = SurfaceId::new(64, 1);
     let window = XResourceId::new(0x200210, 1);
     // One slot, filled before shutdown, so the terminal ack cannot be sent.
@@ -624,9 +624,9 @@ fn a_full_acknowledgement_channel_retains_the_obligation() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(777),
                 surface,
             },
@@ -635,13 +635,13 @@ fn a_full_acknowledgement_channel_retains_the_obligation() {
 
     // Prefill the only slot.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -687,7 +687,7 @@ fn an_unresolved_target_is_handed_back_rather_than_attributed() {
         .ingress()
         .submit(&service_keeper.lease(), motion_to(
             SurfaceId::new(65, 1),
-            XAuthorityInputDeliveryId::from_raw(8400),
+            AuthorityInputDeliveryId::from_raw(8400),
         ))
         .expect("an open coordinator to accept work");
 
@@ -703,7 +703,7 @@ fn an_unresolved_target_is_handed_back_rather_than_attributed() {
 #[test]
 fn a_retained_handle_settles_once_the_channel_drains() {
     let namespace = NamespaceId::from_raw(60);
-    let client = XServerFrontendClientId(78);
+    let client = AuthorityClientId::from_raw(78);
     let surface = SurfaceId::new(66, 1);
     let window = XResourceId::new(0x200220, 1);
     let (control_ack_sender, control_ack_receiver) = sync_channel(1);
@@ -731,9 +731,9 @@ fn a_retained_handle_settles_once_the_channel_drains() {
         .unwrap();
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(910),
                 surface,
             },
@@ -742,13 +742,13 @@ fn a_retained_handle_settles_once_the_channel_drains() {
 
     // The only slot is taken by something else.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -770,7 +770,7 @@ fn a_retained_handle_settles_once_the_channel_drains() {
     assert_eq!(owed.acknowledgement.transaction, TransactionId::from_raw(910));
     assert_eq!(
         owed.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected
+        AuthorityControlOutcome::AuthorityRejected
     );
 
     // Retrying again answers nothing a second time.
@@ -786,7 +786,7 @@ fn a_retained_handle_settles_once_the_channel_drains() {
 #[test]
 fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
     let namespace = NamespaceId::from_raw(61);
-    let client = XServerFrontendClientId(79);
+    let client = AuthorityClientId::from_raw(79);
     let surface = SurfaceId::new(67, 1);
     let window = XResourceId::new(0x200230, 1);
     let (first_ack, first_ack_receiver) = sync_channel(8);
@@ -833,9 +833,9 @@ fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
     // frontend, not across frontends.
     first
         .control_producer()
-        .submit(&first_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&first_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1001),
                 surface,
             },
@@ -843,9 +843,9 @@ fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
         .expect("the first frontend to accept");
     second
         .control_producer()
-        .submit(&second_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&second_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(2002),
                 surface,
             },
@@ -873,7 +873,7 @@ fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
 #[test]
 fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
     let namespace = NamespaceId::from_raw(62);
-    let client = XServerFrontendClientId(80);
+    let client = AuthorityClientId::from_raw(80);
     let surface = SurfaceId::new(68, 1);
     let window = XResourceId::new(0x200240, 1);
     let (control_ack_sender, control_ack_receiver) = sync_channel(1);
@@ -902,9 +902,9 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
         .unwrap();
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1234),
                 surface,
             },
@@ -914,13 +914,13 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
     // The only slot is taken, and the receiver is alive. Congestion, not
     // teardown.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -951,7 +951,7 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
     );
     assert_eq!(
         owed.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected
+        AuthorityControlOutcome::AuthorityRejected
     );
 
     // Driving again answers nothing twice, and no other instance was involved.
@@ -1002,7 +1002,7 @@ fn an_unreadable_queue_is_owned_by_something_that_outlives_it() {
 /// One private instance that accepts a control and immediately shuts down,
 /// leaving the acknowledgement owed. Ported from the independent review.
 fn review_settlement_queue(
-    sender: SyncSender<XAuthorityClientControlAck>,
+    sender: SyncSender<AuthorityClientControlAck>,
     keeper: &crate::PrivateServiceOwner,
     transaction: u64,
 ) -> (
@@ -1011,7 +1011,7 @@ fn review_settlement_queue(
     XServerFrontendClientRouteChannels,
 ) {
     let surface = SurfaceId::new(251, 1);
-    let client = XServerFrontendClientId(251);
+    let client = AuthorityClientId::from_raw(251);
     let (delivery_sender, _delivery_receiver) = channel();
     let (authority, issuer, submit) = private_authority();
     let private = crate::PrivateXServerFrontend::new(
@@ -1040,9 +1040,9 @@ fn review_settlement_queue(
         .unwrap();
     private
         .control_producer()
-        .submit(&keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(transaction),
                 surface,
                 geometry: Rect {
@@ -1057,14 +1057,14 @@ fn review_settlement_queue(
     (private.shutdown(), registration, channels)
 }
 
-fn review_settlement_expected(transaction: u64) -> XAuthorityClientControlAck {
-    XAuthorityClientControlAck {
-        client: XServerFrontendClientId(251),
-        acknowledgement: XAuthorityControlAck {
-            kind: XAuthorityControlKind::ConfigureSurface,
+fn review_settlement_expected(transaction: u64) -> AuthorityClientControlAck {
+    AuthorityClientControlAck {
+        client: AuthorityClientId::from_raw(251),
+        acknowledgement: AuthorityControlAck {
+            kind: AuthorityControlKind::ConfigureSurface,
             transaction: TransactionId::from_raw(transaction),
             surface: SurfaceId::new(251, 1),
-            outcome: XAuthorityControlOutcome::AuthorityRejected,
+            outcome: AuthorityControlOutcome::AuthorityRejected,
         },
     }
 }

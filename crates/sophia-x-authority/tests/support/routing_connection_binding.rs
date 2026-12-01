@@ -20,7 +20,7 @@ fn a_retained_continuation_outlives_its_instance_and_goes_with_its_store() {
     // does not exist yet.
     let durable = PrivateSettlementOwner::default();
     let capability = durable.settlement_ref();
-    let client = XServerFrontendClientId(8321);
+    let client = AuthorityClientId::from_raw(8321);
     let (cell, survived, wire_weak, output_weak, pending_weak) = {
         let service_keeper = service_owner(&durable, 2);
         let private = private_over(&service_keeper, 2);
@@ -86,7 +86,7 @@ fn a_retained_continuation_outlives_its_instance_and_goes_with_its_store() {
         .expect("the capsule accepted before the connection ended");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83210)
+        AuthorityInputDeliveryId::from_raw(83210)
     );
     assert!(Arc::ptr_eq(
         &cell,
@@ -125,7 +125,7 @@ fn a_registration_that_ends_refuses_handovers_before_it_takes_its_queue_away() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8311);
+    let client = AuthorityClientId::from_raw(8311);
     let (registration, channels) = private
         .broker
         .registry
@@ -170,7 +170,7 @@ fn a_connection_whose_binding_refused_retains_its_queue_without_a_socket() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8321);
+    let client = AuthorityClientId::from_raw(8321);
     let (registration, channels) = private
         .broker
         .registry
@@ -179,7 +179,7 @@ fn a_connection_whose_binding_refused_retains_its_queue_without_a_socket() {
 
     // A receiver this registration did not mint: the binding refuses, and
     // refusing hands the receiver back rather than destroying it.
-    let other = XServerFrontendClientId(8322);
+    let other = AuthorityClientId::from_raw(8322);
     let (other_registration, other_channels) = private
         .broker
         .registry
@@ -227,7 +227,7 @@ fn a_second_binding_is_refused_rather_than_replacing_the_first() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8331);
+    let client = AuthorityClientId::from_raw(8331);
     let (registration, channels) = private
         .broker
         .registry
@@ -241,7 +241,7 @@ fn a_second_binding_is_refused_rather_than_replacing_the_first() {
         .bind_ordered_output(channels.ordered, &output, &wire, &pending)
         .unwrap_or_else(|_| panic!("the first custody"));
 
-    let second = XServerFrontendClientId(8332);
+    let second = AuthorityClientId::from_raw(8332);
     let (second_registration, second_channels) = private
         .broker
         .registry
@@ -281,13 +281,13 @@ fn a_receiver_only_connection_never_reports_an_ended_wire() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8341);
+    let client = AuthorityClientId::from_raw(8341);
     let (registration, channels) = private
         .broker
         .registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place and a row");
-    let other = XServerFrontendClientId(8342);
+    let other = AuthorityClientId::from_raw(8342);
     let (other_registration, other_channels) = private
         .broker
         .registry
@@ -353,13 +353,13 @@ fn a_second_binding_hands_back_the_receiver_it_was_offered() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let holder = XServerFrontendClientId(8351);
+    let holder = AuthorityClientId::from_raw(8351);
     let (registration, channels) = private
         .broker
         .registry
         .register_client_with_admission(holder, Some(admitted(holder)))
         .expect("a place and a row");
-    let other = XServerFrontendClientId(8352);
+    let other = AuthorityClientId::from_raw(8352);
     let (other_registration, other_channels) = private
         .broker
         .registry
@@ -414,7 +414,7 @@ fn a_bound_connection_keeps_its_queue_through_a_later_setup_refusal() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8361);
+    let client = AuthorityClientId::from_raw(8361);
     let (registration, channels) = private
         .broker
         .registry
@@ -453,7 +453,7 @@ fn a_bound_connection_keeps_its_queue_through_a_later_setup_refusal() {
         .expect("the capsule accepted before the refusal");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83610)
+        AuthorityInputDeliveryId::from_raw(83610)
     );
     assert!(Arc::ptr_eq(
         &cell,
@@ -486,7 +486,7 @@ fn a_retained_connection_carries_what_closing_it_established() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8391);
+    let client = AuthorityClientId::from_raw(8391);
     let (registration, channels) = private
         .broker
         .registry
@@ -528,7 +528,7 @@ fn a_connection_closed_over_a_panicking_handover_never_reads_as_settled() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8401);
+    let client = AuthorityClientId::from_raw(8401);
     let (registration, channels) = private
         .broker
         .registry
@@ -592,7 +592,7 @@ fn a_connection_closed_cleanly_settles_once_its_work_is_gone() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8411);
+    let client = AuthorityClientId::from_raw(8411);
     let (registration, channels) = private
         .broker
         .registry
@@ -630,7 +630,7 @@ fn a_serving_record_without_an_established_closure_never_settles_either() {
     // endpoint's closure: one says this writer finished, the other says
     // nothing was left half-handed-over on the way to it. A conversion that
     // dropped the closure would let the owner's termination speak for both.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8421));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8421));
     let (socket, _peer) = UnixStream::pair().expect("a socket pair");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
     // Its producers go, and then it closes: finished by its own account --
@@ -689,7 +689,7 @@ fn a_closure_someone_else_made_is_carried_as_already_established() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8431);
+    let client = AuthorityClientId::from_raw(8431);
     let (registration, channels) = private
         .broker
         .registry
@@ -791,7 +791,7 @@ fn teardown_records_its_actual_close_on_a_serving_record_too() {
     // Nothing after installation can establish a closure -- the gate goes with
     // the registration -- so a serving record left unwritten could never
     // settle however finished it was, and its place would never come back.
-    let f = prepared_ordered_fixture(XServerFrontendClientId(8441));
+    let f = prepared_ordered_fixture(AuthorityClientId::from_raw(8441));
     let (owner, registration, runner, durable, _output, _keeper) = serving_custody_for(f);
     registration
         .retain_ordered_setup(PrivateOrderedContinuation::Serving {
@@ -827,7 +827,7 @@ fn teardown_records_an_unreadable_close_on_a_serving_record() {
     // The other outcome through the same seam. A holder panicked inside the
     // gate, so teardown's close establishes nothing, and the record says so
     // rather than defaulting to success.
-    let f = prepared_ordered_fixture(XServerFrontendClientId(8451));
+    let f = prepared_ordered_fixture(AuthorityClientId::from_raw(8451));
     let (owner, registration, runner, durable, _output, _keeper) = serving_custody_for(f);
     registration
         .retain_ordered_setup(PrivateOrderedContinuation::Serving {
@@ -864,7 +864,7 @@ fn teardown_records_an_unreadable_close_on_a_serving_record() {
 fn teardown_records_an_already_established_close_on_a_serving_record() {
     // The third outcome through the same seam: the endpoint was closed by a
     // caller before teardown reached it, and teardown says what it found.
-    let f = prepared_ordered_fixture(XServerFrontendClientId(8461));
+    let f = prepared_ordered_fixture(AuthorityClientId::from_raw(8461));
     let (owner, registration, runner, durable, _output, _keeper) = serving_custody_for(f);
     registration
         .retain_ordered_setup(PrivateOrderedContinuation::Serving {
@@ -919,7 +919,7 @@ fn a_connections_place_coming_back_answers_nothing_for_an_interrupted_handover()
     // the separation it is about can be read without the closure question
     // mixed into it. What is real is everything after: the producer's own
     // refusal to re-offer, the teardown, the drive, and the answer.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8491));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8491));
     attempt_run(&mut f, 84910, 272, true);
     let cell = admitted_cell(f.runner.frontend.as_ref().unwrap(), 84910);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -1002,10 +1002,10 @@ fn a_connections_place_coming_back_answers_nothing_for_an_interrupted_handover()
     let answer = cell
         .answer()
         .expect("the client going is itself an outcome for what it was owed");
-    assert_eq!(answer.delivery, XAuthorityInputDeliveryId::from_raw(84910));
+    assert_eq!(answer.delivery, AuthorityInputDeliveryId::from_raw(84910));
     assert_eq!(
         answer.outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         "the outcome is that the client went, not that anything reached it"
     );
 
@@ -1041,7 +1041,7 @@ fn a_handover_that_unwound_inside_the_gate_keeps_its_place() {
     // AND the poisoned gate. This crate cannot unwind a producer mid-call
     // without a hook; what it can do is refuse to pretend that half the state
     // is the whole of it.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8501));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8501));
     attempt_run(&mut f, 85010, 272, true);
     let cell = admitted_cell(f.runner.frontend.as_ref().unwrap(), 85010);
     let private = f.runner.frontend.as_mut().unwrap();
@@ -1097,7 +1097,7 @@ fn a_handover_that_unwound_inside_the_gate_keeps_its_place() {
     let answer = cell.answer().expect("the client going is still an outcome");
     assert_eq!(
         answer.outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         "answered as the client going, exactly as in the clean case"
     );
     for _ in 0..8 {
@@ -1132,7 +1132,7 @@ fn a_release_meeting_a_gone_receiver_keeps_its_capsule_and_gives_the_attempt_bac
     // for an unplaceable attempt drops the whole registration, so it refuses
     // at the row lookup before the gate; this one keeps the row and the gate
     // and lets the SEND be what refuses.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8511));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8511));
     attempt_release(&mut f, 85110, 272);
     {
         let private = f.runner.frontend.as_mut().unwrap();
@@ -1144,7 +1144,7 @@ fn a_release_meeting_a_gone_receiver_keeps_its_capsule_and_gives_the_attempt_bac
     // Its receiver goes while its row stays. A spare registration supplies a
     // receiver to put in its place so the fixture stays whole; the spare's own
     // row goes with it and is nothing to do with this claim.
-    let spare = XServerFrontendClientId(f.client.raw() + 900_000);
+    let spare = AuthorityClientId::from_raw(f.client.raw() + 900_000);
     let spare_ordered = f
         .runner
         .frontend
@@ -1184,7 +1184,7 @@ fn a_release_meeting_a_gone_receiver_keeps_its_capsule_and_gives_the_attempt_bac
         Some(PrivatePendingDelivery::Capsule(capsule)) => {
             assert_eq!(
                 capsule.delivery(),
-                XAuthorityInputDeliveryId::from_raw(85111)
+                AuthorityInputDeliveryId::from_raw(85111)
             );
             assert!(Arc::ptr_eq(&cell, &capsule.finalizer().unwrap().completion));
         }

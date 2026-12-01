@@ -271,9 +271,9 @@ impl PersistentLiveLayout {
 
     fn projected_batch(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
     ) -> (
-        XAuthorityObservedTransactionBatch,
+        AuthorityObservedTransactionBatch,
         Vec<LiveAdmissionAuthorityGroup>,
     ) {
         // Layout projection preserves normal authority generation order.

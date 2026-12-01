@@ -67,7 +67,7 @@ fn window_preferences_follow_exact_placement_and_clear_on_ambiguity_or_withdrawa
         assert_eq!(
             rows[0].identity,
             if expected_device == 128 {
-                Some(sophia_x_authority::XRenderDeviceIdentity {
+                Some(sophia_protocol::AuthorityRenderDeviceIdentity {
                     device: 4,
                     inode: 77,
                     device_number: rustix::fs::makedev(226, 128),
@@ -110,8 +110,8 @@ fn window_preferences_follow_exact_placement_and_clear_on_ambiguity_or_withdrawa
 
 #[test]
 fn window_preferences_preserve_independent_formats_and_never_invent_an_opaque_row() {
+    use sophia_protocol::AuthorityDmaBufImportFormat as Row;
     use sophia_protocol::{DRM_FORMAT_ARGB8888 as AR24, DRM_FORMAT_XRGB8888 as XR24};
-    use sophia_x_authority::XServerFrontendDmaBufImportFormat as Row;
 
     let surface = SurfaceId::new(7, 1);
     let output = OutputId::from_raw(1);

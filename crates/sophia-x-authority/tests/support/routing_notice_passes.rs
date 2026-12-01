@@ -11,7 +11,7 @@ fn a_promoted_connection_is_ready_and_serves_nothing() {
     // READY, DRIVEN BY NOBODY. Promotion makes an owner exist. It does not
     // start a worker, receive anything, write anything or answer anything, and
     // this checks each of those rather than the absence of a thread.
-    let client = XServerFrontendClientId(8681);
+    let client = AuthorityClientId::from_raw(8681);
     let (registration, runner, _durable, _output, peer, _keeper) = bound_connection(client);
     let private = runner.frontend.as_ref().expect("a live runner");
 
@@ -99,7 +99,7 @@ fn a_second_promotion_leaves_the_first_owner_exactly_as_it_was() {
     // THE FIRST OWNER STANDS. A second ask does not rebuild it and does not
     // reset what it has been through: identity, close state, attempt budget
     // and held admissions are the ones it had.
-    let client = XServerFrontendClientId(8691);
+    let client = AuthorityClientId::from_raw(8691);
     let (registration, runner, _durable, _output, _peer, _keeper) = bound_connection(client);
     let private = runner.frontend.as_ref().expect("a live runner");
     assert_eq!(
@@ -168,7 +168,7 @@ fn a_closed_endpoint_starts_nothing() {
     // leaves the payload's evidence untouched -- that field is teardown's
     // history. An eligibility check reading it admitted an owner onto an
     // endpoint that was already closed.
-    let client = XServerFrontendClientId(8701);
+    let client = AuthorityClientId::from_raw(8701);
     let (registration, runner, _durable, _output, _peer, _keeper) = bound_connection(client);
     let private = runner.frontend.as_ref().expect("a live runner");
 
@@ -211,7 +211,7 @@ fn an_endpoint_whose_gate_cannot_be_read_starts_nothing_either() {
     // done; the other says a holder panicked inside its gate, so what the flag
     // says cannot be trusted. Neither is a reason to start an owner, and
     // reporting one as the other would send a reader to the wrong question.
-    let client = XServerFrontendClientId(8731);
+    let client = AuthorityClientId::from_raw(8731);
     let (registration, runner, _durable, _output, _peer, _keeper) = bound_connection(client);
     let private = runner.frontend.as_ref().expect("a live runner");
 
@@ -244,7 +244,7 @@ fn a_promoted_connection_torn_down_without_a_worker_retains_what_it_is() {
     // NO WORKER, NO JOIN. A connection that was never served reaches retention
     // by its own quiet path: nothing waits for a join nobody can perform, and
     // no successful join is manufactured to make the account look complete.
-    let client = XServerFrontendClientId(8711);
+    let client = AuthorityClientId::from_raw(8711);
     let (registration, runner, durable, _output, _peer, _keeper) = bound_connection(client);
     assert_eq!(
         registration.promote_ordered_serving(runner.frontend.as_ref().expect("live")),
@@ -286,7 +286,7 @@ fn a_home_a_holder_panicked_in_stays_unreadable_rather_than_reading_as_ordinary(
     // teardown knows the fact and records it where the payload lives -- but it
     // is no longer what carries it, and this control no longer reads it back:
     // the value is inside the storage whose unreadability it describes.
-    let client = XServerFrontendClientId(8721);
+    let client = AuthorityClientId::from_raw(8721);
     let (registration, runner, durable, _output, _peer, _keeper) = bound_connection(client);
 
     // A holder panics inside this connection's payload storage.
@@ -339,7 +339,7 @@ fn a_waiter_asleep_when_the_last_sender_goes_is_woken_by_it() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8751);
+    let client = AuthorityClientId::from_raw(8751);
     let (registration, channels) = private
         .broker
         .registry
@@ -397,7 +397,7 @@ fn the_notice_is_published_only_after_the_last_sender_is_actually_gone() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8761);
+    let client = AuthorityClientId::from_raw(8761);
     let (registration, channels) = private
         .broker
         .registry
@@ -453,7 +453,7 @@ fn a_clone_going_is_not_the_senders_going() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8771);
+    let client = AuthorityClientId::from_raw(8771);
     let (registration, channels) = private
         .broker
         .registry
@@ -512,7 +512,7 @@ fn a_refused_publication_does_not_disturb_the_live_connections_notice() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8781);
+    let client = AuthorityClientId::from_raw(8781);
     let (first, channels) = private
         .broker
         .registry
@@ -550,7 +550,7 @@ fn a_promoted_owner_keeps_the_notice_its_senders_publish_to() {
     // An owner built that way would hold a queue it could be told about and no
     // way to be told: every disappearance would be published to a notice
     // nothing was holding.
-    let client = XServerFrontendClientId(8791);
+    let client = AuthorityClientId::from_raw(8791);
     let (registration, runner, _durable, _output, _peer, _keeper) = bound_connection(client);
     let private = runner.frontend.as_ref().expect("a live runner");
 
@@ -602,7 +602,7 @@ fn a_notice_published_before_a_waiter_arrives_is_still_there_to_find() {
     // queue and entering its wait, so the signal reaches nobody. What the
     // owner finds when it does arrive is the level, and that is why the level
     // is published rather than only signalled.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8801));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8801));
     attempt_run(&mut f, 88010, 272, true);
     let wake = Arc::clone(&f.channels.ordered.wake);
     {
@@ -634,7 +634,7 @@ fn a_handover_interrupted_after_acceptance_still_publishes_its_notice() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8811);
+    let client = AuthorityClientId::from_raw(8811);
     let (registration, channels) = private
         .broker
         .registry
@@ -681,7 +681,7 @@ fn a_refused_handover_publishes_a_recheck_and_keeps_its_capsule() {
     // A REFUSAL IS STILL A REASON TO LOOK, and costs a waiter one look at its
     // own queue. What it is not is evidence: nothing was accepted here, and
     // the capsule is where it was.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8821));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8821));
     attempt_run(&mut f, 88210, 272, true);
     let cell = admitted_cell(f.runner.frontend.as_ref().unwrap(), 88210);
     let wake = Arc::clone(&f.channels.ordered.wake);
@@ -723,7 +723,7 @@ fn publishing_a_notice_needs_nothing_that_a_handover_holds() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8831);
+    let client = AuthorityClientId::from_raw(8831);
     let (registration, channels) = private
         .broker
         .registry

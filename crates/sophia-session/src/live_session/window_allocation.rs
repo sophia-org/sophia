@@ -5,10 +5,10 @@ pub(super) struct LiveWindowAllocationPublisher {
     generation: u64,
     quiescing: bool,
     next_check: Option<Instant>,
-    applied: Option<sophia_x_authority::XWindowAllocationPreferences>,
+    applied: Option<sophia_protocol::AuthorityAllocationPreferences>,
     pending: Option<(
-        sophia_x_authority::XWindowAllocationPreferences,
-        Receiver<sophia_x_authority::XWindowAllocationUpdate>,
+        sophia_protocol::AuthorityAllocationPreferences,
+        Receiver<sophia_protocol::AuthorityAllocationUpdate>,
     )>,
 }
 
@@ -29,8 +29,8 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
 fn frontend_context(
     output: sophia_protocol::OutputId,
     context: sophia_backend_live::LiveOutputAllocationContext,
-) -> sophia_x_authority::XWindowAllocationContext {
-    sophia_x_authority::XWindowAllocationContext {
+) -> sophia_protocol::AuthorityAllocationContext {
+    sophia_protocol::AuthorityAllocationContext {
         generation: context.generation,
         output,
     }
@@ -41,9 +41,9 @@ pub(super) fn window_allocation_rows(
     mapped: &BTreeSet<SurfaceId>,
     bounds: &[(sophia_protocol::OutputId, Rect)],
     preferences: &[sophia_backend_live::LiveOutputAllocationPreference],
-) -> Vec<sophia_x_authority::XWindowAllocationPreference> {
-    use sophia_x_authority::{
-        XDrmDeviceHint, XServerFrontendDmaBufImportFormat, XWindowAllocationPreference,
+) -> Vec<sophia_protocol::AuthorityAllocationPreference> {
+    use sophia_protocol::{
+        AuthorityAllocationPreference, AuthorityDmaBufImportFormat, AuthorityDrmDeviceHint,
     };
     // A spanning or ambiguously placed window has no single-output preference.
     surfaces
@@ -61,14 +61,14 @@ pub(super) fn window_allocation_rows(
             if preference.formats.is_empty() {
                 return None;
             }
-            Some(XWindowAllocationPreference {
+            Some(AuthorityAllocationPreference {
                 surface: surface.surface,
-                device: XDrmDeviceHint {
+                device: AuthorityDrmDeviceHint {
                     major: rustix::fs::major(preference.device_number),
                     minor: rustix::fs::minor(preference.device_number),
                 },
                 identity: preference.identity.map(|identity| {
-                    sophia_x_authority::XRenderDeviceIdentity {
+                    sophia_protocol::AuthorityRenderDeviceIdentity {
                         device: identity.device,
                         inode: identity.inode,
                         device_number: identity.device_number,
@@ -80,7 +80,7 @@ pub(super) fn window_allocation_rows(
                 formats: preference
                     .formats
                     .iter()
-                    .map(|row| XServerFrontendDmaBufImportFormat {
+                    .map(|row| AuthorityDmaBufImportFormat {
                         format: row.format,
                         modifiers: row.modifiers.clone(),
                     })
@@ -105,7 +105,7 @@ impl LiveWindowAllocationView<'_> {
         evidence: &sophia_backend_live::LivePresentLayoutComparison,
     ) -> Option<(
         sophia_protocol::TransactionId,
-        sophia_x_authority::XPresentLayoutComparison,
+        sophia_protocol::AuthorityLayoutComparison,
     )> {
         if self.layout.pending.is_some()
             || !self
@@ -149,7 +149,7 @@ impl LiveWindowAllocationPublisher {
         device: sophia_backend_live::LiveRenderDeviceNodeIdentity,
     ) -> Option<(
         sophia_protocol::TransactionId,
-        sophia_x_authority::XPresentLayoutComparison,
+        sophia_protocol::AuthorityLayoutComparison,
     )> {
         let applied = self.applied.as_ref()?;
         let retired = evidence.retired;
@@ -172,7 +172,7 @@ impl LiveWindowAllocationPublisher {
             return None;
         }
         let native_context = frontend_context(output, context);
-        let device_identity = sophia_x_authority::XRenderDeviceIdentity {
+        let device_identity = sophia_protocol::AuthorityRenderDeviceIdentity {
             device: device.device,
             inode: device.inode,
             device_number: device.device_number,
@@ -197,7 +197,7 @@ impl LiveWindowAllocationPublisher {
         }
         Some((
             evidence.candidate.transaction,
-            sophia_x_authority::XPresentLayoutComparison {
+            sophia_protocol::AuthorityLayoutComparison {
                 surface: surface.surface,
                 buffer: sophia_protocol::BufferHandle::from_raw(handle),
                 format: witness.format,
@@ -235,7 +235,7 @@ impl LiveWindowAllocationPublisher {
         native: &LiveProductionNativeScanout,
         layout: &PersistentLiveLayout,
         outputs: &[sophia_engine::HeadlessOutput],
-        service: &dyn SessionSender<XServerFrontendServiceCommand>,
+        service: FrontendService<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.poll_snapshot(now, topology_generation, service, || {
             window_allocation_rows(
@@ -251,15 +251,15 @@ impl LiveWindowAllocationPublisher {
         &mut self,
         now: Instant,
         topology_generation: u64,
-        service: &dyn SessionSender<XServerFrontendServiceCommand>,
-        snapshot: impl FnOnce() -> Vec<sophia_x_authority::XWindowAllocationPreference>,
+        service: FrontendService<'_>,
+        snapshot: impl FnOnce() -> Vec<sophia_protocol::AuthorityAllocationPreference>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.quiescing {
             return Ok(());
         }
         if let Some((_, receiver)) = self.pending.as_ref() {
             match receiver.try_recv() {
-                Ok(sophia_x_authority::XWindowAllocationUpdate::Applied) => {
+                Ok(sophia_protocol::AuthorityAllocationUpdate::Applied) => {
                     self.applied = self.pending.take().map(|(snapshot, _)| snapshot);
                 }
                 Ok(_) => {
@@ -286,18 +286,13 @@ impl LiveWindowAllocationPublisher {
             .generation
             .checked_add(1)
             .ok_or("window allocation generation exhausted")?;
-        let snapshot = sophia_x_authority::XWindowAllocationPreferences {
+        let snapshot = sophia_protocol::AuthorityAllocationPreferences {
             generation,
             topology_generation,
             windows,
         };
         let (sender, receiver) = sync_channel(1);
-        match service.try_send(
-            XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
-                snapshot: snapshot.clone(),
-                acknowledgement: sender,
-            },
-        ) {
+        match service.try_update_allocation_preferences(snapshot.clone(), sender) {
             Ok(()) => {
                 self.generation = generation;
                 self.pending = Some((snapshot, receiver));

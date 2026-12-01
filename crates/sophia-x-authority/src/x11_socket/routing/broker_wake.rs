@@ -3,7 +3,7 @@
 impl XServerFrontendRouteBroker {
     pub fn notifying_route_lease_release_sender(
         &self,
-    ) -> sophia_wake::SignalSender<XAuthorityRouteLeaseRelease> {
+    ) -> sophia_wake::SignalSender<AuthorityRouteLeaseRelease> {
         sophia_wake::SignalSender::new(
             self.route_lease_release_sender.clone(),
             self.service_wake.clone(),

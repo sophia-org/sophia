@@ -11,7 +11,7 @@ fn an_unreadable_retained_record_is_not_reported_as_absent() {
     // Counting a poisoned record as empty publishes a zero for an obligation
     // that is still owned and still unanswered, which is the one answer a
     // caller must not be given.
-    let client = XServerFrontendClientId(8001);
+    let client = AuthorityClientId::from_raw(8001);
     let f = prepared_ordered_fixture(client);
     let sender = f
         .runner
@@ -96,8 +96,8 @@ fn a_quiet_continuation_keeps_its_place_and_does_not_starve_the_others() {
     // A place comes back when its work is gone, not when its queue falls
     // quiet: producers may still hold senders for it. And one record that
     // cannot progress must not take every visit, or the rest are never driven.
-    let first = XServerFrontendClientId(8011);
-    let second = XServerFrontendClientId(8012);
+    let first = AuthorityClientId::from_raw(8011);
+    let second = AuthorityClientId::from_raw(8012);
     let one = prepared_ordered_fixture(first);
     let two = prepared_ordered_fixture(second);
     // A sender for the first is kept alive, so its queue is quiet rather than
@@ -179,7 +179,7 @@ fn asking_whether_a_continuation_is_settled_destroys_nothing() {
     // questioned one consumed whatever was waiting and reported on work it had
     // just destroyed. The admission is real and its finalizer is watched by a
     // Weak, so a capsule thrown away by the question would be visible as gone.
-    let client = XServerFrontendClientId(8021);
+    let client = AuthorityClientId::from_raw(8021);
     let f = prepared_ordered_fixture(client);
     let sender = f
         .runner
@@ -195,7 +195,7 @@ fn asking_whether_a_continuation_is_settled_destroys_nothing() {
         .expect("this connection's row")
         .ordered
         .clone();
-    let delivery = XAuthorityInputDeliveryId::from_raw(80210);
+    let delivery = AuthorityInputDeliveryId::from_raw(80210);
     // The ledger that actually admitted this delivery is the one that can
     // answer for it.
     let (recovery, _receipts) = claim_fixture(delivery);
@@ -282,8 +282,8 @@ fn a_stale_return_cannot_take_the_place_its_successor_holds() {
     // STAGED AT THE API, not observed as a concurrent race: the interleave is
     // constructed by holding the old record's handle across the return and the
     // new reservation.
-    let first = XServerFrontendClientId(8031);
-    let second = XServerFrontendClientId(8032);
+    let first = AuthorityClientId::from_raw(8031);
+    let second = AuthorityClientId::from_raw(8032);
     let one = prepared_ordered_fixture(first);
     let two = prepared_ordered_fixture(second);
     let durable = PrivateSettlementOwner::with_capacities(2, 2);
@@ -410,7 +410,7 @@ fn a_private_instance_takes_its_connection_bound_from_its_declared_client_limit(
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
 
-    let first = XServerFrontendClientId(8051);
+    let first = AuthorityClientId::from_raw(8051);
     let one = private
         .broker
         .registry
@@ -421,7 +421,7 @@ fn a_private_instance_takes_its_connection_bound_from_its_declared_client_limit(
         Some(1),
         "production installed the owner, so registration reserves"
     );
-    let second = XServerFrontendClientId(8052);
+    let second = AuthorityClientId::from_raw(8052);
     let two = private
         .broker
         .registry
@@ -431,7 +431,7 @@ fn a_private_instance_takes_its_connection_bound_from_its_declared_client_limit(
 
     // The bound is the declared limit, not the abandoned-work capacity the
     // store was built with, and not unbounded.
-    let third = XServerFrontendClientId(8053);
+    let third = AuthorityClientId::from_raw(8053);
     let refused = private
         .broker
         .registry
@@ -472,7 +472,7 @@ fn a_registry_does_not_keep_the_store_it_takes_places_from_alive() {
     let durable = PrivateSettlementOwner::default();
     let watch = Arc::downgrade(&durable.inner);
     let owner_of_durable = service_owner(&durable, 16);
-    let client = XServerFrontendClientId(8061);
+    let client = AuthorityClientId::from_raw(8061);
     let common = instance_handing_over_a_retained_hold(
         &owner_of_durable,
         client,
@@ -519,7 +519,7 @@ fn a_registry_whose_store_is_gone_refuses_rather_than_exposing_a_connection() {
         let private = private_over(&service_keeper, 4);
         private.broker.registry.clone()
     };
-    let client = XServerFrontendClientId(8101);
+    let client = AuthorityClientId::from_raw(8101);
     let refused = registry
         .register_client_with_admission(client, Some(admitted(client)))
         .err()
@@ -551,7 +551,7 @@ fn a_later_instance_does_not_move_the_bound_its_places_were_taken_against() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 1);
     let first_instance = private_over(&service_keeper, 1);
-    let client = XServerFrontendClientId(8071);
+    let client = AuthorityClientId::from_raw(8071);
     let registration = first_instance
         .broker
         .registry
@@ -568,7 +568,7 @@ fn a_later_instance_does_not_move_the_bound_its_places_were_taken_against() {
 
     let service_keeper = service_owner(&durable, 8);
     let second_instance = private_over(&service_keeper, 8);
-    let later = XServerFrontendClientId(8072);
+    let later = AuthorityClientId::from_raw(8072);
     let refused = second_instance
         .broker
         .registry
@@ -594,7 +594,7 @@ fn a_refusal_before_publication_gives_its_place_back() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8081);
+    let client = AuthorityClientId::from_raw(8081);
     let registration = private
         .broker
         .registry
@@ -630,7 +630,7 @@ fn a_refusal_before_publication_gives_its_place_back() {
 
     // Proved against the bound, not just the counter: the second place is
     // still there to be taken.
-    let other = XServerFrontendClientId(8082);
+    let other = AuthorityClientId::from_raw(8082);
     let second = private
         .broker
         .registry
@@ -660,7 +660,7 @@ fn a_registration_never_takes_the_settlement_store_beneath_the_client_table() {
     let private = private_over(&service_keeper, 4);
     let clients = private.broker.registry.clients.clone();
     let registry = private.broker.registry.clone();
-    let client = XServerFrontendClientId(8091);
+    let client = AuthorityClientId::from_raw(8091);
     let held = durable.records_even_if_poisoned();
     let joiner = std::thread::spawn(move || {
         registry
@@ -779,14 +779,14 @@ struct PrivateWorkerFixture {
     _output: Arc<Mutex<X11ClientOutput>>,
 }
 
-fn worker_fixture(client: XServerFrontendClientId) -> PrivateWorkerFixture {
+fn worker_fixture(client: AuthorityClientId) -> PrivateWorkerFixture {
     worker_fixture_bound(client, true)
 }
 
 /// The same, with the choice production makes today available: a transport
 /// bound with no stop at all.
 fn worker_fixture_bound(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     stoppable: bool,
 ) -> PrivateWorkerFixture {
     // THE PREPARED CONNECTION, whole: admitted through its lifecycle, its
@@ -803,8 +803,8 @@ fn worker_fixture_bound(
             .broker
             .registry
             .register_client_with_admission(
-                XServerFrontendClientId(client.raw() + 500_000),
-                Some(admitted(XServerFrontendClientId(client.raw() + 500_000))),
+                AuthorityClientId::from_raw(client.raw() + 500_000),
+                Some(admitted(AuthorityClientId::from_raw(client.raw() + 500_000))),
             )
             .expect("a spare registration to borrow a receiver from")
             .1
@@ -909,7 +909,7 @@ fn a_body_serves_an_admitted_delivery_to_real_bytes_and_answers_for_it() {
     // production path -- becomes bytes this connection's peer can read, and
     // its completion says so. The body encodes nothing, writes nothing and
     // answers nothing itself; it asks the owner for one step at a time.
-    let mut f = worker_fixture(XServerFrontendClientId(8391));
+    let mut f = worker_fixture(AuthorityClientId::from_raw(8391));
     attempt_run(&mut f.fixture, 83910, 272, true);
     let private = f.fixture.runner.frontend.as_mut().unwrap();
     let cell = admitted_cell(private, 83910);
@@ -967,8 +967,8 @@ fn a_body_serves_an_admitted_delivery_to_real_bytes_and_answers_for_it() {
         worker.join().expect("the body finished")
     });
     let answer = cell.answer().expect("and the delivery is answered for");
-    assert_eq!(answer.delivery, XAuthorityInputDeliveryId::from_raw(83910));
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(answer.delivery, AuthorityInputDeliveryId::from_raw(83910));
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert!(
         stopped_by_cancellation(&outcome),
         "the owner's own word, whichever of the two saw the stop: {outcome:?}"
@@ -987,7 +987,7 @@ fn a_body_will_not_serve_work_queued_before_its_permit() {
     //
     // AND IT IS NOT A REASON TO GIVE UP EITHER. The pending level is left
     // exactly as it was found, so whatever put it there still gets its wake.
-    let f = worker_fixture(XServerFrontendClientId(8392));
+    let f = worker_fixture(AuthorityClientId::from_raw(8392));
     let (capsule, _endpoint, _recovery, _receipts) = answerable_capsule(83920);
     let cell = Arc::clone(&capsule.finalizer().expect("carried").completion);
     produced_send(&f.sender, capsule);
@@ -1037,7 +1037,7 @@ fn an_unpermitted_body_serves_nothing_until_it_is_permitted() {
     // serving would be writing this connection's events before the
     // transaction that owns its handle had finished -- and there is work
     // waiting here, so nothing but the permit is holding it back.
-    let mut f = worker_fixture(XServerFrontendClientId(8402));
+    let mut f = worker_fixture(AuthorityClientId::from_raw(8402));
     attempt_run(&mut f.fixture, 84020, 272, true);
     let cell = admitted_cell(f.fixture.runner.frontend.as_ref().unwrap(), 84020);
     assert_eq!(
@@ -1113,7 +1113,7 @@ fn waiting_for_a_permit_leaves_the_producers_level_where_it_was() {
     // that then went to sleep without looking.
     //
     // NO STEPS ARE TAKEN HERE, so what is observed is the startup wait alone.
-    let f = worker_fixture(XServerFrontendClientId(8403));
+    let f = worker_fixture(AuthorityClientId::from_raw(8403));
     f.permit();
     // Published the way a producer publishes it, with nothing sent: the level
     // is the subject, not the capsule.
@@ -1142,7 +1142,7 @@ fn a_full_store_of_departed_places_reclaims_them_rather_than_refusing() {
     // had to know to drive, and on the live path nothing did.
     let durable = PrivateSettlementOwner::with_capacities(4, 4);
     for raw in 0..4 {
-        let client = XServerFrontendClientId(8110 + raw);
+        let client = AuthorityClientId::from_raw(8110 + raw);
         let slot = durable
             .reserve_ordered_continuation()
             .expect("a place, while the store still has free ones");

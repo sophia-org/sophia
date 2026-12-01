@@ -1,6 +1,11 @@
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
+use sophia_protocol::AuthorityClientId;
+use sophia_protocol::{
+    AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityControlAck,
+    AuthorityControlCommand, AuthorityControlKind, AuthorityControlOutcome,
+};
 use sophia_protocol::{
     MetadataDisclosure, MetadataDisclosureRule, SurfaceId, TransactionId, TrustLevel,
 };
@@ -8,11 +13,6 @@ use sophia_session::session_control::{
     SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SESSION_CONTROL_CAPACITY,
     SESSION_CONTROL_QUEUE_TIMEOUT, SessionControlFailure, SessionControlMetrics,
     SessionControlQueue,
-};
-use sophia_x_authority::{
-    XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlAck,
-    XAuthorityControlCommand, XAuthorityControlKind, XAuthorityControlOutcome,
-    XServerFrontendClientId,
 };
 
 fn surface(index: u32) -> SurfaceId {
@@ -23,24 +23,22 @@ fn control(
     client: u64,
     transaction: u64,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
-) -> XAuthorityClientControlCommand {
+    kind: AuthorityControlKind,
+) -> AuthorityClientControlCommand {
     let transaction = TransactionId::from_raw(transaction);
     let command = match kind {
-        XAuthorityControlKind::PublishMetadataRule => {
-            XAuthorityControlCommand::PublishMetadataRule {
-                transaction,
+        AuthorityControlKind::PublishMetadataRule => AuthorityControlCommand::PublishMetadataRule {
+            transaction,
+            surface,
+            rule: MetadataDisclosureRule {
                 surface,
-                rule: MetadataDisclosureRule {
-                    surface,
-                    disclosure: MetadataDisclosure::ClassOnly,
-                    trust_level: TrustLevel::Unknown,
-                    icon: None,
-                    generation: 1,
-                },
-            }
-        }
-        XAuthorityControlKind::AdmitSurface => XAuthorityControlCommand::AdmitSurface {
+                disclosure: MetadataDisclosure::ClassOnly,
+                trust_level: TrustLevel::Unknown,
+                icon: None,
+                generation: 1,
+            },
+        },
+        AuthorityControlKind::AdmitSurface => AuthorityControlCommand::AdmitSurface {
             transaction,
             surface,
             geometry: sophia_protocol::Rect {
@@ -50,7 +48,7 @@ fn control(
                 height: 600,
             },
         },
-        XAuthorityControlKind::ConfigureSurface => XAuthorityControlCommand::ConfigureSurface {
+        AuthorityControlKind::ConfigureSurface => AuthorityControlCommand::ConfigureSurface {
             transaction,
             surface,
             geometry: sophia_protocol::Rect {
@@ -60,51 +58,51 @@ fn control(
                 height: 600,
             },
         },
-        XAuthorityControlKind::SetPresentationState => {
-            XAuthorityControlCommand::SetPresentationState {
+        AuthorityControlKind::SetPresentationState => {
+            AuthorityControlCommand::SetPresentationState {
                 transaction,
                 surface,
                 state: sophia_protocol::PolicyPresentationState::default(),
             }
         }
-        XAuthorityControlKind::RestorePresentationState => {
-            XAuthorityControlCommand::RestorePresentationState {
+        AuthorityControlKind::RestorePresentationState => {
+            AuthorityControlCommand::RestorePresentationState {
                 transaction,
                 surface,
                 state: sophia_protocol::PolicyPresentationState::default(),
             }
         }
-        XAuthorityControlKind::FocusSurface => XAuthorityControlCommand::FocusSurface {
+        AuthorityControlKind::FocusSurface => AuthorityControlCommand::FocusSurface {
             transaction,
             surface,
         },
-        XAuthorityControlKind::ClearFocus => XAuthorityControlCommand::ClearFocus {
+        AuthorityControlKind::ClearFocus => AuthorityControlCommand::ClearFocus {
             transaction,
             surface,
         },
-        XAuthorityControlKind::CloseSurface => XAuthorityControlCommand::CloseSurface {
+        AuthorityControlKind::CloseSurface => AuthorityControlCommand::CloseSurface {
             transaction,
             surface,
         },
-        XAuthorityControlKind::WithdrawSurface => XAuthorityControlCommand::WithdrawSurface {
+        AuthorityControlKind::WithdrawSurface => AuthorityControlCommand::WithdrawSurface {
             transaction,
             surface,
         },
     };
-    XAuthorityClientControlCommand {
-        client: XServerFrontendClientId::from_raw(client),
+    AuthorityClientControlCommand {
+        client: AuthorityClientId::from_raw(client),
         command,
     }
 }
 
-fn acknowledgement(command: XAuthorityClientControlCommand) -> XAuthorityClientControlAck {
-    XAuthorityClientControlAck {
+fn acknowledgement(command: AuthorityClientControlCommand) -> AuthorityClientControlAck {
+    AuthorityClientControlAck {
         client: command.client,
-        acknowledgement: XAuthorityControlAck {
+        acknowledgement: AuthorityControlAck {
             kind: command.command.kind(),
             transaction: command.command.transaction(),
             surface: command.command.surface(),
-            outcome: XAuthorityControlOutcome::Delivered,
+            outcome: AuthorityControlOutcome::Delivered,
         },
     }
 }
@@ -117,13 +115,13 @@ fn configure_and_close_controls_can_be_in_flight_together() {
     let mut queue = SessionControlQueue::default();
     queue
         .enqueue(
-            control(1, 1, surface(1), XAuthorityControlKind::ConfigureSurface),
+            control(1, 1, surface(1), AuthorityControlKind::ConfigureSurface),
             now,
         )
         .unwrap();
     queue
         .enqueue(
-            control(1, 2, surface(1), XAuthorityControlKind::CloseSurface),
+            control(1, 2, surface(1), AuthorityControlKind::CloseSurface),
             now,
         )
         .unwrap();
@@ -154,7 +152,7 @@ fn only_configure_controls_may_yield_priority_to_native_frames() {
     let mut queue = SessionControlQueue::default();
     queue
         .enqueue(
-            control(1, 1, surface(1), XAuthorityControlKind::ConfigureSurface),
+            control(1, 1, surface(1), AuthorityControlKind::ConfigureSurface),
             now,
         )
         .unwrap();
@@ -162,7 +160,7 @@ fn only_configure_controls_may_yield_priority_to_native_frames() {
 
     queue
         .enqueue(
-            control(1, 2, surface(1), XAuthorityControlKind::FocusSurface),
+            control(1, 2, surface(1), AuthorityControlKind::FocusSurface),
             now,
         )
         .unwrap();
@@ -175,8 +173,8 @@ fn focus_controls_are_globally_serialized() {
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
     let mut queue = SessionControlQueue::default();
-    let first = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
-    let second = control(2, 2, surface(2), XAuthorityControlKind::ClearFocus);
+    let first = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
+    let second = control(2, 2, surface(2), AuthorityControlKind::ClearFocus);
     queue.enqueue(first, now).unwrap();
     queue.enqueue(second, now).unwrap();
     let mut completions = Vec::new();
@@ -203,7 +201,7 @@ fn acknowledgement_kind_is_part_of_exact_correlation() {
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
     let mut queue = SessionControlQueue::default();
-    let command = control(1, 7, surface(1), XAuthorityControlKind::FocusSurface);
+    let command = control(1, 7, surface(1), AuthorityControlKind::FocusSurface);
     queue.enqueue(command, now).unwrap();
     let mut completions = Vec::new();
     queue
@@ -211,7 +209,7 @@ fn acknowledgement_kind_is_part_of_exact_correlation() {
         .unwrap();
     let _ = commands.recv().unwrap();
     let mut wrong = acknowledgement(command);
-    wrong.acknowledgement.kind = XAuthorityControlKind::ClearFocus;
+    wrong.acknowledgement.kind = AuthorityControlKind::ClearFocus;
     acknowledgements.send(wrong).unwrap();
     assert_eq!(
         queue
@@ -229,7 +227,7 @@ fn undispatched_controls_expire_at_the_total_deadline() {
     let mut queue = SessionControlQueue::default();
     queue
         .enqueue(
-            control(1, 1, surface(1), XAuthorityControlKind::CloseSurface),
+            control(1, 1, surface(1), AuthorityControlKind::CloseSurface),
             now,
         )
         .unwrap();
@@ -257,7 +255,7 @@ fn dispatched_control_gets_an_independent_acknowledgement_deadline() {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let command = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
+    let command = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(command, now).unwrap();
     let mut completions = Vec::new();
@@ -296,7 +294,7 @@ fn dispatch_prerequisite_does_not_consume_the_queue_deadline() {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let command = control(1, 1, surface(1), XAuthorityControlKind::ClearFocus);
+    let command = control(1, 1, surface(1), AuthorityControlKind::ClearFocus);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(command, now).unwrap();
     let mut completions = Vec::new();
@@ -342,7 +340,7 @@ fn dispatch_prerequisite_does_not_consume_the_queue_deadline() {
 fn duplicate_and_over_capacity_controls_fail_closed() {
     let now = Instant::now();
     let mut queue = SessionControlQueue::default();
-    let duplicate = control(1, 1, surface(1), XAuthorityControlKind::CloseSurface);
+    let duplicate = control(1, 1, surface(1), AuthorityControlKind::CloseSurface);
     queue.enqueue(duplicate, now).unwrap();
     assert_eq!(
         queue.enqueue(duplicate, now).unwrap_err(),
@@ -355,7 +353,7 @@ fn duplicate_and_over_capacity_controls_fail_closed() {
                     1,
                     index as u64 + 1,
                     surface(index as u32 + 1),
-                    XAuthorityControlKind::ConfigureSurface,
+                    AuthorityControlKind::ConfigureSurface,
                 ),
                 now,
             )
@@ -364,7 +362,7 @@ fn duplicate_and_over_capacity_controls_fail_closed() {
     assert_eq!(
         queue
             .enqueue(
-                control(1, 99, surface(99), XAuthorityControlKind::CloseSurface),
+                control(1, 99, surface(99), AuthorityControlKind::CloseSurface),
                 now,
             )
             .unwrap_err(),
@@ -375,21 +373,21 @@ fn duplicate_and_over_capacity_controls_fail_closed() {
 #[test]
 fn stale_target_acknowledgements_retire_without_rejection_debt() {
     for kind in [
-        XAuthorityControlKind::CloseSurface,
-        XAuthorityControlKind::PublishMetadataRule,
-        XAuthorityControlKind::ClearFocus,
-        XAuthorityControlKind::FocusSurface,
-        XAuthorityControlKind::AdmitSurface,
-        XAuthorityControlKind::ConfigureSurface,
-        XAuthorityControlKind::SetPresentationState,
-        XAuthorityControlKind::RestorePresentationState,
-        XAuthorityControlKind::WithdrawSurface,
+        AuthorityControlKind::CloseSurface,
+        AuthorityControlKind::PublishMetadataRule,
+        AuthorityControlKind::ClearFocus,
+        AuthorityControlKind::FocusSurface,
+        AuthorityControlKind::AdmitSurface,
+        AuthorityControlKind::ConfigureSurface,
+        AuthorityControlKind::SetPresentationState,
+        AuthorityControlKind::RestorePresentationState,
+        AuthorityControlKind::WithdrawSurface,
     ] {
         assert_stale_target_retires(kind);
     }
 }
 
-fn assert_stale_target_retires(kind: XAuthorityControlKind) {
+fn assert_stale_target_retires(kind: AuthorityControlKind) {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
@@ -402,7 +400,7 @@ fn assert_stale_target_retires(kind: XAuthorityControlKind) {
         .unwrap();
     let _ = commands.recv().unwrap();
     let mut rejected = acknowledgement(command);
-    rejected.acknowledgement.outcome = XAuthorityControlOutcome::UnknownSurface;
+    rejected.acknowledgement.outcome = AuthorityControlOutcome::UnknownSurface;
     acknowledgements.send(rejected).unwrap();
     queue
         .service(
@@ -415,7 +413,7 @@ fn assert_stale_target_retires(kind: XAuthorityControlKind) {
     assert_eq!(
         completions[0].failure,
         Some(SessionControlFailure::Rejected(
-            XAuthorityControlOutcome::UnknownSurface
+            AuthorityControlOutcome::UnknownSurface
         ))
     );
     assert_eq!(queue.metrics().stale_targets_retired, 1);
@@ -426,20 +424,20 @@ fn assert_stale_target_retires(kind: XAuthorityControlKind) {
             .is_some_and(|failure| failure.is_stale_target_for(completions[0].key.kind))
     );
     assert!(completions[0].failure.is_some_and(|failure| {
-        failure.is_stale_target_for(XAuthorityControlKind::PublishMetadataRule)
+        failure.is_stale_target_for(AuthorityControlKind::PublishMetadataRule)
     }));
     assert!(completions[0].failure.is_some_and(|failure| {
-        failure.is_stale_target_for(XAuthorityControlKind::ConfigureSurface)
+        failure.is_stale_target_for(AuthorityControlKind::ConfigureSurface)
     }));
 
-    let gone = control(1, 2, surface(2), XAuthorityControlKind::FocusSurface);
+    let gone = control(1, 2, surface(2), AuthorityControlKind::FocusSurface);
     queue.enqueue(gone, now).unwrap();
     queue
         .service(&sender, &receiver, now, &mut completions)
         .unwrap();
     let _ = commands.recv().unwrap();
     let mut disconnected = acknowledgement(gone);
-    disconnected.acknowledgement.outcome = XAuthorityControlOutcome::ClientGone;
+    disconnected.acknowledgement.outcome = AuthorityControlOutcome::ClientGone;
     acknowledgements.send(disconnected).unwrap();
     queue
         .service(
@@ -464,7 +462,7 @@ fn unexpected_target_rejection_remains_terminal_debt() {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let command = control(1, 1, surface(1), XAuthorityControlKind::ConfigureSurface);
+    let command = control(1, 1, surface(1), AuthorityControlKind::ConfigureSurface);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(command, now).unwrap();
     let mut completions = Vec::new();
@@ -473,7 +471,7 @@ fn unexpected_target_rejection_remains_terminal_debt() {
         .unwrap();
     let _ = commands.recv().unwrap();
     let mut rejected = acknowledgement(command);
-    rejected.acknowledgement.outcome = XAuthorityControlOutcome::AuthorityRejected;
+    rejected.acknowledgement.outcome = AuthorityControlOutcome::AuthorityRejected;
     acknowledgements.send(rejected).unwrap();
     queue
         .service(
@@ -487,7 +485,7 @@ fn unexpected_target_rejection_remains_terminal_debt() {
     assert_eq!(
         completions[0].failure,
         Some(SessionControlFailure::Rejected(
-            XAuthorityControlOutcome::AuthorityRejected
+            AuthorityControlOutcome::AuthorityRejected
         ))
     );
     assert_eq!(queue.metrics().stale_targets_retired, 0);
@@ -521,7 +519,7 @@ fn dispatch_barrier_holds_control_until_input_release_is_acknowledged() {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (_acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let command = control(1, 1, surface(1), XAuthorityControlKind::CloseSurface);
+    let command = control(1, 1, surface(1), AuthorityControlKind::CloseSurface);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(command, now).unwrap();
     let mut completions = Vec::new();
@@ -549,8 +547,8 @@ fn disconnected_client_controls_settle_once_and_late_acks_cannot_restore_focus()
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let failed = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
-    let healthy = control(2, 2, surface(2), XAuthorityControlKind::CloseSurface);
+    let failed = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
+    let healthy = control(2, 2, surface(2), AuthorityControlKind::CloseSurface);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(failed, now).unwrap();
     queue.enqueue(healthy, now).unwrap();
@@ -600,8 +598,8 @@ fn quiescence_retires_pending_and_later_controls_without_failing_the_session() {
     let (sender, commands) = sync_channel(SESSION_CONTROL_CAPACITY);
     let (acknowledgements, receiver) = sync_channel(SESSION_CONTROL_CAPACITY);
     let now = Instant::now();
-    let in_flight = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
-    let waiting = control(1, 2, surface(1), XAuthorityControlKind::ClearFocus);
+    let in_flight = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
+    let waiting = control(1, 2, surface(1), AuthorityControlKind::ClearFocus);
     let mut queue = SessionControlQueue::default();
     queue.enqueue(in_flight, now).unwrap();
     queue.enqueue(waiting, now).unwrap();
@@ -617,7 +615,7 @@ fn quiescence_retires_pending_and_later_controls_without_failing_the_session() {
     assert!(queue.is_quiescing());
     assert_eq!(queue.pending_len(), 0);
     // Enqueued after quiescence began: accepted, retired at once.
-    let late = control(2, 3, surface(2), XAuthorityControlKind::FocusSurface);
+    let late = control(2, 3, surface(2), AuthorityControlKind::FocusSurface);
     queue.enqueue(late, now).unwrap();
     queue
         .service(&sender, &receiver, now, &mut completions)
@@ -656,8 +654,8 @@ fn quiescence_retires_pending_and_later_controls_without_failing_the_session() {
 
 #[test]
 fn lifecycle_outcomes_are_specific_to_the_operation_they_can_retire() {
-    use XAuthorityControlKind as K;
-    use XAuthorityControlOutcome as O;
+    use AuthorityControlKind as K;
+    use AuthorityControlOutcome as O;
     let kinds = [
         K::PublishMetadataRule,
         K::AdmitSurface,
@@ -699,8 +697,8 @@ fn a_late_focus_completion_does_not_own_a_newer_request_to_the_same_surface() {
     let now = Instant::now();
     let (sender, commands) = sync_channel(4);
     let (acks, receiver) = sync_channel(4);
-    let first = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
-    let newer = control(1, 2, surface(1), XAuthorityControlKind::FocusSurface);
+    let first = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
+    let newer = control(1, 2, surface(1), AuthorityControlKind::FocusSurface);
     let old_key = queue.enqueue(first, now).unwrap();
     let new_key = queue.enqueue(newer, now).unwrap();
     let mut completions = Vec::new();
@@ -713,7 +711,7 @@ fn a_late_focus_completion_does_not_own_a_newer_request_to_the_same_surface() {
         "focus commands dispatch in order"
     );
     let mut stale = acknowledgement(first);
-    stale.acknowledgement.outcome = XAuthorityControlOutcome::TargetNotViewable;
+    stale.acknowledgement.outcome = AuthorityControlOutcome::TargetNotViewable;
     acks.send(stale).unwrap();
     queue
         .service(&sender, &receiver, now, &mut completions)
@@ -737,8 +735,8 @@ fn a_superseded_focus_completion_preserves_the_newer_request() {
     let now = Instant::now();
     let (sender, commands) = sync_channel(4);
     let (acks, receiver) = sync_channel(4);
-    let first = control(1, 1, surface(1), XAuthorityControlKind::FocusSurface);
-    let newer = control(1, 2, surface(1), XAuthorityControlKind::FocusSurface);
+    let first = control(1, 1, surface(1), AuthorityControlKind::FocusSurface);
+    let newer = control(1, 2, surface(1), AuthorityControlKind::FocusSurface);
     let old_key = queue.enqueue(first, now).unwrap();
     let new_key = queue.enqueue(newer, now).unwrap();
     let mut completions = Vec::new();
@@ -751,7 +749,7 @@ fn a_superseded_focus_completion_preserves_the_newer_request() {
         "focus commands dispatch in order"
     );
     let mut stale = acknowledgement(first);
-    stale.acknowledgement.outcome = XAuthorityControlOutcome::Superseded;
+    stale.acknowledgement.outcome = AuthorityControlOutcome::Superseded;
     acks.send(stale).unwrap();
     queue
         .service(&sender, &receiver, now, &mut completions)

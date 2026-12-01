@@ -1,10 +1,11 @@
 use sophia_protocol::TransactionId;
+use sophia_protocol::{AuthorityPresentClockSample, AuthorityPresentClockSource};
 use sophia_x_authority::*;
 use std::num::NonZeroUsize;
 
-fn hardware(msc: u64) -> XPresentClockSample {
-    XPresentClockSample {
-        source: XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> AuthorityPresentClockSample {
+    AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -136,8 +137,8 @@ fn equal_window_targets_on_different_clock_bindings_do_not_scrap_each_other() {
     queue.insert(original).unwrap();
     clock
         .observe(
-            XPresentClockSample {
-                source: XPresentClockSource::Hardware {
+            AuthorityPresentClockSample {
+                source: AuthorityPresentClockSource::Hardware {
                     domain: 2,
                     incarnation: 1,
                 },
@@ -152,8 +153,8 @@ fn equal_window_targets_on_different_clock_bindings_do_not_scrap_each_other() {
     assert!(queue.insert(other_head).unwrap().is_empty());
     clock
         .observe(
-            XPresentClockSample {
-                source: XPresentClockSource::Hardware {
+            AuthorityPresentClockSample {
+                source: AuthorityPresentClockSource::Hardware {
                     domain: 1,
                     incarnation: 2,
                 },
@@ -182,7 +183,7 @@ fn equal_window_targets_on_different_clock_bindings_do_not_scrap_each_other() {
 fn hidden_requests_do_not_execute_a_fake_field_early_and_survive_a_source_change() {
     let mut clock = XPresentWindowClock::default();
     clock
-        .observe(XPresentClockSample::background(10_500_000), None)
+        .observe(AuthorityPresentClockSample::background(10_500_000), None)
         .unwrap();
     let mut queue = XPresentWindowSchedule::new(NonZeroUsize::new(2).unwrap());
     let pixmap = request(&clock, 1, 11, XPresentScheduledKind::Pixmap);
@@ -191,21 +192,21 @@ fn hidden_requests_do_not_execute_a_fake_field_early_and_survive_a_source_change
     queue.insert(notify).unwrap();
     assert!(queue.ready().next().is_none());
     clock
-        .observe(XPresentClockSample::background(10_999_999), None)
+        .observe(AuthorityPresentClockSample::background(10_999_999), None)
         .unwrap();
     queue
-        .observe(XPresentClockSample::background(10_999_999))
+        .observe(AuthorityPresentClockSample::background(10_999_999))
         .unwrap();
     assert!(queue.ready().next().is_none());
     clock
-        .observe(XPresentClockSample::background(11_000_000), None)
+        .observe(AuthorityPresentClockSample::background(11_000_000), None)
         .unwrap();
     queue
-        .observe(XPresentClockSample::background(11_000_000))
+        .observe(AuthorityPresentClockSample::background(11_000_000))
         .unwrap();
     assert_eq!(queue.ready().collect::<Vec<_>>(), vec![pixmap, notify]);
-    let new_head = XPresentClockSample {
-        source: XPresentClockSource::Hardware {
+    let new_head = AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Hardware {
             domain: 2,
             incarnation: 1,
         },
@@ -227,14 +228,14 @@ fn queued_requests_keep_their_source_even_when_new_requests_choose_another() {
     let replacement = request(&clock, 2, 20, XPresentScheduledKind::Pixmap);
     queue.insert(replacement).unwrap();
     queue.take(replacement.request);
-    let fake = XPresentClockSample::background(15_500_000);
+    let fake = AuthorityPresentClockSample::background(15_500_000);
     clock.observe(fake, None).unwrap();
     let background = request(&clock, 3, 11, XPresentScheduledKind::Pixmap);
     queue.insert(background).unwrap();
     clock
         .observe(
-            XPresentClockSample {
-                source: XPresentClockSource::Hardware {
+            AuthorityPresentClockSample {
+                source: AuthorityPresentClockSource::Hardware {
                     domain: 2,
                     incarnation: 1,
                 },
@@ -250,7 +251,7 @@ fn queued_requests_keep_their_source_even_when_new_requests_choose_another() {
     assert!(queue.ready().next().is_none());
     assert_eq!(queue.background_deadline(), Some(16_000_000));
     queue
-        .observe(XPresentClockSample::background(16_000_000))
+        .observe(AuthorityPresentClockSample::background(16_000_000))
         .unwrap();
     assert_eq!(queue.ready().collect::<Vec<_>>(), vec![background]);
     queue.take(background.request);

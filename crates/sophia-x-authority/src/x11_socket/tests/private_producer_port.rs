@@ -108,7 +108,7 @@ fn the_port_answers_a_vanished_requester_without_blocking_and_refuses_a_foreign_
         .try_send(PrivateProducerRequest {
             keeper: foreign.lease().keeper(),
             ask: PrivateProducerAsk::Ingress {
-                client: XServerFrontendClientId::from_raw(9000),
+                client: AuthorityClientId::from_raw(9000),
                 device: DeviceId::from_raw(1),
                 // This control is about a foreign owner being refused before
                 // anything is issued, so it names no admission and the
@@ -166,9 +166,9 @@ fn a_producer_asked_under_a_foreign_owners_lease_or_for_a_gone_connection_is_ref
     let refused = control
         .submit(
             &foreign,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(96301),
                     surface: SurfaceId::new(1, 1),
                 },
@@ -180,7 +180,7 @@ fn a_producer_asked_under_a_foreign_owners_lease_or_for_a_gone_connection_is_ref
     // and the ingress the port would issue is for exactly the number asked.
     let stranger = launched
         .access
-        .ingress_for(&lease, XServerFrontendClientId::from_raw(999), DeviceId::from_raw(1))
+        .ingress_for(&lease, AuthorityClientId::from_raw(999), DeviceId::from_raw(1))
         .err();
     assert!(
         matches!(stranger, Some(PrivateProducerRefusal::Runner(PrivateServiceRefusal::Admission(_)))),
@@ -242,7 +242,7 @@ fn admitted_connection(
 }
 
 /// The window this connection's surface route names, from the registry.
-fn registry_window_of(registry: &XServerFrontendRouteRegistry, client: XServerFrontendClientId) -> Option<u32> {
+fn registry_window_of(registry: &XServerFrontendRouteRegistry, client: AuthorityClientId) -> Option<u32> {
     registry.surfaces.lock().ok().and_then(|routes| {
         routes
             .values()
@@ -256,16 +256,16 @@ fn apply_focus(
     launched: &ProducingLaunch,
     control: &PrivateControlProducer,
     client: &mut UnixStream,
-    client_id: XServerFrontendClientId,
+    client_id: AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
-) -> (Option<XAuthorityControlOutcome>, Option<[u8; 32]>) {
+) -> (Option<AuthorityControlOutcome>, Option<[u8; 32]>) {
     control
         .submit(
             &launched.owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -307,14 +307,14 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
     // A PRESS AT THE SECOND'S SURFACE THROUGH THE SECOND'S INGRESS: exact
     // bytes on the second wire, nothing on the first.
     ingress_2
-        .submit(&lease, button_to(surface_2, XAuthorityInputDeliveryId::from_raw(96420), 272, true))
+        .submit(&lease, button_to(surface_2, AuthorityInputDeliveryId::from_raw(96420), 272, true))
         .expect("accepted");
     let on_second = read_event(&mut second, 5);
     let on_first = read_event(&mut first, 1);
     // The second's button comes up before the first presses: one seat, one
     // pointer history, and a button already held is not pressed again.
     ingress_2
-        .submit(&lease, button_to(surface_2, XAuthorityInputDeliveryId::from_raw(96421), 272, false))
+        .submit(&lease, button_to(surface_2, AuthorityInputDeliveryId::from_raw(96421), 272, false))
         .expect("accepted");
     let release_on_second = read_event(&mut second, 5);
     // THE FIRST NEEDS ITS OWN APPLIED STATE: a press at its surface before
@@ -324,7 +324,7 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
     let (focus_1, focus_in_1) = apply_focus(&launched, &control, &mut first, client_1, surface_1, 96402);
     let focus_out_2 = read_event(&mut second, 5);
     ingress_1
-        .submit(&lease, button_to(surface_1, XAuthorityInputDeliveryId::from_raw(96410), 272, true))
+        .submit(&lease, button_to(surface_1, AuthorityInputDeliveryId::from_raw(96410), 272, true))
         .expect("accepted");
     let on_first_now = read_event(&mut first, 5);
     let on_second_now = read_event(&mut second, 1);
@@ -336,7 +336,7 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
     let outcome = produced_outcome(launched, "two connections");
     let seen_1 = observe_worker(&custody_1, &registry);
     let seen_2 = observe_worker(&custody_2, &registry);
-    assert_eq!(focus_2, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus_2, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in_2, Some(expected_focus_in(sequence_2, window_2)));
     assert_eq!(
         on_second,
@@ -349,7 +349,7 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
         Some(expected_button_event(false, sequence_2, window_2, 1)),
         "the second's release on its own wire"
     );
-    assert_eq!(focus_1, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus_1, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in_1, Some(expected_focus_in_from_another_window(sequence_1, window_1)));
     assert_eq!(
         focus_out_2.map(|event| (event[0], u32::from_le_bytes([event[4], event[5], event[6], event[7]]))),
@@ -409,12 +409,12 @@ fn two_origins_each_over_its_own_owner_issue_producers_only_for_their_own_connec
     let ingress_a = origin_a.access.ingress_for(&lease_a, id_a, DeviceId::from_raw(1)).expect("A's ingress");
     let ingress_b = origin_b.access.ingress_for(&lease_b, id_b, DeviceId::from_raw(1)).expect("B's ingress");
     ingress_a
-        .submit(&lease_a, button_to(surface_a, XAuthorityInputDeliveryId::from_raw(96510), 272, true))
+        .submit(&lease_a, button_to(surface_a, AuthorityInputDeliveryId::from_raw(96510), 272, true))
         .expect("accepted by A");
     let on_a = read_event(&mut client_a, 5);
     let on_b_from_a = read_event(&mut client_b, 1);
     ingress_b
-        .submit(&lease_b, button_to(surface_b, XAuthorityInputDeliveryId::from_raw(96610), 272, true))
+        .submit(&lease_b, button_to(surface_b, AuthorityInputDeliveryId::from_raw(96610), 272, true))
         .expect("accepted by B");
     let on_b = read_event(&mut client_b, 5);
     let on_a_from_b = read_event(&mut client_a, 1);
@@ -422,11 +422,11 @@ fn two_origins_each_over_its_own_owner_issue_producers_only_for_their_own_connec
     // held press could join an existing hold without owing an event and make
     // silence look like cross-target refusal.
     ingress_a
-        .submit(&lease_a, button_to(surface_a, XAuthorityInputDeliveryId::from_raw(96511), 272, false))
+        .submit(&lease_a, button_to(surface_a, AuthorityInputDeliveryId::from_raw(96511), 272, false))
         .expect("A's release accepted");
     let release_a = read_event(&mut client_a, 5);
     ingress_b
-        .submit(&lease_b, button_to(surface_b, XAuthorityInputDeliveryId::from_raw(96611), 272, false))
+        .submit(&lease_b, button_to(surface_b, AuthorityInputDeliveryId::from_raw(96611), 272, false))
         .expect("B's release accepted");
     let release_b = read_event(&mut client_b, 5);
     let releases_answered = waited_for(|| {
@@ -438,7 +438,7 @@ fn two_origins_each_over_its_own_owner_issue_producers_only_for_their_own_connec
     // Capture its actual admission and both live wires before either stop;
     // the returned tally below establishes its execution refusal.
     let crossed_submission = crossed
-        .submit(&lease_a, button_to(surface_b, XAuthorityInputDeliveryId::from_raw(96520), 272, true))
+        .submit(&lease_a, button_to(surface_b, AuthorityInputDeliveryId::from_raw(96520), 272, true))
         .map_err(|refusal| format!("{refusal:?}"));
     let crossed_cell = delivery_cell(&origin_a.registry, 96520).expect("A's original admission");
     let crossed_on_a = read_event(&mut client_a, 1);
@@ -464,17 +464,17 @@ fn two_origins_each_over_its_own_owner_issue_producers_only_for_their_own_connec
     assert!(crossed_submission.is_ok(), "crossed admission: {crossed_submission:?}");
     assert_eq!(crossed_on_a, None, "the foreign surface is not re-addressed to A's window");
     assert_eq!(crossed_on_b, None, "nothing reaches B's live wire");
-    assert_eq!(crossed_answer, Some(XAuthorityClientInputDelivery {
+    assert_eq!(crossed_answer, Some(AuthorityClientInputDelivery {
         client: id_a,
-        delivery: XAuthorityInputDeliveryId::from_raw(96520),
-        outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+        delivery: AuthorityInputDeliveryId::from_raw(96520),
+        outcome: AuthorityInputDeliveryOutcome::RouteRejected,
     }), "A publishes the actual common refusal only to its original admission");
     assert!(exact_crossed_cell && absent_from_b, "the original cell belongs only to A");
     assert_eq!(crossed_cell.answer(), crossed_answer, "collection preserves A's original answer");
     assert_eq!(ports_live, (PrivatePortStanding::Ready, PrivatePortStanding::Ready));
     assert_eq!(frames_live, (PrivateDestructionStanding::NotRequested, PrivateDestructionStanding::NotRequested));
     assert_eq!(writers_live, (true, true), "both wires still had their live connection writers");
-    assert_eq!((focus_a, focus_b), (Some(XAuthorityControlOutcome::Delivered), Some(XAuthorityControlOutcome::Delivered)));
+    assert_eq!((focus_a, focus_b), (Some(AuthorityControlOutcome::Delivered), Some(AuthorityControlOutcome::Delivered)));
     assert_eq!(focus_in_a, Some(expected_focus_in(sequence_a, window_a)));
     assert_eq!(focus_in_b, Some(expected_focus_in(sequence_b, window_b)));
     assert_eq!(on_a, Some(expected_button_event(true, sequence_a, window_a, 1)));

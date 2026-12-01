@@ -5,7 +5,7 @@ fn route_input_events_with_launcher(
     committed_surfaces: &[CommittedSurfaceState],
     input_layers: &[LayerSnapshot],
     surface_roles: &BTreeMap<SurfaceId, sophia_protocol::SurfacePresentationRole>,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     input_sender: &impl RoutedInputIngress,
     modifiers: &mut XCoreKeyboardMapper,
     key_repeat: &mut KeyRepeatState,
@@ -31,7 +31,7 @@ fn route_input_events_with_launcher(
     mut chrome_captures: Option<&mut sophia_engine::ChromeCaptureState>,
     mut descriptor_captures: Option<&mut sophia_engine::PresentedChromeCaptureState>,
     mut content_captures: Option<&mut sophia_engine::ContentCaptureState>,
-    route_lease_release_sender: Option<&dyn SessionSender<XAuthorityRouteLeaseRelease>>,
+    route_lease_release_sender: Option<&dyn SessionSender<AuthorityRouteLeaseRelease>>,
     input_output: Option<sophia_protocol::OutputId>,
     input_presentation_epoch: u64,
     input_projections: Option<&[sophia_backend_live::LivePresentedInputProjection]>,
@@ -167,7 +167,7 @@ fn route_input_events_with_launcher(
                     sophia_protocol::InputEventKind::PointerAxis { .. }
                 );
                 let target = request.target_surface;
-                let delivery = XAuthorityInputDeliveryId::from_raw(*next_input_delivery);
+                let delivery = AuthorityInputDeliveryId::from_raw(*next_input_delivery);
                 *next_input_delivery = next_input_delivery
                     .checked_add(1)
                     .ok_or("live-session input delivery ID exhausted")?;
@@ -183,12 +183,12 @@ fn route_input_events_with_launcher(
                 };
                 if !route_bounded_input(
                     input_sender,
-                    XAuthorityRoutedInput {
+                    AuthorityRoutedInput {
                         request,
                         route_lease,
                         delivery: Some(delivery),
-                        mode: XAuthorityRoutedInputMode::Deliver,
-                        origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                        mode: AuthorityRoutedInputMode::Deliver,
+                        origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
                     },
                     sophia_protocol::CapacityClass::Ordered,
                     &mut report.ingress_saturation,

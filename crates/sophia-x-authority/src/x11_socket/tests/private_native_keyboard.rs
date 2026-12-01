@@ -92,10 +92,10 @@ mod keys {
             Self { base, keyboards }
         }
 
-        fn route(&self, keycode: u32, pressed: bool, id: u64) -> XAuthorityRoutedInput {
+        fn route(&self, keycode: u32, pressed: bool, id: u64) -> AuthorityRoutedInput {
             let mut route = self.base.route(272, pressed);
             route.request.kind = InputEventKind::Key { keycode, pressed };
-            route.delivery = Some(XAuthorityInputDeliveryId::from_raw(id));
+            route.delivery = Some(AuthorityInputDeliveryId::from_raw(id));
             route
         }
 
@@ -243,7 +243,7 @@ mod keys {
         assert!(hold.take_press_emission().is_none());
         assert_eq!(
             emission.delivery(),
-            Some(XAuthorityInputDeliveryId::from_raw(701))
+            Some(AuthorityInputDeliveryId::from_raw(701))
         );
         assert_eq!(emission.incarnation(), hold.incarnation());
         assert_eq!(
@@ -252,7 +252,7 @@ mod keys {
                 .broker
                 .registry
                 .input_recovery
-                .ticket(XAuthorityInputDeliveryId::from_raw(701))
+                .ticket(AuthorityInputDeliveryId::from_raw(701))
                 .unwrap()
                 .client,
             Some(client())
@@ -308,7 +308,7 @@ mod keys {
             .unwrap();
         assert_eq!(
             hold.take_release_emission().unwrap().delivery(),
-            Some(XAuthorityInputDeliveryId::from_raw(702))
+            Some(AuthorityInputDeliveryId::from_raw(702))
         );
     }
 
@@ -458,7 +458,7 @@ mod keys {
     fn native_key_cross_client_grab_binds_and_encodes_its_actual_recipient() {
         for source_unavailable in [false, true] {
             let mut f = KeyFixture::new();
-            let other = XServerFrontendClientId::from_raw(699);
+            let other = AuthorityClientId::from_raw(699);
             let target = XResourceId::new(0x300001, 1);
             let admission = namespaced(other, namespace());
             let registry = f.base.private.broker.registry.clone();
@@ -517,7 +517,7 @@ mod keys {
             assert_eq!(
                 registry
                     .input_recovery
-                    .ticket(XAuthorityInputDeliveryId::from_raw(751))
+                    .ticket(AuthorityInputDeliveryId::from_raw(751))
                     .unwrap()
                     .client,
                 Some(other)
@@ -745,7 +745,7 @@ mod keys {
                     .disconnect_locked(
                         &mut state,
                         client(),
-                        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                        AuthorityInputDeliveryOutcome::ClientDisconnected,
                         None,
                     )
                     .unwrap();
@@ -803,7 +803,7 @@ mod keys {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let ticket = &state.tickets[&XAuthorityInputDeliveryId::from_raw(801)];
+        let ticket = &state.tickets[&AuthorityInputDeliveryId::from_raw(801)];
         assert!(!ticket.claimed);
         assert!(ticket.terminal.is_none());
     }

@@ -63,9 +63,9 @@ fn a_synthetic_press_that_would_complete_the_reserved_chord_is_refused_and_nothi
         .access
         .control_producer(&lease)
         .unwrap()
-        .submit(&lease, XAuthorityClientControlCommand {
+        .submit(&lease, AuthorityClientControlCommand {
             client: client_id,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(96310),
                 surface,
             },
@@ -73,7 +73,7 @@ fn a_synthetic_press_that_would_complete_the_reserved_chord_is_refused_and_nothi
         .unwrap();
     assert_eq!(
         ack_for(&launched.acks, 96310).unwrap().acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(read_event(&mut client, 3), Some(expected_focus_in(sequence, window)));
     let ingress = launched

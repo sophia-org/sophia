@@ -170,7 +170,7 @@ impl KeyEmission {
 impl PrivateOrderedEmission {
     fn key(
         hold: &KeyHold,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        delivery: Option<AuthorityInputDeliveryId>,
         payload: KeyEmission,
     ) -> Self {
         Self {

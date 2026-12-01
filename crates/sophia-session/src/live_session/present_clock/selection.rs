@@ -8,7 +8,7 @@ pub(in crate::live_session) fn select_outputs(
     runtime: Option<&LiveProductionVisualRuntime>,
     layout: &PersistentLiveLayout,
     wm: Option<&LiveWmSession>,
-    admissions: &[XPresentClockAdmission],
+    admissions: &[AuthorityPresentClockAdmission],
 ) -> BTreeMap<SurfaceId, Option<OutputId>> {
     let Some(runtime) = runtime else {
         return BTreeMap::new();
@@ -25,7 +25,7 @@ pub(super) fn select_with_projections(
     runtime: &LiveProductionVisualRuntime,
     layout: &PersistentLiveLayout,
     projections: Option<&[PolicyOutputProjection]>,
-    admissions: &[XPresentClockAdmission],
+    admissions: &[AuthorityPresentClockAdmission],
     primary: Option<OutputId>,
 ) -> BTreeMap<SurfaceId, Option<OutputId>> {
     runtime

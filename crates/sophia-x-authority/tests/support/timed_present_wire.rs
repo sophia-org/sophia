@@ -13,7 +13,7 @@ struct WireFixture {
     owner: sophia_wake::Wake,
     gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
     observed: Receiver<(TransactionId, u16)>,
-    batches: Receiver<XAuthorityObservedTransactionBatch>,
+    batches: Receiver<AuthorityObservedTransactionBatch>,
     commands: sophia_wake::SignalSender<XServerFrontendServiceCommand>,
     worker: Option<std::thread::JoinHandle<Result<u64, X11SetupSocketError>>>,
 }
@@ -62,7 +62,7 @@ impl WireFixture {
                         .unwrap(),
                 );
             }
-            let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace);
+            let batch = crate::observed_batch_from_dispatch_observation(&trace);
             let receipt = batch.as_ref().map(|b| b.transaction);
             observer_egress.submit_blocking(XAuthorityBoundedEgressEnvelope::new(
                 trace.transaction,
@@ -259,9 +259,9 @@ impl Client {
     }
 }
 
-fn hardware(msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 993,
             incarnation: 1,
         },
@@ -510,9 +510,9 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
         .cpu_buffer_updates
         .iter()
         .flat_map(|update| match update {
-            crate::XAuthorityCpuBufferUpdate::Replace(snapshot) => vec![snapshot.bytes.as_slice()],
-            crate::XAuthorityCpuBufferUpdate::Patch(patch) => vec![patch.bytes.as_slice()],
-            crate::XAuthorityCpuBufferUpdate::PatchBatch(batch) => {
+            crate::AuthorityCpuBufferUpdate::Replace(snapshot) => vec![snapshot.bytes.as_slice()],
+            crate::AuthorityCpuBufferUpdate::Patch(patch) => vec![patch.bytes.as_slice()],
+            crate::AuthorityCpuBufferUpdate::PatchBatch(batch) => {
                 batch.patches.iter().map(|p| p.bytes.as_slice()).collect()
             }
         })
@@ -536,7 +536,7 @@ fn pixmap_wire_retains_old_content_until_execution_and_rekeys_feedback_after_pub
             .route_bound_present_complete(
                 batch.transaction,
                 hardware(12),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None
             )
             .unwrap()
@@ -668,7 +668,7 @@ fn no_native_owner_notify_uses_fake_deadline_without_more_socket_requests() {
     let mut client = Client::new(&f);
     let window = client.window();
     client.subscribe(window);
-    let sample = crate::XPresentClockSample::background(present_monotonic_usec());
+    let sample = crate::AuthorityPresentClockSample::background(present_monotonic_usec());
     client.notify(window, 90, sample.msc + 1, 0, 0);
     let (id, _) = f.observed.recv_timeout(Duration::from_secs(5)).unwrap();
     published(&f, id);
@@ -832,7 +832,7 @@ fn several_clients_execute_earlier_targets_first_without_per_present_owner_round
                     .route_bound_present_complete(
                         transaction,
                         hardware(field),
-                        XPresentCompletionMode::Copy,
+                        AuthorityPresentCompletionMode::Copy,
                         None
                     )
                     .unwrap()

@@ -1,8 +1,8 @@
 #[test]
 fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
     let surface = SurfaceId::new(0x0020_0001, 7);
-    let owner = XServerFrontendClientId::from_raw(1);
-    let requestor = XServerFrontendClientId::from_raw(2);
+    let owner = AuthorityClientId::from_raw(1);
+    let requestor = AuthorityClientId::from_raw(2);
     let transaction = TransactionId::from_raw(29);
     let mut response = XAuthorityResponsePacket::accepted(transaction);
     response.surfaces.push(sophia_protocol::AuthoritySurface {
@@ -33,14 +33,12 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
     });
     let pixels = Arc::new(vec![0x12, 0x34, 0x56, 0xff]);
     let cpu_update =
-        crate::XAuthorityCpuBufferUpdate::Replace(crate::XAuthorityCpuBufferSnapshot {
+        crate::AuthorityCpuBufferUpdate::Replace(crate::AuthorityCpuBufferSnapshot {
             handle: 41,
-            drawable: crate::XResourceId {
-                local: sophia_protocol::AuthorityLocalId::new(
-                    surface.index().into(),
-                    surface.generation(),
-                ),
-            },
+            drawable: sophia_protocol::AuthorityLocalId::new(
+                surface.index().into(),
+                surface.generation(),
+            ),
             size: sophia_protocol::Size {
                 width: 1,
                 height: 1,
@@ -68,7 +66,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
             outputs: Vec::new(),
             metadata_candidates: Vec::new(),
         },
-        surface_routes: vec![crate::XAuthoritySurfaceRouteObservation {
+        surface_routes: vec![crate::AuthoritySurfaceRouteObservation {
             surface,
             client: owner,
             admission: None,
@@ -90,12 +88,12 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
         retained.failure, None,
         "delivery failure cannot turn complete effects into an aborted request"
     );
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&retained).unwrap();
+    let batch = crate::observed_batch_from_dispatch_observation(&retained).unwrap();
     assert_eq!(batch.client, Some(requestor));
     assert_eq!(batch.surface_routes[0].client, owner);
     assert!(batch.surface_presentations[0].mapped);
     assert_eq!(batch.surface_presentations[0].surface, surface);
-    let [crate::XAuthorityCpuBufferUpdate::Replace(snapshot)] = batch.cpu_buffer_updates.as_slice()
+    let [crate::AuthorityCpuBufferUpdate::Replace(snapshot)] = batch.cpu_buffer_updates.as_slice()
     else {
         panic!("completed CPU update must survive failure");
     };
@@ -115,7 +113,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
         Some(X11ObservedDispatchFailure::UnpublishedEffects)
     );
     assert!(
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&partial).is_none(),
+        crate::observed_batch_from_dispatch_observation(&partial).is_none(),
         "partial effects never certify an applied prefix"
     );
 }
@@ -130,7 +128,7 @@ fn post_dispatch_failure_preserves_peer_owned_mapping_and_cpu_effects() {
 fn a_departure_mid_dispatch_is_observed_as_the_clients_and_publishes_nothing() {
     let trace = || X11DispatchObservation {
         transaction: TransactionId::from_raw(9),
-        client: XServerFrontendClientId(4),
+        client: AuthorityClientId::from_raw(4),
         admission: None,
         resource_id_range: crate::XWireClientResourceRange {
             base: 0x0020_0000,
@@ -162,7 +160,7 @@ fn a_departure_mid_dispatch_is_observed_as_the_clients_and_publishes_nothing() {
     let departed = failed_x11_dispatch_observation(Some(trace()), true, false, true).unwrap();
     assert_eq!(departed.failure, Some(X11ObservedDispatchFailure::ClientDeparted));
     assert!(
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&departed).is_none(),
+        crate::observed_batch_from_dispatch_observation(&departed).is_none(),
         "a departed client's ticket resolves with no facts"
     );
 

@@ -19,7 +19,7 @@ impl PrivateNativeHold {
         }
     }
 
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         match self {
             Self::Pointer(hold) => hold.client(),
             Self::Key(hold) => hold.client(),

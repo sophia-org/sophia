@@ -67,7 +67,7 @@ fn a_delivery_that_waited_behind_the_output_lock_past_the_allowance_is_still_flu
         .expect("the delivery is answered once the lock goes");
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::Flushed,
+        AuthorityInputDeliveryOutcome::Flushed,
         "a wait behind the output lock is not the recipient's nonresponse: {receipt:?}"
     );
     assert!(
@@ -96,7 +96,7 @@ fn a_delivery_that_waited_behind_the_output_lock_past_the_allowance_is_still_flu
         receipt_of_delivery(&service.deliveries, 117032, Duration::from_secs(3), &mut others)
             .expect("settled")
             .outcome,
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
     service.command(XServerFrontendServiceCommand::StopAndDisconnect);
     let closed = service.closed();

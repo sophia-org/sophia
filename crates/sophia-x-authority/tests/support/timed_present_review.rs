@@ -4,7 +4,7 @@ use super::*;
 struct OtherWindow {
     window: XResourceId,
     surface: SurfaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     preparation: TransactionId,
     _registration: XServerFrontendClientRouteRegistration,
     _channels: XServerFrontendClientRouteChannels,
@@ -13,7 +13,7 @@ struct OtherWindow {
 fn add_window(fixture: &Fixture, number: u32) -> OtherWindow {
     let window = XResourceId::new(0x500000 + u64::from(number), 1);
     let surface = SurfaceId::new(298 + number, 1);
-    let client = XServerFrontendClientId::from_raw(u64::from(number) + 1);
+    let client = AuthorityClientId::from_raw(u64::from(number) + 1);
     let (registration, channels) = fixture.broker.registry.register_client(client).unwrap();
     fixture
         .broker
@@ -85,9 +85,9 @@ fn add_window(fixture: &Fixture, number: u32) -> OtherWindow {
     }
 }
 
-fn hardware(msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -184,8 +184,8 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
     let fixture = Fixture::new(true);
     fixture.schedule(hardware(10), 20);
     let router = fixture.broker.present_clock_router();
-    let next = crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+    let next = crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 2,
             incarnation: 1,
         },
@@ -196,8 +196,8 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
         .observe(
             SURFACE,
             next,
-            Some(crate::XPresentClockSample {
-                source: crate::XPresentClockSource::Fake,
+            Some(crate::AuthorityPresentClockSample {
+                source: crate::AuthorityPresentClockSource::Fake,
                 ust: 11_000,
                 msc: 11,
             }),
@@ -229,7 +229,7 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
 
 fn install_wait_fence(
     fixture: &Fixture,
-    sample: crate::XPresentClockSample,
+    sample: crate::AuthorityPresentClockSample,
     target: u64,
 ) -> (XResourceId, Arc<std::os::fd::OwnedFd>) {
     let fence = XResourceId::new(0x400003, 1);
@@ -314,7 +314,11 @@ fn timed_present_never_triggered_fence_backs_off_despite_other_wakes() {
 #[test]
 fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadline() {
     let fixture = Fixture::new(true);
-    let (fence, _) = install_wait_fence(&fixture, crate::XPresentClockSample::background(0), 1);
+    let (fence, _) = install_wait_fence(
+        &fixture,
+        crate::AuthorityPresentClockSample::background(0),
+        1,
+    );
     let mut generated = XGeneratedEgress::default();
     assert!(
         !service_timed_presents(
@@ -338,7 +342,7 @@ fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadli
             .schedule_prepared_present(
                 equal,
                 crate::XPresentMscTiming::new(1, 0, 0, true).unwrap(),
-                crate::XPresentClockSample::background(1_000_000),
+                crate::AuthorityPresentClockSample::background(1_000_000),
                 None
             )
             .unwrap()
@@ -363,7 +367,7 @@ fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadli
         .schedule_prepared_present(
             future,
             crate::XPresentMscTiming::new(2, 0, 0, false).unwrap(),
-            crate::XPresentClockSample::background(1_000_000),
+            crate::AuthorityPresentClockSample::background(1_000_000),
             None,
         )
         .unwrap();
@@ -546,7 +550,7 @@ fn timed_present_multiple_clients_execute_without_owner_round_trips() {
             .registry
             .queue_present(
                 TransactionId::from_raw(id),
-                XServerFrontendClientId::from_raw(origin.0),
+                AuthorityClientId::from_raw(origin.0),
                 origin.2,
                 PIXMAP,
                 id as u32,
@@ -607,7 +611,7 @@ fn timed_present_multiple_clients_execute_without_owner_round_trips() {
         .load(Ordering::Relaxed)
         == (2 * TOTAL + 1) as u64));
     let elapsed = started.elapsed();
-    let mut completed = BTreeMap::<XServerFrontendClientId, usize>::new();
+    let mut completed = BTreeMap::<AuthorityClientId, usize>::new();
     for index in 0..TOTAL {
         let batch = output.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(batch.transaction.raw(), (TOTAL + index + 1) as u64);
@@ -673,7 +677,7 @@ fn timed_present_repeated_clock_rejections_settle_only_the_failed_binding_once()
         XClientEvent::PresentIdleNotify { serial: 41, .. }
     ));
     assert!(
-        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 10, mode, .. } if mode == XPresentCompletionMode::Skip as u8)
+        matches!(fixture._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { serial: 41, msc: 10, mode, .. } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     for _ in 0..10 {
         router.observe_source(hardware(9)).unwrap();

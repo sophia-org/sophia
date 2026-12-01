@@ -6,17 +6,16 @@ use crate::live_session::{
     pointer_focus_surface,
 };
 use sophia_engine::{ApplicationRouteLeasePhase, ApplicationRouteLeaseState, InputFocusDecision};
+use sophia_protocol::AuthorityInputDeliveryId;
 use sophia_protocol::TransactionId;
-use sophia_x_authority::{
-    XAuthorityClientInputDelivery, XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome,
-};
+use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
 use std::collections::{BTreeMap, BTreeSet};
 
 include!("input_policy_tests/pointer_gestures.rs");
 
 #[test]
 fn flushed_input_delivery_retires_its_client_key_release_barrier() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(7);
+    let delivery = AuthorityInputDeliveryId::from_raw(7);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -25,10 +24,10 @@ fn flushed_input_delivery_retires_its_client_key_release_barrier() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+        .send(AuthorityClientInputDelivery {
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::Flushed,
+            outcome: AuthorityInputDeliveryOutcome::Flushed,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -52,7 +51,7 @@ fn flushed_input_delivery_retires_its_client_key_release_barrier() {
 
 #[test]
 fn target_gone_delivery_retires_without_poisoning_the_session() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(8);
+    let delivery = AuthorityInputDeliveryId::from_raw(8);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -61,10 +60,10 @@ fn target_gone_delivery_retires_without_poisoning_the_session() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+        .send(AuthorityClientInputDelivery {
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::TargetGone,
+            outcome: AuthorityInputDeliveryOutcome::TargetGone,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -94,7 +93,7 @@ fn target_gone_delivery_retires_without_poisoning_the_session() {
 /// happened and the revocation was read as a delivery fault.
 #[test]
 fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(9);
+    let delivery = AuthorityInputDeliveryId::from_raw(9);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -103,10 +102,10 @@ fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+        .send(AuthorityClientInputDelivery {
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -132,7 +131,7 @@ fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
 /// A route that genuinely could not be delivered still ends the session.
 #[test]
 fn route_rejected_delivery_remains_fatal() {
-    let delivery = XAuthorityInputDeliveryId::from_raw(10);
+    let delivery = AuthorityInputDeliveryId::from_raw(10);
     let mut state = InputDeliveryState::default();
     state
         .pending
@@ -141,10 +140,10 @@ fn route_rejected_delivery_remains_fatal() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+        .send(AuthorityClientInputDelivery {
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -224,7 +223,7 @@ fn emergency_chord_flushes_routed_modifiers_before_shutdown() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -318,8 +317,8 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
     let managed = SurfaceId::new(41, 1);
     let child = SurfaceId::new(42, 1);
     let other = SurfaceId::new(43, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(9);
-    let other_client = sophia_x_authority::XServerFrontendClientId::from_raw(10);
+    let client = sophia_protocol::AuthorityClientId::from_raw(9);
+    let other_client = sophia_protocol::AuthorityClientId::from_raw(10);
     let geometry = Rect {
         x: 100,
         y: 50,
@@ -362,7 +361,7 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
             sophia_protocol::SurfacePresentationRole::PolicyManaged,
         ),
     ]);
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     for (surface, route_client) in [(managed, client), (child, client), (other, other_client)] {
         let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(
             u64::from(surface.index()),
@@ -370,7 +369,7 @@ fn client_positioned_pointer_target_focuses_containing_managed_surface_for_same_
         batch.client = Some(route_client);
         batch
             .surface_routes
-            .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+            .push(sophia_protocol::AuthoritySurfaceRouteObservation {
                 surface,
                 client: route_client,
                 admission: None,
@@ -495,7 +494,7 @@ fn held_application_pointer_delivery_does_not_freeze_cursor() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -556,7 +555,7 @@ fn full_routing_suppresses_keyboard_input_when_workspace_focus_is_clear() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -640,14 +639,14 @@ fn keyboard_focus_handoff_preserves_client_text_until_frontend_focus_applies() {
     let mut next_delivery = 1;
     let mut proof = PhysicalTextProof::new_without_submit("h").unwrap();
     let mut handoff = KeyboardFocusHandoffState::default();
-    let mut routes = XAuthorityClientSurfaceRoutes::default();
+    let mut routes = AuthorityClientSurfaceRoutes::default();
     let mut route_batch = super::super::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    route_batch.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    route_batch.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     route_batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             admission: None,
         });
     route_batch.transactions.push(SurfaceTransaction {
@@ -784,7 +783,7 @@ fn full_routing_suppresses_pointer_buttons_when_workspace_has_no_target() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -872,7 +871,7 @@ fn routed_keyboard_report_retains_the_opaque_focus_target() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -975,10 +974,10 @@ fn the_newest_head_composition_spans_every_pipeline_stage() {
 }
 
 fn pending_delivery_fixture(
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> crate::input_delivery::PendingInputDelivery {
     crate::input_delivery::PendingInputDelivery {
-        ticket: sophia_x_authority::XAuthorityInputDeliveryTicket {
+        ticket: sophia_protocol::AuthorityInputDeliveryTicket {
             delivery,
             surface: sophia_protocol::SurfaceId::new(1, 1),
             seat: sophia_protocol::SeatId::from_raw(1),

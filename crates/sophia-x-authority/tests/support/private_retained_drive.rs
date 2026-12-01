@@ -17,7 +17,7 @@ struct DriveFixture {
 
 impl DriveFixture {
     fn prepared(client: u64) -> Self {
-        let f = worker_fixture(XServerFrontendClientId(client));
+        let f = worker_fixture(AuthorityClientId::from_raw(client));
         f.permit();
         let pin = custody_for(&f, &f.fixture.keeper);
         let custody = Arc::clone(&pin.custody);
@@ -233,7 +233,7 @@ fn retained_drive_requires_actual_commitment_and_exact_published_join() {
 
 #[test]
 fn retained_drive_requires_join_publication_then_recorded_fence_before_permission() {
-    let f = worker_fixture(XServerFrontendClientId(9614));
+    let f = worker_fixture(AuthorityClientId::from_raw(9614));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner).clone();
@@ -262,7 +262,7 @@ fn retained_drive_requires_join_publication_then_recorded_fence_before_permissio
 
 #[test]
 fn retained_drive_refuses_an_unreadable_fence_even_when_duty_is_committed() {
-    let f = worker_fixture(XServerFrontendClientId(9615));
+    let f = worker_fixture(AuthorityClientId::from_raw(9615));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner).clone();
@@ -578,6 +578,6 @@ fn retained_drive_adjudicates_unknown_only_after_its_exact_source_establishes_te
     );
     assert_eq!(
         completion.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected)
     );
 }

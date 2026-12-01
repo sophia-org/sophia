@@ -213,7 +213,7 @@ impl ControlCompletionRegistry {
                 (ControlStepState::NotStarted, _) => {
                     if matches!(
                         command.command.kind(),
-                        XAuthorityControlKind::ConfigureSurface
+                        AuthorityControlKind::ConfigureSurface
                     ) {
                         report.discharged = report.discharged.saturating_add(1);
                         false

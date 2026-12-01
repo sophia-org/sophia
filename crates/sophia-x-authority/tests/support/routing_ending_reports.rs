@@ -31,7 +31,7 @@ fn an_unplaced_attempt_goes_back_and_the_ledger_hands_the_debt_out_again() {
     // nothing was taken, so this grant reached no recipient and may go back --
     // and going back is what the LEDGER confirms, not what a cleared slot
     // here suggests. The debt being offered again is the ledger saying so.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8521));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8521));
     attempt_release(&mut f, 85210, 272);
     let private = f.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -83,7 +83,7 @@ fn a_dispatching_attempt_is_never_given_back_as_unused() {
     // and the phase says the handover was begun, so no path may hand this
     // grant back as an unused reservation -- that would tell the ledger
     // nothing happened for a delivery that may already be on a queue.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8531));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8531));
     attempt_release(&mut f, 85310, 272);
     let private = f.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -146,7 +146,7 @@ fn an_attempt_whose_return_was_not_confirmed_stays_named_here() {
     // that got no answer has established nothing: the ledger may still hold
     // the slot, and an executor that stopped naming the token on the strength
     // of having asked would have lost the only handle on it.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8541));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8541));
     attempt_release(&mut f, 85410, 272);
     let private = f.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -200,13 +200,13 @@ fn a_record_that_cannot_finish_says_which_things_are_stopping_it() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8551);
+    let client = AuthorityClientId::from_raw(8551);
     let (registration, channels) = private
         .broker
         .registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place and a row");
-    let other = XServerFrontendClientId(8552);
+    let other = AuthorityClientId::from_raw(8552);
     let (other_registration, other_channels) = private
         .broker
         .registry
@@ -274,7 +274,7 @@ fn a_reading_reports_an_ending_and_a_closure_that_were_established() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8561);
+    let client = AuthorityClientId::from_raw(8561);
     let (registration, channels) = private
         .broker
         .registry
@@ -322,7 +322,7 @@ fn a_reading_reports_an_ending_and_a_closure_that_were_established() {
     // would put a row in front of an operator with nothing behind it.
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let never_bound = XServerFrontendClientId(8562);
+    let never_bound = AuthorityClientId::from_raw(8562);
     let (registration, channels) = private
         .broker
         .registry
@@ -378,7 +378,7 @@ fn a_refused_ending_is_reported_as_refused_and_not_as_untried() {
     // consulted the owner's separate cause reported it as unattempted --
     // sending whoever read it looking for a syscall that had already happened
     // and failed.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8571));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8571));
     let (socket, _peer) = UnixStream::pair().expect("a socket pair");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
     // Staged: this host gives no honest way to make a shutdown refuse, so the
@@ -419,7 +419,7 @@ fn an_ending_that_was_established_outranks_a_cause_recorded_before_it() {
     //
     // The cause is not discharged by being outranked: it still says what
     // happened, and the report saying Ended authorises nothing about it.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8581));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8581));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
     // Staged history: an earlier attempt refused.
@@ -450,7 +450,7 @@ fn an_ending_through_a_part_written_frame_is_reported_as_an_ending() {
     // THIS PATH LEAVES NO CLOSE RECORD. Ending a part-written frame ends the
     // wire and writes nothing about having done so, and a reading that looked
     // only at close records called that unattempted.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8591));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8591));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
     drop(peer);
@@ -470,7 +470,7 @@ fn a_reading_counts_every_slot_that_is_holding_something() {
     // is this owner's to answer for, exactly as one in the retained list is,
     // and a count that left it out reported nothing held while an unanswered
     // completion sat in the writer.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8601));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8601));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     peer.set_nonblocking(true).expect("a readable peer");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
@@ -519,7 +519,7 @@ fn a_record_that_cannot_be_read_is_reported_as_unreadable() {
     let slot = durable
         .reserve_ordered_continuation()
         .expect("a place, reserved before exposure");
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8611));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8611));
     let (socket, _peer) = UnixStream::pair().expect("a socket pair");
     let (owner, _output) = serving_owner_for(&mut f, socket);
     let mut source = Some(PrivateOrderedContinuation::Serving {
@@ -566,7 +566,7 @@ fn an_ordinary_stop_ends_nothing_and_is_not_reported_as_an_ending() {
     // true there too, and reading an ending from it reported a live connection
     // as ended. Reaching that one needs a rendezvous inside serve_one, which
     // this crate has no way to make, so it is not established here.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8621));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8621));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     peer.set_nonblocking(true).expect("a readable peer");
     let (mut owner, output) = serving_owner_for(&mut f, socket);
@@ -613,7 +613,7 @@ fn an_ending_reached_by_an_ordinary_serving_exit_is_reported_as_one() {
     // ends the wire on its way out and says so in the step it returns.
     // Recording an ending only on the close paths meant an owner whose wire
     // this had ended read as never having attempted one.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8631));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8631));
     attempt_run(&mut f, 86310, 272, true);
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
@@ -655,7 +655,7 @@ fn an_ending_this_owner_made_itself_is_reported_as_one() {
     // ends the wire itself on the way out. That is a second site, and an
     // ending recorded at only one of them left the other reading as never
     // attempted.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8641));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8641));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     peer.set_nonblocking(true).expect("a readable peer");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
@@ -737,7 +737,7 @@ fn a_refused_close_is_attempted_again_by_the_next_visit() {
     // so a close whose shutdown refused was never attempted again: serving
     // excluded, the wire possibly still carrying bytes, and the recipient
     // waiting for an ending that was not coming.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8651));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8651));
     let (socket, _peer) = UnixStream::pair().expect("a socket pair");
     let (owner, _output) = serving_owner_for(&mut f, socket);
     let durable = retained_refused_close(owner, 1);
@@ -781,7 +781,7 @@ fn a_close_with_no_attempts_left_says_so_and_is_not_retried() {
     // tried again by the next visit; one with none left will not, and no
     // amount of driving changes it. Reporting both as refused leaves a reader
     // waiting for a retry that is never coming.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8661));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8661));
     let (socket, peer) = UnixStream::pair().expect("a socket pair");
     peer.set_nonblocking(true).expect("a readable peer");
     let (mut owner, _output) = serving_owner_for(&mut f, socket);
@@ -916,7 +916,7 @@ fn home_holding(owner: X11OrderedServingOwner) -> PrivateServingHome {
 // worker and defers instead of tearing down. A caller that wants the
 // never-started teardown to run at its drop holds the keeper across it.
 fn bound_connection(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> (
     XServerFrontendClientRouteRegistration,
     PrivatePreparedRunner,
@@ -972,13 +972,13 @@ fn a_receiver_alone_is_not_something_to_promote() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8671);
+    let client = AuthorityClientId::from_raw(8671);
     let (registration, channels) = private
         .broker
         .registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place and a row");
-    let other = XServerFrontendClientId(8672);
+    let other = AuthorityClientId::from_raw(8672);
     let (other_registration, other_channels) = private
         .broker
         .registry
@@ -1026,7 +1026,7 @@ fn a_preparation_that_refuses_leaves_the_transport_and_its_queue_untouched() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8741);
+    let client = AuthorityClientId::from_raw(8741);
     let (registration, channels) = private
         .broker
         .registry

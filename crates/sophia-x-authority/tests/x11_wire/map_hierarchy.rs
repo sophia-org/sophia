@@ -178,9 +178,9 @@ fn deferred_map_subwindows_maps_children_without_bypassing_toplevel_admission() 
         height: 480,
     };
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::AdmitSurface {
+            command: AuthorityControlCommand::AdmitSurface {
                 transaction,
                 surface: intent.surface,
                 geometry,
@@ -208,13 +208,13 @@ fn deferred_map_subwindows_maps_children_without_bypassing_toplevel_admission() 
         acknowledgement_receiver
             .recv_timeout(Duration::from_secs(1))
             .unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::AdmitSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::AdmitSurface,
                 transaction,
                 surface: intent.surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         }
     );
@@ -224,9 +224,9 @@ fn deferred_map_subwindows_maps_children_without_bypassing_toplevel_admission() 
         ..PolicyPresentationState::default()
     };
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::SetPresentationState {
+            command: AuthorityControlCommand::SetPresentationState {
                 transaction,
                 surface: intent.surface,
                 state,
@@ -241,13 +241,13 @@ fn deferred_map_subwindows_maps_children_without_bypassing_toplevel_admission() 
         acknowledgement_receiver
             .recv_timeout(Duration::from_secs(1))
             .unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::SetPresentationState,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::SetPresentationState,
                 transaction,
                 surface: intent.surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         }
     );

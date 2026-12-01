@@ -52,7 +52,7 @@ impl RealReader {
         }
     }
 
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         self.custody.cleanup_record().client
     }
 
@@ -77,9 +77,9 @@ impl RealReader {
             .expect("the control producer")
             .submit(
                 &lease,
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: self.client(),
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(transaction),
                         surface: self.surface,
                     },
@@ -91,7 +91,7 @@ impl RealReader {
                 .expect("the focus control is acknowledged")
                 .acknowledgement
                 .outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         assert_eq!(
             read_event(&mut self.peer, 3),
@@ -137,7 +137,7 @@ impl RealReader {
 fn submit_within(
     ingress: &PrivateIngress,
     lease: &PrivateServiceLease<'_>,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
     seconds: u64,
 ) {
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -162,11 +162,11 @@ fn submit_within(
 /// deliveries that arrive meanwhile are kept for the caller to judge.
 #[cfg(unix)]
 fn receipt_of_delivery(
-    deliveries: &Receiver<XAuthorityClientInputDelivery>,
+    deliveries: &Receiver<AuthorityClientInputDelivery>,
     delivery: u64,
     bound: Duration,
-    others: &mut Vec<XAuthorityClientInputDelivery>,
-) -> Option<XAuthorityClientInputDelivery> {
+    others: &mut Vec<AuthorityClientInputDelivery>,
+) -> Option<AuthorityClientInputDelivery> {
     let deadline = Instant::now() + bound;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -194,7 +194,7 @@ fn healthy_peer_continues(
     healthy: &mut RealReader,
     keys: &PrivateIngress,
     first_id: u64,
-    others: &mut Vec<XAuthorityClientInputDelivery>,
+    others: &mut Vec<AuthorityClientInputDelivery>,
 ) {
     let lease = service.owner.lease();
     let began = Instant::now();
@@ -213,7 +213,7 @@ fn healthy_peer_continues(
     submit_within(
         keys,
         &lease,
-        axis_to(healthy.surface, XAuthorityInputDeliveryId::from_raw(scroll), 1_000 + first_id),
+        axis_to(healthy.surface, AuthorityInputDeliveryId::from_raw(scroll), 1_000 + first_id),
         3,
     );
     for kind in [4u8, 5] {
@@ -229,7 +229,7 @@ fn healthy_peer_continues(
         .expect("the healthy peer's scroll is settled within 3 s");
     assert_eq!(
         (receipt.client, receipt.outcome),
-        (healthy.client(), XAuthorityInputDeliveryOutcome::Flushed)
+        (healthy.client(), AuthorityInputDeliveryOutcome::Flushed)
     );
     for (offset, pressed) in [(0, true), (1, false)] {
         let id = first_id + offset;
@@ -255,7 +255,7 @@ fn healthy_peer_continues(
         assert_eq!(receipt.client, healthy.client());
         assert_eq!(
             receipt.outcome,
-            XAuthorityInputDeliveryOutcome::Flushed,
+            AuthorityInputDeliveryOutcome::Flushed,
             "and settled as flushed, not as anything the stalled reader earned"
         );
     }
@@ -281,7 +281,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     let mut others = Vec::new();
     for (offset, pressed) in [(0u64, true), (1, false)] {
         let id = 11_603_000 + offset;
-        submit_within(&buttons, &lease, button_to(stalled.surface, XAuthorityInputDeliveryId::from_raw(id), 272, pressed), 3);
+        submit_within(&buttons, &lease, button_to(stalled.surface, AuthorityInputDeliveryId::from_raw(id), 272, pressed), 3);
         assert_eq!(
             read_event(&mut stalled.peer, 3),
             Some(expected_button_event(pressed, stalled.sequence, stalled.window, 1)),
@@ -289,7 +289,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
         );
         let receipt = receipt_of_delivery(&service.deliveries, id, Duration::from_secs(3), &mut others)
             .expect("settled");
-        assert_eq!((receipt.client, receipt.outcome), (stalled.client(), XAuthorityInputDeliveryOutcome::Flushed));
+        assert_eq!((receipt.client, receipt.outcome), (stalled.client(), AuthorityInputDeliveryOutcome::Flushed));
     }
     // FROM HERE THE STALLED READER NEVER READS AGAIN. Its writer keeps
     // flushing into the kernel's buffer until the buffer is full, and then
@@ -305,7 +305,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
             "the stalled reader's writer was not stopped within a minute: {round} deliveries flushed"
         );
         let id = 11_603_000 + round;
-        submit_within(&buttons, &lease, axis_to(stalled.surface, XAuthorityInputDeliveryId::from_raw(id), 30 + round), 3);
+        submit_within(&buttons, &lease, axis_to(stalled.surface, AuthorityInputDeliveryId::from_raw(id), 30 + round), 3);
         round += 1;
         // A BRIEF SILENCE MEANS THE SEND IS BLOCKED, or the writer is merely
         // descheduled. Either way the healthy peer is exercised now and the
@@ -323,11 +323,11 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
         };
         assert_eq!(receipt.client, stalled.client());
         match receipt.outcome {
-            XAuthorityInputDeliveryOutcome::Flushed => {
+            AuthorityInputDeliveryOutcome::Flushed => {
                 healthy_rounds_inside_the_stall = 0;
                 continue;
             }
-            XAuthorityInputDeliveryOutcome::TimedOut => break receipt,
+            AuthorityInputDeliveryOutcome::TimedOut => break receipt,
             other => panic!("a reader that stopped taking its bytes ends in TimedOut, not {other:?}"),
         }
     };
@@ -342,7 +342,7 @@ fn a_stalled_private_reader_is_contained_while_a_healthy_peer_continues() {
     );
     assert!(
         others.iter().all(|receipt| receipt.client == stalled.client()
-            && receipt.outcome == XAuthorityInputDeliveryOutcome::Flushed),
+            && receipt.outcome == AuthorityInputDeliveryOutcome::Flushed),
         "no other receipt was anything but the stalled reader's earlier flushes: {others:?}"
     );
     // CONTAINED: the stalled reader's own socket is ended by its writer. What

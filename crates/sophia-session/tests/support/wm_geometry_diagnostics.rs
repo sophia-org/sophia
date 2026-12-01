@@ -14,7 +14,7 @@ fn overflowing_snapshot_constraints_retain_the_operation_and_exact_inputs() {
     };
     let mut layout = PersistentLiveLayout::default();
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch

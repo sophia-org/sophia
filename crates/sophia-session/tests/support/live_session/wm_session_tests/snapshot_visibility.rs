@@ -9,11 +9,11 @@ fn public_policy_snapshot_retains_an_admitted_surface_while_it_is_hidden() {
     };
     let mut layout = PersistentLiveLayout::default();
     let mut observed = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     observed.client = Some(client);
     add_test_surface_route(&mut observed, surface, client);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -56,7 +56,7 @@ fn public_policy_snapshot_retains_an_admitted_surface_while_it_is_hidden() {
     let mut direct_observation =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(2));
     direct_observation.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface: unrouted,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -120,7 +120,7 @@ fn public_policy_snapshot_retains_an_admitted_surface_while_it_is_hidden() {
     let mut withdrawn =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(3));
     withdrawn.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             mapped: false,
             ..observed.surface_presentations[0]
         },

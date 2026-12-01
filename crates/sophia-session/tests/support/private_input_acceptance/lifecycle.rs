@@ -1,11 +1,11 @@
 //! Real wire mapping edges around already committed pixels.
 
 use super::{Instance, Order, WAIT};
+use sophia_protocol::{AuthorityControlKind, AuthorityControlOutcome};
 use sophia_protocol::{SurfaceId, TransactionOutcome};
 use sophia_session::private_input::{
     PrivateInputCommittedEffect, PrivateInputGrantPolicy, PrivateInputOutcome,
 };
-use sophia_x_authority::{XAuthorityControlKind, XAuthorityControlOutcome};
 use std::time::{Duration, Instant};
 
 pub fn exercise(order: Order) -> PrivateInputOutcome {
@@ -47,14 +47,14 @@ pub fn exercise(order: Order) -> PrivateInputOutcome {
     // to draw them a second time. Subsequent drawing configures the same map.
     peer.map(window);
     peer.confirm_geometry(window);
-    let admitted = effect(&mut instance, surface, XAuthorityControlKind::AdmitSurface);
+    let admitted = effect(&mut instance, surface, AuthorityControlKind::AdmitSurface);
     acknowledge(&instance, context.client_id, admitted);
     peer.draw(window);
     peer.confirm_geometry(window);
     let configured = effect(
         &mut instance,
         surface,
-        XAuthorityControlKind::ConfigureSurface,
+        AuthorityControlKind::ConfigureSurface,
     );
     assert_ne!(
         configured.committed_transaction(),
@@ -67,12 +67,12 @@ pub fn exercise(order: Order) -> PrivateInputOutcome {
     let withdrawn = effect(
         &mut instance,
         surface,
-        XAuthorityControlKind::WithdrawSurface,
+        AuthorityControlKind::WithdrawSurface,
     );
     acknowledge(&instance, context.client_id, withdrawn);
     peer.map(window);
     peer.confirm_geometry(window);
-    let remapped = effect(&mut instance, surface, XAuthorityControlKind::AdmitSurface);
+    let remapped = effect(&mut instance, surface, AuthorityControlKind::AdmitSurface);
     assert_ne!(remapped.submitted(), admitted.submitted());
     acknowledge(&instance, context.client_id, remapped);
     peer.empty_tail();
@@ -83,7 +83,7 @@ pub fn exercise(order: Order) -> PrivateInputOutcome {
 fn effect(
     instance: &mut Instance,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
 ) -> PrivateInputCommittedEffect {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -122,6 +122,6 @@ fn acknowledge(
     assert_eq!(receipt.acknowledgement.kind, submitted.kind);
     assert_eq!(
         receipt.acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
 }

@@ -8,7 +8,7 @@ pub(super) fn monotonic_usec() -> ClockResult<u64> {
         .ok()
         .and_then(|seconds| seconds.checked_mul(1_000_000))
         .and_then(|usec| usec.checked_add(u64::try_from(time.tv_nsec).ok()? / 1_000))
-        .ok_or_else(|| X11SetupSocketError::new("Present monotonic clock overflow"))
+        .ok_or_else(|| PresentClockError::new("Present monotonic clock overflow"))
 }
 
 impl SessionPresentClocks {
@@ -16,7 +16,7 @@ impl SessionPresentClocks {
         &mut self,
         frontend: &impl FrontendClocks,
         now_usec: u64,
-        outputs: impl FnOnce(&[XPresentClockAdmission]) -> BTreeMap<SurfaceId, Option<OutputId>>,
+        outputs: impl FnOnce(&[AuthorityPresentClockAdmission]) -> BTreeMap<SurfaceId, Option<OutputId>>,
         mut query: impl FnMut(OutputId) -> Vec<(RenderHeadId, LiveNativePresentClockObservation)>,
     ) -> ClockResult<()> {
         let admissions = frontend.admissions()?;
@@ -48,7 +48,7 @@ impl SessionPresentClocks {
                             // Prefer any working mirror member. Use the
                             // first active clockless member only if none has
                             // a real sample; unsupported is never Fake.
-                            unclocked.get_or_insert(XPresentClockSample {
+                            unclocked.get_or_insert(AuthorityPresentClockSample {
                                 source: unclocked_source(clock),
                                 ust: now_usec,
                                 msc: 0,
@@ -70,7 +70,7 @@ impl SessionPresentClocks {
                             }
                         }
                         if let Some(sample) = observation.current {
-                            let sample = XPresentClockSample {
+                            let sample = AuthorityPresentClockSample {
                                 source: source(sample.source),
                                 ust: sample.ust_usec,
                                 msc: sample.msc,
@@ -81,12 +81,12 @@ impl SessionPresentClocks {
                     }
                     let sample = chosen
                         .or(unclocked)
-                        .unwrap_or_else(|| XPresentClockSample::background(now_usec));
+                        .unwrap_or_else(|| AuthorityPresentClockSample::background(now_usec));
                     samples.insert(output, sample);
                     sample
                 }
             } else {
-                XPresentClockSample::background(now_usec)
+                AuthorityPresentClockSample::background(now_usec)
             };
             frontend.bind_admission(admission.request, sample)?;
         }

@@ -695,8 +695,9 @@ fn changed_surface_facts_reopen_a_settled_manage_answer() {
     assert_eq!(layout.next_unmanaged_surface(), None);
 
     let mut resized = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(11));
-    resized.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    resized
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface: browser,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -715,8 +716,7 @@ fn changed_surface_facts_reopen_a_settled_manage_answer() {
                 max_size: None,
             },
             generation: 2,
-        },
-    );
+        });
     layout.observe_authority_batch(&resized);
 
     assert_eq!(layout.next_unmanaged_surface(), Some(browser));
@@ -726,7 +726,7 @@ fn manage_request_batch(
     surface: SurfaceId,
     geometry: Rect,
     generation: u64,
-) -> XAuthorityObservedTransactionBatch {
+) -> AuthorityObservedTransactionBatch {
     let mut observed = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(9));
     observed
         .presentation_intents
@@ -1000,7 +1000,7 @@ fn presented_resize_ignores_exact_backing_snapshot_until_present_retires() {
     });
     present
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: present_transaction,
             surface,
             buffer: present_buffer,
@@ -1219,7 +1219,7 @@ fn presentation_request_produces_a_wm_node_before_pixels_exist() {
         generation: 1,
     };
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(10));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.presentation_intents.push(intent);

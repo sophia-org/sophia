@@ -5,88 +5,81 @@ use sophia_backend_live::{
     LiveNativeUnclockedPresentClock, LiveProductionNativeScanout,
 };
 use sophia_engine::RenderHeadId;
-use sophia_protocol::{OutputId, TransactionId};
-use sophia_x_authority::{
-    X11SetupSocketError, XPresentClockAdmission, XPresentClockSample, XPresentClockSource,
-    XServerFrontendPresentClockRouter,
+use sophia_protocol::{
+    AuthorityPresentClockAdmission, AuthorityPresentClockSample, AuthorityPresentClockSource,
 };
+use sophia_protocol::{OutputId, TransactionId};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-type ClockResult<T> = Result<T, X11SetupSocketError>;
+/// A Present clock transport failure. Timing and fence refusals are settled
+/// inside the frontend and never arrive here.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct PresentClockError(String);
+
+impl PresentClockError {
+    pub(super) fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl core::fmt::Display for PresentClockError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PresentClockError {}
+
+pub(super) type ClockResult<T> = Result<T, PresentClockError>;
 
 mod admission;
 mod selection;
 pub(super) use selection::select_outputs;
 
 pub(super) trait FrontendClocks {
-    fn admissions(&self) -> ClockResult<Vec<XPresentClockAdmission>>;
+    fn admissions(&self) -> ClockResult<Vec<AuthorityPresentClockAdmission>>;
     fn bind_admission(
         &self,
         request: TransactionId,
-        sample: XPresentClockSample,
+        sample: AuthorityPresentClockSample,
     ) -> ClockResult<()>;
-    fn query_demands(&self) -> ClockResult<Vec<(XPresentClockSource, u64)>>;
-    fn bound_sources(&self) -> ClockResult<Vec<XPresentClockSource>>;
-    fn lose_source(&self, source: XPresentClockSource) -> ClockResult<()>;
-    fn observe_source(&self, sample: XPresentClockSample) -> ClockResult<()>;
+    fn query_demands(&self) -> ClockResult<Vec<(AuthorityPresentClockSource, u64)>>;
+    fn bound_sources(&self) -> ClockResult<Vec<AuthorityPresentClockSource>>;
+    fn lose_source(&self, source: AuthorityPresentClockSource) -> ClockResult<()>;
+    fn observe_source(&self, sample: AuthorityPresentClockSample) -> ClockResult<()>;
 }
 
-impl FrontendClocks for XServerFrontendPresentClockRouter {
-    fn admissions(&self) -> ClockResult<Vec<XPresentClockAdmission>> {
-        self.admissions()
-    }
-    fn bind_admission(
-        &self,
-        request: TransactionId,
-        sample: XPresentClockSample,
-    ) -> ClockResult<()> {
-        // A source switch uses the window's last accepted old-source sample.
-        // Runtime contains timing/fence refusals; only transport invariants
-        // (missing authority or poisoned locks) can escape this call.
-        self.bind_admission(request, sample, None).map(|_| ())
-    }
-    fn query_demands(&self) -> ClockResult<Vec<(XPresentClockSource, u64)>> {
-        self.query_demands()
-    }
-    fn bound_sources(&self) -> ClockResult<Vec<XPresentClockSource>> {
-        self.bound_sources()
-    }
-    fn lose_source(&self, source: XPresentClockSource) -> ClockResult<()> {
-        self.lose_source(source)
-    }
-    fn observe_source(&self, sample: XPresentClockSample) -> ClockResult<()> {
-        self.observe_source(sample)
-    }
-}
-
-fn source(source: LiveNativePresentClockSource) -> XPresentClockSource {
-    XPresentClockSource::Hardware {
+fn source(source: LiveNativePresentClockSource) -> AuthorityPresentClockSource {
+    AuthorityPresentClockSource::Hardware {
         domain: source.owner,
         incarnation: source.incarnation,
     }
 }
 
-fn unclocked_source(clock: LiveNativeUnclockedPresentClock) -> XPresentClockSource {
-    XPresentClockSource::Unclocked {
+fn unclocked_source(clock: LiveNativeUnclockedPresentClock) -> AuthorityPresentClockSource {
+    AuthorityPresentClockSource::Unclocked {
         domain: clock.source.owner,
         incarnation: clock.source.incarnation,
         minimum_period_usec: clock.minimum_period_usec.max(1),
     }
 }
 
-fn source_matches(native: LiveNativePresentClockSource, bound: XPresentClockSource) -> bool {
+fn source_matches(
+    native: LiveNativePresentClockSource,
+    bound: AuthorityPresentClockSource,
+) -> bool {
     match bound {
-        XPresentClockSource::Hardware {
+        AuthorityPresentClockSource::Hardware {
             domain,
             incarnation,
         }
-        | XPresentClockSource::Unclocked {
+        | AuthorityPresentClockSource::Unclocked {
             domain,
             incarnation,
             ..
         } => native.owner == domain && native.incarnation == incarnation,
-        XPresentClockSource::Fake => false,
+        AuthorityPresentClockSource::Fake => false,
     }
 }
 
@@ -108,12 +101,12 @@ fn lose_native_source(
 struct ClockHead {
     head: RenderHeadId,
     interval: Duration,
-    observed: Option<XPresentClockSample>,
+    observed: Option<AuthorityPresentClockSample>,
 }
 
 struct QueryWait {
     next: Instant,
-    observed: XPresentClockSample,
+    observed: AuthorityPresentClockSample,
     period: Option<Duration>,
     planned_fields: u64,
 }
@@ -122,9 +115,9 @@ struct QueryWait {
 pub(super) struct SessionPresentClocks {
     // At most the live hardware sources with outstanding frontend debt.
     // The native head bound applies; no entry survives loss or final settle.
-    next: BTreeMap<XPresentClockSource, QueryWait>,
+    next: BTreeMap<AuthorityPresentClockSource, QueryWait>,
     // Real flips still update ready/executed bindings, without arming queries.
-    passive_observed: BTreeMap<XPresentClockSource, XPresentClockSample>,
+    passive_observed: BTreeMap<AuthorityPresentClockSource, AuthorityPresentClockSample>,
     queries: u64,
     // One diagnostic per head's native lifetime, bounded by physical heads.
     unclocked_reported: BTreeMap<RenderHeadId, LiveNativePresentClockSource>,
@@ -140,7 +133,7 @@ impl SessionPresentClocks {
         frontend: &impl FrontendClocks,
         mut native: Option<&mut LiveProductionNativeScanout>,
         outputs: impl FnOnce(
-            &[XPresentClockAdmission],
+            &[AuthorityPresentClockAdmission],
         ) -> BTreeMap<sophia_protocol::SurfaceId, Option<OutputId>>,
         now: Instant,
     ) -> ClockResult<()> {
@@ -161,7 +154,7 @@ impl SessionPresentClocks {
                                         head: id,
                                         interval: head.present_clock_minimum_period(),
                                         observed: native.present_clock_sample(clock).map(
-                                            |sample| XPresentClockSample {
+                                            |sample| AuthorityPresentClockSample {
                                                 source: source(clock),
                                                 ust: sample.ust_usec,
                                                 msc: sample.msc,
@@ -210,7 +203,7 @@ impl SessionPresentClocks {
     fn service_with(
         &mut self,
         frontend: &impl FrontendClocks,
-        live: BTreeMap<XPresentClockSource, ClockHead>,
+        live: BTreeMap<AuthorityPresentClockSource, ClockHead>,
         now: Instant,
         mut query: impl FnMut(RenderHeadId) -> LiveNativePresentClockObservation,
     ) -> ClockResult<()> {
@@ -228,7 +221,7 @@ impl SessionPresentClocks {
         self.unclocked_reported
             .retain(|_, native| live.keys().any(|bound| source_matches(*native, *bound)));
         for bound in bound {
-            if bound == XPresentClockSource::Fake {
+            if bound == AuthorityPresentClockSource::Fake {
                 continue;
             }
             let Some(head) = live.get(&bound) else {
@@ -240,7 +233,7 @@ impl SessionPresentClocks {
             };
             // The frontend arms only a NotifyMSC mode-period deadline. It
             // never queries this unsupported counter or advances its MSC.
-            if matches!(bound, XPresentClockSource::Unclocked { .. }) {
+            if matches!(bound, AuthorityPresentClockSource::Unclocked { .. }) {
                 continue;
             }
             let Some(&fields) = demand.get(&bound) else {
@@ -282,7 +275,7 @@ impl SessionPresentClocks {
                 lose_native_source(frontend, lost)?;
             }
             if let Some(sample) = observation.current {
-                frontend.observe_source(XPresentClockSample {
+                frontend.observe_source(AuthorityPresentClockSample {
                     source: source(sample.source),
                     ust: sample.ust_usec,
                     msc: sample.msc,
@@ -293,7 +286,7 @@ impl SessionPresentClocks {
                 .is_some_and(|sample| source(sample.source) == bound)
             {
                 let sample = observation.current.expect("checked above");
-                let observed = XPresentClockSample {
+                let observed = AuthorityPresentClockSample {
                     source: bound,
                     ust: sample.ust_usec,
                     msc: sample.msc,
@@ -342,7 +335,7 @@ impl SessionPresentClocks {
 
     fn record_observation(
         &mut self,
-        observed: XPresentClockSample,
+        observed: AuthorityPresentClockSample,
         interval: Duration,
         fields: u64,
         now: Instant,

@@ -5,7 +5,7 @@
 struct PrivateFrozenInput {
     sequence: crate::ReadySequence,
     custody: PrivateOutstandingRequest,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
     source: Option<private_native::Freeze>,
 }
 

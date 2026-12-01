@@ -74,7 +74,7 @@ pub struct PrivateRevocation {
 #[cfg(unix)]
 #[derive(Default)]
 struct PrivateAdmissionBindings {
-    bound: BTreeMap<XServerFrontendClientId, PrivateAdmissionBinding>,
+    bound: BTreeMap<AuthorityClientId, PrivateAdmissionBinding>,
 }
 
 /// The one way admission and revocation reach the private boundary.
@@ -122,7 +122,7 @@ pub struct PrivateAdmissionParticipant {
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateAdmittedConnection {
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub admission: sophia_protocol::ClientAdmissionId,
     pub namespace: NamespaceId,
     pub connection_generation: u64,
@@ -235,7 +235,7 @@ impl PrivateAdmissionParticipant {
     /// heard of.
     pub fn admit(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: sophia_protocol::ClientAdmissionContext,
     ) -> Result<(), PrivateAdmissionRefusal> {
         self.under_boundary(|_authority, _issuer, bindings| {
@@ -279,7 +279,7 @@ impl PrivateAdmissionParticipant {
     /// other order would leave it open with its grants already gone.
     pub fn revoke_admission(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: sophia_protocol::ClientAdmissionId,
     ) -> Result<PrivateRevocation, PrivateAdmissionRefusal> {
         self.under_boundary(|authority, issuer, bindings| {
@@ -388,7 +388,7 @@ impl PrivateAdmissionParticipant {
     fn issue_role(
         &self,
         submit: sophia_input_authority::SubmitHandle,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: Option<sophia_protocol::ClientAdmissionId>,
     ) -> Result<PrivateReservationRole, PrivateAdmissionRefusal> {
@@ -465,7 +465,7 @@ impl PrivateAdmissionParticipant {
     fn execute_current(
         &self,
         outstanding: &PrivateOutstandingRequest,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         act: impl FnOnce(
             &mut sophia_input_authority::ExecutionPermit<'_>,
             &PrivateAdmissionBindings,
@@ -492,7 +492,7 @@ impl PrivateAdmissionParticipant {
     fn execute_current_or_defer(
         &self,
         outstanding: &PrivateOutstandingRequest,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         act: impl FnOnce(
             &mut sophia_input_authority::ExecutionPermit<'_>,
             &PrivateAdmissionBindings,
@@ -563,7 +563,7 @@ fn close_and_retire(
     authority: &mut sophia_input_authority::AuthorityInstance,
     issuer: &sophia_input_authority::IssuerHandle,
     bindings: &mut PrivateAdmissionBindings,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> PrivateRevocation {
     let Some(bound) = bindings.bound.get_mut(&client) else {
         return PrivateRevocation::default();

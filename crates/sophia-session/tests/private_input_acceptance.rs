@@ -243,10 +243,10 @@ fn connection_identity() {
 #[ignore = "run through cargo xtask check m4-acceptance"]
 fn committed_routing() {
     use sophia_protocol::Rect;
-    use sophia_session::private_input::{PrivateInputAccepted, PrivateInputAction};
-    use sophia_x_authority::{
-        XAuthorityControlKind, XAuthorityControlOutcome, XAuthorityInputDeliveryOutcome,
+    use sophia_protocol::{
+        AuthorityControlKind, AuthorityControlOutcome, AuthorityInputDeliveryOutcome,
     };
+    use sophia_session::private_input::{PrivateInputAccepted, PrivateInputAction};
     use std::time::{Duration, Instant};
 
     let mut evidence = Evidence::default();
@@ -270,7 +270,7 @@ fn committed_routing() {
             let admission = committed
                 .effects
                 .iter()
-                .find(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface);
+                .find(|effect| effect.kind() == AuthorityControlKind::AdmitSurface);
             if let Some(admission) = admission {
                 assert!(
                     committed.committed > 0,
@@ -318,7 +318,7 @@ fn committed_routing() {
             assert_eq!(ack.acknowledgement.kind, expected.kind);
             assert_eq!(
                 ack.acknowledgement.outcome,
-                XAuthorityControlOutcome::Delivered,
+                AuthorityControlOutcome::Delivered,
                 "{ack:?}"
             );
         };
@@ -367,7 +367,7 @@ fn committed_routing() {
             assert_eq!(observed.len(), 1);
             assert_eq!(observed[0].client, submission.connection().client);
             assert_eq!(observed[0].delivery, accepted.delivery);
-            assert_eq!(observed[0].outcome, XAuthorityInputDeliveryOutcome::Flushed);
+            assert_eq!(observed[0].outcome, AuthorityInputDeliveryOutcome::Flushed);
         }
         peer.empty_tail();
         let drained = instance.handle().drain_deliveries().unwrap();

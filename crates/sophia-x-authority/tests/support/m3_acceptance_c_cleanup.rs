@@ -23,11 +23,11 @@ fn control_source_of(custody: &Arc<PrivateEvidenceCustody>) -> Arc<PrivateContro
 /// The command this row submits for one kind, with the exact values its first
 /// effect is afterwards read back by.
 fn control_command_for(
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     surface: SurfaceId,
-) -> XAuthorityControlCommand {
-    use XAuthorityControlCommand as Command;
-    use XAuthorityControlKind as Kind;
+) -> AuthorityControlCommand {
+    use AuthorityControlCommand as Command;
+    use AuthorityControlKind as Kind;
     let transaction = TransactionId::from_raw(99882);
     let geometry = Rect {
         x: 2,
@@ -178,12 +178,12 @@ fn atoms_of(bytes: &[u8]) -> Vec<crate::XAtom> {
 /// sentence for all nine; what tells them apart is the thing each one did, and
 /// a row that did not read that has not established the kind it names.
 fn first_effect_of(
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     source: &PrivateControlClientSource,
     surface: SurfaceId,
     resource: XResourceId,
 ) -> Value {
-    use XAuthorityControlKind as Kind;
+    use AuthorityControlKind as Kind;
     match kind {
         Kind::PublishMetadataRule => {
             let generation = source
@@ -352,7 +352,7 @@ struct ControlVisit {
 /// would not notice a credit returned for a record still outstanding.
 fn control_cleanup_for_kind(
     label: &'static str,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     namespace: u64,
     window: u32,
 ) -> (Value, Vec<String>) {
@@ -362,7 +362,7 @@ fn control_cleanup_for_kind(
     service.start();
     let (mut peer, custody) = service.connect();
     let source = control_source_of(&custody);
-    if kind == XAuthorityControlKind::AdmitSurface {
+    if kind == AuthorityControlKind::AdmitSurface {
         source
             .state
             .set_policy_map_deferred(true)
@@ -375,16 +375,16 @@ fn control_cleanup_for_kind(
         .access
         .control_producer(&lease)
         .expect("the service's own control producer");
-    if kind == XAuthorityControlKind::ClearFocus {
+    if kind == AuthorityControlKind::ClearFocus {
         // A REAL NON-ROOT FOCUS FIRST, so the clear below actually changes
         // something. Clearing a focus that was already root would establish
         // nothing about this kind.
         control
             .submit(
                 &lease,
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: source.endpoint.client,
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(99880),
                         surface,
                     },
@@ -396,7 +396,7 @@ fn control_cleanup_for_kind(
                 .expect("the writer published the preparing focus outcome")
                 .acknowledgement
                 .outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         assert_eq!(
             source
@@ -418,8 +418,8 @@ fn control_cleanup_for_kind(
         (before.wm_state.is_some(), before.net_wm_state.is_some());
     if matches!(
         kind,
-        XAuthorityControlKind::SetPresentationState
-            | XAuthorityControlKind::RestorePresentationState
+        AuthorityControlKind::SetPresentationState
+            | AuthorityControlKind::RestorePresentationState
     ) {
         assert!(
             !wm_state_before && !net_wm_state_before,
@@ -431,7 +431,7 @@ fn control_cleanup_for_kind(
     source.fail_after_effect.store(true, Ordering::Release);
     // THE WHOLE COMMAND IS KEPT, so the record below is compared against what
     // was actually submitted rather than against its kind alone.
-    let submitted = XAuthorityClientControlCommand {
+    let submitted = AuthorityClientControlCommand {
         client: source.endpoint.client,
         command: control_command_for(kind, surface),
     };
@@ -766,47 +766,47 @@ fn c_control_cleanup() {
         (
             "c-cleanup-metadata-rule",
             "PublishMetadataRule",
-            XAuthorityControlKind::PublishMetadataRule,
+            AuthorityControlKind::PublishMetadataRule,
         ),
         (
             "c-cleanup-admit",
             "AdmitSurface",
-            XAuthorityControlKind::AdmitSurface,
+            AuthorityControlKind::AdmitSurface,
         ),
         (
             "c-cleanup-configure",
             "ConfigureSurface",
-            XAuthorityControlKind::ConfigureSurface,
+            AuthorityControlKind::ConfigureSurface,
         ),
         (
             "c-cleanup-set-presentation",
             "SetPresentationState",
-            XAuthorityControlKind::SetPresentationState,
+            AuthorityControlKind::SetPresentationState,
         ),
         (
             "c-cleanup-restore-presentation",
             "RestorePresentationState",
-            XAuthorityControlKind::RestorePresentationState,
+            AuthorityControlKind::RestorePresentationState,
         ),
         (
             "c-cleanup-focus",
             "FocusSurface",
-            XAuthorityControlKind::FocusSurface,
+            AuthorityControlKind::FocusSurface,
         ),
         (
             "c-cleanup-clear-focus",
             "ClearFocus",
-            XAuthorityControlKind::ClearFocus,
+            AuthorityControlKind::ClearFocus,
         ),
         (
             "c-cleanup-withdraw",
             "WithdrawSurface",
-            XAuthorityControlKind::WithdrawSurface,
+            AuthorityControlKind::WithdrawSurface,
         ),
         (
             "c-cleanup-close",
             "CloseSurface",
-            XAuthorityControlKind::CloseSurface,
+            AuthorityControlKind::CloseSurface,
         ),
     ]
     .into_iter()
@@ -871,8 +871,8 @@ fn c_indeterminate_send() {
     let (unknown_surface, unknown_sequence, unknown_ingress) =
         focus_window(&unknown, &mut unknown_peer, 0x320a01, 12051);
     let unknown_client = unknown_custody.cleanup_record().client;
-    let press = XAuthorityInputDeliveryId::from_raw(12080);
-    let release = XAuthorityInputDeliveryId::from_raw(12081);
+    let press = AuthorityInputDeliveryId::from_raw(12080);
+    let release = AuthorityInputDeliveryId::from_raw(12081);
     unknown_ingress
         .submit(
             &unknown.owner.lease(),
@@ -885,7 +885,7 @@ fn c_indeterminate_send() {
     );
     assert_eq!(
         receipt_for(&unknown.deliveries, 12080),
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
     // THE RUNNER IS HELD BEFORE THE RELEASE IS SUBMITTED, so its admission
     // completion can be taken while nothing is able to consume it. Reading
@@ -947,7 +947,7 @@ fn c_indeterminate_send() {
     // admission minted, with no copy of the capsule left to send again.
     let retained_release = phases
         .iter()
-        .find(|seen| seen.delivery == Some(XAuthorityInputDeliveryId::from_raw(12081)))
+        .find(|seen| seen.delivery == Some(AuthorityInputDeliveryId::from_raw(12081)))
         .unwrap_or_else(|| panic!("the release this case submitted is retained: {phases:?}"));
     assert_eq!(
         retained_release.dispatch,

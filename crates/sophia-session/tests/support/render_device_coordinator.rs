@@ -1,8 +1,7 @@
 use super::*;
-use sophia_x_authority::{
-    XServerFrontendDmaBufImportFormat, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider,
-};
+use crate::live_session::FrontendService;
+use sophia_protocol::AuthorityDmaBufImportFormat;
+use sophia_x_authority::{XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider};
 use std::{
     fs::File,
     sync::atomic::{AtomicUsize, Ordering},
@@ -15,7 +14,7 @@ impl XServerFrontendRenderDeviceProvider for Provider {
     ) -> Result<std::os::fd::OwnedFd, XServerFrontendRenderDeviceError> {
         Ok(File::open("/dev/null").unwrap().into())
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
         Vec::new()
     }
 }
@@ -99,7 +98,9 @@ fn drive_until(
 ) {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        coordinator.poll(now, frontend).unwrap();
+        coordinator
+            .poll(now, FrontendService::new(frontend))
+            .unwrap();
         acknowledge(commands, installed, lost);
         if done(coordinator) {
             return;
@@ -160,13 +161,17 @@ fn stale_preparation_never_installs_and_busy_observation_keeps_the_latest_work()
     let now = Instant::now();
     let (frontend, commands) = mpsc::sync_channel(4);
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     coordinator.observe_inventory(&[identity(3)], now).unwrap();
     let mut installed = Vec::new();
     let mut lost = Vec::new();
     for _ in 0..3 {
-        coordinator.poll(now, &frontend).unwrap();
+        coordinator
+            .poll(now, FrontendService::new(&frontend))
+            .unwrap();
         acknowledge(&commands, &mut installed, &mut lost);
     }
     assert_eq!(
@@ -204,7 +209,9 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     while coordinator.install.is_none() {
-        coordinator.poll(now, &frontend).unwrap();
+        coordinator
+            .poll(now, FrontendService::new(&frontend))
+            .unwrap();
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
@@ -220,10 +227,14 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
     assert!(matches!(commands.try_recv(), Ok(Command::StopAccepting)));
     let mut installed = Vec::new();
     let mut lost = Vec::new();
-    coordinator.poll(now + RETRY, &frontend).unwrap();
+    coordinator
+        .poll(now + RETRY, FrontendService::new(&frontend))
+        .unwrap();
     acknowledge(&commands, &mut installed, &mut lost);
     let retry = now + RETRY * 2;
-    coordinator.poll(retry, &frontend).unwrap();
+    coordinator
+        .poll(retry, FrontendService::new(&frontend))
+        .unwrap();
     let generation = match commands.recv_timeout(Duration::from_secs(2)).unwrap() {
         Command::InstallDeviceBundle {
             bundle,
@@ -234,7 +245,9 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
         }
         _ => panic!("expected install"),
     };
-    coordinator.poll(retry, &frontend).unwrap();
+    coordinator
+        .poll(retry, FrontendService::new(&frontend))
+        .unwrap();
     assert!(coordinator.dirty && commands.try_recv().is_err());
     drive_until(
         &mut coordinator,
@@ -257,7 +270,9 @@ fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     let acknowledgement = loop {
-        coordinator.poll(now, &frontend).unwrap();
+        coordinator
+            .poll(now, FrontendService::new(&frontend))
+            .unwrap();
         match commands.try_recv() {
             Ok(Command::MarkDeviceGenerationUnavailable {
                 acknowledgement, ..
@@ -276,11 +291,15 @@ fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
     };
     coordinator.observe_inventory(&[identity(3)], now).unwrap();
     acknowledgement.send(Ok(())).unwrap();
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     assert_eq!(coordinator.active_generation, 2);
     assert!(!coordinator.active_available);
     assert!(coordinator.losses.contains_key(&2));
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     match commands.recv_timeout(Duration::from_secs(2)).unwrap() {
         Command::MarkDeviceGenerationUnavailable {
             generation: 2,
@@ -308,16 +327,22 @@ fn a_preparation_deadline_quarantines_one_worker_and_revalidates_its_late_result
     let now = Instant::now();
     let (frontend, commands) = mpsc::sync_channel(4);
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     started.recv_timeout(Duration::from_secs(2)).unwrap();
     let mut installed = Vec::new();
     let mut lost = Vec::new();
     acknowledge(&commands, &mut installed, &mut lost);
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     assert!(!coordinator.preparation.as_ref().unwrap().deadline_reported);
     let expired = now + ACK_TIMEOUT;
     for time in [expired, expired + RETRY, expired + RETRY * 2] {
-        coordinator.poll(time, &frontend).unwrap();
+        coordinator
+            .poll(time, FrontendService::new(&frontend))
+            .unwrap();
         let flight = coordinator.preparation.as_ref().unwrap();
         assert_eq!(flight.ticket, 2);
         assert_eq!(flight.deadline, expired, "deadline never resets");
@@ -377,7 +402,9 @@ fn failed_measurement_preserves_inventory_and_retries_without_advertising_it() {
     assert_eq!(coordinator.active_generation, 1);
     assert!(installed.is_empty());
     assert_eq!(coordinator.admitted[0].identity, identity(2));
-    coordinator.poll(now, &frontend).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1, "retry is paced");
     drive_until(
         &mut coordinator,

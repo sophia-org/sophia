@@ -16,7 +16,7 @@ fn unmapped_pixmap_without_a_renderer_route_settles_skip_and_idle_once() {
     assert!(bind(
         &f,
         pixmap,
-        crate::XPresentClockSample::background(10_100_000)
+        crate::AuthorityPresentClockSample::background(10_100_000)
     ));
     assert!(f.broker.registry.remove_surface(SURFACE).unwrap());
     let mut generated = XGeneratedEgress::default();
@@ -89,17 +89,17 @@ fn losing_a_sampling_target_cannot_hide_or_block_earlier_admissions() {
     assert_eq!(
         clocks.admissions().unwrap(),
         vec![
-            crate::XPresentClockAdmission {
+            crate::AuthorityPresentClockAdmission {
                 request: first,
                 target: None
             },
-            crate::XPresentClockAdmission {
+            crate::AuthorityPresentClockAdmission {
                 request: later,
                 target: None
             },
         ]
     );
-    let sample = crate::XPresentClockSample::background(10_100_000);
+    let sample = crate::AuthorityPresentClockSample::background(10_100_000);
     assert!(!bind(&f, later, sample));
     for admission in clocks.admissions().unwrap() {
         assert!(bind(&f, admission.request, sample));
@@ -171,7 +171,7 @@ fn valid_rootless_windows_accept_both_kinds_but_invalid_windows_do_not() {
                 runtime
                     .bind_present_clock_admission(
                         request,
-                        crate::XPresentClockSample::background(10_100_000),
+                        crate::AuthorityPresentClockSample::background(10_100_000),
                         None
                     )
                     .unwrap()
@@ -242,10 +242,10 @@ fn binding_uses_newer_accepted_progress_if_fake_service_races_selection() {
     assert!(bind(
         &f,
         first,
-        crate::XPresentClockSample::background(10_000_000)
+        crate::AuthorityPresentClockSample::background(10_000_000)
     ));
     let later = prepare_notify(&f, 106, 12, 0, 0);
-    let selected = crate::XPresentClockSample::background(10_100_000);
+    let selected = crate::AuthorityPresentClockSample::background(10_100_000);
     assert!(!turn(&f, &mut XGeneratedEgress::default(), 11_000_000));
     assert!(bind(&f, later, selected));
     assert!(turn(&f, &mut XGeneratedEgress::default(), 12_000_000));

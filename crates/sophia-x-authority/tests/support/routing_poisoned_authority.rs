@@ -39,7 +39,7 @@ fn a_poisoned_owner_reports_unavailable_rather_than_nothing_to_do() {
 
 #[test]
 fn a_poisoned_owner_still_takes_pending_work_from_a_dropping_handle() {
-    let client = XServerFrontendClientId(375);
+    let client = AuthorityClientId::from_raw(375);
     let surface = SurfaceId::new(375, 1);
     // One slot, filled, so the instance cannot answer what it accepted and
     // the obligation is carried rather than discharged.
@@ -47,7 +47,7 @@ fn a_poisoned_owner_still_takes_pending_work_from_a_dropping_handle() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -100,14 +100,14 @@ fn a_poisoned_owner_still_takes_pending_work_from_a_dropping_handle() {
 
 #[test]
 fn a_sweep_that_unwinds_leaves_its_work_owned_and_returnable() {
-    let client = XServerFrontendClientId(376);
+    let client = AuthorityClientId::from_raw(376);
     let surface = SurfaceId::new(376, 1);
     // One slot, filled, so the obligation is carried rather than answered.
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -165,13 +165,13 @@ fn a_sweep_that_unwinds_leaves_its_work_owned_and_returnable() {
 
 #[test]
 fn restoring_reaches_through_the_poison_the_interruption_caused() {
-    let client = XServerFrontendClientId(378);
+    let client = AuthorityClientId::from_raw(378);
     let surface = SurfaceId::new(378, 1);
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::with_capacities(2, 2);
@@ -228,13 +228,13 @@ fn restoring_reaches_through_the_poison_the_interruption_caused() {
 
 #[test]
 fn an_unreadable_completion_registry_is_not_permission_to_answer() {
-    let client = XServerFrontendClientId(379);
+    let client = AuthorityClientId::from_raw(379);
     let surface = SurfaceId::new(379, 1);
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -287,13 +287,13 @@ fn an_unreadable_completion_registry_is_not_permission_to_answer() {
 
 #[test]
 fn an_attempt_interrupted_while_emitting_is_not_returned_as_retryable() {
-    let client = XServerFrontendClientId(380);
+    let client = AuthorityClientId::from_raw(380);
     let surface = SurfaceId::new(380, 1);
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -349,7 +349,7 @@ fn an_attempt_interrupted_while_emitting_is_not_returned_as_retryable() {
 
 #[test]
 fn an_obligation_a_live_record_still_answers_for_is_not_published_here() {
-    let client = XServerFrontendClientId(381);
+    let client = AuthorityClientId::from_raw(381);
     let surface = SurfaceId::new(381, 1);
     let (acknowledgements, acks) = sync_channel(4);
     let durable = crate::PrivateSettlementOwner::default();
@@ -410,7 +410,7 @@ fn an_obligation_a_live_record_still_answers_for_is_not_published_here() {
     assert_eq!(
         completion.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -424,13 +424,13 @@ fn an_obligation_a_live_record_still_answers_for_is_not_published_here() {
 
 #[test]
 fn a_full_channel_is_congestion_and_the_obligation_survives_it() {
-    let client = XServerFrontendClientId(382);
+    let client = AuthorityClientId::from_raw(382);
     let surface = SurfaceId::new(382, 1);
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -482,7 +482,7 @@ fn a_full_channel_is_congestion_and_the_obligation_survives_it() {
 
 #[test]
 fn a_token_from_another_registry_is_not_permission_and_is_not_taken() {
-    let client = XServerFrontendClientId(383);
+    let client = AuthorityClientId::from_raw(383);
     let surface = SurfaceId::new(383, 1);
     let (acknowledgements, acks) = sync_channel(4);
     let durable = crate::PrivateSettlementOwner::default();
@@ -537,7 +537,7 @@ fn a_token_from_another_registry_is_not_permission_and_is_not_taken() {
 
 #[test]
 fn a_dying_handle_parks_an_attempt_that_never_returned() {
-    let client = XServerFrontendClientId(384);
+    let client = AuthorityClientId::from_raw(384);
     let surface = SurfaceId::new(384, 1);
     let (acknowledgements, acks) = sync_channel(4);
     let durable = crate::PrivateSettlementOwner::default();
@@ -579,7 +579,7 @@ fn a_dying_handle_parks_an_attempt_that_never_returned() {
 
 #[test]
 fn a_transfer_guard_pays_out_when_the_attempt_unwinds() {
-    let client = XServerFrontendClientId(385);
+    let client = AuthorityClientId::from_raw(385);
     let surface = SurfaceId::new(385, 1);
     let (acknowledgements, acks) = sync_channel(4);
     let durable = crate::PrivateSettlementOwner::default();
@@ -776,7 +776,7 @@ fn a_private_frontend_gates_the_authority_it_actually_owns() {
 const ROLE_SESSION_GENERATION: u64 = 5;
 
 /// A client admitted the way the production lookup expects to find one.
-fn admitted(client: XServerFrontendClientId) -> sophia_protocol::ClientAdmissionContext {
+fn admitted(client: AuthorityClientId) -> sophia_protocol::ClientAdmissionContext {
     sophia_protocol::ClientAdmissionContext::new(
         sophia_protocol::ClientAdmissionId::from_raw(client.raw()),
         sophia_protocol::NamespaceContext::new(
@@ -796,7 +796,7 @@ fn admitted(client: XServerFrontendClientId) -> sophia_protocol::ClientAdmission
 
 /// The same admission, in a chosen namespace.
 fn namespaced(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     namespace: NamespaceId,
 ) -> sophia_protocol::ClientAdmissionContext {
     sophia_protocol::ClientAdmissionContext::new(
@@ -825,7 +825,7 @@ fn namespaced(
 /// anything.
 fn admit_role_client(
     private: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> XServerFrontendClientRouteRegistration {
     let (registration, _channels) = private
         .broker
@@ -892,13 +892,13 @@ fn one_producer_cannot_consume_another_producers_completion() {
     let private = private_for_roles(&service_keeper);
     // Admitted, because execution reads the live registration table rather
     // than trusting what the request remembers.
-    let _first_admitted = admit_role_client(&private, XServerFrontendClientId(501));
-    let _second_admitted = admit_role_client(&private, XServerFrontendClientId(502));
+    let _first_admitted = admit_role_client(&private, AuthorityClientId::from_raw(501));
+    let _second_admitted = admit_role_client(&private, AuthorityClientId::from_raw(502));
     let first = private
-        .reservation_role(XServerFrontendClientId(501), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(501), DeviceId::from_raw(1))
         .expect("a capability for the first producer");
     let second = private
-        .reservation_role(XServerFrontendClientId(502), DeviceId::from_raw(2))
+        .reservation_role(AuthorityClientId::from_raw(502), DeviceId::from_raw(2))
         .expect("a capability for the second producer");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
 
@@ -911,8 +911,8 @@ fn one_producer_cannot_consume_another_producers_completion() {
     // execution is the evidence a caller read now, not the one custody
     // remembers -- here they agree, because nothing has revoked either.
     for (request, client) in [
-        (&first_request, XServerFrontendClientId(501)),
-        (&second_request, XServerFrontendClientId(502)),
+        (&first_request, AuthorityClientId::from_raw(501)),
+        (&second_request, AuthorityClientId::from_raw(502)),
     ] {
         assert!(
             private
@@ -974,10 +974,10 @@ fn a_controller_refuses_an_authority_paired_with_another_issuer() {
 fn a_reservation_dropped_under_common_is_disposed_rather_than_deadlocking() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(503));
-    let _other_admitted = admit_role_client(&private, XServerFrontendClientId(504));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(503));
+    let _other_admitted = admit_role_client(&private, AuthorityClientId::from_raw(504));
     let role = private
-        .reservation_role(XServerFrontendClientId(503), DeviceId::from_raw(3))
+        .reservation_role(AuthorityClientId::from_raw(503), DeviceId::from_raw(3))
         .expect("a capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let running = role.reserve(stamp, 1).expect("a reservation to execute");
@@ -986,14 +986,14 @@ fn a_reservation_dropped_under_common_is_disposed_rather_than_deadlocking() {
     // A second producer's reservation, taken OUTSIDE any execution, and never
     // published. Its own grant, because one grant holds one cell.
     let other = private
-        .reservation_role(XServerFrontendClientId(504), DeviceId::from_raw(4))
+        .reservation_role(AuthorityClientId::from_raw(504), DeviceId::from_raw(4))
         .expect("a capability for the second producer");
     let stranded = other.reserve(stamp, 1).expect("an unpublished reservation");
 
     // Moved in and dropped while this thread holds common. Taking common again
     // to dispose is a deadlock rather than a rank question, so the debt is
     // recorded and paid by the next caller that holds it.
-    let completion = private.execute_ordered(&request, XServerFrontendClientId(503), move |permit, _bindings| {
+    let completion = private.execute_ordered(&request, AuthorityClientId::from_raw(503), move |permit, _bindings| {
             drop(stranded);
             permit.begin_external_effect()
         });
@@ -1021,13 +1021,13 @@ fn a_reservation_dropped_under_common_is_disposed_rather_than_deadlocking() {
 fn two_detached_producers_reserve_against_one_authority() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let mut private = private_for_roles(&service_keeper);
-    let _first_admitted = admit_role_client(&private, XServerFrontendClientId(511));
-    let _second_admitted = admit_role_client(&private, XServerFrontendClientId(512));
+    let _first_admitted = admit_role_client(&private, AuthorityClientId::from_raw(511));
+    let _second_admitted = admit_role_client(&private, AuthorityClientId::from_raw(512));
     let first = private
-        .ingress_for(XServerFrontendClientId(511), DeviceId::from_raw(1))
+        .ingress_for(AuthorityClientId::from_raw(511), DeviceId::from_raw(1))
         .expect("an ingress for the first producer");
     let second = private
-        .ingress_for(XServerFrontendClientId(512), DeviceId::from_raw(2))
+        .ingress_for(AuthorityClientId::from_raw(512), DeviceId::from_raw(2))
         .expect("an ingress for the second producer");
 
     // Detached is the point: each is handed off and used on its own, and they
@@ -1035,13 +1035,13 @@ fn two_detached_producers_reserve_against_one_authority() {
     let first_sequence = first
         .submit(&service_keeper.lease(), motion_to(
             SurfaceId::new(511, 1),
-            XAuthorityInputDeliveryId::from_raw(511),
+            AuthorityInputDeliveryId::from_raw(511),
         ))
         .expect("the first producer's work to be accepted");
     let second_sequence = second
         .submit(&service_keeper.lease(), motion_to(
             SurfaceId::new(512, 1),
-            XAuthorityInputDeliveryId::from_raw(512),
+            AuthorityInputDeliveryId::from_raw(512),
         ))
         .expect("the second producer's work to be accepted");
     assert_ne!(
@@ -1061,7 +1061,7 @@ fn two_detached_producers_reserve_against_one_authority() {
     // accepted.
     let again = first.submit(&service_keeper.lease(), motion_to(
         SurfaceId::new(511, 1),
-        XAuthorityInputDeliveryId::from_raw(513),
+        AuthorityInputDeliveryId::from_raw(513),
     ));
     // Saturated, not denied: the grant's one cell is busy until the first
     // request's outcome is observed, and busy is worth retrying. Denial would
@@ -1077,7 +1077,7 @@ fn two_detached_producers_reserve_against_one_authority() {
         matches!(
             second.submit(&service_keeper.lease(), motion_to(
                 SurfaceId::new(512, 1),
-                XAuthorityInputDeliveryId::from_raw(514),
+                AuthorityInputDeliveryId::from_raw(514),
             )),
             Err(PrivateSendError::Saturated(_))
         ),
@@ -1115,17 +1115,17 @@ fn work_refused_by_the_order_takes_its_reservation_back() {
     for index in 0..32u64 {
         filler_admissions.push(admit_role_client(
             &private,
-            XServerFrontendClientId(600 + index),
+            AuthorityClientId::from_raw(600 + index),
         ));
         let filler = private
             .ingress_for(
-                XServerFrontendClientId(600 + index),
+                AuthorityClientId::from_raw(600 + index),
                 DeviceId::from_raw(index + 1),
             )
             .expect("a capability per filling producer");
         let outcome = filler.submit(&service_keeper.lease(), motion_to(
             SurfaceId::new(600, 1),
-            XAuthorityInputDeliveryId::from_raw(800 + index),
+            AuthorityInputDeliveryId::from_raw(800 + index),
         ));
         match outcome {
             Ok(_) => fillers.push(filler),
@@ -1137,20 +1137,20 @@ fn work_refused_by_the_order_takes_its_reservation_back() {
 
     // A fresh grant, so its own cell is free and the only thing that can
     // refuse this is the order itself.
-    let _fresh_admitted = admit_role_client(&private, XServerFrontendClientId(699));
+    let _fresh_admitted = admit_role_client(&private, AuthorityClientId::from_raw(699));
     let fresh = private
-        .ingress_for(XServerFrontendClientId(699), DeviceId::from_raw(60))
+        .ingress_for(AuthorityClientId::from_raw(699), DeviceId::from_raw(60))
         .expect("a capability for the fresh producer");
     let refused = fresh.submit(&service_keeper.lease(), motion_to(
         SurfaceId::new(699, 1),
-        XAuthorityInputDeliveryId::from_raw(899),
+        AuthorityInputDeliveryId::from_raw(899),
     ));
     let Err(PrivateSendError::Saturated(route)) = refused else {
         panic!("a full order must saturate a fresh grant's submission, got {refused:?}");
     };
     assert_eq!(
         route.delivery,
-        Some(XAuthorityInputDeliveryId::from_raw(899)),
+        Some(AuthorityInputDeliveryId::from_raw(899)),
         "the refused work is handed back intact"
     );
 
@@ -1184,7 +1184,7 @@ fn work_refused_by_the_order_takes_its_reservation_back() {
         fresh
             .submit(&service_keeper.lease(), motion_to(
                 SurfaceId::new(699, 1),
-                XAuthorityInputDeliveryId::from_raw(899),
+                AuthorityInputDeliveryId::from_raw(899),
             ))
             .is_ok(),
         "the refused submission released both its cell and its delivery id"

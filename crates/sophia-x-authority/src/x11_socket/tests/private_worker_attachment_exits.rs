@@ -139,7 +139,7 @@ fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
             PrivateExitReading::Classified(PrivateWorkerOutcome {
                 trigger: PrivateWorkerTrigger::OwnerStep,
                 last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
                     ..
                 })),
             })
@@ -165,7 +165,7 @@ impl XServerFrontendAdmissionPolicy for DistinctAdmission {
         _request: XServerFrontendAdmissionRequest,
     ) -> Result<sophia_protocol::ClientAdmissionContext, XServerFrontendAdmissionError> {
         let ordinal = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(namespaced(XServerFrontendClientId(9300 + ordinal), self.namespace))
+        Ok(namespaced(AuthorityClientId::from_raw(9300 + ordinal), self.namespace))
     }
     fn revoke(
         &self,
@@ -387,7 +387,7 @@ fn fixture_frontend(f: &PrivateWorkerFixture) -> &crate::PrivateXServerFrontend 
 
 #[test]
 fn a_visit_does_not_start_a_departed_connection_and_does_not_retry() {
-    let f = worker_fixture(XServerFrontendClientId(9408));
+    let f = worker_fixture(AuthorityClientId::from_raw(9408));
     visitable(&f);
     let custody = custody_for(&f, &f.fixture.keeper);
     assert_eq!(
@@ -420,7 +420,7 @@ fn a_visit_does_not_start_a_departed_connection_and_does_not_retry() {
 
 #[test]
 fn a_permit_refused_after_the_spawn_leaves_a_handle_the_collection_joins() {
-    let f = worker_fixture(XServerFrontendClientId(9409));
+    let f = worker_fixture(AuthorityClientId::from_raw(9409));
     visitable(&f);
     let custody = custody_for(&f, &f.fixture.keeper);
     // STAGE-ONLY: a holder unwinds inside the notice, so the startup
@@ -464,7 +464,7 @@ fn a_permit_refused_after_the_spawn_leaves_a_handle_the_collection_joins() {
 
 #[test]
 fn a_started_worker_is_not_respawned_by_a_later_visit() {
-    let f = worker_fixture(XServerFrontendClientId(9410));
+    let f = worker_fixture(AuthorityClientId::from_raw(9410));
     f.permit();
     visitable(&f);
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -750,7 +750,7 @@ fn two_connections_on_one_origin_each_get_their_own_worker_and_are_both_collecte
 
 #[test]
 fn the_owned_interrupt_frees_a_registered_worker_blocked_in_a_write_the_home_holds() {
-    let f = worker_fixture(XServerFrontendClientId(9413));
+    let f = worker_fixture(AuthorityClientId::from_raw(9413));
     f.permit();
     visitable(&f);
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -791,7 +791,7 @@ fn the_owned_interrupt_frees_a_registered_worker_blocked_in_a_write_the_home_hol
             PrivateExitReading::Classified(PrivateWorkerOutcome {
                 trigger: PrivateWorkerTrigger::OwnerStep,
                 last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
                     ..
                 })),
             })
@@ -804,7 +804,7 @@ fn the_owned_interrupt_frees_a_registered_worker_blocked_in_a_write_the_home_hol
 
 #[test]
 fn a_visit_refuses_a_readiness_whose_stop_is_not_the_homes() {
-    let f = worker_fixture(XServerFrontendClientId(9414));
+    let f = worker_fixture(AuthorityClientId::from_raw(9414));
     f.permit();
     // STAGE-ONLY: readiness published with a stop that is not the one the
     // fixture's transport was bound with.
@@ -941,7 +941,7 @@ fn ordinary_recovery_leaves_an_instance_retained_over_an_uncollected_actor_stand
 
 #[test]
 fn an_unreadable_slot_is_collected_as_uncollected_rather_than_skipped() {
-    let f = worker_fixture(XServerFrontendClientId(9418));
+    let f = worker_fixture(AuthorityClientId::from_raw(9418));
     f.permit();
     visitable(&f);
     let custody = custody_for(&f, &f.fixture.keeper);

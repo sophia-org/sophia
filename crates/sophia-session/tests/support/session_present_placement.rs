@@ -200,7 +200,7 @@ fn selected(
         visual,
         layout,
         Some(projections),
-        &[XPresentClockAdmission {
+        &[AuthorityPresentClockAdmission {
             request: REQUEST,
             target: Some((surface, geometry())),
         }],
@@ -249,7 +249,7 @@ fn first_pixmap_uses_placement_before_pixels_instead_of_waiting_900ms_on_fake() 
                 }).unwrap();
             assert_ne!(
                 frontend.bound.borrow()[0].1.source,
-                XPresentClockSource::Fake
+                AuthorityPresentClockSource::Fake
             );
             assert_eq!(
                 frontend.runtime.borrow().ready_prepared_presents(),

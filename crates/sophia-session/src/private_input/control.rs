@@ -15,8 +15,8 @@
 //! a committed effect has private fields, so the only way one exists is for
 //! the coordinator to have produced it.
 
+use sophia_protocol::AuthorityControlKind;
 use sophia_protocol::{Rect, SurfaceId, TransactionId, TransactionOutcome};
-use sophia_x_authority::XAuthorityControlKind;
 
 /// An action Session decides on its own authority.
 ///
@@ -36,10 +36,10 @@ impl PrivateInputAction {
         }
     }
 
-    pub fn kind(self) -> XAuthorityControlKind {
+    pub fn kind(self) -> AuthorityControlKind {
         match self {
-            Self::FocusSurface { .. } => XAuthorityControlKind::FocusSurface,
-            Self::ClearFocus { .. } => XAuthorityControlKind::ClearFocus,
+            Self::FocusSurface { .. } => AuthorityControlKind::FocusSurface,
+            Self::ClearFocus { .. } => AuthorityControlKind::ClearFocus,
         }
     }
 }
@@ -53,7 +53,7 @@ impl PrivateInputAction {
 pub struct PrivateInputSubmitted {
     pub transaction: TransactionId,
     pub surface: SurfaceId,
-    pub kind: XAuthorityControlKind,
+    pub kind: AuthorityControlKind,
 }
 
 /// Why a control was not taken.
@@ -64,7 +64,7 @@ pub enum PrivateInputControlError {
     /// The order refused it, with its own reason and the command kept.
     Refused(
         sophia_x_authority::AdmissionRefusal,
-        sophia_x_authority::XAuthorityClientControlCommand,
+        sophia_protocol::AuthorityClientControlCommand,
     ),
     /// The service has ended.
     Ended,
@@ -93,7 +93,7 @@ pub enum PrivateInputControlError {
 pub struct PrivateInputCommittedEffect {
     committed_transaction: TransactionId,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     geometry: Option<Rect>,
     submitted: Option<PrivateInputSubmitted>,
 }
@@ -102,7 +102,7 @@ impl PrivateInputCommittedEffect {
     pub(super) fn new(
         committed_transaction: TransactionId,
         surface: SurfaceId,
-        kind: XAuthorityControlKind,
+        kind: AuthorityControlKind,
         geometry: Option<Rect>,
         submitted: Option<PrivateInputSubmitted>,
     ) -> Self {
@@ -150,7 +150,7 @@ impl PrivateInputCommittedEffect {
     /// generation is the incarnation. The `generation` on a presentation
     /// observation is the drawing clock and advances with content, so keying
     /// on it would re-admit a surface on every draw.
-    pub fn kind(&self) -> XAuthorityControlKind {
+    pub fn kind(&self) -> AuthorityControlKind {
         self.kind
     }
 

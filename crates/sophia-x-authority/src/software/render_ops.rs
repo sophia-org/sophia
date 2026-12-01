@@ -8,8 +8,8 @@
 
 use sophia_protocol::Rect;
 
+use super::AuthorityCpuBufferSnapshot;
 use super::raster_ops::{bytes_mut, clipped_bounds};
-use super::update::XAuthorityCpuBufferSnapshot;
 use crate::{
     X_RENDER_FORMAT_A1, X_RENDER_FORMAT_A8, X_RENDER_FORMAT_ARGB32, X_RENDER_FORMAT_RGB24,
 };
@@ -149,7 +149,7 @@ fn render_point_in_clip(x: usize, y: usize, clip: Option<&[Rect]>) -> bool {
 /// Fill one rectangle with one premultiplied color through an operator,
 /// honouring the destination format and clip list.
 pub(super) fn render_fill_rect(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rect: Rect,
     op: u8,
     color: [u8; 4],
@@ -321,7 +321,7 @@ pub const X_RENDER_IDENTITY_TRANSFORM: [i32; 9] = [65536, 0, 0, 0, 65536, 0, 0, 
 
 impl XRenderSamplePlane {
     pub(crate) fn from_buffer(
-        buffer: &XAuthorityCpuBufferSnapshot,
+        buffer: &AuthorityCpuBufferSnapshot,
         format: XRenderPictFormatKind,
         repeat: XRenderRepeat,
         mapping: Option<XRenderSampleMapping>,
@@ -456,7 +456,7 @@ impl XRenderSamplePlane {
 /// like a display problem rather than a server one.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_composite_rect(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     op: u8,
     source: &XRenderSamplePlane,
     mask: Option<&XRenderSamplePlane>,
@@ -596,7 +596,7 @@ impl XRenderSamplePlane {
 /// transparent rather than black: black would be this window painting over
 /// the desktop, which is the opposite of a shape.
 pub(super) fn mask_rect_to_shape(
-    buffer: &mut XAuthorityCpuBufferSnapshot,
+    buffer: &mut AuthorityCpuBufferSnapshot,
     rect: Rect,
     shape: &[Rect],
 ) {

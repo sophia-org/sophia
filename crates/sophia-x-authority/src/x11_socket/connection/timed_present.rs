@@ -19,8 +19,8 @@ fn service_timed_presents(
         let now_usec = clock();
         runtime.record_present_service_lock(false);
         runtime.advance_prepared_present_fake_clocks(now_usec).map_err(X11SetupSocketError::new)?;
-        routing.observe_completion_clock(crate::XPresentClockSource::Fake,
-            Some(crate::XPresentClockSample::background(now_usec)), Some(&mut runtime))
+        routing.observe_completion_clock(crate::AuthorityPresentClockSource::Fake,
+            Some(crate::AuthorityPresentClockSample::background(now_usec)), Some(&mut runtime))
             .map_err(|_| X11SetupSocketError::new("timed Present completion clock routing failed"))?;
         runtime.settle_prepared_present_fake_terminals(now_usec);
         // Scrapping never waits for the target or an acquire fence. Keep the
@@ -34,7 +34,7 @@ fn service_timed_presents(
             settled = true;
         }
         for (preparation, ust, msc) in runtime.ready_prepared_skips() {
-            routing.route_present_complete(preparation, ust, msc, XPresentCompletionMode::Skip)
+            routing.route_present_complete(preparation, ust, msc, AuthorityPresentCompletionMode::Skip)
                 .map_err(|_| X11SetupSocketError::new("timed Present Skip delivery failed"))?;
             runtime.cancel_prepared_standard_pixmap(preparation);
             settled = true;
@@ -52,7 +52,7 @@ fn service_timed_presents(
             let pending = routing.pending_presentations.entries.lock()
                 .map_err(|_| X11SetupSocketError::new("timed Present feedback registry poisoned"))?;
             let fake_pending = pending.values().any(|p| !p.phases.completed()
-                && p.clock.as_ref().is_some_and(|c| c.binding.source == crate::XPresentClockSource::Fake));
+                && p.clock.as_ref().is_some_and(|c| c.binding.source == crate::AuthorityPresentClockSource::Fake));
             if !fake_pending {
                 // Same lock order as preparation -> executed feedback transfer.
                 // No producer can publish between this proof and the clear.
@@ -167,7 +167,7 @@ fn execute_timed_present(
         .map_err(|_| X11SetupSocketError::new("timed Present execution ticket invalid"))?
         .expect("preparation cannot disappear while runtime is locked");
     let accepted = execution.response.outcome == crate::XAuthorityResponseOutcome::Accepted;
-    let mut batch = XAuthorityObservedTransactionBatch::from_authority_response(&execution.response);
+    let mut batch = crate::observed_batch_from_authority_response(&execution.response);
     batch.client = Some(reservation.client);
     batch.admission = reservation.admission;
     batch.cpu_buffer_updates = runtime.take_cpu_buffer_updates();
@@ -177,7 +177,7 @@ fn execute_timed_present(
         assert_eq!(update.surface, surface, "timed Present changed a different surface");
         match update.target_buffer() {
             sophia_protocol::BufferSource::DmaBuf { handle } => {
-                let present = XAuthorityPresentSubmission {
+                let present = AuthorityPresentSubmission {
                     transaction, surface, buffer: sophia_protocol::BufferHandle::from_raw(handle),
                     x_offset: child_x.saturating_add(i32::from(execution.offset.0)),
                     y_offset: child_y.saturating_add(i32::from(execution.offset.1)),
@@ -186,7 +186,7 @@ fn execute_timed_present(
                 batch.present_submissions.push(present);
             }
             sophia_protocol::BufferSource::CpuBuffer { .. } => {
-                batch.software_present_submissions.push(crate::XAuthoritySoftwarePresentSubmission {
+                batch.software_present_submissions.push(crate::AuthoritySoftwarePresentSubmission {
                     transaction, surface, acquire_fence: execution.fences.wait,
                     idle_fence: execution.fences.idle,
                 });

@@ -100,7 +100,7 @@ impl PrivateXServerFrontend {
     pub(crate) fn run_ordered_input(
         &mut self,
         keyboards: &mut PrivateKeyboards,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         custody: &PrivateOutstandingRequest,
         watch: &private_watchdog::PrivateWatchdogOwner,
     ) -> Result<PrivateOrderedRun, PrivateExecutionRefusal> {
@@ -186,7 +186,7 @@ fn execute_owned(
     holds: &mut Vec<PrivateHoldRecord>,
     settling: &mut Vec<PrivateSettlingRelease>,
     keyboards: &mut PrivateKeyboards,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     custody: &PrivateOutstandingRequest,
     freeze: Option<&mut Option<private_native::Freeze>>,
     blocked_by_frozen: bool,
@@ -221,13 +221,13 @@ fn execute_owned(
             return Err(PrivateExecutionRefusal::Unmappable);
         }
 
-        if route.mode == XAuthorityRoutedInputMode::StateOnly
+        if route.mode == AuthorityRoutedInputMode::StateOnly
             && (!matches!(route.request.kind, InputEventKind::Key { pressed: false, .. })
                 || route.delivery.is_some())
         {
             return Err(PrivateExecutionRefusal::StateOnlyUnsupported);
         }
-        if route.mode == XAuthorityRoutedInputMode::Repeat {
+        if route.mode == AuthorityRoutedInputMode::Repeat {
             return Err(PrivateExecutionRefusal::RepeatUnsupported);
         }
         // THE RESERVED CHORD IS NOT SUPPLIED SYNTHETICALLY. Recovery

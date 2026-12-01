@@ -578,7 +578,7 @@ fn x11_dispatch_poly_rectangle_draws_outlines_and_validates_resources() {
             height: 15,
         })
     );
-    let XAuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
+    let AuthorityCpuBufferUpdate::Replace(snapshot) = runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("the first rectangle draw must replace the CPU buffer");
     };
@@ -660,7 +660,7 @@ fn x11_dispatch_poly_rectangle_draws_outlines_and_validates_resources() {
             height: 7,
         })
     );
-    let XAuthorityCpuBufferUpdate::Replace(wide_snapshot) =
+    let AuthorityCpuBufferUpdate::Replace(wide_snapshot) =
         runtime.take_cpu_buffer_update().unwrap()
     else {
         panic!("wide rectangle draw must preserve a CPU snapshot");

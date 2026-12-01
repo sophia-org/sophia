@@ -1,12 +1,12 @@
-fn state_only_key_route(surface: SurfaceId, serial: u64, keycode: u32) -> XAuthorityRoutedInput {
+fn state_only_key_route(surface: SurfaceId, serial: u64, keycode: u32) -> AuthorityRoutedInput {
     let mut route = key_service_route(surface, serial, keycode, false);
     route.delivery = None;
-    route.mode = XAuthorityRoutedInputMode::StateOnly;
+    route.mode = AuthorityRoutedInputMode::StateOnly;
     route
 }
 
 fn state_only_fixture(client: u64) -> PreparedOrderedFixture {
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId::from_raw(client));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(client));
     // Actual pointer source operations establish its query observation. The
     // active keyboard grab selects the fixture's real registered endpoint.
     attempt_release(&mut f, client * 100, 272);
@@ -39,7 +39,7 @@ fn state_only_fixture(client: u64) -> PreparedOrderedFixture {
 fn state_only_execute(
     f: &mut PreparedOrderedFixture,
     secondary: Option<&PrivateIngress>,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
 ) -> PrivateOrderedRun {
     let lease = f.keeper.lease();
     let ingress = secondary.unwrap_or(&f.ingress);
@@ -283,7 +283,7 @@ fn service_state_only_release_suppresses_wire_output_and_keeps_recipient_debt() 
         .unwrap();
     assert_eq!(
         apply_focus(&launched, &control, &mut client, client_id, surface, 997830).0,
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     key_service_pointer_pair(
         &launched,
@@ -340,7 +340,7 @@ fn service_state_only_release_suppresses_wire_output_and_keeps_recipient_debt() 
     assert!(waited_for(|| barred.answer().is_some()));
     assert_eq!(
         barred.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let following = control
         .submit(&lease, configure(client_id, surface, 997835))
@@ -351,7 +351,7 @@ fn service_state_only_release_suppresses_wire_output_and_keeps_recipient_debt() 
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     // If StateOnly emitted a release it would be the next frame here. The
     // actual continuing history instead produces A with Shift already up.
@@ -367,7 +367,7 @@ fn service_state_only_release_suppresses_wire_output_and_keeps_recipient_debt() 
         assert!(waited_for(|| cell.answer().is_some()));
         assert_eq!(
             cell.answer().unwrap().outcome,
-            XAuthorityInputDeliveryOutcome::Flushed
+            AuthorityInputDeliveryOutcome::Flushed
         );
     }
     assert_eq!(

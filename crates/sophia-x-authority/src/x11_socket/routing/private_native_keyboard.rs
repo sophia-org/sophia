@@ -11,7 +11,7 @@ pub(super) struct KeyHold {
     origin: Arc<Origin>,
     selections: Arc<Mutex<XCoreEventSelectionState>>,
     pointer_tree: Option<RetainedPointerTree>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     generation: u64,
     /// Exactly which endpoint this hold's events are owed to, taken once when
     /// the obligation is installed and never refreshed. Same reason as the
@@ -44,7 +44,7 @@ pub(super) struct KeyActivationRetirement {
 }
 
 impl KeyHold {
-    pub(super) fn client(&self) -> XServerFrontendClientId {
+    pub(super) fn client(&self) -> AuthorityClientId {
         self.client
     }
     pub(super) fn delivered_window(&self) -> XResourceId {
@@ -171,13 +171,13 @@ impl BaseGuards<'_> {
         &mut self,
         permit: &mut ExecutionPermit<'_>,
         capability: DeviceCapability,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         surfaces: &BTreeMap<SurfaceId, XServerFrontendSurfaceRoute>,
         keyboards: &mut PrivateKeyboards,
         storage: &mut Option<KeyHold>,
         may_have_applied: &Cell<bool>,
         select_client: impl Fn(
-            XServerFrontendClientId,
+            AuthorityClientId,
         ) -> Result<
             PrivateAppliedClientRef<'connection>,
             PrivateAppliedRegistryRefusal,
@@ -237,7 +237,7 @@ impl BaseGuards<'_> {
                         })
                     })?
                     .map(|activation| {
-                        XServerFrontendClientId::from_raw(activation.recipient().owner)
+                        AuthorityClientId::from_raw(activation.recipient().owner)
                     })
                     .ok_or(Refusal::Resolution(PrivateAppliedRefusal::FocusNotApplied))?
             }
@@ -255,7 +255,7 @@ impl BaseGuards<'_> {
                 .map_err(Refusal::KeyboardPreparation)?
                 .recipient()
                 .map_or(focus.client, |grab| {
-                    XServerFrontendClientId::from_raw(grab.owner)
+                    AuthorityClientId::from_raw(grab.owner)
                 })
         };
         if recipient == focus.client {
@@ -323,7 +323,7 @@ impl BaseGuards<'_> {
         &mut self,
         permit: &mut ExecutionPermit<'_>,
         capability: DeviceCapability,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         surfaces: &BTreeMap<SurfaceId, XServerFrontendSurfaceRoute>,
         keyboard: &mut crate::XkbKeyboardState,
         storage: &mut Option<KeyHold>,

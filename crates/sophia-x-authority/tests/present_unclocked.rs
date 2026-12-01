@@ -1,10 +1,11 @@
 use sophia_protocol::TransactionId;
+use sophia_protocol::{AuthorityPresentClockSample, AuthorityPresentClockSource};
 use sophia_x_authority::*;
 use std::num::NonZeroUsize;
 
-fn unclocked(ust: u64) -> XPresentClockSample {
-    XPresentClockSample {
-        source: XPresentClockSource::Unclocked {
+fn unclocked(ust: u64) -> AuthorityPresentClockSample {
+    AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Unclocked {
             domain: 1,
             incarnation: 2,
             minimum_period_usec: 16_667,
@@ -14,9 +15,9 @@ fn unclocked(ust: u64) -> XPresentClockSample {
     }
 }
 
-fn hardware(ust: u64, msc: u64) -> XPresentClockSample {
-    XPresentClockSample {
-        source: XPresentClockSource::Hardware {
+fn hardware(ust: u64, msc: u64) -> AuthorityPresentClockSample {
+    AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -81,11 +82,11 @@ fn clocked_unclocked_hidden_and_back_switches_keep_the_window_continuous() {
     assert_eq!(clock.observe(unclocked(20), None), Ok((20, 700)));
     assert_eq!(clock.observe(unclocked(30), None), Ok((30, 700)));
     assert_eq!(
-        clock.observe(XPresentClockSample::background(1_000_000), None),
+        clock.observe(AuthorityPresentClockSample::background(1_000_000), None),
         Ok((1_000_000, 700))
     );
     assert_eq!(
-        clock.observe(XPresentClockSample::background(2_000_000), None),
+        clock.observe(AuthorityPresentClockSample::background(2_000_000), None),
         Ok((2_000_000, 701))
     );
     assert_eq!(

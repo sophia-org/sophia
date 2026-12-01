@@ -13,13 +13,13 @@
 /// are global and the atom alone does not say whose selection it is.
 #[cfg(unix)]
 type XFixesSelectionSubscriptions =
-    Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId, u32), (NamespaceId, u32)>>>;
+    Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId, u32), (NamespaceId, u32)>>>;
 
 #[cfg(unix)]
 impl XServerFrontendRouteRegistry {
     fn select_xfixes_selection_input(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         namespace: NamespaceId,
         window: XResourceId,
         selection: u32,
@@ -48,7 +48,7 @@ impl XServerFrontendRouteRegistry {
         namespace: NamespaceId,
         selection: u32,
         subtype: u8,
-    ) -> Result<Vec<(XServerFrontendClientId, XResourceId)>, XServerFrontendRouteError> {
+    ) -> Result<Vec<(AuthorityClientId, XResourceId)>, XServerFrontendRouteError> {
         let wanted = 1u32 << subtype;
         Ok(self
             .xfixes_selection_subscriptions
@@ -102,7 +102,7 @@ impl XServerFrontendRouteRegistry {
 
     fn remove_xfixes_selection_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<(), XServerFrontendRouteError> {
         self.xfixes_selection_subscriptions
             .lock()

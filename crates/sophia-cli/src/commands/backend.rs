@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use super::prelude::parse_u64;
 #[cfg(feature = "native-session-base")]
-use super::prelude::{BufferSource, Size, XAuthorityCpuBufferSnapshot, arg_value};
+use super::prelude::{AuthorityCpuBufferSnapshot, BufferSource, Size, arg_value};
 #[cfg(feature = "atomic-scanout-smoke-live")]
 use sophia_session::backend_args::{
     atomic_scanout_smoke_child_args, atomic_scanout_smoke_child_timeout,
@@ -781,7 +781,7 @@ fn compose_terminal_cpu_buffers(
         let replace =
             buffers
                 .get(&buffer.handle)
-                .is_none_or(|current: &&XAuthorityCpuBufferSnapshot| {
+                .is_none_or(|current: &&AuthorityCpuBufferSnapshot| {
                     buffer.generation >= current.generation
                 });
         if replace {

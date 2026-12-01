@@ -580,8 +580,8 @@ impl PrivateOutstandingRequest {
     /// Carried rather than looked up: knowing which client a request belongs
     /// to must not require a guard, or establishing it would have to happen
     /// before common and be stale by the time execution used it.
-    fn client(&self) -> XServerFrontendClientId {
-        XServerFrontendClientId::from_raw(self.connection.recipient)
+    fn client(&self) -> AuthorityClientId {
+        AuthorityClientId::from_raw(self.connection.recipient)
     }
 
     /// Mark that execution is being entered, before anything inside it can

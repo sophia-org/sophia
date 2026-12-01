@@ -5,8 +5,8 @@ impl XAuthorityRuntime {
     /// A second refusal becomes terminal feedback, never an owner-loop error.
     /// `previous=None` retains the window's last accepted old-source anchor.
     pub fn resolve_present_clock_admission(
-        &mut self, request: TransactionId, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>, now_usec: impl FnOnce() -> u64,
+        &mut self, request: TransactionId, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>, now_usec: impl FnOnce() -> u64,
     ) -> bool {
         let result = self.bind_present_clock_admission(request, sample, previous);
         let error = match result {
@@ -15,7 +15,7 @@ impl XAuthorityRuntime {
         };
         self.record_present_admission_error(error);
         // The successful hot path does not sample a second host clock.
-        let fake = crate::XPresentClockSample::background(now_usec());
+        let fake = crate::AuthorityPresentClockSample::background(now_usec());
         if matches!(error, XPreparedPresentScheduleError::Clock(_)) {
             self.present_timing_statistics.admission_fake_retries =
                 self.present_timing_statistics.admission_fake_retries.saturating_add(1);
@@ -57,7 +57,7 @@ impl XAuthorityRuntime {
     }
 
     fn settle_failed_present_admission(&mut self, request: TransactionId,
-        fake: crate::XPresentClockSample) -> bool
+        fake: crate::AuthorityPresentClockSample) -> bool
     {
         if let Some(notify) = self.prepared_msc_notifies.get(&request) {
             if notify.terminal.is_some() { return false; }
@@ -143,7 +143,7 @@ impl XAuthorityRuntime {
 
     pub(crate) fn settle_prepared_present_fake_terminals(&mut self, now_usec: u64) {
         for pixmap in self.prepared_presents.values_mut().filter(|p| p.terminal_fake_owed) {
-            let fake = crate::XPresentClockSample::background(now_usec);
+            let fake = crate::AuthorityPresentClockSample::background(now_usec);
             pixmap.terminal = Some((fake.ust, fake.msc));
             pixmap.terminal_fake_owed = false;
             self.present_timing_statistics.admission_settled =
@@ -156,7 +156,7 @@ impl XAuthorityRuntime {
 #[cfg(test)]
 impl XAuthorityRuntime {
     pub(crate) fn refuse_prepared_admission_for_test(&mut self, request: TransactionId,
-        fake: crate::XPresentClockSample) -> bool
+        fake: crate::AuthorityPresentClockSample) -> bool
     {
         self.settle_failed_present_admission(request, fake)
     }

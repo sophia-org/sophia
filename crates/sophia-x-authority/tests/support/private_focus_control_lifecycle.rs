@@ -1,9 +1,9 @@
 // Included inside the private focus fixture; this runs the actual writer.
-fn answer_private_focus(fixture: &Fixture, claim: PrivateFocusClaim) -> XAuthorityControlOutcome {
+fn answer_private_focus(fixture: &Fixture, claim: PrivateFocusClaim) -> AuthorityControlOutcome {
     let (sender, receiver) = sync_channel(2);
     let (ack_sender, acks) = sync_channel(2);
     sender.send(X11RoutedControl::Authority {
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(148), surface: SurfaceId::new(252, 1),
         }, focus: None, claim: Some(claim), completion: None,
     }).unwrap();
@@ -32,7 +32,7 @@ fn the_real_writer_retires_superseded_focus_without_clearing_newer_focus() {
     let old = fixture.reserve(window());
     let newer = fixture.reserve(window());
     fixture.apply(&newer, X11FocusChange::Surface { window: window() }).unwrap();
-    assert_eq!(answer_private_focus(&fixture, old), XAuthorityControlOutcome::Superseded);
+    assert_eq!(answer_private_focus(&fixture, old), AuthorityControlOutcome::Superseded);
     assert_eq!(fixture.projection.load(Ordering::Acquire), window().local.raw());
     assert_eq!(fixture.state.runtime.lock().unwrap().input_focus(namespace()), (window(), 1));
     assert!(fixture.published());
@@ -50,7 +50,7 @@ fn the_real_writer_retires_focus_after_its_admission_closed_or_was_removed() {
                 .register(client(), namespaced(client(), namespace())).unwrap();
             lifecycle.close();
         }
-        assert_eq!(answer_private_focus(&fixture, old), XAuthorityControlOutcome::AdmissionWithdrawn);
+        assert_eq!(answer_private_focus(&fixture, old), AuthorityControlOutcome::AdmissionWithdrawn);
         assert_eq!(fixture.projection.load(Ordering::Acquire), root().local.raw());
         assert!(!fixture.published());
     }

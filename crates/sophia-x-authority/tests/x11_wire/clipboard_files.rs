@@ -1,5 +1,6 @@
 use super::*;
 use sophia_portal::execution_fence::PortalExecutionFence;
+use sophia_protocol::AuthorityListenerId;
 use std::{
     io::Write,
     num::NonZeroUsize,
@@ -90,7 +91,7 @@ fn joined(selection_name: &str, mode: Mode) {
     let fence = PortalExecutionFence::default();
     let config = XServerFrontendConfig::new_with_namespace_context(&path, source)
         .unwrap()
-        .with_listener(XServerFrontendListenerId(7), &target_path, target)
+        .with_listener(AuthorityListenerId(7), &target_path, target)
         .unwrap()
         .with_admission_policy(Arc::new(ListenerXAdmissionPolicy::new(source, target)))
         .with_clipboard_portal(XClipboardPortal {

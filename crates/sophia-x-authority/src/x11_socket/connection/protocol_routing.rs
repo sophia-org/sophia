@@ -3,7 +3,7 @@ fn route_x11_dispatch_protocol_outputs(
     state: &X11CoreSocketServerState,
     routing: &XServerFrontendRouteRegistry,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     capture_clipboard_proxy_payload(state, routing, namespace, output)?;
@@ -23,7 +23,7 @@ fn route_x11_dispatch_protocol_outputs(
 fn route_mapping_notify_events(
     routing: &XServerFrontendRouteRegistry,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     for item in &output.outputs {
@@ -49,7 +49,7 @@ fn route_mapping_notify_events(
 #[cfg(unix)]
 fn route_x11_peer_event(
     routing: &XServerFrontendRouteRegistry,
-    recipient: XServerFrontendClientId,
+    recipient: AuthorityClientId,
     event: XClientEvent,
     what: &str,
 ) -> Result<(), X11SetupSocketError> {
@@ -61,7 +61,7 @@ fn route_x11_peer_event(
 #[cfg(unix)]
 fn route_core_lifecycle_events(
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     route_core_lifecycle_events_with_control(routing, client, output, None)
@@ -70,7 +70,7 @@ fn route_core_lifecycle_events(
 #[cfg(unix)]
 fn route_core_lifecycle_events_with_control(
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
     execution: Option<&Arc<Mutex<PrivateControlExecution>>>,
 ) -> Result<(), X11SetupSocketError> {
@@ -80,7 +80,7 @@ fn route_core_lifecycle_events_with_control(
     }))?;
     // The public path contains a recipient's failure to the recipient; the
     // private control path keeps its receipts and settles them itself.
-    let deliver = |recipient: XServerFrontendClientId, event: XClientEvent, what: &str| {
+    let deliver = |recipient: AuthorityClientId, event: XClientEvent, what: &str| {
         if execution.is_some() {
             routing
                 .route_control_protocol(recipient, event, execution)
@@ -611,7 +611,7 @@ fn lifecycle_event_for_parent(event: XClientEvent, parent: XResourceId) -> XClie
 #[cfg(unix)]
 fn route_x11_present_configure(
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     sequence: u16,
     window: XResourceId,
     geometry: Rect,
@@ -622,7 +622,7 @@ fn route_x11_present_configure(
 #[cfg(unix)]
 fn route_x11_present_configure_with_control(
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     sequence: u16,
     window: XResourceId,
     geometry: Rect,
@@ -753,7 +753,7 @@ fn capture_clipboard_proxy_payload(
 fn route_sent_events(
     state: &X11CoreSocketServerState,
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     let sent = output
@@ -813,7 +813,7 @@ fn route_sent_events(
 fn route_selection_event(
     state: &X11CoreSocketServerState,
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     let Some((index, destination, event, stage, property_present)) =
@@ -865,7 +865,7 @@ fn route_selection_event(
 #[cfg(unix)]
 fn route_property_events(
     routing: &XServerFrontendRouteRegistry,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     let property_events = output

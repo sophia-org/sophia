@@ -13,7 +13,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
     // the exact connection it retained. A release that removed the record and
     // left the hold behind would retire none of them and leave nothing able
     // to -- the obligation would still be live with no owner.
-    let client = XServerFrontendClientId(2411);
+    let client = AuthorityClientId::from_raw(2411);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -38,7 +38,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2411),
+            AuthorityInputDeliveryId::from_raw(2411),
             272,
             true,
         ))
@@ -54,7 +54,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(2411)
+        AuthorityInputDeliveryId::from_raw(2411)
     );
     assert_eq!(capsule.client(), client);
     assert!(
@@ -66,7 +66,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2412),
+            AuthorityInputDeliveryId::from_raw(2412),
             272,
             false,
         ))
@@ -87,7 +87,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
         .expect("the release owes its recipient an event");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(2412)
+        AuthorityInputDeliveryId::from_raw(2412)
     );
     assert_eq!(capsule.client(), client);
     assert!(
@@ -109,7 +109,7 @@ fn a_final_release_carries_its_source_obligation_instead_of_dropping_it() {
 
 #[test]
 fn a_final_release_clears_what_its_press_projected_and_reports_it() {
-    let client = XServerFrontendClientId(761);
+    let client = AuthorityClientId::from_raw(761);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
     let mut fixture = prepared_ordered_fixture(client);
@@ -129,7 +129,7 @@ fn a_final_release_clears_what_its_press_projected_and_reports_it() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(761), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(761), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -151,7 +151,7 @@ fn a_final_release_clears_what_its_press_projected_and_reports_it() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(762), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(762), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -192,7 +192,7 @@ fn a_final_release_clears_what_its_press_projected_and_reports_it() {
     let barred = private.run_ordered_input(
         keyboards,
         &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(763), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(763), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -224,7 +224,7 @@ fn a_final_release_clears_what_its_press_projected_and_reports_it() {
 
 #[test]
 fn a_release_with_a_survivor_leaves_the_projection_alone() {
-    let client = XServerFrontendClientId(771);
+    let client = AuthorityClientId::from_raw(771);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
     let mut fixture = prepared_ordered_fixture(client);
@@ -248,7 +248,7 @@ fn a_release_with_a_survivor_leaves_the_projection_alone() {
                 &{
                 let route = button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(delivery),
+                    AuthorityInputDeliveryId::from_raw(delivery),
                     272,
                     true,
                 );
@@ -271,7 +271,7 @@ fn a_release_with_a_survivor_leaves_the_projection_alone() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(773), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(773), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -304,7 +304,7 @@ fn a_release_with_a_survivor_leaves_the_projection_alone() {
 
 #[test]
 fn a_ledger_owed_release_without_its_plan_refuses_rather_than_reporting_nothing() {
-    let client = XServerFrontendClientId(781);
+    let client = AuthorityClientId::from_raw(781);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -322,7 +322,7 @@ fn a_ledger_owed_release_without_its_plan_refuses_rather_than_reporting_nothing(
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(781), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(781), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -342,7 +342,7 @@ fn a_ledger_owed_release_without_its_plan_refuses_rather_than_reporting_nothing(
     let refused = private.run_ordered_input(
         keyboards,
         &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(782), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(782), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -358,7 +358,7 @@ fn a_ledger_owed_release_without_its_plan_refuses_rather_than_reporting_nothing(
 
 #[test]
 fn a_release_whose_seat_projection_is_gone_retains_a_residual_rather_than_refusing() {
-    let client = XServerFrontendClientId(791);
+    let client = AuthorityClientId::from_raw(791);
     let namespace = NamespaceId::from_raw(client.raw());
     let seat = SeatId::from_raw(1);
     let mut fixture = prepared_ordered_fixture(client);
@@ -378,7 +378,7 @@ fn a_release_whose_seat_projection_is_gone_retains_a_residual_rather_than_refusi
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(791), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(791), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -405,7 +405,7 @@ fn a_release_whose_seat_projection_is_gone_retains_a_residual_rather_than_refusi
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(792), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(792), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -493,7 +493,7 @@ fn a_release_whose_seat_projection_is_gone_retains_a_residual_rather_than_refusi
 
 #[test]
 fn work_sent_through_the_ingress_runs_from_the_order_it_was_accepted_into() {
-    let client = XServerFrontendClientId(801);
+    let client = AuthorityClientId::from_raw(801);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, surface, window, .. } = &mut fixture;
@@ -514,7 +514,7 @@ fn work_sent_through_the_ingress_runs_from_the_order_it_was_accepted_into() {
     let sequence = ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(801),
+            AuthorityInputDeliveryId::from_raw(801),
             272,
             true,
         ))
@@ -540,7 +540,7 @@ fn work_sent_through_the_ingress_runs_from_the_order_it_was_accepted_into() {
     );
     assert_eq!(
         route.delivery,
-        Some(XAuthorityInputDeliveryId::from_raw(801)),
+        Some(AuthorityInputDeliveryId::from_raw(801)),
         "the accepted work comes back with it, delivery identity and all"
     );
     let reached = run.reached.expect("a press decides where it went");
@@ -567,7 +567,7 @@ fn work_sent_through_the_ingress_runs_from_the_order_it_was_accepted_into() {
 
 #[test]
 fn a_consumer_refusal_hands_back_the_custody_it_was_accepted_with() {
-    let client = XServerFrontendClientId(811);
+    let client = AuthorityClientId::from_raw(811);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, surface, window, .. } = &mut fixture;
@@ -582,7 +582,7 @@ fn a_consumer_refusal_hands_back_the_custody_it_was_accepted_with() {
 
     // A key: accepted by the order, refused by the consumer because no applied
     // focus can name where it would go.
-    let mut key = motion_to(surface, XAuthorityInputDeliveryId::from_raw(811));
+    let mut key = motion_to(surface, AuthorityInputDeliveryId::from_raw(811));
     key.request.kind = InputEventKind::Key {
         keycode: 30,
         pressed: true,
@@ -629,7 +629,7 @@ fn a_consumer_refusal_hands_back_the_custody_it_was_accepted_with() {
 
 #[test]
 fn unreserved_work_in_the_order_is_handed_back_rather_than_run() {
-    let client = XServerFrontendClientId(821);
+    let client = AuthorityClientId::from_raw(821);
     let surface = SurfaceId::new(821, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
@@ -654,7 +654,7 @@ fn unreserved_work_in_the_order_is_handed_back_rather_than_run() {
         .ingress()
         .submit(&service_keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(821),
+            AuthorityInputDeliveryId::from_raw(821),
             272,
             true,
         ))
@@ -696,7 +696,7 @@ fn unreserved_work_in_the_order_is_handed_back_rather_than_run() {
 
 #[test]
 fn no_input_applies_past_an_earlier_operation_that_has_not_run() {
-    let client = XServerFrontendClientId(831);
+    let client = AuthorityClientId::from_raw(831);
     let surface = SurfaceId::new(831, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let mut private = private_for_roles(&service_keeper);
@@ -723,7 +723,7 @@ fn no_input_applies_past_an_earlier_operation_that_has_not_run() {
     private
         .submit(&service_keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(8310),
+            AuthorityInputDeliveryId::from_raw(8310),
             272,
             true,
         ))
@@ -731,7 +731,7 @@ fn no_input_applies_past_an_earlier_operation_that_has_not_run() {
     ingress
         .submit(&service_keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(831),
+            AuthorityInputDeliveryId::from_raw(831),
             272,
             true,
         ))
@@ -791,7 +791,7 @@ fn no_input_applies_past_an_earlier_operation_that_has_not_run() {
 
 #[test]
 fn the_older_route_refuses_an_order_the_ordered_consumer_is_draining() {
-    let client = XServerFrontendClientId(841);
+    let client = AuthorityClientId::from_raw(841);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, surface, window, .. } = &mut fixture;
@@ -817,7 +817,7 @@ fn the_older_route_refuses_an_order_the_ordered_consumer_is_draining() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(841),
+            AuthorityInputDeliveryId::from_raw(841),
             272,
             true,
         ))
@@ -847,7 +847,7 @@ fn the_older_route_refuses_an_order_the_ordered_consumer_is_draining() {
 
 #[test]
 fn a_turn_that_fails_part_way_keeps_what_it_already_took() {
-    let client = XServerFrontendClientId(851);
+    let client = AuthorityClientId::from_raw(851);
     let surface = SurfaceId::new(851, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
@@ -871,7 +871,7 @@ fn a_turn_that_fails_part_way_keeps_what_it_already_took() {
         .ingress()
         .submit(&service_keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(851),
+            AuthorityInputDeliveryId::from_raw(851),
             272,
             true,
         ))
@@ -930,7 +930,7 @@ fn a_turn_that_fails_part_way_keeps_what_it_already_took() {
 
 #[test]
 fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
-    let client = XServerFrontendClientId(861);
+    let client = AuthorityClientId::from_raw(861);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper, runner, ingress, channels, surface, window, .. } = &mut fixture;
@@ -947,7 +947,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(861),
+            AuthorityInputDeliveryId::from_raw(861),
             272,
             true,
         ))
@@ -964,7 +964,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
         .expect("the press was accepted onto the client's queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(861)
+        AuthorityInputDeliveryId::from_raw(861)
     );
     assert_eq!(capsule.client(), client);
     assert!(
@@ -994,7 +994,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(862),
+            AuthorityInputDeliveryId::from_raw(862),
             272,
             false,
         ))
@@ -1011,7 +1011,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
         .expect("the release was queued too");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(862)
+        AuthorityInputDeliveryId::from_raw(862)
     );
     assert_eq!(capsule.client(), client);
     assert!(
@@ -1039,7 +1039,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(863),
+            AuthorityInputDeliveryId::from_raw(863),
             272,
             true,
         ))
@@ -1067,7 +1067,7 @@ fn queuing_an_event_is_not_the_receipt_that_closes_a_release_debt() {
 
 #[test]
 fn a_refusal_is_retained_by_delivery_rather_than_discarded() {
-    let client = XServerFrontendClientId(871);
+    let client = AuthorityClientId::from_raw(871);
     let surface = SurfaceId::new(871, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let mut private = private_for_roles(&service_keeper);
@@ -1087,7 +1087,7 @@ fn a_refusal_is_retained_by_delivery_rather_than_discarded() {
         .expect("an ingress");
     let mut keyboards = private.keyboards().expect("this instance's state");
 
-    let mut key = motion_to(surface, XAuthorityInputDeliveryId::from_raw(871));
+    let mut key = motion_to(surface, AuthorityInputDeliveryId::from_raw(871));
     key.request.kind = InputEventKind::Key {
         keycode: 30,
         pressed: true,
@@ -1126,12 +1126,12 @@ fn a_refusal_is_retained_by_delivery_rather_than_discarded() {
     // head. These are actual prepared/common refusals; removing their original
     // tickets is a staged publication fault, not a replacement completion.
     let durable = PrivateSettlementOwner::with_capacity(4);
-    let ready_client = XServerFrontendClientId::from_raw(872);
+    let ready_client = AuthorityClientId::from_raw(872);
     let mut fixture = prepared_ordered_fixture_with_store(ready_client, durable.clone());
     let recovery = fixture.runner.frontend().broker.registry.input_recovery.clone();
     let mut retained = Vec::new();
     for raw in [8721, 8722] {
-        let id = XAuthorityInputDeliveryId::from_raw(raw);
+        let id = AuthorityInputDeliveryId::from_raw(raw);
         fixture.ingress.submit(&fixture.keeper.lease(), motion_to(fixture.surface, id)).unwrap();
         step_refused_request(&mut fixture);
         let entry = recovery.state.lock().unwrap().tickets.remove(&id).unwrap();
@@ -1156,15 +1156,15 @@ fn a_refusal_is_retained_by_delivery_rather_than_discarded() {
     };
     assert!(Arc::ptr_eq(&custody.input_completion().unwrap().cell, &head_cell));
     assert_eq!(head_cell.answer(), None);
-    assert_eq!(tail_cell.answer(), Some(XAuthorityClientInputDelivery {
+    assert_eq!(tail_cell.answer(), Some(AuthorityClientInputDelivery {
         client: ready_client,
         delivery: tail_id,
-        outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+        outcome: AuthorityInputDeliveryOutcome::RouteRejected,
     }));
     assert_eq!(durable.reserved(), Some(1), "only the tail returned its original credit");
     assert!(recovery.state.lock().unwrap().tickets.insert(head_id, head).is_none());
     assert!(private.deliver_turn(Vec::new()).is_empty());
     assert!(private.terminal.undelivered.is_empty());
-    assert_eq!(head_cell.answer().unwrap().outcome, XAuthorityInputDeliveryOutcome::RouteRejected);
+    assert_eq!(head_cell.answer().unwrap().outcome, AuthorityInputDeliveryOutcome::RouteRejected);
     assert_eq!(durable.reserved(), Some(0));
 }

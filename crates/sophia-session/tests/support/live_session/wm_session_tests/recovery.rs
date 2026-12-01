@@ -104,7 +104,7 @@ fn inset_present_retires_the_standing_outer_target_and_releases_recovery() {
     batch.transactions.push(transaction);
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: transaction_id,
             surface,
             buffer,

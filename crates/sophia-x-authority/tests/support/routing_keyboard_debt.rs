@@ -10,13 +10,13 @@
 fn a_deferred_disposal_records_and_pays_through_a_poisoned_debt_list() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(521));
-    let _other_admitted = admit_role_client(&private, XServerFrontendClientId(522));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(521));
+    let _other_admitted = admit_role_client(&private, AuthorityClientId::from_raw(522));
     let running = private
-        .reservation_role(XServerFrontendClientId(521), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(521), DeviceId::from_raw(1))
         .expect("a capability");
     let other = private
-        .reservation_role(XServerFrontendClientId(522), DeviceId::from_raw(2))
+        .reservation_role(AuthorityClientId::from_raw(522), DeviceId::from_raw(2))
         .expect("a second capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = running
@@ -38,7 +38,7 @@ fn a_deferred_disposal_records_and_pays_through_a_poisoned_debt_list() {
         .is_err()
     );
 
-    let completion = private.execute_ordered(&request, XServerFrontendClientId(521), move |permit, _bindings| {
+    let completion = private.execute_ordered(&request, AuthorityClientId::from_raw(521), move |permit, _bindings| {
             drop(stranded);
             permit.begin_external_effect()
         });
@@ -55,13 +55,13 @@ fn a_deferred_disposal_records_and_pays_through_a_poisoned_debt_list() {
 fn a_debt_already_recorded_is_paid_through_a_poisoned_list() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(523));
-    let _other_admitted = admit_role_client(&private, XServerFrontendClientId(524));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(523));
+    let _other_admitted = admit_role_client(&private, AuthorityClientId::from_raw(524));
     let running = private
-        .reservation_role(XServerFrontendClientId(523), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(523), DeviceId::from_raw(1))
         .expect("a capability");
     let other = private
-        .reservation_role(XServerFrontendClientId(524), DeviceId::from_raw(2))
+        .reservation_role(AuthorityClientId::from_raw(524), DeviceId::from_raw(2))
         .expect("a second capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = running
@@ -71,7 +71,7 @@ fn a_debt_already_recorded_is_paid_through_a_poisoned_list() {
     let stranded = other.reserve(stamp, 1).expect("an unpublished reservation");
 
     // Recorded first, with the list healthy.
-    let completion = private.execute_ordered(&request, XServerFrontendClientId(523), move |permit, _bindings| {
+    let completion = private.execute_ordered(&request, AuthorityClientId::from_raw(523), move |permit, _bindings| {
             drop(stranded);
             permit.begin_external_effect()
         });
@@ -100,8 +100,8 @@ fn a_debt_already_recorded_is_paid_through_a_poisoned_list() {
 fn recording_a_disposal_debt_does_not_allocate() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(525));
-    let _other_admitted = admit_role_client(&private, XServerFrontendClientId(526));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(525));
+    let _other_admitted = admit_role_client(&private, AuthorityClientId::from_raw(526));
     let reserved = private
         .authority()
         .owed_disposal
@@ -114,10 +114,10 @@ fn recording_a_disposal_debt_does_not_allocate() {
     );
 
     let running = private
-        .reservation_role(XServerFrontendClientId(525), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(525), DeviceId::from_raw(1))
         .expect("a capability");
     let other = private
-        .reservation_role(XServerFrontendClientId(526), DeviceId::from_raw(2))
+        .reservation_role(AuthorityClientId::from_raw(526), DeviceId::from_raw(2))
         .expect("a second capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = running
@@ -125,7 +125,7 @@ fn recording_a_disposal_debt_does_not_allocate() {
         .expect("a reservation")
         .accepted();
     let stranded = other.reserve(stamp, 1).expect("an unpublished reservation");
-    let _ = private.execute_ordered(&request, XServerFrontendClientId(525), move |permit, _bindings| {
+    let _ = private.execute_ordered(&request, AuthorityClientId::from_raw(525), move |permit, _bindings| {
             drop(stranded);
             permit.begin_external_effect()
         });
@@ -155,12 +155,12 @@ fn nothing_can_be_issued_for_a_client_the_boundary_never_admitted() {
         .broker
         .registry
         .register_client_with_admission(
-            XServerFrontendClientId(531),
-            Some(admitted(XServerFrontendClientId(531))),
+            AuthorityClientId::from_raw(531),
+            Some(admitted(AuthorityClientId::from_raw(531))),
         )
         .expect("a fresh client to register");
 
-    let refused = private.reservation_role(XServerFrontendClientId(531), DeviceId::from_raw(1));
+    let refused = private.reservation_role(AuthorityClientId::from_raw(531), DeviceId::from_raw(1));
     assert!(
         matches!(refused, Err(crate::PrivateAdmissionRefusal::NotAdmitted)),
         "a capability issued here would be a grant revocation could never find"
@@ -170,13 +170,13 @@ fn nothing_can_be_issued_for_a_client_the_boundary_never_admitted() {
     private
         .admission_participant()
         .admit(
-            XServerFrontendClientId(531),
-            admitted(XServerFrontendClientId(531)),
+            AuthorityClientId::from_raw(531),
+            admitted(AuthorityClientId::from_raw(531)),
         )
         .expect("the boundary to admit");
     assert!(
         private
-            .reservation_role(XServerFrontendClientId(531), DeviceId::from_raw(1))
+            .reservation_role(AuthorityClientId::from_raw(531), DeviceId::from_raw(1))
             .is_ok(),
         "and once admitted the role issues"
     );
@@ -186,9 +186,9 @@ fn nothing_can_be_issued_for_a_client_the_boundary_never_admitted() {
 fn a_revoked_admission_stops_a_later_execution() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _registration = admit_role_client(&private, XServerFrontendClientId(561));
+    let _registration = admit_role_client(&private, AuthorityClientId::from_raw(561));
     let role = private
-        .reservation_role(XServerFrontendClientId(561), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(561), DeviceId::from_raw(1))
         .expect("a capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
 
@@ -196,7 +196,7 @@ fn a_revoked_admission_stops_a_later_execution() {
     let first = role.reserve(stamp, 1).expect("a reservation").accepted();
     assert!(
         private
-            .execute_ordered(&first, XServerFrontendClientId(561), |permit, _bindings| permit
+            .execute_ordered(&first, AuthorityClientId::from_raw(561), |permit, _bindings| permit
                 .begin_external_effect())
             .is_ok(),
         "work that reaches execution before revocation applies"
@@ -214,7 +214,7 @@ fn a_revoked_admission_stops_a_later_execution() {
     let retired = private
         .admission_participant()
         .revoke_admission(
-            XServerFrontendClientId(561),
+            AuthorityClientId::from_raw(561),
             sophia_protocol::ClientAdmissionId::from_raw(561),
         )
         .expect("the boundary to revoke");
@@ -227,7 +227,7 @@ fn a_revoked_admission_stops_a_later_execution() {
         "the binding closed and the grant it authorised was retired"
     );
 
-    let refused = private.execute_ordered(&second, XServerFrontendClientId(561), |_permit, _bindings| {
+    let refused = private.execute_ordered(&second, AuthorityClientId::from_raw(561), |_permit, _bindings| {
         panic!("a revoked admission must not reach the permit");
     });
     assert!(
@@ -244,7 +244,7 @@ fn a_revoked_admission_stops_a_later_execution() {
     private
         .admission_participant()
         .admit(
-            XServerFrontendClientId(561),
+            AuthorityClientId::from_raw(561),
             sophia_protocol::ClientAdmissionContext::new(
                 sophia_protocol::ClientAdmissionId::from_raw(9561),
                 sophia_protocol::NamespaceContext::new(
@@ -263,7 +263,7 @@ fn a_revoked_admission_stops_a_later_execution() {
         )
         .expect("a replacement admission");
     let still_refused =
-        private.execute_ordered(&second, XServerFrontendClientId(561), |_permit, _bindings| {
+        private.execute_ordered(&second, AuthorityClientId::from_raw(561), |_permit, _bindings| {
             panic!("an old grant must not become current under a new admission");
         });
     assert!(
@@ -285,9 +285,9 @@ fn a_namespace_closes_every_binding_in_it_whatever_it_holds() {
     // grant is already retired, and one still holding a live grant. Closing is
     // what denies further work, so having nothing left to clean up is not a
     // reason to leave a namespace admitted.
-    let bare = XServerFrontendClientId(571);
-    let spent = XServerFrontendClientId(572);
-    let live = XServerFrontendClientId(573);
+    let bare = AuthorityClientId::from_raw(571);
+    let spent = AuthorityClientId::from_raw(572);
+    let live = AuthorityClientId::from_raw(573);
     for client in [bare, spent, live] {
         private
             .admission_participant()
@@ -345,7 +345,7 @@ fn revoking_a_namespace_with_nothing_to_retire_still_closes_it() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
     let namespace = NamespaceId::from_raw(581);
-    let client = XServerFrontendClientId(581);
+    let client = AuthorityClientId::from_raw(581);
     private
         .admission_participant()
         .admit(client, namespaced(client, namespace))
@@ -373,9 +373,9 @@ fn revoking_a_namespace_with_nothing_to_retire_still_closes_it() {
 fn a_boundary_nobody_can_read_is_not_a_client_nobody_admitted() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _registration = admit_role_client(&private, XServerFrontendClientId(591));
+    let _registration = admit_role_client(&private, AuthorityClientId::from_raw(591));
     let role = private
-        .reservation_role(XServerFrontendClientId(591), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(591), DeviceId::from_raw(1))
         .expect("a capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = role.reserve(stamp, 1).expect("a reservation").accepted();
@@ -390,7 +390,7 @@ fn a_boundary_nobody_can_read_is_not_a_client_nobody_admitted() {
         .is_err()
     );
 
-    let outcome = private.execute_ordered(&request, XServerFrontendClientId(591), |_permit, _bindings| {
+    let outcome = private.execute_ordered(&request, AuthorityClientId::from_raw(591), |_permit, _bindings| {
         panic!("an unreadable boundary must not reach the permit");
     });
     assert!(
@@ -403,7 +403,7 @@ fn a_boundary_nobody_can_read_is_not_a_client_nobody_admitted() {
 fn a_binding_refuses_a_grant_it_could_not_account_for() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let client = XServerFrontendClientId(601);
+    let client = AuthorityClientId::from_raw(601);
     private
         .admission_participant()
         .admit(client, admitted(client))
@@ -456,7 +456,7 @@ fn cleanup_left_unresolved_is_resumed_rather_than_revisited_by_revocation() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
     let namespace = NamespaceId::from_raw(611);
-    let client = XServerFrontendClientId(611);
+    let client = AuthorityClientId::from_raw(611);
     private
         .admission_participant()
         .admit(client, namespaced(client, namespace))
@@ -685,9 +685,9 @@ fn an_unreadable_authority_is_not_reported_as_a_broken_keymap() {
 fn losing_the_handle_for_executed_work_does_not_erase_its_outcome() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(541));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(541));
     let role = private
-        .reservation_role(XServerFrontendClientId(541), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(541), DeviceId::from_raw(1))
         .expect("a capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = role.reserve(stamp, 1).expect("a reservation").accepted();
@@ -695,7 +695,7 @@ fn losing_the_handle_for_executed_work_does_not_erase_its_outcome() {
 
     assert!(
         private
-            .execute_ordered(&request, XServerFrontendClientId(541), |permit, _bindings| permit
+            .execute_ordered(&request, AuthorityClientId::from_raw(541), |permit, _bindings| permit
                 .begin_external_effect())
             .is_ok()
     );
@@ -729,9 +729,9 @@ fn losing_the_handle_for_executed_work_does_not_erase_its_outcome() {
 fn an_interrupted_execution_is_not_mistaken_for_one_that_never_ran() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let private = private_for_roles(&service_keeper);
-    let _admitted = admit_role_client(&private, XServerFrontendClientId(551));
+    let _admitted = admit_role_client(&private, AuthorityClientId::from_raw(551));
     let role = private
-        .reservation_role(XServerFrontendClientId(551), DeviceId::from_raw(1))
+        .reservation_role(AuthorityClientId::from_raw(551), DeviceId::from_raw(1))
         .expect("a capability");
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let request = role.reserve(stamp, 1).expect("a reservation").accepted();
@@ -740,7 +740,7 @@ fn an_interrupted_execution_is_not_mistaken_for_one_that_never_ran() {
     // Marks an effect, then does not return. Whether that effect happened is
     // exactly what the interruption destroyed.
     let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        private.execute_ordered(&request, XServerFrontendClientId(551), |permit, _bindings| {
+        private.execute_ordered(&request, AuthorityClientId::from_raw(551), |permit, _bindings| {
             permit.begin_external_effect()?;
             panic!("interrupting execution after its effect was marked");
         })
@@ -768,14 +768,14 @@ fn an_interrupted_execution_is_not_mistaken_for_one_that_never_ran() {
 
 #[test]
 fn a_sweep_leaves_its_inventory_the_buffer_it_reserved() {
-    let client = XServerFrontendClientId(377);
+    let client = AuthorityClientId::from_raw(377);
     let surface = SurfaceId::new(377, 1);
     // Full, so shutdown carries the obligation here instead of answering it.
     let (acknowledgements, acks) = sync_channel(1);
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::with_capacity(8);
@@ -838,7 +838,7 @@ fn admitted_cell(
         .broker
         .registry
         .input_recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(delivery))
+        .completion_for(AuthorityInputDeliveryId::from_raw(delivery))
         .expect("a readable recovery")
         .expect("this admission minted a cell")
 }
@@ -944,7 +944,7 @@ fn handover_phase(
 /// admitted is describing a route that cannot occur. Added rather than
 /// loosening the executor, which now refuses a release whose answer it could
 /// never recognise.
-fn admit_for_direct_run(private: &crate::PrivateXServerFrontend, route: &XAuthorityRoutedInput) {
+fn admit_for_direct_run(private: &crate::PrivateXServerFrontend, route: &AuthorityRoutedInput) {
     private
         .broker
         .registry
@@ -954,7 +954,7 @@ fn admit_for_direct_run(private: &crate::PrivateXServerFrontend, route: &XAuthor
 
 #[test]
 fn an_admitted_button_runs_the_ordered_path_and_releases_to_its_recorded_hold() {
-    let client = XServerFrontendClientId(701);
+    let client = AuthorityClientId::from_raw(701);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -975,7 +975,7 @@ fn an_admitted_button_runs_the_ordered_path_and_releases_to_its_recorded_hold() 
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(701), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(701), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -1024,7 +1024,7 @@ fn an_admitted_button_runs_the_ordered_path_and_releases_to_its_recorded_hold() 
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(703), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(703), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -1054,7 +1054,7 @@ fn an_admitted_button_runs_the_ordered_path_and_releases_to_its_recorded_hold() 
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(702), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(702), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -1087,7 +1087,7 @@ fn an_admitted_button_runs_the_ordered_path_and_releases_to_its_recorded_hold() 
 
 #[test]
 fn a_key_press_refuses_rather_than_delivering_on_queued_focus() {
-    let client = XServerFrontendClientId(711);
+    let client = AuthorityClientId::from_raw(711);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -1101,7 +1101,7 @@ fn a_key_press_refuses_rather_than_delivering_on_queued_focus() {
     let stamp = private.control_gate().stamp().expect("an open coordinator");
     let custody = role.reserve(stamp, 1).expect("a reservation").accepted();
 
-    let mut key = motion_to(surface, XAuthorityInputDeliveryId::from_raw(711));
+    let mut key = motion_to(surface, AuthorityInputDeliveryId::from_raw(711));
     key.request.kind = InputEventKind::Key {
         keycode: 30,
         pressed: true,
@@ -1126,7 +1126,7 @@ fn a_key_press_refuses_rather_than_delivering_on_queued_focus() {
 fn another_instances_keyboard_history_cannot_drive_this_one() {
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let other = private_for_roles(&service_keeper);
-    let client = XServerFrontendClientId(721);
+    let client = AuthorityClientId::from_raw(721);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -1143,7 +1143,7 @@ fn another_instances_keyboard_history_cannot_drive_this_one() {
 
     let refused = private.run_ordered_input(
         &mut foreign,
-        &button_to(surface, XAuthorityInputDeliveryId::from_raw(721), 272, true),
+        &button_to(surface, AuthorityInputDeliveryId::from_raw(721), 272, true),
         &custody,
 
                 watch,
@@ -1160,7 +1160,7 @@ fn another_instances_keyboard_history_cannot_drive_this_one() {
 /// A frontend with one admitted, registered client and a surface, ready to run
 /// ordered input for it.
 fn ordered_fixture(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     window: XResourceId,
 ) -> (

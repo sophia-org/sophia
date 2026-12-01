@@ -833,7 +833,7 @@ pub struct PrivateRun {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivateIdentity {
     /// The delivery a routed input carried, when it carried one.
-    Delivery(Option<XAuthorityInputDeliveryId>),
+    Delivery(Option<AuthorityInputDeliveryId>),
     /// The transaction a control named, with the registration that answers
     /// for it.
     ///

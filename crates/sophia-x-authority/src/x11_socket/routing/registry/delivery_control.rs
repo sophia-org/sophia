@@ -7,7 +7,7 @@
 impl XServerFrontendRouteRegistry {
     fn route_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
     ) -> Result<(), XServerFrontendRouteError> {
         self.route_control_with_completion(route, None)
     }
@@ -31,7 +31,7 @@ impl XServerFrontendRouteRegistry {
     /// partway, a full acknowledgement channel, or an unwind. A registration
     /// can outlive its writer -- returning on a full channel is exactly that
     /// -- so this is a fact about the writer, not about the registration.
-    fn mark_control_writer_gone(&self, client: XServerFrontendClientId) {
+    fn mark_control_writer_gone(&self, client: AuthorityClientId) {
         if let Ok(clients) = self.clients.lock()
             && let Some(senders) = clients.get(&client)
         {
@@ -45,7 +45,7 @@ impl XServerFrontendRouteRegistry {
     /// An unreadable registry answers no, because accepting work on a
     /// question nobody could answer is how work is accepted for a writer that
     /// has gone.
-    fn control_writer_present(&self, client: XServerFrontendClientId) -> bool {
+    fn control_writer_present(&self, client: AuthorityClientId) -> bool {
         self.clients
             .lock()
             .ok()
@@ -64,7 +64,7 @@ impl XServerFrontendRouteRegistry {
     /// client, or there is nothing to route it to.
     fn enter_routing_execution(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         completion: Option<ControlCompletionToken>,
     ) -> Option<ControlExecutorLease> {
         match (self.control_completion.get(), completion) {
@@ -101,7 +101,7 @@ impl XServerFrontendRouteRegistry {
     /// miss focus.
     fn route_control_with_completion(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
         if !self.input_recovery.active(None, route.client) {
@@ -150,17 +150,17 @@ impl XServerFrontendRouteRegistry {
 
     fn acknowledge_stale_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
     ) -> Result<(), XServerFrontendRouteError> {
         match self
             .acknowledgement_sender
-            .try_send(XAuthorityClientControlAck {
+            .try_send(AuthorityClientControlAck {
                 client: route.client,
-                acknowledgement: XAuthorityControlAck {
+                acknowledgement: AuthorityControlAck {
                     kind: route.command.kind(),
                     transaction: route.command.transaction(),
                     surface: route.command.surface(),
-                    outcome: XAuthorityControlOutcome::ClientGone,
+                    outcome: AuthorityControlOutcome::ClientGone,
                 },
             }) {
             Ok(()) | Err(TrySendError::Disconnected(_)) => Ok(()),

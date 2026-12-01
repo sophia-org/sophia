@@ -101,7 +101,7 @@ fn a_recipient_taking_nothing_leaves_another_recipient_and_the_runner_working() 
     );
 
     // The service runner shares nothing with either socket and completes.
-    let client = XServerFrontendClientId(1903);
+    let client = AuthorityClientId::from_raw(1903);
     let surface = SurfaceId::new(1903, 1);
         let PreparedOrderedFixture {
         keeper,
@@ -121,7 +121,7 @@ fn a_recipient_taking_nothing_leaves_another_recipient_and_the_runner_working() 
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(1903),
+            AuthorityInputDeliveryId::from_raw(1903),
             272,
             true,
         ))
@@ -137,7 +137,7 @@ fn a_recipient_taking_nothing_leaves_another_recipient_and_the_runner_working() 
         .expect("the event reached its recipient's ordered queue");
     assert_eq!(
         capsule.delivery(),
-        XAuthorityInputDeliveryId::from_raw(1903)
+        AuthorityInputDeliveryId::from_raw(1903)
     );
     assert_eq!(capsule.client(), client);
 
@@ -169,7 +169,7 @@ fn a_recipient_taking_nothing_leaves_another_recipient_and_the_runner_working() 
 
 #[test]
 fn a_request_carries_the_capability_it_was_reserved_under() {
-    let client = XServerFrontendClientId(2001);
+    let client = AuthorityClientId::from_raw(2001);
     let surface = SurfaceId::new(2001, 1);
     let window = XResourceId::new(0x202001, 1);
     let (private, _registration, role, _keyboards, _keeper) =
@@ -214,12 +214,12 @@ struct PreparedOrderedFixture {
     durable: PrivateSettlementOwner,
     registration: XServerFrontendClientRouteRegistration,
     channels: XServerFrontendClientRouteChannels,
-    _acks: Receiver<XAuthorityClientControlAck>,
-    deliveries: Receiver<XAuthorityClientInputDelivery>,
+    _acks: Receiver<AuthorityClientControlAck>,
+    deliveries: Receiver<AuthorityClientInputDelivery>,
     /// The source's own view of this connection's windows, so a control can
     /// change what a fresh resolution would reach.
     selections: Arc<Mutex<XCoreEventSelectionState>>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     window: XResourceId,
     namespace: NamespaceId,
@@ -232,12 +232,12 @@ struct PreparedOrderedFixture {
     keeper: crate::PrivateServiceOwner,
 }
 
-fn prepared_ordered_fixture(client: XServerFrontendClientId) -> PreparedOrderedFixture {
+fn prepared_ordered_fixture(client: AuthorityClientId) -> PreparedOrderedFixture {
     prepared_ordered_fixture_with_store(client, PrivateSettlementOwner::default())
 }
 
 fn prepared_ordered_fixture_with_store(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     durable: PrivateSettlementOwner,
 ) -> PreparedOrderedFixture {
     let namespace = NamespaceId::from_raw(client.raw());
@@ -360,7 +360,7 @@ fn prepared_ordered_fixture_with_store(
 
 #[test]
 fn a_prepared_runner_presses_through_its_real_producer() {
-    let client = XServerFrontendClientId(2101);
+    let client = AuthorityClientId::from_raw(2101);
     let mut fixture = prepared_ordered_fixture(client);
     let lease = fixture.keeper.lease();
     let ingress = fixture
@@ -370,7 +370,7 @@ fn a_prepared_runner_presses_through_its_real_producer() {
     ingress
         .submit(&fixture.keeper.lease(), button_to(
             fixture.surface,
-            XAuthorityInputDeliveryId::from_raw(2101),
+            AuthorityInputDeliveryId::from_raw(2101),
             272,
             true,
         ))
@@ -393,7 +393,7 @@ fn a_prepared_runner_presses_through_its_real_producer() {
 // native guarded execution and completion observation. Terminal dispatch is
 // invoked separately to expose the scheduling state without unrelated work.
 fn attempt_run(f: &mut PreparedOrderedFixture, id: u64, button: u32, pressed: bool) {
-    f.ingress.submit(&f.keeper.lease(), button_to(f.surface, XAuthorityInputDeliveryId::from_raw(id), button, pressed)).unwrap();
+    f.ingress.submit(&f.keeper.lease(), button_to(f.surface, AuthorityInputDeliveryId::from_raw(id), button, pressed)).unwrap();
     let PrivatePreparedRunner { frontend, keyboards, watch, .. } = &mut f.runner;
     let p = frontend.as_mut().unwrap();
     assert!(matches!(p.step_once(keyboards, &mut |_, _| Ok(()), watch.as_ref().unwrap()).unwrap(), PrivateOrderedStep::Decided(_)));
@@ -422,7 +422,7 @@ fn order_pass_frames(c: &XAuthorityOrderedDelivery) -> Vec<Vec<u8>> {
 /// under the client table, cloned out of the row, table released.
 fn capture_gated_sender(
     private: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 ) -> PrivateGatedOrderedSender {
     let guard = private
         .broker
@@ -446,7 +446,7 @@ fn a_sender_captured_before_a_close_is_refused_after_it() {
     // anything over, so removing the row or reading a flag at lookup time
     // cannot stop a handover that already has its sender. This pins that exact
     // interval: captured before, used after.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8201));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8201));
     attempt_run(&mut f, 82010, 272, true);
     let captured = capture_gated_sender(f.runner.frontend.as_ref().unwrap(), f.client);
     assert!(
@@ -494,7 +494,7 @@ fn a_fence_waits_for_a_handover_already_admitted() {
     // is that the closer reached its lock: the 150ms is a timeout, not a
     // rendezvous, and a closer that had not started yet would look the same
     // from here. The message witnesses completion, not arrival.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8211));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8211));
     attempt_run(&mut f, 82110, 272, true);
     let captured = capture_gated_sender(f.runner.frontend.as_ref().unwrap(), f.client);
     // A fixture capsule, not one this recipient's own source built. It is here
@@ -534,7 +534,7 @@ fn a_fence_waits_for_a_handover_already_admitted() {
         .expect("the admitted handover completed before the fence");
     assert_eq!(
         arrived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(82119)
+        AuthorityInputDeliveryId::from_raw(82119)
     );
     assert!(f.channels.ordered.try_recv().is_err());
 }
@@ -545,7 +545,7 @@ fn closing_one_endpoint_leaves_a_replacement_registration_untouched() {
     // that minted it, so a close reaches that registration's handovers and no
     // others. A close that found its gate by client id would fence whoever
     // holds the id now.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8221));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8221));
     attempt_run(&mut f, 82210, 272, true);
     let original = capture_gated_sender(f.runner.frontend.as_ref().unwrap(), f.client);
     // ITS GATE IS CAPTURED BEFORE ITS REGISTRATION GOES. The gate is the
@@ -594,7 +594,7 @@ fn closing_one_endpoint_leaves_a_replacement_registration_untouched() {
             .try_recv()
             .expect("onto the replacement's queue")
             .delivery(),
-        XAuthorityInputDeliveryId::from_raw(82219)
+        AuthorityInputDeliveryId::from_raw(82219)
     );
     assert!(f.channels.ordered.try_recv().is_err());
     drop(replacement);
@@ -603,7 +603,7 @@ fn closing_one_endpoint_leaves_a_replacement_registration_untouched() {
 #[test]
 fn a_fenced_endpoint_refuses_a_press_handover_and_keeps_everything() {
     // Through the production press path, not a hand-held sender.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8231));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8231));
     attempt_run(&mut f, 82310, 272, true);
     assert_eq!(
         f.registration.fence_ordered_handovers(),
@@ -636,7 +636,7 @@ fn a_fenced_endpoint_refuses_a_press_handover_and_keeps_everything() {
     let owned = matches!(
         private.terminal.holds[0].custody.pending.as_ref(),
         Some(PrivatePendingDelivery::Capsule(capsule))
-            if capsule.delivery() == XAuthorityInputDeliveryId::from_raw(82310)
+            if capsule.delivery() == AuthorityInputDeliveryId::from_raw(82310)
                 && Arc::ptr_eq(&cell, &capsule.finalizer().unwrap().completion)
     );
     assert!(owned, "the exact capsule stays inventory-owned");
@@ -655,13 +655,13 @@ fn a_fenced_endpoint_refuses_a_release_handover_and_gives_the_attempt_back() {
     // anything is written down leaves it an unused reservation, so it goes
     // back through the confirmed give-back -- and the give-back runs with no
     // gate held, because admission was never obtained.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8241));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8241));
     attempt_release(&mut f, 82410, 272);
     let private = f.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
     assert_eq!(private.record_one_native(), Some(true));
     let press = f.channels.ordered.try_recv().expect("the press went first");
-    assert_eq!(press.delivery(), XAuthorityInputDeliveryId::from_raw(82410));
+    assert_eq!(press.delivery(), AuthorityInputDeliveryId::from_raw(82410));
 
     let cell = admitted_cell(f.runner.frontend.as_ref().unwrap(), 82411);
     assert_eq!(
@@ -702,7 +702,7 @@ fn a_gate_that_cannot_be_read_is_retained_failure_and_never_a_fence() {
     // name a fence that was never established, and a caller would go on to end
     // a socket under handovers that may still be running. A producer refuses
     // for the same reason: an unestablished answer is not permission.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8251));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8251));
     attempt_run(&mut f, 82510, 272, true);
     let gate = f.registration.ordered_gate.clone();
     let poisoner = std::thread::spawn(move || {
@@ -749,7 +749,7 @@ fn a_full_refusal_then_a_close_retains_once_and_gives_the_attempt_back_once() {
     // must not give the same attempt back a second time, nor take the capsule,
     // nor replay it. Full and fenced are different facts about the same
     // delivery and neither may be read as the other.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8261));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8261));
     // One complete pair of this recipient's own deliveries takes two of its
     // four slots, through the ordinary press-then-release flow.
     attempt_release(&mut f, 82610, 272);
@@ -818,7 +818,7 @@ fn a_full_refusal_then_a_close_retains_once_and_gives_the_attempt_back_once() {
         Some(PrivatePendingDelivery::Capsule(capsule)) => {
             assert_eq!(
                 capsule.delivery(),
-                XAuthorityInputDeliveryId::from_raw(82615)
+                AuthorityInputDeliveryId::from_raw(82615)
             );
             assert!(Arc::ptr_eq(&cell, &capsule.finalizer().unwrap().completion));
             assert_eq!(
@@ -838,7 +838,7 @@ fn a_full_refusal_then_a_close_retains_once_and_gives_the_attempt_back_once() {
     }
     assert_eq!(
         seen,
-        [82610, 82611, 82614, 82699].map(XAuthorityInputDeliveryId::from_raw),
+        [82610, 82611, 82614, 82699].map(AuthorityInputDeliveryId::from_raw),
         "a close takes nothing back that was already handed over"
     );
 }
@@ -859,7 +859,7 @@ fn a_producer_waiting_on_the_ledger_is_not_holding_the_handover_gate() {
     // claim, which is the first acquisition -- so it pins the claim side of
     // that rule and not the give-back side. The give-back runs after the
     // admission is dropped by construction; no control here witnesses it.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(8271));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(8271));
     attempt_release(&mut f, 82710, 272);
     let private = f.runner.frontend.as_mut().unwrap();
     assert_eq!(private.dispatch_one_press(), Some(true));
@@ -998,7 +998,7 @@ fn a_connections_ordered_output_is_retained_whole_when_its_registration_ends() {
     let durable = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&durable, 2);
     let private = private_over(&service_keeper, 2);
-    let client = XServerFrontendClientId(8301);
+    let client = AuthorityClientId::from_raw(8301);
     let (registration, channels) = private
         .broker
         .registry
@@ -1071,7 +1071,7 @@ fn a_connections_ordered_output_is_retained_whole_when_its_registration_ends() {
         .expect("the capsule accepted before the connection ended");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83010)
+        AuthorityInputDeliveryId::from_raw(83010)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(
@@ -1092,7 +1092,7 @@ fn a_connections_own_reservation_keeps_the_store_it_must_dispose_into() {
     // while a connection is live. A reservation that did not hold it would
     // find, at teardown, that the place it was promised had gone.
     let capability;
-    let client = XServerFrontendClientId(8341);
+    let client = AuthorityClientId::from_raw(8341);
     let (registration, cell, frames, wire_weak, keeper) = {
         let durable = PrivateSettlementOwner::default();
         capability = durable.settlement_ref();
@@ -1155,7 +1155,7 @@ fn a_connections_own_reservation_keeps_the_store_it_must_dispose_into() {
         .expect("the capsule accepted before anything was dropped");
     assert_eq!(
         survived.delivery(),
-        XAuthorityInputDeliveryId::from_raw(83410)
+        AuthorityInputDeliveryId::from_raw(83410)
     );
     assert_eq!(order_pass_frames(&survived), frames);
     assert!(Arc::ptr_eq(

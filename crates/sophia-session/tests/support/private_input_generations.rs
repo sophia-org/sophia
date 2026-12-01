@@ -22,7 +22,7 @@ fn admission() -> ClientAdmissionContext {
 
 fn live() -> Vec<PrivateAdmittedConnection> {
     vec![PrivateAdmittedConnection {
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         admission: admission().client_id,
         namespace: NamespaceId::from_raw(1),
         connection_generation: 1,
@@ -32,7 +32,7 @@ fn live() -> Vec<PrivateAdmittedConnection> {
     }]
 }
 
-fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
+fn batch(id: u64, previous: u64) -> AuthorityObservedTransactionBatch {
     let transaction = TransactionId::from_raw(id);
     let surface = SurfaceId::new(1, 1);
     let mut response = XAuthorityResponsePacket::accepted(transaction);
@@ -64,7 +64,7 @@ fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
         timeout_msec: 250,
         previous_committed_generation: previous,
     });
-    let mut batch = XAuthorityObservedTransactionBatch::from_dispatch_result(&XDispatchResult {
+    let mut batch = sophia_x_authority::observed_batch_from_dispatch_result(&XDispatchResult {
         response: Some(response),
         outputs: Vec::new(),
         metadata_candidates: Vec::new(),
@@ -72,13 +72,11 @@ fn batch(id: u64, previous: u64) -> XAuthorityObservedTransactionBatch {
     .unwrap();
     batch.client = Some(live()[0].client);
     batch.admission = Some(admission());
-    batch
-        .surface_routes
-        .push(XAuthoritySurfaceRouteObservation {
-            surface,
-            client: live()[0].client,
-            admission: Some(admission()),
-        });
+    batch.surface_routes.push(AuthoritySurfaceRouteObservation {
+        surface,
+        client: live()[0].client,
+        admission: Some(admission()),
+    });
     batch
 }
 

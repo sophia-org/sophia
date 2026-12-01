@@ -41,9 +41,9 @@ pub(super) fn submit_focus(
         .unwrap()
         .submit(
             &owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: source.endpoint.client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(number),
                     surface,
                 },
@@ -143,7 +143,7 @@ fn focus_peer_completion(fail_peer_write: bool) {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(read_event(&mut first, 5).unwrap()[0] & 0x7f, 9);
     if fail_peer_write {
@@ -159,7 +159,7 @@ fn focus_peer_completion(fail_peer_write: bool) {
     );
     assert_eq!(
         ack.acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(read_event(&mut second, 5).unwrap()[0] & 0x7f, 9);
     let completion = service.registry.control_completion().unwrap();
@@ -242,7 +242,7 @@ fn focus_peer_completion(fail_peer_write: bool) {
                     .unwrap()
                     .acknowledgement
                     .outcome,
-                XAuthorityControlOutcome::Delivered
+                AuthorityControlOutcome::Delivered
             );
             let first_type = read_event(&mut first, 5).unwrap()[0] & 0x7f;
             let second_type = read_event(&mut second, 5).unwrap()[0] & 0x7f;

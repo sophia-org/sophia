@@ -10,7 +10,7 @@
 #[cfg(unix)]
 fn admitted_client_with_channels(
     private: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     surface: SurfaceId,
     window: u32,
 ) -> (XServerFrontendClientRouteRegistration, XServerFrontendClientRouteChannels) {
@@ -22,7 +22,7 @@ fn admitted_client_with_channels(
 #[cfg(unix)]
 fn admitted_as_with_channels(
     private: &crate::PrivateXServerFrontend,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     admission: sophia_protocol::ClientAdmissionContext,
     surface: SurfaceId,
     window: u32,
@@ -77,7 +77,7 @@ fn transaction_of(control: &X11RoutedControl) -> u64 {
 #[cfg(unix)]
 #[test]
 fn a_control_that_meets_a_full_channel_is_kept_and_sent_in_order_when_the_channel_drains() {
-    let client = XServerFrontendClientId(901);
+    let client = AuthorityClientId::from_raw(901);
     let surface = SurfaceId::new(901, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
     let mut private = private_for_roles(&service_keeper);
@@ -117,8 +117,8 @@ fn a_control_that_meets_a_full_channel_is_kept_and_sent_in_order_when_the_channe
 #[cfg(unix)]
 #[test]
 fn a_focus_change_whose_focus_out_went_out_is_not_repeated_when_its_own_control_waits() {
-    let first = XServerFrontendClientId(902);
-    let second = XServerFrontendClientId(903);
+    let first = AuthorityClientId::from_raw(902);
+    let second = AuthorityClientId::from_raw(903);
     let first_surface = SurfaceId::new(902, 1);
     let second_surface = SurfaceId::new(903, 1);
     let service_keeper = service_owner(&crate::PrivateSettlementOwner::default(), 16);
@@ -129,9 +129,9 @@ fn a_focus_change_whose_focus_out_went_out_is_not_repeated_when_its_own_control_
         admitted_client_with_channels(&private, second, second_surface, 0x200903);
     let producer = private.control_producer();
     let lease = service_keeper.lease();
-    let focus = |client, surface, transaction| XAuthorityClientControlCommand {
+    let focus = |client, surface, transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },
@@ -189,7 +189,7 @@ fn a_focus_change_whose_focus_out_went_out_is_not_repeated_when_its_own_control_
 #[cfg(unix)]
 #[test]
 fn a_kept_control_for_a_client_whose_channel_is_gone_is_acknowledged_gone_and_never_reaches_a_successor() {
-    let client = XServerFrontendClientId(904);
+    let client = AuthorityClientId::from_raw(904);
     let surface = SurfaceId::new(904, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let (delivery_sender, _deliveries) = channel();
@@ -231,7 +231,7 @@ fn a_kept_control_for_a_client_whose_channel_is_gone_is_acknowledged_gone_and_ne
         .expect("the kept control is acknowledged");
     assert_eq!(ack.client, client);
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(9042));
-    assert_eq!(ack.acknowledgement.outcome, XAuthorityControlOutcome::ClientGone);
+    assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::ClientGone);
     assert!(acks.try_recv().is_err(), "acknowledged once");
 
     // A SUCCESSOR UNDER THE SAME NUMBER receives nothing that was routed to
@@ -271,13 +271,13 @@ fn a_kept_control_for_a_client_whose_channel_is_gone_is_acknowledged_gone_and_ne
 #[cfg(unix)]
 #[test]
 fn the_public_broker_still_answers_a_full_control_queue_as_the_fault_it_was() {
-    let client = XServerFrontendClientId(905);
+    let client = AuthorityClientId::from_raw(905);
     let surface = SurfaceId::new(905, 1);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
     let (_registration, channels) = broker.registry.register_client(client).unwrap();
-    let focus = |transaction| XAuthorityClientControlCommand {
+    let focus = |transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },

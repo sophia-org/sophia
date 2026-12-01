@@ -1,4 +1,5 @@
 use super::prelude::*;
+use sophia_protocol::AuthorityClientSurfaceRoutes;
 #[path = "../tests/support/authenticated_shell_peer.rs"]
 pub(crate) mod authenticated_shell_peer;
 #[path = "../tests/support/c_sdk_process.rs"]
@@ -21,6 +22,7 @@ use crate::desktop_output_topology::{
     prepare_native_output_authority_candidate, project_native_output_topology,
 };
 use crate::emergency_input::{EmergencyChordAction, EmergencyChordState};
+use crate::input_delivery::FrontendInput;
 use crate::input_proof::{PhysicalTextProof, PhysicalTextProofEvent};
 use crate::native_output_completion::{
     NativeOutputContentEvidence, NativeOutputContentEvidenceError,
@@ -58,25 +60,28 @@ use sophia_engine::{
     NonBlockingInputPoller, OutputFrameServiceRequest, OutputNativeFramePhase,
     PointerFocusHandoffState, WmShortcutRouter,
 };
+use sophia_protocol::AuthorityPresentCompletionMode;
+use sophia_protocol::{
+    AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientInputDelivery,
+    AuthorityControlCommand, AuthorityControlKind, AuthorityInputDeliveryOutcome,
+    AuthorityServiceCommand,
+};
+use sophia_protocol::{
+    AuthorityInputDeliveryId, AuthorityRouteLeaseRelease, AuthorityRouteLeaseUpdate,
+    AuthorityRouteLeaseUpdateKind, AuthorityRoutedInput, AuthorityRoutedInputMode,
+};
 use sophia_protocol::{
     ClientAdmissionContext, DeviceId, NamespaceCapabilities, NamespaceId, NamespaceProfile, Point,
     SeatId, SessionApplicationId, WmActionId, WmSessionAction,
 };
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
-    XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityClientInputDelivery,
-    XAuthorityClientSurfaceRoutes, XAuthorityControlCommand, XAuthorityControlKind,
-    XAuthorityInputDeliveryId, XAuthorityInputDeliveryOutcome, XAuthorityRouteLeaseRelease,
-    XAuthorityRouteLeaseUpdate, XAuthorityRouteLeaseUpdateKind, XAuthorityRoutedInput,
-    XAuthorityRoutedInputMode, XAuthorityRoutedInputSender, XCoreKeyboardMapper,
-    XPresentCompletionMode, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
+    XCoreKeyboardMapper, XServerFrontendAdmissionError, XServerFrontendAdmissionPolicy,
     XServerFrontendAdmissionRequest, XServerFrontendAllocatedPixmap, XServerFrontendConfig,
-    XServerFrontendControlRouter, XServerFrontendPixmapAllocation,
-    XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
-    XServerFrontendProtocolRouter, XServerFrontendRenderDeviceError,
+    XServerFrontendPixmapAllocation, XServerFrontendPixmapAllocationError,
+    XServerFrontendPixmapAllocator, XServerFrontendRenderDeviceError,
     XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
-    XServerFrontendRouteCapacities, XServerFrontendServiceCommand,
-    XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
+    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
     run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -156,6 +161,7 @@ use startup_readiness::{
     startup_surface_visual_detail,
 };
 use x_frontend::LiveXAdmissionPolicy;
+use x_frontend::service::FrontendService;
 include!("live_session/config.rs");
 include!("live_session/input.rs");
 include!("live_session/input_capacity.rs");

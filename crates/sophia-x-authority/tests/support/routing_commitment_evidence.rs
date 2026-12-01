@@ -11,7 +11,7 @@ fn a_commitment_is_not_gated_by_a_diagnostic_somebody_is_holding() {
     // THE PUBLISHED EVIDENCE IS READ DIRECTLY. Whether anybody is holding the
     // exit diagnostic or the panic payload has nothing to do with whether this
     // connection's worker finished or its gate was asked.
-    let c = commit_fixture(XServerFrontendClientId(8466), true);
+    let c = commit_fixture(AuthorityClientId::from_raw(8466), true);
     let durable = c.g.f.fixture.durable.clone();
     let outer = durable.clone();
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
@@ -50,7 +50,7 @@ fn a_commitment_takes_no_further_credit_and_moves_the_duty_once() {
     // THE SAME PLACE, THE SAME NAME, THE SAME COUNT. Committing states what a
     // connection is owed; it does not charge for a second place, and it leaves
     // exactly one holder owing this place's disposal.
-    let c = commit_fixture(XServerFrontendClientId(8467), false);
+    let c = commit_fixture(AuthorityClientId::from_raw(8467), false);
     let durable = c.g.f.fixture.durable.clone();
     let outer = durable.clone();
     let identity = c
@@ -103,7 +103,7 @@ fn a_commitment_takes_no_further_credit_and_moves_the_duty_once() {
 fn a_second_commitment_replaces_nothing() {
     // A REPEATED REQUEST MUST NOT RESTATE THE OBLIGATION. The first evidence
     // stands, and a second attempt finds its destination already holding one.
-    let c = commit_fixture(XServerFrontendClientId(8468), false);
+    let c = commit_fixture(AuthorityClientId::from_raw(8468), false);
     let durable = c.g.f.fixture.durable.clone();
     let outer = durable.clone();
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
@@ -161,7 +161,7 @@ fn a_commitment_leaves_no_store_self_cycle() {
     let capability;
     let outer;
     {
-        let c = commit_fixture(XServerFrontendClientId(8469), false);
+        let c = commit_fixture(AuthorityClientId::from_raw(8469), false);
         let durable = c.g.f.fixture.durable.clone();
         capability = durable.settlement_ref();
         outer = durable.clone();
@@ -200,7 +200,7 @@ fn a_commitment_whose_place_moved_on_leaves_the_successor_alone() {
     //
     // NO HOOK: the place goes back before the commitment is asked. The
     // preparation happens first, because a stale lease can no longer prepare.
-    let mut c = commit_fixture(XServerFrontendClientId(8470), false);
+    let mut c = commit_fixture(AuthorityClientId::from_raw(8470), false);
     let durable = c.g.f.fixture.durable.clone();
     let outer = durable.clone();
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
@@ -241,7 +241,7 @@ fn a_commitment_whose_place_moved_on_leaves_the_successor_alone() {
     settle_and_return(&durable, place);
 
     // A REAL SUCCESSOR TAKES THE NUMBER.
-    let second = XServerFrontendClientId(8471);
+    let second = AuthorityClientId::from_raw(8471);
     let (successor, successor_registration, successor_cell, successor_frames, _wire, _successor_keeper) =
         converted_fixture(&durable, second, 84710);
     let abandoned_before = durable.continuations_abandoned();
@@ -297,7 +297,7 @@ fn a_commitment_with_a_destination_from_elsewhere_is_refused() {
     // A DESTINATION BELONGS TO ONE PLACE IN ONE STORE. Committing through one
     // from another store, or one prepared for another place, would state this
     // connection's obligation into storage that was never its own.
-    let c = commit_fixture(XServerFrontendClientId(8472), false);
+    let c = commit_fixture(AuthorityClientId::from_raw(8472), false);
     let durable = c.g.f.fixture.durable.clone();
     let outer = durable.clone();
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
@@ -311,7 +311,7 @@ fn a_commitment_with_a_destination_from_elsewhere_is_refused() {
     let elsewhere = PrivateSettlementOwner::default();
     let service_keeper = service_owner(&elsewhere, 2);
     let other_private = private_over(&service_keeper, 2);
-    let other = XServerFrontendClientId(8473);
+    let other = AuthorityClientId::from_raw(8473);
     let (other_registration, _other_channels) = other_private
         .broker
         .registry
@@ -360,7 +360,7 @@ fn an_operation_that_unwinds_loses_the_operation_and_not_the_result() {
     // THE UNWIND IS THE CALLER'S, AFTER THE REAL OPERATION RETURNED. It
     // establishes that boundary and no other: nothing here witnesses an
     // arbitrary instruction inside a reaping.
-    let f = worker_fixture(XServerFrontendClientId(8481));
+    let f = worker_fixture(AuthorityClientId::from_raw(8481));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || panic!("what the custodian keeps"));
 
@@ -395,7 +395,7 @@ fn losing_an_operation_before_a_result_exists_invents_none() {
     // then is what it said before: not begun, or an attempt that may have
     // consumed a handle -- readable states of this same home, and neither a
     // join outcome.
-    let f = worker_fixture(XServerFrontendClientId(8482));
+    let f = worker_fixture(AuthorityClientId::from_raw(8482));
     let custody = custody_for(&f, &f.fixture.keeper);
     let (release, held) = std::sync::mpsc::channel::<()>();
     started_worker(&custody, &f, move || {
@@ -428,7 +428,7 @@ fn a_commitment_needs_no_returned_handle_to_keep_its_evidence() {
     // COMMITTING RETURNS NOTHING TO KEEP. The custody owned this home before
     // the reaping began and still does; there is nothing a caller could drop
     // or unwind holding that would cost the result.
-    let c = commit_fixture(XServerFrontendClientId(8483), true);
+    let c = commit_fixture(AuthorityClientId::from_raw(8483), true);
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
     let durable = c.g.f.fixture.durable.clone();
     let place = c.place;
@@ -463,7 +463,7 @@ fn a_commitment_refuses_another_connections_evidence() {
     // TWO SEPARATE MISTAKES, and each is made here with everything else right,
     // so neither is caught by a check that was already there. Both custodies
     // belong to the same store, so the store comparison cannot refuse either.
-    let c = commit_fixture(XServerFrontendClientId(8484), false);
+    let c = commit_fixture(AuthorityClientId::from_raw(8484), false);
     let durable = c.g.f.fixture.durable.clone();
     // A SIBLING OF THE SAME STORE, AND ITS OWN REGISTERED CUSTODY -- the one
     // its registration reserved, not one made beside it. Its place, its home,
@@ -568,7 +568,7 @@ fn a_completed_join_cannot_be_withdrawn_by_a_later_view() {
     //
     // NO HOOK, NO SECOND WORKER, NO SCHEDULE. The first view is simply gone by
     // the time the second one is made.
-    let c = commit_fixture(XServerFrontendClientId(8487), true);
+    let c = commit_fixture(AuthorityClientId::from_raw(8487), true);
     let custody = custody_for(&c.g.f, &c.g.f.fixture.keeper);
     let durable = c.g.f.fixture.durable.clone();
     let lease = lease_of(&c.g.f.fixture.registration);
@@ -633,7 +633,7 @@ fn two_views_of_one_home_do_not_both_publish() {
     // THE OVERLAP IS WITNESSED, NOT HOPED FOR. The worker is held until the
     // slot itself says its handle has gone to a joiner and the refused view
     // has come back.
-    let f = worker_fixture(XServerFrontendClientId(8488));
+    let f = worker_fixture(AuthorityClientId::from_raw(8488));
     let custody = custody_for(&f, &f.fixture.keeper);
     let (release, held) = std::sync::mpsc::channel::<()>();
     started_worker(&custody, &f, move || {
@@ -711,7 +711,7 @@ fn a_view_that_consumed_nothing_leaves_the_right_for_the_next() {
     // consumed nothing, so it gives the right back and a later view of the
     // same home still does the real join. Keeping it would have made one early
     // look enough to leave a connection's evidence unpublishable for good.
-    let f = worker_fixture(XServerFrontendClientId(8489));
+    let f = worker_fixture(AuthorityClientId::from_raw(8489));
     let custody = custody_for(&f, &f.fixture.keeper);
 
     // A VIEW THAT ARRIVES BEFORE THE WORKER DOES, and is then gone.
@@ -759,7 +759,7 @@ fn a_payload_holding_the_store_is_a_chain_from_its_custodian() {
     // dropping its connection with a thread it never collected -- cancelling
     // one is not joining it -- so this assembles the pieces from a worker
     // fixture rather than taking a fixture that has already started one.
-    let f = worker_fixture(XServerFrontendClientId(8486));
+    let f = worker_fixture(AuthorityClientId::from_raw(8486));
     f.permit();
     let durable = f.fixture.durable.clone();
     let capability = durable.settlement_ref();
@@ -869,7 +869,7 @@ fn a_connections_evidence_keeper_is_reserved_before_its_row_is_published() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(8501);
+    let client = AuthorityClientId::from_raw(8501);
     let (first, _channels) = private
         .broker
         .registry
@@ -947,7 +947,7 @@ fn asking_a_registration_for_its_custody_twice_names_one_home() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 2);
     let private = private_over(&keeper, 2);
-    let client = XServerFrontendClientId(8502);
+    let client = AuthorityClientId::from_raw(8502);
     let (registration, _channels) = private
         .broker
         .registry
@@ -992,7 +992,7 @@ fn one_connections_keeper_is_not_another_connections() {
     let private = private_over(&keeper, 4);
     let mut kept = Vec::new();
     for raw in [8503, 8504] {
-        let client = XServerFrontendClientId(raw);
+        let client = AuthorityClientId::from_raw(raw);
         let (registration, _channels) = private
             .broker
             .registry
@@ -1029,7 +1029,7 @@ fn one_connections_keeper_is_not_another_connections() {
     let elsewhere = PrivateSettlementOwner::default();
     let stranger_keeper = service_owner(&elsewhere, 2);
     let stranger = private_over(&stranger_keeper, 2);
-    let outsider = XServerFrontendClientId(8599);
+    let outsider = AuthorityClientId::from_raw(8599);
     let (foreign, _foreign_channels) = stranger
         .broker
         .registry
@@ -1058,7 +1058,7 @@ fn a_connection_whose_evidence_cannot_be_kept_is_not_exposed() {
     let private = private_over(&keeper, 2);
     let mut live = Vec::new();
     for raw in [8505, 8506] {
-        live.push(bound_on(&private, XServerFrontendClientId(raw)));
+        live.push(bound_on(&private, AuthorityClientId::from_raw(raw)));
     }
     assert_eq!(keeper.custodies_kept(), 2);
     assert_eq!(keeper.custody_capacity_remaining(), 0);
@@ -1089,7 +1089,7 @@ fn a_connection_whose_evidence_cannot_be_kept_is_not_exposed() {
     );
 
     // SO THE NEXT CONNECTION IS REFUSED, AND NOTHING IS EXPOSED.
-    let later = XServerFrontendClientId(8507);
+    let later = AuthorityClientId::from_raw(8507);
     let refused = private
         .broker
         .registry
@@ -1121,7 +1121,7 @@ fn a_successor_at_one_number_does_not_take_its_predecessors_evidence() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 3);
     let private = private_over(&keeper, 3);
-    let first = bound_on(&private, XServerFrontendClientId(8508));
+    let first = bound_on(&private, AuthorityClientId::from_raw(8508));
     let PrivateCustodyReach::Reached(first_pin) =
         first.registered_custody(&keeper.lease()).expect("its own custody")
     else {
@@ -1134,7 +1134,7 @@ fn a_successor_at_one_number_does_not_take_its_predecessors_evidence() {
     drop((first_pin, first));
     settle_and_return(&durable, place);
 
-    let next_client = XServerFrontendClientId(8509);
+    let next_client = AuthorityClientId::from_raw(8509);
     let (next, _next_channels) = private
         .broker
         .registry

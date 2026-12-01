@@ -1,3 +1,7 @@
+use sophia_protocol::{
+    AuthorityExplicitPointerGrabRequest, AuthorityExplicitPointerGrabRequestId,
+    AuthorityExplicitPointerGrabRequestKind, AuthorityExplicitPointerGrabResponse,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -5,74 +9,9 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_cha
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use sophia_protocol::{
-    ApplicationRouteLeaseIdentity, ClientAdmissionContext, SurfaceId, TransactionId,
-};
+use sophia_protocol::ClientAdmissionContext;
 
 pub const X_EXPLICIT_POINTER_GRAB_TIMEOUT: Duration = Duration::from_millis(500);
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct XAuthorityExplicitPointerGrabRequestId(u64);
-
-impl XAuthorityExplicitPointerGrabRequestId {
-    pub const fn raw(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityExplicitPointerGrabAnchor {
-    Surface(SurfaceId),
-    AdmissionDefault,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityExplicitPointerGrabRequestKind {
-    Prepare {
-        anchor: XAuthorityExplicitPointerGrabAnchor,
-        replaces: Option<ApplicationRouteLeaseIdentity>,
-        after_observation: Option<TransactionId>,
-        control_epoch: u64,
-    },
-    Activate {
-        identity: ApplicationRouteLeaseIdentity,
-    },
-    BeginRelease {
-        identity: ApplicationRouteLeaseIdentity,
-    },
-    FinishRelease {
-        identity: ApplicationRouteLeaseIdentity,
-    },
-    Abort {
-        identity: ApplicationRouteLeaseIdentity,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityExplicitPointerGrabRequest {
-    pub id: XAuthorityExplicitPointerGrabRequestId,
-    pub admission: ClientAdmissionContext,
-    pub kind: XAuthorityExplicitPointerGrabRequestKind,
-    pub deadline: Instant,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityExplicitPointerGrabRejection {
-    AlreadyOwned,
-    NotViewable,
-    Stale,
-    Invalid,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityExplicitPointerGrabResponse {
-    Prepared(ApplicationRouteLeaseIdentity),
-    Activated,
-    ReleaseReady,
-    Released,
-    Aborted,
-    Rejected(XAuthorityExplicitPointerGrabRejection),
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XAuthorityExplicitPointerGrabBridgeError {
@@ -100,9 +39,9 @@ pub enum XAuthorityExplicitPointerGrabResponseDisposition {
 #[derive(Default)]
 struct XAuthorityExplicitPointerGrabResponseState {
     responses:
-        BTreeMap<XAuthorityExplicitPointerGrabRequestId, XAuthorityExplicitPointerGrabResponse>,
-    cancelled: BTreeSet<XAuthorityExplicitPointerGrabRequestId>,
-    outstanding: BTreeMap<XAuthorityExplicitPointerGrabRequestId, (Instant, bool)>,
+        BTreeMap<AuthorityExplicitPointerGrabRequestId, AuthorityExplicitPointerGrabResponse>,
+    cancelled: BTreeSet<AuthorityExplicitPointerGrabRequestId>,
+    outstanding: BTreeMap<AuthorityExplicitPointerGrabRequestId, (Instant, bool)>,
     closed: bool,
 }
 
@@ -118,7 +57,7 @@ struct XAuthorityExplicitPointerGrabShared {
 
 #[derive(Clone)]
 pub struct XAuthorityExplicitPointerGrabClient {
-    requests: SyncSender<XAuthorityExplicitPointerGrabRequest>,
+    requests: SyncSender<AuthorityExplicitPointerGrabRequest>,
     shared: Arc<XAuthorityExplicitPointerGrabShared>,
 }
 
@@ -138,8 +77,8 @@ impl XAuthorityExplicitPointerGrabClient {
     pub fn request(
         &self,
         admission: ClientAdmissionContext,
-        kind: XAuthorityExplicitPointerGrabRequestKind,
-    ) -> Result<XAuthorityExplicitPointerGrabResponse, XAuthorityExplicitPointerGrabBridgeError>
+        kind: AuthorityExplicitPointerGrabRequestKind,
+    ) -> Result<AuthorityExplicitPointerGrabResponse, XAuthorityExplicitPointerGrabBridgeError>
     {
         let deadline = Instant::now() + X_EXPLICIT_POINTER_GRAB_TIMEOUT;
         let raw = self
@@ -149,8 +88,8 @@ impl XAuthorityExplicitPointerGrabClient {
                 value.checked_add(1)
             })
             .map_err(|_| XAuthorityExplicitPointerGrabBridgeError::IdExhausted)?;
-        let id = XAuthorityExplicitPointerGrabRequestId(raw);
-        let request = XAuthorityExplicitPointerGrabRequest {
+        let id = AuthorityExplicitPointerGrabRequestId::from_raw(raw);
+        let request = AuthorityExplicitPointerGrabRequest {
             id,
             admission,
             kind,
@@ -171,7 +110,7 @@ impl XAuthorityExplicitPointerGrabClient {
         }
         let prepare = matches!(
             kind,
-            XAuthorityExplicitPointerGrabRequestKind::Prepare { .. }
+            AuthorityExplicitPointerGrabRequestKind::Prepare { .. }
         );
         if prepare
             && state
@@ -236,7 +175,7 @@ impl XAuthorityExplicitPointerGrabClient {
 }
 
 pub struct XAuthorityExplicitPointerGrabOwner {
-    requests: Receiver<XAuthorityExplicitPointerGrabRequest>,
+    requests: Receiver<AuthorityExplicitPointerGrabRequest>,
     shared: Arc<XAuthorityExplicitPointerGrabShared>,
 }
 
@@ -250,7 +189,7 @@ impl core::fmt::Debug for XAuthorityExplicitPointerGrabOwner {
 }
 
 impl XAuthorityExplicitPointerGrabOwner {
-    pub fn try_recv(&self) -> Result<XAuthorityExplicitPointerGrabRequest, TryRecvError> {
+    pub fn try_recv(&self) -> Result<AuthorityExplicitPointerGrabRequest, TryRecvError> {
         let Ok(_request_gate) = self.shared.request_gate.lock() else {
             return Err(TryRecvError::Disconnected);
         };
@@ -259,8 +198,8 @@ impl XAuthorityExplicitPointerGrabOwner {
 
     pub fn respond(
         &self,
-        id: XAuthorityExplicitPointerGrabRequestId,
-        response: XAuthorityExplicitPointerGrabResponse,
+        id: AuthorityExplicitPointerGrabRequestId,
+        response: AuthorityExplicitPointerGrabResponse,
     ) -> Result<
         XAuthorityExplicitPointerGrabResponseDisposition,
         XAuthorityExplicitPointerGrabBridgeError,
@@ -289,7 +228,7 @@ impl XAuthorityExplicitPointerGrabOwner {
 
     pub fn is_cancelled(
         &self,
-        id: XAuthorityExplicitPointerGrabRequestId,
+        id: AuthorityExplicitPointerGrabRequestId,
     ) -> Result<bool, XAuthorityExplicitPointerGrabBridgeError> {
         let state = self
             .shared

@@ -9,8 +9,8 @@ mod private_native_tests {
     fn namespace() -> NamespaceId {
         NamespaceId::from_raw(77)
     }
-    fn client() -> XServerFrontendClientId {
-        XServerFrontendClientId::from_raw(700)
+    fn client() -> AuthorityClientId {
+        AuthorityClientId::from_raw(700)
     }
     fn seat() -> SeatId {
         SeatId::from_raw(1)
@@ -121,10 +121,10 @@ mod private_native_tests {
             }
         }
 
-        fn route(&self, button: u32, pressed: bool) -> XAuthorityRoutedInput {
+        fn route(&self, button: u32, pressed: bool) -> AuthorityRoutedInput {
             let mut route = button_to(
                 surface(),
-                XAuthorityInputDeliveryId::from_raw(10),
+                AuthorityInputDeliveryId::from_raw(10),
                 button,
                 pressed,
             );
@@ -152,7 +152,7 @@ mod private_native_tests {
             self.private
                 .execute_ordered(
                     &request,
-                    XServerFrontendClientId::from_raw(role.connection().recipient),
+                    AuthorityClientId::from_raw(role.connection().recipient),
                     |permit, bindings| {
                         let value = action(permit, bindings);
                         let success = value.is_ok();
@@ -182,7 +182,7 @@ mod private_native_tests {
         fn press_route(
             &self,
             role: &PrivateReservationRole,
-            route: &XAuthorityRoutedInput,
+            route: &AuthorityRoutedInput,
             storage: &mut Option<Hold>,
         ) -> Result<
             (
@@ -696,7 +696,7 @@ mod private_native_tests {
     #[test]
     fn another_client_under_the_same_origin_cannot_supply_cleanup_guards() {
         let fixture = Fixture::new();
-        let other = XServerFrontendClientId::from_raw(701);
+        let other = AuthorityClientId::from_raw(701);
         let admitted = namespaced(other, namespace());
         fixture.private.participant.admit(other, admitted).unwrap();
         let (registered, _) = fixture
@@ -800,7 +800,7 @@ mod private_native_tests {
     #[test]
     fn actual_other_client_grab_selects_its_witness_under_the_same_native_guards() {
         let fixture = Fixture::new();
-        let other = XServerFrontendClientId::from_raw(701);
+        let other = AuthorityClientId::from_raw(701);
         let basic = namespaced(other, namespace());
         let admitted = sophia_protocol::ClientAdmissionContext::new(
             basic.client_id,

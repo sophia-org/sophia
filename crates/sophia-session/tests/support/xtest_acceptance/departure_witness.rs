@@ -22,8 +22,9 @@ use super::groups::{
     input_event, newest_admission, observer_window,
 };
 use super::{COOKIE, Client, Instance, Order};
+use sophia_protocol::AuthorityClientId;
 use sophia_session::private_input::PrivateInputGrantPolicy;
-use sophia_x_authority::{PrivateAdmittedConnection, XServerFrontendClientId};
+use sophia_x_authority::PrivateAdmittedConnection;
 use std::time::Instant;
 
 /// One round's live pair and the window the observer owns.
@@ -39,7 +40,7 @@ struct Round {
 /// surface and give it the focus. This is `fake_input_effects`'s own opening,
 /// kept identical so a difference here is a difference in the departure and
 /// not in how the round was set up.
-fn round(instance: &Instance, order: Order, seen: &mut Vec<XServerFrontendClientId>) -> Round {
+fn round(instance: &Instance, order: Order, seen: &mut Vec<AuthorityClientId>) -> Round {
     let mut observer = instance.connect(order, Some(COOKIE));
     let observer_row = newest_admission(instance, &mut observer, seen);
     let window = observer_window(&mut observer);

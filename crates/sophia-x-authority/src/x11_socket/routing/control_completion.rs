@@ -34,15 +34,15 @@ pub struct ControlCompletionToken {
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ControlOperationIdentity {
-    client: XServerFrontendClientId,
-    kind: XAuthorityControlKind,
+    client: AuthorityClientId,
+    kind: AuthorityControlKind,
     transaction: TransactionId,
     surface: SurfaceId,
 }
 
 #[cfg(unix)]
 impl ControlOperationIdentity {
-    fn of(command: &XAuthorityClientControlCommand) -> Self {
+    fn of(command: &AuthorityClientControlCommand) -> Self {
         Self {
             client: command.client,
             kind: command.command.kind(),
@@ -55,7 +55,7 @@ impl ControlOperationIdentity {
     ///
     /// The outcome is what an acknowledgement is free to carry; everything
     /// naming which operation it belongs to must match what was registered.
-    fn answers(&self, acknowledgement: &XAuthorityClientControlAck) -> bool {
+    fn answers(&self, acknowledgement: &AuthorityClientControlAck) -> bool {
         self.client == acknowledgement.client
             && self.kind == acknowledgement.acknowledgement.kind
             && self.transaction == acknowledgement.acknowledgement.transaction
@@ -75,10 +75,10 @@ enum ControlPhase {
     /// back, but a reservation is not acceptance: nothing here has been
     /// promised a consumer, and nothing here may answer for it. The producer
     /// either hands it over or takes it back.
-    Reserved(XAuthorityClientControlCommand),
+    Reserved(AuthorityClientControlCommand),
     /// Accepted and not executed. The command itself is kept, because it can
     /// still be executed or cancelled and there is no outcome yet.
-    Accepted(XAuthorityClientControlCommand),
+    Accepted(AuthorityClientControlCommand),
     /// Execution has been claimed and no outcome is established. The runtime
     /// may already have mutated, so this is neither unexecuted nor answered;
     /// it stays this way until something establishes what happened. Inventing
@@ -87,7 +87,7 @@ enum ControlPhase {
     /// The command is kept for the identity and cleanup responsibility it
     /// carries, not to be replayed: replaying a partly applied command is the
     /// mistake this phase exists to prevent.
-    Applying(XAuthorityClientControlCommand),
+    Applying(AuthorityClientControlCommand),
     /// Execution began and the executor that could have established an outcome
     /// has gone. No outcome is coming.
     ///
@@ -97,7 +97,7 @@ enum ControlPhase {
     /// establish is that the cleanup this operation named is now owed to
     /// someone, and owed until it is recorded done -- so the credit stays held
     /// and the record stays outstanding.
-    Abandoned(XAuthorityClientControlCommand),
+    Abandoned(AuthorityClientControlCommand),
     /// Its outcome has been published, and it is held only because work it
     /// queued elsewhere can still run.
     ///
@@ -106,13 +106,13 @@ enum ControlPhase {
     /// What survives is the obligation and the storage reserved for it, so the
     /// credit is not freed while an effect this operation started is still
     /// able to happen.
-    Settled(XServerFrontendClientId),
+    Settled(AuthorityClientId),
     /// An outcome is established and its acknowledgement has not been
     /// published. The effect has happened, so this is republished, never
     /// replayed, and never replaced: the first established outcome is what
     /// happened, and a later contradicting one is a bug in the caller rather
     /// than a correction.
-    Owed(XAuthorityClientControlAck),
+    Owed(AuthorityClientControlAck),
 }
 
 #[cfg(unix)]
@@ -121,7 +121,7 @@ impl ControlPhase {
     ///
     /// An owed acknowledgement names its client as surely as an unexecuted
     /// command does, so nothing is exempt from a per-client edge.
-    fn client(&self) -> XServerFrontendClientId {
+    fn client(&self) -> AuthorityClientId {
         match self {
             Self::Reserved(command)
             | Self::Accepted(command)
@@ -277,7 +277,7 @@ struct ControlCompletions {
     /// caller that checked liveness elsewhere and then claimed would have a
     /// gap between the two, and a sweep landing in it turns an untouched
     /// record into an applying one after the sweep has passed.
-    executors: BTreeMap<XServerFrontendClientId, ControlExecutors>,
+    executors: BTreeMap<AuthorityClientId, ControlExecutors>,
     next_incarnation: u64,
     capacity: usize,
 }
@@ -325,8 +325,8 @@ impl ControlCompletionRegistry {
     /// back, and says which refusal it was.
     pub fn register(
         &self,
-        command: XAuthorityClientControlCommand,
-    ) -> Result<ControlCompletionToken, (ControlCompletionRefusal, XAuthorityClientControlCommand)>
+        command: AuthorityClientControlCommand,
+    ) -> Result<ControlCompletionToken, (ControlCompletionRefusal, AuthorityClientControlCommand)>
     {
         let Ok(mut inner) = self.inner.lock() else {
             return Err((ControlCompletionRefusal::Unavailable, command));
@@ -513,7 +513,7 @@ impl ControlCompletionRegistry {
     /// connection's custody slot, so a custody must outlive its own client's
     /// unanswered records. Cross-client output debts are checked separately
     /// by exact recipient identity before custody is retired.
-    pub fn outstanding_for(&self, client: XServerFrontendClientId) -> Option<usize> {
+    pub fn outstanding_for(&self, client: AuthorityClientId) -> Option<usize> {
         self.inner.lock().ok().map(|inner| {
             inner
                 .records
@@ -547,7 +547,7 @@ impl ControlCompletionRegistry {
     /// the failure this record exists to prevent.
     pub fn publish_owed_with(
         &self,
-        mut publish: impl FnMut(&XAuthorityClientControlAck) -> ControlPublication,
+        mut publish: impl FnMut(&AuthorityClientControlAck) -> ControlPublication,
     ) -> usize {
         let Ok(mut inner) = self.inner.lock() else {
             return 0;
@@ -605,7 +605,7 @@ impl ControlCompletionRegistry {
     /// Called where nothing is left that could establish an outcome for them.
     /// Nothing is published and nothing is replayed: what each names now is
     /// the cleanup it is owed.
-    fn abandon_unexecutable(inner: &mut ControlCompletions, client: XServerFrontendClientId) {
+    fn abandon_unexecutable(inner: &mut ControlCompletions, client: AuthorityClientId) {
         for held in inner.records.iter_mut() {
             if held.phase.client() != client {
                 continue;
@@ -644,7 +644,7 @@ impl ControlCompletionRegistry {
     /// Counts, not payloads. This runs on a teardown path, and a caller that
     /// wanted the abandoned operations themselves asks for them separately
     /// rather than having a vector built for it on the way out.
-    pub fn reconcile_client(&self, client: XServerFrontendClientId) -> ControlReconciliation {
+    pub fn reconcile_client(&self, client: AuthorityClientId) -> ControlReconciliation {
         let Ok(mut inner) = self.inner.lock() else {
             return ControlReconciliation::unavailable();
         };
@@ -845,7 +845,7 @@ pub enum ControlRecordState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlCleanup {
     pub token: ControlCompletionToken,
-    pub command: XAuthorityClientControlCommand,
+    pub command: AuthorityClientControlCommand,
     /// What the operation reported doing before it was abandoned.
     pub steps: ControlSteps,
 }
@@ -908,7 +908,7 @@ impl ControlReconciliation {
 pub struct ControlCancellation {
     /// Accepted and never started, so truthfully cancellable, each with the
     /// registration it was held under.
-    pub cancellable: Vec<(ControlCompletionToken, XAuthorityClientControlCommand)>,
+    pub cancellable: Vec<(ControlCompletionToken, AuthorityClientControlCommand)>,
     /// Started with no established outcome. Retained rather than reported as
     /// unexecuted, because the runtime may already have changed.
     pub indeterminate: usize,

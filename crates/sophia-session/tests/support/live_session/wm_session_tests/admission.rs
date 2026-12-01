@@ -59,7 +59,7 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
 
     let mut routed =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(5));
-    routed.client = Some(sophia_x_authority::XServerFrontendClientId::from_raw(1));
+    routed.client = Some(sophia_protocol::AuthorityClientId::from_raw(1));
     routed
         .presentation_intents
         .push(sophia_protocol::SurfacePresentationIntent {
@@ -78,9 +78,9 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
             generation: 1,
         });
     routed.surface_routes.push(
-        sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
-            client: sophia_x_authority::XServerFrontendClientId::from_raw(1),
+            client: sophia_protocol::AuthorityClientId::from_raw(1),
             admission: None,
         },
     );
@@ -129,7 +129,7 @@ fn pixel_silent_admission_retries_then_withdraws_without_an_owner_error() {
 #[test]
 fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     let surface = SurfaceId::new(6, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 10,
         y: 15,
@@ -175,7 +175,7 @@ fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     observed.client = Some(client);
     add_test_surface_route(&mut observed, surface, client);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -205,7 +205,7 @@ fn admitted_pixels_cross_the_visual_boundary_once_at_planned_geometry() {
     observed.transactions.push(pixels);
     observed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(12),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(45),
@@ -336,7 +336,7 @@ fn released_admission_precedes_newer_same_surface_current_batch() {
             BufferSource::DmaBuf { handle: 367 },
         )],
         cpu_buffer_updates: Vec::new(),
-        present_submissions: vec![sophia_x_authority::XAuthorityPresentSubmission {
+        present_submissions: vec![sophia_protocol::AuthorityPresentSubmission {
             transaction: admitted_transaction,
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(367),
@@ -410,7 +410,7 @@ fn released_admission_precedes_newer_same_surface_current_batch() {
 #[test]
 fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     let surface = SurfaceId::new(7, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 10,
         y: 15,
@@ -468,7 +468,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     add_test_surface_route(&mut observed, surface, client);
     observed.presentation_intents.push(intent);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: intent.role,
             kind: intent.surface_kind,
@@ -487,7 +487,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
     observed.transactions.push(pixels);
     observed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: pixel_transaction,
             surface,
             buffer,
@@ -607,7 +607,7 @@ fn recovered_awaiting_pixels_admission_releases_its_present_at_commit() {
 #[test]
 fn recovery_cannot_publish_admission_chrome_from_retained_size_without_pixels() {
     let surface = SurfaceId::new(71, 1);
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     let geometry = Rect {
         x: 20,
         y: 30,
@@ -635,7 +635,7 @@ fn recovery_cannot_publish_admission_chrome_from_retained_size_without_pixels() 
     add_test_surface_route(&mut observed, surface, client);
     observed.presentation_intents.push(intent);
     observed.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: intent.role,
             kind: intent.surface_kind,
@@ -777,7 +777,7 @@ fn selected_present_settles_older_present_group_without_committing_it() {
         });
         present
             .present_submissions
-            .push(sophia_x_authority::XAuthorityPresentSubmission {
+            .push(sophia_protocol::AuthorityPresentSubmission {
                 transaction,
                 surface,
                 buffer,
@@ -812,11 +812,11 @@ fn pre_admission_group_with_mixed_transaction_identity_fails_closed() {
     };
     let mut intent =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(30));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     intent.client = Some(client);
     add_test_surface_route(&mut intent, surface, client);
     intent.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -856,7 +856,7 @@ fn pre_admission_group_with_mixed_transaction_identity_fails_closed() {
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(31));
     malformed
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(32),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(1),
@@ -911,10 +911,10 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
         timeout_msec: 250,
         previous_committed_generation,
     };
-    let base = sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(
-        sophia_x_authority::XAuthorityCpuBufferSnapshot {
+    let base = sophia_protocol::AuthorityCpuBufferUpdate::Replace(
+        sophia_protocol::AuthorityCpuBufferSnapshot {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(10, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(10, 1),
             size,
             stride: 16,
             format: 0,
@@ -922,15 +922,15 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
             bytes: Arc::new(vec![0; 64]),
         },
     );
-    let patch = sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(
-        sophia_x_authority::XAuthorityCpuBufferPatchBatch {
+    let patch = sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(
+        sophia_protocol::AuthorityCpuBufferPatchBatch {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(10, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(10, 1),
             size,
             stride: 16,
             format: 0,
             generation: 2,
-            patches: vec![sophia_x_authority::XAuthorityCpuBufferPatchRegion {
+            patches: vec![sophia_protocol::AuthorityCpuBufferPatchRegion {
                 rect: geometry,
                 bytes: vec![1; 64].into(),
             }],
@@ -977,11 +977,11 @@ fn backing_admission_releases_cpu_replacement_before_selected_patch() {
     assert_eq!(layout.released_admission_groups.len(), 2);
     assert!(matches!(
         layout.released_admission_groups[0].cpu_buffer_updates[0],
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(_)
+        sophia_protocol::AuthorityCpuBufferUpdate::Replace(_)
     ));
     assert!(matches!(
         layout.released_admission_groups[1].cpu_buffer_updates[0],
-        sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(_)
+        sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(_)
     ));
     assert_eq!(
         layout.released_admission_groups[0].transactions[0]

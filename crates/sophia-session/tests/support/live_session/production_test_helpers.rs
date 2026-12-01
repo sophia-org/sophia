@@ -37,11 +37,11 @@ pub(in crate::live_session) fn spawn_session_application(
     )
 }
 
-impl RoutedInputIngress for SyncSender<XAuthorityRoutedInput> {
+impl RoutedInputIngress for SyncSender<AuthorityRoutedInput> {
     fn try_send(
         &self,
-        route: XAuthorityRoutedInput,
-    ) -> Result<(), std::sync::mpsc::TrySendError<XAuthorityRoutedInput>> {
+        route: AuthorityRoutedInput,
+    ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>> {
         SyncSender::try_send(self, route)
     }
 

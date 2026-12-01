@@ -4,7 +4,7 @@
 pub(crate) struct PrivateOrderedEmission {
     origin: Arc<Origin>,
     identity: PrivateEmissionIdentity,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     connection: RetainedConnection,
     payload: OrderedPayload,
 }
@@ -49,7 +49,7 @@ impl std::fmt::Debug for PrivateOrderedEmission {
 impl PrivateOrderedEmission {
     fn pointer(
         hold: &Hold,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        delivery: Option<AuthorityInputDeliveryId>,
         event: XAuthorityPointerEvent,
         plan: PrivateResolvedPointer,
     ) -> Self {
@@ -62,7 +62,7 @@ impl PrivateOrderedEmission {
         }
     }
 
-    pub(crate) fn delivery(&self) -> Option<XAuthorityInputDeliveryId> {
+    pub(crate) fn delivery(&self) -> Option<AuthorityInputDeliveryId> {
         self.delivery
     }
 
@@ -91,7 +91,7 @@ impl PrivateOrderedEmission {
     #[cfg(all(test, unix))]
     pub(crate) fn readdressed(
         mut self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         generation: u64,
         endpoint: PrivateEndpointIdentity,
     ) -> Self {

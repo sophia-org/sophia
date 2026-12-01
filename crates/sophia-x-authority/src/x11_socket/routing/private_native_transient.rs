@@ -3,7 +3,7 @@
 pub(super) struct Transient {
     emission: Option<PrivateOrderedEmission>,
     committed: bool,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     event: XAuthorityPointerEvent,
 }
@@ -17,7 +17,7 @@ impl Transient {
         }
     }
 
-    pub(super) fn reached(&self) -> (XServerFrontendClientId, XResourceId, XAuthorityPointerEvent) {
+    pub(super) fn reached(&self) -> (AuthorityClientId, XResourceId, XAuthorityPointerEvent) {
         (self.client, self.window, self.event)
     }
 }
@@ -29,12 +29,12 @@ impl BaseGuards<'_> {
     pub(super) fn transient<'connection>(
         &mut self,
         permit: &mut ExecutionPermit<'_>,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         surface: XServerFrontendSurfaceRoute,
         storage: &mut Option<Transient>,
         may_have_applied: &Cell<bool>,
         select_client: impl FnOnce(
-            XServerFrontendClientId,
+            AuthorityClientId,
         ) -> Result<
             PrivateAppliedClientRef<'connection>,
             PrivateAppliedRegistryRefusal,
@@ -58,7 +58,7 @@ impl BaseGuards<'_> {
         }
         let grab = self.authority.pointer_grab(self.origin.namespace);
         let recipient = grab.map_or(surface.client, |grab| {
-            XServerFrontendClientId::from_raw(grab.owner)
+            AuthorityClientId::from_raw(grab.owner)
         });
         let client = select_client(recipient).map_err(Refusal::Connection)?;
         if client.client != recipient
@@ -252,7 +252,7 @@ impl BaseGuards<'_> {
     pub(super) fn observe_root_motion(
         &mut self,
         permit: &mut ExecutionPermit<'_>,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
     ) -> Result<(), Refusal> {
         if permit.identity() != self.origin.identity {
             return Err(Refusal::ForeignOrigin);

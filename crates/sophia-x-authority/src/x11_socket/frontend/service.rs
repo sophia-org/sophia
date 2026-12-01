@@ -53,7 +53,7 @@ impl XServerFrontend {
         listener: UnixListener,
     ) -> Result<Self, X11SetupSocketError> {
         let mut listeners = vec![FrontendListener::new(
-            crate::XServerFrontendListenerId::PRIMARY,
+            crate::AuthorityListenerId::PRIMARY,
             config.namespace(),
             config.socket_path(),
             listener,
@@ -118,8 +118,8 @@ impl XServerFrontend {
 
     pub fn update_window_allocation_preferences(
         &self,
-        snapshot: crate::XWindowAllocationPreferences,
-    ) -> Result<crate::XWindowAllocationUpdate, X11SetupSocketError> {
+        snapshot: crate::AuthorityAllocationPreferences,
+    ) -> Result<crate::AuthorityAllocationUpdate, X11SetupSocketError> {
         Ok(self
             .state
             .runtime
@@ -135,7 +135,7 @@ impl XServerFrontend {
     pub fn update_output_topology(
         &mut self,
         snapshot: sophia_protocol::OutputTopologySnapshot,
-    ) -> Result<XAuthorityOutputUpdateOutcome, X11SetupSocketError> {
+    ) -> Result<sophia_protocol::AuthorityOutputUpdateOutcome, X11SetupSocketError> {
         let generation = snapshot.generation;
         let mut runtime = self
             .state
@@ -143,12 +143,12 @@ impl XServerFrontend {
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
         match runtime.update_output_topology(snapshot) {
-            Ok(true) => Ok(XAuthorityOutputUpdateOutcome::Applied {
+            Ok(true) => Ok(sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                 generation,
                 notifications: 0,
             }),
-            Ok(false) => Ok(XAuthorityOutputUpdateOutcome::RejectedStale { generation }),
-            Err(error) => Ok(XAuthorityOutputUpdateOutcome::RejectedInvalid { generation, error }),
+            Ok(false) => Ok(sophia_protocol::AuthorityOutputUpdateOutcome::RejectedStale { generation }),
+            Err(error) => Ok(sophia_protocol::AuthorityOutputUpdateOutcome::RejectedInvalid { generation, error }),
         }
     }
 
@@ -413,7 +413,7 @@ impl XServerFrontend {
     fn spawn_client_worker(
         &mut self,
         mut stream: UnixStream,
-        listener: crate::XServerFrontendListenerId,
+        listener: crate::AuthorityListenerId,
         namespace: NamespaceId,
         observer: Arc<X11CoreTraceObserver>,
         routing: Option<XServerFrontendRouteRegistry>,
@@ -584,22 +584,4 @@ impl XServerFrontend {
             ))),
         }
     }
-}
-
-#[cfg(unix)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityOutputUpdateOutcome {
-    Applied {
-        generation: u64,
-        /// RandR records queued to subscribed live clients by the routed
-        /// service. Direct frontend updates retain zero.
-        notifications: usize,
-    },
-    RejectedStale {
-        generation: u64,
-    },
-    RejectedInvalid {
-        generation: u64,
-        error: sophia_protocol::OutputTopologyError,
-    },
 }

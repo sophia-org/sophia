@@ -38,8 +38,8 @@ impl XAuthorityRoutedInputSender {
 impl XAuthorityRoutedInputSender {
     pub fn send(
         &self,
-        route: XAuthorityRoutedInput,
-    ) -> Result<(), std::sync::mpsc::SendError<XAuthorityRoutedInput>> {
+        route: AuthorityRoutedInput,
+    ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
         let stamp = match self.stamp() {
             Ok(stamp) => stamp,
             Err(()) => return Err(std::sync::mpsc::SendError(route)),
@@ -72,7 +72,7 @@ impl XAuthorityRoutedInputSender {
     /// only the first is worth retrying.
     fn stamp_and_reserve(
         &self,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
     ) -> Result<
         (
             XAuthorityEpochRoutedInput,
@@ -113,14 +113,14 @@ impl XAuthorityRoutedInputSender {
     ///
     /// Never another request's: a refusal rolls back what it reserved and
     /// leaves every live delivery alone.
-    fn abort_reservation(&self, delivery: Option<XAuthorityInputDeliveryId>) {
+    fn abort_reservation(&self, delivery: Option<AuthorityInputDeliveryId>) {
         self.recovery.abort_enqueue(delivery);
     }
 
     pub fn try_send(
         &self,
-        route: XAuthorityRoutedInput,
-    ) -> Result<(), std::sync::mpsc::TrySendError<XAuthorityRoutedInput>> {
+        route: AuthorityRoutedInput,
+    ) -> Result<(), std::sync::mpsc::TrySendError<AuthorityRoutedInput>> {
         let stamp = match self.stamp() {
             Ok(stamp) => stamp,
             Err(()) => return Err(std::sync::mpsc::TrySendError::Full(route)),

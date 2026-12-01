@@ -30,7 +30,7 @@ fn subject(
             PRESENTER.raw(),
             window,
             PIXMAP,
-            &XAuthorityPresentSubmission {
+            &AuthorityPresentSubmission {
                 transaction: response.transaction,
                 surface: published.surface,
                 buffer: BufferHandle::from_raw(handle),
@@ -64,7 +64,7 @@ fn present_reallocation_claim_survives_rejected_updates_and_resets_only_on_accep
 
     assert_eq!(
         runtime.update_window_allocation_preferences(Fixture::snapshot(fixture.comparison)),
-        XWindowAllocationUpdate::Stale
+        AuthorityAllocationUpdate::Stale
     );
     assert!(!runtime.claim_present_reallocation(subject, fixture.comparison));
 
@@ -74,7 +74,7 @@ fn present_reallocation_claim_survives_rejected_updates_and_resets_only_on_accep
     invalid.windows.push(invalid.windows[0].clone());
     assert_eq!(
         runtime.update_window_allocation_preferences(invalid),
-        XWindowAllocationUpdate::Invalid
+        AuthorityAllocationUpdate::Invalid
     );
     assert!(!runtime.claim_present_reallocation(subject, fixture.comparison));
 
@@ -82,12 +82,12 @@ fn present_reallocation_claim_survives_rejected_updates_and_resets_only_on_accep
     stale_topology.topology_generation += 1;
     assert_eq!(
         runtime.update_window_allocation_preferences(stale_topology),
-        XWindowAllocationUpdate::Stale
+        AuthorityAllocationUpdate::Stale
     );
     assert!(!runtime.claim_present_reallocation(subject, fixture.comparison));
     assert_eq!(
         runtime.update_window_allocation_preferences(Fixture::snapshot(next)),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert!(!runtime.claim_present_reallocation(subject, fixture.comparison));
     assert!(runtime.claim_present_reallocation(subject, next));
@@ -139,7 +139,7 @@ fn present_reallocation_claims_are_independent_for_current_surfaces() {
         .extend(Fixture::snapshot(other_comparison).windows);
     assert_eq!(
         runtime.update_window_allocation_preferences(snapshot),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     let first = subject(&mut runtime, WINDOW, 105);
     let other = subject(&mut runtime, other_window, 106);
@@ -166,7 +166,7 @@ fn present_reallocation_claim_requires_the_exact_window_lifetime_and_current_row
     comparison.preference_generation += 1;
     assert_eq!(
         runtime.update_window_allocation_preferences(Fixture::snapshot(comparison)),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert!(!runtime.claim_present_reallocation(original, comparison));
     assert!(runtime.claim_present_reallocation(replacement, comparison));

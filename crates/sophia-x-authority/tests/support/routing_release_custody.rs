@@ -8,7 +8,7 @@
 
 #[test]
 fn a_release_answers_its_hold_after_the_surface_is_gone() {
-    let client = XServerFrontendClientId(731);
+    let client = AuthorityClientId::from_raw(731);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -26,7 +26,7 @@ fn a_release_answers_its_hold_after_the_surface_is_gone() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(731), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(731), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -54,7 +54,7 @@ fn a_release_answers_its_hold_after_the_surface_is_gone() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(732), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(732), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -78,7 +78,7 @@ fn a_release_answers_its_hold_after_the_surface_is_gone() {
 
 #[test]
 fn a_release_keeps_the_window_its_press_recorded() {
-    let client = XServerFrontendClientId(741);
+    let client = AuthorityClientId::from_raw(741);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -96,7 +96,7 @@ fn a_release_keeps_the_window_its_press_recorded() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(741), 272, true);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(741), 272, true);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -126,7 +126,7 @@ fn a_release_keeps_the_window_its_press_recorded() {
         .run_ordered_input(
             keyboards,
             &{
-                let route = button_to(surface, XAuthorityInputDeliveryId::from_raw(742), 272, false);
+                let route = button_to(surface, AuthorityInputDeliveryId::from_raw(742), 272, false);
                 admit_for_direct_run(private, &route);
                 route
             },
@@ -146,7 +146,7 @@ fn a_release_keeps_the_window_its_press_recorded() {
 
 #[test]
 fn a_release_of_nothing_held_is_an_outcome_not_a_missing_target() {
-    let client = XServerFrontendClientId(751);
+    let client = AuthorityClientId::from_raw(751);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, window, .. } = &mut fixture;
     let surface = *surface;
@@ -166,7 +166,7 @@ fn a_release_of_nothing_held_is_an_outcome_not_a_missing_target() {
     let run = private
         .run_ordered_input(
             keyboards,
-            &button_to(surface, XAuthorityInputDeliveryId::from_raw(751), 272, false),
+            &button_to(surface, AuthorityInputDeliveryId::from_raw(751), 272, false),
             &released,
 
                 watch,
@@ -206,7 +206,7 @@ fn steady_delivery_traffic_does_not_starve_an_older_native_proof() {
     // it is a promise that never comes due: a pointer anyone is actually
     // using keeps a delivery ready at every terminal call, and the proof of a
     // release that already happened waits behind traffic for ever.
-    let client = XServerFrontendClientId(2441);
+    let client = AuthorityClientId::from_raw(2441);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -235,7 +235,7 @@ fn steady_delivery_traffic_does_not_starve_an_older_native_proof() {
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ))
@@ -345,7 +345,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
     // observer consumes it, and that ticket is the only place the outcome
     // lives. A join that read it only when it was ready to settle would find
     // the attempt still out and its answer already gone.
-    let client = XServerFrontendClientId(2491);
+    let client = AuthorityClientId::from_raw(2491);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -369,7 +369,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -397,7 +397,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
     // what prunes the ticket.
     let recovery = &private.broker.registry.input_recovery;
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the answer is published");
 
     // One visit, so the terminal side takes custody of the outcome.
@@ -405,7 +405,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
 
     assert_eq!(
         private.terminal.settling[0].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "the outcome is owned here, not merely readable over there"
     );
     assert!(
@@ -430,7 +430,7 @@ fn noevent_run(
 ) -> PrivateOrderedRun {
     let mut route = button_to(
         fixture.surface,
-        XAuthorityInputDeliveryId::from_raw(delivery),
+        AuthorityInputDeliveryId::from_raw(delivery),
         button,
         pressed,
     );
@@ -473,9 +473,9 @@ fn noevent_run(
 /// the source and the ledger produce the branch themselves.
 fn noevent_from_distinct_sources(survivor: bool) {
     let (client, base) = if survivor {
-        (XServerFrontendClientId(7511), 75110)
+        (AuthorityClientId::from_raw(7511), 75110)
     } else {
-        (XServerFrontendClientId(7521), 75210)
+        (AuthorityClientId::from_raw(7521), 75210)
     };
     let mut fixture = prepared_ordered_fixture(client);
     let first = fixture
@@ -550,7 +550,7 @@ fn noevent_from_distinct_sources(survivor: bool) {
             .expect("still held")
     ));
     let release = recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(base + 2))
+        .completion_for(AuthorityInputDeliveryId::from_raw(base + 2))
         .expect("a readable ledger")
         .expect("the no-event release's own admission");
     assert!(!Arc::ptr_eq(&original, &release));
@@ -621,7 +621,7 @@ fn a_completed_operation_leaves_no_custody_behind_for_the_next_one() {
     // than adding a holder, so a release here always reports DeliverTo and
     // this fixture cannot produce the other two. Their disposal is written and
     // is NOT proved by this control.
-    let client = XServerFrontendClientId(2571);
+    let client = AuthorityClientId::from_raw(2571);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, .. } = &mut fixture;
     let surface = *surface;
@@ -649,7 +649,7 @@ fn a_completed_operation_leaves_no_custody_behind_for_the_next_one() {
             &{
                 let route = button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(delivery),
+                    AuthorityInputDeliveryId::from_raw(delivery),
                     272,
                     pressed,
                 );
@@ -692,7 +692,7 @@ fn a_retained_custody_refuses_the_next_operation_rather_than_being_replaced() {
     // only handle able to answer whatever that continuation still owes, with
     // nothing recorded about what became of it -- and the replacement would
     // then be the one everything else believed in.
-    let client = XServerFrontendClientId(2561);
+    let client = AuthorityClientId::from_raw(2561);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -719,7 +719,7 @@ fn a_retained_custody_refuses_the_next_operation_rather_than_being_replaced() {
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ))
@@ -765,7 +765,7 @@ fn a_retained_custody_refuses_the_next_operation_rather_than_being_replaced() {
         &{
             let route = button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(2564),
+                AuthorityInputDeliveryId::from_raw(2564),
                 273,
                 true,
             );
@@ -815,7 +815,7 @@ fn fixture_run(
 ) -> PrivateOrderedRun {
     let route = button_to(
         fixture.surface,
-        XAuthorityInputDeliveryId::from_raw(delivery),
+        AuthorityInputDeliveryId::from_raw(delivery),
         button,
         pressed,
     );
@@ -847,13 +847,13 @@ fn a_blocked_head_stops_its_own_connection_while_another_recipient_progresses() 
     // every connection. A second recipient is made the way one really
     // appears -- the first client gives up its grab and the second takes one
     // -- so its events are resolved by the source, not inserted by the test.
-    let client = XServerFrontendClientId(7561);
+    let client = AuthorityClientId::from_raw(7561);
     let mut fixture = prepared_ordered_fixture(client);
     let namespace = fixture.namespace;
     fixture_run(&mut fixture, 75610, 272, true);
     fixture_run(&mut fixture, 75611, 273, true);
 
-    let other = XServerFrontendClientId(7562);
+    let other = AuthorityClientId::from_raw(7562);
     let other_window = XResourceId::new(0x307562, 1);
     let (other_registration, other_channels) = {
         let private = fixture.runner.frontend.as_mut().expect("a live runner");
@@ -924,7 +924,7 @@ fn a_blocked_head_stops_its_own_connection_while_another_recipient_progresses() 
     let recovery = private.broker.registry.input_recovery.clone();
     let cells = [75610u64, 75611, 75612].map(|id| {
         recovery
-            .completion_for(XAuthorityInputDeliveryId::from_raw(id))
+            .completion_for(AuthorityInputDeliveryId::from_raw(id))
             .expect("a readable ledger")
             .expect("its own admission")
     });
@@ -969,7 +969,7 @@ fn a_blocked_head_stops_its_own_connection_while_another_recipient_progresses() 
     );
     assert_eq!(
         seen_other,
-        [XAuthorityInputDeliveryId::from_raw(75612)],
+        [AuthorityInputDeliveryId::from_raw(75612)],
         "a distinct recipient still progresses: one blocked connection is not \
          a barrier for every connection"
     );
@@ -984,7 +984,7 @@ fn a_blocked_head_stops_its_own_connection_while_another_recipient_progresses() 
         matches!(
             private.terminal.holds[0].custody.pending.as_ref(),
             Some(PrivatePendingDelivery::Capsule(capsule))
-                if capsule.delivery() == XAuthorityInputDeliveryId::from_raw(75610)
+                if capsule.delivery() == AuthorityInputDeliveryId::from_raw(75610)
                     && Arc::ptr_eq(
                         &cells[0],
                         &capsule.finalizer().expect("a carried finalizer").completion
@@ -1003,7 +1003,7 @@ fn an_unresolved_head_blocks_its_connection_without_being_offered_again() {
     // act on it: its slot still holding bytes is exactly what an interruption
     // after the write-ahead leaves, and offering those bytes again is a replay
     // of an event the recipient may already have.
-    let client = XServerFrontendClientId(7561);
+    let client = AuthorityClientId::from_raw(7561);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -1028,7 +1028,7 @@ fn an_unresolved_head_blocks_its_connection_without_being_offered_again() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 true,
             ))
@@ -1095,7 +1095,7 @@ fn a_carried_older_press_is_handed_over_before_a_newer_held_press() {
     // held work first handed the later press over before the earlier one that
     // had merely moved, so the recipient would have seen a second button go
     // down before the first one it was already owed.
-    let client = XServerFrontendClientId(7551);
+    let client = AuthorityClientId::from_raw(7551);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -1126,7 +1126,7 @@ fn a_carried_older_press_is_handed_over_before_a_newer_held_press() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ))
@@ -1158,9 +1158,9 @@ fn a_carried_older_press_is_handed_over_before_a_newer_held_press() {
     assert_eq!(
         order,
         vec![
-            XAuthorityInputDeliveryId::from_raw(75510),
-            XAuthorityInputDeliveryId::from_raw(75511),
-            XAuthorityInputDeliveryId::from_raw(75512),
+            AuthorityInputDeliveryId::from_raw(75510),
+            AuthorityInputDeliveryId::from_raw(75511),
+            AuthorityInputDeliveryId::from_raw(75512),
         ],
         "press, its release, then the later press: one order for one \
          recipient, across press and release custody alike"

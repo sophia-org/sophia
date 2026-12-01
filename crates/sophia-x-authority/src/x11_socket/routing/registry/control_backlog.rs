@@ -43,7 +43,7 @@ impl XServerFrontendRouteRegistry {
     /// channel sees controls in the order they were routed.
     fn route_control_to_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         incarnation: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
         sender: sophia_wake::channel::Sender<X11RoutedControl>,
         control: X11RoutedControl,
@@ -178,11 +178,11 @@ impl XServerFrontendRouteRegistry {
     /// dependent it carries ends when it is dropped.
     fn discard_deferred_control(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         deferred: XDeferredRoutedControl,
     ) -> Result<(), XServerFrontendRouteError> {
         if let X11RoutedControl::Authority { command, .. } = &deferred.control {
-            self.acknowledge_stale_control(XAuthorityClientControlCommand {
+            self.acknowledge_stale_control(AuthorityClientControlCommand {
                 client,
                 command: *command,
             })?;
@@ -192,7 +192,7 @@ impl XServerFrontendRouteRegistry {
 
     /// How many controls are waiting for one client's channel.
     #[cfg_attr(not(test), allow(dead_code))] // Read by controls.
-    fn deferred_controls_for(&self, client: XServerFrontendClientId) -> usize {
+    fn deferred_controls_for(&self, client: AuthorityClientId) -> usize {
         self.control_backlog
             .lock()
             .map(|backlog| backlog.get(&client).map_or(0, VecDeque::len))

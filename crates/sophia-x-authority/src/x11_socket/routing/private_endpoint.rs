@@ -28,7 +28,7 @@
 #[derive(Clone)]
 pub(crate) struct PrivateEndpointIdentity {
     lifecycle: Option<PrivateLifecycleGate>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     admission: sophia_protocol::ClientAdmissionId,
     namespace: NamespaceId,
     /// The session's generation, kept because it is part of what the registry
@@ -60,7 +60,7 @@ impl PrivateEndpointIdentity {
     /// client-table guard the entry was borrowed from; this copies nothing it
     /// was not handed.
     fn captured(
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         entry: &XServerFrontendClientRouteSenders,
         admission: &PrivateAdmissionBinding,
     ) -> Self {
@@ -105,7 +105,7 @@ impl PrivateEndpointIdentity {
     /// the row that is checked is the row the capsule goes to.
     fn is_entry(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         entry: &XServerFrontendClientRouteSenders,
     ) -> bool {
         Arc::ptr_eq(&self.registration, &entry.connection_state)

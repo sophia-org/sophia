@@ -13,7 +13,7 @@ fn a_running_worker_is_not_reaped_and_its_record_may_be_asked_again() {
     // the service frame that drives this cannot: it is the thread that
     // accepts connections and serves the order, and a blocked ordered
     // delivery is allowed six seconds.
-    let f = worker_fixture(XServerFrontendClientId(9520));
+    let f = worker_fixture(AuthorityClientId::from_raw(9520));
     let custody = custody_for(&f, &f.fixture.keeper);
     start_worker(&f, &custody, None);
 
@@ -51,7 +51,7 @@ fn a_running_worker_is_not_reaped_and_its_record_may_be_asked_again() {
 
 #[test]
 fn a_finished_worker_is_reaped_by_the_non_blocking_ask() {
-    let f = worker_fixture(XServerFrontendClientId(9521));
+    let f = worker_fixture(AuthorityClientId::from_raw(9521));
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
     start_worker(&f, &custody, None);
@@ -83,7 +83,7 @@ fn a_finished_worker_is_reaped_by_the_non_blocking_ask() {
 
 #[test]
 fn the_idle_window_reclaims_a_departed_connection_and_a_busy_one_does_not() {
-    let f = worker_fixture(XServerFrontendClientId(9522));
+    let f = worker_fixture(AuthorityClientId::from_raw(9522));
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
     let frontend = f.fixture.runner.frontend.as_ref().expect("a live runner");
@@ -146,7 +146,7 @@ fn the_idle_window_does_not_reap_a_departure_that_has_not_decided() {
     // WorkerRunning: the reclaim was changing what the departure said about
     // itself. So the reap waits for the decision, exactly as the discharge
     // does, and takes only what the discharge could take next.
-    let f = worker_fixture(XServerFrontendClientId(9530));
+    let f = worker_fixture(AuthorityClientId::from_raw(9530));
     let custody = custody_for(&f, &f.fixture.keeper);
     let frontend = f.fixture.runner.frontend.as_ref().expect("a live runner");
     // A body that returns at once, so the thread is finished by the time the
@@ -213,7 +213,7 @@ fn the_idle_window_retires_no_custody_while_busy_and_none_whose_continuation_has
     // needs the real path: a client that drops its socket. That witness is
     // the M5 `departures_reclaimed` group, ten rounds on a real private
     // instance, every admission answered.
-    let f = worker_fixture(XServerFrontendClientId(9540));
+    let f = worker_fixture(AuthorityClientId::from_raw(9540));
     let custody = custody_for(&f, &f.fixture.keeper);
     let registry = worker_registry(&f.fixture.runner);
     let frontend = f.fixture.runner.frontend.as_ref().expect("a live runner");

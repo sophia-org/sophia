@@ -32,9 +32,9 @@ impl XAuthorityRoutedInputSender {
     /// that was never accepted.
     pub fn send_with_completion(
         &self,
-        route: XAuthorityRoutedInput,
+        route: AuthorityRoutedInput,
         ticket: PrivateBarrierTicket,
-    ) -> Result<(), std::sync::mpsc::SendError<XAuthorityRoutedInput>> {
+    ) -> Result<(), std::sync::mpsc::SendError<AuthorityRoutedInput>> {
         let stamp = match self.stamp() {
             Ok(stamp) => stamp,
             Err(()) => {

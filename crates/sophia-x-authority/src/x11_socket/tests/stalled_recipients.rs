@@ -36,7 +36,7 @@ mod stalled_recipients {
 
     /// A registered client whose connection input recovery can end, with the
     /// far end of its socket held here to read the ending.
-    fn peer(broker: &XServerFrontendRouteBroker, client: XServerFrontendClientId) -> Peer {
+    fn peer(broker: &XServerFrontendRouteBroker, client: AuthorityClientId) -> Peer {
         let (registration, channels) = broker.registry.register_client(client).unwrap();
         let (socket, far) = UnixStream::pair().unwrap();
         broker.registry.input_recovery.attach(client, socket).unwrap();
@@ -68,16 +68,16 @@ mod stalled_recipients {
             .expect("the healthy recipient's connection is open");
         broker
             .registry
-            .register_client(XServerFrontendClientId(newcomer))
+            .register_client(AuthorityClientId::from_raw(newcomer))
             .expect("a newcomer is admitted after a recipient was ended");
     }
 
     #[test]
     fn a_present_subscriber_that_cannot_take_its_completion_is_ended_and_the_rest_are_told() {
         let namespace = NamespaceId::from_raw(90);
-        let presenter = XServerFrontendClientId(1);
-        let stalled_id = XServerFrontendClientId(2);
-        let healthy_id = XServerFrontendClientId(3);
+        let presenter = AuthorityClientId::from_raw(1);
+        let stalled_id = AuthorityClientId::from_raw(2);
+        let healthy_id = AuthorityClientId::from_raw(3);
         let window = XResourceId::new(0x300001, 1);
         let pixmap = XResourceId::new(0x300002, 1);
         let stalled_event = XResourceId::new(0x400001, 1);
@@ -110,7 +110,7 @@ mod stalled_recipients {
         broker.registry.route_protocol(stalled_id, filler()).unwrap();
 
         assert_eq!(
-            broker.route_present_complete(transaction, 10, 20, XPresentCompletionMode::Flip),
+            broker.route_present_complete(transaction, 10, 20, AuthorityPresentCompletionMode::Flip),
             Ok(true),
             "a stalled subscriber is not the presenter's failure"
         );
@@ -129,9 +129,9 @@ mod stalled_recipients {
 
     #[test]
     fn a_lifecycle_watcher_that_cannot_take_a_destroy_notice_is_ended_and_the_rest_are_told() {
-        let sender = XServerFrontendClientId(1);
-        let stalled_id = XServerFrontendClientId(2);
-        let healthy_id = XServerFrontendClientId(3);
+        let sender = AuthorityClientId::from_raw(1);
+        let stalled_id = AuthorityClientId::from_raw(2);
+        let healthy_id = AuthorityClientId::from_raw(3);
         let window = XResourceId::new(0x300001, 1);
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
         let (_sender_registration, _sender_channels) =
@@ -187,9 +187,9 @@ mod stalled_recipients {
 fn a_broadcast_reaches_a_client_registered_before_its_state_is_attached() {
     let namespace = NamespaceId::from_raw(95);
     let other = NamespaceId::from_raw(96);
-    let requester = XServerFrontendClientId(1);
-    let fresh = XServerFrontendClientId(2);
-    let elsewhere = XServerFrontendClientId(3);
+    let requester = AuthorityClientId::from_raw(1);
+    let fresh = AuthorityClientId::from_raw(2);
+    let elsewhere = AuthorityClientId::from_raw(3);
     let broker = XServerFrontendRouteBroker::new(std::num::NonZeroUsize::new(4).unwrap());
     let (_requester_registration, _requester_channels) =
         broker.registry.register_client(requester).unwrap();

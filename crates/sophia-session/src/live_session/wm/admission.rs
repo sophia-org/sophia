@@ -1,15 +1,15 @@
 struct LiveSurfaceControlStage {
     admission_owned: bool,
-    command: Option<XAuthorityControlCommand>,
+    command: Option<AuthorityControlCommand>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct LiveAdmissionAuthorityGroup {
     transaction: TransactionId,
     transactions: Vec<SurfaceTransaction>,
-    cpu_buffer_updates: Vec<sophia_x_authority::XAuthorityCpuBufferUpdate>,
-    present_submissions: Vec<sophia_x_authority::XAuthorityPresentSubmission>,
-    software_present_submissions: Vec<sophia_x_authority::XAuthoritySoftwarePresentSubmission>,
+    cpu_buffer_updates: Vec<sophia_protocol::AuthorityCpuBufferUpdate>,
+    present_submissions: Vec<sophia_protocol::AuthorityPresentSubmission>,
+    software_present_submissions: Vec<sophia_protocol::AuthoritySoftwarePresentSubmission>,
     superseded: bool,
 }
 
@@ -178,7 +178,7 @@ impl PersistentLiveLayout {
                 }
                 LiveSurfaceControlStage {
                     admission_owned: true,
-                    command: Some(XAuthorityControlCommand::AdmitSurface {
+                    command: Some(AuthorityControlCommand::AdmitSurface {
                         transaction,
                         surface,
                         geometry,
@@ -191,7 +191,7 @@ impl PersistentLiveLayout {
             },
             AwaitingPixels { .. } | AwaitingRetirement { .. } => LiveSurfaceControlStage {
                 admission_owned: true,
-                command: Some(XAuthorityControlCommand::ConfigureSurface {
+                command: Some(AuthorityControlCommand::ConfigureSurface {
                     transaction,
                     surface,
                     geometry,
@@ -199,7 +199,7 @@ impl PersistentLiveLayout {
             },
             Inactive | Managed => LiveSurfaceControlStage {
                 admission_owned: false,
-                command: Some(XAuthorityControlCommand::ConfigureSurface {
+                command: Some(AuthorityControlCommand::ConfigureSurface {
                     transaction,
                     surface,
                     geometry,
@@ -227,7 +227,7 @@ impl PersistentLiveLayout {
             )
     }
 
-    fn record_escaped_pre_admission(&mut self, batch: &XAuthorityObservedTransactionBatch) {
+    fn record_escaped_pre_admission(&mut self, batch: &AuthorityObservedTransactionBatch) {
         for submission in &batch.present_submissions {
             if self.surface_requires_admission(submission.surface)
                 || !self.present_escaped_admission(submission.surface)
@@ -352,7 +352,7 @@ impl PersistentLiveLayout {
 
     fn observe_pre_admission_groups(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
     ) -> Result<bool, &'static str> {
         self.record_escaped_pre_admission(batch);
         let transactions = batch
@@ -718,7 +718,7 @@ impl PersistentLiveLayout {
 
     fn observe_presentation_intents(
         &mut self,
-        batch: &XAuthorityObservedTransactionBatch,
+        batch: &AuthorityObservedTransactionBatch,
         new_surfaces: &mut BTreeSet<SurfaceId>,
         withdrawn_surfaces: &mut BTreeSet<SurfaceId>,
     ) {

@@ -8,7 +8,7 @@
 
 #[test]
 fn a_writer_parked_on_control_output_still_stops_when_told() {
-    let client = XServerFrontendClientId(331);
+    let client = AuthorityClientId::from_raw(331);
     let (events, receiver) = sync_channel(4);
     // Control output is registered and nobody is going to clear it. Stopping
     // every writer before joining any is necessary and is not sufficient: a
@@ -60,7 +60,7 @@ fn a_writer_parked_on_control_output_still_stops_when_told() {
 
 #[test]
 fn a_command_cannot_claim_execution_after_its_client_is_swept() {
-    let client = XServerFrontendClientId(332);
+    let client = AuthorityClientId::from_raw(332);
     let surface = SurfaceId::new(332, 1);
     let (acknowledgements, acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -116,7 +116,7 @@ fn a_command_cannot_claim_execution_after_its_client_is_swept() {
 
 #[test]
 fn a_writer_exit_cannot_abandon_what_a_router_is_still_inside() {
-    let client = XServerFrontendClientId(333);
+    let client = AuthorityClientId::from_raw(333);
     let surface = SurfaceId::new(333, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 39001));
@@ -162,7 +162,7 @@ fn a_writer_exit_cannot_abandon_what_a_router_is_still_inside() {
 
 #[test]
 fn taking_the_routing_lease_is_the_liveness_check_itself() {
-    let client = XServerFrontendClientId(334);
+    let client = AuthorityClientId::from_raw(334);
     let surface = SurfaceId::new(334, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 40001));
@@ -195,7 +195,7 @@ fn taking_the_routing_lease_is_the_liveness_check_itself() {
 
 #[test]
 fn a_cancelled_input_write_is_not_reported_as_flushed() {
-    let client = XServerFrontendClientId::from_raw(1);
+    let client = AuthorityClientId::from_raw(1);
     let window = XResourceId::new(0x200001, 1);
     let surface = SurfaceId::new(1, 1);
     let mut selections = XCoreEventSelectionState::default();
@@ -244,8 +244,8 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
     )
     .expect("an input writer");
 
-    let delivery = XAuthorityInputDeliveryId::from_raw(79002);
-    let request = XAuthorityRoutedInput {
+    let delivery = AuthorityInputDeliveryId::from_raw(79002);
+    let request = AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: 79002,
             seat: SeatId::from_raw(1),
@@ -261,8 +261,8 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         },
         route_lease: None,
         delivery: Some(delivery),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     };
     recovery.admit(&request, 1, std::time::Instant::now());
     recovery
@@ -323,18 +323,18 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         "the writer reached the delivery and settled it"
     );
     assert!(
-        !outcomes.contains(&XAuthorityInputDeliveryOutcome::Flushed),
+        !outcomes.contains(&AuthorityInputDeliveryOutcome::Flushed),
         "a cancelled write is not a flush: {outcomes:?}"
     );
     assert!(
-        !outcomes.contains(&XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        !outcomes.contains(&AuthorityInputDeliveryOutcome::ClientDisconnected),
         "and it is not the recipient's doing: {outcomes:?}"
     );
 }
 
 #[test]
 fn the_last_owner_leaving_is_what_owes_the_cleanup() {
-    let client = XServerFrontendClientId(335);
+    let client = AuthorityClientId::from_raw(335);
     let surface = SurfaceId::new(335, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 41001));
@@ -374,7 +374,7 @@ fn the_last_owner_leaving_is_what_owes_the_cleanup() {
 
 #[test]
 fn an_old_router_is_not_permission_to_start_new_work() {
-    let client = XServerFrontendClientId(336);
+    let client = AuthorityClientId::from_raw(336);
     let surface = SurfaceId::new(336, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let started = accepted(&registry, configure(client, surface, 42001));
@@ -409,7 +409,7 @@ fn an_old_router_is_not_permission_to_start_new_work() {
 
 #[test]
 fn a_registration_dropped_before_its_writer_spawns_cancels_the_expectation() {
-    let client = XServerFrontendClientId(337);
+    let client = AuthorityClientId::from_raw(337);
     let surface = SurfaceId::new(337, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -443,7 +443,7 @@ fn a_registration_dropped_before_its_writer_spawns_cancels_the_expectation() {
 
 #[test]
 fn a_running_writer_outlives_the_registration_that_expected_it() {
-    let client = XServerFrontendClientId(338);
+    let client = AuthorityClientId::from_raw(338);
     let surface = SurfaceId::new(338, 1);
     let state = writer_runtime(surface);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(2).unwrap());
@@ -488,7 +488,7 @@ fn a_running_writer_outlives_the_registration_that_expected_it() {
 
 #[test]
 fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
-    let client = XServerFrontendClientId(339);
+    let client = AuthorityClientId::from_raw(339);
     let surface = SurfaceId::new(339, 1);
     let (acknowledgements, _acks) = sync_channel(8);
     let durable = crate::PrivateSettlementOwner::default();
@@ -514,9 +514,9 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
 
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(43001),
                 surface,
             },
@@ -561,7 +561,7 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
 
 #[test]
 fn a_writer_blocked_in_a_write_is_still_joined() {
-    let client = XServerFrontendClientId(340);
+    let client = AuthorityClientId::from_raw(340);
     let (events, receiver) = channel();
     let (stream, peer) = std::os::unix::net::UnixStream::pair().unwrap();
     let transport = stream.try_clone().expect("an independent handle");
@@ -651,7 +651,7 @@ fn a_shutdown_handle_that_cannot_be_taken_refuses_before_any_worker_starts() {
 #[test]
 fn a_refused_cohort_leaves_no_query_owner_behind() {
     let namespace = NamespaceId::from_raw(341);
-    let client = XServerFrontendClientId(341);
+    let client = AuthorityClientId::from_raw(341);
     let state = X11CoreSocketServerState::new();
 
     // A standalone client has no route registration whose drop would clean up
@@ -714,7 +714,7 @@ fn a_refused_cohort_leaves_no_query_owner_behind() {
 #[test]
 fn losing_a_connection_gives_up_its_writers_and_then_its_registration() {
     let namespace = NamespaceId::from_raw(342);
-    let client = XServerFrontendClientId(342);
+    let client = AuthorityClientId::from_raw(342);
     let state = X11CoreSocketServerState::new();
     let active = |state: &X11CoreSocketServerState| {
         state
@@ -778,7 +778,7 @@ fn losing_a_connection_gives_up_its_writers_and_then_its_registration() {
 
 #[test]
 fn nothing_is_owed_a_cleanup_while_work_it_queued_elsewhere_can_still_run() {
-    let client = XServerFrontendClientId(343);
+    let client = AuthorityClientId::from_raw(343);
     let surface = SurfaceId::new(343, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 44001));
@@ -823,7 +823,7 @@ fn nothing_is_owed_a_cleanup_while_work_it_queued_elsewhere_can_still_run() {
 
 #[test]
 fn a_dependent_effect_reports_its_end_whether_it_ran_or_was_given_up() {
-    let client = XServerFrontendClientId(344);
+    let client = AuthorityClientId::from_raw(344);
     let surface = SurfaceId::new(344, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
 
@@ -871,8 +871,8 @@ fn a_dependent_effect_reports_its_end_whether_it_ran_or_was_given_up() {
 
 #[test]
 fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
-    let focused = XServerFrontendClientId(345);
-    let claimant = XServerFrontendClientId(346);
+    let focused = AuthorityClientId::from_raw(345);
+    let claimant = AuthorityClientId::from_raw(346);
     let focused_surface = SurfaceId::new(345, 1);
     let claimant_surface = SurfaceId::new(346, 1);
     let (acknowledgements, _acks) = sync_channel(8);
@@ -900,9 +900,9 @@ fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
     private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client: focused,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(46001),
                 surface: focused_surface,
             },
@@ -914,9 +914,9 @@ fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
     // record. Routing queues a FocusOut on the first client's writer.
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client: claimant,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(46002),
                 surface: claimant_surface,
             },
@@ -959,7 +959,7 @@ fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
 
 #[test]
 fn a_record_that_is_gone_has_no_dependent_count_rather_than_zero() {
-    let client = XServerFrontendClientId(347);
+    let client = AuthorityClientId::from_raw(347);
     let surface = SurfaceId::new(347, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(4).expect("an unused origin");
     let token = accepted(&registry, configure(client, surface, 47001));
@@ -974,7 +974,7 @@ fn a_record_that_is_gone_has_no_dependent_count_rather_than_zero() {
 
 #[test]
 fn only_an_operation_being_applied_can_start_work_elsewhere() {
-    let client = XServerFrontendClientId(348);
+    let client = AuthorityClientId::from_raw(348);
     let surface = SurfaceId::new(348, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
 
@@ -1012,7 +1012,7 @@ fn only_an_operation_being_applied_can_start_work_elsewhere() {
     assert_eq!(
         registry.publish_with(
             reserved,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -1032,7 +1032,7 @@ fn only_an_operation_being_applied_can_start_work_elsewhere() {
 
 #[test]
 fn an_answered_operation_is_still_held_while_work_it_started_can_run() {
-    let client = XServerFrontendClientId(349);
+    let client = AuthorityClientId::from_raw(349);
     let surface = SurfaceId::new(349, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
     let command = configure(client, surface, 49001);
@@ -1049,7 +1049,7 @@ fn an_answered_operation_is_still_held_while_work_it_started_can_run() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -1084,7 +1084,7 @@ fn an_answered_operation_is_still_held_while_work_it_started_can_run() {
 
 #[test]
 fn a_retried_acknowledgement_does_not_end_work_the_operation_started() {
-    let client = XServerFrontendClientId(350);
+    let client = AuthorityClientId::from_raw(350);
     let surface = SurfaceId::new(350, 1);
     let registry = crate::ControlCompletionRegistry::with_capacity(8).expect("an unused origin");
     let command = configure(client, surface, 50001);
@@ -1099,7 +1099,7 @@ fn a_retried_acknowledgement_does_not_end_work_the_operation_started() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Retained,
         ),
         Ok(ControlPublication::Retained)

@@ -6,7 +6,7 @@ fn resolve_and_apply_transient(
     permit: &mut sophia_input_authority::ExecutionPermit<'_>,
     bindings: &PrivateAdmissionBindings,
     registry: &XServerFrontendRouteRegistry,
-    route: &XAuthorityRoutedInput,
+    route: &AuthorityRoutedInput,
     grant: sophia_input_authority::GrantId,
     native: &private_native::Owner,
     transients: &mut PrivateTransientInventory,
@@ -167,8 +167,8 @@ fn resolve_and_apply_transient(
 fn root_motion_recipient(
     guards: &private_native::BaseGuards<'_>,
     bindings: &PrivateAdmissionBindings,
-    clients: &BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>,
-    route: &XAuthorityRoutedInput,
+    clients: &BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>,
+    route: &AuthorityRoutedInput,
 ) -> Option<XServerFrontendSurfaceRoute> {
     let namespace = guards.namespace();
     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
@@ -184,7 +184,7 @@ fn root_motion_recipient(
     let selected = if let Some(grab) = guards.pointer_grab() {
         // A grab decides the recipient outright; the view will route to the
         // grab window itself. Only the client's admission is needed here.
-        let owner = XServerFrontendClientId::from_raw(grab.owner);
+        let owner = AuthorityClientId::from_raw(grab.owner);
         candidates.find(|(client, _, _)| *client == owner)
     } else {
         candidates.find(|(_, _, state)| {

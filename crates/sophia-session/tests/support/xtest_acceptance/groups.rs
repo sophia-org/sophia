@@ -6,11 +6,13 @@
 //! the record it emits is one that held.
 
 use super::{Answer, COOKIE, Client, Evidence, Instance, Order, SCREEN, WAIT, XError, XTEST_MAJOR};
-use sophia_session::private_input::PrivateInputGrantPolicy;
-use sophia_x_authority::{
-    PrivateAdmittedConnection, XAuthorityClientInputDelivery, XAuthorityControlKind,
-    XAuthorityControlOutcome, XAuthorityInputDeliveryOutcome, XServerFrontendClientId,
+use sophia_protocol::AuthorityClientId;
+use sophia_protocol::{
+    AuthorityClientInputDelivery, AuthorityControlKind, AuthorityControlOutcome,
+    AuthorityInputDeliveryOutcome,
 };
+use sophia_session::private_input::PrivateInputGrantPolicy;
+use sophia_x_authority::PrivateAdmittedConnection;
 use std::time::{Duration, Instant};
 
 /// Every extension name the server lists, and whether XTEST is among them.
@@ -523,7 +525,7 @@ pub(crate) fn focus_window(client: &mut Client, window: u32) {
 pub(crate) fn input_event(
     instance: &Instance,
     client: &mut Client,
-    receipts: &mut Vec<XAuthorityClientInputDelivery>,
+    receipts: &mut Vec<AuthorityClientInputDelivery>,
     kind: u8,
     window: u32,
 ) -> Vec<u8> {
@@ -593,7 +595,7 @@ fn root_size(client: &mut Client) -> (i16, i16) {
 pub(crate) fn newest_admission(
     instance: &Instance,
     client: &mut Client,
-    seen: &mut Vec<XServerFrontendClientId>,
+    seen: &mut Vec<AuthorityClientId>,
 ) -> PrivateAdmittedConnection {
     client.sync();
     let began = Instant::now();
@@ -625,8 +627,8 @@ pub(crate) fn newest_admission(
 /// flushed to its socket, draining more as needed.
 pub(crate) fn flushed_deliveries(
     instance: &Instance,
-    receipts: &mut Vec<XAuthorityClientInputDelivery>,
-    client: XServerFrontendClientId,
+    receipts: &mut Vec<AuthorityClientInputDelivery>,
+    client: AuthorityClientId,
     count: usize,
 ) {
     let began = Instant::now();
@@ -635,7 +637,7 @@ pub(crate) fn flushed_deliveries(
             .iter()
             .filter(|receipt| {
                 receipt.client == client
-                    && receipt.outcome == XAuthorityInputDeliveryOutcome::Flushed
+                    && receipt.outcome == AuthorityInputDeliveryOutcome::Flushed
             })
             .count();
         if flushed >= count {
@@ -693,7 +695,7 @@ pub(crate) fn admit_surface(instance: &Instance, observer: &mut Client, window: 
         if let Some(submitted) = report
             .effects
             .iter()
-            .filter(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface)
+            .filter(|effect| effect.kind() == AuthorityControlKind::AdmitSurface)
             .find_map(|effect| effect.submitted())
         {
             break submitted;
@@ -712,7 +714,7 @@ pub(crate) fn admit_surface(instance: &Instance, observer: &mut Client, window: 
         if let Some(ack) = acknowledged {
             assert_eq!(
                 ack.outcome,
-                XAuthorityControlOutcome::Delivered,
+                AuthorityControlOutcome::Delivered,
                 "the admission was acknowledged but not delivered: {ack:?}"
             );
             return;

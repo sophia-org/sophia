@@ -164,11 +164,11 @@ impl XAuthorityRuntime {
             // children and valid-region requests.
             if consecutive_cpu_present && shape.is_none() && pixmap_size == drawing_extent {
                 cpu_raster_damage = match &update {
-                    XAuthorityCpuBufferUpdate::PatchBatch(batch) => Some(Region {
+                    AuthorityCpuBufferUpdate::PatchBatch(batch) => Some(Region {
                         rects: batch.patches.iter().map(|patch| patch.rect).collect(),
                     }),
-                    XAuthorityCpuBufferUpdate::Patch(patch) => Some(Region::single(patch.rect)),
-                    XAuthorityCpuBufferUpdate::Replace(_) => None,
+                    AuthorityCpuBufferUpdate::Patch(patch) => Some(Region::single(patch.rect)),
+                    AuthorityCpuBufferUpdate::Replace(_) => None,
                 };
             }
             if std::env::var("SOPHIA_X11_PIXEL_TRACE").as_deref() == Ok("1")

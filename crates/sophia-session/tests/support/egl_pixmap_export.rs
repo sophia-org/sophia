@@ -90,12 +90,10 @@ fn check_pixmap(mode: Option<&str>, case: u32) {
             device: device(),
             import_formats: formats
                 .into_iter()
-                .map(
-                    |entry| sophia_x_authority::XServerFrontendDmaBufImportFormat {
-                        format: entry.format,
-                        modifiers: entry.modifiers,
-                    },
-                )
+                .map(|entry| sophia_protocol::AuthorityDmaBufImportFormat {
+                    format: entry.format,
+                    modifiers: entry.modifiers,
+                })
                 .collect(),
         }))
         .with_pixmap_allocator(provider);

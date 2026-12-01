@@ -131,9 +131,9 @@ mod xtest_admission_socket {
     pub(super) struct XtestFixture {
         path: std::path::PathBuf,
         input: XAuthorityRoutedInputSender,
-        controls: mpsc::SyncSender<XAuthorityClientControlCommand>,
-        acks: mpsc::Receiver<XAuthorityClientControlAck>,
-        transactions: mpsc::Receiver<XAuthorityObservedTransactionBatch>,
+        controls: mpsc::SyncSender<AuthorityClientControlCommand>,
+        acks: mpsc::Receiver<AuthorityClientControlAck>,
+        transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
         clients: u32,
@@ -253,16 +253,16 @@ mod xtest_admission_socket {
                 }
             };
             self.controls
-                .send(XAuthorityClientControlCommand {
+                .send(AuthorityClientControlCommand {
                     client: owner,
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(100),
                         surface,
                     },
                 })
                 .unwrap();
             let ack = self.acks.recv_timeout(Duration::from_secs(1)).unwrap();
-            assert_eq!(ack.acknowledgement.outcome, XAuthorityControlOutcome::Delivered);
+            assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::Delivered);
             // The focus was on the root, so descending into this toplevel
             // is an ancestor move rather than a nonlinear one.
             assert_core_focus_event(&mut client.stream, true, window, X_FOCUS_DETAIL_ANCESTOR);
@@ -273,7 +273,7 @@ mod xtest_admission_socket {
         fn physical_key(&mut self, keycode: u32, pressed: bool) {
             self.serial += 1;
             self.input
-                .send(XAuthorityRoutedInput {
+                .send(AuthorityRoutedInput {
                     request: RoutedInputRequest {
                         serial: self.serial,
                         seat: SeatId::from_raw(1),
@@ -286,8 +286,8 @@ mod xtest_admission_socket {
                     },
                     route_lease: None,
                     delivery: None,
-                    mode: XAuthorityRoutedInputMode::StateOnly,
-                    origin: XAuthorityRoutedInputOrigin::Physical,
+                    mode: AuthorityRoutedInputMode::StateOnly,
+                    origin: AuthorityRoutedInputOrigin::Physical,
                 })
                 .unwrap();
         }

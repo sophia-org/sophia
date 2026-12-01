@@ -1,10 +1,10 @@
 //! Protected live Session broker integration without a desktop or device access.
 #![cfg(test)]
 use super::*;
+use sophia_protocol::{AuthorityClientId, AuthorityClientMetadataCandidate};
 use sophia_protocol::{
     DisplayLabel, MetadataDisclosure, ReducedMetadataCandidate, ToplevelActionCapabilityRef,
 };
-use sophia_x_authority::{XAuthorityClientMetadataCandidate, XServerFrontendClientId};
 
 #[test]
 #[ignore = "requires SOPHIA_TEST_EXECUTABLE and SOPHIA_TEST_BUBBLEWRAP absolute paths"]
@@ -14,8 +14,8 @@ fn protected_live_broker_routes_and_retires_native_metadata() {
     assert!(executable.is_absolute() && bubblewrap.is_absolute());
     let mut broker = LiveMetadataBroker::start_executable(&executable, &bubblewrap).unwrap();
     let surface = SurfaceId::new(17, 2);
-    let client = XServerFrontendClientId::from_raw(7);
-    let other = XServerFrontendClientId::from_raw(8);
+    let client = AuthorityClientId::from_raw(7);
+    let other = AuthorityClientId::from_raw(8);
     assert!(
         broker
             .admit_surface(client, surface, NamespaceProfile::Confined)
@@ -44,7 +44,7 @@ fn protected_live_broker_routes_and_retires_native_metadata() {
     };
     assert!(
         broker
-            .apply_candidate(XAuthorityClientMetadataCandidate {
+            .apply_candidate(AuthorityClientMetadataCandidate {
                 client: other,
                 candidate: candidate.clone()
             })
@@ -52,7 +52,7 @@ fn protected_live_broker_routes_and_retires_native_metadata() {
     );
     assert!(broker.descriptors().is_empty());
     broker
-        .apply_candidate(XAuthorityClientMetadataCandidate {
+        .apply_candidate(AuthorityClientMetadataCandidate {
             client,
             candidate: candidate.clone(),
         })
@@ -73,7 +73,7 @@ fn protected_live_broker_routes_and_retires_native_metadata() {
     let mut newer = candidate.clone();
     newer.generation = 2;
     broker
-        .apply_candidate(XAuthorityClientMetadataCandidate {
+        .apply_candidate(AuthorityClientMetadataCandidate {
             client,
             candidate: newer,
         })
@@ -91,7 +91,7 @@ fn protected_live_broker_routes_and_retires_native_metadata() {
             .is_none()
     );
     broker
-        .apply_candidate(XAuthorityClientMetadataCandidate { client, candidate })
+        .apply_candidate(AuthorityClientMetadataCandidate { client, candidate })
         .unwrap();
     assert!(broker.descriptors().is_empty());
     // A retirement arriving before admission must also prevent later admission.

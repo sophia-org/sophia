@@ -40,7 +40,7 @@ fn stow_press_capsule(
     custody: &mut PrivateDeliveryCustody,
     emission: PrivateOrderedEmission,
     recovery: &InputRecovery,
-    recipient: XServerFrontendClientId,
+    recipient: AuthorityClientId,
 ) {
     let wrapped = if custody.unadmitted.is_some() {
         Ok(XAuthorityOrderedDelivery::unadmitted(emission))
@@ -74,9 +74,9 @@ fn stow_press_capsule(
 #[cfg(unix)]
 fn dispatch_custody(
     custody: &mut PrivateDeliveryCustody,
-    recipient: XServerFrontendClientId,
+    recipient: AuthorityClientId,
     recovery: &InputRecovery,
-    clients: &Arc<Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>>,
+    clients: &Arc<Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>>,
 ) -> bool {
     // THE PHASE AUTHORIZES, NOT THE SLOT. A capsule still sitting in a slot
     // whose phase says the handover may already have happened is not one to
@@ -192,7 +192,7 @@ fn dispatch_custody(
     ///
     /// Found before asking whether it can advance, so a head that cannot move
     /// blocks what is behind it rather than being skipped.
-    fn output_head(&self, recipient: XServerFrontendClientId) -> Option<(u64, PrivateOutputSite)> {
+    fn output_head(&self, recipient: AuthorityClientId) -> Option<(u64, PrivateOutputSite)> {
         let held = self
             .terminal
             .holds
@@ -235,7 +235,7 @@ fn dispatch_custody(
     ///
     /// Zero would be the connection just served, so it comes last rather than
     /// first: a connection that has had its turn waits for the others.
-    fn cyclic_position(&self, client: XServerFrontendClientId) -> u64 {
+    fn cyclic_position(&self, client: AuthorityClientId) -> u64 {
         let Some(last) = self.terminal.last_offered else {
             return client.raw();
         };
@@ -259,9 +259,9 @@ fn dispatch_custody(
     ///
     /// THE STAMP IS NEVER CHANGED to achieve this. Fairness is whose turn it
     /// is; the stamp is the order its recipient must see.
-    fn offered_head(&self) -> Option<(XServerFrontendClientId, PrivateOutputSite)> {
-        let mut best: Option<(u64, u64, XServerFrontendClientId, PrivateOutputSite)> = None;
-        let mut consider = |order: u64, client: XServerFrontendClientId, site, turn: u64| {
+    fn offered_head(&self) -> Option<(AuthorityClientId, PrivateOutputSite)> {
+        let mut best: Option<(u64, u64, AuthorityClientId, PrivateOutputSite)> = None;
+        let mut consider = |order: u64, client: AuthorityClientId, site, turn: u64| {
             if best.is_none_or(|(seen_turn, seen_order, _, _)| (turn, order) < (seen_turn, seen_order))
             {
                 best = Some((turn, order, client, site));
@@ -751,8 +751,8 @@ fn dispatch_custody(
         let settlement = match outcome {
             // The writer established that the bytes went, or that the
             // recipient is gone. Both answer the recipient's half.
-            XAuthorityInputDeliveryOutcome::Flushed
-            | XAuthorityInputDeliveryOutcome::ClientDisconnected => {
+            AuthorityInputDeliveryOutcome::Flushed
+            | AuthorityInputDeliveryOutcome::ClientDisconnected => {
                 sophia_input_authority::SettlementBit {
                     native_reconciled: false,
                     recipient_settled: true,

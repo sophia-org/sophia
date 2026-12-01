@@ -220,7 +220,7 @@ fn direct_map_batch(
     transaction: TransactionId,
     geometry: Rect,
     cpu_buffer: u64,
-) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+) -> sophia_protocol::AuthorityObservedTransactionBatch {
     let mut batch = crate::live_session::wm_update_coordinator_batch(transaction);
     batch
         .presentation_intents

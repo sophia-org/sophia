@@ -107,12 +107,12 @@ fn a_draw_on_the_root_lands_in_the_namespaces_private_root() {
 /// pixel of `drawable` back from it.
 fn presented_pixel(
     presented: &mut std::collections::BTreeMap<XResourceId, (i32, Vec<u8>)>,
-    updates: Vec<sophia_x_authority::XAuthorityCpuBufferUpdate>,
+    updates: Vec<sophia_protocol::AuthorityCpuBufferUpdate>,
     drawable: XResourceId,
     x: i32,
     y: i32,
 ) -> u32 {
-    use sophia_x_authority::XAuthorityCpuBufferUpdate as Update;
+    use sophia_protocol::AuthorityCpuBufferUpdate as Update;
     let patch = |presented: &mut std::collections::BTreeMap<XResourceId, (i32, Vec<u8>)>,
                  drawable: XResourceId,
                  rect: Rect,
@@ -128,12 +128,12 @@ fn presented_pixel(
     for update in updates {
         match update {
             Update::Replace(snapshot) => {
-                presented.insert(snapshot.drawable, (snapshot.size.width, snapshot.bytes.to_vec()));
+                presented.insert(XResourceId { local: snapshot.drawable }, (snapshot.size.width, snapshot.bytes.to_vec()));
             }
-            Update::Patch(one) => patch(presented, one.drawable, one.rect, &one.bytes),
+            Update::Patch(one) => patch(presented, XResourceId { local: one.drawable }, one.rect, &one.bytes),
             Update::PatchBatch(batch) => {
                 for region in &batch.patches {
-                    patch(presented, batch.drawable, region.rect, &region.bytes);
+                    patch(presented, XResourceId { local: batch.drawable }, region.rect, &region.bytes);
                 }
             }
         }

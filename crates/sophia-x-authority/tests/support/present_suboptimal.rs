@@ -286,7 +286,12 @@ fn wire_present_reservations_follow_acceptance_destroy_and_disconnect() {
             assert!(
                 !broker
                     .registry
-                    .route_present_complete(transaction, 100, 1, XPresentCompletionMode::Skip)
+                    .route_present_complete(
+                        transaction,
+                        100,
+                        1,
+                        AuthorityPresentCompletionMode::Skip
+                    )
                     .unwrap()
             );
             assert!(!broker.registry.route_present_idle(transaction).unwrap());

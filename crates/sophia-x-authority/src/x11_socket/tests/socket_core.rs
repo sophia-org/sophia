@@ -53,7 +53,7 @@ fn xi_key_selection_bypasses_core_keyboard_startup_wait() {
 
 #[test]
 fn input_delivery_notifications_do_not_backpressure_x11_writers() {
-    let client = XServerFrontendClientId::from_raw(1);
+    let client = AuthorityClientId::from_raw(1);
     let (_route_sender, route_receiver) = sync_channel(1);
     let (delivery_sender, delivery_receiver) = channel();
     let receiver = X11InputEventReceiver::Routed {
@@ -66,8 +66,8 @@ fn input_delivery_notifications_do_not_backpressure_x11_writers() {
         receiver
             .send_delivery(
                 client,
-                Some(XAuthorityInputDeliveryId::from_raw(raw)),
-                XAuthorityInputDeliveryOutcome::Flushed,
+                Some(AuthorityInputDeliveryId::from_raw(raw)),
+                AuthorityInputDeliveryOutcome::Flushed,
             )
             .unwrap();
     }
@@ -462,8 +462,8 @@ fn pointer_query_reports_latest_engine_routed_position_and_child() {
 
 #[test]
 fn routed_input_discards_another_clients_event() {
-    let first = XServerFrontendClientId(1);
-    let second = XServerFrontendClientId(2);
+    let first = AuthorityClientId::from_raw(1);
+    let second = AuthorityClientId::from_raw(2);
     let (sender, receiver) = sync_channel(2);
     sender
         .send(XAuthorityClientInputEvent {

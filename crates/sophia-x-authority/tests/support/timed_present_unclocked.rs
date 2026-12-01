@@ -1,9 +1,9 @@
 //! Actual runtime and feedback paths with injected time, no native hardware.
 use super::*;
 
-fn sample(ust: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Unclocked {
+fn sample(ust: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Unclocked {
             domain: 7,
             incarnation: 3,
             minimum_period_usec: 16_667,
@@ -13,7 +13,7 @@ fn sample(ust: u64) -> crate::XPresentClockSample {
     }
 }
 
-fn bind(f: &Fixture, request: TransactionId, sample: crate::XPresentClockSample) -> bool {
+fn bind(f: &Fixture, request: TransactionId, sample: crate::AuthorityPresentClockSample) -> bool {
     f.broker
         .present_clock_router()
         .bind_admission_with_time(request, sample, None, || sample.ust)
@@ -105,7 +105,7 @@ fn unclocked_pixmap_completes_at_retirement_with_plateau_and_independent_idle() 
                 transaction,
                 (116_667, 999),
                 std::iter::empty(),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None,
             )
             .unwrap();
@@ -127,7 +127,7 @@ fn unclocked_pixmap_completes_at_retirement_with_plateau_and_independent_idle() 
                     transaction,
                     (133_334, 1000),
                     std::iter::empty(),
-                    XPresentCompletionMode::Copy,
+                    AuthorityPresentCompletionMode::Copy,
                     None
                 )
                 .unwrap()
@@ -234,7 +234,7 @@ fn service_clock_is_read_once_under_runtime_after_a_concurrent_bind() {
     // returns the stale value, then three collisions lose the binding.
     for initial in [
         sample(200_000),
-        crate::XPresentClockSample::background(200_000),
+        crate::AuthorityPresentClockSample::background(200_000),
     ] {
         let f = fixture();
         let request = prepare_notify(&f, 94, 1_000_000, 0, 0);
@@ -264,7 +264,7 @@ fn service_clock_is_read_once_under_runtime_after_a_concurrent_bind() {
         assert!(bind(
             &f,
             next,
-            crate::XPresentClockSample {
+            crate::AuthorityPresentClockSample {
                 ust: 200_001,
                 ..initial
             }
@@ -311,7 +311,7 @@ fn queued_unclocked_fence_loss_releases_pixels_and_reports_skip_idle_once() {
         XClientEvent::PresentIdleNotify { .. }
     ));
     assert!(
-        matches!(f._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { mode, msc: 0, .. } if mode == XPresentCompletionMode::Skip as u8)
+        matches!(f._channels.protocol.try_recv().unwrap(), XClientEvent::PresentCompleteNotify { mode, msc: 0, .. } if mode == AuthorityPresentCompletionMode::Skip as u8)
     );
     assert!(f._channels.protocol.try_recv().is_err());
     {
@@ -371,7 +371,7 @@ fn unclocked_full_updates_do_not_scrap_a_fence_blocked_request() {
                 transaction,
                 (ust, 999),
                 std::iter::empty(),
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 None,
             )
             .unwrap();

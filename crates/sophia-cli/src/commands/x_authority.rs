@@ -1,10 +1,14 @@
 use super::prelude::*;
+use sophia_protocol::AuthorityClientSurfaceRoutes;
+use sophia_protocol::AuthorityInputDeliveryId;
+use sophia_protocol::AuthorityPresentCompletionMode;
+use sophia_protocol::{
+    AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlOutcome,
+    AuthorityInputDeliveryOutcome,
+};
 use sophia_x_authority::{
-    XAuthorityClientControlCommand, XAuthorityClientInputEvent, XAuthorityClientSurfaceRoutes,
-    XAuthorityControlCommand, XAuthorityControlOutcome, XAuthorityInputDeliveryId,
-    XAuthorityInputDeliveryOutcome, XPresentCompletionMode, XServerFrontendConfig,
-    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
-    XServerFrontendRouteBroker, XServerFrontendServiceCommand,
+    XAuthorityClientInputEvent, XServerFrontendConfig, XServerFrontendRenderDeviceError,
+    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker, XServerFrontendServiceCommand,
     run_x_server_frontend_routed_until_stopped,
     run_x11_core_socket_server_once_config_traced_with_idle_timeout,
     run_x11_core_socket_server_once_session_channels,

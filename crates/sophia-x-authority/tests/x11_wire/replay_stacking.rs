@@ -40,7 +40,7 @@ fn replayed_variant(fixture: &mut InferiorsFixture, toplevel: u32, transaction: 
         .apply_surface_raster_requirements(TransactionId::from_raw(transaction), &requirement)
         .unwrap();
     let response = expect_satisfied_raster(outcome, "the journal must replay");
-    let [XAuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
+    let [AuthorityCpuBufferUpdate::Replace(store)] = response.cpu_buffer_updates.as_slice() else {
         panic!("one derived replacement: {:?}", response.cpu_buffer_updates.len());
     };
     assert_eq!(store.size, Size { width: 30, height: 30 });

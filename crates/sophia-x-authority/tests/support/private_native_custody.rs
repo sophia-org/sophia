@@ -24,7 +24,7 @@ fn press_key_into_inventory(
             **pending = Some(PrivateDeliveryCustody::new(
                 order,
                 recovery
-                    .completion_for(XAuthorityInputDeliveryId::from_raw(id))
+                    .completion_for(AuthorityInputDeliveryId::from_raw(id))
                     .unwrap(),
             ));
             assert!(pending.as_ref().unwrap().completion.is_some());
@@ -88,7 +88,7 @@ fn pending_key_custody_survives_interruption_without_a_local_hold_transfer() {
     assert_eq!(emission.incarnation(), Some(incarnation));
     assert_eq!(
         emission.delivery(),
-        Some(XAuthorityInputDeliveryId::from_raw(8801))
+        Some(AuthorityInputDeliveryId::from_raw(8801))
     );
     assert!(held.take_press_emission().is_none());
     assert_eq!(held.status(), Status::Held);
@@ -219,11 +219,11 @@ fn key_native_custody_carries_both_events_and_only_its_source_proof() {
     assert_eq!(press.incarnation(), released.incarnation());
     assert_eq!(
         press.delivery(),
-        Some(XAuthorityInputDeliveryId::from_raw(8811))
+        Some(AuthorityInputDeliveryId::from_raw(8811))
     );
     assert_eq!(
         released.delivery(),
-        Some(XAuthorityInputDeliveryId::from_raw(8812))
+        Some(AuthorityInputDeliveryId::from_raw(8812))
     );
     assert!(native.take_press_emission().is_none());
     assert!(native.take_release_emission().is_none());

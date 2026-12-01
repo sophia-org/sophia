@@ -382,6 +382,35 @@ unchanged, including the all-profile gate; the application frontend document
 describes the contract as the single seam into Engine; no trait is added and
 no third-party path is opened in process.
 
+### Progress, November 30
+
+The changes through `2b26a6b35` on master move the listed records into
+`sophia_protocol::authority` and makes the X authority import them. The
+Session's run loop now holds the frontend through concrete handles for service
+commands, client control, routed input, raster demand, explicit pointer grabs,
+the present clock and presentation outcomes; the X routers, bridge and
+recovery ledger stay in `sophia-x-authority`. The
+[application frontend document](../../sophia-9p-authority.md#the-authority-contract)
+describes the contract. No trait was added.
+
+The native-input profile passed 40 of 40 cases and XTEST passed 44 of 44.
+XTS5 selected-core met all 99 manifested expectations (76 passed and 23
+declared) against checkout `6cf94400`. x11bench was not supplied. The
+default offline workspace tests also passed on the reviewed head. Gate
+outputs are in `.artifacts/x11-profile-2b26a6b3-xts-t321/`. Per-slice
+receipts in `~/.local/state/sophia/t321/` retain the earlier display
+collision and the byte-count assertion that sampled before ring cutover.
+
+The task stays open on two clauses. The injection policy keeps its X types:
+each policy now installs itself from an X adapter module, and the contract
+itself waits for t320. The run loop still names `XCoreKeyboardMapper` and
+`XkbKeymapSnapshot` where it builds routed key events; a neutral keymap record
+needs its own design. X bootstrap (frontend configuration, the route broker,
+admission and render-device providers, setup errors) and the private input
+service remain X-named by intent. Two wire-level items also remain: the
+Present wire timing counters printed in the service log, and the diagnostics
+downcast that labels two X route errors.
+
 ## t317
 
 The [foundation checkpoint](../investigations/etyvymxi-authenticated-attach-transport-state-and-factotum-handoff.md#reproducible-foundation-checkpoint)

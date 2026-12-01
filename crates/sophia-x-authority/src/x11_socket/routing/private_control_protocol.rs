@@ -229,7 +229,7 @@ fn control_generation_pending(
 impl XServerFrontendRouteRegistry {
     fn route_control_protocol(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         event: XClientEvent,
         execution: Option<&Arc<Mutex<PrivateControlExecution>>>,
     ) -> Result<(), XServerFrontendRouteError> {

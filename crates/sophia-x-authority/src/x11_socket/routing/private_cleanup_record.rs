@@ -82,27 +82,27 @@ struct PrivateCleanupRecord {
     ordered_gate: Arc<PrivateHandoverGate>,
     connection_state: Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
     input_recovery: InputRecovery,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     /// The completion registry this client's control is answered through,
     /// when the instance is private. Held so that losing the registration is
     /// an edge this client's control records are told about, rather than one
     /// that quietly leaves them waiting for a writer that has gone.
     control_completion: Arc<std::sync::OnceLock<ControlCompletionRegistry>>,
-    clients: Arc<Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>>,
+    clients: Arc<Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>>,
     surfaces: Arc<Mutex<BTreeMap<SurfaceId, XServerFrontendSurfaceRoute>>>,
     focused_surface: Arc<Mutex<Option<XServerFrontendSurfaceRoute>>>,
     window_parents:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), XResourceId>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XResourceId>>>,
     core_event_subscriptions:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), u32>>>,
-    randr_subscriptions: Arc<Mutex<BTreeMap<XServerFrontendClientId, (XResourceId, u16)>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), u32>>>,
+    randr_subscriptions: Arc<Mutex<BTreeMap<AuthorityClientId, (XResourceId, u16)>>>,
     /// Selections a client watches, keyed by the window it named when it
     /// subscribed. One client may watch several selections, and the same
     /// selection through different windows, so the window is part of the key
     /// rather than a value that the next subscription overwrites.
     xfixes_selection_subscriptions: XFixesSelectionSubscriptions,
     present_subscriptions:
-        Arc<Mutex<BTreeMap<(XServerFrontendClientId, XResourceId), XPresentSubscription>>>,
+        Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XPresentSubscription>>>,
     pending_presentations: Arc<XPendingPresentRegistry>,
     frozen_input: Arc<Mutex<VecDeque<XDeferredRoutedInput>>>,
     /// This connection's right to its client number.
@@ -147,7 +147,7 @@ impl PrivateCleanupRecord {
     #[allow(clippy::too_many_arguments)]
     fn prepared_for(
         registry: &XServerFrontendRouteRegistry,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         continuation: Option<PrivateOrderedContinuationSlot>,
         home: Arc<PrivateOrderedHome>,
         gate: Arc<PrivateHandoverGate>,
@@ -517,7 +517,7 @@ impl PrivateCleanupRecord {
         match self.input_recovery.disconnect_exact(
             self.client,
             &self.connection_state,
-            XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            AuthorityInputDeliveryOutcome::ClientDisconnected,
             None,
         ) {
             Ok(true) => {}
@@ -591,7 +591,7 @@ impl PrivateCleanupRecord {
             if self
                 .input_recovery
                 .finish(self.client, route.route.delivery,
-                    XAuthorityInputDeliveryOutcome::ClientDisconnected)
+                    AuthorityInputDeliveryOutcome::ClientDisconnected)
                 .is_err()
             {
                 established = false;

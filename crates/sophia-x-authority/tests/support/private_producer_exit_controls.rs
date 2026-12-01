@@ -49,7 +49,7 @@ fn review_producers_close_during_loop_exit(channel_lost: bool) {
             &lease,
             button_to(
                 SurfaceId::new(1, 1),
-                XAuthorityInputDeliveryId::from_raw(99501),
+                AuthorityInputDeliveryId::from_raw(99501),
                 272,
                 true,
             ),
@@ -59,9 +59,9 @@ fn review_producers_close_during_loop_exit(channel_lost: bool) {
     let command = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(99502),
                     surface: SurfaceId::new(1, 1),
                 },
@@ -176,9 +176,9 @@ fn review_ordinary_stop_closes_admission_before_reporting_cancellation() {
     let accepted = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(99530),
                     surface,
                 },
@@ -260,7 +260,7 @@ fn producers_close_with_egress_already_cancelled(channel_lost: bool) {
         .submit(
             &lease,
             configure(
-                XServerFrontendClientId::from_raw(9000),
+                AuthorityClientId::from_raw(9000),
                 SurfaceId::new(9000, 1),
                 99540,
             ),

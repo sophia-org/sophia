@@ -167,7 +167,7 @@ impl PersistentLiveLayout {
                 .ok_or("live WM configure has no X11 client route for its surface")?;
             session_controls
                 .enqueue(
-                    XAuthorityClientControlCommand { client, command },
+                    AuthorityClientControlCommand { client, command },
                     Instant::now(),
                 )
                 .map_err(|error| {
@@ -190,9 +190,9 @@ impl PersistentLiveLayout {
                 .ok_or("live WM presentation state has no X11 client route")?;
             session_controls
                 .enqueue(
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client,
-                        command: XAuthorityControlCommand::SetPresentationState {
+                        command: AuthorityControlCommand::SetPresentationState {
                             transaction: proposal.transaction,
                             surface: *surface,
                             state,

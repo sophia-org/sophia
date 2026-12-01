@@ -5,7 +5,11 @@
 //! Then run this ignored test with `SOPHIA_QT_WHEEL_PROBE=/tmp/qt-wheel`.
 #![cfg(unix)]
 
-use sophia_protocol::{DeviceId, InputEventKind, NamespaceId, Point, RoutedInputRequest, SeatId};
+use sophia_protocol::{
+    AuthorityInputDeliveryId, AuthorityInputDeliveryOutcome, AuthorityRoutedInput,
+    AuthorityRoutedInputMode, AuthorityRoutedInputOrigin, DeviceId, InputEventKind, NamespaceId,
+    Point, RoutedInputRequest, SeatId,
+};
 use sophia_x_authority::*;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
@@ -167,7 +171,7 @@ fn real_qt_receives_scroll_and_single_click_through_the_frontend_writer() {
             }
         }
         for delivery in delivered.try_iter() {
-            assert_eq!(delivery.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+            assert_eq!(delivery.outcome, AuthorityInputDeliveryOutcome::Flushed);
             flushed += 1;
         }
         while let Ok(line) = received_lines.try_recv() {
@@ -201,7 +205,7 @@ fn real_qt_receives_scroll_and_single_click_through_the_frontend_writer() {
                 "unexpected duplicate Qt input acknowledgement"
             );
             input
-                .send(XAuthorityRoutedInput {
+                .send(AuthorityRoutedInput {
                     request: RoutedInputRequest {
                         serial: sent as u64 + 1,
                         seat: SeatId::from_raw(1),
@@ -213,9 +217,9 @@ fn real_qt_receives_scroll_and_single_click_through_the_frontend_writer() {
                         kind: events[sent],
                     },
                     route_lease: None,
-                    delivery: Some(XAuthorityInputDeliveryId::from_raw(sent as u64 + 1)),
-                    mode: XAuthorityRoutedInputMode::Deliver,
-                    origin: XAuthorityRoutedInputOrigin::Physical,
+                    delivery: Some(AuthorityInputDeliveryId::from_raw(sent as u64 + 1)),
+                    mode: AuthorityRoutedInputMode::Deliver,
+                    origin: AuthorityRoutedInputOrigin::Physical,
                 })
                 .unwrap();
             sent += 1;

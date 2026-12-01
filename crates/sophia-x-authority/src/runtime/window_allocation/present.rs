@@ -19,7 +19,7 @@ impl XAuthorityRuntime {
     pub(crate) fn claim_present_reallocation(
         &mut self,
         subject: XPresentAllocationSubject,
-        comparison: crate::XPresentLayoutComparison,
+        comparison: crate::AuthorityLayoutComparison,
     ) -> bool {
         if !self.compare_present_layout(subject, comparison) {
             return false;
@@ -44,7 +44,7 @@ impl XAuthorityRuntime {
         client_id: u64,
         window: crate::XResourceId,
         pixmap: crate::XResourceId,
-        present: &crate::XAuthorityPresentSubmission,
+        present: &crate::AuthorityPresentSubmission,
     ) -> Option<XPresentAllocationSubject> {
         let descriptor = self.dri3_pixmap_descriptor(namespace, pixmap).ok()?;
         let (root, surface, x, y) = self
@@ -72,7 +72,7 @@ impl XAuthorityRuntime {
     pub(crate) fn compare_present_layout(
         &self,
         subject: XPresentAllocationSubject,
-        comparison: crate::XPresentLayoutComparison,
+        comparison: crate::AuthorityLayoutComparison,
     ) -> bool {
         if comparison.surface != subject.published_surface
             || comparison.buffer != subject.buffer

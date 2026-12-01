@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 /// A closure that mutates a batch before it is merged, so a test can block
 /// one merge without spelling the boxed closure type at every use.
-type BatchBlocker = Box<dyn Fn(&mut XAuthorityObservedTransactionBatch)>;
+type BatchBlocker = Box<dyn Fn(&mut AuthorityObservedTransactionBatch)>;
 
-fn content_batch(transaction: u64) -> XAuthorityObservedTransactionBatch {
+fn content_batch(transaction: u64) -> AuthorityObservedTransactionBatch {
     let mut batch = wm_update_coordinator_batch(TransactionId::from_raw(transaction));
     batch
         .cpu_buffer_updates
@@ -19,11 +19,11 @@ fn content_batch(transaction: u64) -> XAuthorityObservedTransactionBatch {
     batch
 }
 
-fn cpu_buffer_replacement(handle: u64) -> sophia_x_authority::XAuthorityCpuBufferUpdate {
-    sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(
-        sophia_x_authority::XAuthorityCpuBufferSnapshot {
+fn cpu_buffer_replacement(handle: u64) -> sophia_protocol::AuthorityCpuBufferUpdate {
+    sophia_protocol::AuthorityCpuBufferUpdate::Replace(
+        sophia_protocol::AuthorityCpuBufferSnapshot {
             handle,
-            drawable: sophia_x_authority::XResourceId::new(handle, 1),
+            drawable: sophia_protocol::AuthorityLocalId::new(handle, 1),
             size: Size {
                 width: 2,
                 height: 2,

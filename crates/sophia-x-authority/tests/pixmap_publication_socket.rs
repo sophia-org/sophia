@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 
+use sophia_protocol::AuthorityDmaBufImportFormat;
 use sophia_protocol::{
     BufferHandle, ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance,
     DRM_FORMAT_ARGB8888, DmaBufDescriptor, DmaBufPlaneDescriptor, NamespaceCapabilities,
@@ -242,8 +243,8 @@ impl XServerFrontendRenderDeviceProvider for Provider {
             .map(OwnedFd::from)
             .map_err(|_| XServerFrontendRenderDeviceError::OpenFailed)
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
-        vec![XServerFrontendDmaBufImportFormat {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
+        vec![AuthorityDmaBufImportFormat {
             format: DRM_FORMAT_ARGB8888,
             modifiers: vec![0],
         }]

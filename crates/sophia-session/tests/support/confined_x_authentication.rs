@@ -1,7 +1,7 @@
 //! Ordinary Xauthority lookup across the real confined launch and X frontend.
 use super::LiveXAuthorityFile;
 use crate::live_session::x_frontend::LiveXAdmissionPolicy;
-use sophia_protocol::{NamespaceCapabilities, NamespaceProfile};
+use sophia_protocol::{AuthorityListenerId, NamespaceCapabilities, NamespaceProfile};
 use sophia_runtime::{ConfinedXApplicationLaunch, NamespaceRegistry};
 use sophia_x_authority::*;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -144,8 +144,8 @@ fn confined_cookie_lookup_reaches_the_group_frontend() {
         launch_origins: Default::default(),
         registry: registry.clone(),
         namespaces: [
-            (XServerFrontendListenerId::PRIMARY, shared.id),
-            (XServerFrontendListenerId(7), confined.id),
+            (AuthorityListenerId::PRIMARY, shared.id),
+            (AuthorityListenerId(7), confined.id),
         ]
         .into(),
         session_user_id: rustix::process::geteuid().as_raw(),
@@ -155,7 +155,7 @@ fn confined_cookie_lookup_reaches_the_group_frontend() {
         .with_setup_authorization(XServerFrontendSetupAuthorization::MitMagicCookie(cookie))
         .with_admission_policy(policy)
         .with_listener(
-            XServerFrontendListenerId(7),
+            AuthorityListenerId(7),
             group.join(format!("X{display}")),
             confined,
         )

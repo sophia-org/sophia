@@ -43,7 +43,7 @@ fn visible_unsupported_head_binds_unclocked_while_hidden_still_binds_fake() {
             if visible {
                 unclocked_source(clock())
             } else {
-                XPresentClockSource::Fake
+                AuthorityPresentClockSource::Fake
             }
         );
         assert_eq!(sample.msc, 0);
@@ -118,7 +118,7 @@ fn inactive_or_failed_queries_never_claim_an_active_unclocked_head() {
             .unwrap();
         assert_eq!(
             frontend.bound.borrow()[0].1.source,
-            XPresentClockSource::Fake
+            AuthorityPresentClockSource::Fake
         );
     }
 }

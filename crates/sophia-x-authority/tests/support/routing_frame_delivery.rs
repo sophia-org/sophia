@@ -126,7 +126,7 @@ fn a_departed_recipient_is_a_failed_recipient_not_a_failed_server() {
 
 #[test]
 fn one_terminal_step_disposes_one_entry_and_charges_for_it() {
-    let client = XServerFrontendClientId(1601);
+    let client = AuthorityClientId::from_raw(1601);
     let surface = SurfaceId::new(1601, 1);
         let PreparedOrderedFixture {
         keeper,
@@ -148,7 +148,7 @@ fn one_terminal_step_disposes_one_entry_and_charges_for_it() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(16011),
+            AuthorityInputDeliveryId::from_raw(16011),
             272,
             true,
         ))
@@ -156,7 +156,7 @@ fn one_terminal_step_disposes_one_entry_and_charges_for_it() {
     second
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(16012),
+            AuthorityInputDeliveryId::from_raw(16012),
             273,
             true,
         ))
@@ -245,7 +245,7 @@ fn one_terminal_step_disposes_one_entry_and_charges_for_it() {
 
 #[test]
 fn a_refused_entry_advancing_is_a_step_with_nothing_to_report() {
-    let client = XServerFrontendClientId(1603);
+    let client = AuthorityClientId::from_raw(1603);
     let surface = SurfaceId::new(1603, 1);
     let mut fixture = ordered_ingress_fixture(client, surface);
     // A routed input without a reservation is an operation the ordered path
@@ -254,7 +254,7 @@ fn a_refused_entry_advancing_is_a_step_with_nothing_to_report() {
         .private
         .submit(&fixture._keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(16031),
+            AuthorityInputDeliveryId::from_raw(16031),
             272,
             true,
         ))
@@ -293,14 +293,14 @@ fn a_refused_entry_advancing_is_a_step_with_nothing_to_report() {
 
 #[test]
 fn a_refused_charge_leaves_the_entry_where_it_was() {
-    let client = XServerFrontendClientId(1604);
+    let client = AuthorityClientId::from_raw(1604);
     let surface = SurfaceId::new(1604, 1);
     let mut fixture = ordered_ingress_fixture(client, surface);
     fixture
         .ingress
         .submit(&fixture._keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(1604),
+            AuthorityInputDeliveryId::from_raw(1604),
             272,
             true,
         ))
@@ -422,7 +422,7 @@ fn a_writer_answers_through_the_one_authority_that_owns_the_answer() {
     // EVERY ACCOUNT AGREES. The cell, the ledger's own ticket, and the
     // ordinary observer.
     let answer = cell.answer().expect("the cell carries the adjudicated answer");
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert_eq!(answer.delivery, delivery);
     assert_eq!(answer.client, client);
     let notified = receipts
@@ -504,8 +504,8 @@ fn two_answerable_capsules(
     PrivateEndpointIdentity,
     InputRecovery,
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (one, two, endpoint) =
         private_native_tests::emissions_for_one_writer_fixture(first, second);
@@ -542,7 +542,7 @@ fn answerable_capsule(
     XAuthorityOrderedDelivery,
     PrivateEndpointIdentity,
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (mut capsule, endpoint) = capsule_and_endpoint(delivery);
     let id = capsule.delivery();
@@ -564,9 +564,9 @@ fn an_adjudication_reports_what_the_authority_did_with_it() {
     // was called said an answer had been recorded when it had been silently
     // declined; reporting failure for an admission already answered stranded
     // a writer that had done everything asked of it.
-    let delivery = XAuthorityInputDeliveryId::from_raw(17401);
-    let client = XServerFrontendClientId(17401);
-    let other = XServerFrontendClientId(17402);
+    let delivery = AuthorityInputDeliveryId::from_raw(17401);
+    let client = AuthorityClientId::from_raw(17401);
+    let other = AuthorityClientId::from_raw(17402);
     let (recovery, _receipts) = claim_fixture(delivery);
     recovery.register(client, None).unwrap();
     assert!(
@@ -582,7 +582,7 @@ fn an_adjudication_reports_what_the_authority_did_with_it() {
     // decline is reported as a refusal rather than as a recorded answer.
     let foreign = finalizer_from_held(&recovery, &completion, delivery, other);
     assert_eq!(
-        foreign.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        foreign.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Refused,
         "an answer the authority declined is not an answer it recorded"
     );
@@ -594,18 +594,18 @@ fn an_adjudication_reports_what_the_authority_did_with_it() {
     // The right one is recorded.
     let own = finalizer_from_held(&recovery, &completion, delivery, client);
     assert_eq!(
-        own.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        own.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Answered
     );
     assert_eq!(
         completion.answer().map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
 
     // Asked again, it is already answered -- not refused. A writer told
     // otherwise would hold a finished delivery for ever.
     assert_eq!(
-        own.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        own.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::AlreadyAnswered,
         "an admission that already has its answer owes nothing further"
     );
@@ -617,9 +617,9 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
     // somebody else's: with an earlier cancellation held under a claim, a
     // wrong-client answer was reported as Deferred and a writer took that as
     // permission to retire a delivery nothing had accepted.
-    let delivery = XAuthorityInputDeliveryId::from_raw(17501);
-    let client = XServerFrontendClientId(17501);
-    let other = XServerFrontendClientId(17502);
+    let delivery = AuthorityInputDeliveryId::from_raw(17501);
+    let client = AuthorityClientId::from_raw(17501);
+    let other = AuthorityClientId::from_raw(17502);
     let (recovery, receipts) = claim_fixture(delivery);
     recovery.register(client, None).unwrap();
     assert!(recovery.bind(Some(delivery), client).unwrap());
@@ -632,7 +632,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
         .finish(
             client,
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::EpochRevoked,
+            AuthorityInputDeliveryOutcome::EpochRevoked,
         )
         .expect("the cancellation is offered");
     assert!(
@@ -648,7 +648,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
 
     // THE OFFER IS REJECTED, and the older held cancellation is not its fate.
     assert_eq!(
-        foreign.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        foreign.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Refused,
         "a declined offer is refused, whatever else is held for this delivery"
     );
@@ -664,7 +664,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
         .expect("the held cancellation stands once the claim resolves");
     assert_eq!(
         published.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked,
+        AuthorityInputDeliveryOutcome::EpochRevoked,
         "the rejected Flushed never displaced it"
     );
     assert_eq!(published.client, client);
@@ -767,7 +767,7 @@ fn a_recipient_that_will_not_take_its_bytes_ends_the_connection_before_returning
     };
     assert_eq!(
         outcome,
-        XAuthorityInputDeliveryOutcome::WriteFailed,
+        AuthorityInputDeliveryOutcome::WriteFailed,
         "a send that failed is a writer fact, not a recipient settlement"
     );
     assert!(
@@ -806,7 +806,7 @@ fn a_taken_delivery_lands_where_it_will_be_answered_for() {
     assert_eq!(held.delivery().client(), client);
     assert_eq!(
         held.delivery().delivery(),
-        XAuthorityInputDeliveryId::from_raw(17011),
+        AuthorityInputDeliveryId::from_raw(17011),
         "the capsule itself is held, not parts copied out of it"
     );
     assert_eq!(held.frame_index(), 0);
@@ -830,7 +830,7 @@ fn a_taken_delivery_lands_where_it_will_be_answered_for() {
             .expect("still held")
             .delivery()
             .delivery(),
-        XAuthorityInputDeliveryId::from_raw(17011),
+        AuthorityInputDeliveryId::from_raw(17011),
         "and the one in hand is untouched"
     );
 

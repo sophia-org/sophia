@@ -1,3 +1,6 @@
+use sophia_protocol::{
+    AuthorityDmaBufImportFormat, AuthorityListenerId, AuthorityRenderDeviceIdentity,
+};
 use std::os::fd::OwnedFd;
 
 use sophia_input_authority::InstanceId;
@@ -5,20 +8,6 @@ use sophia_protocol::{
     BufferHandle, ClientAdmissionContext, ClientAuthenticationMethod, DmaBufDescriptor, Point,
     Rect, Size, SurfaceId,
 };
-
-/// Monotonically assigned identity for one live X11 client connection.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct XServerFrontendClientId(pub(crate) u64);
-
-impl XServerFrontendClientId {
-    pub const fn from_raw(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    pub const fn raw(self) -> u64 {
-        self.0
-    }
-}
 
 #[derive(Clone, Eq, PartialEq, Default)]
 pub enum XServerFrontendSetupAuthorization {
@@ -108,17 +97,9 @@ pub struct XServerFrontendPeerCredentials {
     pub group_id: u32,
 }
 
-/// Transport provenance assigned by the frontend owner, never by an X client.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct XServerFrontendListenerId(pub u32);
-
-impl XServerFrontendListenerId {
-    pub const PRIMARY: Self = Self(0);
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XServerFrontendAdmissionRequest {
-    pub listener: XServerFrontendListenerId,
+    pub listener: AuthorityListenerId,
     pub peer_credentials: Option<XServerFrontendPeerCredentials>,
     /// Existing transport provenance. TrustedLocal in mixed private mode is
     /// not an input grant; only verified_private_input carries named evidence.
@@ -292,32 +273,16 @@ impl core::fmt::Display for XServerFrontendRenderDeviceError {
 
 impl std::error::Error for XServerFrontendRenderDeviceError {}
 
-/// Cached explicit import layouts measured on the provider's fixed device.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct XServerFrontendDmaBufImportFormat {
-    pub format: u32,
-    pub modifiers: Vec<u64>,
-}
-
-/// Exact render-node identity after the backend has normalized card to render.
-/// Equality is conservative evidence; a device number alone is not sufficient.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XRenderDeviceIdentity {
-    pub device: u64,
-    pub inode: u64,
-    pub device_number: u64,
-}
-
 pub trait XServerFrontendRenderDeviceProvider: Send + Sync + 'static {
     /// Captured during bundle construction, outside authority locks.
-    fn render_device_identity(&self) -> Option<XRenderDeviceIdentity> {
+    fn render_device_identity(&self) -> Option<AuthorityRenderDeviceIdentity> {
         None
     }
 
     fn open_render_device_fd(&self) -> Result<OwnedFd, XServerFrontendRenderDeviceError>;
 
     /// Returns cached measurements; this callback must not perform GPU work.
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
         Vec::new()
     }
 }
@@ -441,7 +406,7 @@ pub struct XServerFrontendPixmapPatch {
 /// Pixels to publish into a provider-owned pixmap backing.
 ///
 /// Bounded by the limits the CPU patch path already enforces:
-/// `X_AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS` rectangles and
+/// `AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS` rectangles and
 /// `X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES` in total.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XServerFrontendPixmapUpdate {

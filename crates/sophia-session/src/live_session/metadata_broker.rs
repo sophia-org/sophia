@@ -11,7 +11,7 @@ use sophia_runtime::broker_files::{BrokerFileListener, SOPHIA_BROKER_9P_SOCKET_E
 /// the broker; raw X properties never enter this process boundary.
 pub(super) struct LiveMetadataBroker {
     supervisor: ProcessSupervisor,
-    driver: BrokerFileDriver<sophia_x_authority::XServerFrontendClientId>,
+    driver: BrokerFileDriver<sophia_protocol::AuthorityClientId>,
     // Includes surfaces retired before admission, which never enter the broker.
     retired: BTreeSet<SurfaceId>,
     connection_epoch: u64,
@@ -106,7 +106,7 @@ impl LiveMetadataBroker {
 
     pub(super) fn drain_candidates(
         &mut self,
-        receiver: &Receiver<sophia_x_authority::XAuthorityClientMetadataCandidate>,
+        receiver: &Receiver<sophia_protocol::AuthorityClientMetadataCandidate>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         loop {
             match receiver.try_recv() {
@@ -121,10 +121,10 @@ impl LiveMetadataBroker {
 
     pub(super) fn admit_surface(
         &mut self,
-        client: sophia_x_authority::XServerFrontendClientId,
+        client: sophia_protocol::AuthorityClientId,
         surface: SurfaceId,
         profile: NamespaceProfile,
-    ) -> Result<Option<XAuthorityClientControlCommand>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<AuthorityClientControlCommand>, Box<dyn std::error::Error>> {
         if self.retired.contains(&surface) {
             return Ok(None);
         }
@@ -150,9 +150,9 @@ impl LiveMetadataBroker {
         if rule.surface != surface {
             return Err("metadata broker returned a rule for another surface".into());
         }
-        Ok(Some(XAuthorityClientControlCommand {
+        Ok(Some(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::PublishMetadataRule {
+            command: AuthorityControlCommand::PublishMetadataRule {
                 transaction: TransactionId::from_raw(request),
                 surface,
                 rule,
@@ -162,7 +162,7 @@ impl LiveMetadataBroker {
 
     pub(super) fn apply_candidate(
         &mut self,
-        delivery: sophia_x_authority::XAuthorityClientMetadataCandidate,
+        delivery: sophia_protocol::AuthorityClientMetadataCandidate,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.retired.contains(&delivery.candidate.surface) {
             return Ok(());

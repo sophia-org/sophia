@@ -22,7 +22,7 @@ mod private_keyboard_preparation {
         selections: XCoreEventSelectionState,
         authority: crate::XInputAuthorityState,
         runtime: XAuthorityRuntime,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     }
 
     impl Fixture {
@@ -30,7 +30,7 @@ mod private_keyboard_preparation {
             let (common, issuer, _) = private_authority();
             let namespace = NamespaceId::from_raw(64);
             let identity = common.authority_identity(&issuer).unwrap();
-            let client = XServerFrontendClientId::from_raw(7);
+            let client = AuthorityClientId::from_raw(7);
             let mut selections = XCoreEventSelectionState::default();
             selections
                 .bind_private_origin(PrivateAppliedSelectionOrigin {
@@ -348,7 +348,7 @@ mod private_keyboard_preparation {
         assert!(matches!(f.prepare(38, 0), Err(R::FocusNotApplied)));
         f.focus(Some(window(1)));
         let mut origin = f.selections.private_origin.unwrap();
-        origin.client = XServerFrontendClientId::from_raw(8);
+        origin.client = AuthorityClientId::from_raw(8);
         f.selections.private_origin = Some(origin);
         assert!(matches!(
             f.prepare(38, 0),

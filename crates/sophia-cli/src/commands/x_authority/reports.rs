@@ -119,7 +119,7 @@ struct XAuthorityExternalProbeSmokeReport {
     #[cfg_attr(not(feature = "native-session-base"), allow(dead_code))]
     observed_transactions: Vec<SurfaceTransaction>,
     #[cfg_attr(not(feature = "native-session-base"), allow(dead_code))]
-    observed_cpu_buffers: Vec<XAuthorityCpuBufferSnapshot>,
+    observed_cpu_buffers: Vec<AuthorityCpuBufferSnapshot>,
 }
 
 #[cfg(feature = "native-session-base")]
@@ -130,7 +130,7 @@ pub(crate) struct XAuthorityTerminalRenderProof {
     pub transactions: usize,
     pub runtime_committed: u64,
     pub runtime_surfaces: u64,
-    pub cpu_buffers: Vec<XAuthorityCpuBufferSnapshot>,
+    pub cpu_buffers: Vec<AuthorityCpuBufferSnapshot>,
     pub authority_batches: Vec<AuthorityTransactionIntake>,
 }
 

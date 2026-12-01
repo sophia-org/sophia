@@ -89,7 +89,7 @@ struct XPresentCadenceSummary {
 }
 
 struct XPresentSessionObserver {
-    router: XServerFrontendProtocolRouter,
+    router: x_frontend::presentation::FrontendPresentation,
     displayed_cadence: XPresentCadence,
     diagnostic_events: bool,
     visual_progress_events: bool,
@@ -132,7 +132,7 @@ impl XPresentSessionObserver {
         self.complete_direct
     }
 
-    fn new(router: XServerFrontendProtocolRouter) -> Self {
+    fn new(router: x_frontend::presentation::FrontendPresentation) -> Self {
         let aggregate_progress =
             std::env::var_os("SOPHIA_LIVE_SESSION_PRESENT_AGGREGATE").is_some();
         Self {
@@ -169,7 +169,7 @@ impl XPresentSessionObserver {
             &LiveProductionVisualRuntime,
             &sophia_backend_live::LivePresentFeedbackOutcome,
         )
-            -> Option<(TransactionId, sophia_x_authority::XPresentLayoutComparison)>,
+            -> Option<(TransactionId, sophia_protocol::AuthorityLayoutComparison)>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.drain_pending_feedback_observed(runtime, pending, |runtime, outcome| {
             layout.observe_terminal_present_feedback(outcome);
@@ -185,7 +185,7 @@ impl XPresentSessionObserver {
             &LiveProductionVisualRuntime,
             &sophia_backend_live::LivePresentFeedbackOutcome,
         )
-            -> Option<(TransactionId, sophia_x_authority::XPresentLayoutComparison)>,
+            -> Option<(TransactionId, sophia_protocol::AuthorityLayoutComparison)>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         pending.clear();
         runtime.drain_present_feedback_into(pending)?;
@@ -213,15 +213,15 @@ impl XPresentSessionObserver {
         outcome: sophia_backend_live::LivePresentFeedbackOutcome,
         comparison: Option<(
             sophia_protocol::TransactionId,
-            sophia_x_authority::XPresentLayoutComparison,
+            sophia_protocol::AuthorityLayoutComparison,
         )>,
     ) {
         if outcome.idle_fence_triggered {
             self.idle_fence_triggers = self.idle_fence_triggers.saturating_add(1);
         }
-        let clocks = outcome.clocks.evidence().iter().map(|evidence| sophia_x_authority::XPresentRetirementClock {
-            sample: sophia_x_authority::XPresentClockSample {
-                source: sophia_x_authority::XPresentClockSource::Hardware {
+        let clocks = outcome.clocks.evidence().iter().map(|evidence| sophia_protocol::AuthorityPresentRetirementClock {
+            sample: sophia_protocol::AuthorityPresentClockSample {
+                source: sophia_protocol::AuthorityPresentClockSource::Hardware {
                     domain: evidence.sample.source.owner, incarnation: evidence.sample.source.incarnation,
                 },
                 ust: evidence.sample.ust_usec,
@@ -240,11 +240,11 @@ impl XPresentSessionObserver {
                     let mode = match disposition {
                         sophia_backend_live::LivePresentBufferDisposition::Copied => {
                             self.complete_copy = self.complete_copy.saturating_add(1);
-                            XPresentCompletionMode::Copy
+                            AuthorityPresentCompletionMode::Copy
                         }
                         sophia_backend_live::LivePresentBufferDisposition::Retained => {
                             self.complete_flip = self.complete_flip.saturating_add(1);
-                            XPresentCompletionMode::Flip
+                            AuthorityPresentCompletionMode::Flip
                         }
                         // Counted apart from `Retained`. Both report X `Flip`,
                         // but only this one means a client's own buffer went to
@@ -253,21 +253,21 @@ impl XPresentSessionObserver {
                         // number that proves this row.
                         sophia_backend_live::LivePresentBufferDisposition::Flipped => {
                             self.complete_direct = self.complete_direct.saturating_add(1);
-                            XPresentCompletionMode::Flip
+                            AuthorityPresentCompletionMode::Flip
                         }
                         sophia_backend_live::LivePresentBufferDisposition::Skipped => {
                             self.complete_skip = self.complete_skip.saturating_add(1);
-                            XPresentCompletionMode::Skip
+                            AuthorityPresentCompletionMode::Skip
                         }
                     };
                     let comparison = comparison
                         .filter(|(candidate, _)| {
-                            *candidate == transaction && mode == XPresentCompletionMode::Copy
+                            *candidate == transaction && mode == AuthorityPresentCompletionMode::Copy
                         })
                         .map(|(_, comparison)| comparison);
                     match self
                         .router
-                        .route_present_complete_with_evidence(
+                        .complete(
                             transaction, (ust, msc), clocks.clone(), mode, comparison,
                         )
                     {
@@ -277,7 +277,7 @@ impl XPresentSessionObserver {
                             let mode = route.mode;
                             if matches!(
                                 route.layout_comparison,
-                                Some(sophia_x_authority::XPresentLayoutComparisonResult::Matched)
+                                Some(sophia_protocol::AuthorityLayoutComparisonResult::Matched)
                             )
                                 && let Some(comparison) = comparison
                             {
@@ -297,9 +297,9 @@ impl XPresentSessionObserver {
                             if routed
                                 && matches!(
                                     mode,
-                                    XPresentCompletionMode::Copy
-                                        | XPresentCompletionMode::Flip
-                                        | XPresentCompletionMode::SuboptimalCopy
+                                    AuthorityPresentCompletionMode::Copy
+                                        | AuthorityPresentCompletionMode::Flip
+                                        | AuthorityPresentCompletionMode::SuboptimalCopy
                                 )
                             {
                                 self.displayed_cadence.observe(ust);
@@ -322,7 +322,7 @@ impl XPresentSessionObserver {
                 }
                 sophia_backend_live::LivePresentProtocolFeedback::Idle { transaction } => {
                     self.idle = self.idle.saturating_add(1);
-                    match self.router.route_present_idle(transaction) {
+                    match self.router.idle(transaction) {
                         Ok(routed) => {
                             self.idle_routed = self.idle_routed.saturating_add(usize::from(routed));
                             if self.diagnostic_events || self.visual_progress_events {
@@ -391,7 +391,7 @@ impl XPresentSessionObserver {
 }
 
 fn production_authority_batch(
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     released_admission_groups: &[LiveAdmissionAuthorityGroup],
     layout: &PersistentLiveLayout,
 ) -> Result<LiveProductionAuthorityBatch, &'static str> {
@@ -526,7 +526,7 @@ fn production_authority_batch(
 
 fn production_software_present_submission(
     transactions: &[sophia_protocol::SurfaceTransaction],
-    submission: sophia_x_authority::XAuthoritySoftwarePresentSubmission,
+    submission: sophia_protocol::AuthoritySoftwarePresentSubmission,
     layout: &PersistentLiveLayout,
 ) -> Result<sophia_backend_live::LiveProductionSoftwarePresentSubmission, &'static str> {
     let mut candidates = transactions.iter().filter(|transaction| {
@@ -558,7 +558,7 @@ fn production_software_present_submission(
 
 fn production_cpu_buffer_update(
     transactions: &[sophia_protocol::SurfaceTransaction],
-    update: &sophia_x_authority::XAuthorityCpuBufferUpdate,
+    update: &sophia_protocol::AuthorityCpuBufferUpdate,
 ) -> Result<sophia_backend_live::LiveProductionCpuBufferUpdate, &'static str> {
     let mut owners = transactions.iter().filter(|transaction| {
         transaction.content.variants().iter().any(|variant| {
@@ -603,10 +603,10 @@ fn production_authority_group_index(
 }
 
 fn renderer_cpu_buffer_update(
-    update: &sophia_x_authority::XAuthorityCpuBufferUpdate,
+    update: &sophia_protocol::AuthorityCpuBufferUpdate,
 ) -> sophia_backend_live::LiveCpuBufferUpdate {
     match update {
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Replace(buffer) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::Replace(buffer) => {
             sophia_backend_live::LiveCpuBufferUpdate::Replace(
                 sophia_backend_live::LiveCpuBufferSource {
                     pixel_version: None,
@@ -621,7 +621,7 @@ fn renderer_cpu_buffer_update(
                 },
             )
         }
-        sophia_x_authority::XAuthorityCpuBufferUpdate::Patch(patch) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::Patch(patch) => {
             sophia_backend_live::LiveCpuBufferUpdate::Patch(
                 sophia_backend_live::LiveCpuBufferPatch {
                     handle: patch.handle,
@@ -634,7 +634,7 @@ fn renderer_cpu_buffer_update(
                 },
             )
         }
-        sophia_x_authority::XAuthorityCpuBufferUpdate::PatchBatch(batch) => {
+        sophia_protocol::AuthorityCpuBufferUpdate::PatchBatch(batch) => {
             sophia_backend_live::LiveCpuBufferUpdate::PatchBatch(
                 sophia_backend_live::LiveCpuBufferPatchBatch {
                     handle: batch.handle,

@@ -795,14 +795,14 @@ fn a_bounding_shape_clears_what_the_window_presents_outside_it() {
 
 /// The bytes and format of the last shaped presentation an update list
 /// carries, so a test can assert on what actually ships.
-fn shaped_presentation_bytes(updates: &[XAuthorityCpuBufferUpdate]) -> Option<Vec<u8>> {
+fn shaped_presentation_bytes(updates: &[AuthorityCpuBufferUpdate]) -> Option<Vec<u8>> {
     updates.iter().rev().find_map(|update| match update {
-        XAuthorityCpuBufferUpdate::Replace(snapshot)
+        AuthorityCpuBufferUpdate::Replace(snapshot)
             if snapshot.format == X_AUTHORITY_CPU_BUFFER_FORMAT_ARGB8888 =>
         {
             Some(snapshot.bytes.to_vec())
         }
-        XAuthorityCpuBufferUpdate::PatchBatch(batch)
+        AuthorityCpuBufferUpdate::PatchBatch(batch)
             if batch.format == X_AUTHORITY_CPU_BUFFER_FORMAT_ARGB8888 =>
         {
             batch.patches.first().map(|patch| patch.bytes.to_vec())

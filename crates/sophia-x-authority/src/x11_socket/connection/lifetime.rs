@@ -11,7 +11,7 @@
 fn apply_x11_kill_client(
     state: &X11CoreSocketServerState,
     routing: Option<&XServerFrontendRouteRegistry>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     resource: Option<crate::XResourceId>,
     transaction: TransactionId,
     sequence: u16,
@@ -37,7 +37,7 @@ fn apply_x11_kill_client(
         if let Some(routing) = routing {
             routing
                 .input_recovery
-                .disconnect(owner, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+                .disconnect(owner, AuthorityInputDeliveryOutcome::ClientDisconnected)
                 .map_err(|error| {
                     X11SetupSocketError::new(format!(
                         "failed to kill X11 client {}: {error}",
@@ -225,7 +225,7 @@ fn route_x11_save_set_reparents(
 /// execution's lock order. Completed buffer custody still follows feedback.
 #[cfg(unix)]
 fn release_x11_connection_obligations(state: &X11CoreSocketServerState,
-    client: XServerFrontendClientId) -> Result<(), X11SetupSocketError>
+    client: AuthorityClientId) -> Result<(), X11SetupSocketError>
 {
     let mut runtime = state.runtime.lock()
         .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;

@@ -124,7 +124,7 @@ pub(super) fn presented_application_scope(
     descriptor_targets: &[sophia_engine::PresentedChromeTarget],
     descriptor_occlusion: Option<sophia_protocol::Rect>,
     _tab_occlusions: &[sophia_protocol::Rect],
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
 ) -> Option<ApplicationRouteScope> {
     let point = event.global_position?;
     if chrome_occlusion.is_some_and(|rect| point_is_inside_rect(point, rect))
@@ -151,8 +151,8 @@ pub(super) fn presented_application_scope(
 
 pub(super) fn cancel_application_lease(
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     identity: sophia_protocol::ApplicationRouteLeaseIdentity,
     now_msec: u64,
@@ -176,8 +176,8 @@ pub(super) fn cancel_application_lease(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reconcile_lease_presentation(
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
-    sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    client_routes: &AuthorityClientSurfaceRoutes,
+    sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     held: &mut PendingLeaseInput,
     seat: SeatId,
     pointer_output: Option<sophia_protocol::OutputId>,
@@ -237,7 +237,7 @@ pub(super) fn authorize_presented_lease(
     state: &mut ApplicationRouteLeaseState,
     lease: sophia_engine::ApplicationRouteLease,
     event: &sophia_protocol::InputEventPacket,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     scope: ApplicationRouteScope,
     output: sophia_protocol::OutputId,
     revision: u64,
@@ -268,10 +268,10 @@ pub(super) fn authorize_presented_lease(
 pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
     held: &mut PendingLeaseInput,
     state: &mut ApplicationRouteLeaseState,
-    client_routes: &XAuthorityClientSurfaceRoutes,
+    client_routes: &AuthorityClientSurfaceRoutes,
     projections: &[sophia_backend_live::LivePresentedInputProjection],
     sender: &S,
-    release_sender: &dyn SessionSender<XAuthorityRouteLeaseRelease>,
+    release_sender: &dyn SessionSender<AuthorityRouteLeaseRelease>,
     next_delivery: &mut u64,
     now_msec: u64,
     report: &mut PhysicalInputRouteReport,
@@ -366,18 +366,18 @@ pub(super) fn flush_held_lease_input<S: RoutedInputIngress>(
             Some(projection.output),
             projection.epoch,
         )?;
-        let delivery = XAuthorityInputDeliveryId::from_raw(*next_delivery);
+        let delivery = AuthorityInputDeliveryId::from_raw(*next_delivery);
         *next_delivery = next_delivery
             .checked_add(1)
             .ok_or("live-session input delivery ID exhausted")?;
         if !route_bounded_input(
             sender,
-            XAuthorityRoutedInput {
+            AuthorityRoutedInput {
                 request,
                 route_lease,
                 delivery: Some(delivery),
-                mode: XAuthorityRoutedInputMode::Deliver,
-                origin: sophia_x_authority::XAuthorityRoutedInputOrigin::Physical,
+                mode: AuthorityRoutedInputMode::Deliver,
+                origin: sophia_protocol::AuthorityRoutedInputOrigin::Physical,
             },
             sophia_protocol::CapacityClass::Ordered,
             &mut report.ingress_saturation,

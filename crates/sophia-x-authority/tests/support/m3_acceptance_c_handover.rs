@@ -5,7 +5,7 @@
 /// Arm the next handover of this delivery on this origin, once.
 fn arm_handover(
     registry: &XServerFrontendRouteRegistry,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     seam: HandoverSeam,
 ) {
     *HANDOVER_WITNESS.lock().unwrap() = None;
@@ -27,14 +27,14 @@ fn arm_handover(
 /// describe afterwards.
 #[derive(Clone)]
 struct HandoverWitness {
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     incarnation: sophia_input_authority::HoldIncarnation,
     attempt: Option<sophia_input_authority::AttemptToken>,
     completion: Option<Arc<PrivateDeliveryCompletion>>,
     /// The recipient the release named at the handover, taken whole from the
     /// source obligation it was still answering for.
     endpoint: Option<PrivateEndpointIdentity>,
-    reached_client: XServerFrontendClientId,
+    reached_client: AuthorityClientId,
     reached_window: XResourceId,
     /// Whether the handover itself returned success.
     ///
@@ -54,7 +54,7 @@ fn handover_witness() -> Option<HandoverWitness> {
 /// What production hands the seam: one borrowed view of the release and the
 /// capsule it just offered, read where both are still true.
 pub(crate) struct OrderedHandover<'a> {
-    pub(crate) delivery: Option<XAuthorityInputDeliveryId>,
+    pub(crate) delivery: Option<AuthorityInputDeliveryId>,
     pub(crate) incarnation: sophia_input_authority::HoldIncarnation,
     pub(crate) attempt: Option<sophia_input_authority::AttemptToken>,
     pub(crate) completion: Option<&'a Arc<PrivateDeliveryCompletion>>,
@@ -139,7 +139,7 @@ fn finish_labelled(
 struct HeldCapsule {
     standing: PrivateHomeStanding,
     serving: bool,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     frames_owed: usize,
     frame_index: usize,
     frame_bytes: Option<Vec<u8>>,
@@ -158,9 +158,9 @@ struct HeldCapsule {
     /// the answer in that cell by value, with the delivery and recipient the
     /// finalizer was minted for.
     finalizer_completion: Option<Arc<PrivateDeliveryCompletion>>,
-    finalizer_answer: Option<XAuthorityClientInputDelivery>,
-    finalizer_delivery: Option<XAuthorityInputDeliveryId>,
-    finalizer_client: Option<XServerFrontendClientId>,
+    finalizer_answer: Option<AuthorityClientInputDelivery>,
+    finalizer_delivery: Option<AuthorityInputDeliveryId>,
+    finalizer_client: Option<AuthorityClientId>,
     /// The recipient this capsule names, kept whole. A registration pointer
     /// and the identity over it, not a client number that another origin can
     /// hold at the same time.
@@ -352,7 +352,7 @@ fn held_capsule(
 #[derive(Clone)]
 struct RetainedRelease {
     dispatch: PrivateDispatchPhase,
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     incarnation: sophia_input_authority::HoldIncarnation,
     attempt: Option<sophia_input_authority::AttemptToken>,
     /// The completion this release has carried since its debt was recorded,
@@ -365,7 +365,7 @@ struct RetainedRelease {
     endpoint: Option<PrivateEndpointIdentity>,
     pending_capsule: bool,
     answered: bool,
-    reached_client: XServerFrontendClientId,
+    reached_client: AuthorityClientId,
     reached_window: XResourceId,
 }
 
@@ -473,7 +473,7 @@ fn retained_dispatch(service: &LifecycleService) -> Vec<RetainedRelease> {
 /// prefix; what they establish is how much of one capsule was committed.
 #[derive(Clone, Debug)]
 struct ObservedFrame {
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     frames: usize,
     /// The frame this visit tried, read before it tried it.
     attempted: Option<usize>,
@@ -490,7 +490,7 @@ struct ObservedFrame {
 /// returns identical. This is the only record that separates them.
 #[derive(Clone, Debug)]
 struct SendEntry {
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     frames: usize,
     frame_index: usize,
     sent_before: Option<usize>,
@@ -501,7 +501,7 @@ struct SendEntry {
 /// answered. Counted apart from frame send attempts: they are different facts.
 #[derive(Clone, Debug)]
 struct QueueHandover {
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     accepted: bool,
 }
 
@@ -549,7 +549,7 @@ fn own_the_observer() -> std::sync::MutexGuard<'static, ()> {
 /// capsule is moved into the queue.
 pub(crate) fn queue_handover_subject(
     emission: &PrivateOrderedEmission,
-) -> Option<XAuthorityInputDeliveryId> {
+) -> Option<AuthorityInputDeliveryId> {
     let watched = WATCHED_ORIGIN.lock().unwrap().clone();
     let watched = watched?;
     if !emission.answers_for(&watched) {
@@ -570,8 +570,8 @@ type AdjudicationFault = Box<dyn FnOnce() + Send>;
 
 struct ArmedAdjudicationFault {
     completion: Arc<PrivateDeliveryCompletion>,
-    delivery: XAuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    delivery: AuthorityInputDeliveryId,
+    outcome: AuthorityInputDeliveryOutcome,
     fault: AdjudicationFault,
 }
 
@@ -579,8 +579,8 @@ static ADJUDICATION_FAULT: Mutex<Option<ArmedAdjudicationFault>> = Mutex::new(No
 
 fn arm_adjudication_fault(
     completion: &Arc<PrivateDeliveryCompletion>,
-    delivery: XAuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    delivery: AuthorityInputDeliveryId,
+    outcome: AuthorityInputDeliveryOutcome,
     fault: AdjudicationFault,
 ) {
     *ADJUDICATION_FAULT.lock().unwrap() = Some(ArmedAdjudicationFault {
@@ -595,8 +595,8 @@ fn arm_adjudication_fault(
 /// Empty for every adjudication but the one a case armed.
 pub(crate) fn before_adjudication(
     completion: &Arc<PrivateDeliveryCompletion>,
-    delivery: XAuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    delivery: AuthorityInputDeliveryId,
+    outcome: AuthorityInputDeliveryOutcome,
 ) {
     // THE FAULT IS TAKEN OUT OF ITS OWN LOCK AND THAT LOCK IS RELEASED BEFORE
     // IT RUNS. What it does takes the recovery ledger, and holding an
@@ -619,7 +619,7 @@ pub(crate) fn before_adjudication(
 /// answer the deciding branch gave it.
 #[derive(Clone, Copy, Debug)]
 struct AdjudicationSeen {
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     answer: PrivateAdjudication,
 }
 
@@ -629,7 +629,7 @@ static ADJUDICATIONS: Mutex<Vec<AdjudicationSeen>> = Mutex::new(Vec::new());
 /// completion a case has armed.
 pub(crate) fn observed_adjudication(
     completion: &Arc<PrivateDeliveryCompletion>,
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
     answer: PrivateAdjudication,
 ) {
     let watched = WATCHED_COMPLETION.lock().unwrap().clone();
@@ -688,7 +688,7 @@ fn stop_watching_completion() {
 }
 
 /// Production's entry into the queue-handover recording.
-pub(crate) fn observed_queue_handover(subject: Option<XAuthorityInputDeliveryId>, accepted: bool) {
+pub(crate) fn observed_queue_handover(subject: Option<AuthorityInputDeliveryId>, accepted: bool) {
     let Some(delivery) = subject else {
         return;
     };
@@ -830,7 +830,7 @@ pub(crate) fn observed_ordered_frame(
 /// the failure that ended it if any. Whole frames only; no byte offset.
 fn frames_of(
     observed: &[ObservedFrame],
-    delivery: XAuthorityInputDeliveryId,
+    delivery: AuthorityInputDeliveryId,
 ) -> (usize, usize, Option<String>, Option<usize>) {
     let mine: Vec<_> = observed
         .iter()
@@ -879,9 +879,9 @@ fn focus_leaving_notification_unread(
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -893,7 +893,7 @@ fn focus_leaving_notification_unread(
             .expect("the writer published its own outcome")
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered,
+        AuthorityControlOutcome::Delivered,
         "the focus write actually happened, which is what the unread notification is"
     );
     let ingress = service
@@ -946,7 +946,7 @@ fn blocked_recipient_attempt(
     // original handle so its receipt can be compared against the cell rather
     // than only against a channel message.
     let mut current_cell: Option<Arc<PrivateDeliveryCompletion>> = None;
-    let mut stalling_receipt: Option<XAuthorityClientInputDelivery> = None;
+    let mut stalling_receipt: Option<AuthorityClientInputDelivery> = None;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     'blocking: for round in 0..4_000u64 {
         if std::time::Instant::now() >= deadline {
@@ -962,7 +962,7 @@ fn blocked_recipient_attempt(
         if ingress
             .submit(
                 &blocked.owner.lease(),
-                axis_to(surface, XAuthorityInputDeliveryId::from_raw(id), 30 + round),
+                axis_to(surface, AuthorityInputDeliveryId::from_raw(id), 30 + round),
             )
             .is_err()
         {
@@ -982,7 +982,7 @@ fn blocked_recipient_attempt(
                     "{label}: the receipt answers the delivery that was submitted, not another"
                 );
                 let name = format!("{receipt:?}", receipt = receipt.outcome);
-                if receipt.outcome != XAuthorityInputDeliveryOutcome::Flushed {
+                if receipt.outcome != AuthorityInputDeliveryOutcome::Flushed {
                     outcomes.push(name);
                     stalled = Some((
                         "an outcome that establishes nothing",
@@ -1008,7 +1008,7 @@ fn blocked_recipient_attempt(
     // touches it.
     let stalled_delivery = stalled.map(|(_, id)| id).filter(|id| *id != 0);
     let (advanced, owed, failure, failed_at) = stalled_delivery
-        .map(|id| frames_of(&frames_so_far(), XAuthorityInputDeliveryId::from_raw(id)))
+        .map(|id| frames_of(&frames_so_far(), AuthorityInputDeliveryId::from_raw(id)))
         .unwrap_or((0, 0, None, None));
     // TYPED, AND THE CELL'S OWN. The stall is required to be the declared
     // blocked limit expiring, published to the delivery that stalled, and the
@@ -1018,7 +1018,7 @@ fn blocked_recipient_attempt(
         .unwrap_or_else(|| panic!("{label}: the recipient stopped the writer and was answered: stalled={stalled:?} outcomes={outcomes:?}"));
     assert_eq!(
         stalling_receipt.outcome,
-        XAuthorityInputDeliveryOutcome::TimedOut,
+        AuthorityInputDeliveryOutcome::TimedOut,
         "{label}: the stall is the declared blocked limit expiring: {stalling_receipt:?}"
     );
     assert_eq!(
@@ -1122,7 +1122,7 @@ fn blocked_recipient_attempt(
     let credit_after_visit = store.reserved();
     let (observed_frames, send_entries, queue_handovers) = take_observations();
 
-    let wanted = stalled_delivery.map(XAuthorityInputDeliveryId::from_raw);
+    let wanted = stalled_delivery.map(AuthorityInputDeliveryId::from_raw);
     // Every send attempt made after this invocation's traffic stopped: its
     // close, and its maintenance visit. For the capsule that stalled, none of
     // them may target a frame it had already committed.
@@ -1253,7 +1253,7 @@ fn blocked_recipient_attempt(
     // and answering for this invocation's own origin.
     assert_eq!(
         capsule_before.delivery,
-        stalled_delivery.map(XAuthorityInputDeliveryId::from_raw),
+        stalled_delivery.map(AuthorityInputDeliveryId::from_raw),
         "{label}: the capsule the home holds is the one that stalled: {capsule_before:?}"
     );
     assert!(
@@ -1330,7 +1330,7 @@ fn blocked_recipient_attempt(
     );
     assert_eq!(
         capsule_before.finalizer_delivery,
-        stalled_delivery.map(XAuthorityInputDeliveryId::from_raw),
+        stalled_delivery.map(AuthorityInputDeliveryId::from_raw),
         "{label}: minted for the delivery that stalled: {capsule_before:?}"
     );
     assert_eq!(

@@ -16,7 +16,7 @@ fn an_ending_over_an_unreadable_selection_table_keeps_its_number() {
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
     let registry = &private.broker.registry;
-    let client = XServerFrontendClientId(9120);
+    let client = AuthorityClientId::from_raw(9120);
     let namespace = admitted(client).namespace.id;
     let window = XResourceId::new(0x9120, 1);
     let (registration, _channels) = registry
@@ -62,7 +62,7 @@ fn an_ending_over_an_unreadable_selection_table_keeps_its_number() {
 
 #[test]
 fn an_ending_over_an_unreadable_focus_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9121), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9121), |registry| {
         let _held = registry.focused_surface.lock().expect("readable");
         panic!("poisoning the focus cell, and nothing else");
     });
@@ -70,7 +70,7 @@ fn an_ending_over_an_unreadable_focus_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_core_event_subscriptions_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9122), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9122), |registry| {
         let _held = registry.core_event_subscriptions.lock().expect("readable");
         panic!("poisoning the core event subscriptions, and nothing else");
     });
@@ -78,7 +78,7 @@ fn an_ending_over_unreadable_core_event_subscriptions_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_randr_subscriptions_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9123), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9123), |registry| {
         let _held = registry.randr_subscriptions.lock().expect("readable");
         panic!("poisoning the RandR subscriptions, and nothing else");
     });
@@ -86,7 +86,7 @@ fn an_ending_over_unreadable_randr_subscriptions_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_present_subscriptions_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9124), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9124), |registry| {
         let _held = registry.present_subscriptions.lock().expect("readable");
         panic!("poisoning the presentation subscriptions, and nothing else");
     });
@@ -94,7 +94,7 @@ fn an_ending_over_unreadable_present_subscriptions_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_pending_presentations_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9125), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9125), |registry| {
         let _held = registry
             .pending_presentations
             .entries
@@ -106,7 +106,7 @@ fn an_ending_over_unreadable_pending_presentations_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_frozen_input_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9126), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9126), |registry| {
         let _held = registry.frozen_input.lock().expect("readable");
         panic!("poisoning the frozen input, and nothing else");
     });
@@ -114,7 +114,7 @@ fn an_ending_over_unreadable_frozen_input_keeps_its_number() {
 
 #[test]
 fn an_ending_over_unreadable_parents_keeps_its_number() {
-    an_ending_that_could_not(XServerFrontendClientId(9127), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9127), |registry| {
         let _held = registry.window_parents.lock().expect("readable");
         panic!("poisoning the parent table, and nothing else");
     });
@@ -125,7 +125,7 @@ fn an_ending_over_an_unreadable_writer_registry_keeps_its_number() {
     // THE CANCELLATION THAT SILENTLY DID NOTHING. A registry it cannot read
     // is an expectation nobody cancelled, and a number freed over that is
     // freed over a client the registry still believes may execute.
-    an_ending_that_could_not(XServerFrontendClientId(9128), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9128), |registry| {
         let completion = registry
             .control_completion()
             .expect("a private frontend installs one");
@@ -139,7 +139,7 @@ fn an_ending_over_an_unreadable_recovery_ledger_keeps_its_number() {
     // THE DISCONNECT WHOSE RESULT WAS THROWN AWAY. A ledger that refused to
     // disconnect this connection has its gate open, its socket live and its
     // entry unrevoked, under a number the ending must therefore keep.
-    an_ending_that_could_not(XServerFrontendClientId(9129), |registry| {
+    an_ending_that_could_not(AuthorityClientId::from_raw(9129), |registry| {
         let _held = registry.input_recovery.state.lock().expect("readable");
         panic!("poisoning the recovery ledger, and nothing else");
     });
@@ -153,7 +153,7 @@ fn an_ending_over_an_unreadable_client_table_keeps_its_number() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9130);
+    let client = AuthorityClientId::from_raw(9130);
     let (registration, _channels) = private
         .broker
         .registry
@@ -192,7 +192,7 @@ fn an_ending_whose_recovery_entry_is_not_its_own_keeps_its_number() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9131);
+    let client = AuthorityClientId::from_raw(9131);
     let (registration, _channels) = private
         .broker
         .registry
@@ -221,7 +221,7 @@ fn an_unreadable_occupancy_record_is_reported_as_unreadable() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9132);
+    let client = AuthorityClientId::from_raw(9132);
     let poisoning = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _held = private
             .broker
@@ -260,7 +260,7 @@ fn a_second_visit_through_one_right_is_refused_while_the_first_is_inside() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9133);
+    let client = AuthorityClientId::from_raw(9133);
     let (registration, _channels) = private
         .broker
         .registry
@@ -348,7 +348,7 @@ fn an_unestablished_number_admits_no_further_visit() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9134);
+    let client = AuthorityClientId::from_raw(9134);
     let (registration, _channels) = private
         .broker
         .registry
@@ -409,7 +409,7 @@ fn a_visited_number_is_not_given_back_as_unpublished() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9135);
+    let client = AuthorityClientId::from_raw(9135);
     let (registration, _channels) = private
         .broker
         .registry
@@ -468,7 +468,7 @@ fn a_delayed_disconnect_reaches_only_the_connection_it_captured() {
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
     let registry = &private.broker.registry;
-    let client = XServerFrontendClientId(9136);
+    let client = AuthorityClientId::from_raw(9136);
     let (registration, channels) = registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place, a keeper, a record and a row");
@@ -504,7 +504,7 @@ fn a_delayed_disconnect_reaches_only_the_connection_it_captured() {
     let stale = registry.input_recovery.disconnect_exact(
         client,
         &old_incarnation,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(stale, Ok(false)), "not this entry's to act on: {stale:?}");
@@ -523,7 +523,7 @@ fn a_delayed_disconnect_reaches_only_the_connection_it_captured() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &successor_incarnation,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -544,7 +544,7 @@ fn a_stalled_watchers_ending_does_not_reach_its_numbers_successor() {
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
     let registry = &private.broker.registry;
-    let client = XServerFrontendClientId(9137);
+    let client = AuthorityClientId::from_raw(9137);
     let (registration, channels) = registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place, a keeper, a record and a row");
@@ -623,7 +623,7 @@ fn a_stalled_watcher_that_is_still_live_is_the_one_ended() {
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
     let registry = &private.broker.registry;
-    let client = XServerFrontendClientId(9138);
+    let client = AuthorityClientId::from_raw(9138);
     let (registration, channels) = registry
         .register_client_with_admission(client, Some(admitted(client)))
         .expect("a place, a keeper, a record and a row");
@@ -688,7 +688,7 @@ fn a_stale_rights_late_report_does_not_free_the_successors_open_visit() {
     let durable = PrivateSettlementOwner::default();
     let keeper = service_owner(&durable, 4);
     let private = private_over(&keeper, 4);
-    let client = XServerFrontendClientId(9139);
+    let client = AuthorityClientId::from_raw(9139);
     let (registration, _channels) = private
         .broker
         .registry
@@ -751,7 +751,7 @@ fn a_stale_rights_late_report_does_not_free_the_successors_open_visit() {
 /// A keyboard grab for a public-broker control, in the shape the dispatcher
 /// installs one: synchronous keyboard mode, so the namespace's keyboard is
 /// frozen and a routed key press is deferred rather than delivered.
-fn public_keyboard_grab(client: XServerFrontendClientId) -> crate::XActiveInputGrab {
+fn public_keyboard_grab(client: AuthorityClientId) -> crate::XActiveInputGrab {
     crate::XActiveInputGrab {
         owner: client.raw(),
         window: XResourceId::new(0x9200, 1),
@@ -772,7 +772,7 @@ fn a_current_public_recipients_exact_disconnect_cleans_its_own_authority() {
     // clean that connection's authority. A repair that protected a successor
     // by never cleaning anybody would pass the negative half and fail here.
     let namespace = NamespaceId::from_raw(9201);
-    let client = XServerFrontendClientId(9201);
+    let client = AuthorityClientId::from_raw(9201);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let registry = &broker.registry;
     assert!(registry.input_recovery.lifecycle.get().is_none(), "the public path");
@@ -793,7 +793,7 @@ fn a_current_public_recipients_exact_disconnect_cleans_its_own_authority() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &own,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -816,7 +816,7 @@ fn a_stale_exact_disconnect_leaves_a_public_successors_authority_alone() {
     // must find the entry is not its own and clean nothing -- and the
     // successor's own identity, acting afterwards, must clean exactly that.
     let namespace = NamespaceId::from_raw(9202);
-    let client = XServerFrontendClientId(9202);
+    let client = AuthorityClientId::from_raw(9202);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let registry = &broker.registry;
     let (registration, channels) = registry.register_client(client).expect("a row");
@@ -840,7 +840,7 @@ fn a_stale_exact_disconnect_leaves_a_public_successors_authority_alone() {
     let stale = registry.input_recovery.disconnect_exact(
         client,
         &old,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(stale, Ok(false)), "{stale:?}");
@@ -862,7 +862,7 @@ fn a_stale_exact_disconnect_leaves_a_public_successors_authority_alone() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &own,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -893,7 +893,7 @@ fn no_successor_can_publish_inside_a_public_exact_disconnect() {
     // OBSERVED INTO LOCALS, COMPARED AFTER EVERY LOCK IS RELEASED AND EVERY
     // THREAD COLLECTED. Nothing here waits unboundedly on the act.
     let namespace = NamespaceId::from_raw(9203);
-    let client = XServerFrontendClientId(9203);
+    let client = AuthorityClientId::from_raw(9203);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let registry = broker.registry.clone();
     let (registration, channels) = registry.register_client(client).expect("a row");
@@ -906,9 +906,9 @@ fn no_successor_can_publish_inside_a_public_exact_disconnect() {
     // The row goes first through an ordinary disconnected send, so the
     // successor's publication below is refused by nothing but the ledger.
     drop(channels);
-    let sent = registry.route_control(XAuthorityClientControlCommand {
+    let sent = registry.route_control(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(92030),
             surface: SurfaceId::new(9203, 1),
         },
@@ -950,7 +950,7 @@ fn no_successor_can_publish_inside_a_public_exact_disconnect() {
                 acting.input_recovery.disconnect_exact(
                     client,
                     &own,
-                    XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                    AuthorityInputDeliveryOutcome::ClientDisconnected,
                     None,
                 )
             });
@@ -1067,7 +1067,7 @@ fn a_ledger_poisoned_after_a_healthy_disconnect_still_keeps_the_number() {
     // table -- after its disconnect, before its frozen drain -- while the
     // ledger is poisoned from here by an ordinary caught panic.
     let namespace = NamespaceId::from_raw(9204);
-    let client = XServerFrontendClientId(9204);
+    let client = AuthorityClientId::from_raw(9204);
     let surface = SurfaceId::new(9204, 1);
     let mut broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let registry = broker.registry.clone();
@@ -1083,7 +1083,7 @@ fn a_ledger_poisoned_after_a_healthy_disconnect_still_keeps_the_number() {
         .expect("a synchronous keyboard grab freezes the namespace");
     broker
         .routed_input_sender()
-        .send(XAuthorityRoutedInput {
+        .send(AuthorityRoutedInput {
             request: RoutedInputRequest {
                 serial: 1,
                 seat: SeatId::from_raw(1),
@@ -1098,9 +1098,9 @@ fn a_ledger_poisoned_after_a_healthy_disconnect_still_keeps_the_number() {
                 },
             },
             route_lease: None,
-            delivery: Some(XAuthorityInputDeliveryId::from_raw(92040)),
-            mode: XAuthorityRoutedInputMode::Deliver,
-            origin: XAuthorityRoutedInputOrigin::Physical,
+            delivery: Some(AuthorityInputDeliveryId::from_raw(92040)),
+            mode: AuthorityRoutedInputMode::Deliver,
+            origin: AuthorityRoutedInputOrigin::Physical,
         })
         .expect("the broker accepts a routed input");
     assert_eq!(broker.route_pending(), Ok(1));

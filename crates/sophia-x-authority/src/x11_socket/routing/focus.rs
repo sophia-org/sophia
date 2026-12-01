@@ -2,7 +2,7 @@
 #[derive(Debug)]
 enum X11RoutedControl {
     Authority {
-        command: XAuthorityControlCommand,
+        command: AuthorityControlCommand,
         focus: Option<X11FocusTransition>,
         claim: Option<PrivateFocusClaim>,
         /// The private path's completion registration, when there is one.
@@ -28,7 +28,7 @@ enum X11RoutedControl {
 
 #[cfg(all(unix, test))]
 impl X11RoutedControl {
-    fn authority_command(&self) -> Option<XAuthorityControlCommand> {
+    fn authority_command(&self) -> Option<AuthorityControlCommand> {
         match self {
             Self::Authority { command, .. } => Some(*command),
             Self::FocusOut { .. } => None,
@@ -66,21 +66,21 @@ fn x11_server_time_msec() -> u32 {
 impl XServerFrontendRouteRegistry {
     fn route_focus_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         completion: Option<ControlCompletionToken>,
     ) -> Option<Result<(), XServerFrontendRouteError>> {
         match route.command {
-            XAuthorityControlCommand::FocusSurface { surface, .. } => {
+            AuthorityControlCommand::FocusSurface { surface, .. } => {
                 Some(self.route_focus_surface(route, surface, completion))
             }
-            XAuthorityControlCommand::ClearFocus { .. } => Some(self.route_clear_focus(route, completion)),
+            AuthorityControlCommand::ClearFocus { .. } => Some(self.route_clear_focus(route, completion)),
             _ => None,
         }
     }
 
     fn route_focus_surface(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         surface: SurfaceId,
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
@@ -131,7 +131,7 @@ impl XServerFrontendRouteRegistry {
 
     fn route_clear_focus(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
         let claim = self.reserve_private_focus(route.client, XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1))
@@ -218,7 +218,7 @@ impl XServerFrontendRouteRegistry {
 
     fn route_authority_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         focus: Option<X11FocusTransition>,
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
@@ -227,7 +227,7 @@ impl XServerFrontendRouteRegistry {
 
     fn route_authority_control_with_claim(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         focus: Option<X11FocusTransition>,
         completion: Option<ControlCompletionToken>,
         claim: Option<PrivateFocusClaim>,
@@ -249,7 +249,7 @@ impl XServerFrontendRouteRegistry {
 }
 
 #[cfg(unix)]
-fn x11_focus_claim_route_error(client: XServerFrontendClientId, cause: PrivateAppliedRegistryRefusal) -> XServerFrontendRouteError {
+fn x11_focus_claim_route_error(client: AuthorityClientId, cause: PrivateAppliedRegistryRefusal) -> XServerFrontendRouteError {
     let refusal = match cause {
         PrivateAppliedRegistryRefusal::AuthorityUnavailable | PrivateAppliedRegistryRefusal::RegistryUnavailable |
         PrivateAppliedRegistryRefusal::SelectionUnavailable | PrivateAppliedRegistryRefusal::PublicationUnavailable => crate::XFocusClaimRefusal::Unreachable,

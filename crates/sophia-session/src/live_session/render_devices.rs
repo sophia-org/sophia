@@ -184,8 +184,9 @@ impl LiveRenderDeviceCoordinator {
     pub(super) fn poll(
         &mut self,
         now: Instant,
-        frontend: &dyn super::SessionSender<Command>,
+        frontend: super::FrontendService<'_>,
     ) -> Result<(), String> {
+        let frontend = frontend.device_commands();
         self.poll_losses(now, frontend)?;
         match self.prepared.try_recv() {
             Ok((ticket, result)) => {

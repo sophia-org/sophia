@@ -474,8 +474,8 @@ fn run_x_authority_external_probe_smoke(
 
 fn latest_transaction_cpu_buffer<'a>(
     transactions: &[SurfaceTransaction],
-    buffers: &'a std::collections::BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
-) -> Option<&'a XAuthorityCpuBufferSnapshot> {
+    buffers: &'a std::collections::BTreeMap<u64, AuthorityCpuBufferSnapshot>,
+) -> Option<&'a AuthorityCpuBufferSnapshot> {
     let handle = transactions
         .last()
         .and_then(|transaction| match transaction.target_buffer() {
@@ -528,7 +528,7 @@ fn two_output_external_probe_topology() -> sophia_protocol::OutputTopologySnapsh
 
 fn fixed_text_scroll_proof(
     requests: &[ExternalProbeRequestProof],
-    buffers: &std::collections::BTreeMap<u64, XAuthorityCpuBufferSnapshot>,
+    buffers: &std::collections::BTreeMap<u64, AuthorityCpuBufferSnapshot>,
 ) -> bool {
     let rows = [
         b"SophiaStream077".as_slice(),
@@ -603,7 +603,7 @@ fn request_proves_scrolling_surface(
 }
 
 fn fixed_text_rows_match_adjacent(
-    buffer: &XAuthorityCpuBufferSnapshot,
+    buffer: &AuthorityCpuBufferSnapshot,
     rows: &[&[u8]],
     expected_colors: Option<(u32, u32)>,
 ) -> bool {
@@ -645,7 +645,7 @@ fn fixed_text_rows_match_adjacent(
 }
 
 fn cpu_buffer_contains_fixed_text(
-    buffer: &XAuthorityCpuBufferSnapshot,
+    buffer: &AuthorityCpuBufferSnapshot,
     text: &[u8],
     expected_colors: Option<(u32, u32)>,
 ) -> bool {
@@ -671,7 +671,7 @@ fn cpu_buffer_contains_fixed_text(
 }
 
 fn fixed_text_matches_at(
-    buffer: &XAuthorityCpuBufferSnapshot,
+    buffer: &AuthorityCpuBufferSnapshot,
     left: usize,
     top: usize,
     text: &[u8],
@@ -727,7 +727,7 @@ fn fixed_text_matches_at(
     true
 }
 
-fn xrgb_pixel(buffer: &XAuthorityCpuBufferSnapshot, x: usize, y: usize) -> Option<u32> {
+fn xrgb_pixel(buffer: &AuthorityCpuBufferSnapshot, x: usize, y: usize) -> Option<u32> {
     let stride = usize::try_from(buffer.stride).ok()?;
     let offset = y.checked_mul(stride)?.checked_add(x.checked_mul(4)?)?;
     Some(u32::from_le_bytes(
@@ -743,7 +743,7 @@ fn xrgb_pixel(buffer: &XAuthorityCpuBufferSnapshot, x: usize, y: usize) -> Optio
 enum ExternalProbeObservation {
     Opcode(u8),
     Transactions(Vec<SurfaceTransaction>),
-    CpuBufferUpdate(XAuthorityCpuBufferUpdate),
+    CpuBufferUpdate(AuthorityCpuBufferUpdate),
     Detail(String),
     Error(String),
     RequestProof(ExternalProbeRequestProof),

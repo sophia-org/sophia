@@ -333,7 +333,7 @@ struct FeedbackClient {
     event_id: u32,
     _frontend: FeedbackFrontend,
     // Resource teardown may publish observations while the frontend joins.
-    observed: mpsc::Receiver<sophia_x_authority::XAuthorityObservedTransactionBatch>,
+    observed: mpsc::Receiver<sophia_protocol::AuthorityObservedTransactionBatch>,
 }
 
 impl FeedbackClient {
@@ -347,7 +347,11 @@ impl FeedbackClient {
                 .as_nanos(),
         ));
         let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(32).unwrap());
-        let observer = XPresentSessionObserver::new(broker.protocol_router());
+        let observer = XPresentSessionObserver::new(
+            crate::live_session::x_frontend::presentation::FrontendPresentation::new(
+                broker.protocol_router(),
+            ),
+        );
         let (observations, observed) = mpsc::sync_channel(128);
         let (stop, stopped) = mpsc::sync_channel(1);
         let config = XServerFrontendConfig::new(&socket, NamespaceId::from_raw(997)).unwrap();
@@ -446,7 +450,7 @@ impl FeedbackClient {
         &mut self,
         serial: u32,
         options: u32,
-    ) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+    ) -> sophia_protocol::AuthorityObservedTransactionBatch {
         let mut present = request(X_PRESENT_MAJOR_OPCODE, 1, 72);
         put(&mut present, 4, self.window);
         put(&mut present, 8, self.pixmap);
@@ -577,8 +581,8 @@ fn feedback_progress_precedes_no_engine_work_with_a_disarmed_native_deadline() {
     );
 }
 
-fn unrelated_layout_comparison() -> sophia_x_authority::XPresentLayoutComparison {
-    sophia_x_authority::XPresentLayoutComparison {
+fn unrelated_layout_comparison() -> sophia_protocol::AuthorityLayoutComparison {
+    sophia_protocol::AuthorityLayoutComparison {
         surface: sophia_protocol::SurfaceId::new(990, 1),
         buffer: sophia_protocol::BufferHandle::from_raw(991),
         format: sophia_protocol::DRM_FORMAT_XRGB8888,
@@ -586,11 +590,11 @@ fn unrelated_layout_comparison() -> sophia_x_authority::XPresentLayoutComparison
         alternative_modifier: 0,
         preference_generation: 1,
         topology_generation: 1,
-        native_context: sophia_x_authority::XWindowAllocationContext {
+        native_context: sophia_protocol::AuthorityAllocationContext {
             generation: 1,
             output: OutputId::from_raw(1),
         },
-        device_identity: sophia_x_authority::XRenderDeviceIdentity {
+        device_identity: sophia_protocol::AuthorityRenderDeviceIdentity {
             device: 1,
             inode: 2,
             device_number: 3,
@@ -617,7 +621,7 @@ fn assert_present_event(bytes: &[u8], client: &FeedbackClient, serial: u32, kind
 #[test]
 fn disposition_feedback_preserves_wire_modes_ownership_counters_and_cadence() {
     use LivePresentBufferDisposition::{Copied, Flipped, Retained, Skipped};
-    use sophia_x_authority::XPresentCompletionMode::{Copy, Flip, Skip};
+    use sophia_protocol::AuthorityPresentCompletionMode::{Copy, Flip, Skip};
 
     let mut client = FeedbackClient::new();
     // The optional comparison is deliberately unrelated to these CPU pixmaps.

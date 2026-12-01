@@ -14,8 +14,8 @@ use crate::{X_GX_COPY, XByteOrder, XFontHandle, XGraphicsContextValues, XResourc
 use super::raster_replay::apply_command;
 use super::update::packed_patch_region;
 use super::{
+    AuthorityCpuBufferPatchBatch, AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate,
     X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888, X_AUTHORITY_SOFTWARE_BUFFER_MAX_BYTES,
-    XAuthorityCpuBufferPatchBatch, XAuthorityCpuBufferSnapshot, XAuthorityCpuBufferUpdate,
 };
 
 mod tests;
@@ -111,7 +111,7 @@ impl XRasterUnsupportedKind {
 /// Result of answering one Engine raster requirement from the journal.
 #[derive(Clone, Debug)]
 pub(crate) enum XRasterSatisfyOutcome {
-    Satisfied(Vec<XAuthorityCpuBufferUpdate>),
+    Satisfied(Vec<AuthorityCpuBufferUpdate>),
     Fallback(XRasterFallbackCause),
 }
 
@@ -528,7 +528,7 @@ fn translate_gc_clip(gc: &mut XGraphicsContextValues, x: i32, y: i32) {
 #[derive(Clone, Debug)]
 struct VariantBacking {
     variant: u32,
-    snapshot: XAuthorityCpuBufferSnapshot,
+    snapshot: AuthorityCpuBufferSnapshot,
 }
 
 #[derive(Clone, Debug)]
@@ -613,7 +613,7 @@ impl XAuthorityRasterStore {
         presentation: XResourceId,
         logical_size: Size,
         command: XAuthorityRasterCommand,
-    ) -> Vec<XAuthorityCpuBufferUpdate> {
+    ) -> Vec<AuthorityCpuBufferUpdate> {
         let state = self
             .surfaces
             .entry(presentation)
@@ -693,9 +693,9 @@ impl XAuthorityRasterStore {
             let update = match painted {
                 Some(extent) if extent.width <= 0 || extent.height <= 0 => continue,
                 Some(extent) => packed_patch_region(&backing.snapshot, extent).map_or_else(
-                    || XAuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()),
+                    || AuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()),
                     |region| {
-                        XAuthorityCpuBufferUpdate::PatchBatch(XAuthorityCpuBufferPatchBatch {
+                        AuthorityCpuBufferUpdate::PatchBatch(AuthorityCpuBufferPatchBatch {
                             handle: backing.snapshot.handle,
                             drawable: backing.snapshot.drawable,
                             size: backing.snapshot.size,
@@ -706,7 +706,7 @@ impl XAuthorityRasterStore {
                         })
                     },
                 ),
-                None => XAuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()),
+                None => AuthorityCpuBufferUpdate::Replace(backing.snapshot.clone()),
             };
             updates.push(update);
         }
@@ -792,9 +792,9 @@ impl XAuthorityRasterStore {
             projected_bytes = projected_bytes.saturating_add(bytes);
             let handle = next_handle.max(1_u64 << 63);
             next_handle = handle.saturating_add(1).max(1_u64 << 63);
-            let mut snapshot = XAuthorityCpuBufferSnapshot {
+            let mut snapshot = AuthorityCpuBufferSnapshot {
                 handle,
-                drawable: presentation,
+                drawable: presentation.local,
                 size,
                 stride: u32::try_from(usize::try_from(size.width).unwrap_or(0).saturating_mul(4))
                     .map_err(|_| "surface raster stride overflow")?,
@@ -807,7 +807,7 @@ impl XAuthorityRasterStore {
             }
             let variant = candidate.next_variant.max(2);
             candidate.next_variant = variant.saturating_add(1).max(2);
-            updates.push(XAuthorityCpuBufferUpdate::Replace(snapshot.clone()));
+            updates.push(AuthorityCpuBufferUpdate::Replace(snapshot.clone()));
             candidate
                 .variants
                 .insert(*class, VariantBacking { variant, snapshot });
@@ -830,7 +830,7 @@ impl XAuthorityRasterStore {
     pub(crate) fn content_set(
         &self,
         presentation: XResourceId,
-        canonical: &XAuthorityCpuBufferSnapshot,
+        canonical: &AuthorityCpuBufferSnapshot,
     ) -> SurfaceContentSet {
         self.content_set_with_canonical_damage(presentation, canonical, None)
     }
@@ -840,7 +840,7 @@ impl XAuthorityRasterStore {
     pub(crate) fn content_set_with_canonical_damage(
         &self,
         presentation: XResourceId,
-        canonical: &XAuthorityCpuBufferSnapshot,
+        canonical: &AuthorityCpuBufferSnapshot,
         damage: Option<Region>,
     ) -> SurfaceContentSet {
         let mut variants = vec![SurfaceContentVariant {

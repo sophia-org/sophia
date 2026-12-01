@@ -52,7 +52,7 @@ pub enum PrivateProducerRefusal {
 enum PrivateProducerAsk {
     Control,
     Ingress {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         /// The admission the asker meant, checked where the grant is issued.
         expected: Option<sophia_protocol::ClientAdmissionId>,
@@ -193,7 +193,7 @@ impl PrivateProducerAccess {
     pub fn ingress_for(
         &self,
         service: &PrivateServiceLease<'_>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
     ) -> Result<PrivateIngress, PrivateProducerRefusal> {
         self.issue_ingress(service, client, device, None)
@@ -209,7 +209,7 @@ impl PrivateProducerAccess {
     pub fn ingress_for_admission(
         &self,
         service: &PrivateServiceLease<'_>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: sophia_protocol::ClientAdmissionId,
     ) -> Result<PrivateIngress, PrivateProducerRefusal> {
@@ -219,7 +219,7 @@ impl PrivateProducerAccess {
     fn issue_ingress(
         &self,
         service: &PrivateServiceLease<'_>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: Option<sophia_protocol::ClientAdmissionId>,
     ) -> Result<PrivateIngress, PrivateProducerRefusal> {

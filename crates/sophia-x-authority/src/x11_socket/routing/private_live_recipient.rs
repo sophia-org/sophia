@@ -25,7 +25,7 @@ impl PrivateDeliveryCustody {
             ),
             Some(PrivatePendingDelivery::Unwrapped { emission, .. }) => (
                 emission.delivery(),
-                XServerFrontendClientId::from_raw(emission.connection().recipient),
+                AuthorityClientId::from_raw(emission.connection().recipient),
                 emission.endpoint(),
             ),
             None => return,
@@ -36,7 +36,7 @@ impl PrivateDeliveryCustody {
         let Some(finalizer) = self.finalizer(recovery, delivery, client) else {
             return;
         };
-        if finalizer.finalize(XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        if finalizer.finalize(AuthorityInputDeliveryOutcome::ClientDisconnected)
             != PrivateAdjudication::Refused
         {
             // Deferred transfers responsibility to the same terminal authority;

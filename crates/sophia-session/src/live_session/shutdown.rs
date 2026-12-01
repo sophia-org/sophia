@@ -1,7 +1,7 @@
 use super::{
-    SessionQuiescence, SessionSender, XAuthorityObservedTransactionBatch,
-    XServerFrontendServiceCommand,
+    AuthorityObservedTransactionBatch, SessionQuiescence, x_frontend::service::FrontendService,
 };
+use sophia_protocol::AuthorityServiceCommand;
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, SendError, TryRecvError};
 use std::time::{Duration, Instant};
@@ -20,12 +20,12 @@ pub(super) enum AuthorityWorkWait {
 
 /// Selects accepted work without polling the frontend or bypassing owner service.
 pub(super) fn take_authority_work(
-    initial: &mut Option<XAuthorityObservedTransactionBatch>,
-    queued: &mut VecDeque<XAuthorityObservedTransactionBatch>,
+    initial: &mut Option<AuthorityObservedTransactionBatch>,
+    queued: &mut VecDeque<AuthorityObservedTransactionBatch>,
     coordinator: Option<sophia_protocol::TransactionId>,
     ingress: AuthorityIngressState,
     owner_service_required: bool,
-) -> Result<XAuthorityObservedTransactionBatch, AuthorityWorkWait> {
+) -> Result<AuthorityObservedTransactionBatch, AuthorityWorkWait> {
     if owner_service_required {
         return Err(AuthorityWorkWait::Service);
     }
@@ -49,8 +49,8 @@ pub(super) fn take_authority_work(
 /// `observe_authority_ingress` so blocking and opportunistic receives cannot
 /// classify the same channel state differently.
 pub(super) fn drain_queued_authority_batches(
-    receiver: &Receiver<XAuthorityObservedTransactionBatch>,
-    queued: &mut VecDeque<XAuthorityObservedTransactionBatch>,
+    receiver: &Receiver<AuthorityObservedTransactionBatch>,
+    queued: &mut VecDeque<AuthorityObservedTransactionBatch>,
     capacity: usize,
     budget: Duration,
     ingress: AuthorityIngressState,
@@ -92,10 +92,10 @@ pub(super) fn observe_authority_ingress(
 }
 
 fn send_frontend_stop(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-    command: XServerFrontendServiceCommand,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
+    command: AuthorityServiceCommand,
+) -> Result<(), SendError<AuthorityServiceCommand>> {
     if *stopped {
         return Ok(());
     }
@@ -106,36 +106,28 @@ fn send_frontend_stop(
 
 /// Stops frontend admission once. Fatal cleanup terminates clients separately.
 pub(super) fn stop_frontend_intake(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
-    send_frontend_stop(
-        sender,
-        stopped,
-        XServerFrontendServiceCommand::StopAccepting,
-    )
+) -> Result<(), SendError<AuthorityServiceCommand>> {
+    send_frontend_stop(sender, stopped, AuthorityServiceCommand::StopAccepting)
 }
 
 /// Closes client streams without cancelling their accepted ordered work.
 /// Merely closing admission leaves a live browser holding quiescence open.
 pub(super) fn disconnect_frontend_for_drain(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
-    send_frontend_stop(
-        sender,
-        stopped,
-        XServerFrontendServiceCommand::DrainAndDisconnect,
-    )
+) -> Result<(), SendError<AuthorityServiceCommand>> {
+    send_frontend_stop(sender, stopped, AuthorityServiceCommand::DrainAndDisconnect)
 }
 
 /// Close optional publication before the frontend can consume its drain request.
 /// A failed send remains fatal and never reopens the publisher.
 pub(super) fn begin_frontend_quiescence(
     publisher: &mut super::window_allocation::LiveWindowAllocationPublisher,
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
+) -> Result<(), SendError<AuthorityServiceCommand>> {
     publisher.begin_quiescence();
     disconnect_frontend_for_drain(sender, stopped)
 }

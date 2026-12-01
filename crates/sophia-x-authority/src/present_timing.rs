@@ -4,61 +4,9 @@
 //! this module neither predicts hardware vblanks nor reads a host clock.
 
 mod queue;
+
 pub use queue::*;
-
-/// The incarnation must change when a hardware counter can restart. Logical
-/// output identity alone is insufficient across modesets, resume or rebind.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum XPresentClockSource {
-    Fake,
-    Hardware {
-        domain: u64,
-        incarnation: u64,
-    },
-    /// An active sampling head without a usable vblank counter. The mode
-    /// period bounds NotifyMSC waits only; it never advances MSC.
-    Unclocked {
-        domain: u64,
-        incarnation: u64,
-        minimum_period_usec: u64,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XPresentClockSample {
-    pub source: XPresentClockSource,
-    pub ust: u64,
-    pub msc: u64,
-}
-
-/// Exact retirement evidence. Historical samples must never advance a clock,
-/// even when the frontend has not seen the native query that superseded them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XPresentRetirementClock {
-    pub sample: XPresentClockSample,
-    pub historical: bool,
-}
-
-impl From<XPresentClockSample> for XPresentRetirementClock {
-    fn from(sample: XPresentClockSample) -> Self {
-        Self {
-            sample,
-            historical: false,
-        }
-    }
-}
-
-impl XPresentClockSample {
-    /// One monotonically progressing field per second while no visible head
-    /// samples this window. UST stays in CLOCK_MONOTONIC microseconds.
-    pub const fn background(monotonic_usec: u64) -> Self {
-        Self {
-            source: XPresentClockSource::Fake,
-            ust: monotonic_usec,
-            msc: monotonic_usec / 1_000_000,
-        }
-    }
-}
+use sophia_protocol::{AuthorityPresentClockSample, AuthorityPresentClockSource};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XPresentTimingError {
@@ -150,7 +98,7 @@ impl XPresentMscTiming {
 pub struct XPresentClockTarget {
     pub window_msc: u64,
     position: u128,
-    source_anchor: XPresentClockSample,
+    source_anchor: AuthorityPresentClockSample,
     fields: u64,
 }
 
@@ -158,14 +106,14 @@ pub struct XPresentClockTarget {
 /// later source change must not reinterpret an already-submitted completion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XPresentClockBinding {
-    pub source: XPresentClockSource,
+    pub source: AuthorityPresentClockSource,
     offset: u64,
 }
 
 impl XPresentClockBinding {
     pub fn window_sample(
         self,
-        sample: XPresentClockSample,
+        sample: AuthorityPresentClockSample,
     ) -> Result<(u64, u64), XPresentTimingError> {
         if sample.source != self.source {
             return Err(XPresentTimingError::WrongSource);
@@ -176,7 +124,7 @@ impl XPresentClockBinding {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct XPresentWindowClock {
-    sample: Option<XPresentClockSample>,
+    sample: Option<AuthorityPresentClockSample>,
     offset: u64,
     position: u128,
 }
@@ -187,8 +135,8 @@ impl XPresentWindowClock {
     /// anchor. Rejected observations leave the entire timeline unchanged.
     pub fn observe(
         &mut self,
-        sample: XPresentClockSample,
-        previous: Option<XPresentClockSample>,
+        sample: AuthorityPresentClockSample,
+        previous: Option<AuthorityPresentClockSample>,
     ) -> Result<(u64, u64), XPresentTimingError> {
         let mut next = self.clone();
         if let Some(old) = next.sample {
@@ -218,7 +166,7 @@ impl XPresentWindowClock {
         Ok(mapped)
     }
 
-    fn advance(&mut self, sample: XPresentClockSample) -> Result<(), XPresentTimingError> {
+    fn advance(&mut self, sample: AuthorityPresentClockSample) -> Result<(), XPresentTimingError> {
         let old = self.sample.ok_or(XPresentTimingError::MissingClock)?;
         let distance = sample.msc.wrapping_sub(old.msc);
         if sample.ust < old.ust || distance >= (1u64 << 63) {
@@ -248,7 +196,7 @@ impl XPresentWindowClock {
         // A visible head with no counter cannot honour MSC targets. Execute
         // pixmaps when fences permit and let real retirement pace the client.
         // NotifyMSC uses a separate bounded time wait in the queue.
-        let distance = if matches!(sample.source, XPresentClockSource::Unclocked { .. }) {
+        let distance = if matches!(sample.source, AuthorityPresentClockSource::Unclocked { .. }) {
             0
         } else {
             timing.fields_after(current)
@@ -268,7 +216,7 @@ impl XPresentWindowClock {
         self.sample.is_some() && self.position >= target.position
     }
 
-    pub fn sample(&self) -> Result<XPresentClockSample, XPresentTimingError> {
+    pub fn sample(&self) -> Result<AuthorityPresentClockSample, XPresentTimingError> {
         self.sample.ok_or(XPresentTimingError::MissingClock)
     }
 
@@ -281,7 +229,7 @@ impl XPresentWindowClock {
         }
         let lead = u128::from(matches!(
             self.sample.map(|s| s.source),
-            Some(XPresentClockSource::Hardware { .. })
+            Some(AuthorityPresentClockSource::Hardware { .. })
         ));
         self.position.saturating_add(lead) >= target.position
     }
@@ -291,7 +239,7 @@ impl XPresentWindowClock {
     /// owner has nothing to arm and this clock generates no idle polling.
     pub fn background_deadline(&self, target: XPresentClockTarget) -> Option<u64> {
         let sample = self.sample?;
-        if sample.source != XPresentClockSource::Fake {
+        if sample.source != AuthorityPresentClockSource::Fake {
             return None;
         }
         if self.target_reached(target) {

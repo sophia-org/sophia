@@ -11,8 +11,8 @@
 #[cfg(unix)]
 struct XAuthorityBoundedEgressEnvelope {
     transaction: TransactionId,
-    batch: Option<XAuthorityObservedTransactionBatch>,
-    client: Option<XServerFrontendClientId>,
+    batch: Option<AuthorityObservedTransactionBatch>,
+    client: Option<AuthorityClientId>,
     observed_batch: bool,
     waiting_since: Option<Instant>,
     /// Whether this envelope's wait was cancelled. A cancelled envelope is
@@ -23,7 +23,7 @@ struct XAuthorityBoundedEgressEnvelope {
 
 #[cfg(unix)]
 impl XAuthorityBoundedEgressEnvelope {
-    fn new(transaction: TransactionId, batch: Option<XAuthorityObservedTransactionBatch>) -> Self {
+    fn new(transaction: TransactionId, batch: Option<AuthorityObservedTransactionBatch>) -> Self {
         let client = batch.as_ref().and_then(|batch| batch.client);
         let observed_batch = batch.is_some();
         Self {
@@ -76,7 +76,7 @@ impl Default for XAuthorityOrderedEgressState {
 #[cfg(unix)]
 struct XAuthorityOrderedEgress {
     owner_wake: sophia_wake::WakeSlot,
-    sender: sophia_wake::SignalSender<XAuthorityObservedTransactionBatch>,
+    sender: sophia_wake::SignalSender<AuthorityObservedTransactionBatch>,
     cancellation: Arc<AtomicBool>,
     transport_disconnected: AtomicBool,
     state: Mutex<XAuthorityOrderedEgressState>,
@@ -87,7 +87,7 @@ struct XAuthorityOrderedEgress {
 #[cfg(unix)]
 impl XAuthorityOrderedEgress {
     fn new(
-        sender: SyncSender<XAuthorityObservedTransactionBatch>,
+        sender: SyncSender<AuthorityObservedTransactionBatch>,
         cancellation: Arc<AtomicBool>,
         telemetry: Arc<XAuthorityBackpressureObserver>,
     ) -> Self {

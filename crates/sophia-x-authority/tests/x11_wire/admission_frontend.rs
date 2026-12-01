@@ -251,7 +251,7 @@ fn confined_listener_access(listeners: bool) {
         .unwrap()
         .with_admission_policy(if listeners { policy.clone() as Arc<dyn XServerFrontendAdmissionPolicy> } else { sequenced.clone() })
         .with_max_concurrent_clients(NonZeroUsize::new(2).unwrap());
-    if listeners { config = config.with_listener(XServerFrontendListenerId(7), &second_path, second_namespace).unwrap(); }
+    if listeners { config = config.with_listener(AuthorityListenerId(7), &second_path, second_namespace).unwrap(); }
     let server_metadata_candidates = metadata_candidates.clone();
     let server = thread::spawn(move || {
         let mut frontend = XServerFrontend::bind(config).unwrap();

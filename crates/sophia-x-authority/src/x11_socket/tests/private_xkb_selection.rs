@@ -33,7 +33,7 @@ mod private_xkb_selection_tests {
                 .lock()
                 .unwrap()
                 .set_input_authority(registry.input_authority.clone());
-            let context = admitted(XServerFrontendClientId(7810));
+            let context = admitted(AuthorityClientId::from_raw(7810));
             let (mut client, mut server) = UnixStream::pair().unwrap();
             client
                 .set_read_timeout(Some(Duration::from_secs(3)))
@@ -50,7 +50,7 @@ mod private_xkb_selection_tests {
                         client_routing: Some(registry),
                     },
                     X11ClientAdmissionContext {
-                        listener: crate::XServerFrontendListenerId::PRIMARY,
+                        listener: crate::AuthorityListenerId::PRIMARY,
                         authorization: &XServerFrontendSetupAuthorization::default(),
                         injection_policy: None,
                 admission_policy: Some(Arc::new(LifecycleSetupPolicy(context))),

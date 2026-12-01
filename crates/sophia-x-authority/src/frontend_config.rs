@@ -57,7 +57,7 @@ pub struct XServerFrontendConfig {
 
 #[derive(Clone, Debug)]
 pub(crate) struct FrontendListenerConfig {
-    pub id: crate::XServerFrontendListenerId,
+    pub id: crate::AuthorityListenerId,
     pub path: PathBuf,
     pub namespace: NamespaceContext,
 }
@@ -160,12 +160,12 @@ impl XServerFrontendConfig {
     /// All listeners share state, setup authorization and the global worker limit.
     pub fn with_listener(
         mut self,
-        id: crate::XServerFrontendListenerId,
+        id: crate::AuthorityListenerId,
         path: impl Into<PathBuf>,
         namespace: NamespaceContext,
     ) -> Result<Self, X11SetupSocketError> {
         let path = path.into();
-        if id == crate::XServerFrontendListenerId::PRIMARY
+        if id == crate::AuthorityListenerId::PRIMARY
             || path.as_os_str().is_empty()
             || path == self.socket_path
             || !namespace.is_valid()

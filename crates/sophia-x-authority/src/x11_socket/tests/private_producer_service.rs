@@ -22,9 +22,9 @@ struct ProducingLaunch {
     controller: PrivateAuthorityController,
     raster: XServerFrontendRasterRouter,
     commands: SyncSender<XServerFrontendServiceCommand>,
-    transactions: Receiver<XAuthorityObservedTransactionBatch>,
-    acks: Receiver<XAuthorityClientControlAck>,
-    deliveries: Receiver<XAuthorityClientInputDelivery>,
+    transactions: Receiver<AuthorityObservedTransactionBatch>,
+    acks: Receiver<AuthorityClientControlAck>,
+    deliveries: Receiver<AuthorityClientInputDelivery>,
     access: PrivateProducerAccess,
     owner: Arc<PrivateServiceOwner>,
 }
@@ -46,10 +46,10 @@ struct ProducedOutcome {
     after: AfterService,
     /// The native holds the returned settlement's terminal inventory still
     /// carried: (client, window, press delivery still pending in custody).
-    retained_holds: Vec<(XServerFrontendClientId, u64, bool)>,
+    retained_holds: Vec<(AuthorityClientId, u64, bool)>,
     /// The same, from the terminal inventories the store retained (an
     /// unwound invocation hands its inventory there).
-    store_holds: Vec<(XServerFrontendClientId, u64, bool)>,
+    store_holds: Vec<(AuthorityClientId, u64, bool)>,
     /// The returned settlement's terminal counts (holds, settling,
     /// delivering, undelivered, pending custody), if a settlement returned.
     terminal: Option<(usize, usize, usize, usize, bool)>,
@@ -75,7 +75,7 @@ fn terminal_counts(terminal: Option<&PrivateTerminalInventory>) -> Option<(usize
     })
 }
 
-fn holds_of(terminal: Option<&PrivateTerminalInventory>) -> Vec<(XServerFrontendClientId, u64, bool)> {
+fn holds_of(terminal: Option<&PrivateTerminalInventory>) -> Vec<(AuthorityClientId, u64, bool)> {
     terminal
         .map(|terminal| {
             terminal
@@ -97,8 +97,8 @@ fn producing_parts(
     clients: usize,
 ) -> (
     crate::PrivateFrontendParts,
-    Receiver<XAuthorityClientControlAck>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientControlAck>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (control_acknowledgements, acks) = sync_channel(16);
     let (input_deliveries, deliveries) = channel();
@@ -368,7 +368,7 @@ fn map_window(client: &mut UnixStream, window: u32) {
 
 /// The surface the authority reported for the one draw this control made,
 /// read from the observed batch that names it.
-fn learn_drawn_surface(transactions: &Receiver<XAuthorityObservedTransactionBatch>) -> SurfaceId {
+fn learn_drawn_surface(transactions: &Receiver<AuthorityObservedTransactionBatch>) -> SurfaceId {
     let mut seen = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
@@ -391,7 +391,7 @@ fn learn_drawn_surface(transactions: &Receiver<XAuthorityObservedTransactionBatc
 /// setup, which is the sequence number the next event will carry.
 fn selecting_window(
     client: &mut UnixStream,
-    transactions: &Receiver<XAuthorityObservedTransactionBatch>,
+    transactions: &Receiver<AuthorityObservedTransactionBatch>,
     window: u32,
     event_mask: u32,
 ) -> (SurfaceId, u16) {
@@ -410,7 +410,7 @@ fn delivery_cell(
 ) -> Option<Arc<PrivateDeliveryCompletion>> {
     registry
         .input_recovery
-        .completion_for(XAuthorityInputDeliveryId::from_raw(delivery))
+        .completion_for(AuthorityInputDeliveryId::from_raw(delivery))
         .expect("a readable recovery")
 }
 
@@ -515,9 +515,9 @@ fn expected_focus_in(sequence: u16, window: u32) -> [u8; 32] {
 /// The acknowledgement the writer published for one control transaction,
 /// read from the receiver the launch kept alive, within a bound.
 fn ack_for(
-    acks: &Receiver<XAuthorityClientControlAck>,
+    acks: &Receiver<AuthorityClientControlAck>,
     transaction: u64,
-) -> Option<XAuthorityClientControlAck> {
+) -> Option<AuthorityClientControlAck> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         match acks.recv_timeout(Duration::from_millis(50)) {
@@ -568,9 +568,9 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let focus_position = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(96001),
                     surface,
                 },
@@ -581,7 +581,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let focus_in = read_event(&mut client, 15);
     // THE PRESS, THROUGH THE REAL PRODUCER, SERVED BY A LATER TURN.
     let press_position = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96010), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96010), 272, true))
         .expect("the order accepts the press");
     let press = read_event(&mut client, 15);
     let press_cell = delivery_cell(&launched.registry, 96010);
@@ -593,7 +593,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     // THE RELEASE, IN A LATER TURN STILL, RESOLVED AGAINST THE HELD PRESS:
     // the runner's continuing history is what turns it into a delivery.
     let release_submitted = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96011), 272, false))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96011), 272, false))
         .map_err(|refusal| format!("{refusal:?}"));
     let release = read_event(&mut client, 15);
     let release_cell = delivery_cell(&launched.registry, 96011);
@@ -606,7 +606,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let mut chord = Vec::new();
     for (delivery, button, pressed) in [(96020, 274, true), (96021, 274, false)] {
         let submitted = ingress
-            .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(delivery), button, pressed))
+            .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(delivery), button, pressed))
             .map_err(|refusal| format!("{refusal:?}"));
         let event = read_event(&mut client, 15);
         chord.push((submitted.map(|_| ()), event));
@@ -633,7 +633,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     );
     assert_eq!(
         focus_ack.map(|ack| (ack.client, ack.acknowledgement.outcome)),
-        Some((client_id, XAuthorityControlOutcome::Delivered)),
+        Some((client_id, AuthorityControlOutcome::Delivered)),
         "the writer applied and acknowledged the focus: {diagnostic}"
     );
     assert_eq!(
@@ -659,12 +659,12 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     );
     assert_eq!(
         press_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((XAuthorityInputDeliveryId::from_raw(96010), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96010), AuthorityInputDeliveryOutcome::Flushed)),
         "the press is answered for through its own completion"
     );
     assert_eq!(
         release_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((XAuthorityInputDeliveryId::from_raw(96011), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96011), AuthorityInputDeliveryOutcome::Flushed)),
         "and so is the release"
     );
     let expected_chord = [
@@ -698,7 +698,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     assert_eq!(access.control_producer(&lease).err(), Some(PrivateProducerRefusal::Ended));
     assert!(
         ingress
-            .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96030), 272, true))
+            .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96030), 272, true))
             .is_err(),
         "an issued ingress refuses after the service closed its admission"
     );
@@ -706,9 +706,9 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
         control
             .submit(
                 &lease,
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: client_id,
-                    command: XAuthorityControlCommand::ClearFocus {
+                    command: AuthorityControlCommand::ClearFocus {
                         transaction: TransactionId::from_raw(96002),
                         surface,
                     },
@@ -755,7 +755,7 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
         .expect("an ingress");
     let control = launched.access.control_producer(&lease).expect("the control producer");
     ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96110), 272, true))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96110), 272, true))
         .expect("the order accepts the press");
     let first_press = read_event(&mut client, 15);
     let cell = delivery_cell(&launched.registry, 96110);
@@ -764,9 +764,9 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(96101),
                     surface,
                 },
@@ -778,7 +778,7 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     let still_nothing = read_event(&mut client, 2);
     let answered_after_focus = cell.as_ref().and_then(|cell| cell.answer());
     let fresh = ingress
-        .submit(&lease, button_to(surface, XAuthorityInputDeliveryId::from_raw(96111), 272, false))
+        .submit(&lease, button_to(surface, AuthorityInputDeliveryId::from_raw(96111), 272, false))
         .map_err(|refusal| format!("{refusal:?}"));
     let release = read_event(&mut client, 15);
     let fresh_answer = delivery_cell(&launched.registry, 96111).and_then(|cell| {
@@ -802,17 +802,17 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     assert!(fresh.is_ok(), "a fresh request after focus is accepted: {fresh:?}");
     assert_eq!(
         focus_ack.map(|ack| ack.acknowledgement.outcome),
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     assert_eq!(focus_in, Some(expected_focus_in(sequence, window)));
     assert_eq!(still_nothing, None, "the applied focus replays nothing");
     assert_eq!(
         answered_after_focus.map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "focus does not re-answer a delivered press"
     );
     assert_eq!(release, Some(expected_button_event(false, sequence, window, 1)), "fresh={fresh_answer:?}; order={order:?}; error={:?}; terminal={:?}", outcome.error, outcome.terminal);
-    assert_eq!(fresh_answer.map(|receipt| receipt.outcome), Some(XAuthorityInputDeliveryOutcome::Flushed));
+    assert_eq!(fresh_answer.map(|receipt| receipt.outcome), Some(AuthorityInputDeliveryOutcome::Flushed));
     assert!(client_ended);
     assert_eq!(outcome.ok, Some(true), "{:?}", outcome.error);
     assert_eq!(order.taken, 3, "the press, the control and the release: {order:?}");

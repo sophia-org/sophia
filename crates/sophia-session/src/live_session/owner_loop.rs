@@ -1,16 +1,16 @@
 struct SessionLoopChannels<'a> {
     portal_fence: &'a sophia_portal::execution_fence::PortalExecutionFence,
-    authority: &'a Receiver<XAuthorityObservedTransactionBatch>,
-    input: &'a XAuthorityRoutedInputSender,
-    control: &'a XServerFrontendControlRouter,
-    raster: &'a sophia_x_authority::XServerFrontendRasterRouter,
-    control_acknowledgements: &'a Receiver<XAuthorityClientControlAck>,
-    input_deliveries: &'a Receiver<XAuthorityClientInputDelivery>,
-    route_lease_updates: &'a Receiver<XAuthorityRouteLeaseUpdate>,
-    route_lease_releases: &'a dyn SessionSender<XAuthorityRouteLeaseRelease>,
-    explicit_pointer_grabs: &'a sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
-    frontend_service: &'a dyn SessionSender<XServerFrontendServiceCommand>,
-    metadata_candidates: &'a Receiver<sophia_x_authority::XAuthorityClientMetadataCandidate>,
+    authority: &'a Receiver<AuthorityObservedTransactionBatch>,
+    input: &'a FrontendInput,
+    control: &'a crate::session_control::FrontendControl,
+    raster: &'a x_frontend::raster::FrontendRaster,
+    control_acknowledgements: &'a Receiver<AuthorityClientControlAck>,
+    input_deliveries: &'a Receiver<AuthorityClientInputDelivery>,
+    route_lease_updates: &'a Receiver<AuthorityRouteLeaseUpdate>,
+    route_lease_releases: &'a dyn SessionSender<AuthorityRouteLeaseRelease>,
+    explicit_pointer_grabs: &'a x_frontend::pointer_grab::FrontendPointerGrabs,
+    frontend_service: FrontendService<'a>,
+    metadata_candidates: &'a Receiver<sophia_protocol::AuthorityClientMetadataCandidate>,
     /// Every producer above rings this after publishing; see `owner_wake`.
     owner_wake: &'a OwnerWake,
 }
@@ -57,12 +57,12 @@ struct SessionLoopStartup<'a> {
     client_render_devices: Option<render_devices::LiveRenderDeviceCoordinator>,
     output_topology_monitor: Option<sophia_backend_live::LiveDrmTopologyMonitor>,
     xauthority: &'a std::path::Path,
-    protocol_router: XServerFrontendProtocolRouter,
-    present_clock_router: sophia_x_authority::XServerFrontendPresentClockRouter,
+    protocol_router: x_frontend::presentation::FrontendPresentation,
+    present_clock_router: x_frontend::present_clock::FrontendPresentClock,
     input_proof_result: Option<&'a LiveInputProofResult>,
     client_stdout_capture: Option<&'a LiveClientStdoutCapture>,
     require_startup_focus: bool,
-    initial_authority_batch: Option<XAuthorityObservedTransactionBatch>,
+    initial_authority_batch: Option<AuthorityObservedTransactionBatch>,
     output_notifications: usize,
     xtest_evidence: Arc<x_frontend::xtest::LiveXTestEvidence>,
     xtest_scene: Arc<x_frontend::xtest::LiveXTestPointerScene>,
@@ -475,7 +475,7 @@ fn run_session_loop_inner(
         && std::env::var_os("SOPHIA_LIVE_SESSION_DIAGNOSTIC").is_none()
         && std::env::var_os("SOPHIA_LIVE_VISUAL_PROGRESS").is_none();
     crate::session_println!("sophia_present_evidence schema=1 mode={}", if aggregate_present_evidence { "aggregate" } else { "full" });
-    let _x_present_evidence = sophia_x_authority::aggregate_present_evidence(aggregate_present_evidence);
+    let _x_present_evidence = x_frontend::presentation::aggregate_evidence(aggregate_present_evidence);
     let mut present_evidence = NativePresentEvidence::new(aggregate_present_evidence);
     let mut render_inventory_service_at = started;
     let config_watcher = config

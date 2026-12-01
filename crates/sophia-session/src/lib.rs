@@ -262,6 +262,8 @@ mod prelude {
         schedule_frame_from_damage,
     };
     pub(crate) use sophia_portal::PortalCommand;
+    pub(crate) use sophia_protocol::AuthorityObservedTransactionBatch;
+    pub(crate) use sophia_protocol::{AuthorityCpuBufferSnapshot, AuthorityCpuBufferUpdate};
     pub(crate) use sophia_protocol::{
         BrokerHealthPacket, BrokerHealthState, BrokerKind, BufferSource, CommittedSurfaceState,
         DamageFrame, LayerSnapshot, LayoutNodeCapabilities, LayoutNodeKind, LayoutNodeSnapshot,
@@ -277,9 +279,8 @@ mod prelude {
     };
     pub(crate) use sophia_x_authority::{
         X_SOPHIA_PRESENT_EXTENSION_NAME, X_SOPHIA_PRESENT_MAJOR_OPCODE,
-        X_SOPHIA_PRESENT_PIXMAP_MINOR_OPCODE, XAuthorityCpuBufferSnapshot,
-        XAuthorityCpuBufferUpdate, XAuthorityKeyEvent, XAuthorityObservedTransactionBatch,
-        XAuthorityRequestKind, XAuthorityRequestPacket, XByteOrder, XClientOutput, XResourceId,
+        X_SOPHIA_PRESENT_PIXMAP_MINOR_OPCODE, XAuthorityKeyEvent, XAuthorityRequestKind,
+        XAuthorityRequestPacket, XByteOrder, XClientOutput, XResourceId,
         XSelectionChangeKind as XAuthoritySelectionChangeKind, read_x_authority_response,
         run_x_authority_socket_server_once, run_x11_core_socket_server_once,
         run_x11_core_socket_server_once_channel, run_x11_core_socket_server_once_channels,

@@ -37,7 +37,7 @@ fn xi_source_and_master_selection_reach_the_wire_without_duplicate_masters() {
                     (128, vec![128]),
                 ] {
                     let namespace = NamespaceId::from_raw(1);
-                    let client = XServerFrontendClientId::from_raw(1);
+                    let client = AuthorityClientId::from_raw(1);
                     let surface = SurfaceId::new(1, 1);
                     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
                     let window = XResourceId::new(0x200001, 1);

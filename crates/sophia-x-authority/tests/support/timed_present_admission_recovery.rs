@@ -3,7 +3,7 @@ use super::*;
 fn bind_at(
     f: &Fixture,
     request: TransactionId,
-    sample: crate::XPresentClockSample,
+    sample: crate::AuthorityPresentClockSample,
     now: u64,
 ) -> bool {
     f.broker
@@ -41,7 +41,7 @@ fn stale_hardware_binding_retries_fake_and_completes_without_a_frontend_error() 
     let request = prepare_notify(&f, 121, 12, 0, 0);
     // Equal UST, regressing sequence: this cannot be replaced by the
     // newer-UST race guard. The actual binding reducer must reject it.
-    let stale = crate::XPresentClockSample {
+    let stale = crate::AuthorityPresentClockSample {
         msc: 9,
         ..hardware(10)
     };
@@ -53,7 +53,7 @@ fn stale_hardware_binding_retries_fake_and_completes_without_a_frontend_error() 
     );
     assert_eq!(
         f.broker.present_clock_router().bound_sources().unwrap(),
-        vec![crate::XPresentClockSource::Fake]
+        vec![crate::AuthorityPresentClockSource::Fake]
     );
     assert!(!turn(&f, &mut XGeneratedEgress::default(), 51_999_999));
     assert!(turn(&f, &mut XGeneratedEgress::default(), 52_000_000));
@@ -73,12 +73,12 @@ fn rejected_fake(f: &Fixture) {
     assert!(bind_at(
         f,
         seed,
-        crate::XPresentClockSample::background(10_000_000),
+        crate::AuthorityPresentClockSample::background(10_000_000),
         10_000_000
     ));
     f.broker
         .present_clock_router()
-        .lose_source(crate::XPresentClockSource::Fake)
+        .lose_source(crate::AuthorityPresentClockSource::Fake)
         .unwrap();
 }
 
@@ -97,7 +97,7 @@ fn failed_fake_retry_settles_both_kinds_at_the_last_accepted_sample() {
         assert!(bind_at(
             &f,
             request,
-            crate::XPresentClockSample::background(50_100_000),
+            crate::AuthorityPresentClockSample::background(50_100_000),
             50_100_000
         ));
         assert!(!bind_at(&f, request, hardware(900), 50_200_000));
@@ -284,7 +284,7 @@ fn destruction_cancels_terminal_fallbacks_before_any_feedback() {
         assert!(bind_at(
             &f,
             request,
-            crate::XPresentClockSample::background(50_000_000),
+            crate::AuthorityPresentClockSample::background(50_000_000),
             50_000_000
         ));
     }
@@ -463,7 +463,7 @@ fn notify_refusal_keeps_the_window_offset_instead_of_reporting_raw_fake_msc() {
     assert!(bind_at(
         &f,
         seed,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             msc: 1_000_000,
             ..hardware(10)
         },
@@ -478,17 +478,17 @@ fn notify_refusal_keeps_the_window_offset_instead_of_reporting_raw_fake_msc() {
     assert!(bind_at(
         &f,
         switch,
-        crate::XPresentClockSample::background(10_000_000),
+        crate::AuthorityPresentClockSample::background(10_000_000),
         10_000_000
     ));
     clocks
-        .observe_source(crate::XPresentClockSample::background(12_000_000))
+        .observe_source(crate::AuthorityPresentClockSample::background(12_000_000))
         .unwrap();
     clocks
-        .lose_source(crate::XPresentClockSource::Fake)
+        .lose_source(crate::AuthorityPresentClockSource::Fake)
         .unwrap();
     let refused = prepare_notify(&f, 152, 1_000_100, 0, 0);
-    let raw_fake = crate::XPresentClockSample::background(50_100_000);
+    let raw_fake = crate::AuthorityPresentClockSample::background(50_100_000);
     assert!(bind_at(&f, refused, raw_fake, raw_fake.ust));
     assert!(!bind_at(&f, refused, raw_fake, raw_fake.ust));
     assert_eq!(clocks.admission_counts().unwrap(), (2, 1, 1, 0, 0));
@@ -517,7 +517,7 @@ fn notify_refusal_keeps_the_window_offset_instead_of_reporting_raw_fake_msc() {
 fn clockless_notify_refusal_uses_fake_once_without_creating_a_window_clock() {
     let f = fixture();
     let request = prepare_notify(&f, 154, 100, 0, 0);
-    let fake = crate::XPresentClockSample::background(50_100_000);
+    let fake = crate::AuthorityPresentClockSample::background(50_100_000);
     {
         let mut runtime = f.state.runtime.lock().unwrap();
         // Inject a terminal admission refusal before this window has ever

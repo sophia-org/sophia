@@ -1,3 +1,5 @@
+use sophia_protocol::AuthoritySoftwarePresentSubmission;
+use sophia_protocol::{AuthorityClientId, AuthoritySurfaceRouteObservation};
 use sophia_protocol::{
     AuthorityKind, AuthorityLocalId, AuthoritySurface, BufferSource, NamespaceId, Rect, Region,
     SurfaceConstraints, SurfaceId, SurfacePresentationIntentKind, SurfacePresentationRole,
@@ -5,16 +7,14 @@ use sophia_protocol::{
 };
 use sophia_x_authority::{
     X_ATOM_NONE, X_RANDR_GET_OUTPUT_PROPERTY_MINOR_OPCODE, X_RANDR_MAJOR_OPCODE,
-    X11DispatchObservation, X11ObservedRequestStage, XAuthorityObservedTransactionBatch,
-    XAuthorityResponsePacket, XAuthoritySoftwarePresentSubmission,
-    XAuthoritySurfaceRouteObservation, XClientError, XClientOutput, XDispatchResult, XErrorCode,
-    XServerFrontendClientId, XWireClientResourceRange,
+    X11DispatchObservation, X11ObservedRequestStage, XAuthorityResponsePacket, XClientError,
+    XClientOutput, XDispatchResult, XErrorCode, XWireClientResourceRange,
 };
 
 fn observation(outputs: Vec<XClientOutput>) -> X11DispatchObservation {
     X11DispatchObservation {
         transaction: TransactionId::from_raw(1),
-        client: XServerFrontendClientId::from_raw(1),
+        client: AuthorityClientId::from_raw(1),
         admission: None,
         resource_id_range: XWireClientResourceRange {
             base: 0x0020_0000,
@@ -77,7 +77,7 @@ fn reparent_to_client_positioned_emits_policy_withdrawal() {
     });
     trace.result.response = Some(response);
 
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace).unwrap();
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&trace).unwrap();
 
     assert!(matches!(
         batch.presentation_intents.as_slice(),
@@ -92,7 +92,7 @@ fn reparent_to_client_positioned_emits_policy_withdrawal() {
 fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
     let presented = SurfaceId::new(0x0020_0103, 1);
     let helper = SurfaceId::new(0x0020_0104, 1);
-    let client = XServerFrontendClientId::from_raw(1);
+    let client = AuthorityClientId::from_raw(1);
     let mut trace = observation(Vec::new());
     let mut response = XAuthorityResponsePacket::accepted(TransactionId::from_raw(1));
     response.transactions.push(SurfaceTransaction {
@@ -150,23 +150,23 @@ fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
     }
     trace.result.response = Some(response);
     trace.surface_routes = vec![
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: presented,
             client,
             admission: None,
         },
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: helper,
             client,
             admission: None,
         },
     ];
 
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace).unwrap();
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&trace).unwrap();
 
     assert_eq!(
         batch.surface_routes,
-        [XAuthoritySurfaceRouteObservation {
+        [AuthoritySurfaceRouteObservation {
             surface: presented,
             client,
             admission: None,
@@ -184,10 +184,10 @@ fn passive_helper_surface_routes_do_not_enter_the_engine_route_table() {
 #[test]
 fn a_client_positioned_map_publishes_its_owner_route_before_any_drawing() {
     let surface = SurfaceId::new(0x0020_0105, 2);
-    let owner = XServerFrontendClientId::from_raw(1);
+    let owner = AuthorityClientId::from_raw(1);
     let mut trace = observation(Vec::new());
     trace.major_opcode = 8;
-    trace.client = XServerFrontendClientId::from_raw(2);
+    trace.client = AuthorityClientId::from_raw(2);
     let mut response = XAuthorityResponsePacket::accepted(trace.transaction);
     response.surfaces.push(AuthoritySurface {
         authority: AuthorityKind::SophiaX,
@@ -212,21 +212,21 @@ fn a_client_positioned_map_publishes_its_owner_route_before_any_drawing() {
         },
         generation: 1,
     });
-    let route = XAuthoritySurfaceRouteObservation {
+    let route = AuthoritySurfaceRouteObservation {
         surface,
         client: owner,
         admission: None,
     };
     trace.surface_routes = vec![
         route,
-        XAuthoritySurfaceRouteObservation {
+        AuthoritySurfaceRouteObservation {
             surface: SurfaceId::new(surface.index(), surface.generation() - 1),
             client: owner,
             admission: None,
         },
     ];
     trace.result.response = Some(response);
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace).unwrap();
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&trace).unwrap();
     assert!(batch.transactions.is_empty());
     assert!(batch.cpu_buffer_updates.is_empty());
     assert!(
@@ -273,9 +273,8 @@ fn protocol_error_observations_are_reduced_and_bounded() {
     let outputs = (0..20)
         .map(|sequence| error(sequence, 42, 0xdead_beef))
         .collect();
-    let batch =
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&observation(outputs))
-            .expect("protocol errors produce an observation batch");
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&observation(outputs))
+        .expect("protocol errors produce an observation batch");
 
     assert_eq!(batch.protocol_errors.len(), 16);
     assert_eq!(
@@ -295,9 +294,8 @@ fn only_exact_window_zero_geometry_probes_are_expected() {
         error(3, 3, 1),
         error(4, 7, 0),
     ];
-    let batch =
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&observation(outputs))
-            .expect("protocol errors produce an observation batch");
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&observation(outputs))
+        .expect("protocol errors produce an observation batch");
 
     assert_eq!(batch.expected_protocol_errors.len(), 2);
     assert_eq!(batch.protocol_errors.len(), 2);
@@ -335,9 +333,8 @@ fn only_atom_none_randr_output_property_errors_are_expected() {
             X_ATOM_NONE,
         ),
     ];
-    let batch =
-        XAuthorityObservedTransactionBatch::from_dispatch_observation(&observation(outputs))
-            .expect("RANDR protocol errors produce an observation batch");
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&observation(outputs))
+        .expect("RANDR protocol errors produce an observation batch");
 
     assert_eq!(batch.expected_protocol_errors.len(), 1);
     assert_eq!(batch.expected_protocol_errors[0].sequence, 1);
@@ -386,19 +383,19 @@ fn present_request_preserves_complete_frame_evidence_for_cpu_storage() {
         previous_committed_generation: 0,
     });
     trace.result.response = Some(response);
-    trace.software_present_submission = Some(XAuthoritySoftwarePresentSubmission {
+    trace.software_present_submission = Some(AuthoritySoftwarePresentSubmission {
         transaction: transaction_id,
         surface,
         acquire_fence: None,
         idle_fence: None,
     });
 
-    let batch = XAuthorityObservedTransactionBatch::from_dispatch_observation(&trace)
+    let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&trace)
         .expect("Present transaction produces an observation batch");
 
     assert_eq!(
         batch.software_present_submissions,
-        [XAuthoritySoftwarePresentSubmission {
+        [AuthoritySoftwarePresentSubmission {
             transaction: transaction_id,
             surface,
             acquire_fence: None,

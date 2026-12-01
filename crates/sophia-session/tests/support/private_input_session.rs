@@ -38,9 +38,8 @@ use super::{
     PrivateInputConfig, PrivateInputGrantPolicy, PrivateInputHandle, PrivateInputInstanceCookie,
     PrivateInputLifetimeOwner, PrivateInputReadiness, PrivateInputService, PrivateInputThreadJoin,
 };
-use sophia_x_authority::{
-    PrivateCustodyJoinStanding, PrivateCustodyWorkerStanding, XAuthorityControlKind,
-};
+use sophia_protocol::AuthorityControlKind;
+use sophia_x_authority::{PrivateCustodyJoinStanding, PrivateCustodyWorkerStanding};
 use wire::{Order, Peer};
 
 /// The bound on readiness and on the wire. `wire.rs` reads this from its parent.
@@ -358,7 +357,7 @@ impl Fixture {
                     fixture
                         .harvest
                         .iter()
-                        .find(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface)
+                        .find(|effect| effect.kind() == AuthorityControlKind::AdmitSurface)
                         .copied()
                 })
             },
@@ -396,7 +395,7 @@ impl Fixture {
                     {
                         assert_eq!(
                             seen.outcome,
-                            sophia_x_authority::XAuthorityControlOutcome::Delivered,
+                            sophia_protocol::AuthorityControlOutcome::Delivered,
                             "the control this waited for was acknowledged but not delivered: {seen:?}"
                         );
                         return Progress::Done(());
@@ -437,7 +436,7 @@ impl Fixture {
     fn deliver_one(
         &mut self,
         submission: &crate::private_input::PrivateInputSubmission,
-    ) -> sophia_x_authority::XAuthorityInputDeliveryId {
+    ) -> sophia_protocol::AuthorityInputDeliveryId {
         let surface = self.admitted_surface();
         self.focus(surface);
         // A FOCUSED BUTTON PRESS. It is a real accepted obligation and needs
@@ -468,7 +467,7 @@ impl Fixture {
         );
         assert_eq!(
             settled.outcome,
-            sophia_x_authority::XAuthorityInputDeliveryOutcome::Flushed,
+            sophia_protocol::AuthorityInputDeliveryOutcome::Flushed,
             "the obligation this waited on settled without being delivered: {settled:?}"
         );
         accepted.delivery
@@ -856,18 +855,19 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
         PrivateInputCommitted, PrivateInputCommittedEffect, PrivateInputControlError as Error,
         PrivateInputSubmitted,
     };
-    use sophia_x_authority::{
-        AdmissionRefusal as Refusal, XAuthorityClientControlCommand, XAuthorityControlCommand,
-        XAuthorityControlKind, XServerFrontendClientId,
+    use sophia_protocol::AuthorityClientId;
+    use sophia_protocol::{
+        AuthorityClientControlCommand, AuthorityControlCommand, AuthorityControlKind,
     };
+    use sophia_x_authority::AdmissionRefusal as Refusal;
     let transaction = sophia_protocol::TransactionId::from_raw(7);
     let surface = sophia_protocol::SurfaceId::new(11, 1);
     let command = |refusal| {
         Error::Refused(
             refusal,
-            XAuthorityClientControlCommand {
-                client: XServerFrontendClientId::from_raw(1),
-                command: XAuthorityControlCommand::ClearFocus {
+            AuthorityClientControlCommand {
+                client: AuthorityClientId::from_raw(1),
+                command: AuthorityControlCommand::ClearFocus {
                     transaction,
                     surface,
                 },
@@ -878,7 +878,7 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
         PrivateInputCommittedEffect::new(
             transaction,
             surface,
-            XAuthorityControlKind::ClearFocus,
+            AuthorityControlKind::ClearFocus,
             None,
             submitted,
         )
@@ -907,7 +907,7 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
                 effects: vec![effect(Some(PrivateInputSubmitted {
                     transaction,
                     surface,
-                    kind: XAuthorityControlKind::ClearFocus,
+                    kind: AuthorityControlKind::ClearFocus,
                 }))],
                 ..Default::default()
             },
@@ -997,9 +997,9 @@ fn only_a_step_that_moved_the_bridge_counts_as_progress() {
 
 /// The transaction a control command carries, whichever kind it is.
 fn control_transaction(
-    command: &sophia_x_authority::XAuthorityClientControlCommand,
+    command: &sophia_protocol::AuthorityClientControlCommand,
 ) -> sophia_protocol::TransactionId {
-    use sophia_x_authority::XAuthorityControlCommand as C;
+    use sophia_protocol::AuthorityControlCommand as C;
     match command.command {
         C::PublishMetadataRule { transaction, .. }
         | C::AdmitSurface { transaction, .. }

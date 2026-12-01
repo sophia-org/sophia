@@ -4,13 +4,13 @@ const WINDOW_ALLOCATION_MAX_ROWS: usize = 4096;
 struct XWindowAllocationState {
     generation: u64,
     topology_generation: u64,
-    hints: BTreeMap<sophia_protocol::SurfaceId, crate::XDrmDeviceHint>,
+    hints: BTreeMap<sophia_protocol::SurfaceId, crate::AuthorityDrmDeviceHint>,
     preferences: BTreeMap<sophia_protocol::SurfaceId, XWindowAllocationEntry>,
 }
 
 #[derive(Debug)]
 struct XWindowAllocationEntry {
-    preference: crate::XWindowAllocationPreference,
+    preference: crate::AuthorityAllocationPreference,
     reallocation_claimed: bool,
 }
 
@@ -18,7 +18,7 @@ struct XEffectiveWindowAllocationPreference<'a> {
     screen_modifiers: &'a [u64],
     window_modifiers: &'a [u64],
     same_device: bool,
-    preference: &'a crate::XWindowAllocationPreference,
+    preference: &'a crate::AuthorityAllocationPreference,
 }
 
 impl XAuthorityRuntime {
@@ -26,7 +26,7 @@ impl XAuthorityRuntime {
         &mut self,
         namespace: NamespaceId,
         window: crate::XResourceId,
-        hint: crate::XDrmDeviceHint,
+        hint: crate::AuthorityDrmDeviceHint,
     ) -> Result<(), XAuthorityRuntimeError> {
         if window.local.raw() == u64::from(crate::X_SETUP_DEFAULT_ROOT) {
             return Ok(());
@@ -45,9 +45,9 @@ impl XAuthorityRuntime {
     /// Changes only window preferences; a client's screen formats remain pinned.
     pub fn update_window_allocation_preferences(
         &mut self,
-        snapshot: crate::XWindowAllocationPreferences,
-    ) -> crate::XWindowAllocationUpdate {
-        use crate::XWindowAllocationUpdate as U;
+        snapshot: crate::AuthorityAllocationPreferences,
+    ) -> crate::AuthorityAllocationUpdate {
+        use crate::AuthorityAllocationUpdate as U;
         if snapshot.generation <= self.window_allocation.generation
             || snapshot.topology_generation != self.output_topology.generation
         {

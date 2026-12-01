@@ -2,9 +2,9 @@
 
 // The support modules below were declared from `live_session.rs`; declared
 // here they read the same namespace through this glob (t026).
-#[allow(unused_imports)]
 use super::*;
-
+use sophia_protocol::AuthorityClientSurfaceRoutes;
+#[allow(unused_imports)]
 #[path = "../../../sophia-runtime/tests/support/shell_file_peer.rs"]
 pub(crate) mod shell_file_peer;
 
@@ -125,32 +125,31 @@ use sophia_engine::{
     OutputFrameServiceObservation, OutputFrameServiceRequest, OutputNativeFramePhase,
     WmShortcutRegistry, WmShortcutRouter, pointer_offset_for_geometry,
 };
+use sophia_protocol::AuthorityObservedTransactionBatch;
+use sophia_protocol::AuthorityRoutedInputMode;
 use sophia_protocol::{
     AuthorityKind, DeviceId, InputEventKind, InputEventPacket, NamespaceCapabilities,
     NamespaceProfile, Point, SeatId, SurfaceId, SurfaceTransaction, SurfaceTransactionReadiness,
     WmActionId, WmBindingRegistration, WmCapabilities, WmModifierMask, WmSessionAction,
 };
 use sophia_protocol::{OutputId, TransactionId};
+use sophia_x_authority::X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888;
 use sophia_x_authority::{
-    X_AUTHORITY_CPU_BUFFER_FORMAT_XRGB8888, XAuthorityObservedTransactionBatch,
-    XAuthorityRoutedInputMode,
-};
-use sophia_x_authority::{
-    XAuthorityClientSurfaceRoutes, XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC,
-    XKB_DEFAULT_REPEAT_INTERVAL_MSEC, XkbKeymapSnapshot, XkbRmlvoConfig,
+    XCoreKeyboardMapper, XKB_DEFAULT_REPEAT_DELAY_MSEC, XKB_DEFAULT_REPEAT_INTERVAL_MSEC,
+    XkbKeymapSnapshot, XkbRmlvoConfig,
 };
 use std::io::Write;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 fn add_test_surface_route(
-    batch: &mut XAuthorityObservedTransactionBatch,
+    batch: &mut AuthorityObservedTransactionBatch,
     surface: SurfaceId,
-    client: sophia_x_authority::XServerFrontendClientId,
+    client: sophia_protocol::AuthorityClientId,
 ) {
     batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
             client,
             admission: batch.admission,
@@ -169,6 +168,8 @@ mod device_identity_tests;
 mod direct_cursor_proof_tests;
 #[path = "live_session/direct_overlay_proof_tests.rs"]
 mod direct_overlay_proof_tests;
+#[path = "live_session/frontend_service_adapter_tests.rs"]
+mod frontend_service_adapter_tests;
 #[path = "live_session/input_policy_tests.rs"]
 mod input_policy_tests;
 #[path = "live_session/metadata_shell_tests.rs"]
@@ -640,8 +641,8 @@ fn the_protocol_error_tally_names_every_opcode_it_saw() {
         major_code: u8,
         minor_code: u16,
         code: u8,
-    ) -> sophia_x_authority::XAuthorityProtocolErrorObservation {
-        sophia_x_authority::XAuthorityProtocolErrorObservation {
+    ) -> sophia_protocol::AuthorityProtocolErrorObservation {
+        sophia_protocol::AuthorityProtocolErrorObservation {
             code,
             sequence: 1,
             minor_code,
@@ -675,7 +676,7 @@ fn the_protocol_error_tally_names_every_opcode_it_saw() {
 fn the_protocol_error_tally_reports_what_a_reset_discarded() {
     let mut tally = SessionProtocolErrorTally::default();
     for index in 0..SESSION_PROTOCOL_ERROR_TALLY_MAX_ENTRIES {
-        tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+        tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
             code: 1,
             sequence: 1,
             minor_code: u16::try_from(index).unwrap(),
@@ -686,7 +687,7 @@ fn the_protocol_error_tally_reports_what_a_reset_discarded() {
 
     // One opcode past the bound resets, and the count of what went with it
     // survives so the total still reconciles.
-    tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+    tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
         code: 1,
         sequence: 1,
         minor_code: u16::try_from(SESSION_PROTOCOL_ERROR_TALLY_MAX_ENTRIES).unwrap(),
@@ -727,7 +728,7 @@ fn a_clean_protocol_error_tally_still_reports_a_line() {
 fn a_session_failure_carries_the_requests_the_session_refused() {
     let mut tally = SessionProtocolErrorTally::default();
     for _ in 0..7 {
-        tally.observe(&sophia_x_authority::XAuthorityProtocolErrorObservation {
+        tally.observe(&sophia_protocol::AuthorityProtocolErrorObservation {
             code: 3,
             sequence: 1,
             minor_code: 8,
@@ -826,7 +827,7 @@ fn shortcut_only_input_activates_super_enter_without_routing_unfocused_keys() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -902,7 +903,7 @@ fn pending_physical_proof_moves_cursor_without_routing_application_input() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -1091,7 +1092,7 @@ fn physical_pointer_can_move_before_an_application_surface_exists() {
         &InputFocusState::new(),
         &[],
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,
@@ -1159,7 +1160,7 @@ fn closing_surface_clears_pressed_keys_without_client_delivery_barrier() {
     assert_eq!(client_keys.pending_len(), 0);
     assert_eq!(next_delivery, 10);
     assert_eq!(routed.delivery, None);
-    assert_eq!(routed.mode, XAuthorityRoutedInputMode::StateOnly);
+    assert_eq!(routed.mode, AuthorityRoutedInputMode::StateOnly);
     assert_eq!(
         routed.request.kind,
         InputEventKind::Key {
@@ -1233,7 +1234,7 @@ fn vt_chord_releases_application_modifiers_before_suspension() {
         &focus,
         &committed,
         &[],
-        &XAuthorityClientSurfaceRoutes::default(),
+        &AuthorityClientSurfaceRoutes::default(),
         &input_sender,
         &mut modifiers,
         &mut key_repeat,

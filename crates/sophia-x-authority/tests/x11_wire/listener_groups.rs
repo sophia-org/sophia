@@ -1,6 +1,6 @@
 #[cfg(unix)]
 struct ListenerXAdmissionPolicy {
-    namespaces: std::collections::BTreeMap<XServerFrontendListenerId, NamespaceContext>,
+    namespaces: std::collections::BTreeMap<AuthorityListenerId, NamespaceContext>,
     next_client: std::sync::atomic::AtomicU64,
     requests: std::sync::Mutex<Vec<XServerFrontendAdmissionRequest>>,
     revoked: std::sync::Mutex<Vec<ClientAdmissionContext>>,
@@ -11,8 +11,8 @@ impl ListenerXAdmissionPolicy {
     fn new(primary: NamespaceContext, additional: NamespaceContext) -> Self {
         Self {
             namespaces: [
-                (XServerFrontendListenerId::PRIMARY, primary),
-                (XServerFrontendListenerId(7), additional),
+                (AuthorityListenerId::PRIMARY, primary),
+                (AuthorityListenerId(7), additional),
             ]
             .into(),
             next_client: std::sync::atomic::AtomicU64::new(1),
@@ -94,7 +94,7 @@ fn listener_groups_reserve_shared_capacity_even_during_confined_setup() {
         .unwrap()
         .with_admission_policy(policy.clone())
         .with_max_concurrent_clients(NonZeroUsize::new(4).unwrap())
-        .with_listener(XServerFrontendListenerId(7), &group, confined)
+        .with_listener(AuthorityListenerId(7), &group, confined)
         .unwrap();
     let mut frontend = XServerFrontend::bind_exclusive(config).unwrap();
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
@@ -127,7 +127,7 @@ fn listener_groups_reserve_shared_capacity_even_during_confined_setup() {
     read_setup_success(&mut trusted, XByteOrder::LittleEndian);
     assert_eq!(
         policy.requests.lock().unwrap()[0].listener,
-        XServerFrontendListenerId::PRIMARY
+        AuthorityListenerId::PRIMARY
     );
     assert_eq!(frontend.active_client_worker_count(), 3);
     drop(stalled_a);
@@ -146,7 +146,7 @@ fn listener_groups_reserve_shared_capacity_even_during_confined_setup() {
     read_setup_success(&mut deferred, XByteOrder::LittleEndian);
     assert_eq!(
         policy.requests.lock().unwrap()[1].listener,
-        XServerFrontendListenerId(7)
+        AuthorityListenerId(7)
     );
     drop(trusted);
     drop(deferred);
@@ -174,9 +174,9 @@ fn listener_groups_roll_back_partial_bind_without_unlinking_the_busy_listener() 
         .with_admission_policy(std::sync::Arc::new(ListenerXAdmissionPolicy::new(
             shared, confined,
         )))
-        .with_listener(XServerFrontendListenerId(7), &group, confined)
+        .with_listener(AuthorityListenerId(7), &group, confined)
         .unwrap()
-        .with_listener(XServerFrontendListenerId(8), &occupied, confined)
+        .with_listener(AuthorityListenerId(8), &occupied, confined)
         .unwrap();
     assert!(XServerFrontend::bind_exclusive(config).is_err());
     assert!(!path.exists());

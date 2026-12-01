@@ -58,7 +58,7 @@ impl Guards<'_> {
         &mut self,
         permit: &mut ExecutionPermit<'_>,
         hold: &mut KeyHold,
-        route: &XAuthorityRoutedInput,
+        route: &AuthorityRoutedInput,
         keyboards: &mut PrivateKeyboards,
         may_have_applied: &Cell<bool>,
     ) -> Result<
@@ -94,7 +94,7 @@ impl Guards<'_> {
             hold.status = Status::Retained(Residual::IncarnationMismatch);
             return Ok((outcome, Err(PrivateAppliedRefusal::Interrupted)));
         }
-        hold.release_disposition = if route.mode == XAuthorityRoutedInputMode::StateOnly {
+        hold.release_disposition = if route.mode == AuthorityRoutedInputMode::StateOnly {
             KeyReleaseDisposition::RecipientTerminationRequired
         } else {
             KeyReleaseDisposition::Deliver
@@ -195,7 +195,7 @@ impl Guards<'_> {
         incarnation: HoldIncarnation,
         thaw: Option<crate::OrderedKeyboardThaw>,
         time_msec: u32,
-        delivery: Option<XAuthorityInputDeliveryId>,
+        delivery: Option<AuthorityInputDeliveryId>,
     ) -> Result<Option<XAuthorityKeyEvent>, PrivateAppliedRefusal> {
         let keyboard = match key_state(self.origin, keyboards) {
             Ok(state) if state.physical_key_state(hold.key) == crate::XkbPhysicalKeyState::Held => {

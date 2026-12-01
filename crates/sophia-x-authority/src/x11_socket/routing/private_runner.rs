@@ -519,7 +519,7 @@ impl PrivatePreparedRunner {
     pub fn ingress_for(
         &mut self,
         service: &PrivateServiceLease<'_>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
     ) -> Result<PrivateIngress, PrivateServiceRefusal> {
         self.ingress_for_admission(service, client, device, None)
@@ -528,7 +528,7 @@ impl PrivatePreparedRunner {
     pub fn ingress_for_admission(
         &mut self,
         service: &PrivateServiceLease<'_>,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         device: sophia_protocol::DeviceId,
         expected: Option<sophia_protocol::ClientAdmissionId>,
     ) -> Result<PrivateIngress, PrivateServiceRefusal> {

@@ -12,7 +12,7 @@ impl XServerFrontendAdmissionPolicy for GroupAdmission {
             _ => return Err(XServerFrontendAdmissionError::Denied),
         };
         Ok(namespaced(
-            XServerFrontendClientId(id),
+            AuthorityClientId::from_raw(id),
             NamespaceId::from_raw(9701),
         ))
     }
@@ -49,7 +49,7 @@ fn listener_groups_reclaim_only_after_every_listener_is_idle() {
     let config = XServerFrontendConfig::new(&primary, NamespaceId::from_raw(9701))
         .unwrap()
         .with_admission_policy(Arc::new(GroupAdmission))
-        .with_listener(crate::XServerFrontendListenerId(7), &other, namespace)
+        .with_listener(crate::AuthorityListenerId(7), &other, namespace)
         .unwrap();
     let mut frontend = XServerFrontend::bind_exclusive(config).unwrap();
     let mut first = connect_private_client(&primary);

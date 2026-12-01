@@ -121,9 +121,9 @@ fn run_x_authority_kitty_input_smoke()
                 let admitted_client =
                     client.ok_or("deferred Kitty map intent omitted its routed client")?;
                 let admission_transaction = TransactionId::from_raw(9_000_000);
-                control_sender.send(XAuthorityClientControlCommand {
+                control_sender.send(AuthorityClientControlCommand {
                     client: admitted_client,
-                    command: XAuthorityControlCommand::AdmitSurface {
+                    command: AuthorityControlCommand::AdmitSurface {
                         transaction: admission_transaction,
                         surface: intent.surface,
                         geometry: intent.geometry,
@@ -135,7 +135,7 @@ fn run_x_authority_kitty_input_smoke()
                     || acknowledgement.acknowledgement.transaction != admission_transaction
                     || acknowledgement.acknowledgement.surface != intent.surface
                     || acknowledgement.acknowledgement.outcome
-                        != XAuthorityControlOutcome::Delivered
+                        != AuthorityControlOutcome::Delivered
                 {
                     return Err("deferred Kitty map admission was not delivered".into());
                 }
@@ -241,9 +241,9 @@ fn run_x_authority_kitty_input_smoke()
         );
 
         let focus_transaction = TransactionId::from_raw(9_000_001);
-        control_sender.send(XAuthorityClientControlCommand {
+        control_sender.send(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: focus_transaction,
                 surface,
             },
@@ -252,7 +252,7 @@ fn run_x_authority_kitty_input_smoke()
         if acknowledgement.client != client
             || acknowledgement.acknowledgement.transaction != focus_transaction
             || acknowledgement.acknowledgement.surface != surface
-            || acknowledgement.acknowledgement.outcome != XAuthorityControlOutcome::Delivered
+            || acknowledgement.acknowledgement.outcome != AuthorityControlOutcome::Delivered
         {
             return Err("Kitty input smoke focus control was not delivered".into());
         }
@@ -419,7 +419,7 @@ fn route_external_present_feedback(
     }
     let idle = router.route_present_idle(transaction)?;
     let complete =
-        router.route_present_complete(transaction, ust, msc, XPresentCompletionMode::Copy)?;
+        router.route_present_complete(transaction, ust, msc, AuthorityPresentCompletionMode::Copy)?;
     eprintln!(
         "sophia_external_present_smoke schema=1 label={label:?} stage=present_feedback transaction={} complete_routed={complete} idle_routed={idle}",
         transaction.raw(),

@@ -39,11 +39,11 @@ fn pre_admission_pixels_are_quarantined_from_layout_and_runtime() {
     };
     let mut batch =
         crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(11));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -73,7 +73,7 @@ fn pre_admission_pixels_are_quarantined_from_layout_and_runtime() {
     batch.transactions.push(transaction.clone());
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(11),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(44),
@@ -122,7 +122,7 @@ fn present_batch(
     buffer: u64,
     geometry: Rect,
     request_admission: bool,
-) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+) -> sophia_protocol::AuthorityObservedTransactionBatch {
     let constraints = SurfaceConstraints {
         min_size: None,
         max_size: None,
@@ -158,11 +158,11 @@ fn present_batch(
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(
         transaction_id,
     ));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -194,7 +194,7 @@ fn present_batch(
     batch.transactions.push(transaction);
     batch
         .present_submissions
-        .push(sophia_x_authority::XAuthorityPresentSubmission {
+        .push(sophia_protocol::AuthorityPresentSubmission {
             transaction: TransactionId::from_raw(transaction_id),
             surface,
             buffer: sophia_protocol::BufferHandle::from_raw(buffer),
@@ -557,7 +557,7 @@ fn a_withdrawn_surface_cannot_authorize_a_skip_with_a_late_acknowledgement() {
     let mut withdrawal = crate::live_session::wm_update_coordinator_batch(
         TransactionId::from_raw(14),
     );
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     withdrawal.client = Some(client);
     add_test_surface_route(&mut withdrawal, surface, client);
     withdrawal
@@ -593,7 +593,7 @@ fn map_batch(
     surface: SurfaceId,
     transaction_id: u64,
     geometry: Rect,
-) -> sophia_x_authority::XAuthorityObservedTransactionBatch {
+) -> sophia_protocol::AuthorityObservedTransactionBatch {
     let constraints = SurfaceConstraints {
         min_size: None,
         max_size: None,
@@ -601,11 +601,11 @@ fn map_batch(
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(
         transaction_id,
     ));
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(1);
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
     batch.client = Some(client);
     add_test_surface_route(&mut batch, surface, client);
     batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+        sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,

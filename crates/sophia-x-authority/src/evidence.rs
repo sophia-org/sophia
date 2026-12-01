@@ -4,7 +4,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::OnceLock;
 
-use crate::{XClientEvent, XDispatchResult, XResourceId, XServerFrontendClientId};
+use crate::{AuthorityClientId, XClientEvent, XDispatchResult, XResourceId};
 
 fn token(resource: XResourceId) -> u64 {
     static TOKENS: OnceLock<RandomState> = OnceLock::new();
@@ -12,7 +12,7 @@ fn token(resource: XResourceId) -> u64 {
 }
 
 pub(crate) fn window_dispatch(
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     sequence: u16,
     major: u8,
     requested_kind: Option<u16>,

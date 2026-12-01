@@ -6,6 +6,7 @@
 //! one of the sixteen generation slots. Real frontend and configuration
 //! construction; the provider's lifetime is witnessed through a weak pointer.
 
+use sophia_protocol::AuthorityDmaBufImportFormat;
 use sophia_protocol::{DRM_FORMAT_XRGB8888, NamespaceId};
 use sophia_x_authority::*;
 use std::{
@@ -32,8 +33,8 @@ impl XServerFrontendRenderDeviceProvider for Provider {
             .map(OwnedFd::from)
             .map_err(|_| XServerFrontendRenderDeviceError::OpenFailed)
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
-        vec![XServerFrontendDmaBufImportFormat {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
+        vec![AuthorityDmaBufImportFormat {
             format: DRM_FORMAT_XRGB8888,
             modifiers: vec![self.generation],
         }]

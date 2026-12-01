@@ -1,8 +1,9 @@
+use sophia_protocol::{AuthorityPresentClockSample, AuthorityPresentClockSource};
 use sophia_x_authority::*;
 
-fn head(domain: u64, incarnation: u64, ust: u64, msc: u64) -> XPresentClockSample {
-    XPresentClockSample {
-        source: XPresentClockSource::Hardware {
+fn head(domain: u64, incarnation: u64, ust: u64, msc: u64) -> AuthorityPresentClockSample {
+    AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Hardware {
             domain,
             incarnation,
         },
@@ -127,7 +128,7 @@ fn queued_binding_keeps_its_offset_after_the_window_changes_source() {
 fn fake_clock_advances_unseen_windows_and_preserves_a_target_across_visibility() {
     let mut clock = XPresentWindowClock::default();
     assert_eq!(
-        clock.observe(XPresentClockSample::background(50_250_000), None),
+        clock.observe(AuthorityPresentClockSample::background(50_250_000), None),
         Ok((50_250_000, 50))
     );
     let target = clock
@@ -135,11 +136,11 @@ fn fake_clock_advances_unseen_windows_and_preserves_a_target_across_visibility()
         .unwrap();
     assert_eq!(clock.background_deadline(target), Some(51_000_000));
     clock
-        .observe(XPresentClockSample::background(50_999_999), None)
+        .observe(AuthorityPresentClockSample::background(50_999_999), None)
         .unwrap();
     assert!(!clock.target_reached(target));
     clock
-        .observe(XPresentClockSample::background(51_000_000), None)
+        .observe(AuthorityPresentClockSample::background(51_000_000), None)
         .unwrap();
     assert!(clock.target_reached(target));
     let next = clock

@@ -15,7 +15,7 @@ impl XServerFrontendRouteRegistry {
     }
     fn select_core_events(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         mask: u32,
     ) -> Result<(), XServerFrontendRouteError> {
@@ -35,7 +35,7 @@ impl XServerFrontendRouteRegistry {
     /// The core event mask a client selected on a window, 0 for none.
     fn core_event_mask(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
     ) -> Result<u32, XServerFrontendRouteError> {
         Ok(self
@@ -61,7 +61,7 @@ impl XServerFrontendRouteRegistry {
     fn property_change_subscribers(
         &self,
         window: XResourceId,
-    ) -> Result<Vec<XServerFrontendClientId>, XServerFrontendRouteError> {
+    ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
         const PROPERTY_CHANGE_MASK: u32 = 1 << 22;
         Ok(self
             .core_event_subscriptions
@@ -78,7 +78,7 @@ impl XServerFrontendRouteRegistry {
     /// what a KeymapNotify to it carries.
     fn pressed_keys_of_client(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     ) -> Result<[u8; 32], XServerFrontendRouteError> {
         // A client not registered into a namespace has no keyboard here:
         // nothing is down.
@@ -102,7 +102,7 @@ impl XServerFrontendRouteRegistry {
         &self,
         window: XResourceId,
         required_mask: u32,
-    ) -> Result<Vec<XServerFrontendClientId>, XServerFrontendRouteError> {
+    ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
         Ok(self
             .core_event_subscriptions
             .lock()
@@ -120,7 +120,7 @@ impl XServerFrontendRouteRegistry {
         &self,
         namespace: NamespaceId,
         window: XResourceId,
-    ) -> Result<Vec<XServerFrontendClientId>, XServerFrontendRouteError> {
+    ) -> Result<Vec<AuthorityClientId>, XServerFrontendRouteError> {
         let mut subscribers = self.core_event_subscribers(window, 1 << 23)?;
         let clients = self.clients.lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?;

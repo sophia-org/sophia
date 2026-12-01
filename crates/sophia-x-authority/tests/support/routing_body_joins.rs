@@ -18,7 +18,7 @@ fn a_body_that_finds_nothing_waits_and_is_woken_by_an_actual_producer() {
     // level was consumed and the body had not left. That it still has steps in
     // hand is NOT observed -- a paused body looks the same -- and nothing here
     // rests on it.
-    let mut f = worker_fixture(XServerFrontendClientId(8393));
+    let mut f = worker_fixture(AuthorityClientId::from_raw(8393));
     f.permit();
     attempt_run(&mut f.fixture, 83930, 272, true);
     let cell = admitted_cell(f.fixture.runner.frontend.as_ref().unwrap(), 83930);
@@ -94,7 +94,7 @@ fn a_body_told_to_stop_while_idle_asks_its_owner_what_that_means() {
     // A STOP IS A TRIGGER, NOT A RESULT. Reading the flag back as `Stopped`
     // would report a wire outcome nobody established; the owner is asked once,
     // and what it says is kept beside the trigger rather than instead of it.
-    let f = worker_fixture(XServerFrontendClientId(8396));
+    let f = worker_fixture(AuthorityClientId::from_raw(8396));
     f.permit();
     let exit = PrivateWorkerExit::unstarted();
     std::thread::scope(|scope| {
@@ -148,7 +148,7 @@ fn a_body_that_cannot_read_its_notice_stops_the_connection_and_asks_once() {
     // the notice woken -- the connection's own stop, not a fresh flag -- and
     // the owner is asked once for its departure.
     for while_running in [false, true] {
-        let f = worker_fixture(XServerFrontendClientId(8397));
+        let f = worker_fixture(AuthorityClientId::from_raw(8397));
         f.permit();
         let exit = PrivateWorkerExit::unstarted();
         if while_running {
@@ -217,7 +217,7 @@ fn a_body_ends_on_the_owners_word_when_the_last_sender_disappears() {
     // counted wrapper with it. No table surgery, no invented level, and no
     // registration torn down under a body still borrowing its home -- which is
     // the integration boundary, not this body's to cross.
-    let f = worker_fixture(XServerFrontendClientId(8404));
+    let f = worker_fixture(AuthorityClientId::from_raw(8404));
     f.permit();
     let exit = PrivateWorkerExit::unstarted();
     let sender = f.sender;
@@ -281,7 +281,7 @@ fn a_body_ends_on_the_owners_word_when_the_last_sender_disappears() {
     assert_eq!(
         outcome.last,
         Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-            outcome: XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            outcome: AuthorityInputDeliveryOutcome::ClientDisconnected,
             shutdown: true,
         })),
         "the owner's own ending, with its exact outcome and what it shut down"
@@ -310,7 +310,7 @@ fn a_departure_that_cannot_ask_its_owner_says_so_rather_than_nothing() {
     // WHAT IS REAL HERE: the connection, its owner, its home, the poison and
     // the cancellation. What is staged is only which of the body's own
     // entry points is entered.
-    let f = worker_fixture(XServerFrontendClientId(8405));
+    let f = worker_fixture(AuthorityClientId::from_raw(8405));
     f.permit();
     let exit = PrivateWorkerExit::unstarted();
     let body = f.body(&exit, 16);
@@ -348,7 +348,7 @@ fn a_body_that_spends_its_budget_still_says_what_it_was_doing() {
     // has been serving, and reporting that nothing was ever asked would read
     // as one that never did -- which is exactly what a caller deciding
     // whether work is owed must not be told.
-    let mut f = worker_fixture(XServerFrontendClientId(8406));
+    let mut f = worker_fixture(AuthorityClientId::from_raw(8406));
     attempt_run(&mut f.fixture, 84060, 272, true);
     let cell = admitted_cell(f.fixture.runner.frontend.as_ref().unwrap(), 84060);
     assert_eq!(
@@ -371,7 +371,7 @@ fn a_body_that_spends_its_budget_still_says_what_it_was_doing() {
     assert_eq!(seen[0], 4);
     assert_eq!(
         cell.answer().expect("answered for").outcome,
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
     assert_eq!(outcome.trigger, PrivateWorkerTrigger::Exhausted);
     assert!(
@@ -389,7 +389,7 @@ fn a_body_refuses_a_home_or_an_owner_it_may_not_serve() {
     //
     // NOTHING IS CONSUMED BY A REFUSAL: no receive, no write, no answer.
     // No stop: the production binding's own shape, refused rather than run.
-    let unstoppable = worker_fixture_bound(XServerFrontendClientId(8398), false);
+    let unstoppable = worker_fixture_bound(AuthorityClientId::from_raw(8398), false);
     let no_stop = PrivateWorkerExit::unstarted();
     let refused = unstoppable.body(&no_stop, 8).run();
     assert_eq!(
@@ -405,7 +405,7 @@ fn a_body_refuses_a_home_or_an_owner_it_may_not_serve() {
     drop(unstoppable.fixture);
 
     // A notice that is not this owner's.
-    let f = worker_fixture(XServerFrontendClientId(8399));
+    let f = worker_fixture(AuthorityClientId::from_raw(8399));
     let foreign = Arc::new(PrivateOrderedWake::for_first_sender());
     let exit = PrivateWorkerExit::unstarted();
     assert_eq!(
@@ -441,7 +441,7 @@ fn a_body_refuses_a_home_or_an_owner_it_may_not_serve() {
 
     // A home whose connection has ended: whoever finishes it owns it now.
     let ended = {
-        let g = worker_fixture(XServerFrontendClientId(8400));
+        let g = worker_fixture(AuthorityClientId::from_raw(8400));
         let home = Arc::clone(&g.home);
         let wake = Arc::clone(&g.wake);
         let stop = Arc::clone(&g.stop);
@@ -543,7 +543,7 @@ fn a_reaping_keeps_what_a_worker_that_returned_actually_returned() {
     // THE ORDINARY CASE, end to end: a real startup, a real body over this
     // connection's own home, a real stop, and a join whose result is in the
     // caller's record before the attempt reports anything.
-    let f = worker_fixture(XServerFrontendClientId(8411));
+    let f = worker_fixture(AuthorityClientId::from_raw(8411));
     f.permit();
     let custody = custody_for(&f, &f.fixture.keeper);
     let (home, wake, stop, sequence) = f.handles();
@@ -588,7 +588,7 @@ fn a_reaping_keeps_what_a_worker_that_returned_actually_returned() {
 fn a_reaping_keeps_the_payload_a_worker_panicked_with() {
     // A JOIN THAT REPORTS A PANIC IS A COMPLETED JOIN, and what the frame was
     // carrying is kept rather than reduced to the fact that it panicked.
-    let f = worker_fixture(XServerFrontendClientId(8412));
+    let f = worker_fixture(AuthorityClientId::from_raw(8412));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || {
         panic!("a worker frame carried this out with it");
@@ -623,7 +623,7 @@ fn a_departure_noticed_is_not_a_thread_collected() {
     //
     // THE GUARD IS INSTALLED BY HAND, so the departure can be published while
     // the thread is deliberately held open. No body runs here.
-    let f = worker_fixture(XServerFrontendClientId(8413));
+    let f = worker_fixture(AuthorityClientId::from_raw(8413));
     let custody = custody_for(&f, &f.fixture.keeper);
     let (release, held) = std::sync::mpsc::channel::<()>();
     let departing = Arc::clone(custody.exit_sink());
@@ -674,7 +674,7 @@ fn two_asks_at_once_join_a_worker_once() {
     // come back; releasing it and trusting the scheduler would let both asks
     // run serially after the thread had already finished, which would prove
     // nothing about either.
-    let f = worker_fixture(XServerFrontendClientId(8418));
+    let f = worker_fixture(AuthorityClientId::from_raw(8418));
     let custody = custody_for(&f, &f.fixture.keeper);
     let (release, held) = std::sync::mpsc::channel::<()>();
     started_worker(&custody, &f, move || {
@@ -740,7 +740,7 @@ fn a_second_ask_joins_nothing_and_changes_nothing() {
     // A second ask must not join twice, detach another handle, overwrite what
     // the first established, or leave the slot looking startable over a thread
     // that has already run.
-    let f = worker_fixture(XServerFrontendClientId(8414));
+    let f = worker_fixture(AuthorityClientId::from_raw(8414));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || {
         panic!("what the first ask keeps");
@@ -773,7 +773,7 @@ fn an_ask_that_consumes_nothing_says_which_nothing_it_found() {
     // can actually reach them: a reaping view has no slot of its own to be
     // given any more, so the states are produced in this connection's own slot
     // rather than staged in three slots beside it.
-    let f = worker_fixture(XServerFrontendClientId(8415));
+    let f = worker_fixture(AuthorityClientId::from_raw(8415));
     let custody = custody_for(&f, &f.fixture.keeper);
 
     // NEVER STARTED, which is true of this source until something starts it.
@@ -835,7 +835,7 @@ fn a_poisoned_slot_still_gives_up_its_handle_and_says_it_was_poisoned() {
     // A THREAD LEFT UNJOINABLE BECAUSE SOMEBODY PANICKED NEAR ITS SLOT IS THE
     // WORSE OUTCOME. The slot is recovered far enough to get the handle out,
     // and the poison is reported beside the answer rather than absorbed.
-    let f = worker_fixture(XServerFrontendClientId(8416));
+    let f = worker_fixture(AuthorityClientId::from_raw(8416));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || {});
     assert!(
@@ -866,7 +866,7 @@ fn a_joined_result_publishes_while_its_exit_record_is_held() {
     // HELD ACROSS THE REAPING, not merely poisoned: a reaping that took this
     // lock on its way to publishing would wait here, and the phase would not
     // move until it was released.
-    let f = worker_fixture(XServerFrontendClientId(8417));
+    let f = worker_fixture(AuthorityClientId::from_raw(8417));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || {});
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -909,7 +909,7 @@ struct PrivateFenceFixture {
     gate: Arc<PrivateHandoverGate>,
 }
 
-fn fence_fixture(client: XServerFrontendClientId) -> PrivateFenceFixture {
+fn fence_fixture(client: AuthorityClientId) -> PrivateFenceFixture {
     let f = worker_fixture(client);
     f.permit();
         let custody = custody_for(&f, &f.fixture.keeper);
@@ -944,7 +944,7 @@ fn a_fence_waits_for_the_join_that_makes_it_eligible() {
     // and they outlive a consumer. Every weaker sign leaves this connection
     // still being served: a departure published, an empty slot, an attempt
     // that may have taken a handle.
-    let g = fence_fixture(XServerFrontendClientId(8421));
+    let g = fence_fixture(AuthorityClientId::from_raw(8421));
     let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
     let fence = PrivateFenceRecord::bound_to(&custody);
@@ -979,7 +979,7 @@ fn an_unconfirmed_join_is_not_a_joined_one() {
     // worker is held here, so the reaping is genuinely in flight: its record
     // says InProgress, its slot says the handle has gone, and neither is a
     // reason to close anything.
-    let g = fence_fixture(XServerFrontendClientId(8422));
+    let g = fence_fixture(AuthorityClientId::from_raw(8422));
     let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
     let fence = PrivateFenceRecord::bound_to(&custody);
@@ -1039,7 +1039,7 @@ fn a_join_that_reported_a_panic_is_a_completed_join() {
     // as one that returned, and the payload is neither inspected nor locked to
     // decide it -- a fence that had to read one would be hostage to whoever
     // was reading the payload at the time.
-    let f = worker_fixture(XServerFrontendClientId(8423));
+    let f = worker_fixture(AuthorityClientId::from_raw(8423));
     let custody = custody_for(&f, &f.fixture.keeper);
     started_worker(&custody, &f, || panic!("what the join kept"));
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -1069,7 +1069,7 @@ fn a_fence_keeps_the_three_things_a_gate_can_say() {
     // closure somebody else made is not one this made, and a gate whose lock
     // carried a panic out of somebody's handover is not a fence at all.
     let established = {
-        let g = fence_fixture(XServerFrontendClientId(8424));
+        let g = fence_fixture(AuthorityClientId::from_raw(8424));
         cancel_connection_worker(&g.f.stop, &g.f.wake);
         let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -1085,7 +1085,7 @@ fn a_fence_keeps_the_three_things_a_gate_can_say() {
     // ALREADY ESTABLISHED, reached by a real close this component did not
     // make: the registration's own fencing runs first.
     let already = {
-        let g = fence_fixture(XServerFrontendClientId(8425));
+        let g = fence_fixture(AuthorityClientId::from_raw(8425));
         cancel_connection_worker(&g.f.stop, &g.f.wake);
         let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -1107,7 +1107,7 @@ fn a_fence_keeps_the_three_things_a_gate_can_say() {
     // that is what poisoning means -- and what could not be established is
     // closure over custody nobody stands behind.
     let unreadable = {
-        let g = fence_fixture(XServerFrontendClientId(8426));
+        let g = fence_fixture(AuthorityClientId::from_raw(8426));
         cancel_connection_worker(&g.f.stop, &g.f.wake);
         let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);
@@ -1138,7 +1138,7 @@ fn a_second_fencing_asks_nothing_and_replaces_nothing() {
     // AlreadyEstablished from a gate this record itself had closed, and
     // writing that over the first Established would turn a closure this made
     // into one it merely found.
-    let g = fence_fixture(XServerFrontendClientId(8427));
+    let g = fence_fixture(AuthorityClientId::from_raw(8427));
     cancel_connection_worker(&g.f.stop, &g.f.wake);
     let custody = custody_for(&g.f, &g.f.fixture.keeper);
     let record = PrivateReapingRecord::bound_to(&custody);

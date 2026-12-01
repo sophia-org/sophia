@@ -11,17 +11,17 @@ mod present_suboptimal;
 
 use super::*;
 use crate::{
-    XAuthorityRequestKind, XAuthorityRequestPacket, XAuthorityResponseOutcome,
-    XPresentLayoutComparison, XPresentLayoutComparisonResult, XRenderDeviceIdentity,
-    XServerFrontendDeviceBundle, XServerFrontendDmaBufImportFormat, XWindowAllocationContext,
-    XWindowAllocationPreference, XWindowAllocationPreferences, XWindowAllocationUpdate,
+    AuthorityAllocationContext, AuthorityAllocationPreference, AuthorityAllocationPreferences,
+    AuthorityAllocationUpdate, AuthorityDmaBufImportFormat, AuthorityLayoutComparison,
+    AuthorityLayoutComparisonResult, AuthorityRenderDeviceIdentity, XAuthorityRequestKind,
+    XAuthorityRequestPacket, XAuthorityResponseOutcome, XServerFrontendDeviceBundle,
 };
 use sophia_protocol::{BufferHandle, DRM_FORMAT_ARGB8888, OutputId, SurfaceConstraints};
 use std::fs::File;
 
 const NS: NamespaceId = NamespaceId::from_raw(91);
-const OWNER: XServerFrontendClientId = XServerFrontendClientId::from_raw(1);
-const PRESENTER: XServerFrontendClientId = XServerFrontendClientId::from_raw(2);
+const OWNER: AuthorityClientId = AuthorityClientId::from_raw(1);
+const PRESENTER: AuthorityClientId = AuthorityClientId::from_raw(2);
 const WINDOW: XResourceId = XResourceId::new(0x200001, 1);
 const PIXMAP: XResourceId = XResourceId::new(0x400001, 1);
 const SURFACE: SurfaceId = SurfaceId::new(73, 1);
@@ -34,25 +34,25 @@ const GEOMETRY: Rect = Rect {
     height: 32,
 };
 
-struct Provider(XRenderDeviceIdentity);
+struct Provider(AuthorityRenderDeviceIdentity);
 impl XServerFrontendRenderDeviceProvider for Provider {
     fn open_render_device_fd(&self) -> Result<OwnedFd, XServerFrontendRenderDeviceError> {
         Ok(File::open("/dev/null").unwrap().into())
     }
-    fn render_device_identity(&self) -> Option<XRenderDeviceIdentity> {
+    fn render_device_identity(&self) -> Option<AuthorityRenderDeviceIdentity> {
         Some(self.0)
     }
-    fn dma_buf_import_formats(&self) -> Vec<XServerFrontendDmaBufImportFormat> {
-        vec![XServerFrontendDmaBufImportFormat {
+    fn dma_buf_import_formats(&self) -> Vec<AuthorityDmaBufImportFormat> {
+        vec![AuthorityDmaBufImportFormat {
             format: DRM_FORMAT_ARGB8888,
             modifiers: vec![0, TILED],
         }]
     }
 }
 
-fn identity() -> XRenderDeviceIdentity {
+fn identity() -> AuthorityRenderDeviceIdentity {
     let stat = rustix::fs::fstat(File::open("/dev/null").unwrap()).unwrap();
-    XRenderDeviceIdentity {
+    AuthorityRenderDeviceIdentity {
         device: stat.st_dev,
         inode: stat.st_ino,
         device_number: stat.st_rdev,
@@ -113,7 +113,7 @@ struct Fixture {
     _owner: XServerFrontendClientRouteRegistration,
     presenter: XServerFrontendClientRouteRegistration,
     channels: XServerFrontendClientRouteChannels,
-    comparison: XPresentLayoutComparison,
+    comparison: AuthorityLayoutComparison,
 }
 
 impl Fixture {
@@ -141,7 +141,7 @@ impl Fixture {
             runtime.pin_client_device_bundle(PRESENTER.raw(), Some(bundle));
             create_window(&mut runtime, WINDOW, SURFACE);
             let descriptor = create_pixmap(&mut runtime);
-            let comparison = XPresentLayoutComparison {
+            let comparison = AuthorityLayoutComparison {
                 surface: SURFACE,
                 buffer: descriptor.handle,
                 format: descriptor.format,
@@ -149,7 +149,7 @@ impl Fixture {
                 alternative_modifier: 0,
                 preference_generation: 1,
                 topology_generation: runtime.output_topology().generation,
-                native_context: XWindowAllocationContext {
+                native_context: AuthorityAllocationContext {
                     generation: 3,
                     output: OutputId::from_raw(1),
                 },
@@ -159,7 +159,7 @@ impl Fixture {
             let snapshot = Self::snapshot(comparison);
             assert_eq!(
                 runtime.update_window_allocation_preferences(snapshot),
-                XWindowAllocationUpdate::Applied
+                AuthorityAllocationUpdate::Applied
             );
             comparison
         };
@@ -175,19 +175,19 @@ impl Fixture {
         fixture
     }
 
-    fn snapshot(comparison: XPresentLayoutComparison) -> XWindowAllocationPreferences {
-        XWindowAllocationPreferences {
+    fn snapshot(comparison: AuthorityLayoutComparison) -> AuthorityAllocationPreferences {
+        AuthorityAllocationPreferences {
             generation: comparison.preference_generation,
             topology_generation: comparison.topology_generation,
-            windows: vec![XWindowAllocationPreference {
+            windows: vec![AuthorityAllocationPreference {
                 surface: comparison.surface,
-                device: crate::XDrmDeviceHint {
+                device: crate::AuthorityDrmDeviceHint {
                     major: rustix::fs::major(comparison.device_identity.device_number),
                     minor: rustix::fs::minor(comparison.device_identity.device_number),
                 },
                 identity: Some(comparison.device_identity),
                 context: Some(comparison.native_context),
-                formats: vec![XServerFrontendDmaBufImportFormat {
+                formats: vec![AuthorityDmaBufImportFormat {
                     format: comparison.format,
                     modifiers: vec![0],
                 }],
@@ -209,7 +209,7 @@ impl Fixture {
         let sophia_protocol::BufferSource::DmaBuf { handle } = transaction.target_buffer() else {
             panic!("expected DMA Present")
         };
-        let present = XAuthorityPresentSubmission {
+        let present = AuthorityPresentSubmission {
             transaction: response.transaction,
             surface: transaction.surface,
             buffer: BufferHandle::from_raw(handle),
@@ -228,33 +228,33 @@ impl Fixture {
 
     fn complete(
         &self,
-        comparison: XPresentLayoutComparison,
-        mode: XPresentCompletionMode,
-    ) -> crate::XPresentCompleteRouteOutcome {
+        comparison: AuthorityLayoutComparison,
+        mode: AuthorityPresentCompletionMode,
+    ) -> crate::AuthorityPresentCompleteRouteOutcome {
         self.broker
             .protocol_router()
             .route_present_complete_with_layout(TRANSACTION, 11, 22, mode, Some(comparison))
             .unwrap()
     }
 
-    fn assert_completion(&self, expected: XPresentLayoutComparisonResult) {
-        let outcome = self.complete(self.comparison, XPresentCompletionMode::Copy);
+    fn assert_completion(&self, expected: AuthorityLayoutComparisonResult) {
+        let outcome = self.complete(self.comparison, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome,
-            crate::XPresentCompleteRouteOutcome {
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: true,
-                mode: XPresentCompletionMode::Copy,
+                mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: Some(expected)
             }
         );
         assert!(
-            matches!(self.channels.protocol.recv_timeout(Duration::from_secs(1)).unwrap(), XClientEvent::PresentCompleteNotify { mode, serial: 99, .. } if mode == XPresentCompletionMode::Copy as u8)
+            matches!(self.channels.protocol.recv_timeout(Duration::from_secs(1)).unwrap(), XClientEvent::PresentCompleteNotify { mode, serial: 99, .. } if mode == AuthorityPresentCompletionMode::Copy as u8)
         );
         assert_eq!(
-            self.complete(self.comparison, XPresentCompletionMode::Copy),
-            crate::XPresentCompleteRouteOutcome {
+            self.complete(self.comparison, AuthorityPresentCompletionMode::Copy),
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: false,
-                mode: XPresentCompletionMode::Copy,
+                mode: AuthorityPresentCompletionMode::Copy,
                 layout_comparison: None
             }
         );
@@ -284,8 +284,8 @@ impl Fixture {
 
 #[test]
 fn present_layout_comparison_matches_only_the_exact_current_retired_subject() {
-    Fixture::new().assert_completion(XPresentLayoutComparisonResult::Matched);
-    let changes: &[fn(&mut XPresentLayoutComparison)] = &[
+    Fixture::new().assert_completion(AuthorityLayoutComparisonResult::Matched);
+    let changes: &[fn(&mut AuthorityLayoutComparison)] = &[
         |c| c.surface = SurfaceId::new(73, 2),
         |c| c.buffer = BufferHandle::from_raw(c.buffer.raw() + 1),
         |c| c.format = sophia_protocol::DRM_FORMAT_XRGB8888,
@@ -302,10 +302,10 @@ fn present_layout_comparison_matches_only_the_exact_current_retired_subject() {
     for (index, change) in changes.iter().enumerate() {
         let mut fixture = Fixture::new();
         change(&mut fixture.comparison);
-        let outcome = fixture.complete(fixture.comparison, XPresentCompletionMode::Copy);
+        let outcome = fixture.complete(fixture.comparison, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome.layout_comparison,
-            Some(XPresentLayoutComparisonResult::Rejected),
+            Some(AuthorityLayoutComparisonResult::Rejected),
             "case {index}"
         );
         assert!(outcome.routed, "case {index} must still route Copy");
@@ -330,9 +330,9 @@ fn present_layout_comparison_preserves_idle_first_and_never_changes_wire_modes()
     ));
     assert_eq!(
         fixture
-            .complete(fixture.comparison, XPresentCompletionMode::Copy)
+            .complete(fixture.comparison, AuthorityPresentCompletionMode::Copy)
             .layout_comparison,
-        Some(XPresentLayoutComparisonResult::Matched)
+        Some(AuthorityLayoutComparisonResult::Matched)
     );
     assert!(
         fixture
@@ -344,11 +344,14 @@ fn present_layout_comparison_preserves_idle_first_and_never_changes_wire_modes()
             .unwrap()
             .is_empty()
     );
-    for mode in [XPresentCompletionMode::Flip, XPresentCompletionMode::Skip] {
+    for mode in [
+        AuthorityPresentCompletionMode::Flip,
+        AuthorityPresentCompletionMode::Skip,
+    ] {
         let fixture = Fixture::new();
         assert_eq!(
             fixture.complete(fixture.comparison, mode).layout_comparison,
-            Some(XPresentLayoutComparisonResult::Rejected)
+            Some(AuthorityLayoutComparisonResult::Rejected)
         );
         assert!(
             matches!(fixture.channels.protocol.recv().unwrap(), XClientEvent::PresentCompleteNotify { mode: actual, .. } if actual == mode as u8)
@@ -365,7 +368,7 @@ fn present_layout_comparison_uses_captured_buffer_after_pixmap_xid_reuse() {
         let replacement = create_pixmap(&mut runtime);
         assert_ne!(replacement.handle, fixture.comparison.buffer);
     }
-    fixture.assert_completion(XPresentLayoutComparisonResult::Matched);
+    fixture.assert_completion(AuthorityLayoutComparisonResult::Matched);
 }
 
 #[test]
@@ -382,7 +385,7 @@ fn present_layout_comparison_rejects_window_reuse_loss_and_changed_hints() {
                     .set_window_render_device_hint(
                         NS,
                         WINDOW,
-                        crate::XDrmDeviceHint {
+                        crate::AuthorityDrmDeviceHint {
                             major: 999,
                             minor: 999,
                         },
@@ -424,7 +427,7 @@ fn present_layout_comparison_rejects_window_reuse_loss_and_changed_hints() {
             }
             _ => unreachable!(),
         }
-        fixture.assert_completion(XPresentLayoutComparisonResult::Rejected);
+        fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
     }
 }
 
@@ -442,7 +445,7 @@ fn present_layout_comparison_rejects_missing_format_or_still_preferred_original(
                 let replacement = Arc::new(
                     XServerFrontendDeviceBundle::new(
                         2,
-                        Arc::new(Provider(XRenderDeviceIdentity {
+                        Arc::new(Provider(AuthorityRenderDeviceIdentity {
                             inode: identity().inode + 1,
                             ..identity()
                         })),
@@ -463,9 +466,9 @@ fn present_layout_comparison_rejects_missing_format_or_still_preferred_original(
                 .lock()
                 .unwrap()
                 .update_window_allocation_preferences(snapshot),
-            XWindowAllocationUpdate::Applied
+            AuthorityAllocationUpdate::Applied
         );
-        fixture.assert_completion(XPresentLayoutComparisonResult::Rejected);
+        fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
     }
 }
 
@@ -494,7 +497,7 @@ fn present_layout_comparison_runtime_binding_is_permanent_and_optional_failure_i
         .join()
         .is_err()
     );
-    fixture.assert_completion(XPresentLayoutComparisonResult::Rejected);
+    fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
 
     let fixture = Fixture::new();
     let Fixture {
@@ -518,14 +521,14 @@ fn present_layout_comparison_runtime_binding_is_permanent_and_optional_failure_i
             TRANSACTION,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
     assert!(outcome.routed);
     assert_eq!(
         outcome.layout_comparison,
-        Some(XPresentLayoutComparisonResult::Rejected)
+        Some(AuthorityLayoutComparisonResult::Rejected)
     );
     assert!(matches!(
         channels.protocol.recv().unwrap(),
@@ -561,15 +564,15 @@ fn present_layout_comparison_disconnect_cancels_the_exact_pending_subject() {
             TRANSACTION,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: false,
-            mode: XPresentCompletionMode::Copy,
+            mode: AuthorityPresentCompletionMode::Copy,
             layout_comparison: None
         }
     );
@@ -659,7 +662,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
             .unwrap();
         (descriptor, runtime.output_topology().generation)
     };
-    let comparison = XPresentLayoutComparison {
+    let comparison = AuthorityLayoutComparison {
         surface,
         buffer: descriptor.handle,
         format: descriptor.format,
@@ -667,7 +670,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
         alternative_modifier: 0,
         preference_generation: 1,
         topology_generation,
-        native_context: XWindowAllocationContext {
+        native_context: AuthorityAllocationContext {
             generation: 1,
             output: OutputId::from_raw(1),
         },
@@ -678,7 +681,7 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
         frontend
             .update_window_allocation_preferences(Fixture::snapshot(comparison))
             .unwrap(),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     let mut select = vec![
         crate::X_PRESENT_MAJOR_OPCODE,
@@ -711,23 +714,23 @@ fn a_real_socket_dma_present_records_its_subject_after_dispatch() {
             submission.transaction,
             1,
             2,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         )
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: true,
-            mode: XPresentCompletionMode::Copy,
-            layout_comparison: Some(XPresentLayoutComparisonResult::Matched)
+            mode: AuthorityPresentCompletionMode::Copy,
+            layout_comparison: Some(AuthorityLayoutComparisonResult::Matched)
         }
     );
     let mut event = [0; 40];
     socket.read_exact(&mut event).unwrap();
     assert_eq!(event[0], 35);
     assert_eq!(event[1], crate::X_PRESENT_MAJOR_OPCODE);
-    assert_eq!(event[11], XPresentCompletionMode::Copy as u8);
+    assert_eq!(event[11], AuthorityPresentCompletionMode::Copy as u8);
     assert_eq!(u16::from_le_bytes(event[8..10].try_into().unwrap()), 1);
     drop(socket);
     frontend.wait_for_clients().unwrap();
@@ -744,7 +747,7 @@ fn present_layout_comparison_rejects_unbound_subjects_and_policy_pending_windows
         .registry
         .queue_present(TRANSACTION, PRESENTER, WINDOW, PIXMAP, 99, None, false)
         .unwrap();
-    fixture.assert_completion(XPresentLayoutComparisonResult::Rejected);
+    fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
 
     let fixture = Fixture::new();
     {
@@ -762,18 +765,18 @@ fn present_layout_comparison_rejects_unbound_subjects_and_policy_pending_windows
         assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
         assert!(runtime.window_policy_map_pending(NS, WINDOW).unwrap());
     }
-    fixture.assert_completion(XPresentLayoutComparisonResult::Rejected);
+    fixture.assert_completion(AuthorityLayoutComparisonResult::Rejected);
 }
 
 #[test]
 fn present_layout_comparison_rejects_invalid_context_without_replacing_preferences() {
     let fixture = Fixture::new();
     for context in [
-        XWindowAllocationContext {
+        AuthorityAllocationContext {
             generation: 0,
             output: OutputId::from_raw(1),
         },
-        XWindowAllocationContext {
+        AuthorityAllocationContext {
             generation: 1,
             output: OutputId::INVALID,
         },
@@ -788,10 +791,10 @@ fn present_layout_comparison_rejects_invalid_context_without_replacing_preferenc
                 .lock()
                 .unwrap()
                 .update_window_allocation_preferences(snapshot),
-            XWindowAllocationUpdate::Invalid
+            AuthorityAllocationUpdate::Invalid
         );
     }
-    fixture.assert_completion(XPresentLayoutComparisonResult::Matched);
+    fixture.assert_completion(AuthorityLayoutComparisonResult::Matched);
 }
 
 #[test]
@@ -803,7 +806,7 @@ fn present_layout_comparison_never_borrows_the_parents_preference_for_a_child() 
         let mut runtime = fixture.state.runtime.lock().unwrap();
         create_window(&mut runtime, parent, parent_surface);
         runtime.set_window_parent(NS, WINDOW, parent).unwrap();
-        let present = XAuthorityPresentSubmission {
+        let present = AuthorityPresentSubmission {
             transaction: TRANSACTION,
             surface: parent_surface,
             buffer: fixture.comparison.buffer,
@@ -836,13 +839,13 @@ fn present_layout_comparison_never_borrows_the_parents_preference_for_a_child() 
             .lock()
             .unwrap()
             .update_window_allocation_preferences(Fixture::snapshot(comparison)),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
-    let outcome = fixture.complete(comparison, XPresentCompletionMode::Copy);
+    let outcome = fixture.complete(comparison, AuthorityPresentCompletionMode::Copy);
     assert!(outcome.routed);
     assert_eq!(
         outcome.layout_comparison,
-        Some(XPresentLayoutComparisonResult::Rejected)
+        Some(AuthorityLayoutComparisonResult::Rejected)
     );
 }
 
@@ -859,7 +862,7 @@ fn a_busy_runtime_rejects_optional_comparison_without_delaying_complete() {
                 TRANSACTION,
                 11,
                 22,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(comparison),
             ))
             .unwrap();
@@ -873,10 +876,10 @@ fn a_busy_runtime_rejects_optional_comparison_without_delaying_complete() {
         .unwrap();
     assert_eq!(
         outcome,
-        crate::XPresentCompleteRouteOutcome {
+        crate::AuthorityPresentCompleteRouteOutcome {
             routed: true,
-            mode: XPresentCompletionMode::Copy,
-            layout_comparison: Some(XPresentLayoutComparisonResult::Rejected),
+            mode: AuthorityPresentCompletionMode::Copy,
+            layout_comparison: Some(AuthorityLayoutComparisonResult::Rejected),
         }
     );
     assert!(matches!(

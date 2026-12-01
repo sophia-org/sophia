@@ -38,7 +38,7 @@ fn queue(fixture: &Fixture, serial: u32, suboptimal: bool) -> TransactionId {
             PRESENTER.raw(),
             WINDOW,
             PIXMAP,
-            &XAuthorityPresentSubmission {
+            &AuthorityPresentSubmission {
                 transaction: response.transaction,
                 surface: published.surface,
                 buffer: BufferHandle::from_raw(handle),
@@ -59,16 +59,16 @@ fn queue(fixture: &Fixture, serial: u32, suboptimal: bool) -> TransactionId {
 fn complete(
     fixture: &Fixture,
     transaction: TransactionId,
-    mode: XPresentCompletionMode,
-    comparison: Option<XPresentLayoutComparison>,
-) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
+    mode: AuthorityPresentCompletionMode,
+    comparison: Option<AuthorityLayoutComparison>,
+) -> Result<crate::AuthorityPresentCompleteRouteOutcome, XServerFrontendRouteError> {
     fixture
         .broker
         .protocol_router()
         .route_present_complete_with_layout(transaction, 11, 22, mode, comparison)
 }
 
-fn expect_complete(fixture: &Fixture, serial: u32, expected: XPresentCompletionMode) {
+fn expect_complete(fixture: &Fixture, serial: u32, expected: AuthorityPresentCompletionMode) {
     let event = fixture
         .channels
         .protocol
@@ -102,18 +102,18 @@ fn next_generation(fixture: &mut Fixture) {
             .lock()
             .unwrap()
             .update_window_allocation_preferences(Fixture::snapshot(fixture.comparison)),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
 }
 
 #[test]
 fn suboptimal_completion_is_once_per_accepted_generation() {
-    assert_eq!(XPresentCompletionMode::SuboptimalCopy as u8, 3);
+    assert_eq!(AuthorityPresentCompletionMode::SuboptimalCopy as u8, 3);
     let mut fixture = fixture();
     for (serial, expected) in [
-        (201, XPresentCompletionMode::SuboptimalCopy),
-        (202, XPresentCompletionMode::Copy),
-        (203, XPresentCompletionMode::SuboptimalCopy),
+        (201, AuthorityPresentCompletionMode::SuboptimalCopy),
+        (202, AuthorityPresentCompletionMode::Copy),
+        (203, AuthorityPresentCompletionMode::SuboptimalCopy),
     ] {
         if serial == 203 {
             next_generation(&mut fixture);
@@ -123,14 +123,14 @@ fn suboptimal_completion_is_once_per_accepted_generation() {
             complete(
                 &fixture,
                 transaction,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(fixture.comparison)
             )
             .unwrap(),
-            crate::XPresentCompleteRouteOutcome {
+            crate::AuthorityPresentCompleteRouteOutcome {
                 routed: true,
                 mode: expected,
-                layout_comparison: Some(XPresentLayoutComparisonResult::Matched),
+                layout_comparison: Some(AuthorityLayoutComparisonResult::Matched),
             }
         );
         expect_complete(&fixture, serial, expected);
@@ -153,8 +153,8 @@ fn clocked_completion_keeps_layout_advice_without_waiting_on_runtime() {
     for runtime_busy in [false, true] {
         let fixture = fixture();
         let transaction = queue(&fixture, 212, true);
-        let sample = crate::XPresentClockSample {
-            source: crate::XPresentClockSource::Hardware {
+        let sample = crate::AuthorityPresentClockSample {
+            source: crate::AuthorityPresentClockSource::Hardware {
                 domain: 1,
                 incarnation: 1,
             },
@@ -185,22 +185,22 @@ fn clocked_completion_keeps_layout_advice_without_waiting_on_runtime() {
             .route_clocked_present_complete(
                 transaction,
                 sample,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(fixture.comparison),
             )
             .unwrap();
         assert_eq!(
             result.layout_comparison,
             Some(if runtime_busy {
-                XPresentLayoutComparisonResult::Rejected
+                AuthorityLayoutComparisonResult::Rejected
             } else {
-                XPresentLayoutComparisonResult::Matched
+                AuthorityLayoutComparisonResult::Matched
             })
         );
         let mode = if runtime_busy {
-            XPresentCompletionMode::Copy
+            AuthorityPresentCompletionMode::Copy
         } else {
-            XPresentCompletionMode::SuboptimalCopy
+            AuthorityPresentCompletionMode::SuboptimalCopy
         };
         assert_eq!(result.mode, mode);
         expect_complete(&fixture, 212, mode);
@@ -213,10 +213,10 @@ fn suboptimal_completion_nonqualifying_inputs_do_not_consume_the_claim() {
         let fixture = fixture();
         let mut comparison = Some(fixture.comparison);
         let incoming = match case {
-            3 => XPresentCompletionMode::Flip,
-            4 => XPresentCompletionMode::Skip,
-            5 | 6 => XPresentCompletionMode::SuboptimalCopy,
-            _ => XPresentCompletionMode::Copy,
+            3 => AuthorityPresentCompletionMode::Flip,
+            4 => AuthorityPresentCompletionMode::Skip,
+            5 | 6 => AuthorityPresentCompletionMode::SuboptimalCopy,
+            _ => AuthorityPresentCompletionMode::Copy,
         };
         match case {
             1 | 5 => comparison = None,
@@ -225,7 +225,7 @@ fn suboptimal_completion_nonqualifying_inputs_do_not_consume_the_claim() {
             _ => {}
         }
         let expected = match incoming {
-            XPresentCompletionMode::SuboptimalCopy => XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::SuboptimalCopy => AuthorityPresentCompletionMode::Copy,
             mode => mode,
         };
         let transaction = queue(&fixture, 204, case != 0);
@@ -235,9 +235,9 @@ fn suboptimal_completion_nonqualifying_inputs_do_not_consume_the_claim() {
         assert_eq!(
             outcome.layout_comparison,
             comparison.map(|_| if case == 0 {
-                XPresentLayoutComparisonResult::Matched
+                AuthorityLayoutComparisonResult::Matched
             } else {
-                XPresentLayoutComparisonResult::Rejected
+                AuthorityLayoutComparisonResult::Rejected
             }),
             "case={case}"
         );
@@ -248,16 +248,20 @@ fn suboptimal_completion_nonqualifying_inputs_do_not_consume_the_claim() {
         let outcome = complete(
             &fixture,
             next,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(fixture.comparison),
         )
         .unwrap();
         assert_eq!(
             outcome.mode,
-            XPresentCompletionMode::SuboptimalCopy,
+            AuthorityPresentCompletionMode::SuboptimalCopy,
             "case={case}"
         );
-        expect_complete(&fixture, 205, XPresentCompletionMode::SuboptimalCopy);
+        expect_complete(
+            &fixture,
+            205,
+            AuthorityPresentCompletionMode::SuboptimalCopy,
+        );
         idle(&fixture, next);
     }
 }
@@ -274,12 +278,16 @@ fn suboptimal_completion_idle_first_and_duplicates_preserve_exactly_once_claims(
         let outcome = complete(
             &fixture,
             first,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(fixture.comparison),
         )
         .unwrap();
-        assert_eq!(outcome.mode, XPresentCompletionMode::SuboptimalCopy);
-        expect_complete(&fixture, 206, XPresentCompletionMode::SuboptimalCopy);
+        assert_eq!(outcome.mode, AuthorityPresentCompletionMode::SuboptimalCopy);
+        expect_complete(
+            &fixture,
+            206,
+            AuthorityPresentCompletionMode::SuboptimalCopy,
+        );
         next_generation(&mut fixture);
         let duplicate = fixture
             .broker
@@ -288,12 +296,12 @@ fn suboptimal_completion_idle_first_and_duplicates_preserve_exactly_once_claims(
                 first,
                 33,
                 44,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(fixture.comparison),
             )
             .unwrap();
         assert!(!duplicate.routed);
-        assert_eq!(duplicate.mode, XPresentCompletionMode::Copy);
+        assert_eq!(duplicate.mode, AuthorityPresentCompletionMode::Copy);
         assert_eq!(duplicate.layout_comparison, None);
         assert_eq!(
             *fixture.broker.registry.present_clock.lock().unwrap(),
@@ -309,14 +317,18 @@ fn suboptimal_completion_idle_first_and_duplicates_preserve_exactly_once_claims(
             complete(
                 &fixture,
                 next,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(fixture.comparison)
             )
             .unwrap()
             .mode,
-            XPresentCompletionMode::SuboptimalCopy
+            AuthorityPresentCompletionMode::SuboptimalCopy
         );
-        expect_complete(&fixture, 207, XPresentCompletionMode::SuboptimalCopy);
+        expect_complete(
+            &fixture,
+            207,
+            AuthorityPresentCompletionMode::SuboptimalCopy,
+        );
         idle(&fixture, next);
     }
 }
@@ -334,7 +346,7 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
             first,
             11,
             22,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(comparison),
         );
         let _ = sender.send(result);
@@ -346,12 +358,12 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
         .expect("completion waited for optional runtime access")
         .unwrap();
     assert!(outcome.routed);
-    assert_eq!(outcome.mode, XPresentCompletionMode::Copy);
+    assert_eq!(outcome.mode, AuthorityPresentCompletionMode::Copy);
     assert_eq!(
         outcome.layout_comparison,
-        Some(XPresentLayoutComparisonResult::Rejected)
+        Some(AuthorityLayoutComparisonResult::Rejected)
     );
-    expect_complete(&fixture, 208, XPresentCompletionMode::Copy);
+    expect_complete(&fixture, 208, AuthorityPresentCompletionMode::Copy);
     idle(&fixture, first);
 
     let next = queue(&fixture, 209, true);
@@ -359,14 +371,18 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
         complete(
             &fixture,
             next,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(fixture.comparison)
         )
         .unwrap()
         .mode,
-        XPresentCompletionMode::SuboptimalCopy
+        AuthorityPresentCompletionMode::SuboptimalCopy
     );
-    expect_complete(&fixture, 209, XPresentCompletionMode::SuboptimalCopy);
+    expect_complete(
+        &fixture,
+        209,
+        AuthorityPresentCompletionMode::SuboptimalCopy,
+    );
     idle(&fixture, next);
 }
 
@@ -377,7 +393,7 @@ fn suboptimal_completion_busy_runtime_routes_copy_without_waiting_or_spending() 
 fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
     for partial in [false, true] {
         let fixture = fixture();
-        let other = XServerFrontendClientId::from_raw(3);
+        let other = AuthorityClientId::from_raw(3);
         let (_registration, channels) = fixture.broker.registry.register_client(other).unwrap();
         let event_id = XResourceId::new(0x600001, 1);
         if partial {
@@ -413,16 +429,20 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
         let outcome = complete(
             &fixture,
             first,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(fixture.comparison),
         )
         .unwrap_or_else(|error| {
             panic!("a blocked recipient {blocked:?} failed the presenter: {error:?}")
         });
         assert!(outcome.routed);
-        assert_eq!(outcome.mode, XPresentCompletionMode::SuboptimalCopy);
+        assert_eq!(outcome.mode, AuthorityPresentCompletionMode::SuboptimalCopy);
         if partial {
-            expect_complete(&fixture, 210, XPresentCompletionMode::SuboptimalCopy);
+            expect_complete(
+                &fixture,
+                210,
+                AuthorityPresentCompletionMode::SuboptimalCopy,
+            );
         }
         let blocked_receiver = if partial {
             &channels.protocol
@@ -445,7 +465,7 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
             !complete(
                 &fixture,
                 first,
-                XPresentCompletionMode::Copy,
+                AuthorityPresentCompletionMode::Copy,
                 Some(fixture.comparison)
             )
             .unwrap()
@@ -458,17 +478,17 @@ fn suboptimal_completion_with_a_blocked_recipient_keeps_the_claim_spent() {
         let outcome = complete(
             &fixture,
             next,
-            XPresentCompletionMode::Copy,
+            AuthorityPresentCompletionMode::Copy,
             Some(fixture.comparison),
         )
         .unwrap();
         assert!(outcome.routed);
-        assert_eq!(outcome.mode, XPresentCompletionMode::Copy);
+        assert_eq!(outcome.mode, AuthorityPresentCompletionMode::Copy);
         assert_eq!(
             outcome.layout_comparison,
-            Some(XPresentLayoutComparisonResult::Matched)
+            Some(AuthorityLayoutComparisonResult::Matched)
         );
-        expect_complete(&fixture, 211, XPresentCompletionMode::Copy);
+        expect_complete(&fixture, 211, AuthorityPresentCompletionMode::Copy);
         idle(&fixture, next);
     }
 }

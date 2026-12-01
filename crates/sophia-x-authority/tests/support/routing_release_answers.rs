@@ -14,7 +14,7 @@ fn a_final_release_carries_the_presss_own_custody_rather_than_replacing_it() {
     // custody and dropped the record's left the press's delivery owed by
     // nobody -- its answer reachable only through owners outside this
     // instance.
-    let client = XServerFrontendClientId(2551);
+    let client = AuthorityClientId::from_raw(2551);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -37,7 +37,7 @@ fn a_final_release_carries_the_presss_own_custody_rather_than_replacing_it() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2551),
+            AuthorityInputDeliveryId::from_raw(2551),
             272,
             true,
         ))
@@ -59,7 +59,7 @@ fn a_final_release_carries_the_presss_own_custody_rather_than_replacing_it() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2552),
+            AuthorityInputDeliveryId::from_raw(2552),
             272,
             false,
         ))
@@ -108,7 +108,7 @@ fn a_press_whose_answer_could_never_be_recognised_refuses_before_applying() {
     // operation that creates the debt. A press that cannot get it refuses
     // before the effect rather than applying one whose answer nothing could
     // ever match to it.
-    let client = XServerFrontendClientId(2541);
+    let client = AuthorityClientId::from_raw(2541);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture { runner, surface, .. } = &mut fixture;
     let surface = *surface;
@@ -131,7 +131,7 @@ fn a_press_whose_answer_could_never_be_recognised_refuses_before_applying() {
         keyboards,
         &button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2599),
+            AuthorityInputDeliveryId::from_raw(2599),
             272,
             true,
         ),
@@ -157,7 +157,7 @@ fn a_release_whose_answer_could_never_be_recognised_refuses_and_keeps_its_hold()
     // is refused there -- before the ledger moves and before the record that
     // owns the native obligation leaves inventory. Enqueuing anyway would
     // hand over a delivery whose answer nothing could ever match to its debt.
-    let client = XServerFrontendClientId(2531);
+    let client = AuthorityClientId::from_raw(2531);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -181,7 +181,7 @@ fn a_release_whose_answer_could_never_be_recognised_refuses_and_keeps_its_hold()
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2531),
+            AuthorityInputDeliveryId::from_raw(2531),
             272,
             true,
         ))
@@ -210,7 +210,7 @@ fn a_release_whose_answer_could_never_be_recognised_refuses_and_keeps_its_hold()
         keyboards,
         &button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2599),
+            AuthorityInputDeliveryId::from_raw(2599),
             272,
             false,
         ),
@@ -253,7 +253,7 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
     // handle at all -- or the id re-admitted, leaving the replacement's
     // handle on the older debt. Taken when the release is recorded, neither
     // is reachable.
-    let client = XServerFrontendClientId(2521);
+    let client = AuthorityClientId::from_raw(2521);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -277,7 +277,7 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -306,12 +306,12 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
     // again -- the two situations that defeated a dispatch-time lookup.
     let recovery = &private.broker.registry.input_recovery;
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the original admission is answered");
-    recovery.observe(XAuthorityClientInputDelivery {
+    recovery.observe(AuthorityClientInputDelivery {
         client,
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::Flushed,
+        outcome: AuthorityInputDeliveryOutcome::Flushed,
     });
     let reused = button_to(surface, delivery, 274, true);
     let readmitted = recovery.admit(&reused, 0, std::time::Instant::now());
@@ -339,7 +339,7 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "the debt reads the answer of the admission it was recorded for"
     );
 }
@@ -351,7 +351,7 @@ fn custody_of_the_answer_is_taken_before_the_handover_not_after_it_succeeds() {
     // that began a handover and cannot recognise its own receipt. A send that
     // fails is the reachable case with the same shape -- the handover was
     // attempted, so the answer must already be held.
-    let client = XServerFrontendClientId(2511);
+    let client = AuthorityClientId::from_raw(2511);
     let PreparedOrderedFixture {
         keeper,
         mut runner,
@@ -380,7 +380,7 @@ fn custody_of_the_answer_is_taken_before_the_handover_not_after_it_succeeds() {
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -434,7 +434,7 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
     // entirely, and matching on client and id alone would let it answer a
     // debt it has nothing to do with. Same client is the demonstrated case,
     // so a wrong-client check is not the protection.
-    let client = XServerFrontendClientId(2501);
+    let client = AuthorityClientId::from_raw(2501);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -458,7 +458,7 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -490,20 +490,20 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
         .finish(
             client,
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::WriteFailed,
+            AuthorityInputDeliveryOutcome::WriteFailed,
         )
         .expect("the first admission is answered");
     assert_eq!(
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "the held cell carries its own admission's answer"
     );
-    recovery.observe(XAuthorityClientInputDelivery {
+    recovery.observe(AuthorityClientInputDelivery {
         client,
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+        outcome: AuthorityInputDeliveryOutcome::WriteFailed,
     });
 
     // A fresh admission under the reused number. IT GETS ITS OWN CELL, which
@@ -526,13 +526,13 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
          the one an earlier admission is still answered through"
     );
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the new admission is answered");
     assert_eq!(
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "and the older debt still reads its own answer, not the newer one"
     );
 }
@@ -542,7 +542,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // Two releases with the same shape and opposite answers. A flush is proof
     // the bytes went; a failed write is the absence of proof either way, and
     // the difference is the whole of what a receipt is for.
-    let client = XServerFrontendClientId(2481);
+    let client = AuthorityClientId::from_raw(2481);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -571,7 +571,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 button,
                 pressed,
             ))
@@ -603,8 +603,8 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // The writer answers: one flushed, one failed.
     let recovery = &private.broker.registry.input_recovery;
     for (index, outcome) in [
-        (0usize, XAuthorityInputDeliveryOutcome::Flushed),
-        (1, XAuthorityInputDeliveryOutcome::WriteFailed),
+        (0usize, AuthorityInputDeliveryOutcome::Flushed),
+        (1, AuthorityInputDeliveryOutcome::WriteFailed),
     ] {
         let delivery = private.terminal.settling[index]
             .delivery()
@@ -622,7 +622,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // THE FLUSH SETTLED THE RECIPIENT'S HALF.
     assert_eq!(
         private.terminal.settling[0].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
     assert_eq!(
         private.terminal.settling[0].dispatch(),
@@ -635,7 +635,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // have put part of the event on the wire, so the event is never rebuilt.
     assert_eq!(
         private.terminal.settling[1].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "the cause is kept apart from what it settled"
     );
     assert_eq!(
@@ -655,7 +655,7 @@ fn an_attempt_that_cannot_be_placed_is_given_back_and_keeps_its_capsule() {
     // back with neither bit -- the debt is exactly as owed as before -- and
     // the capsule stays here, because the event was decided at a moment that
     // has passed and cannot be rebuilt.
-    let client = XServerFrontendClientId(2471);
+    let client = AuthorityClientId::from_raw(2471);
     // Taken by value: this control drops the recipient's routes on purpose,
     // so it has to own them rather than borrow them from a fixture that
     // outlives them.
@@ -687,7 +687,7 @@ fn an_attempt_that_cannot_be_placed_is_given_back_and_keeps_its_capsule() {
         ingress
             .submit(&keeper.lease(), button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -762,10 +762,10 @@ fn a_release_that_cannot_build_does_not_hide_another_recipients() {
     // and must: the events after it are owed to the same client in order, and
     // handing one over early would show it a button going down before the one
     // it was already owed came up.
-    let mut f = prepared_ordered_fixture(XServerFrontendClientId(2461));
+    let mut f = prepared_ordered_fixture(AuthorityClientId::from_raw(2461));
     attempt_release(&mut f, 2461, 272);
 
-    let other = XServerFrontendClientId(2462);
+    let other = AuthorityClientId::from_raw(2462);
     let other_window = XResourceId::new(0x302462, 1);
     let (other_registration, _other_channels) = {
         let p = f.runner.frontend.as_mut().unwrap();
@@ -860,7 +860,7 @@ fn an_interrupted_handover_is_not_retried_just_because_its_slot_is_empty() {
     // taken yet, or a handover began and never reported. Only the phase tells
     // them apart, and retrying the second would send an event the recipient
     // may already have. This fails closed.
-    let client = XServerFrontendClientId(2451);
+    let client = AuthorityClientId::from_raw(2451);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -884,7 +884,7 @@ fn an_interrupted_handover_is_not_retried_just_because_its_slot_is_empty() {
         ingress
             .submit(&lease, button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(delivery),
+                AuthorityInputDeliveryId::from_raw(delivery),
                 272,
                 pressed,
             ))
@@ -946,7 +946,7 @@ fn a_proof_recording_visit_is_charged_and_watched_like_any_other_step() {
     // A visit that returned before the charge hook would be work the service
     // never admitted and the supervisor never saw -- unbudgeted, unwatched,
     // and invisible to the accounting that bounds every other terminal step.
-    let client = XServerFrontendClientId(2431);
+    let client = AuthorityClientId::from_raw(2431);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -971,7 +971,7 @@ fn a_proof_recording_visit_is_charged_and_watched_like_any_other_step() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2431),
+            AuthorityInputDeliveryId::from_raw(2431),
             272,
             true,
         ))
@@ -984,7 +984,7 @@ fn a_proof_recording_visit_is_charged_and_watched_like_any_other_step() {
     ingress
         .submit(&lease, button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2432),
+            AuthorityInputDeliveryId::from_raw(2432),
             272,
             false,
         ))
@@ -1067,7 +1067,7 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
     // proof was still owed only progressed when somebody submitted ANOTHER
     // input. An idle session never finished it. Recording is terminal work
     // now, and this proves it can be asked for with an empty order.
-    let client = XServerFrontendClientId(2421);
+    let client = AuthorityClientId::from_raw(2421);
     let mut fixture = prepared_ordered_fixture(client);
     let PreparedOrderedFixture {
         keeper,
@@ -1081,7 +1081,7 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2421),
+            AuthorityInputDeliveryId::from_raw(2421),
             272,
             true,
         ))
@@ -1092,7 +1092,7 @@ fn a_release_proof_is_recorded_by_service_rather_than_by_the_next_input() {
     ingress
         .submit(&keeper.lease(), button_to(
             surface,
-            XAuthorityInputDeliveryId::from_raw(2422),
+            AuthorityInputDeliveryId::from_raw(2422),
             272,
             false,
         ))

@@ -27,7 +27,7 @@ fn captured_prepared_freeze(fixture: &PreparedOrderedFixture) -> private_native:
 
 #[test]
 fn private_freeze_requires_exact_original_source_and_open_admission_for_thaw() {
-    let fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9766));
+    let fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9766));
     install_prepared_keyboard_freeze(&fixture);
     let frozen = captured_prepared_freeze(&fixture);
     let authority = &fixture.runner.frontend.as_ref().unwrap().broker.registry.input_authority;
@@ -43,7 +43,7 @@ fn private_freeze_requires_exact_original_source_and_open_admission_for_thaw() {
 
 #[test]
 fn private_freeze_rejects_identical_replacement_and_colliding_foreign_origin() {
-    let fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9767));
+    let fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9767));
     install_prepared_keyboard_freeze(&fixture);
     let frozen = captured_prepared_freeze(&fixture);
     let foreign = prepared_ordered_fixture(fixture.client);
@@ -64,7 +64,7 @@ fn private_freeze_rejects_identical_replacement_and_colliding_foreign_origin() {
 
 #[test]
 fn native_keyboard_thaw_receipt_requires_all_exact_async_contributions() {
-    let fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9773));
+    let fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9773));
     let mut authority = fixture.runner.frontend().broker.registry.input_authority.lock().unwrap();
     let mut grab = public_keyboard_grab(fixture.client);
     grab.keyboard_mode = 0;
@@ -91,7 +91,7 @@ fn native_keyboard_thaw_receipt_requires_all_exact_async_contributions() {
 #[test]
 fn unsupported_allow_events_cannot_be_upgraded_into_an_async_thaw_receipt() {
     for mode in [1, 2, 4, 5, 7] {
-        let fixture = prepared_ordered_fixture(XServerFrontendClientId::from_raw(9774 + u64::from(mode)));
+        let fixture = prepared_ordered_fixture(AuthorityClientId::from_raw(9774 + u64::from(mode)));
         let mut authority = fixture.runner.frontend().broker.registry.input_authority.lock().unwrap();
         let mut grab = public_keyboard_grab(fixture.client);
         grab.pointer_mode = 0;

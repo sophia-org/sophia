@@ -49,7 +49,7 @@ fn blocked_output_drain_stops_before_its_six_second_silence_deadline() {
 
 #[test]
 fn protocol_writer_stops_while_the_route_producer_is_still_alive() {
-    let client = XServerFrontendClientId::from_raw(41);
+    let client = AuthorityClientId::from_raw(41);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(4).unwrap());
     let (_registration, channels) = broker.registry.register_client(client).unwrap();
     let (socket, _peer) = UnixStream::pair().unwrap();

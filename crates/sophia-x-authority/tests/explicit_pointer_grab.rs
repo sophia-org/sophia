@@ -2,13 +2,15 @@ use std::num::NonZeroUsize;
 use std::thread;
 
 use sophia_protocol::{
+    AuthorityExplicitPointerGrabAnchor, AuthorityExplicitPointerGrabRequestKind,
+    AuthorityExplicitPointerGrabResponse,
+};
+use sophia_protocol::{
     ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
     NamespaceCapabilities, NamespaceContext, NamespaceId, NamespaceProfile,
 };
 use sophia_x_authority::{
-    XAuthorityExplicitPointerGrabAnchor, XAuthorityExplicitPointerGrabBridgeError,
-    XAuthorityExplicitPointerGrabRequestKind, XAuthorityExplicitPointerGrabResponse,
-    x_authority_explicit_pointer_grab_bridge,
+    XAuthorityExplicitPointerGrabBridgeError, x_authority_explicit_pointer_grab_bridge,
 };
 
 fn admission() -> ClientAdmissionContext {
@@ -32,8 +34,8 @@ fn explicit_pointer_grab_bridge_rejects_queue_saturation() {
     let worker = thread::spawn(move || {
         first_client.request(
             admission(),
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
                 replaces: None,
                 after_observation: None,
                 control_epoch: 1,
@@ -47,8 +49,8 @@ fn explicit_pointer_grab_bridge_rejects_queue_saturation() {
     assert_eq!(
         client.request(
             admission(),
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
                 replaces: None,
                 after_observation: None,
                 control_epoch: 1,
@@ -61,8 +63,8 @@ fn explicit_pointer_grab_bridge_rejects_queue_saturation() {
     owner
         .respond(
             request.id,
-            XAuthorityExplicitPointerGrabResponse::Rejected(
-                sophia_x_authority::XAuthorityExplicitPointerGrabRejection::AlreadyOwned,
+            AuthorityExplicitPointerGrabResponse::Rejected(
+                sophia_protocol::AuthorityExplicitPointerGrabRejection::AlreadyOwned,
             ),
         )
         .unwrap();
@@ -77,8 +79,8 @@ fn explicit_pointer_grab_bridge_fails_closed_when_owner_disconnects() {
     assert_eq!(
         client.request(
             admission(),
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
                 replaces: None,
                 after_observation: None,
                 control_epoch: 1,
@@ -94,8 +96,8 @@ fn explicit_pointer_grab_bridge_correlates_bounded_passive_records() {
     let worker = thread::spawn(move || {
         client.request(
             admission(),
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
                 replaces: None,
                 after_observation: None,
                 control_epoch: 1,
@@ -112,22 +114,22 @@ fn explicit_pointer_grab_bridge_correlates_bounded_passive_records() {
     owner
         .respond(
             request.id,
-            XAuthorityExplicitPointerGrabResponse::Rejected(
-                sophia_x_authority::XAuthorityExplicitPointerGrabRejection::NotViewable,
+            AuthorityExplicitPointerGrabResponse::Rejected(
+                sophia_protocol::AuthorityExplicitPointerGrabRejection::NotViewable,
             ),
         )
         .unwrap();
     assert_eq!(
         worker.join().unwrap().unwrap(),
-        XAuthorityExplicitPointerGrabResponse::Rejected(
-            sophia_x_authority::XAuthorityExplicitPointerGrabRejection::NotViewable,
+        AuthorityExplicitPointerGrabResponse::Rejected(
+            sophia_protocol::AuthorityExplicitPointerGrabRejection::NotViewable,
         )
     );
 }
 
 fn wait_request(
     owner: &sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
-) -> sophia_x_authority::XAuthorityExplicitPointerGrabRequest {
+) -> sophia_protocol::AuthorityExplicitPointerGrabRequest {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
         if let Ok(request) = owner.try_recv() {
@@ -138,9 +140,9 @@ fn wait_request(
     }
 }
 
-fn prepare() -> XAuthorityExplicitPointerGrabRequestKind {
-    XAuthorityExplicitPointerGrabRequestKind::Prepare {
-        anchor: XAuthorityExplicitPointerGrabAnchor::AdmissionDefault,
+fn prepare() -> AuthorityExplicitPointerGrabRequestKind {
+    AuthorityExplicitPointerGrabRequestKind::Prepare {
+        anchor: AuthorityExplicitPointerGrabAnchor::AdmissionDefault,
         replaces: None,
         after_observation: Some(sophia_protocol::TransactionId::from_raw(41)),
         control_epoch: 7,
@@ -168,26 +170,26 @@ fn a_deferred_prepare_keeps_its_credit_and_does_not_block_termination() {
     let termination = thread::spawn(move || {
         client.request(
             admission(),
-            XAuthorityExplicitPointerGrabRequestKind::Abort { identity },
+            AuthorityExplicitPointerGrabRequestKind::Abort { identity },
         )
     });
     let abort = wait_request(&owner);
     assert_eq!(owner.pending(), 2);
     assert_eq!(
         owner
-            .respond(abort.id, XAuthorityExplicitPointerGrabResponse::Aborted)
+            .respond(abort.id, AuthorityExplicitPointerGrabResponse::Aborted)
             .unwrap(),
         sophia_x_authority::XAuthorityExplicitPointerGrabResponseDisposition::Delivered
     );
     assert_eq!(
         termination.join().unwrap().unwrap(),
-        XAuthorityExplicitPointerGrabResponse::Aborted
+        AuthorityExplicitPointerGrabResponse::Aborted
     );
     owner
         .respond(
             pending.id,
-            XAuthorityExplicitPointerGrabResponse::Rejected(
-                sophia_x_authority::XAuthorityExplicitPointerGrabRejection::Stale,
+            AuthorityExplicitPointerGrabResponse::Rejected(
+                sophia_protocol::AuthorityExplicitPointerGrabRejection::Stale,
             ),
         )
         .unwrap();
@@ -195,7 +197,7 @@ fn a_deferred_prepare_keeps_its_credit_and_does_not_block_termination() {
     assert_eq!(owner.pending(), 0);
     assert_eq!(
         owner
-            .respond(pending.id, XAuthorityExplicitPointerGrabResponse::Aborted)
+            .respond(pending.id, AuthorityExplicitPointerGrabResponse::Aborted)
             .unwrap(),
         sophia_x_authority::XAuthorityExplicitPointerGrabResponseDisposition::Cancelled
     );
@@ -221,7 +223,7 @@ fn a_timed_out_prepare_reports_late_success_as_cancelled() {
     assert_eq!(owner.pending(), 1, "owner still owes exact cleanup");
     assert_eq!(
         owner
-            .respond(request.id, XAuthorityExplicitPointerGrabResponse::Activated)
+            .respond(request.id, AuthorityExplicitPointerGrabResponse::Activated)
             .unwrap(),
         sophia_x_authority::XAuthorityExplicitPointerGrabResponseDisposition::Cancelled
     );

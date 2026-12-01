@@ -14,7 +14,7 @@
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateReachedResources {
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     window: XResourceId,
     /// The compositor surface containing the reached window, when registered.
     /// An X root or unregistered target can have no compositor surface.
@@ -50,7 +50,7 @@ impl PrivateHoldRecord {
 
 #[cfg(unix)]
 impl PrivateReachedResources {
-    pub fn client(self) -> XServerFrontendClientId {
+    pub fn client(self) -> AuthorityClientId {
         self.client
     }
     pub fn window(self) -> XResourceId {
@@ -177,7 +177,7 @@ struct PrivateDeliveryCustody {
     unadmitted: Option<Arc<PrivateUnadmittedCompletion>>,
     /// The writer's own answer, once there is one, kept apart from what it
     /// settled.
-    outcome_seen: Option<XAuthorityInputDeliveryOutcome>,
+    outcome_seen: Option<AuthorityInputDeliveryOutcome>,
     /// The original endpoint's established termination has independently
     /// supplied the recipient half. The immutable writer outcome is unchanged.
     recipient_termination: bool,
@@ -236,7 +236,7 @@ impl PrivateDeliveryCustody {
     }
 
     /// The writer's own answer, through whichever cell it came.
-    fn writer_outcome(&self) -> Option<XAuthorityInputDeliveryOutcome> {
+    fn writer_outcome(&self) -> Option<AuthorityInputDeliveryOutcome> {
         self.completion
             .as_ref()
             .and_then(|cell| cell.answer())
@@ -250,8 +250,8 @@ impl PrivateDeliveryCustody {
     fn finalizer(
         &self,
         recovery: &InputRecovery,
-        delivery: Option<XAuthorityInputDeliveryId>,
-        client: XServerFrontendClientId,
+        delivery: Option<AuthorityInputDeliveryId>,
+        client: AuthorityClientId,
     ) -> Option<PrivateDeliveryFinalizer> {
         if let Some(cell) = self.unadmitted.as_ref() {
             return Some(finalizer_for_unadmitted(recovery, cell, client));
@@ -354,7 +354,7 @@ pub struct PrivateSettlingRelease {
     ///
     /// `None` where the release carried no delivery identity, which is not
     /// the same as a receipt that has not arrived.
-    delivery: Option<XAuthorityInputDeliveryId>,
+    delivery: Option<AuthorityInputDeliveryId>,
     /// What the ledger will do with this release's event.
     ///
     /// The debt is recorded whichever it is: the hold ended, and something was
@@ -369,7 +369,7 @@ pub struct PrivateSettlingRelease {
 #[cfg(unix)]
 impl PrivateSettlingRelease {
     /// The delivery whose receipt settles this debt, if it has one.
-    pub fn delivery(&self) -> Option<XAuthorityInputDeliveryId> {
+    pub fn delivery(&self) -> Option<AuthorityInputDeliveryId> {
         self.delivery
     }
     /// The identity, not the number inside it.
@@ -402,7 +402,7 @@ impl PrivateSettlingRelease {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
-    fn outcome_seen(&self) -> Option<XAuthorityInputDeliveryOutcome> {
+    fn outcome_seen(&self) -> Option<AuthorityInputDeliveryOutcome> {
         self.custody.outcome_seen
     }
 
@@ -477,12 +477,12 @@ impl PrivateSettlingRelease {
     /// could be pruned and re-admitted between establishing identity and
     /// reading the outcome.
     #[cfg_attr(not(test), allow(dead_code))] // Controls read the admitted cell directly.
-    fn completion_answer(&self) -> Option<XAuthorityClientInputDelivery> {
+    fn completion_answer(&self) -> Option<AuthorityClientInputDelivery> {
         self.custody.completion.as_ref()?.answer()
     }
 
     /// Keep the writer's own answer, whatever it settled.
-    fn record_outcome(&mut self, outcome: XAuthorityInputDeliveryOutcome) {
+    fn record_outcome(&mut self, outcome: AuthorityInputDeliveryOutcome) {
         self.custody.outcome_seen = Some(outcome);
     }
 

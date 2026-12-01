@@ -189,7 +189,7 @@ fn observing_a_receipt_releases_the_place_its_delivery_took() {
 /// Wait for one delivery's terminal answer to be exactly `Flushed`.
 fn await_flushed(
     runtime: &std::sync::Arc<crate::private_input::service::PrivateInputRuntime>,
-    delivery: sophia_x_authority::XAuthorityInputDeliveryId,
+    delivery: sophia_protocol::AuthorityInputDeliveryId,
 ) {
     let settled = spin_for(
         &mut (),
@@ -210,7 +210,7 @@ fn await_flushed(
     );
     assert_eq!(
         settled.outcome,
-        sophia_x_authority::XAuthorityInputDeliveryOutcome::Flushed,
+        sophia_protocol::AuthorityInputDeliveryOutcome::Flushed,
         "delivery {delivery:?} settled without being delivered: {settled:?}"
     );
 }
@@ -218,7 +218,7 @@ fn await_flushed(
 /// Take exactly one receipt off the channel, without observing it.
 fn take_one_receipt(
     runtime: &std::sync::Arc<crate::private_input::service::PrivateInputRuntime>,
-) -> sophia_x_authority::XAuthorityClientInputDelivery {
+) -> sophia_protocol::AuthorityClientInputDelivery {
     runtime
         .deliveries
         .lock()
@@ -466,7 +466,7 @@ fn an_unmapped_surface_gets_no_route_until_it_is_mapped() {
         fixture
             .harvest
             .iter()
-            .all(|effect| effect.kind() != XAuthorityControlKind::AdmitSurface),
+            .all(|effect| effect.kind() != AuthorityControlKind::AdmitSurface),
         "a surface this service holds no mapping fact for was routed anyway: {:?}",
         fixture.harvest
     );
@@ -484,7 +484,7 @@ fn an_unmapped_surface_gets_no_route_until_it_is_mapped() {
                 fixture
                     .harvest
                     .iter()
-                    .any(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface)
+                    .any(|effect| effect.kind() == AuthorityControlKind::AdmitSurface)
                     .then_some(())
             })
         },
@@ -493,7 +493,7 @@ fn an_unmapped_surface_gets_no_route_until_it_is_mapped() {
     let admissions: Vec<_> = fixture
         .harvest
         .iter()
-        .filter(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface)
+        .filter(|effect| effect.kind() == AuthorityControlKind::AdmitSurface)
         .collect();
     assert_eq!(
         admissions.len(),
@@ -522,7 +522,7 @@ fn an_unmapped_surface_gets_no_route_until_it_is_mapped() {
                 fixture
                     .harvest
                     .iter()
-                    .any(|effect| effect.kind() == XAuthorityControlKind::ConfigureSurface)
+                    .any(|effect| effect.kind() == AuthorityControlKind::ConfigureSurface)
                     .then_some(())
             })
         },
@@ -531,7 +531,7 @@ fn an_unmapped_surface_gets_no_route_until_it_is_mapped() {
         fixture
             .harvest
             .iter()
-            .filter(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface)
+            .filter(|effect| effect.kind() == AuthorityControlKind::AdmitSurface)
             .count(),
         1,
         "the surface is admitted once and configured afterwards, never re-admitted"

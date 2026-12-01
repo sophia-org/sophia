@@ -1,6 +1,6 @@
 fn grab_control(
     owner: &XAuthorityExplicitPointerGrabOwner,
-) -> XAuthorityExplicitPointerGrabRequest {
+) -> AuthorityExplicitPointerGrabRequest {
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
         if let Ok(request) = owner.try_recv() {
@@ -43,18 +43,18 @@ fn explicit_grab_replaces_the_wire_clients_click_and_survives_later_buttons() {
             .recv_timeout(Duration::from_secs(2))
             .unwrap();
         assert_eq!(confirmation.identity, click);
-        assert_eq!(confirmation.kind, XAuthorityRouteLeaseUpdateKind::Confirmed);
+        assert_eq!(confirmation.kind, AuthorityRouteLeaseUpdateKind::Confirmed);
 
         owner.start_grab(top, false);
         let request = grab_control(&engine);
         assert_eq!(request.admission, confirmation.admission);
         assert_eq!(
             request.kind,
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::Surface(surface),
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::Surface(surface),
                 replaces: Some(click),
                 after_observation: match request.kind {
-                    XAuthorityExplicitPointerGrabRequestKind::Prepare {
+                    AuthorityExplicitPointerGrabRequestKind::Prepare {
                         after_observation, ..
                     } => {
                         assert!(after_observation.is_some());
@@ -73,18 +73,18 @@ fn explicit_grab_replaces_the_wire_clients_click_and_survives_later_buttons() {
         engine
             .respond(
                 request.id,
-                XAuthorityExplicitPointerGrabResponse::Prepared(explicit),
+                AuthorityExplicitPointerGrabResponse::Prepared(explicit),
             )
             .unwrap();
         let activation = grab_control(&engine);
         assert_eq!(
             activation.kind,
-            XAuthorityExplicitPointerGrabRequestKind::Activate { identity: explicit }
+            AuthorityExplicitPointerGrabRequestKind::Activate { identity: explicit }
         );
         engine
             .respond(
                 activation.id,
-                XAuthorityExplicitPointerGrabResponse::Activated,
+                AuthorityExplicitPointerGrabResponse::Activated,
             )
             .unwrap();
         assert_eq!(&owner.reply()[..2], &[1, 0]);
@@ -107,11 +107,11 @@ fn explicit_grab_replaces_the_wire_clients_click_and_survives_later_buttons() {
         let regrab = grab_control(&engine);
         assert_eq!(
             regrab.kind,
-            XAuthorityExplicitPointerGrabRequestKind::Prepare {
-                anchor: XAuthorityExplicitPointerGrabAnchor::Surface(surface),
+            AuthorityExplicitPointerGrabRequestKind::Prepare {
+                anchor: AuthorityExplicitPointerGrabAnchor::Surface(surface),
                 replaces: Some(explicit),
                 after_observation: match regrab.kind {
-                    XAuthorityExplicitPointerGrabRequestKind::Prepare {
+                    AuthorityExplicitPointerGrabRequestKind::Prepare {
                         after_observation, ..
                     } => {
                         assert!(after_observation.is_some());
@@ -125,8 +125,8 @@ fn explicit_grab_replaces_the_wire_clients_click_and_survives_later_buttons() {
         engine
             .respond(
                 regrab.id,
-                XAuthorityExplicitPointerGrabResponse::Rejected(
-                    XAuthorityExplicitPointerGrabRejection::AlreadyOwned,
+                AuthorityExplicitPointerGrabResponse::Rejected(
+                    AuthorityExplicitPointerGrabRejection::AlreadyOwned,
                 ),
             )
             .unwrap();
@@ -139,21 +139,21 @@ fn explicit_grab_replaces_the_wire_clients_click_and_survives_later_buttons() {
         let release = grab_control(&engine);
         assert_eq!(
             release.kind,
-            XAuthorityExplicitPointerGrabRequestKind::BeginRelease { identity: explicit }
+            AuthorityExplicitPointerGrabRequestKind::BeginRelease { identity: explicit }
         );
         engine
             .respond(
                 release.id,
-                XAuthorityExplicitPointerGrabResponse::ReleaseReady,
+                AuthorityExplicitPointerGrabResponse::ReleaseReady,
             )
             .unwrap();
         let finish = grab_control(&engine);
         assert_eq!(
             finish.kind,
-            XAuthorityExplicitPointerGrabRequestKind::FinishRelease { identity: explicit }
+            AuthorityExplicitPointerGrabRequestKind::FinishRelease { identity: explicit }
         );
         engine
-            .respond(finish.id, XAuthorityExplicitPointerGrabResponse::Released)
+            .respond(finish.id, AuthorityExplicitPointerGrabResponse::Released)
             .unwrap();
         owner.barrier();
     }
@@ -181,7 +181,7 @@ fn explicit_grab_waits_without_authority_locks_and_names_only_published_observat
     client.start_grab(top, false);
     let prepare = grab_control(&engine);
     assert!(
-        matches!(prepare.kind, XAuthorityExplicitPointerGrabRequestKind::Prepare {
+        matches!(prepare.kind, AuthorityExplicitPointerGrabRequestKind::Prepare {
         after_observation: Some(receipt), ..
     } if receipt == last_published)
     );
@@ -200,7 +200,7 @@ fn explicit_grab_waits_without_authority_locks_and_names_only_published_observat
         engine
             .respond(
                 prepare.id,
-                XAuthorityExplicitPointerGrabResponse::Prepared(identity)
+                AuthorityExplicitPointerGrabResponse::Prepared(identity)
             )
             .unwrap(),
         XAuthorityExplicitPointerGrabResponseDisposition::Delivered
@@ -214,7 +214,7 @@ fn explicit_grab_waits_without_authority_locks_and_names_only_published_observat
     engine
         .respond(
             activation.id,
-            XAuthorityExplicitPointerGrabResponse::Activated,
+            AuthorityExplicitPointerGrabResponse::Activated,
         )
         .unwrap();
     assert_eq!(&client.reply()[..2], &[1, 0]);
@@ -225,14 +225,14 @@ fn explicit_grab_waits_without_authority_locks_and_names_only_published_observat
     engine
         .respond(
             release.id,
-            XAuthorityExplicitPointerGrabResponse::ReleaseReady,
+            AuthorityExplicitPointerGrabResponse::ReleaseReady,
         )
         .unwrap();
     let finish = grab_control(&engine);
     f.route_barrier(surface);
     assert!(!engine.is_cancelled(finish.id).unwrap());
     engine
-        .respond(finish.id, XAuthorityExplicitPointerGrabResponse::Released)
+        .respond(finish.id, AuthorityExplicitPointerGrabResponse::Released)
         .unwrap();
     client.barrier();
 }
@@ -252,8 +252,8 @@ fn explicit_grab_timeout_refuses_the_grab_and_keeps_the_client_alive() {
         engine
             .respond(
                 prepare.id,
-                XAuthorityExplicitPointerGrabResponse::Rejected(
-                    XAuthorityExplicitPointerGrabRejection::Stale
+                AuthorityExplicitPointerGrabResponse::Rejected(
+                    AuthorityExplicitPointerGrabRejection::Stale
                 )
             )
             .unwrap(),
@@ -280,7 +280,7 @@ fn explicit_grab_activation_cannot_cross_a_security_epoch() {
     engine
         .respond(
             prepare.id,
-            XAuthorityExplicitPointerGrabResponse::Prepared(identity),
+            AuthorityExplicitPointerGrabResponse::Prepared(identity),
         )
         .unwrap();
     let activation = grab_control(&engine);
@@ -289,16 +289,16 @@ fn explicit_grab_activation_cannot_cross_a_security_epoch() {
     engine
         .respond(
             activation.id,
-            XAuthorityExplicitPointerGrabResponse::Activated,
+            AuthorityExplicitPointerGrabResponse::Activated,
         )
         .unwrap();
     let abort = grab_control(&engine);
     assert_eq!(
         abort.kind,
-        XAuthorityExplicitPointerGrabRequestKind::Abort { identity }
+        AuthorityExplicitPointerGrabRequestKind::Abort { identity }
     );
     engine
-        .respond(abort.id, XAuthorityExplicitPointerGrabResponse::Aborted)
+        .respond(abort.id, AuthorityExplicitPointerGrabResponse::Aborted)
         .unwrap();
     assert_eq!(&client.reply()[..2], &[1, 1]);
     client.barrier();
@@ -326,14 +326,14 @@ fn failed_grab_release_resolves_its_ticket_before_cleanup_and_peer_requests() {
         engine
             .respond(
                 prepare.id,
-                XAuthorityExplicitPointerGrabResponse::Prepared(identity),
+                AuthorityExplicitPointerGrabResponse::Prepared(identity),
             )
             .unwrap();
         let activation = grab_control(&engine);
         engine
             .respond(
                 activation.id,
-                XAuthorityExplicitPointerGrabResponse::Activated,
+                AuthorityExplicitPointerGrabResponse::Activated,
             )
             .unwrap();
         assert_eq!(&client.reply()[..2], &[1, 0]);
@@ -343,20 +343,20 @@ fn failed_grab_release_resolves_its_ticket_before_cleanup_and_peer_requests() {
             engine
                 .respond(
                     release.id,
-                    XAuthorityExplicitPointerGrabResponse::ReleaseReady,
+                    AuthorityExplicitPointerGrabResponse::ReleaseReady,
                 )
                 .unwrap();
             release = grab_control(&engine);
             assert_eq!(
                 release.kind,
-                XAuthorityExplicitPointerGrabRequestKind::FinishRelease { identity }
+                AuthorityExplicitPointerGrabRequestKind::FinishRelease { identity }
             );
         }
         engine
             .respond(
                 release.id,
-                XAuthorityExplicitPointerGrabResponse::Rejected(
-                    XAuthorityExplicitPointerGrabRejection::Invalid,
+                AuthorityExplicitPointerGrabResponse::Rejected(
+                    AuthorityExplicitPointerGrabRejection::Invalid,
                 ),
             )
             .unwrap();

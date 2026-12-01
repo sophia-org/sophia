@@ -1,20 +1,9 @@
+use sophia_protocol::AuthorityInputDeliveryId;
 use std::sync::mpsc::SyncSender;
 
-use sophia_protocol::{
-    ApplicationRouteLeaseIdentity, ClientAdmissionContext, ClientAdmissionId, Rect,
-    RoutedInputRequest, SurfaceId, TransactionId,
-};
+use sophia_protocol::{ClientAdmissionId, SurfaceId, TransactionId};
 
-use crate::{XAuthorityOutputUpdateOutcome, XResourceId, XServerFrontendClientId};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
-pub enum XPresentCompletionMode {
-    Copy = 0,
-    Flip = 1,
-    Skip = 2,
-    SuboptimalCopy = 3,
-}
+use crate::{AuthorityClientId, AuthorityOutputUpdateOutcome, XResourceId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XAuthorityKeyEvent {
@@ -79,7 +68,7 @@ pub struct XPointerGrabCrossing {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XAuthorityClientInputEvent {
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub event: XAuthorityInputEvent,
     pub target_window: Option<XResourceId>,
     pub xi_event_type: Option<u16>,
@@ -110,234 +99,7 @@ pub struct XAuthorityClientInputEvent {
     /// after it is routed, and for a key, whose walk from the focus stays
     /// the writer's.
     pub propagation_stop: Option<XResourceId>,
-    pub delivery: Option<XAuthorityInputDeliveryId>,
-}
-
-/// Where a routed event came from, kept beside it to the point of delivery.
-///
-/// Routing never consults this to choose a recipient: a synthetic event lands
-/// exactly where a physical one would, on the focused surface of the
-/// namespace it was raised in. What it decides is what may NOT be done with
-/// the event. The reserved emergency chord is refused to a synthetic source
-/// on the shared path, as the private executor already refuses it on its own,
-/// and evidence can say which events a hand produced and which a client did.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityRoutedInputOrigin {
-    /// A seat device, through the session's own input phase.
-    Physical,
-    /// An admitted client, through XTEST.
-    Synthetic,
-}
-
-/// Protocol-neutral physical input after Engine hit-testing and focus policy.
-#[derive(Clone, Debug, PartialEq)]
-pub struct XAuthorityRoutedInput {
-    pub request: RoutedInputRequest,
-    pub route_lease: Option<ApplicationRouteLeaseIdentity>,
-    pub delivery: Option<XAuthorityInputDeliveryId>,
-    pub mode: XAuthorityRoutedInputMode,
-    pub origin: XAuthorityRoutedInputOrigin,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityRouteLeaseUpdateKind {
-    Confirmed,
-    Rejected,
-    Released,
-}
-
-/// Sanitized frontend observation for one Engine-issued application lease.
-/// X resource IDs and frontend connection IDs never cross this boundary.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityRouteLeaseUpdate {
-    pub identity: ApplicationRouteLeaseIdentity,
-    pub target_surface: SurfaceId,
-    pub admission: ClientAdmissionContext,
-    pub kind: XAuthorityRouteLeaseUpdateKind,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityRouteLeaseRelease {
-    pub identity: ApplicationRouteLeaseIdentity,
-    pub admission: ClientAdmissionContext,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityRoutedInputMode {
-    Deliver,
-    Repeat,
-    StateOnly,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct XAuthorityInputDeliveryId(u64);
-
-impl XAuthorityInputDeliveryId {
-    pub const fn from_raw(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    pub const fn raw(self) -> u64 {
-        self.0
-    }
-}
-
-/// How one routed input event ended.
-///
-/// `EpochRevoked` is deliberately apart from `RouteRejected`. A security epoch
-/// advance is the session closing its own input boundary -- for a topology
-/// change, a policy change, or a seat handover -- and every event it revokes
-/// was revoked on purpose. `RouteRejected` means this event could not be
-/// routed: no resolvable window, an unmappable button, a client whose queue is
-/// full. The first is the session working; the second is a fault. Collapsing
-/// them cost a live session, which ended because the pointer happened to move
-/// while an output policy change closed the epoch.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityInputDeliveryOutcome {
-    Flushed,
-    TargetGone,
-    EpochRevoked,
-    RouteRejected,
-    WriteFailed,
-    ClientDisconnected,
-    TimedOut,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientInputDelivery {
-    pub client: XServerFrontendClientId,
-    pub delivery: XAuthorityInputDeliveryId,
-    pub outcome: XAuthorityInputDeliveryOutcome,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityControlCommand {
-    PublishMetadataRule {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        rule: sophia_protocol::MetadataDisclosureRule,
-    },
-    AdmitSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        geometry: Rect,
-    },
-    ConfigureSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        geometry: Rect,
-    },
-    SetPresentationState {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        state: sophia_protocol::PolicyPresentationState,
-    },
-    RestorePresentationState {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        state: sophia_protocol::PolicyPresentationState,
-    },
-    FocusSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    ClearFocus {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    CloseSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    WithdrawSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum XAuthorityControlKind {
-    PublishMetadataRule,
-    AdmitSurface,
-    ConfigureSurface,
-    SetPresentationState,
-    RestorePresentationState,
-    FocusSurface,
-    ClearFocus,
-    CloseSurface,
-    WithdrawSurface,
-}
-
-impl XAuthorityControlCommand {
-    pub const fn kind(self) -> XAuthorityControlKind {
-        match self {
-            Self::PublishMetadataRule { .. } => XAuthorityControlKind::PublishMetadataRule,
-            Self::AdmitSurface { .. } => XAuthorityControlKind::AdmitSurface,
-            Self::ConfigureSurface { .. } => XAuthorityControlKind::ConfigureSurface,
-            Self::SetPresentationState { .. } => XAuthorityControlKind::SetPresentationState,
-            Self::RestorePresentationState { .. } => {
-                XAuthorityControlKind::RestorePresentationState
-            }
-            Self::FocusSurface { .. } => XAuthorityControlKind::FocusSurface,
-            Self::ClearFocus { .. } => XAuthorityControlKind::ClearFocus,
-            Self::CloseSurface { .. } => XAuthorityControlKind::CloseSurface,
-            Self::WithdrawSurface { .. } => XAuthorityControlKind::WithdrawSurface,
-        }
-    }
-
-    pub const fn transaction(self) -> TransactionId {
-        match self {
-            Self::PublishMetadataRule { transaction, .. }
-            | Self::AdmitSurface { transaction, .. }
-            | Self::ConfigureSurface { transaction, .. }
-            | Self::SetPresentationState { transaction, .. }
-            | Self::RestorePresentationState { transaction, .. }
-            | Self::FocusSurface { transaction, .. }
-            | Self::ClearFocus { transaction, .. }
-            | Self::CloseSurface { transaction, .. }
-            | Self::WithdrawSurface { transaction, .. } => transaction,
-        }
-    }
-
-    pub const fn surface(self) -> SurfaceId {
-        match self {
-            Self::PublishMetadataRule { surface, .. }
-            | Self::AdmitSurface { surface, .. }
-            | Self::ConfigureSurface { surface, .. }
-            | Self::SetPresentationState { surface, .. }
-            | Self::RestorePresentationState { surface, .. }
-            | Self::FocusSurface { surface, .. }
-            | Self::ClearFocus { surface, .. }
-            | Self::CloseSurface { surface, .. }
-            | Self::WithdrawSurface { surface, .. } => surface,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientControlCommand {
-    pub client: XServerFrontendClientId,
-    pub command: XAuthorityControlCommand,
-}
-
-/// The frontend-owned route for one live Engine surface.
-///
-/// `XAuthorityObservedTransactionBatch::client` names the connection that
-/// caused a request. That actor may legally operate on another client's
-/// surface in a classic shared namespace, so consumers must use this record
-/// for input, control, and metadata ownership instead.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthoritySurfaceRouteObservation {
-    pub surface: SurfaceId,
-    pub client: XServerFrontendClientId,
-    pub admission: Option<ClientAdmissionContext>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientMetadataCandidate {
-    /// The frontend client that owns the candidate's surface route.
-    pub client: XServerFrontendClientId,
-    pub candidate: sophia_protocol::ReducedMetadataCandidate,
+    pub delivery: Option<AuthorityInputDeliveryId>,
 }
 
 /// Why an operation could not take responsibility for work queued elsewhere.
@@ -357,41 +119,11 @@ pub enum ControlDependentRefusal {
     Unavailable,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityControlOutcome {
-    Delivered,
-    ClientGone,
-    UnknownSurface,
-    /// The exact focus target exists but is no longer viewable.
-    TargetNotViewable,
-    /// The window admission or issuing client's admission is no longer available.
-    AdmissionWithdrawn,
-    /// A newer focus claim already owns the authority.
-    Superseded,
-    InvalidSize,
-    AuthorityRejected,
-    UnsupportedProtocol,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityControlAck {
-    pub kind: XAuthorityControlKind,
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub outcome: XAuthorityControlOutcome,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientControlAck {
-    pub client: XServerFrontendClientId,
-    pub acknowledgement: XAuthorityControlAck,
-}
-
 #[derive(Clone, Debug)]
 pub enum XServerFrontendServiceCommand {
     UpdateWindowAllocationPreferences {
-        snapshot: crate::XWindowAllocationPreferences,
-        acknowledgement: SyncSender<crate::XWindowAllocationUpdate>,
+        snapshot: crate::AuthorityAllocationPreferences,
+        acknowledgement: SyncSender<crate::AuthorityAllocationUpdate>,
     },
     InstallDeviceBundle {
         bundle: std::sync::Arc<crate::XServerFrontendDeviceBundle>,
@@ -412,7 +144,7 @@ pub enum XServerFrontendServiceCommand {
     },
     UpdateOutputTopology {
         snapshot: sophia_protocol::OutputTopologySnapshot,
-        acknowledgement: SyncSender<XAuthorityOutputUpdateOutcome>,
+        acknowledgement: SyncSender<AuthorityOutputUpdateOutcome>,
     },
 }
 
@@ -427,7 +159,7 @@ pub enum XServerFrontendRouteError {
     SyntheticChordRefused,
     /// Private focus provenance could not be reserved before routing effects.
     FocusClaimRefused {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         refusal: XFocusClaimRefusal,
     },
     /// An item an earlier turn took is still owned and unresolved, so the
@@ -451,10 +183,10 @@ pub enum XServerFrontendRouteError {
     /// with its request left unanswerable.
     OrderedRunnerEngaged,
     RecoveryShutdownFailed {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     UnknownClient {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     UnknownSurface {
         surface: SurfaceId,
@@ -467,7 +199,7 @@ pub enum XServerFrontendRouteError {
         window: XResourceId,
     },
     ClientQueueFull {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     DuplicatePresentation {
         transaction: TransactionId,
@@ -478,19 +210,19 @@ pub enum XServerFrontendRouteError {
         transaction: TransactionId,
     },
     ClientQueueDisconnected {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     MetadataQueueFull,
     MetadataQueueDisconnected,
     DuplicateClient {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     /// No place could be reserved for what this connection might hand over.
     ///
     /// Refused BEFORE anything is published, because a connection whose
     /// accepted work would have nowhere to go must not be exposed at all.
     ContinuationUnavailable {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     /// No evidence custody could be reserved for this connection.
     ///
@@ -502,7 +234,7 @@ pub enum XServerFrontendRouteError {
     /// this is the keeper outside it, and a caller told the wrong one would
     /// look in the wrong direction.
     EvidenceCustodyUnavailable {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     DuplicateSurface {
         surface: SurfaceId,
@@ -524,7 +256,7 @@ pub enum XServerFrontendRouteError {
     /// NOT A COMPLETED CLEANUP AND NOT A SETTLEMENT. It says the number is
     /// somebody's.
     ClientNumberExcluded {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     /// The XKB worker's command queue is full. Distinct from a poisoned lock:
     /// the worker is alive and behind, not broken.
@@ -539,7 +271,7 @@ pub enum XServerFrontendRouteError {
     /// completion record that still holds it, or whoever the record was
     /// handed to. Nothing is owed from here, and nothing may be applied.
     ControlNotClaimable {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
     },
     /// An effect a control was about to queue on another client could not be
     /// counted against the operation that would have caused it.
@@ -547,7 +279,7 @@ pub enum XServerFrontendRouteError {
     /// Refused rather than queued: work nothing is counting lets its origin be
     /// settled while that work can still happen.
     DependentNotTracked {
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         refusal: ControlDependentRefusal,
     },
 }
@@ -749,7 +481,7 @@ pub(crate) struct XAuthorityOrderedDelivery {
     /// `None` for a capsule nobody admitted: a release the ledger made when
     /// its source departed has no request, and so no delivery identity. Its
     /// writer answers through the finalizer alone.
-    delivery: Option<crate::XAuthorityInputDeliveryId>,
+    delivery: Option<crate::AuthorityInputDeliveryId>,
     emission: crate::x11_socket::PrivateOrderedEmission,
     /// How this delivery's writer answers it.
     ///
@@ -871,15 +603,15 @@ impl XAuthorityOrderedDelivery {
         self.finalizer.as_ref()
     }
 
-    pub(crate) fn client(&self) -> XServerFrontendClientId {
-        XServerFrontendClientId::from_raw(self.emission.connection().recipient)
+    pub(crate) fn client(&self) -> AuthorityClientId {
+        AuthorityClientId::from_raw(self.emission.connection().recipient)
     }
     /// The delivery this capsule was admitted as, if anyone admitted it.
     ///
     /// Production asks this, which does not presume. The controls that only
     /// ever assemble admitted capsules keep a `delivery()` that does, defined
     /// beside them rather than here.
-    pub(crate) fn admitted_delivery(&self) -> Option<crate::XAuthorityInputDeliveryId> {
+    pub(crate) fn admitted_delivery(&self) -> Option<crate::AuthorityInputDeliveryId> {
         self.delivery
     }
     pub(crate) fn incarnation(&self) -> Option<sophia_input_authority::HoldIncarnation> {

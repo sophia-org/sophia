@@ -6,7 +6,7 @@
 struct PrivateAppliedClientState {
     control_source: std::sync::OnceLock<std::sync::Weak<PrivateControlClientSource>>,
     registry: std::sync::Weak<
-        Mutex<BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>>,
+        Mutex<BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>>,
     >,
     namespace: NamespaceId,
     selections: Arc<Mutex<XCoreEventSelectionState>>,
@@ -59,7 +59,7 @@ pub(crate) enum PrivateAppliedRegistryRefusal {
 struct PrivateAppliedClientRef<'a> {
     owner: &'a PrivateAppliedRegistryOwner,
     connection: &'a PrivateAppliedClientState,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     _admission: &'a PrivateAdmissionBinding,
     /// Exactly which endpoint this is, captured here because here is where the
     /// two records that decide it are both held and have just been checked
@@ -185,7 +185,7 @@ impl XServerFrontendRouteRegistry {
 
     fn bind_connection_selections(
         owner: &PrivateAppliedRegistryOwner,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         namespace: NamespaceId,
         selections: &Mutex<XCoreEventSelectionState>,
     ) -> Result<(), PrivateAppliedRegistryRefusal> {
@@ -212,9 +212,9 @@ impl XServerFrontendRouteRegistry {
         &'a self,
         clients: &'a std::sync::MutexGuard<
             '_,
-            BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>,
+            BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>,
         >,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         admission: &'a PrivateAdmissionBinding,
     ) -> Result<PrivateAppliedClientRef<'a>, PrivateAppliedRegistryRefusal> {
         if self.clients.is_poisoned() {
@@ -326,7 +326,7 @@ struct PrivateFocusIssued {
 struct PrivateFocusClaim {
     authority: sophia_input_authority::AuthorityIdentity,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     issued: PrivateFocusIssued,
     admission: sophia_protocol::ClientAdmissionId,
     connection_generation: u64,
@@ -353,7 +353,7 @@ impl XServerFrontendRouteRegistry {
     /// Gaps from refused queue admission do not publish or invalidate focus.
     fn reserve_private_focus(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
     ) -> Result<Option<PrivateFocusClaim>, PrivateAppliedRegistryRefusal> {
         let Some(owner) = self.private_applied.get() else {
@@ -418,7 +418,7 @@ impl XServerFrontendRouteRegistry {
     /// yet applied it. This cannot make pending focus readable to execution.
     fn private_focus_dependency(
         &self,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
     ) -> Result<Option<PrivateFocusClaim>, PrivateAppliedRegistryRefusal> {
         let Some(owner) = self.private_applied.get() else {
@@ -483,9 +483,9 @@ impl XServerFrontendRouteRegistry {
     fn focus_claim_connection<'a>(
         &'a self,
         owner: &PrivateAppliedRegistryOwner,
-        clients: &'a BTreeMap<XServerFrontendClientId, XServerFrontendClientRouteSenders>,
+        clients: &'a BTreeMap<AuthorityClientId, XServerFrontendClientRouteSenders>,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         projection: &AtomicU64,
         claim: &PrivateFocusClaim,
     ) -> Result<&'a PrivateAppliedClientState, PrivateAppliedRegistryRefusal> {
@@ -514,7 +514,7 @@ impl XServerFrontendRouteRegistry {
         &self,
         runtime: &mut XAuthorityRuntime,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         focused_projection: &AtomicU64,
         claim: &PrivateFocusClaim,
         change: X11FocusChange,
@@ -608,7 +608,7 @@ impl XServerFrontendRouteRegistry {
     fn apply_private_focus_out(
         &self,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         window: XResourceId,
         focused_projection: &AtomicU64,
         claim: &PrivateFocusClaim,

@@ -1,9 +1,9 @@
 use super::private_maintenance_scheduler::{Exit, MaintainedService};
 use super::*;
 
-fn command(kind: XAuthorityControlKind, surface: SurfaceId) -> XAuthorityControlCommand {
-    use XAuthorityControlCommand as Command;
-    use XAuthorityControlKind as Kind;
+fn command(kind: AuthorityControlKind, surface: SurfaceId) -> AuthorityControlCommand {
+    use AuthorityControlCommand as Command;
+    use AuthorityControlKind as Kind;
     let transaction = TransactionId::from_raw(99882);
     let geometry = Rect {
         x: 2,
@@ -67,7 +67,7 @@ fn command(kind: XAuthorityControlKind, surface: SurfaceId) -> XAuthorityControl
     }
 }
 
-fn cleanup_actual_effect(kind: XAuthorityControlKind) {
+fn cleanup_actual_effect(kind: AuthorityControlKind) {
     let service = MaintainedService::launch(Exit::Stop);
     service.access.await_ready(Duration::from_secs(15)).unwrap();
     let mut client = connect_private_client(&service.path);
@@ -83,12 +83,12 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
         .unwrap()
         .upgrade()
         .unwrap();
-    if kind == XAuthorityControlKind::AdmitSurface {
+    if kind == AuthorityControlKind::AdmitSurface {
         source.state.set_policy_map_deferred(true).unwrap();
     }
     let (surface, _) = selecting_window(&mut client, &service.transactions, window, 0);
     let resource = XResourceId::new(u64::from(window), 1);
-    if kind == XAuthorityControlKind::ClearFocus {
+    if kind == AuthorityControlKind::ClearFocus {
         // Establish a real non-root focus before testing a real clear.
         let owner = service.owner.clone();
         service
@@ -97,9 +97,9 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
             .unwrap()
             .submit(
                 &owner.lease(),
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: source.endpoint.client,
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(99880),
                         surface,
                     },
@@ -109,7 +109,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
         let ack = service.acks.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(
             ack.acknowledgement.outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         assert_eq!(
             source
@@ -130,7 +130,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
         .unwrap()
         .submit(
             &owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: source.endpoint.client,
                 command: command(kind, surface),
             },
@@ -148,7 +148,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
         "the interruption produced no acknowledgement"
     );
     match kind {
-        XAuthorityControlKind::PublishMetadataRule => {
+        AuthorityControlKind::PublishMetadataRule => {
             assert_eq!(
                 source
                     .tables
@@ -169,7 +169,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                     .contains_key(&surface)
             );
         }
-        XAuthorityControlKind::AdmitSurface | XAuthorityControlKind::ConfigureSurface => {
+        AuthorityControlKind::AdmitSurface | AuthorityControlKind::ConfigureSurface => {
             assert_eq!(
                 source
                     .state
@@ -196,8 +196,8 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                 8
             );
         }
-        XAuthorityControlKind::SetPresentationState
-        | XAuthorityControlKind::RestorePresentationState => {
+        AuthorityControlKind::SetPresentationState
+        | AuthorityControlKind::RestorePresentationState => {
             assert!(
                 !source
                     .state
@@ -208,7 +208,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                     .is_empty()
             );
         }
-        XAuthorityControlKind::FocusSurface => {
+        AuthorityControlKind::FocusSurface => {
             assert_eq!(
                 source
                     .state
@@ -220,7 +220,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                 resource
             );
         }
-        XAuthorityControlKind::ClearFocus => {
+        AuthorityControlKind::ClearFocus => {
             assert_eq!(
                 source
                     .state
@@ -234,7 +234,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                 u64::from(X_SETUP_DEFAULT_ROOT)
             );
         }
-        XAuthorityControlKind::WithdrawSurface => {
+        AuthorityControlKind::WithdrawSurface => {
             assert_eq!(
                 source
                     .state
@@ -246,7 +246,7 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
                 crate::XMapState::Unmapped
             );
         }
-        XAuthorityControlKind::CloseSurface => {
+        AuthorityControlKind::CloseSurface => {
             assert!(
                 waited_for(|| source.teardown.lock().unwrap().finished),
                 "owned shutdown reaches actual teardown"
@@ -305,35 +305,35 @@ fn cleanup_actual_effect(kind: XAuthorityControlKind) {
 
 #[test]
 fn metadata_rule_cleanup_uses_actual_insertion_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::PublishMetadataRule);
+    cleanup_actual_effect(AuthorityControlKind::PublishMetadataRule);
 }
 #[test]
 fn admit_cleanup_uses_actual_runtime_change_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::AdmitSurface);
+    cleanup_actual_effect(AuthorityControlKind::AdmitSurface);
 }
 #[test]
 fn presentation_cleanup_uses_actual_property_change_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::SetPresentationState);
+    cleanup_actual_effect(AuthorityControlKind::SetPresentationState);
 }
 #[test]
 fn restore_cleanup_uses_actual_property_change_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::RestorePresentationState);
+    cleanup_actual_effect(AuthorityControlKind::RestorePresentationState);
 }
 #[test]
 fn focus_cleanup_uses_actual_claim_application_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::FocusSurface);
+    cleanup_actual_effect(AuthorityControlKind::FocusSurface);
 }
 #[test]
 fn clear_focus_cleanup_uses_actual_claim_application_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::ClearFocus);
+    cleanup_actual_effect(AuthorityControlKind::ClearFocus);
 }
 #[test]
 fn close_cleanup_uses_actual_owned_shutdown_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::CloseSurface);
+    cleanup_actual_effect(AuthorityControlKind::CloseSurface);
 }
 #[test]
 fn withdraw_cleanup_uses_actual_unmap_and_original_teardown() {
-    cleanup_actual_effect(XAuthorityControlKind::WithdrawSurface);
+    cleanup_actual_effect(AuthorityControlKind::WithdrawSurface);
 }
 
 fn completed_source_fixture() -> (
@@ -433,7 +433,7 @@ fn refused_metadata_publication_keeps_its_actual_candidate_after_native_teardown
     let (service, client, surface, source) = completed_source_fixture();
     // Labelled pressure fixture: fill the original publication channel before
     // the real source derives and attempts its own candidate.
-    let filler = crate::XAuthorityClientMetadataCandidate {
+    let filler = crate::AuthorityClientMetadataCandidate {
         client: source.endpoint.client,
         candidate: sophia_protocol::ReducedMetadataCandidate {
             surface,
@@ -459,9 +459,9 @@ fn refused_metadata_publication_keeps_its_actual_candidate_after_native_teardown
         .unwrap()
         .submit(
             &owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: source.endpoint.client,
-                command: command(XAuthorityControlKind::PublishMetadataRule, surface),
+                command: command(AuthorityControlKind::PublishMetadataRule, surface),
             },
         )
         .unwrap();

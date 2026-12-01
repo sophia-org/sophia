@@ -99,10 +99,10 @@ impl CursorUpdateState {
 }
 
 struct InputDeliveryPhase<'a> {
-    sender: Option<&'a XAuthorityRoutedInputSender>,
-    receiver: &'a Receiver<XAuthorityClientInputDelivery>,
+    sender: Option<&'a FrontendInput>,
+    receiver: &'a Receiver<AuthorityClientInputDelivery>,
     state: &'a mut InputDeliveryState,
-    client_key_release_barrier: &'a mut BTreeSet<XAuthorityInputDeliveryId>,
+    client_key_release_barrier: &'a mut BTreeSet<AuthorityInputDeliveryId>,
     proof_started_at: &'a mut Option<Instant>,
     post_input_deadline: &'a mut Option<Instant>,
 }
@@ -129,7 +129,7 @@ impl InputDeliveryPhase<'_> {
                 continue;
             };
             if let Some(pending) = pending
-                && (pending.release_barrier || outcome != XAuthorityInputDeliveryOutcome::Flushed) {
+                && (pending.release_barrier || outcome != AuthorityInputDeliveryOutcome::Flushed) {
                 crate::session_println!(
                     "sophia_live_session_input_delivery schema=3 status=settled delivery={} client={} surface={} generation={} age_msec={} release_barrier={} outcome={:?} content=redacted",
                     delivery.delivery.raw(), delivery.client.raw(), pending.ticket.surface.index(),
@@ -138,8 +138,8 @@ impl InputDeliveryPhase<'_> {
                 );
             }
             match outcome {
-                XAuthorityInputDeliveryOutcome::Flushed => {}
-                XAuthorityInputDeliveryOutcome::TargetGone => {
+                AuthorityInputDeliveryOutcome::Flushed => {}
+                AuthorityInputDeliveryOutcome::TargetGone => {
                     crate::session_println!(
                         "sophia_live_session_input_delivery schema=1 status=retired reason=target_gone client={}",
                         delivery.client.raw(),
@@ -149,16 +149,16 @@ impl InputDeliveryPhase<'_> {
                 // input epoch for a topology, policy, or seat boundary. Ending
                 // the session over it would make every pointer motion that
                 // overlaps an output change fatal, which is what it did.
-                XAuthorityInputDeliveryOutcome::EpochRevoked => {
+                AuthorityInputDeliveryOutcome::EpochRevoked => {
                     crate::session_println!(
                         "sophia_live_session_input_delivery schema=1 status=retired reason=epoch_revoked client={}",
                         delivery.client.raw(),
                     );
                 }
-                XAuthorityInputDeliveryOutcome::RouteRejected
-                | XAuthorityInputDeliveryOutcome::WriteFailed
-                | XAuthorityInputDeliveryOutcome::ClientDisconnected
-                | XAuthorityInputDeliveryOutcome::TimedOut => {
+                AuthorityInputDeliveryOutcome::RouteRejected
+                | AuthorityInputDeliveryOutcome::WriteFailed
+                | AuthorityInputDeliveryOutcome::ClientDisconnected
+                | AuthorityInputDeliveryOutcome::TimedOut => {
                     tracing::warn!(
                         "sophia_live_session_input_delivery schema=2 status=retired reason=client_failure outcome={:?} client={} failed={} session=continuing content=redacted",
                         outcome, delivery.client.raw(), self.state.events_failed,

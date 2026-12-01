@@ -27,7 +27,7 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
         .unwrap();
     assert_eq!(
         apply_focus(&launched, &control, &mut peer, client, surface, 997840).0,
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     key_service_pointer_pair(
         &launched, &first, &mut peer, surface, sequence, window, 997841,
@@ -41,12 +41,12 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
     peer.write_all(&grab).unwrap();
     let reply = read_event(&mut peer, 5).unwrap();
     assert_eq!((reply[0], reply[1]), (1, 0));
-    let mut motion = motion_to(surface, XAuthorityInputDeliveryId::from_raw(997843));
+    let mut motion = motion_to(surface, AuthorityInputDeliveryId::from_raw(997843));
     motion.request.global_position = Point { x: 2.0, y: 3.0 };
     motion.request.local_position = motion.request.global_position;
     motion.request.time_msec = 41;
     let mut axis = motion.clone();
-    axis.delivery = Some(XAuthorityInputDeliveryId::from_raw(997844));
+    axis.delivery = Some(AuthorityInputDeliveryId::from_raw(997844));
     axis.request.serial = 997844;
     axis.request.time_msec = 42;
     axis.request.kind = InputEventKind::PointerAxis {
@@ -68,7 +68,7 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert!(cells.iter().all(|cell| cell.answer().is_none()));
     let before = launched
@@ -128,8 +128,8 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
         assert_eq!(
             (answer.delivery, answer.outcome),
             (
-                XAuthorityInputDeliveryId::from_raw(id),
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryId::from_raw(id),
+                AuthorityInputDeliveryOutcome::Flushed
             )
         );
     }

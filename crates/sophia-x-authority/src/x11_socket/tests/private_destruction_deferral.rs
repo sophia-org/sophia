@@ -37,7 +37,7 @@ impl HeldWorker {
 
 #[test]
 fn destroying_a_registration_over_a_live_worker_stops_it_and_defers_its_duty() {
-    let f = worker_fixture(XServerFrontendClientId(9301));
+    let f = worker_fixture(AuthorityClientId::from_raw(9301));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -73,7 +73,7 @@ fn destroying_a_registration_over_a_live_worker_stops_it_and_defers_its_duty() {
 
 #[test]
 fn destruction_while_an_admitted_spawn_holds_its_destination_stops_before_it_waits() {
-    let f = worker_fixture(XServerFrontendClientId(9302));
+    let f = worker_fixture(AuthorityClientId::from_raw(9302));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -138,7 +138,7 @@ fn destruction_while_an_admitted_spawn_holds_its_destination_stops_before_it_wai
 
 #[test]
 fn a_handle_already_handed_to_a_joiner_leaves_destruction_deferred_as_handed_on() {
-    let f = worker_fixture(XServerFrontendClientId(9303));
+    let f = worker_fixture(AuthorityClientId::from_raw(9303));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -165,7 +165,7 @@ fn a_handle_already_handed_to_a_joiner_leaves_destruction_deferred_as_handed_on(
 
 #[test]
 fn an_unreadable_departure_boundary_defers_and_still_stops_through_the_bound_pair() {
-    let f = worker_fixture(XServerFrontendClientId(9304));
+    let f = worker_fixture(AuthorityClientId::from_raw(9304));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -209,7 +209,7 @@ fn an_unreadable_departure_boundary_defers_and_still_stops_through_the_bound_pai
 
 #[test]
 fn an_interrupted_departure_leaves_destruction_deferred_as_deciding() {
-    let f = worker_fixture(XServerFrontendClientId(9305));
+    let f = worker_fixture(AuthorityClientId::from_raw(9305));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -246,7 +246,7 @@ fn an_interrupted_departure_leaves_destruction_deferred_as_deciding() {
 
 #[test]
 fn a_recorded_running_departure_does_not_become_never_started_when_destruction_asks() {
-    let f = worker_fixture(XServerFrontendClientId(9306));
+    let f = worker_fixture(AuthorityClientId::from_raw(9306));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -273,7 +273,7 @@ fn a_recorded_running_departure_does_not_become_never_started_when_destruction_a
 
 #[test]
 fn the_started_branch_completes_while_the_home_and_gate_are_held() {
-    let f = worker_fixture(XServerFrontendClientId(9307));
+    let f = worker_fixture(AuthorityClientId::from_raw(9307));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -315,7 +315,7 @@ fn the_never_started_branch_waits_on_a_held_gate_after_its_stop_is_decided() {
     // The discriminator for the control above: the same held gate really
     // does hold up the branch that fences it, so completing under it is a
     // fact about which branch ran.
-    let f = worker_fixture(XServerFrontendClientId(9308));
+    let f = worker_fixture(AuthorityClientId::from_raw(9308));
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
     let registration = f.fixture.registration;
@@ -360,7 +360,7 @@ fn the_never_started_branch_waits_on_a_held_gate_after_its_stop_is_decided() {
 
 #[test]
 fn a_slot_already_marked_departing_outside_the_boundary_leaves_destruction_deferred() {
-    let f = worker_fixture(XServerFrontendClientId(9309));
+    let f = worker_fixture(AuthorityClientId::from_raw(9309));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -393,7 +393,7 @@ fn a_slot_already_marked_departing_outside_the_boundary_leaves_destruction_defer
 
 #[test]
 fn an_unreadable_slot_leaves_destruction_deferred_with_its_stop_sent() {
-    let f = worker_fixture(XServerFrontendClientId(9310));
+    let f = worker_fixture(AuthorityClientId::from_raw(9310));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -427,7 +427,7 @@ fn an_unreadable_slot_leaves_destruction_deferred_with_its_stop_sent() {
 
 #[test]
 fn a_destruction_lost_between_its_boundary_and_its_stop_leaves_a_standing_request() {
-    let f = worker_fixture(XServerFrontendClientId(9311));
+    let f = worker_fixture(AuthorityClientId::from_raw(9311));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);
@@ -469,7 +469,7 @@ fn a_destruction_lost_between_its_boundary_and_its_stop_leaves_a_standing_reques
 
 #[test]
 fn a_destruction_meeting_a_departure_between_its_boundary_and_its_stop_still_stops() {
-    let f = worker_fixture(XServerFrontendClientId(9312));
+    let f = worker_fixture(AuthorityClientId::from_raw(9312));
     f.permit();
     let client = f.fixture.client;
     let custody = custody_for(&f, &f.fixture.keeper);

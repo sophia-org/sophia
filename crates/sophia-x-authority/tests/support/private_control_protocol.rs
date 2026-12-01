@@ -53,7 +53,7 @@ fn finish_clients(
                 .commands
                 .send(
                     XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
-                        snapshot: crate::XWindowAllocationPreferences {
+                        snapshot: crate::AuthorityAllocationPreferences {
                             generation: 0,
                             topology_generation: 0,
                             windows: Vec::new(),
@@ -64,7 +64,7 @@ fn finish_clients(
                 .unwrap();
             assert_ne!(
                 answer.recv_timeout(Duration::from_secs(5)).unwrap(),
-                crate::XWindowAllocationUpdate::Applied
+                crate::AuthorityAllocationUpdate::Applied
             );
         }
         let kept = service.owner.inventory.kept.lock().unwrap();
@@ -137,7 +137,7 @@ fn generic_peer(fail: bool, withhold: bool, replace: bool) {
     let mut last = None;
     for round in 0..rounds {
         let mut command = configure(source.endpoint.client, surface, 99950 + round);
-        if let XAuthorityControlCommand::ConfigureSurface { geometry, .. } = &mut command.command {
+        if let AuthorityControlCommand::ConfigureSurface { geometry, .. } = &mut command.command {
             geometry.width += round as i32;
         }
         producer.submit(&service.owner.lease(), command).unwrap();
@@ -148,7 +148,7 @@ fn generic_peer(fail: bool, withhold: bool, replace: bool) {
                 .unwrap()
                 .acknowledgement
                 .outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         if !fail {
             let present = read_within(&mut second, 40, 5).unwrap();
@@ -163,9 +163,9 @@ fn generic_peer(fail: bool, withhold: bool, replace: bool) {
             producer
                 .submit(
                     &service.owner.lease(),
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client: source.endpoint.client,
-                        command: XAuthorityControlCommand::SetPresentationState {
+                        command: AuthorityControlCommand::SetPresentationState {
                             transaction: TransactionId::from_raw(99970 + round),
                             surface,
                             state: sophia_protocol::PolicyPresentationState {
@@ -184,7 +184,7 @@ fn generic_peer(fail: bool, withhold: bool, replace: bool) {
                     .unwrap()
                     .acknowledgement
                     .outcome,
-                XAuthorityControlOutcome::Delivered
+                AuthorityControlOutcome::Delivered
             );
             assert_eq!(read_event(&mut second, 5).unwrap()[0] & 0x7f, 28);
             if round == 0 {
@@ -322,7 +322,7 @@ fn newer_core_focus_supersedes_exact_queued_focus_out_without_false_flush() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(read_event(&mut first, 5).unwrap()[0] & 0x7f, 9);
     let (arrived, observed) = sync_channel(1);
@@ -337,7 +337,7 @@ fn newer_core_focus_supersedes_exact_queued_focus_out_without_false_flush() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(read_event(&mut second, 5).unwrap()[0] & 0x7f, 9);
     let completion = service.registry.control_completion().unwrap();

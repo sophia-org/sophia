@@ -30,11 +30,10 @@
 //! intake under the bridge first; only then is the bridge released and the
 //! boundary read again for staging.
 
+use sophia_protocol::AuthorityObservedTransactionBatch;
+use sophia_protocol::{AuthorityClientControlCommand, AuthorityControlKind};
 use sophia_protocol::{Rect, SurfaceId, TransactionId, TransactionOutcome};
-use sophia_x_authority::{
-    AdmissionRefusal, PrivateAdmittedConnection, XAuthorityClientControlCommand,
-    XAuthorityControlKind, XAuthorityObservedTransactionBatch,
-};
+use sophia_x_authority::{AdmissionRefusal, PrivateAdmittedConnection};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
@@ -67,7 +66,7 @@ struct PrivateInputDecision {
 /// routes it carries. It is kept here rather than in intake precisely so that
 /// nothing mistakes it for work still to be committed.
 struct PrivateInputStagedBatch {
-    batch: XAuthorityObservedTransactionBatch,
+    batch: AuthorityObservedTransactionBatch,
     decisions: Vec<PrivateInputDecision>,
     cursor: usize,
 }
@@ -81,18 +80,18 @@ struct PrivateInputStagedBatch {
 pub(super) struct PrivateInputBridgeEntry {
     committed_transaction: TransactionId,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     geometry: Option<Rect>,
     connection: PrivateInputConnection,
     transaction: TransactionId,
-    command: XAuthorityClientControlCommand,
+    command: AuthorityClientControlCommand,
 }
 
 /// Every phase of work this service has taken and not yet handed on.
 #[derive(Default)]
 pub(super) struct PrivateInputBridge {
     /// Taken from the channel, not yet committed.
-    intake: VecDeque<XAuthorityObservedTransactionBatch>,
+    intake: VecDeque<AuthorityObservedTransactionBatch>,
     /// Committed, partly staged. Never recommitted.
     staged: Option<PrivateInputStagedBatch>,
     /// Minted, awaiting the order.
@@ -419,7 +418,7 @@ impl PrivateInputHandle {
 /// state this batch produced rather than from whatever a later batch left.
 fn commit_batch(
     assembly: &mut sophia_engine::QueuedHeadlessCompositorBackendAssembly,
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     mapped: &mut BTreeSet<SurfaceId>,
     generations: &mut generations::GenerationLedger,
     live: &[PrivateAdmittedConnection],
@@ -577,18 +576,18 @@ fn commit_batch(
 /// READS THE LEDGER, NEVER MOVES IT. Moving it is [`apply_ledger`], which runs
 /// only once the entry this decision produces actually exists.
 fn decide(
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     admitted: &BTreeMap<SurfaceId, PrivateInputConnection>,
     live: &[PrivateAdmittedConnection],
     surface: SurfaceId,
     withdrawal: bool,
-) -> Option<(XAuthorityControlKind, PrivateInputConnection)> {
+) -> Option<(AuthorityControlKind, PrivateInputConnection)> {
     if withdrawal {
         // THE ROUTE THAT ADMITTED IT, not one read from the withdrawing batch,
         // which no longer carries it.
         return admitted
             .get(&surface)
-            .map(|connection| (XAuthorityControlKind::WithdrawSurface, *connection));
+            .map(|connection| (AuthorityControlKind::WithdrawSurface, *connection));
     }
     let route = batch
         .surface_routes
@@ -614,9 +613,9 @@ fn decide(
         // A surface whose admission belongs to another connection is a new
         // admission, not a configure of somebody else's window.
         Some(held) if held.admission == connection.admission => {
-            XAuthorityControlKind::ConfigureSurface
+            AuthorityControlKind::ConfigureSurface
         }
-        _ => XAuthorityControlKind::AdmitSurface,
+        _ => AuthorityControlKind::AdmitSurface,
     };
     Some((kind, connection))
 }
@@ -628,11 +627,11 @@ fn decide(
 fn apply_ledger(
     admitted: &mut BTreeMap<SurfaceId, PrivateInputConnection>,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     connection: PrivateInputConnection,
 ) {
     match kind {
-        XAuthorityControlKind::WithdrawSurface => {
+        AuthorityControlKind::WithdrawSurface => {
             admitted.remove(&surface);
         }
         _ => {
@@ -643,36 +642,36 @@ fn apply_ledger(
 
 /// The command one classified decision is delivered as.
 fn command_for(
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     transaction: TransactionId,
     surface: SurfaceId,
     geometry: Option<Rect>,
     connection: PrivateInputConnection,
-) -> Option<XAuthorityClientControlCommand> {
+) -> Option<AuthorityClientControlCommand> {
     let command = match (kind, geometry) {
-        (XAuthorityControlKind::AdmitSurface, Some(geometry)) => {
-            sophia_x_authority::XAuthorityControlCommand::AdmitSurface {
+        (AuthorityControlKind::AdmitSurface, Some(geometry)) => {
+            sophia_protocol::AuthorityControlCommand::AdmitSurface {
                 transaction,
                 surface,
                 geometry,
             }
         }
-        (XAuthorityControlKind::ConfigureSurface, Some(geometry)) => {
-            sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
+        (AuthorityControlKind::ConfigureSurface, Some(geometry)) => {
+            sophia_protocol::AuthorityControlCommand::ConfigureSurface {
                 transaction,
                 surface,
                 geometry,
             }
         }
-        (XAuthorityControlKind::WithdrawSurface, _) => {
-            sophia_x_authority::XAuthorityControlCommand::WithdrawSurface {
+        (AuthorityControlKind::WithdrawSurface, _) => {
+            sophia_protocol::AuthorityControlCommand::WithdrawSurface {
                 transaction,
                 surface,
             }
         }
         _ => return None,
     };
-    Some(XAuthorityClientControlCommand {
+    Some(AuthorityClientControlCommand {
         client: connection.client,
         command,
     })

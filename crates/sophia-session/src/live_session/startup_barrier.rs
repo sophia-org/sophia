@@ -3,7 +3,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use sophia_x_authority::XAuthorityObservedTransactionBatch;
+use sophia_protocol::AuthorityObservedTransactionBatch;
 
 use super::PersistentXtermSessionConfig;
 
@@ -25,9 +25,9 @@ const STARTUP_FRAME_DEADLINE: Duration = Duration::from_secs(5);
 /// load alone could end a session.
 pub(super) fn await_primary_startup_frame(
     config: &PersistentXtermSessionConfig,
-    authority_receiver: &Receiver<XAuthorityObservedTransactionBatch>,
+    authority_receiver: &Receiver<AuthorityObservedTransactionBatch>,
     mut progress: impl FnMut(),
-) -> Result<Option<XAuthorityObservedTransactionBatch>, String> {
+) -> Result<Option<AuthorityObservedTransactionBatch>, String> {
     if !(config.secondary_terminal || config.applications.startup.len() > 1) {
         return Ok(None);
     }

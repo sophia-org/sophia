@@ -8,15 +8,15 @@ use sophia_backend_live::{
 };
 use sophia_engine::{DirectScanoutVerdict, RenderHeadId};
 use sophia_protocol::{
+    AuthorityAllocationContext, AuthorityAllocationPreference, AuthorityAllocationPreferences,
+    AuthorityDmaBufImportFormat, AuthorityDrmDeviceHint, AuthorityLayoutComparison,
+    AuthorityRenderDeviceIdentity,
+};
+use sophia_protocol::{
     BufferHandle, BufferSource, CommittedSurfaceState, DRM_FORMAT_ARGB8888 as AR24,
     DRM_FORMAT_XRGB8888 as XR24, OutputId, Region, Size, SurfaceTransactionKey, TransactionId,
 };
 use sophia_renderer_live::LiveCompositionTrace;
-use sophia_x_authority::{
-    XDrmDeviceHint, XPresentLayoutComparison, XRenderDeviceIdentity,
-    XServerFrontendDmaBufImportFormat, XWindowAllocationContext, XWindowAllocationPreference,
-    XWindowAllocationPreferences,
-};
 
 struct ComparisonFixture {
     publisher: LiveWindowAllocationPublisher,
@@ -55,30 +55,30 @@ impl ComparisonFixture {
         Self {
             publisher: LiveWindowAllocationPublisher {
                 generation: 17,
-                applied: Some(XWindowAllocationPreferences {
+                applied: Some(AuthorityAllocationPreferences {
                     generation: 17,
                     topology_generation: 6,
-                    windows: vec![XWindowAllocationPreference {
+                    windows: vec![AuthorityAllocationPreference {
                         surface,
-                        device: XDrmDeviceHint {
+                        device: AuthorityDrmDeviceHint {
                             major: 226,
                             minor: 128,
                         },
-                        identity: Some(XRenderDeviceIdentity {
+                        identity: Some(AuthorityRenderDeviceIdentity {
                             device: device.device,
                             inode: device.inode,
                             device_number: device.device_number,
                         }),
-                        context: Some(XWindowAllocationContext {
+                        context: Some(AuthorityAllocationContext {
                             generation: context.generation,
                             output,
                         }),
                         formats: vec![
-                            XServerFrontendDmaBufImportFormat {
+                            AuthorityDmaBufImportFormat {
                                 format: XR24,
                                 modifiers: vec![0, 11],
                             },
-                            XServerFrontendDmaBufImportFormat {
+                            AuthorityDmaBufImportFormat {
                                 format: AR24,
                                 modifiers: vec![0, 22],
                             },
@@ -136,7 +136,7 @@ impl ComparisonFixture {
         }
     }
 
-    fn compare(&self) -> Option<(TransactionId, XPresentLayoutComparison)> {
+    fn compare(&self) -> Option<(TransactionId, AuthorityLayoutComparison)> {
         self.publisher.compare_retired(
             &self.evidence,
             &self.surface,
@@ -147,7 +147,7 @@ impl ComparisonFixture {
         )
     }
 
-    fn preference(&mut self) -> &mut XWindowAllocationPreference {
+    fn preference(&mut self) -> &mut AuthorityAllocationPreference {
         &mut self.publisher.applied.as_mut().unwrap().windows[0]
     }
 }

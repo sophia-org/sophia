@@ -1,9 +1,10 @@
+use sophia_protocol::{AuthorityPresentSubmission, AuthoritySoftwarePresentSubmission};
 use std::os::fd::OwnedFd;
 
-use sophia_protocol::{SurfaceId, SurfaceOutputReservations, TransactionId};
+use sophia_protocol::{SurfaceOutputReservations, TransactionId};
 
 use crate::{
-    XAuthorityCpuBufferUpdate, XDispatchResult, XResourceId, XServerFrontendClientId,
+    AuthorityClientId, AuthorityCpuBufferUpdate, XDispatchResult, XResourceId,
     XWireClientResourceRange,
 };
 
@@ -85,7 +86,7 @@ pub enum X11ObservedDispatchFailure {
 pub struct X11DispatchObservation {
     /// Global authority order, distinct from the client-local X11 sequence.
     pub transaction: TransactionId,
-    pub client: XServerFrontendClientId,
+    pub client: AuthorityClientId,
     pub admission: Option<sophia_protocol::ClientAdmissionContext>,
     pub resource_id_range: XWireClientResourceRange,
     pub sequence: u16,
@@ -96,17 +97,17 @@ pub struct X11DispatchObservation {
     pub result: XDispatchResult,
     /// Authoritative owner routes for the live surfaces changed by this
     /// dispatch. The causing client above is not necessarily their owner.
-    pub surface_routes: Vec<crate::XAuthoritySurfaceRouteObservation>,
+    pub surface_routes: Vec<crate::AuthoritySurfaceRouteObservation>,
     /// Complete, protocol-neutral reservation snapshots changed by this
     /// dispatch. Protocol property IDs and bytes remain authority-private.
     pub surface_output_reservations: Vec<SurfaceOutputReservations>,
-    pub cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
     pub received_fd_count: usize,
     pub received_fds: Vec<OwnedFd>,
     pub dri3_pixmap_import: Option<XAuthorityDri3PixmapImport>,
     pub dri3_fence_import: Option<XAuthorityDri3FenceImport>,
-    pub present_submission: Option<XAuthorityPresentSubmission>,
-    pub software_present_submission: Option<XAuthoritySoftwarePresentSubmission>,
+    pub present_submission: Option<AuthorityPresentSubmission>,
+    pub software_present_submission: Option<AuthoritySoftwarePresentSubmission>,
     pub released_dma_bufs: Vec<sophia_protocol::BufferHandle>,
     pub released_fences: Vec<sophia_protocol::FenceHandle>,
     pub server_reply_fd_count: usize,
@@ -125,30 +126,6 @@ pub struct XAuthorityDri3FenceImport {
     pub initially_triggered: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityPresentSubmission {
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub buffer: sophia_protocol::BufferHandle,
-    pub x_offset: i32,
-    pub y_offset: i32,
-    pub acquire_fence: Option<sophia_protocol::FenceHandle>,
-    pub idle_fence: Option<sophia_protocol::FenceHandle>,
-}
-
-/// A complete software Present whose immutable pixels travel as a CPU buffer.
-///
-/// The renderer does not need an X pixmap or DMA-BUF identity, but the
-/// presentation lifecycle still owns acquire/idle fences and page-flip-paced
-/// Complete/Idle feedback.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthoritySoftwarePresentSubmission {
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub acquire_fence: Option<sophia_protocol::FenceHandle>,
-    pub idle_fence: Option<sophia_protocol::FenceHandle>,
-}
-
 /// One authority-generated content-set replacement answering Engine raster
 /// demand. The response retains exact causal identity separately from its
 /// ordinary surface transaction.
@@ -156,7 +133,7 @@ pub struct XAuthoritySoftwarePresentSubmission {
 pub struct XAuthorityRasterRequirementResponse {
     pub identity: sophia_protocol::SurfaceRasterResponseIdentity,
     pub transaction: sophia_protocol::SurfaceTransaction,
-    pub cpu_buffer_updates: Vec<XAuthorityCpuBufferUpdate>,
+    pub cpu_buffer_updates: Vec<AuthorityCpuBufferUpdate>,
 }
 
 /// Outcome of answering one Engine raster requirement.

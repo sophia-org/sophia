@@ -243,7 +243,7 @@ impl RoutedInputIngressSaturation {
 /// close that follows is what keeps that from leaving latched state behind.
 fn route_bounded_input<S: RoutedInputIngress>(
     sender: &S,
-    route: XAuthorityRoutedInput,
+    route: AuthorityRoutedInput,
     class: sophia_protocol::CapacityClass,
     saturation: &mut RoutedInputIngressSaturation,
 ) -> Result<bool, Box<dyn std::error::Error>> {

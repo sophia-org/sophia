@@ -26,8 +26,8 @@ impl RouteLeaseOutbox {
     }
 }
 
-fn route_lease_update_fixture(sequence: u64) -> XAuthorityRouteLeaseUpdate {
-    XAuthorityRouteLeaseUpdate {
+fn route_lease_update_fixture(sequence: u64) -> AuthorityRouteLeaseUpdate {
+    AuthorityRouteLeaseUpdate {
         identity: sophia_protocol::ApplicationRouteLeaseIdentity {
             id: sophia_protocol::ApplicationRouteLeaseId::from_raw(sequence),
             seat: SeatId::from_raw(1),
@@ -50,16 +50,16 @@ fn route_lease_update_fixture(sequence: u64) -> XAuthorityRouteLeaseUpdate {
             .unwrap(),
         )
         .unwrap(),
-        kind: XAuthorityRouteLeaseUpdateKind::Released,
+        kind: AuthorityRouteLeaseUpdateKind::Released,
     }
 }
 
 // Keep the receiver outside the worker so a regression to blocking send can
 // be interrupted. The timeout is only a hang guard, not a performance budget.
 fn route_lease_bounded_call<T: Send + 'static>(
-    receiver: std::sync::mpsc::Receiver<XAuthorityRouteLeaseUpdate>,
+    receiver: std::sync::mpsc::Receiver<AuthorityRouteLeaseUpdate>,
     run: impl FnOnce() -> T + Send + 'static,
-) -> (T, std::sync::mpsc::Receiver<XAuthorityRouteLeaseUpdate>) {
+) -> (T, std::sync::mpsc::Receiver<AuthorityRouteLeaseUpdate>) {
     let (done, result) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         let value = run();
@@ -224,7 +224,7 @@ fn route_lease_broker_release_retains_full_channel_update_until_retry() {
         let update = route_lease_update_fixture(11);
         broker
             .registry
-            .release_route_lease(XAuthorityRouteLeaseRelease {
+            .release_route_lease(AuthorityRouteLeaseRelease {
                 identity: update.identity,
                 admission: update.admission,
             })
@@ -237,7 +237,7 @@ fn route_lease_broker_release_retains_full_channel_update_until_retry() {
         assert_eq!(
             broker
                 .registry
-                .release_route_lease(XAuthorityRouteLeaseRelease {
+                .release_route_lease(AuthorityRouteLeaseRelease {
                     identity: refused.identity,
                     admission: refused.admission,
                 }),
@@ -288,9 +288,9 @@ fn route_lease_broker_press_retains_confirmation_and_refuses_before_effect_at_bo
         .unwrap();
         let mut expected = route_lease_update_fixture(11);
         expected.target_surface = SurfaceId::new(31, 2);
-        expected.kind = XAuthorityRouteLeaseUpdateKind::Confirmed;
+        expected.kind = AuthorityRouteLeaseUpdateKind::Confirmed;
         let (mut broker, lease_receiver) = route_lease_bounded_call(lease_receiver, move || {
-            let client = XServerFrontendClientId(17);
+            let client = AuthorityClientId::from_raw(17);
             let namespace = expected.admission.namespace.id;
             let (_registration, channels) = broker
                 .registry
@@ -315,7 +315,7 @@ fn route_lease_broker_press_retains_confirmation_and_refuses_before_effect_at_bo
             });
             broker
                 .routed_input_sender()
-                .send(XAuthorityRoutedInput {
+                .send(AuthorityRoutedInput {
                     request: RoutedInputRequest {
                         serial: 1,
                         seat: expected.identity.seat,
@@ -331,8 +331,8 @@ fn route_lease_broker_press_retains_confirmation_and_refuses_before_effect_at_bo
                     },
                     route_lease: Some(expected.identity),
                     delivery: None,
-                    mode: XAuthorityRoutedInputMode::Deliver,
-                    origin: XAuthorityRoutedInputOrigin::Physical,
+                    mode: AuthorityRoutedInputMode::Deliver,
+                    origin: AuthorityRoutedInputOrigin::Physical,
                 })
                 .unwrap();
             if exhausted {

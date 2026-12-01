@@ -15,7 +15,7 @@ fn d_ready_before_exposure() {
     assert!(matches!(
         service.access.ingress_for(
             &service.owner.lease(),
-            XServerFrontendClientId(1),
+            AuthorityClientId::from_raw(1),
             DeviceId::from_raw(1)
         ),
         Err(PrivateProducerRefusal::NotReady)
@@ -43,7 +43,7 @@ fn d_ready_before_exposure() {
             &service.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11001),
+                AuthorityInputDeliveryId::from_raw(11001),
                 272,
                 true,
             ),
@@ -63,14 +63,14 @@ fn d_ready_before_exposure() {
         .unwrap()
         .answer()
         .unwrap();
-    assert_ne!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_ne!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert!(
         ingress
             .submit(
                 &service.owner.lease(),
                 button_to(
                     surface,
-                    XAuthorityInputDeliveryId::from_raw(11002),
+                    AuthorityInputDeliveryId::from_raw(11002),
                     272,
                     true
                 )
@@ -90,7 +90,7 @@ fn d_ready_before_exposure() {
         0,
         "revoked input never reaches native output dispatch"
     );
-    let observation = json!({"client":client.0,"surface":format!("{surface:?}"),"focus_sequence":sequence,"position":format!("{position:?}"),"runner":format!("{runner:?}"),"revocation":format!("{revoked:?}"),"answer":format!("{answer:?}"),"turns":format!("{turns:?}")});
+    let observation = json!({"client":client.raw(),"surface":format!("{surface:?}"),"focus_sequence":sequence,"position":format!("{position:?}"),"runner":format!("{runner:?}"),"revocation":format!("{revoked:?}"),"answer":format!("{answer:?}"),"turns":format!("{turns:?}")});
     let actors = service.finish(&[custody]);
     emit_case(
         "D.ready_before_exposure",
@@ -411,7 +411,7 @@ fn d_service_exit() {
         ingress
             .submit(
                 &service.owner.lease(),
-                motion_to(surface, XAuthorityInputDeliveryId::from_raw(11049)),
+                motion_to(surface, AuthorityInputDeliveryId::from_raw(11049)),
             )
             .unwrap();
         let mut motion = expected_button_event(true, sequence, 0x310501, 1);
@@ -424,7 +424,7 @@ fn d_service_exit() {
                 .recv_timeout(Duration::from_secs(3))
                 .unwrap()
                 .delivery,
-            XAuthorityInputDeliveryId::from_raw(11049)
+            AuthorityInputDeliveryId::from_raw(11049)
         );
         ingress
             .submit(
@@ -440,9 +440,9 @@ fn d_service_exit() {
             .unwrap();
         assert_eq!(
             delivered.delivery,
-            XAuthorityInputDeliveryId::from_raw(11051)
+            AuthorityInputDeliveryId::from_raw(11051)
         );
-        assert_eq!(delivered.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+        assert_eq!(delivered.outcome, AuthorityInputDeliveryOutcome::Flushed);
         let identity = custody_identity(&custody);
         let admission = pause_after_admission_closed(&service.registry);
         let frame =
@@ -693,7 +693,7 @@ fn d_namespace_reuse() {
             &successor.owner.lease(),
             button_to(
                 surface,
-                XAuthorityInputDeliveryId::from_raw(11061),
+                AuthorityInputDeliveryId::from_raw(11061),
                 272,
                 true,
             ),

@@ -17,7 +17,7 @@ struct SessionProtocolErrorTally {
 }
 
 impl SessionProtocolErrorTally {
-    fn observe(&mut self, error: &sophia_x_authority::XAuthorityProtocolErrorObservation) {
+    fn observe(&mut self, error: &sophia_protocol::AuthorityProtocolErrorObservation) {
         let key = (error.major_code, error.minor_code, error.code);
         if self.counts.len() >= SESSION_PROTOCOL_ERROR_TALLY_MAX_ENTRIES
             && !self.counts.contains_key(&key)
@@ -279,9 +279,9 @@ fn reconcile_initial_session_focus(
         .checked_add(1)
         .ok_or("initial X11 focus transaction exhausted")?;
     session_controls
-        .enqueue(XAuthorityClientControlCommand {
+        .enqueue(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction,
                 surface,
             },
@@ -408,7 +408,7 @@ pub(super) fn newest_head_composition_frame(
     contents.into_iter().flatten().max().unwrap_or(0)
 }
 
-fn software_batch_may_coalesce(batch: &XAuthorityObservedTransactionBatch) -> bool {
+fn software_batch_may_coalesce(batch: &AuthorityObservedTransactionBatch) -> bool {
     batch.removed_surfaces.is_empty()
         && batch.dma_buf_registrations.is_empty()
         && batch.fence_registrations.is_empty()
@@ -442,7 +442,7 @@ const AUTHORITY_MERGE_TRANSACTION_LIMIT: usize =
 /// Whether a batch carries only client content: pixels and geometry for
 /// surfaces the layout already knows, with no lifecycle, reservation, or
 /// resource edge that a later batch in the same cycle could reorder.
-fn authority_batch_is_pure_content(batch: &XAuthorityObservedTransactionBatch) -> bool {
+fn authority_batch_is_pure_content(batch: &AuthorityObservedTransactionBatch) -> bool {
     software_batch_may_coalesce(batch)
         && batch.surface_presentations.is_empty()
         && batch.presentation_intents.is_empty()
@@ -455,12 +455,12 @@ fn authority_batch_is_pure_content(batch: &XAuthorityObservedTransactionBatch) -
 /// cycle, so it may open a run but never join one: merging accepts every
 /// response before any commit, and a response admitted against a state two
 /// batches stale is exactly the confusion this boundary exists to prevent.
-fn authority_batch_may_follow_merge(batch: &XAuthorityObservedTransactionBatch) -> bool {
+fn authority_batch_may_follow_merge(batch: &AuthorityObservedTransactionBatch) -> bool {
     authority_batch_is_pure_content(batch) && batch.raster_responses.is_empty()
 }
 
 /// Whether a batch carries work a production cycle must observe.
-fn authority_batch_has_engine_work(batch: &XAuthorityObservedTransactionBatch) -> bool {
+fn authority_batch_has_engine_work(batch: &AuthorityObservedTransactionBatch) -> bool {
     !batch.transactions.is_empty()
         || !batch.removed_surfaces.is_empty()
         || !batch.cpu_buffer_updates.is_empty()
@@ -486,8 +486,8 @@ fn authority_batch_has_engine_work(batch: &XAuthorityObservedTransactionBatch) -
 /// the run: production groups are bucketed per projection call, so a repeat
 /// would split one atomic group across the concatenation.
 fn authority_merge_run_len<'a>(
-    head: &XAuthorityObservedTransactionBatch,
-    queued: impl IntoIterator<Item = &'a XAuthorityObservedTransactionBatch>,
+    head: &AuthorityObservedTransactionBatch,
+    queued: impl IntoIterator<Item = &'a AuthorityObservedTransactionBatch>,
     admission_quiescent: bool,
     limit: usize,
 ) -> usize {
@@ -522,7 +522,7 @@ fn authority_merge_run_len<'a>(
 }
 
 fn authority_batch_transaction_identities(
-    batch: &XAuthorityObservedTransactionBatch,
+    batch: &AuthorityObservedTransactionBatch,
     identities: &mut BTreeSet<TransactionId>,
 ) {
     identities.insert(batch.transaction);
@@ -531,7 +531,7 @@ fn authority_batch_transaction_identities(
     }
 }
 
-fn batch_transaction_identity_count(batch: &XAuthorityObservedTransactionBatch) -> usize {
+fn batch_transaction_identity_count(batch: &AuthorityObservedTransactionBatch) -> usize {
     let mut identities = BTreeSet::new();
     authority_batch_transaction_identities(batch, &mut identities);
     identities.len()
@@ -690,9 +690,9 @@ fn execute_committed_session_actions(
                     "sophia_live_wm schema=1 status=close_routed transaction={} target=surface surface={surface:?} client={client:?}",
                     transaction.raw()
                 );
-                session_controls.enqueue(XAuthorityClientControlCommand {
+                session_controls.enqueue(AuthorityClientControlCommand {
                     client,
-                    command: XAuthorityControlCommand::CloseSurface {
+                    command: AuthorityControlCommand::CloseSurface {
                         transaction,
                         surface,
                     },

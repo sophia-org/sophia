@@ -1,3 +1,7 @@
+use sophia_protocol::{
+    AuthorityAllocationPreference, AuthorityAllocationPreferences, AuthorityAllocationUpdate,
+    AuthorityDmaBufImportFormat, AuthorityDrmDeviceHint,
+};
 use sophia_protocol::{NamespaceId, Rect, SurfaceConstraints, SurfaceId, TransactionId};
 use sophia_x_authority::*;
 
@@ -5,7 +9,7 @@ const NS: NamespaceId = NamespaceId::from_raw(51);
 const WINDOW: XResourceId = XResourceId::new(0x200001, 1);
 const SURFACE: SurfaceId = SurfaceId::new(7, 1);
 const FORMAT: u32 = sophia_protocol::DRM_FORMAT_ARGB8888;
-const DEVICE: XDrmDeviceHint = XDrmDeviceHint {
+const DEVICE: AuthorityDrmDeviceHint = AuthorityDrmDeviceHint {
     major: 226,
     minor: 128,
 };
@@ -13,7 +17,7 @@ const DEVICE: XDrmDeviceHint = XDrmDeviceHint {
 fn runtime() -> XAuthorityRuntime {
     let mut runtime = XAuthorityRuntime::new();
     create(&mut runtime, SURFACE);
-    runtime.set_dma_buf_import_formats(vec![XServerFrontendDmaBufImportFormat {
+    runtime.set_dma_buf_import_formats(vec![AuthorityDmaBufImportFormat {
         format: FORMAT,
         modifiers: vec![0, 2, 3],
     }]);
@@ -43,16 +47,16 @@ fn create(runtime: &mut XAuthorityRuntime, surface: SurfaceId) {
     assert_eq!(response.outcome, XAuthorityResponseOutcome::Accepted);
 }
 
-fn preferences(runtime: &XAuthorityRuntime, generation: u64) -> XWindowAllocationPreferences {
-    XWindowAllocationPreferences {
+fn preferences(runtime: &XAuthorityRuntime, generation: u64) -> AuthorityAllocationPreferences {
+    AuthorityAllocationPreferences {
         generation,
         topology_generation: runtime.output_topology().generation,
-        windows: vec![XWindowAllocationPreference {
+        windows: vec![AuthorityAllocationPreference {
             surface: SURFACE,
             device: DEVICE,
             identity: None,
             context: None,
-            formats: vec![XServerFrontendDmaBufImportFormat {
+            formats: vec![AuthorityDmaBufImportFormat {
                 format: FORMAT,
                 modifiers: vec![3, 2, 2, 9, 0],
             }],
@@ -114,13 +118,13 @@ fn window_preferences_and_device_hints_never_change_the_screen_contract() {
     let snapshot = preferences(&runtime, 1);
     assert_eq!(
         runtime.update_window_allocation_preferences(snapshot),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert_eq!(query(&mut runtime), (vec![0], vec![0, 2, 3]));
     for (hint, expected) in [
         (DEVICE, vec![0]),
         (
-            XDrmDeviceHint {
+            AuthorityDrmDeviceHint {
                 major: 999,
                 minor: 999,
             },
@@ -149,13 +153,13 @@ fn an_unpinned_runtime_resolves_only_the_requested_formats_legacy_inventory() {
     let mut snapshot = preferences(&runtime, 1);
     snapshot.windows[0]
         .formats
-        .push(XServerFrontendDmaBufImportFormat {
+        .push(AuthorityDmaBufImportFormat {
             format: sophia_protocol::DRM_FORMAT_XRGB8888,
             modifiers: vec![0, 2, 3],
         });
     assert_eq!(
         runtime.update_window_allocation_preferences(snapshot),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert_eq!(
         runtime.window_allocation_modifiers(NS, 1, WINDOW, FORMAT),
@@ -187,7 +191,7 @@ fn hint_namespace_and_surface_lifetime_are_exact() {
     let snapshot = preferences(&runtime, 1);
     assert_eq!(
         runtime.update_window_allocation_preferences(snapshot),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     let refused = dispatch(
         &mut runtime,
@@ -211,25 +215,25 @@ fn invalid_or_stale_preferences_preserve_the_last_accepted_snapshot() {
     let snapshot = preferences(&runtime, 2);
     assert_eq!(
         runtime.update_window_allocation_preferences(snapshot.clone()),
-        XWindowAllocationUpdate::Applied
+        AuthorityAllocationUpdate::Applied
     );
     assert_eq!(
         runtime.update_window_allocation_preferences(preferences(&runtime, 1)),
-        XWindowAllocationUpdate::Stale
+        AuthorityAllocationUpdate::Stale
     );
     let mut bad = snapshot.clone();
     bad.generation = 3;
     bad.windows.push(bad.windows[0].clone());
     assert_eq!(
         runtime.update_window_allocation_preferences(bad),
-        XWindowAllocationUpdate::Invalid
+        AuthorityAllocationUpdate::Invalid
     );
     let mut bad = snapshot;
     bad.generation = 3;
     bad.topology_generation += 1;
     assert_eq!(
         runtime.update_window_allocation_preferences(bad),
-        XWindowAllocationUpdate::Stale
+        AuthorityAllocationUpdate::Stale
     );
     assert_eq!(query(&mut runtime).0, vec![0]);
     let mut topology = runtime.output_topology().clone();

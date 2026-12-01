@@ -7,7 +7,7 @@ struct X11ClientConnectionInputs {
 
 #[cfg(unix)]
 struct X11ClientAdmissionContext<'a> {
-    listener: crate::XServerFrontendListenerId,
+    listener: crate::AuthorityListenerId,
     authorization: &'a XServerFrontendSetupAuthorization,
     admission_policy: Option<Arc<dyn XServerFrontendAdmissionPolicy>>,
     /// Who may fake input, decided by the same instance that decided who may
@@ -23,7 +23,7 @@ enum X11ExplicitPointerGrabPreparation {
     Rejected(u8),
     Prepared {
         identity: sophia_protocol::ApplicationRouteLeaseIdentity,
-        anchor: crate::XAuthorityExplicitPointerGrabAnchor,
+        anchor: crate::AuthorityExplicitPointerGrabAnchor,
         replaces: Option<sophia_protocol::ApplicationRouteLeaseIdentity>,
     },
 }
@@ -76,7 +76,7 @@ fn x11_prepare_explicit_pointer_grab(
     routing: Option<&XServerFrontendRouteRegistry>,
     admission: Option<ClientAdmissionContext>,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     request: &crate::XWireRequest,
     after_observation: Option<TransactionId>,
 ) -> Result<X11ExplicitPointerGrabPreparation, X11SetupSocketError> {
@@ -129,13 +129,13 @@ fn x11_prepare_explicit_pointer_grab(
         return Ok(X11ExplicitPointerGrabPreparation::Rejected(1));
     }
     let anchor = if window.local.raw() == u64::from(X_SETUP_DEFAULT_ROOT) {
-        crate::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault
+        crate::AuthorityExplicitPointerGrabAnchor::AdmissionDefault
     } else {
         let Ok((_, surface, _, _)) = runtime.window_presentation_root_and_offset(namespace, window)
         else {
             return Ok(X11ExplicitPointerGrabPreparation::Rejected(3));
         };
-        crate::XAuthorityExplicitPointerGrabAnchor::Surface(surface)
+        crate::AuthorityExplicitPointerGrabAnchor::Surface(surface)
     };
     let active = runtime.input_authority_mut().pointer_grab(namespace);
     if active.is_some_and(|active| active.owner != client.raw()) {
@@ -145,7 +145,7 @@ fn x11_prepare_explicit_pointer_grab(
     drop(runtime);
     let response = control.request(
         admission,
-        crate::XAuthorityExplicitPointerGrabRequestKind::Prepare {
+        crate::AuthorityExplicitPointerGrabRequestKind::Prepare {
             anchor,
             replaces,
             after_observation,
@@ -161,17 +161,17 @@ fn x11_prepare_explicit_pointer_grab(
         Err(error) => return Err(x11_explicit_pointer_grab_client_error(error)),
     };
     Ok(match response {
-        crate::XAuthorityExplicitPointerGrabResponse::Prepared(identity) => {
+        crate::AuthorityExplicitPointerGrabResponse::Prepared(identity) => {
             X11ExplicitPointerGrabPreparation::Prepared {
                 identity,
                 anchor,
                 replaces,
             }
         }
-        crate::XAuthorityExplicitPointerGrabResponse::Rejected(
-            crate::XAuthorityExplicitPointerGrabRejection::NotViewable,
+        crate::AuthorityExplicitPointerGrabResponse::Rejected(
+            crate::AuthorityExplicitPointerGrabRejection::NotViewable,
         ) => X11ExplicitPointerGrabPreparation::Rejected(3),
-        crate::XAuthorityExplicitPointerGrabResponse::Rejected(_) => {
+        crate::AuthorityExplicitPointerGrabResponse::Rejected(_) => {
             X11ExplicitPointerGrabPreparation::Rejected(1)
         }
         _ => {
@@ -188,7 +188,7 @@ fn x11_begin_explicit_pointer_release(
     routing: Option<&XServerFrontendRouteRegistry>,
     admission: Option<ClientAdmissionContext>,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     request: &crate::XWireRequest,
 ) -> Result<Option<sophia_protocol::ApplicationRouteLeaseIdentity>, X11SetupSocketError> {
     if !matches!(request, crate::XWireRequest::Core(crate::XCoreRequest::UngrabPointer { .. }))
@@ -217,7 +217,7 @@ fn x11_begin_explicit_pointer_release(
     drop(runtime);
     let response = match control.request(
         admission,
-        crate::XAuthorityExplicitPointerGrabRequestKind::BeginRelease { identity },
+        crate::AuthorityExplicitPointerGrabRequestKind::BeginRelease { identity },
     ) {
         Ok(response) => response,
         Err(
@@ -227,9 +227,9 @@ fn x11_begin_explicit_pointer_release(
         Err(error) => return Err(x11_explicit_pointer_grab_client_error(error)),
     };
     match response {
-        crate::XAuthorityExplicitPointerGrabResponse::ReleaseReady => Ok(Some(identity)),
-        crate::XAuthorityExplicitPointerGrabResponse::Rejected(
-            crate::XAuthorityExplicitPointerGrabRejection::Stale,
+        crate::AuthorityExplicitPointerGrabResponse::ReleaseReady => Ok(Some(identity)),
+        crate::AuthorityExplicitPointerGrabResponse::Rejected(
+            crate::AuthorityExplicitPointerGrabRejection::Stale,
         ) => Ok(Some(identity)),
         _ => Err(X11SetupSocketError::client_failure(
             "explicit pointer-grab release received an invalid response",
@@ -251,7 +251,7 @@ fn x11_finish_explicit_pointer_release(
     };
     let response = match control.request(
         admission,
-        crate::XAuthorityExplicitPointerGrabRequestKind::FinishRelease { identity },
+        crate::AuthorityExplicitPointerGrabRequestKind::FinishRelease { identity },
     ) {
         Ok(response) => response,
         Err(
@@ -261,9 +261,9 @@ fn x11_finish_explicit_pointer_release(
         Err(error) => return Err(x11_explicit_pointer_grab_client_error(error)),
     };
     match response {
-        crate::XAuthorityExplicitPointerGrabResponse::Released
-        | crate::XAuthorityExplicitPointerGrabResponse::Rejected(
-            crate::XAuthorityExplicitPointerGrabRejection::Stale,
+        crate::AuthorityExplicitPointerGrabResponse::Released
+        | crate::AuthorityExplicitPointerGrabResponse::Rejected(
+            crate::AuthorityExplicitPointerGrabRejection::Stale,
         ) => Ok(()),
         _ => Err(X11SetupSocketError::client_failure(
             "explicit pointer-grab release acknowledgement was invalid",
@@ -364,7 +364,7 @@ struct X11QueryOwner<'a> {
     private: Option<(PrivateLifecycleOwner, PrivateLifecycleGate)>,
     finished: bool,
     runtime: &'a Mutex<XAuthorityRuntime>,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
 }
 
 #[cfg(unix)]
@@ -372,7 +372,7 @@ impl<'a> X11QueryOwner<'a> {
     fn register(
         runtime: &'a Mutex<XAuthorityRuntime>,
         namespace: NamespaceId,
-        client: XServerFrontendClientId,
+        client: AuthorityClientId,
         private: Option<(PrivateLifecycleOwner, PrivateLifecycleGate)>,
     ) -> Result<Self, X11SetupSocketError> {
         if let Some((owner, gate)) = &private {
@@ -1683,8 +1683,8 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         let same_grab = current.is_none_or(|grab| grab.owner == client.raw())
                             && current.and_then(|grab| grab.route_lease) == replaces;
                         let same_surface = match anchor {
-                            crate::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault => true,
-                            crate::XAuthorityExplicitPointerGrabAnchor::Surface(surface) => {
+                            crate::AuthorityExplicitPointerGrabAnchor::AdmissionDefault => true,
+                            crate::AuthorityExplicitPointerGrabAnchor::Surface(surface) => {
                                 let window = match &request {
                                     crate::XWireRequest::Core(crate::XCoreRequest::GrabPointer { window, .. })
                                     | crate::XWireRequest::Xi(crate::XInputRequest::XiGrabDevice { window, .. }) => *window,
@@ -2645,7 +2645,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             if transaction.surface != surface {
                                 return None;
                             }
-                            Some(XAuthorityPresentSubmission {
+                            Some(AuthorityPresentSubmission {
                                 transaction: response.transaction,
                                 surface: transaction.surface,
                                 buffer: sophia_protocol::BufferHandle::from_raw(handle),
@@ -2681,7 +2681,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                             ) {
                                 return None;
                             }
-                            Some(crate::XAuthoritySoftwarePresentSubmission {
+                            Some(crate::AuthoritySoftwarePresentSubmission {
                                 transaction: response.transaction,
                                 surface: transaction.surface,
                                 acquire_fence: wait_fence.and_then(|fence| {
@@ -3173,16 +3173,16 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     && matches!(
                         control.request(
                             admission,
-                            crate::XAuthorityExplicitPointerGrabRequestKind::Activate { identity }
+                            crate::AuthorityExplicitPointerGrabRequestKind::Activate { identity }
                         ),
-                        Ok(crate::XAuthorityExplicitPointerGrabResponse::Activated)
+                        Ok(crate::AuthorityExplicitPointerGrabResponse::Activated)
                     );
                 let still_owned = {
                     let runtime = lock_x11_request_runtime(&state.runtime, &state.control_runtime_pending)?;
                     let current = runtime.input_authority_mut().pointer_grab(namespace);
                     let same_surface = match (anchor, current) {
-                        (crate::XAuthorityExplicitPointerGrabAnchor::AdmissionDefault, _) => true,
-                        (crate::XAuthorityExplicitPointerGrabAnchor::Surface(surface), Some(grab)) => {
+                        (crate::AuthorityExplicitPointerGrabAnchor::AdmissionDefault, _) => true,
+                        (crate::AuthorityExplicitPointerGrabAnchor::Surface(surface), Some(grab)) => {
                             runtime
                                 .window_presentation_root_and_offset(namespace, grab.window)
                                 .is_ok_and(|(_, current, _, _)| current == surface)
@@ -3215,7 +3215,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     }
                     let _ = control.request(
                         admission,
-                        crate::XAuthorityExplicitPointerGrabRequestKind::Abort { identity },
+                        crate::AuthorityExplicitPointerGrabRequestKind::Abort { identity },
                     );
                 }
             }

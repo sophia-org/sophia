@@ -50,7 +50,7 @@ fn add_surface(
     surface: SurfaceId,
     admission: ClientAdmissionContext,
 ) -> LayerSnapshot {
-    let client = sophia_x_authority::XServerFrontendClientId::from_raw(admission.client_id.raw());
+    let client = sophia_protocol::AuthorityClientId::from_raw(admission.client_id.raw());
     let geometry = Rect {
         x: 0,
         y: 0,
@@ -62,13 +62,14 @@ fn add_surface(
     batch.admission = Some(admission);
     batch
         .surface_routes
-        .push(sophia_x_authority::XAuthoritySurfaceRouteObservation {
+        .push(sophia_protocol::AuthoritySurfaceRouteObservation {
             surface,
             client,
             admission: Some(admission),
         });
-    batch.surface_presentations.push(
-        sophia_x_authority::XAuthoritySurfacePresentationObservation {
+    batch
+        .surface_presentations
+        .push(sophia_protocol::AuthoritySurfacePresentationObservation {
             surface,
             role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
             kind: sophia_protocol::LayoutNodeKind::Toplevel,
@@ -82,8 +83,7 @@ fn add_surface(
                 max_size: None,
             },
             generation: 1,
-        },
-    );
+        });
     assert!(!layout.observe_authority_batch(&batch).client_route_invalid);
     LayerSnapshot {
         surface,

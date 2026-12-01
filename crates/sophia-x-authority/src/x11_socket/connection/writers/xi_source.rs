@@ -2,7 +2,7 @@ struct X11XiSourceEvent<'a> {
     byte_order: XByteOrder,
     sequence: u16,
     namespace: NamespaceId,
-    client: XServerFrontendClientId,
+    client: AuthorityClientId,
     authority: &'a crate::XInputAuthorityState,
     selections: &'a XCoreEventSelectionState,
     surface_window: XResourceId,

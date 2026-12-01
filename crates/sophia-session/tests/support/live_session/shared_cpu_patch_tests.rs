@@ -1,16 +1,16 @@
 use crate::live_session::renderer_cpu_buffer_update;
 use sophia_backend_live::LiveCpuBufferUpdate;
-use sophia_protocol::{Rect, Size};
-use sophia_x_authority::{
-    XAuthorityCpuBufferPatch, XAuthorityCpuBufferPatchBatch, XAuthorityCpuBufferPatchRegion,
-    XAuthorityCpuBufferUpdate, XResourceId,
+use sophia_protocol::{
+    AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch, AuthorityCpuBufferPatchRegion,
+    AuthorityCpuBufferUpdate,
 };
+use sophia_protocol::{Rect, Size};
 use std::sync::Arc;
 
-fn update(batch: bool) -> XAuthorityCpuBufferUpdate {
-    let patch = XAuthorityCpuBufferPatch {
+fn update(batch: bool) -> AuthorityCpuBufferUpdate {
+    let patch = AuthorityCpuBufferPatch {
         handle: 17,
-        drawable: XResourceId::new(17, 1),
+        drawable: sophia_protocol::AuthorityLocalId::new(17, 1),
         size: Size {
             width: 2,
             height: 2,
@@ -27,27 +27,27 @@ fn update(batch: bool) -> XAuthorityCpuBufferUpdate {
         bytes: vec![1, 2, 3, 4, 5, 6, 7, 8].into(),
     };
     if batch {
-        XAuthorityCpuBufferUpdate::PatchBatch(XAuthorityCpuBufferPatchBatch {
+        AuthorityCpuBufferUpdate::PatchBatch(AuthorityCpuBufferPatchBatch {
             handle: patch.handle,
             drawable: patch.drawable,
             size: patch.size,
             stride: patch.stride,
             format: patch.format,
             generation: patch.generation,
-            patches: vec![XAuthorityCpuBufferPatchRegion {
+            patches: vec![AuthorityCpuBufferPatchRegion {
                 rect: patch.rect,
                 bytes: patch.bytes,
             }],
         })
     } else {
-        XAuthorityCpuBufferUpdate::Patch(patch)
+        AuthorityCpuBufferUpdate::Patch(patch)
     }
 }
 
-fn authority_bytes(update: &XAuthorityCpuBufferUpdate) -> &[u8] {
+fn authority_bytes(update: &AuthorityCpuBufferUpdate) -> &[u8] {
     match update {
-        XAuthorityCpuBufferUpdate::Patch(patch) => &patch.bytes,
-        XAuthorityCpuBufferUpdate::PatchBatch(batch) => &batch.patches[0].bytes,
+        AuthorityCpuBufferUpdate::Patch(patch) => &patch.bytes,
+        AuthorityCpuBufferUpdate::PatchBatch(batch) => &batch.patches[0].bytes,
         _ => panic!("expected a patch"),
     }
 }

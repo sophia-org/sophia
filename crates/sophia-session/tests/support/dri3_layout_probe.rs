@@ -69,12 +69,10 @@ fn list_only_allocates_exact_layouts_without_mapping_importing_or_presenting() {
         sophia_backend_live::query_dma_buf_import_formats(device.try_clone().unwrap()).unwrap();
     let formats: Vec<_> = measured
         .into_iter()
-        .map(
-            |row| sophia_x_authority::XServerFrontendDmaBufImportFormat {
-                format: row.format,
-                modifiers: row.modifiers,
-            },
-        )
+        .map(|row| sophia_protocol::AuthorityDmaBufImportFormat {
+            format: row.format,
+            modifiers: row.modifiers,
+        })
         .collect();
     let xr24 = sophia_protocol::DRM_FORMAT_XRGB8888;
     let ar24 = sophia_protocol::DRM_FORMAT_ARGB8888;

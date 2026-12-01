@@ -1,6 +1,6 @@
 use super::*;
 
-fn fixed_text_snapshot(handle: u64, rows: &[&[u8]]) -> XAuthorityCpuBufferSnapshot {
+fn fixed_text_snapshot(handle: u64, rows: &[&[u8]]) -> AuthorityCpuBufferSnapshot {
     let width = 120usize;
     let height = 52usize;
     let stride = width * 4;
@@ -21,9 +21,9 @@ fn fixed_text_snapshot(handle: u64, rows: &[&[u8]]) -> XAuthorityCpuBufferSnapsh
             }
         }
     }
-    XAuthorityCpuBufferSnapshot {
+    AuthorityCpuBufferSnapshot {
         handle,
-        drawable: sophia_x_authority::XResourceId::new(0x220001, 1),
+        drawable: sophia_protocol::AuthorityLocalId::new(0x220001, 1),
         size: sophia_protocol::Size {
             width: width as i32,
             height: height as i32,

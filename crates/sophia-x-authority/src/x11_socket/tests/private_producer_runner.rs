@@ -30,7 +30,7 @@ fn a_key_through_the_service_before_any_pointer_observation_carries_the_prepared
         .access
         .ingress_for(&lease, client_id, DeviceId::from_raw(1))
         .expect("an ingress");
-    let key = XAuthorityRoutedInput {
+    let key = AuthorityRoutedInput {
         request: RoutedInputRequest {
             serial: 1,
             seat: SeatId::from_raw(1),
@@ -45,9 +45,9 @@ fn a_key_through_the_service_before_any_pointer_observation_carries_the_prepared
             },
         },
         route_lease: None,
-        delivery: Some(XAuthorityInputDeliveryId::from_raw(97010)),
-        mode: XAuthorityRoutedInputMode::Deliver,
-        origin: XAuthorityRoutedInputOrigin::Physical,
+        delivery: Some(AuthorityInputDeliveryId::from_raw(97010)),
+        mode: AuthorityRoutedInputMode::Deliver,
+        origin: AuthorityRoutedInputOrigin::Physical,
     };
     ingress.submit(&lease, key).expect("the order accepts the key");
     let original = delivery_cell(&launched.registry, 97010).expect("the original admitted cell");
@@ -60,7 +60,7 @@ fn a_key_through_the_service_before_any_pointer_observation_carries_the_prepared
     launched.commands.send(XServerFrontendServiceCommand::StopAndDisconnect).expect("listening");
     let outcome = produced_outcome(launched, "key diagnostic");
     let order = outcome.order.expect("the tally");
-    assert_eq!(focus, Some(XAuthorityControlOutcome::Delivered), "the applied focus was established");
+    assert_eq!(focus, Some(AuthorityControlOutcome::Delivered), "the applied focus was established");
     assert_eq!(focus_in, Some(expected_focus_in(sequence, window)), "and seen by the window");
     let mut expected = expected_key_service_event(sequence, window, 38, true, 0);
     // The screen's centre, 1280 by 720 halved, as root coordinates and as
@@ -70,10 +70,10 @@ fn a_key_through_the_service_before_any_pointer_observation_carries_the_prepared
     }
     assert_eq!(on_wire, Some(expected), "the key reached the client at the prepared position");
     assert!(Arc::ptr_eq(cell.as_ref().unwrap(), &original));
-    assert_eq!(answer, Some(XAuthorityClientInputDelivery {
+    assert_eq!(answer, Some(AuthorityClientInputDelivery {
         client: client_id,
-        delivery: XAuthorityInputDeliveryId::from_raw(97010),
-        outcome: XAuthorityInputDeliveryOutcome::Flushed,
+        delivery: AuthorityInputDeliveryId::from_raw(97010),
+        outcome: AuthorityInputDeliveryOutcome::Flushed,
     }), "the delivery answers the original admission before stop");
     assert_eq!(cell.unwrap().answer(), answer, "service exit cannot rewrite the original answer");
     assert_collected_running(&observe_worker(&custody, &registry), "key delivery");
@@ -95,8 +95,8 @@ fn routed_control_fixture() -> (
     PrivateServiceOwner,
     XServerFrontendClientRouteRegistration,
     XServerFrontendClientRouteChannels,
-    Receiver<XAuthorityClientControlAck>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientControlAck>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     prepared_runner_fixture()
 }
@@ -114,7 +114,7 @@ fn route_one_control(
         .expect("its own owner")
         .submit(
             lease,
-            configure(XServerFrontendClientId::from_raw(9000), SurfaceId::new(9000, 1), transaction),
+            configure(AuthorityClientId::from_raw(9000), SurfaceId::new(9000, 1), transaction),
         )
         .map(|_| ())
         .map_err(|(refusal, _)| format!("{refusal:?}"))?;
@@ -141,13 +141,13 @@ fn retire_control(runner: &PrivatePreparedRunner, transaction: u64) {
             _ => None,
         })
         .expect("the routed control is outstanding with its completion token");
-    let acknowledgement = XAuthorityClientControlAck {
-        client: XServerFrontendClientId::from_raw(9000),
-        acknowledgement: XAuthorityControlAck {
-            kind: XAuthorityControlKind::ConfigureSurface,
+    let acknowledgement = AuthorityClientControlAck {
+        client: AuthorityClientId::from_raw(9000),
+        acknowledgement: AuthorityControlAck {
+            kind: AuthorityControlKind::ConfigureSurface,
             transaction: TransactionId::from_raw(transaction),
             surface: SurfaceId::new(9000, 1),
-            outcome: XAuthorityControlOutcome::Delivered,
+            outcome: AuthorityControlOutcome::Delivered,
         },
     };
     runner
@@ -315,7 +315,7 @@ fn a_control_is_not_routed_while_the_runners_supervisor_will_not_watch_it() {
         .expect("its own owner")
         .submit(
             &lease,
-            configure(XServerFrontendClientId::from_raw(9000), SurfaceId::new(9000, 1), 98301),
+            configure(AuthorityClientId::from_raw(9000), SurfaceId::new(9000, 1), 98301),
         )
         .expect("accepted");
     // THE WATCH BOUNDARY, ON THE ROUTING SIDE: the supervisor latches a

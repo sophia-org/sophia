@@ -17,7 +17,7 @@ pub(super) const SURFACE: SurfaceId = SurfaceId::new(321, 1);
 // No KMS device or wire dispatch is needed to exercise the Session seam.
 pub(super) struct AdmissionFrontend {
     pub(super) runtime: RefCell<XAuthorityRuntime>,
-    pub(super) bound: RefCell<Vec<(TransactionId, XPresentClockSample)>>,
+    pub(super) bound: RefCell<Vec<(TransactionId, AuthorityPresentClockSample)>>,
 }
 impl AdmissionFrontend {
     pub(super) fn new(mapped: bool) -> Self {
@@ -71,13 +71,13 @@ impl AdmissionFrontend {
     }
 }
 impl FrontendClocks for AdmissionFrontend {
-    fn admissions(&self) -> ClockResult<Vec<XPresentClockAdmission>> {
+    fn admissions(&self) -> ClockResult<Vec<AuthorityPresentClockAdmission>> {
         Ok(self.runtime.borrow().present_clock_admissions())
     }
     fn bind_admission(
         &self,
         request: TransactionId,
-        sample: XPresentClockSample,
+        sample: AuthorityPresentClockSample,
     ) -> ClockResult<()> {
         assert!(self.runtime.borrow_mut().resolve_present_clock_admission(
             request,
@@ -88,16 +88,16 @@ impl FrontendClocks for AdmissionFrontend {
         self.bound.borrow_mut().push((request, sample));
         Ok(())
     }
-    fn query_demands(&self) -> ClockResult<Vec<(XPresentClockSource, u64)>> {
+    fn query_demands(&self) -> ClockResult<Vec<(AuthorityPresentClockSource, u64)>> {
         Ok(Vec::new())
     }
-    fn bound_sources(&self) -> ClockResult<Vec<XPresentClockSource>> {
+    fn bound_sources(&self) -> ClockResult<Vec<AuthorityPresentClockSource>> {
         Ok(Vec::new())
     }
-    fn lose_source(&self, _: XPresentClockSource) -> ClockResult<()> {
+    fn lose_source(&self, _: AuthorityPresentClockSource) -> ClockResult<()> {
         Ok(())
     }
-    fn observe_source(&self, _: XPresentClockSample) -> ClockResult<()> {
+    fn observe_source(&self, _: AuthorityPresentClockSample) -> ClockResult<()> {
         Ok(())
     }
 }
@@ -106,8 +106,8 @@ impl FrontendClocks for AdmissionFrontend {
 fn one_bad_hardware_binding_does_not_abort_the_session_admission_batch() {
     let frontend = AdmissionFrontend::new(true);
     frontend.prepare(3, 20);
-    let accepted = XPresentClockSample {
-        source: XPresentClockSource::Hardware {
+    let accepted = AuthorityPresentClockSample {
+        source: AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -180,7 +180,7 @@ fn session_binds_admissions_without_a_native_owner_or_visual_runtime() {
                 .borrow()
                 .iter()
                 .map(|(id, sample)| {
-                    assert_eq!(sample.source, XPresentClockSource::Fake);
+                    assert_eq!(sample.source, AuthorityPresentClockSource::Fake);
                     assert!(sample.ust > 0);
                     id.raw()
                 })
@@ -229,7 +229,7 @@ fn missing_target_and_inactive_native_selection_bind_fake_in_request_order() {
                 .bound
                 .borrow()
                 .iter()
-                .all(|(_, sample)| *sample == XPresentClockSample::background(10_100_000))
+                .all(|(_, sample)| *sample == AuthorityPresentClockSample::background(10_100_000))
         );
         assert_eq!(
             frontend.runtime.borrow().prepared_present_deadline_usec(),

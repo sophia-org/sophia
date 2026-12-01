@@ -6,12 +6,13 @@ use crate::live_session::shutdown::{
 use crate::live_session::{
     SessionQuiescence, SessionQuiescenceDecision, SessionQuiescenceSnapshot,
 };
-use sophia_x_authority::XWindowAllocationUpdate;
+use sophia_protocol::AuthorityAllocationUpdate;
+use sophia_x_authority::XServerFrontendServiceCommand;
 use std::sync::mpsc::SyncSender;
 
 fn update(
     receiver: &Receiver<XServerFrontendServiceCommand>,
-) -> SyncSender<XWindowAllocationUpdate> {
+) -> SyncSender<AuthorityAllocationUpdate> {
     let XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
         acknowledgement, ..
     } = receiver.recv().unwrap()
@@ -27,7 +28,7 @@ fn allocation_shutdown_stops_discovery_and_send_after_real_frontend_eof() {
     let mut publisher = LiveWindowAllocationPublisher::default();
     let (sender, receiver) = sync_channel(2);
     let mut stopped = false;
-    begin_frontend_quiescence(&mut publisher, &sender, &mut stopped).unwrap();
+    begin_frontend_quiescence(&mut publisher, FrontendService::new(&sender), &mut stopped).unwrap();
     assert!(publisher.quiescing);
     assert!(matches!(
         receiver.recv().unwrap(),
@@ -36,9 +37,12 @@ fn allocation_shutdown_stops_discovery_and_send_after_real_frontend_eof() {
     drop(receiver);
     for _ in 0..3 {
         publisher
-            .poll_snapshot(now, 1, &sender, || panic!("discovery after shutdown"))
+            .poll_snapshot(now, 1, FrontendService::new(&sender), || {
+                panic!("discovery after shutdown")
+            })
             .unwrap();
-        begin_frontend_quiescence(&mut publisher, &sender, &mut stopped).unwrap();
+        begin_frontend_quiescence(&mut publisher, FrontendService::new(&sender), &mut stopped)
+            .unwrap();
     }
     assert_eq!(publisher.generation, 0);
     assert!(publisher.pending.is_none());
@@ -85,20 +89,29 @@ fn allocation_shutdown_cancels_pending_ack_without_promoting_or_losing_applied_m
         let now = Instant::now();
         let mut publisher = LiveWindowAllocationPublisher::default();
         let (sender, receiver) = sync_channel(2);
-        publisher.poll_snapshot(now, 1, &sender, Vec::new).unwrap();
+        publisher
+            .poll_snapshot(now, 1, FrontendService::new(&sender), Vec::new)
+            .unwrap();
         update(&receiver)
-            .send(XWindowAllocationUpdate::Applied)
+            .send(AuthorityAllocationUpdate::Applied)
             .unwrap();
         publisher
-            .poll_snapshot(now, 1, &sender, || panic!("cadence must hold"))
+            .poll_snapshot(now, 1, FrontendService::new(&sender), || {
+                panic!("cadence must hold")
+            })
             .unwrap();
         assert_eq!(publisher.applied.as_ref().unwrap().generation, 1);
         publisher
-            .poll_snapshot(now + Duration::from_secs(1), 2, &sender, Vec::new)
+            .poll_snapshot(
+                now + Duration::from_secs(1),
+                2,
+                FrontendService::new(&sender),
+                Vec::new,
+            )
             .unwrap();
         let ack = update(&receiver);
         let ack = if late_ack {
-            ack.send(XWindowAllocationUpdate::Applied).unwrap();
+            ack.send(AuthorityAllocationUpdate::Applied).unwrap();
             Some(ack)
         } else {
             drop(ack);
@@ -106,19 +119,23 @@ fn allocation_shutdown_cancels_pending_ack_without_promoting_or_losing_applied_m
         };
 
         let mut stopped = false;
-        begin_frontend_quiescence(&mut publisher, &sender, &mut stopped).unwrap();
+        begin_frontend_quiescence(&mut publisher, FrontendService::new(&sender), &mut stopped)
+            .unwrap();
         assert!(matches!(
             receiver.recv().unwrap(),
             XServerFrontendServiceCommand::DrainAndDisconnect
         ));
         drop(receiver);
         if let Some(ack) = ack {
-            assert!(ack.send(XWindowAllocationUpdate::Applied).is_err());
+            assert!(ack.send(AuthorityAllocationUpdate::Applied).is_err());
         }
         publisher
-            .poll_snapshot(now + Duration::from_secs(2), 3, &sender, || {
-                panic!("closed publisher queried source")
-            })
+            .poll_snapshot(
+                now + Duration::from_secs(2),
+                3,
+                FrontendService::new(&sender),
+                || panic!("closed publisher queried source"),
+            )
             .unwrap();
         assert!(publisher.pending.is_none());
         assert_eq!(publisher.generation, 2);
@@ -135,22 +152,27 @@ fn allocation_shutdown_preserves_active_disconnect_failures_and_failed_stop() {
     drop(receiver);
     assert_eq!(
         publisher
-            .poll_snapshot(now, 1, &sender, Vec::new)
+            .poll_snapshot(now, 1, FrontendService::new(&sender), Vec::new)
             .unwrap_err()
             .to_string(),
         "window allocation frontend disconnected"
     );
     let mut stopped = false;
-    assert!(begin_frontend_quiescence(&mut publisher, &sender, &mut stopped).is_err());
+    assert!(
+        begin_frontend_quiescence(&mut publisher, FrontendService::new(&sender), &mut stopped)
+            .is_err()
+    );
     assert!(!stopped);
     assert!(publisher.quiescing);
     let mut publisher = LiveWindowAllocationPublisher::default();
     let (sender, receiver) = sync_channel(1);
-    publisher.poll_snapshot(now, 1, &sender, Vec::new).unwrap();
+    publisher
+        .poll_snapshot(now, 1, FrontendService::new(&sender), Vec::new)
+        .unwrap();
     drop(update(&receiver));
     assert_eq!(
         publisher
-            .poll_snapshot(now, 1, &sender, Vec::new)
+            .poll_snapshot(now, 1, FrontendService::new(&sender), Vec::new)
             .unwrap_err()
             .to_string(),
         "window allocation acknowledgement disconnected"
@@ -165,18 +187,30 @@ fn allocation_shutdown_active_full_queue_retries_without_consuming_generation() 
     sender
         .send(XServerFrontendServiceCommand::StopAccepting)
         .unwrap();
-    publisher.poll_snapshot(now, 1, &sender, Vec::new).unwrap();
+    publisher
+        .poll_snapshot(now, 1, FrontendService::new(&sender), Vec::new)
+        .unwrap();
     assert_eq!(publisher.generation, 0);
     assert!(publisher.pending.is_none());
     receiver.recv().unwrap();
     publisher
-        .poll_snapshot(now + Duration::from_secs(1), 1, &sender, Vec::new)
+        .poll_snapshot(
+            now + Duration::from_secs(1),
+            1,
+            FrontendService::new(&sender),
+            Vec::new,
+        )
         .unwrap();
     update(&receiver)
-        .send(XWindowAllocationUpdate::Applied)
+        .send(AuthorityAllocationUpdate::Applied)
         .unwrap();
     publisher
-        .poll_snapshot(now + Duration::from_secs(1), 1, &sender, Vec::new)
+        .poll_snapshot(
+            now + Duration::from_secs(1),
+            1,
+            FrontendService::new(&sender),
+            Vec::new,
+        )
         .unwrap();
     assert_eq!(publisher.applied.as_ref().unwrap().generation, 1);
 }

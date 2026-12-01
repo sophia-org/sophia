@@ -1,7 +1,7 @@
 use super::*;
 
-fn batch(transaction: u64) -> XAuthorityObservedTransactionBatch {
-    XAuthorityObservedTransactionBatch {
+fn batch(transaction: u64) -> AuthorityObservedTransactionBatch {
+    AuthorityObservedTransactionBatch {
         client: None,
         admission: None,
         surface_routes: Vec::new(),

@@ -8,7 +8,7 @@
 #[test]
 fn private_runner_reports_internal_completion_to_a_waiting_submitter() {
     let (mut runner, durable, ..) = prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let ingress = runner
         .ingress_for(&durable.lease(), client, DeviceId::from_raw(1))
         .unwrap();
@@ -29,7 +29,7 @@ fn private_runner_reports_internal_completion_to_a_waiting_submitter() {
             &durable.lease(),
             button_to(
                 SurfaceId::new(9100, 1),
-                XAuthorityInputDeliveryId::from_raw(9100),
+                AuthorityInputDeliveryId::from_raw(9100),
                 272,
                 true,
             ),
@@ -66,7 +66,7 @@ fn private_runner_reports_internal_completion_to_a_waiting_submitter() {
 #[test]
 fn private_runner_leaves_an_uninterested_producer_untouched() {
     let (mut runner, durable, ..) = prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let ingress = runner
         .ingress_for(&durable.lease(), client, DeviceId::from_raw(1))
         .unwrap();
@@ -79,7 +79,7 @@ fn private_runner_leaves_an_uninterested_producer_untouched() {
             &durable.lease(),
             button_to(
                 SurfaceId::new(9101, 1),
-                XAuthorityInputDeliveryId::from_raw(9101),
+                AuthorityInputDeliveryId::from_raw(9101),
                 272,
                 true,
             ),
@@ -93,7 +93,7 @@ fn private_runner_leaves_an_uninterested_producer_untouched() {
 #[test]
 fn private_runner_wakes_a_submitter_parked_on_its_own_request() {
     let (mut runner, durable, ..) = prepared_runner_fixture();
-    let client = XServerFrontendClientId::from_raw(9000);
+    let client = AuthorityClientId::from_raw(9000);
     let ingress = runner
         .ingress_for(&durable.lease(), client, DeviceId::from_raw(1))
         .unwrap();
@@ -106,7 +106,7 @@ fn private_runner_wakes_a_submitter_parked_on_its_own_request() {
             &durable.lease(),
             button_to(
                 SurfaceId::new(9000, 1),
-                XAuthorityInputDeliveryId::from_raw(9102),
+                AuthorityInputDeliveryId::from_raw(9102),
                 272,
                 true,
             ),

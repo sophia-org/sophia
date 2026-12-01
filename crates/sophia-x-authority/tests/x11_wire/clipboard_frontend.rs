@@ -49,7 +49,7 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
         .unwrap()
         .with_admission_policy(policy)
         .with_max_concurrent_clients(NonZeroUsize::new(2).unwrap());
-    if listeners { config = config.with_listener(XServerFrontendListenerId(7), &target_path, target).unwrap(); }
+    if listeners { config = config.with_listener(AuthorityListenerId(7), &target_path, target).unwrap(); }
     let (executor_sender, executor_receiver) = std::sync::mpsc::sync_channel(1);
     let (request_sender, request_receiver) = std::sync::mpsc::sync_channel(1);
     let (coordinate_sender, coordinate_receiver) = std::sync::mpsc::sync_channel(1);
