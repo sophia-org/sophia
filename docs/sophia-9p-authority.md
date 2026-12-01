@@ -269,7 +269,10 @@ owner holds one decision for the record, and commit and expiry compete for it
 exactly once: whichever takes it decides, and the other finds it taken and
 does nothing. Expiry is the delivery owner's own timer and does not depend on
 the routed queue being serviced, so a stalled queue still expires its
-records. On expiry the outcome is cancelled, expired; the injector's pending
+records. Commit does not rely on that timer having run: it compares the
+monotonic clock with the stamped deadline itself, and a record past its
+deadline is cancelled as expired even when the timer has not yet been
+serviced. On expiry the outcome is cancelled, expired; the injector's pending
 request is released at once, with no reader's help; and the record can never
 take effect, whenever the queue later reaches it. The unread result may still
 occupy the injector's result budget until it is read or its fid is clunked.
@@ -281,8 +284,8 @@ The driver may read the outcome from the fid that wrote the record:
   returns it whole. A read with a count smaller than the record is `EINVAL`
   and consumes nothing.
 - A read before the outcome exists waits. A waiting read holds no authority:
-  it is asked again when the outcome exists, and the result is consumed only
-  by the reply that is sent.
+  it is asked again when the outcome exists, and the result is consumed when
+  the export answers that read and the core enqueues the reply, not before.
 - `Tflush` of a waiting read ends the read. The record and its outcome are
   unaffected and the result stays in the cell.
 - A read on a fid with nothing outstanding returns zero bytes at once.
@@ -295,8 +298,10 @@ The driver may read the outcome from the fid that wrote the record:
   clunk or revocation, the outcome may be unknown to the driver. Nothing
   replays a record automatically, and a driver that writes it again accepts
   that it may be applied twice. The journal is where an operator finds out.
-- The cell is freed when the result has been sent, or when the writing fid is
-  clunked and the outcome is terminal. Clunking does not cancel an accepted
+- The cell is freed when the export answers a read with the result and the
+  reply is enqueued, or when the writing fid is clunked and the outcome is
+  terminal. Enqueued is not delivered: what the socket then does is the
+  core's matter, below. Clunking does not cancel an accepted
   record: the effect may still commit, the outcome goes to the journal only,
   and until it is terminal the injector's next write is `EAGAIN`. A late
   outcome is never delivered to another fid.
@@ -318,10 +323,12 @@ is the core's reply, queued for the transport, and three cases differ:
   or partly written. A `Tflush` or a clunk arriving then does not put it
   back. If the transport fails before the reply is whole, the driver has not
   seen the outcome and cannot ask again.
-- The export keeps its authority guard across the transport write
-  (`Export::with_delivery`). If the grant ends while a result is partly
-  written, the guard refuses and the core closes the connection. The driver
-  is left with a broken stream and no result.
+- The result node opts into guarded read delivery
+  (`Export::guard_read_delivery`), so the core records its node and epoch
+  with the queued reply and calls `Export::with_delivery` on every write
+  attempt. If the grant ends between a short write and its retry, the guard
+  refuses and the core closes the connection. A prefix of the reply may
+  already be visible to the driver, but no complete result is guaranteed.
 
 In each case the outcome itself is unchanged and journaled, the effect
 happened once or not at all, and no hold cleanup waited on the read.
@@ -554,8 +561,10 @@ Commit owner:
 21. Accept a record, destroy the window, commit: cancelled; the window's
     fids are `ESTALE` and its name is not reissued.
 22. A press completing the reserved chord is cancelled as a protected action.
-23. Accept a record and stall the routed queue past the deadline: the outcome
-    is cancelled, expired, once; the pending request is released with no
+23. Accept a record and stall the routed queue past the deadline, then
+    schedule commit after the deadline but before the timer is serviced:
+    commit cancels the record as expired and the late timer does nothing.
+    The outcome is cancelled, expired, once; the pending request is released with no
     reader; a second write is refused only by the unread result and is
     accepted after that is read; when the queue is serviced late the record
     applies nothing.
@@ -605,8 +614,9 @@ Records:
     one read returns the result and the other returns zero bytes or was
     flushed; a third read returns zero bytes; the fid is clunked and its
     number reused by a new open, whose read returns zero bytes. Repeated
-    with the connection closed while the result is partly written: the
-    journal holds the outcome once and nothing is applied twice.
+    with the transport taking a short write of the result and the grant
+    revoked before the retry: the server closes the connection, the journal
+    holds the outcome once and nothing is applied twice.
 
 ## Plan 9 applications and application services
 
