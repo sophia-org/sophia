@@ -105,6 +105,7 @@ macro_rules! drain_physical_input {
                 },
             )?;
             routed_input_saturation.merge(report.ingress_saturation);
+            cursor_service.routed(report.pointer_cursor_target);
             let event_timings = poller.drain_event_timings();
             // Acquisition saturation costs events rather than the session, so
             // it has to be audible. The count is cumulative, which is what lets

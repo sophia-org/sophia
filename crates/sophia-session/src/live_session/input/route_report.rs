@@ -30,6 +30,12 @@ pub(super) struct PhysicalInputRouteReport {
     pub(super) key_targets: Vec<SurfaceId>,
     pub(super) routed_key_presses: Vec<(u64, u64)>,
     pub(super) deferred_key_presses: Vec<(u64, u64)>,
+    /// The last pointer motion of the pass: its device, and the application
+    /// surface it was routed to, or `None` when it went to no application.
+    pub(super) pointer_cursor_target: Option<(
+        sophia_protocol::DeviceId,
+        Option<application_cursor::PresentedCursorTarget>,
+    )>,
     pub(super) pointer_buttons_observed: usize,
     pub(super) pointer_buttons_suppressed_no_target: usize,
     pub(super) pointer_buttons_suppressed_by_policy: usize,

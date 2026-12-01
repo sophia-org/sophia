@@ -84,3 +84,31 @@ fn missing_theme_falls_back_audibly_to_x11_core() {
     assert!(resolution.fallback_reason.is_some());
     assert_eq!(resolution.asset.hotspot(), (1, 1));
 }
+
+/// Under the built-in theme, which has only the arrow, an application's hand
+/// is the cursor font's hand and the arrow is the arrow. A role the theme
+/// cannot draw gives nothing, and the configured cursor stays.
+#[test]
+fn the_builtin_theme_draws_an_applications_hand_and_arrow_and_nothing_else() {
+    use sophia_renderer_live::resolve_application_cursor;
+    let hand = resolve_application_cursor("x11-core", 24, "hand2", 7).unwrap();
+    let arrow = resolve_application_cursor("x11-core", 24, "left_ptr", 7).unwrap();
+    assert_eq!(
+        ((hand.width(), hand.height()), hand.hotspot()),
+        ((16, 16), (0, 1))
+    );
+    assert_eq!(
+        ((arrow.width(), arrow.height()), arrow.hotspot()),
+        ((10, 16), (1, 1))
+    );
+    assert_ne!(hand.pixels(), arrow.pixels());
+    assert_eq!(
+        hand.digest(),
+        sophia_engine::x11_core_hand2_cursor(1).digest()
+    );
+    assert!(resolve_application_cursor("x11-core", 24, "xterm", 7).is_none());
+    assert!(resolve_application_cursor("x11-core", 24, "no-such-role", 7).is_none());
+    // A theme that does not exist is no better than one with only the arrow.
+    let missing = resolve_application_cursor("sophia-no-such-theme", 24, "hand2", 7).unwrap();
+    assert_eq!(missing.digest(), hand.digest());
+}

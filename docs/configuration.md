@@ -44,6 +44,18 @@ built-in public-domain X11 core-font `left_ptr`. That built-in is the compiled
 default and matches `XCreateFontCursor(XC_left_ptr)` rather than a
 Sophia-specific drawing.
 
+An X application may ask for a cursor of its own over its windows. One it
+supplies as an image is shown as supplied. One it names from the standard
+cursor font is a role, and the configured theme draws it: `hand2` is the
+theme's `pointer`, `xterm` its `text`, and likewise `fleur`, `watch`,
+`crosshair` and the two double arrows. A role the theme cannot draw leaves
+the configured cursor showing. The hand is the exception, because a link has
+to be told from the page around it: where the theme has no `pointer`, the
+built-in `x11-core` theme included, the cursor font's own `hand2` is drawn.
+The exact glyph and colours an application asked for are not reproduced, and
+a cursor named by a pointer grab is not shown; the configured cursor shows
+for the length of such a grab.
+
 A desktop profile may select several registered startup identities in order:
 
 ```kdl

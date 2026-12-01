@@ -118,7 +118,7 @@ struct XNamespaceInputAuthority {
 /// Told whenever the active pointer grab may have been installed, changed or
 /// ended, by whichever thread did it. Called with the authority locked.
 #[derive(Clone)]
-pub struct XPointerGrabSignal(pub std::sync::Arc<dyn Fn() + Send + Sync>);
+pub(crate) struct XPointerGrabSignal(pub(crate) std::sync::Arc<dyn Fn() + Send + Sync>);
 
 impl std::fmt::Debug for XPointerGrabSignal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -138,7 +138,7 @@ pub struct XInputAuthorityState {
 }
 
 impl XInputAuthorityState {
-    pub fn set_pointer_grab_signal(&mut self, signal: XPointerGrabSignal) {
+    pub(crate) fn set_pointer_grab_signal(&mut self, signal: XPointerGrabSignal) {
         self.pointer_grab_signal = Some(signal);
     }
 

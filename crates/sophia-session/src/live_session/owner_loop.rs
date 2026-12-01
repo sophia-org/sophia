@@ -517,7 +517,7 @@ fn run_session_loop_inner(
     > = None;
     let mut output_topology_policy_commit_baseline = 0u64;
     let scene = render_owners.scene.insert(LiveProductionCpuScene::new(output.size));
-    scene.set_cursor_asset(config.cursor_resolution.asset.clone());
+    application_cursor::install_cursor(scene, &config.cursor_resolution.asset, &config.cursor_resolution.asset, None)?;
     let cursor_fallback = config
         .cursor_resolution
         .fallback_reason
@@ -754,6 +754,7 @@ fn run_session_loop_inner(
     // 64x64 will refuse a 96 px cursor every time it is asked, and saying so
     // once is evidence where saying it per gesture is noise.
     let mut cursor_shake_refused = false;
+    let mut cursor_service = application_cursor::CursorService::default();
     // The position the detector last saw. Motion is decided here rather than
     // from the cursor-update flag, because `observe_motion` treats every call
     // as movement and pushes the restore deadline out: fed a position that has

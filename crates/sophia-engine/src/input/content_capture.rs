@@ -145,6 +145,17 @@ pub enum ContentPointerDisposition {
 }
 
 impl ContentCaptureState {
+    fn quarantines_motion(&self, device: DeviceId) -> bool {
+        self.global_quarantine.is_some() || self.quarantined.contains_key(&device)
+    }
+
+    /// Whether pointer motion from this seat and device belongs to content
+    /// before any application: a capture in progress, or a quarantine. The
+    /// same quarantine test the router applies to the motion itself.
+    pub fn holds_motion(&self, seat: SeatId, device: DeviceId) -> bool {
+        self.captures.contains_key(&seat) || self.quarantines_motion(device)
+    }
+
     pub fn revoke_targets(&mut self) {
         for capture in self.captures.values_mut() {
             capture.valid = false;
@@ -235,7 +246,8 @@ impl ContentCaptureState {
         _application_owned: bool,
     ) -> Option<ContentPointerDisposition> {
         let InputEventKind::PointerButton { button, pressed } = kind else {
-            return (self.global_quarantine.is_some() || self.quarantined.contains_key(&device))
+            return self
+                .quarantines_motion(device)
                 .then_some(ContentPointerDisposition::Consumed);
         };
         if let Some(global) = &mut self.global_quarantine {

@@ -1164,3 +1164,6 @@ fn a_synthetic_drag_stays_on_the_pressed_surface_until_release() {
         "after the last release the surface under the pointer takes it again"
     );
 }
+
+#[path = "application_cursor.rs"]
+mod application_cursor_tests;

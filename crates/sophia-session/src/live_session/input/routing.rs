@@ -73,6 +73,7 @@ fn route_input_events_with_launcher(
         routed_key_presses: Vec::new(),
         deferred_key_presses: Vec::new(),
         pointer_events: 0,
+        pointer_cursor_target: None,
         pointer_buttons_observed: 0,
         pointer_buttons_suppressed_no_target: 0,
         pointer_buttons_suppressed_by_policy: 0,

@@ -254,6 +254,43 @@ pub fn x11_core_left_ptr_cursor(generation: u64) -> CursorAsset {
         .expect("the embedded X11 left_ptr asset is valid")
 }
 
+/// The X cursor font's `hand2`, for a theme that has only the arrow.
+///
+/// Source: the same public-domain `cursor.bdf`, glyphs 60 and 61. The 16x16
+/// mask has a (0, 1) hotspot and the 15x14 source sits one row below its
+/// top; source bits are black and mask-only bits white, as
+/// `XCreateFontCursor(XC_hand2)` draws them.
+pub fn x11_core_hand2_cursor(generation: u64) -> CursorAsset {
+    const SOURCE: [u16; 14] = [
+        0x3fc0, 0x4020, 0x3f10, 0x0808, 0x0708, 0x0808, 0x0714, 0x0822, 0x0641, 0x0182, 0x0124,
+        0x0088, 0x0050, 0x0020,
+    ];
+    const MASK: [u16; 16] = [
+        0x7f80, 0xffc0, 0xffe0, 0xfff0, 0x7ff8, 0x1ff8, 0x3ff8, 0x1ffc, 0x3ffe, 0x1fff, 0x0ffe,
+        0x07fc, 0x03f8, 0x01f0, 0x00e0, 0x0040,
+    ];
+    let mut pixels = vec![0; 16 * 16 * 4];
+    for (y, mask) in MASK.into_iter().enumerate() {
+        for x in 0..16 {
+            if mask & (1 << (15 - x)) == 0 {
+                continue;
+            }
+            let source = y
+                .checked_sub(1)
+                .and_then(|row| SOURCE.get(row))
+                .is_some_and(|source| x < 15 && source & (1 << (14 - x)) != 0);
+            let offset = (y * 16 + x) * 4;
+            pixels[offset..offset + 4].copy_from_slice(if source {
+                &[0, 0, 0, 0xff]
+            } else {
+                &[0xff, 0xff, 0xff, 0xff]
+            });
+        }
+    }
+    CursorAsset::new(16, 16, 0, 1, generation, pixels)
+        .expect("the embedded X11 hand2 asset is valid")
+}
+
 /// How far the pointer must travel before a movement counts as deliberate.
 pub const CURSOR_SHAKE_MIN_DELTA: i32 = 16;
 /// How close together two reversals must be to belong to the same shake.

@@ -4,7 +4,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use sophia_engine::{
-    CursorAsset, CursorAssetError, CursorShape, MAX_CURSOR_EDGE, x11_core_left_ptr_cursor,
+    CursorAsset, CursorAssetError, CursorShape, MAX_CURSOR_EDGE, x11_core_hand2_cursor,
+    x11_core_left_ptr_cursor,
 };
 
 pub const MAX_XCURSOR_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -90,6 +91,32 @@ pub fn resolve_cursor_theme(
             fallback_reason: Some(error.to_string()),
             ignored_animation_frames: 0,
         },
+    }
+}
+
+/// The asset for a standard cursor an application asked for by name, in the
+/// configured theme. A role: the theme decides its pixels.
+///
+/// `None` when the theme cannot supply it, and the configured cursor then
+/// stays. The hand is the exception. A link has to be told from the page
+/// around it under a theme that has only the arrow, the built-in `x11-core`
+/// included, so the cursor font's own hand stands in there.
+pub fn resolve_application_cursor(
+    theme: &str,
+    size: u32,
+    name: &str,
+    generation: u64,
+) -> Option<CursorAsset> {
+    let shape = CursorShape::parse(name)?;
+    if theme != "x11-core"
+        && let Ok(resolution) = resolve_xcursor_theme(theme, size, shape, generation)
+    {
+        return Some(resolution.asset);
+    }
+    match shape {
+        CursorShape::Pointer => Some(x11_core_hand2_cursor(generation)),
+        CursorShape::LeftPtr => Some(x11_core_left_ptr_cursor(generation)),
+        _ => None,
     }
 }
 
