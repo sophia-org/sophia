@@ -497,9 +497,11 @@ fn release_x11_client_lease_with_control(
 ///
 /// The hold ends exactly once, when the resources are destroyed, whatever
 /// `record` then answers: a receipt that cannot be written is reported and
-/// does not leave a hold with nothing behind it. If the destruction itself
-/// fails, nothing is known to be gone, so the hold stays and the range is
-/// kept where a later KillClient can find it.
+/// does not leave a hold with nothing behind it, and the properties of the
+/// windows that went are removed before that refusal is returned. If the
+/// destruction itself fails it may have gone part of the way: the hold is
+/// left as it is and the error is returned. Nothing here offers that range
+/// for another attempt, because what was and was not destroyed is not known.
 #[cfg(unix)]
 fn release_x11_client_range(
     state: &X11CoreSocketServerState,
@@ -528,13 +530,6 @@ fn release_x11_client_range(
     ) {
         Ok(release) => release,
         Err(error) => {
-            // Temporary, so the next AllTemporary retries the destruction.
-            state.retain_client_range(XRetainedClientRange {
-                client: lease.client,
-                namespace,
-                range: lease.resource_id_range,
-                temporary: true,
-            })?;
             return Err(X11SetupSocketError::new(format!(
                 "failed to release X11 client resources: {error:?}"
             )));
@@ -566,8 +561,9 @@ fn release_x11_client_range(
             )),
         }
     };
-    record(&lease, &release)?;
-    hold?;
+    // Asked now and reported at the end: what follows is this state's own
+    // cleanup and is owed whatever the receipt answered.
+    let receipt = record(&lease, &release);
     // Atoms before properties, matching the order request dispatch takes
     // them in. The last client leaving is the one moment the protocol says
     // client-interned atoms become undefined, and the authority outlives its
@@ -594,7 +590,30 @@ fn release_x11_client_range(
     if !forgotten.is_empty() {
         properties.remove_atoms(&forgotten);
     }
+    receipt?;
+    hold?;
     Ok(release)
+}
+
+/// Free each of these retained ranges, each attempted at most once. If one
+/// fails, the ranges not yet attempted go back as they were, with their
+/// holds and modes, and the failure is returned.
+#[cfg(unix)]
+fn free_x11_retained_ranges(
+    state: &X11CoreSocketServerState,
+    ranges: Vec<XRetainedClientRange>,
+    mut free: impl FnMut(XRetainedClientRange) -> Result<(), X11SetupSocketError>,
+) -> Result<(), X11SetupSocketError> {
+    let mut ranges = ranges.into_iter();
+    while let Some(retained) = ranges.next() {
+        if let Err(error) = free(retained) {
+            for unattempted in ranges {
+                state.retain_client_range(unattempted)?;
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 /// Keep a departed client's range, with its hold on the namespace.

@@ -195,9 +195,15 @@ The hold ends exactly once, when a range's resources are destroyed
 (`release_x11_client_range`), before the control receipt is written, so a
 receipt that fails is reported and leaves no hold behind. A range that is
 kept is stored before its receipt (`retain_x11_client_range`), so the hold
-always has a range a KillClient can find. If destruction itself fails,
-nothing is known to be gone: the hold stays and the range is stored as a
-temporary retained range. A release that finds no hold for its namespace is
+always has a range a KillClient can find. The properties of destroyed
+windows are removed before a refused receipt is returned, and the control
+receipt is left unmarked. If destruction itself fails it may have gone part
+of the way; the hold is left as it is and the error is returned, as it was
+before this work. The range is not offered for another attempt, because the
+partial release and the save set are lost with the failure, and no recovery
+is claimed. KillClient AllTemporary attempts each range once; if one fails,
+the ranges not yet attempted go back with their holds and modes
+(`free_x11_retained_ranges`). A release that finds no hold for its namespace is
 an error and resets nothing. A duplicate client registration is refused
 without replacing the lease or taking a hold. This lifetime is the X
 authority's own, for its cursor state; it says nothing about Session

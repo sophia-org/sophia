@@ -355,9 +355,34 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     set_root(0x200261);
     let departed = fixture.state.release_client(AuthorityClientId::from_raw(911)).unwrap();
     assert_eq!(departed.resource_id_range.base, 0x200000);
-    let error = release_x11_client_range(&fixture.state, ours, departed, &[], |_, _| refused()).unwrap_err();
+    // The fixture's window is in this range, and has a property.
+    let property_count = || fixture.state.properties.lock().unwrap().properties_for_window(ours, window()).len();
+    fixture
+        .state
+        .properties
+        .lock()
+        .unwrap()
+        .apply_change(
+            ours,
+            crate::XPropertyChange {
+                mode: crate::XPropertyMode::Replace,
+                window: window(),
+                property: 7,
+                property_type: 8,
+                format: 8,
+                bytes: b"kept until the window goes".to_vec(),
+            },
+        )
+        .unwrap();
+    assert_eq!(property_count(), 1);
+    let error = release_x11_client_range(&fixture.state, ours, departed, &[], |_, release| {
+        assert_eq!(release.destroyed_windows, [window()]);
+        refused()
+    })
+    .unwrap_err();
     assert!(error.to_string().contains("receipt refused"), "{error}");
     assert_eq!((holds(), root_shown()), (None, false));
+    assert_eq!(property_count(), 0, "the destroyed window's properties went despite the refusal");
 
     // Retained, receipt refused: the error is reported, the hold stays and
     // the range it belongs to can be found and freed.
@@ -374,6 +399,27 @@ fn a_failed_receipt_neither_orphans_a_hold_nor_loses_a_retained_range() {
     let again = lease(912, retained.range.base);
     release_x11_client_range(&fixture.state, retained.namespace, again, &[], |_, _| Ok(())).unwrap();
     assert_eq!((holds(), root_shown()), (None, false));
+
+    // AllTemporary: the first range fails, the second is not attempted and
+    // is not lost, and neither is attempted twice.
+    let range = |client: u64, base: u32| XRetainedClientRange {
+        client: AuthorityClientId::from_raw(client),
+        namespace: ours,
+        range: crate::XWireClientResourceRange { base, mask: 0xffff },
+        temporary: true,
+    };
+    fixture.state.retain_client_range(range(921, 0x600000)).unwrap();
+    fixture.state.retain_client_range(range(922, 0x700000)).unwrap();
+    let taken = fixture.state.take_retained_temporary_ranges().unwrap();
+    let mut attempted = Vec::new();
+    let failed = free_x11_retained_ranges(&fixture.state, taken, |retained| {
+        attempted.push(retained.range.base);
+        Err(X11SetupSocketError::new("first range failed"))
+    });
+    assert!(failed.unwrap_err().to_string().contains("first range failed"));
+    assert_eq!(attempted, [0x600000]);
+    let left = fixture.state.take_retained_temporary_ranges().unwrap();
+    assert_eq!(left.iter().map(|retained| (retained.range.base, retained.temporary)).collect::<Vec<_>>(), [(0x700000, true)]);
 
     // A range whose hold is missing is reported and resets nothing.
     fixture.state.register_client(lease(913, 0x400000), ours).unwrap();
