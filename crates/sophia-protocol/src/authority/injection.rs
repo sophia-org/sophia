@@ -19,8 +19,8 @@ pub enum InjectionIssueRefusal {
 impl core::fmt::Display for InjectionIssueRefusal {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Unavailable => formatter.write_str("synthetic input unavailable"),
-            Self::Denied => formatter.write_str("synthetic input denied"),
+            Self::Unavailable => formatter.write_str("X11 synthetic input unavailable"),
+            Self::Denied => formatter.write_str("X11 synthetic input denied"),
         }
     }
 }
