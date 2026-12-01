@@ -340,7 +340,7 @@ fn a_close_offers_the_end_of_a_connection_whatever_caused_it() {
         let _ = close_to_quiet(&mut owner, cause);
         assert_eq!(
             cell.answer().map(|answer| answer.outcome),
-            Some(XAuthorityInputDeliveryOutcome::ClientDisconnected),
+            Some(AuthorityInputDeliveryOutcome::ClientDisconnected),
             "no cause names a flush, a timeout or a write failure: {cause:?}"
         );
         assert_eq!(
@@ -528,7 +528,7 @@ fn a_started_close_cannot_be_served_normally_again() {
     let steps = close_to_quiet(&mut owner, X11OrderedCloseCause::ConnectionEnded);
     assert_eq!(
         cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected),
         "{steps:?}"
     );
 }
@@ -802,7 +802,7 @@ fn an_unterminated_close_publishes_nothing_and_a_real_retry_publishes_once() {
     let steps = close_to_quiet(&mut owner, X11OrderedCloseCause::ConnectionEnded);
     assert_eq!(
         cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected),
         "{steps:?}"
     );
     let published = steps

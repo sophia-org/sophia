@@ -368,7 +368,7 @@ enum X11OrderedServeStep {
     /// must not be able to release output serialization while the wire holds
     /// the beginning of an event nobody can finish.
     Ended {
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
         shutdown: bool,
     },
     /// A capsule on this queue was not minted for the endpoint served.
@@ -457,7 +457,7 @@ fn serve_one_ordered_delivery(
                 // is owed on the wire, so this is an ending without a
                 // shutdown to perform.
                 return X11OrderedServeStep::Ended {
-                    outcome: XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                    outcome: AuthorityInputDeliveryOutcome::ClientDisconnected,
                     shutdown: false,
                 };
             }
@@ -508,7 +508,7 @@ fn serve_one_ordered_delivery(
                 .as_ref()
                 .and_then(|held| held.delivery().finalizer().cloned())
                 .map_or(PrivateAdjudication::Refused, |finalizer| {
-                    finalizer.finalize(XAuthorityInputDeliveryOutcome::Flushed)
+                    finalizer.finalize(AuthorityInputDeliveryOutcome::Flushed)
                 });
             // Taken by the authority, in any of the ways it can take one. Only
             // a refusal leaves this writer still owing an answer.
@@ -531,9 +531,9 @@ fn serve_one_ordered_delivery(
             // connection, because both leave a frame owed.
             let outcome = match &failure {
                 X11OrderedWriteFailure::Send(X11FrameSendFailure::Blocked { .. }) => {
-                    XAuthorityInputDeliveryOutcome::TimedOut
+                    AuthorityInputDeliveryOutcome::TimedOut
                 }
-                _ => XAuthorityInputDeliveryOutcome::WriteFailed,
+                _ => AuthorityInputDeliveryOutcome::WriteFailed,
             };
             let shutdown = socket.shutdown(std::net::Shutdown::Both).is_ok();
             // Answered through the carried finalizer as well, and while the

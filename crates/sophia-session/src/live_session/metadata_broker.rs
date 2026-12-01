@@ -124,7 +124,7 @@ impl LiveMetadataBroker {
         client: sophia_protocol::AuthorityClientId,
         surface: SurfaceId,
         profile: NamespaceProfile,
-    ) -> Result<Option<XAuthorityClientControlCommand>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<AuthorityClientControlCommand>, Box<dyn std::error::Error>> {
         if self.retired.contains(&surface) {
             return Ok(None);
         }
@@ -150,9 +150,9 @@ impl LiveMetadataBroker {
         if rule.surface != surface {
             return Err("metadata broker returned a rule for another surface".into());
         }
-        Ok(Some(XAuthorityClientControlCommand {
+        Ok(Some(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::PublishMetadataRule {
+            command: AuthorityControlCommand::PublishMetadataRule {
                 transaction: TransactionId::from_raw(request),
                 surface,
                 rule,

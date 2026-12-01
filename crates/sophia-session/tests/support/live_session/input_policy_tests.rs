@@ -8,7 +8,7 @@ use crate::live_session::{
 use sophia_engine::{ApplicationRouteLeasePhase, ApplicationRouteLeaseState, InputFocusDecision};
 use sophia_protocol::AuthorityInputDeliveryId;
 use sophia_protocol::TransactionId;
-use sophia_x_authority::{XAuthorityClientInputDelivery, XAuthorityInputDeliveryOutcome};
+use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
 use std::collections::{BTreeMap, BTreeSet};
 
 include!("input_policy_tests/pointer_gestures.rs");
@@ -24,10 +24,10 @@ fn flushed_input_delivery_retires_its_client_key_release_barrier() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
+        .send(AuthorityClientInputDelivery {
             client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::Flushed,
+            outcome: AuthorityInputDeliveryOutcome::Flushed,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -60,10 +60,10 @@ fn target_gone_delivery_retires_without_poisoning_the_session() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
+        .send(AuthorityClientInputDelivery {
             client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::TargetGone,
+            outcome: AuthorityInputDeliveryOutcome::TargetGone,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -102,10 +102,10 @@ fn epoch_revoked_delivery_retires_without_poisoning_the_session() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
+        .send(AuthorityClientInputDelivery {
             client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         })
         .unwrap();
     let mut proof_started_at = None;
@@ -140,10 +140,10 @@ fn route_rejected_delivery_remains_fatal() {
     let mut release_barrier = BTreeSet::from([delivery]);
     let (sender, receiver) = sync_channel(1);
     sender
-        .send(XAuthorityClientInputDelivery {
+        .send(AuthorityClientInputDelivery {
             client: sophia_protocol::AuthorityClientId::from_raw(1),
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         })
         .unwrap();
     let mut proof_started_at = None;

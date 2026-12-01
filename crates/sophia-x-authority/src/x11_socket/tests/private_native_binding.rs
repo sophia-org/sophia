@@ -111,7 +111,7 @@ fn native_press_binding_refusal_leaves_no_hidden_common_hold() {
                 .disconnect_locked(
                     &mut state,
                     client(),
-                    XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                    AuthorityInputDeliveryOutcome::ClientDisconnected,
                     None,
                 )
                 .unwrap();

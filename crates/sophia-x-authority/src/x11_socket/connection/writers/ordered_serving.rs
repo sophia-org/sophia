@@ -773,7 +773,7 @@ impl X11OrderedServingOwner {
         };
         // The connection to this recipient ended. That is the whole of what a
         // close knows about it. The capsule stays in its slot across this.
-        let adjudication = finalizer.finalize(XAuthorityInputDeliveryOutcome::ClientDisconnected);
+        let adjudication = finalizer.finalize(AuthorityInputDeliveryOutcome::ClientDisconnected);
         let closing = self.closing.as_mut().expect("closing");
         match adjudication {
             PrivateAdjudication::Answered => closing.answered += 1,

@@ -1156,15 +1156,15 @@ fn a_refusal_is_retained_by_delivery_rather_than_discarded() {
     };
     assert!(Arc::ptr_eq(&custody.input_completion().unwrap().cell, &head_cell));
     assert_eq!(head_cell.answer(), None);
-    assert_eq!(tail_cell.answer(), Some(XAuthorityClientInputDelivery {
+    assert_eq!(tail_cell.answer(), Some(AuthorityClientInputDelivery {
         client: ready_client,
         delivery: tail_id,
-        outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+        outcome: AuthorityInputDeliveryOutcome::RouteRejected,
     }));
     assert_eq!(durable.reserved(), Some(1), "only the tail returned its original credit");
     assert!(recovery.state.lock().unwrap().tickets.insert(head_id, head).is_none());
     assert!(private.deliver_turn(Vec::new()).is_empty());
     assert!(private.terminal.undelivered.is_empty());
-    assert_eq!(head_cell.answer().unwrap().outcome, XAuthorityInputDeliveryOutcome::RouteRejected);
+    assert_eq!(head_cell.answer().unwrap().outcome, AuthorityInputDeliveryOutcome::RouteRejected);
     assert_eq!(durable.reserved(), Some(0));
 }

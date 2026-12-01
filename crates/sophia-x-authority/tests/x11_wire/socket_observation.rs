@@ -858,9 +858,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     );
     for (index, (client, surface)) in routes.iter().copied().enumerate() {
         control_sender
-            .send(XAuthorityClientControlCommand {
+            .send(AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::ConfigureSurface {
+                command: AuthorityControlCommand::ConfigureSurface {
                     transaction: TransactionId::from_raw(88 + index as u64),
                     surface,
                     geometry: Rect {
@@ -882,13 +882,13 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         );
     }
     for (index, (client, surface)) in routes.iter().copied().enumerate() {
-        assert!(acknowledgements.contains(&XAuthorityClientControlAck {
+        assert!(acknowledgements.contains(&AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::ConfigureSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::ConfigureSurface,
                 transaction: TransactionId::from_raw(88 + index as u64),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         }));
     }
@@ -934,9 +934,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
         height: 201,
     };
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first_client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(100),
                 surface: first_surface,
                 geometry: moved,
@@ -949,7 +949,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     let move_present = read_x_reply(&mut first, XByteOrder::LittleEndian);
     assert_eq!(move_present[0], 35, "Present must precede core configure");
@@ -963,9 +963,9 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
     assert_eq!(read_i16(XByteOrder::LittleEndian, &move_core[18..20]), 81);
 
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first_client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(101),
                 surface: first_surface,
                 geometry: moved,
@@ -978,7 +978,7 @@ fn routed_service_confines_input_and_control_to_two_workers_and_drains() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     first
         .set_read_timeout(Some(Duration::from_millis(100)))

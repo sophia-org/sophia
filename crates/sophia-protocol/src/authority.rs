@@ -2,11 +2,13 @@
 //!
 //! The X authority is the first implementor. Nothing here names an X11
 //! object: identities are opaque and each record stays passive data.
+mod control;
 pub mod cpu_buffer;
 mod observation;
 
 use std::time::Instant;
 
+pub use control::*;
 pub use observation::*;
 
 pub use cpu_buffer::{

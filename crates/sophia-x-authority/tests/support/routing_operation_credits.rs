@@ -35,9 +35,9 @@ fn publishing_an_outcome_does_not_free_a_credit_while_its_focus_out_is_queued() 
     private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client: focused,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(51001),
                 surface: focused_surface,
             },
@@ -45,9 +45,9 @@ fn publishing_an_outcome_does_not_free_a_credit_while_its_focus_out_is_queued() 
         .expect("the first focus");
     assert!(held_channels.control.try_recv().is_ok());
 
-    let command = XAuthorityClientControlCommand {
+    let command = AuthorityClientControlCommand {
         client: claimant,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(51002),
             surface: claimant_surface,
         },
@@ -81,7 +81,7 @@ fn publishing_an_outcome_does_not_free_a_credit_while_its_focus_out_is_queued() 
     channels
         .send_ack_for(
             claimant,
-            completion_ack(command, XAuthorityControlOutcome::Delivered).acknowledgement,
+            completion_ack(command, AuthorityControlOutcome::Delivered).acknowledgement,
             Some(token),
         )
         .expect("a free channel");
@@ -165,9 +165,9 @@ fn a_governed_focus_out_that_cannot_be_counted_is_not_queued() {
     private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client: focused,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(53001),
                 surface: focused_surface,
             },
@@ -182,9 +182,9 @@ fn a_governed_focus_out_that_cannot_be_counted_is_not_queued() {
 
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client: claimant,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(53002),
                 surface: claimant_surface,
             },
@@ -258,7 +258,7 @@ fn a_published_outcome_is_not_sent_again_while_its_record_survives() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -268,8 +268,8 @@ fn a_published_outcome_is_not_sent_again_while_its_record_survives() {
     // has gone out, so nothing reaches the emitter again -- not the same
     // acknowledgement, and not a different one.
     for outcome in [
-        XAuthorityControlOutcome::Delivered,
-        XAuthorityControlOutcome::AuthorityRejected,
+        AuthorityControlOutcome::Delivered,
+        AuthorityControlOutcome::AuthorityRejected,
     ] {
         for publication in [
             ControlPublication::Delivered,
@@ -323,7 +323,7 @@ fn a_retry_that_lands_settles_where_it_stands() {
         assert_eq!(
             registry.publish_with(
                 token,
-                completion_ack(command(transaction), XAuthorityControlOutcome::Delivered),
+                completion_ack(command(transaction), AuthorityControlOutcome::Delivered),
                 |_| ControlPublication::Retained,
             ),
             Ok(ControlPublication::Retained)
@@ -372,7 +372,7 @@ fn an_operation_that_finished_applying_reports_it_and_owes_nothing() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     private
@@ -640,9 +640,9 @@ fn a_kind_whose_steps_are_not_reported_is_retained_rather_than_discharged() {
         .expect("a private instance to install one");
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::CloseSurface {
+            command: AuthorityControlCommand::CloseSurface {
                 transaction: TransactionId::from_raw(58001),
                 surface,
             },
@@ -756,7 +756,7 @@ fn only_an_operation_being_applied_can_report_progress() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Retained,
         ),
         Ok(ControlPublication::Retained)
@@ -883,7 +883,7 @@ fn an_effect_whose_intent_cannot_be_recorded_does_not_happen() {
 #[cfg(unix)]
 fn unstarted_after_its_writer_went(
     keeper: &crate::PrivateServiceOwner,
-    acknowledgements: SyncSender<XAuthorityClientControlAck>,
+    acknowledgements: SyncSender<AuthorityClientControlAck>,
     client: AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
@@ -891,7 +891,7 @@ fn unstarted_after_its_writer_went(
     crate::PrivateXServerFrontend,
     XServerFrontendClientRouteChannels,
     XServerFrontendClientRouteRegistration,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (mut private, channels, registration, deliveries) =
         private_with_client(acknowledgements, keeper, client, surface);

@@ -228,10 +228,10 @@ fn security_epoch_revokes_queued_input_and_clears_active_grabs() {
     assert_eq!(channels.input.try_recv(), Err(TryRecvError::Empty));
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         }
     );
     assert!(
@@ -285,10 +285,10 @@ fn route_broker_reports_rejected_delivery_for_an_unknown_client() {
     assert_eq!(broker.route_pending(), Ok(0));
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         }
     );
 }
@@ -363,10 +363,10 @@ fn routed_input_queue_saturation_quarantines_only_the_stalled_client() {
     assert_eq!(broker.registered_client_count(), 1);
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client: stalled,
             delivery: AuthorityInputDeliveryId::from_raw(9),
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         }
     );
 
@@ -420,9 +420,9 @@ fn route_broker_retires_control_after_client_disconnect() {
     drop(registration);
     broker
         .control_sender()
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction,
                 surface,
             },
@@ -432,13 +432,13 @@ fn route_broker_retires_control_after_client_disconnect() {
     assert_eq!(broker.route_pending(), Ok(1));
     assert_eq!(
         broker.recv_control_ack_timeout(Duration::from_millis(10)),
-        Ok(XAuthorityClientControlAck {
+        Ok(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction,
                 surface,
-                outcome: XAuthorityControlOutcome::ClientGone,
+                outcome: AuthorityControlOutcome::ClientGone,
             },
         })
     );
@@ -617,14 +617,14 @@ fn control_router_bypasses_broker_ingress() {
     let transaction = TransactionId::from_raw(16);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
     let (_registration, channels) = broker.registry.register_client(client).unwrap();
-    let command = XAuthorityControlCommand::FocusSurface {
+    let command = AuthorityControlCommand::FocusSurface {
         transaction,
         surface,
     };
 
     broker
         .control_router()
-        .route_control(XAuthorityClientControlCommand { client, command })
+        .route_control(AuthorityClientControlCommand { client, command })
         .unwrap();
 
     assert_eq!(
@@ -1263,7 +1263,7 @@ fn closed_synthetic_admission_refuses_synthetic_routes_only() {
     assert_eq!(broker.route_pending(), Ok(1));
     assert_eq!(
         delivery_receiver.recv().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked,
+        AuthorityInputDeliveryOutcome::EpochRevoked,
         "a synthetic key of a locked seat is refused as out of epoch"
     );
     assert_eq!(channels.input.try_recv(), Err(TryRecvError::Empty));

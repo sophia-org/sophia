@@ -182,7 +182,7 @@ impl XServerFrontendRouteRegistry {
         deferred: XDeferredRoutedControl,
     ) -> Result<(), XServerFrontendRouteError> {
         if let X11RoutedControl::Authority { command, .. } = &deferred.control {
-            self.acknowledge_stale_control(XAuthorityClientControlCommand {
+            self.acknowledge_stale_control(AuthorityClientControlCommand {
                 client,
                 command: *command,
             })?;

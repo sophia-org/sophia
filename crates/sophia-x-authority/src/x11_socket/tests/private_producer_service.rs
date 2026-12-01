@@ -23,8 +23,8 @@ struct ProducingLaunch {
     raster: XServerFrontendRasterRouter,
     commands: SyncSender<XServerFrontendServiceCommand>,
     transactions: Receiver<AuthorityObservedTransactionBatch>,
-    acks: Receiver<XAuthorityClientControlAck>,
-    deliveries: Receiver<XAuthorityClientInputDelivery>,
+    acks: Receiver<AuthorityClientControlAck>,
+    deliveries: Receiver<AuthorityClientInputDelivery>,
     access: PrivateProducerAccess,
     owner: Arc<PrivateServiceOwner>,
 }
@@ -97,8 +97,8 @@ fn producing_parts(
     clients: usize,
 ) -> (
     crate::PrivateFrontendParts,
-    Receiver<XAuthorityClientControlAck>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientControlAck>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (control_acknowledgements, acks) = sync_channel(16);
     let (input_deliveries, deliveries) = channel();
@@ -515,9 +515,9 @@ fn expected_focus_in(sequence: u16, window: u32) -> [u8; 32] {
 /// The acknowledgement the writer published for one control transaction,
 /// read from the receiver the launch kept alive, within a bound.
 fn ack_for(
-    acks: &Receiver<XAuthorityClientControlAck>,
+    acks: &Receiver<AuthorityClientControlAck>,
     transaction: u64,
-) -> Option<XAuthorityClientControlAck> {
+) -> Option<AuthorityClientControlAck> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         match acks.recv_timeout(Duration::from_millis(50)) {
@@ -568,9 +568,9 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     let focus_position = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(96001),
                     surface,
                 },
@@ -633,7 +633,7 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     );
     assert_eq!(
         focus_ack.map(|ack| (ack.client, ack.acknowledgement.outcome)),
-        Some((client_id, XAuthorityControlOutcome::Delivered)),
+        Some((client_id, AuthorityControlOutcome::Delivered)),
         "the writer applied and acknowledged the focus: {diagnostic}"
     );
     assert_eq!(
@@ -659,12 +659,12 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
     );
     assert_eq!(
         press_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((AuthorityInputDeliveryId::from_raw(96010), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96010), AuthorityInputDeliveryOutcome::Flushed)),
         "the press is answered for through its own completion"
     );
     assert_eq!(
         release_answer.map(|answer| (answer.delivery, answer.outcome)),
-        Some((AuthorityInputDeliveryId::from_raw(96011), XAuthorityInputDeliveryOutcome::Flushed)),
+        Some((AuthorityInputDeliveryId::from_raw(96011), AuthorityInputDeliveryOutcome::Flushed)),
         "and so is the release"
     );
     let expected_chord = [
@@ -706,9 +706,9 @@ fn focus_then_a_press_and_release_submitted_through_the_services_own_producers_r
         control
             .submit(
                 &lease,
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: client_id,
-                    command: XAuthorityControlCommand::ClearFocus {
+                    command: AuthorityControlCommand::ClearFocus {
                         transaction: TransactionId::from_raw(96002),
                         surface,
                     },
@@ -764,9 +764,9 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(96101),
                     surface,
                 },
@@ -802,17 +802,17 @@ fn a_press_before_any_focus_change_goes_by_the_pointer_and_focus_replays_nothing
     assert!(fresh.is_ok(), "a fresh request after focus is accepted: {fresh:?}");
     assert_eq!(
         focus_ack.map(|ack| ack.acknowledgement.outcome),
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     assert_eq!(focus_in, Some(expected_focus_in(sequence, window)));
     assert_eq!(still_nothing, None, "the applied focus replays nothing");
     assert_eq!(
         answered_after_focus.map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "focus does not re-answer a delivered press"
     );
     assert_eq!(release, Some(expected_button_event(false, sequence, window, 1)), "fresh={fresh_answer:?}; order={order:?}; error={:?}; terminal={:?}", outcome.error, outcome.terminal);
-    assert_eq!(fresh_answer.map(|receipt| receipt.outcome), Some(XAuthorityInputDeliveryOutcome::Flushed));
+    assert_eq!(fresh_answer.map(|receipt| receipt.outcome), Some(AuthorityInputDeliveryOutcome::Flushed));
     assert!(client_ended);
     assert_eq!(outcome.ok, Some(true), "{:?}", outcome.error);
     assert_eq!(order.taken, 3, "the press, the control and the release: {order:?}");

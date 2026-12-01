@@ -51,9 +51,9 @@ fn two_producer_classes_share_one_order() {
             .expect("an open coordinator to accept input");
         expected.push(at.raw());
         let at = control
-            .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+            .submit(&service_keeper.lease(), AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(step + 1),
                     surface,
                 },
@@ -174,9 +174,9 @@ fn a_send_that_returned_is_never_overtaken_by_one_that_started_later() {
             gate_for_b.wait();
             second.submit(
                 &keeper.lease(),
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client,
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(9),
                         surface,
                     },
@@ -225,9 +225,9 @@ fn a_refused_control_comes_back_to_its_producer() {
     // about admission capacity has to give it one.
     let (_registration, _channels) = private.broker.registry.register_client(client).unwrap();
     let control = private.control_producer();
-    let command = |transaction| XAuthorityClientControlCommand {
+    let command = |transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },
@@ -289,9 +289,9 @@ fn producers_are_refused_once_their_consumer_is_gone() {
         other => panic!("a gone consumer is a disconnection, not {other:?}"),
     }
     let (refusal, _returned) = control
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1),
                 surface,
             },
@@ -403,13 +403,13 @@ fn accepted_work_is_answered_when_its_consumer_goes_away() {
         delivery_receiver
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("accepted work must be settled when its consumer disappears"),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
             // Not TargetGone: the client and its surface are still
             // registered, and it is the authority that stopped. A receipt that
             // is merely terminal is weaker than one that is true.
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         }
     );
 }
@@ -452,9 +452,9 @@ fn one_turn_of_service_is_bounded_while_a_producer_keeps_refilling() {
             while !stop_for_producer.load(std::sync::atomic::Ordering::Acquire) {
                 let _ = control.submit(
                     &keeper.lease(),
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client: AuthorityClientId::from_raw(999),
-                        command: XAuthorityControlCommand::FocusSurface {
+                        command: AuthorityControlCommand::FocusSurface {
                             transaction: TransactionId::from_raw(transaction),
                             surface: SurfaceId::new(61, 1),
                         },
@@ -511,9 +511,9 @@ fn accepted_control_is_acknowledged_when_its_consumer_goes_away() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(4242),
                 surface,
             },
@@ -531,7 +531,7 @@ fn accepted_control_is_acknowledged_when_its_consumer_goes_away() {
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(4242));
     assert_eq!(
         ack.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected,
+        AuthorityControlOutcome::AuthorityRejected,
         "the authority stopped; the client did not go anywhere"
     );
 }
@@ -569,9 +569,9 @@ fn every_control_run_names_its_own_transaction() {
     // of all the others.
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::ClearFocus {
+            command: AuthorityControlCommand::ClearFocus {
                 transaction: TransactionId::from_raw(5150),
                 surface,
             },
@@ -624,9 +624,9 @@ fn a_full_acknowledgement_channel_retains_the_obligation() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(777),
                 surface,
             },
@@ -635,13 +635,13 @@ fn a_full_acknowledgement_channel_retains_the_obligation() {
 
     // Prefill the only slot.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -731,9 +731,9 @@ fn a_retained_handle_settles_once_the_channel_drains() {
         .unwrap();
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(910),
                 surface,
             },
@@ -742,13 +742,13 @@ fn a_retained_handle_settles_once_the_channel_drains() {
 
     // The only slot is taken by something else.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -770,7 +770,7 @@ fn a_retained_handle_settles_once_the_channel_drains() {
     assert_eq!(owed.acknowledgement.transaction, TransactionId::from_raw(910));
     assert_eq!(
         owed.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected
+        AuthorityControlOutcome::AuthorityRejected
     );
 
     // Retrying again answers nothing a second time.
@@ -833,9 +833,9 @@ fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
     // frontend, not across frontends.
     first
         .control_producer()
-        .submit(&first_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&first_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1001),
                 surface,
             },
@@ -843,9 +843,9 @@ fn two_frontends_with_colliding_client_ids_never_cross_receivers() {
         .expect("the first frontend to accept");
     second
         .control_producer()
-        .submit(&second_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&second_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(2002),
                 surface,
             },
@@ -902,9 +902,9 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
         .unwrap();
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(1234),
                 surface,
             },
@@ -914,13 +914,13 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
     // The only slot is taken, and the receiver is alive. Congestion, not
     // teardown.
     control_ack_sender
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::FocusSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::FocusSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -951,7 +951,7 @@ fn an_abandoned_handle_leaves_its_work_with_a_durable_owner() {
     );
     assert_eq!(
         owed.acknowledgement.outcome,
-        XAuthorityControlOutcome::AuthorityRejected
+        AuthorityControlOutcome::AuthorityRejected
     );
 
     // Driving again answers nothing twice, and no other instance was involved.
@@ -1002,7 +1002,7 @@ fn an_unreadable_queue_is_owned_by_something_that_outlives_it() {
 /// One private instance that accepts a control and immediately shuts down,
 /// leaving the acknowledgement owed. Ported from the independent review.
 fn review_settlement_queue(
-    sender: SyncSender<XAuthorityClientControlAck>,
+    sender: SyncSender<AuthorityClientControlAck>,
     keeper: &crate::PrivateServiceOwner,
     transaction: u64,
 ) -> (
@@ -1040,9 +1040,9 @@ fn review_settlement_queue(
         .unwrap();
     private
         .control_producer()
-        .submit(&keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::ConfigureSurface {
+            command: AuthorityControlCommand::ConfigureSurface {
                 transaction: TransactionId::from_raw(transaction),
                 surface,
                 geometry: Rect {
@@ -1057,14 +1057,14 @@ fn review_settlement_queue(
     (private.shutdown(), registration, channels)
 }
 
-fn review_settlement_expected(transaction: u64) -> XAuthorityClientControlAck {
-    XAuthorityClientControlAck {
+fn review_settlement_expected(transaction: u64) -> AuthorityClientControlAck {
+    AuthorityClientControlAck {
         client: AuthorityClientId::from_raw(251),
-        acknowledgement: XAuthorityControlAck {
-            kind: XAuthorityControlKind::ConfigureSurface,
+        acknowledgement: AuthorityControlAck {
+            kind: AuthorityControlKind::ConfigureSurface,
             transaction: TransactionId::from_raw(transaction),
             surface: SurfaceId::new(251, 1),
-            outcome: XAuthorityControlOutcome::AuthorityRejected,
+            outcome: AuthorityControlOutcome::AuthorityRejected,
         },
     }
 }

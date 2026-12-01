@@ -1,10 +1,8 @@
 //! Session accounting for terminal input delivery outcomes.
 
 use sophia_protocol::{AuthorityClientId, AuthorityInputDeliveryId};
-use sophia_x_authority::{
-    XAuthorityClientInputDelivery, XAuthorityInputDeliveryOutcome, XAuthorityInputDeliveryTicket,
-    XAuthorityRoutedInputSender,
-};
+use sophia_protocol::{AuthorityClientInputDelivery, AuthorityInputDeliveryOutcome};
+use sophia_x_authority::{XAuthorityInputDeliveryTicket, XAuthorityRoutedInputSender};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -44,8 +42,8 @@ impl Default for InputDeliveryState {
 pub fn settle_input_delivery(
     state: &mut InputDeliveryState,
     release_barrier: &mut BTreeSet<AuthorityInputDeliveryId>,
-    delivery: XAuthorityClientInputDelivery,
-) -> Result<Option<XAuthorityInputDeliveryOutcome>, XAuthorityClientInputDelivery> {
+    delivery: AuthorityClientInputDelivery,
+) -> Result<Option<AuthorityInputDeliveryOutcome>, AuthorityClientInputDelivery> {
     let Some(pending) = state.pending.get(&delivery.delivery) else {
         return Ok(None);
     };
@@ -59,21 +57,20 @@ pub fn settle_input_delivery(
     state.pending.remove(&delivery.delivery);
     release_barrier.remove(&delivery.delivery);
     match delivery.outcome {
-        XAuthorityInputDeliveryOutcome::Flushed => {
+        AuthorityInputDeliveryOutcome::Flushed => {
             state.events_flushed = state.events_flushed.saturating_add(1);
         }
-        XAuthorityInputDeliveryOutcome::TargetGone
-        | XAuthorityInputDeliveryOutcome::EpochRevoked => {
+        AuthorityInputDeliveryOutcome::TargetGone | AuthorityInputDeliveryOutcome::EpochRevoked => {
             state.events_expected = state.events_expected.saturating_sub(1);
         }
-        XAuthorityInputDeliveryOutcome::RouteRejected
-        | XAuthorityInputDeliveryOutcome::WriteFailed
-        | XAuthorityInputDeliveryOutcome::ClientDisconnected
-        | XAuthorityInputDeliveryOutcome::TimedOut => {
+        AuthorityInputDeliveryOutcome::RouteRejected
+        | AuthorityInputDeliveryOutcome::WriteFailed
+        | AuthorityInputDeliveryOutcome::ClientDisconnected
+        | AuthorityInputDeliveryOutcome::TimedOut => {
             if matches!(
                 delivery.outcome,
-                XAuthorityInputDeliveryOutcome::ClientDisconnected
-                    | XAuthorityInputDeliveryOutcome::TimedOut
+                AuthorityInputDeliveryOutcome::ClientDisconnected
+                    | AuthorityInputDeliveryOutcome::TimedOut
             ) {
                 state.recovered_clients.insert(delivery.client);
             }
@@ -96,7 +93,7 @@ pub struct PendingInputDelivery {
 #[derive(Clone, Copy, Debug)]
 pub enum InputDeliveryError {
     MissingTicket(AuthorityInputDeliveryId),
-    ClientFailure(XAuthorityClientInputDelivery),
+    ClientFailure(AuthorityClientInputDelivery),
     ProofTimeout,
 }
 

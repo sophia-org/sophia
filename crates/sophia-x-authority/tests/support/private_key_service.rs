@@ -10,8 +10,8 @@ struct KeyServiceReleaseObservation {
     status: private_native::Status,
     native_recorded: bool,
     delivery: Option<AuthorityInputDeliveryId>,
-    answer: Option<XAuthorityClientInputDelivery>,
-    receipt_seen: Option<XAuthorityInputDeliveryOutcome>,
+    answer: Option<AuthorityClientInputDelivery>,
+    receipt_seen: Option<AuthorityInputDeliveryOutcome>,
 }
 
 fn observe_key_service_releases(
@@ -145,7 +145,7 @@ fn service_shift_a_chord_uses_one_history_and_settles_exact_native_and_writer_ob
     assert_eq!(
         apply_focus(&launched, &control, &mut client, client_id, surface, 98200),
         (
-            Some(XAuthorityControlOutcome::Delivered),
+            Some(AuthorityControlOutcome::Delivered),
             Some(expected_focus_in(sequence, window))
         )
     );
@@ -187,7 +187,7 @@ fn service_shift_a_chord_uses_one_history_and_settles_exact_native_and_writer_ob
                 .map(|answer| (answer.delivery, answer.outcome)),
             Some((
                 AuthorityInputDeliveryId::from_raw(id),
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             ))
         );
         cells.push(cell);
@@ -232,11 +232,11 @@ fn service_shift_a_chord_uses_one_history_and_settles_exact_native_and_writer_ob
         );
         assert_eq!(
             release.answer.map(|answer| answer.outcome),
-            Some(XAuthorityInputDeliveryOutcome::Flushed)
+            Some(AuthorityInputDeliveryOutcome::Flushed)
         );
         assert_eq!(
             release.receipt_seen,
-            Some(XAuthorityInputDeliveryOutcome::Flushed)
+            Some(AuthorityInputDeliveryOutcome::Flushed)
         );
     }
     assert_eq!(
@@ -325,7 +325,7 @@ fn service_exit_with_shift_held_retains_an_unresolved_native_obligation() {
         .unwrap();
     assert_eq!(
         apply_focus(&launched, &control, &mut client, client_id, surface, 98400).0,
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     key_service_pointer_pair(
         &launched,
@@ -405,7 +405,7 @@ fn service_key_join_survivor_and_focus_move_keep_the_original_history_and_endpoi
         .unwrap();
     assert_eq!(
         apply_focus(&launched, &control, &mut first, client_1, surface_1, 98500).0,
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     key_service_pointer_pair(
         &launched, &ingress_1, &mut first, surface_1, sequence_1, window_1, 98501,
@@ -443,7 +443,7 @@ fn service_key_join_survivor_and_focus_move_keep_the_original_history_and_endpoi
     assert_eq!(
         apply_focus(&launched, &control, &mut second, client_2, surface_2, 98520),
         (
-            Some(XAuthorityControlOutcome::Delivered),
+            Some(AuthorityControlOutcome::Delivered),
             Some(expected_focus_in_from_another_window(sequence_2, window_2))
         )
     );
@@ -466,7 +466,7 @@ fn service_key_join_survivor_and_focus_move_keep_the_original_history_and_endpoi
     waited_for(|| cell.answer().is_some());
     assert_eq!(
         cell.answer().map(|answer| (answer.client, answer.outcome)),
-        Some((client_1, XAuthorityInputDeliveryOutcome::Flushed))
+        Some((client_1, AuthorityInputDeliveryOutcome::Flushed))
     );
     wait_for_key_service_settlement(&launched);
     launched
@@ -486,7 +486,7 @@ fn service_key_join_survivor_and_focus_move_keep_the_original_history_and_endpoi
         assert!(release.native_recorded);
         assert_eq!(
             release.receipt_seen,
-            Some(XAuthorityInputDeliveryOutcome::Flushed)
+            Some(AuthorityInputDeliveryOutcome::Flushed)
         );
     }
     let _ = std::fs::remove_file(socket_path);

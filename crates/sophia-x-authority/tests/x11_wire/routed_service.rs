@@ -1097,9 +1097,9 @@ fn routed_service_authority_disconnect_releases_backpressured_worker() {
     }
     for (index, client) in waiting_clients.iter().copied().enumerate() {
         control_router
-            .route_control(XAuthorityClientControlCommand {
+            .route_control(AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(900 + u64::try_from(index).unwrap()),
                     surface: SurfaceId::new(windows[index], 1),
                 },
@@ -1107,7 +1107,7 @@ fn routed_service_authority_disconnect_releases_backpressured_worker() {
             .unwrap();
         let ack = ack_receiver.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(ack.client, client);
-        assert_eq!(ack.acknowledgement.outcome, XAuthorityControlOutcome::ClientGone);
+        assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::ClientGone);
     }
     drop(clients);
     drop(service_sender);

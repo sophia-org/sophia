@@ -397,7 +397,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
     // what prunes the ticket.
     let recovery = &private.broker.registry.input_recovery;
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the answer is published");
 
     // One visit, so the terminal side takes custody of the outcome.
@@ -405,7 +405,7 @@ fn an_outcome_is_owned_before_an_ordinary_observer_can_prune_it() {
 
     assert_eq!(
         private.terminal.settling[0].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "the outcome is owned here, not merely readable over there"
     );
     assert!(

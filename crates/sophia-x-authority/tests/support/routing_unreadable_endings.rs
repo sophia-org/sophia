@@ -504,7 +504,7 @@ fn a_delayed_disconnect_reaches_only_the_connection_it_captured() {
     let stale = registry.input_recovery.disconnect_exact(
         client,
         &old_incarnation,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(stale, Ok(false)), "not this entry's to act on: {stale:?}");
@@ -523,7 +523,7 @@ fn a_delayed_disconnect_reaches_only_the_connection_it_captured() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &successor_incarnation,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -793,7 +793,7 @@ fn a_current_public_recipients_exact_disconnect_cleans_its_own_authority() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &own,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -840,7 +840,7 @@ fn a_stale_exact_disconnect_leaves_a_public_successors_authority_alone() {
     let stale = registry.input_recovery.disconnect_exact(
         client,
         &old,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(stale, Ok(false)), "{stale:?}");
@@ -862,7 +862,7 @@ fn a_stale_exact_disconnect_leaves_a_public_successors_authority_alone() {
     let exact = registry.input_recovery.disconnect_exact(
         client,
         &own,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         None,
     );
     assert!(matches!(exact, Ok(true)), "{exact:?}");
@@ -906,9 +906,9 @@ fn no_successor_can_publish_inside_a_public_exact_disconnect() {
     // The row goes first through an ordinary disconnected send, so the
     // successor's publication below is refused by nothing but the ledger.
     drop(channels);
-    let sent = registry.route_control(XAuthorityClientControlCommand {
+    let sent = registry.route_control(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(92030),
             surface: SurfaceId::new(9203, 1),
         },
@@ -950,7 +950,7 @@ fn no_successor_can_publish_inside_a_public_exact_disconnect() {
                 acting.input_recovery.disconnect_exact(
                     client,
                     &own,
-                    XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                    AuthorityInputDeliveryOutcome::ClientDisconnected,
                     None,
                 )
             });

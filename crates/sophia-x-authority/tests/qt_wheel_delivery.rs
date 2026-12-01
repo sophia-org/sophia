@@ -6,9 +6,9 @@
 #![cfg(unix)]
 
 use sophia_protocol::{
-    AuthorityInputDeliveryId, AuthorityRoutedInput, AuthorityRoutedInputMode,
-    AuthorityRoutedInputOrigin, DeviceId, InputEventKind, NamespaceId, Point, RoutedInputRequest,
-    SeatId,
+    AuthorityInputDeliveryId, AuthorityInputDeliveryOutcome, AuthorityRoutedInput,
+    AuthorityRoutedInputMode, AuthorityRoutedInputOrigin, DeviceId, InputEventKind, NamespaceId,
+    Point, RoutedInputRequest, SeatId,
 };
 use sophia_x_authority::*;
 use std::fs::{self, File};
@@ -171,7 +171,7 @@ fn real_qt_receives_scroll_and_single_click_through_the_frontend_writer() {
             }
         }
         for delivery in delivered.try_iter() {
-            assert_eq!(delivery.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+            assert_eq!(delivery.outcome, AuthorityInputDeliveryOutcome::Flushed);
             flushed += 1;
         }
         while let Ok(line) = received_lines.try_recv() {

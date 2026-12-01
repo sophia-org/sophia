@@ -18,7 +18,7 @@ fn exact_input_claim_preserves_original_cancellation_across_no_effect_deferral()
     let receipt = receipts.try_recv().unwrap();
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
+        AuthorityInputDeliveryOutcome::EpochRevoked
     );
     assert_eq!(original.answer(), Some(receipt));
     assert_eq!(

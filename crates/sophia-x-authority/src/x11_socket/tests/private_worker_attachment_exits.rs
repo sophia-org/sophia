@@ -139,7 +139,7 @@ fn a_service_stop_collects_a_worker_blocked_in_a_wire_write() {
             PrivateExitReading::Classified(PrivateWorkerOutcome {
                 trigger: PrivateWorkerTrigger::OwnerStep,
                 last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
                     ..
                 })),
             })
@@ -791,7 +791,7 @@ fn the_owned_interrupt_frees_a_registered_worker_blocked_in_a_write_the_home_hol
             PrivateExitReading::Classified(PrivateWorkerOutcome {
                 trigger: PrivateWorkerTrigger::OwnerStep,
                 last: Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-                    outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+                    outcome: AuthorityInputDeliveryOutcome::WriteFailed,
                     ..
                 })),
             })

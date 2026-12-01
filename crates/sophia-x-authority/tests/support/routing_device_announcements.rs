@@ -65,10 +65,10 @@ fn a_device_announcement_routed_to_a_client_is_rejected_and_delivers_nothing() {
         assert_eq!(broker.route_pending(), Ok(1));
         assert_eq!(
             delivery_receiver.recv().unwrap(),
-            XAuthorityClientInputDelivery {
+            AuthorityClientInputDelivery {
                 client,
                 delivery,
-                outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+                outcome: AuthorityInputDeliveryOutcome::RouteRejected,
             }
         );
         assert_eq!(channels.input.try_recv(), Err(TryRecvError::Empty));

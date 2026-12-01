@@ -239,7 +239,7 @@ fn lifecycle_integration_recovery_closure_runs_without_delivery_receipt() {
     f.broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .unwrap();
     assert!(!gate.is_open());
     assert!(

@@ -82,7 +82,7 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
     assert!(flushed, "the first delivery finished through this owner");
     assert_eq!(
         first_cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "and was published for its own admission"
     );
     assert!(owner.in_flight().is_none(), "so its slot is free");
@@ -262,7 +262,7 @@ fn a_stop_arriving_after_admission_also_ends_a_wire_mid_frame() {
     assert!(flushed, "the first delivery finished through this owner");
     assert_eq!(
         first_cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "and was published for its own admission"
     );
     assert!(owner.in_flight().is_none(), "so its slot is free");

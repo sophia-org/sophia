@@ -197,8 +197,8 @@ pub struct PrivateFrontendParts {
     /// Exact configured frontend admission bound, independent of input/grant limits.
     pub max_concurrent_clients: NonZeroUsize,
     pub input_capacity: NonZeroUsize,
-    pub control_acknowledgements: SyncSender<XAuthorityClientControlAck>,
-    pub input_deliveries: std::sync::mpsc::Sender<XAuthorityClientInputDelivery>,
+    pub control_acknowledgements: SyncSender<AuthorityClientControlAck>,
+    pub input_deliveries: std::sync::mpsc::Sender<AuthorityClientInputDelivery>,
     /// The authority this frontend executes against, owned rather than named.
     ///
     /// Taken rather than a gate, because a gate is derived from an authority
@@ -407,7 +407,7 @@ enum PrivateOperation {
     LeaseRelease(AuthorityRouteLeaseRelease),
     /// Control whose application belongs in this order, with the completion
     /// registration made before it was accepted.
-    Control(XAuthorityClientControlCommand, Option<ControlCompletionToken>),
+    Control(AuthorityClientControlCommand, Option<ControlCompletionToken>),
 }
 
 #[cfg(unix)]

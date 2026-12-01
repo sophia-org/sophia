@@ -332,8 +332,8 @@ impl PrivateControlProducer {
     pub fn submit(
         &self,
         service: &PrivateServiceLease<'_>,
-        control: XAuthorityClientControlCommand,
-    ) -> Result<crate::ReadySequence, (AdmissionRefusal, XAuthorityClientControlCommand)> {
+        control: AuthorityClientControlCommand,
+    ) -> Result<crate::ReadySequence, (AdmissionRefusal, AuthorityClientControlCommand)> {
         if !service.keeps_for(&self.admission.custody_keeper) {
             return Err((AdmissionRefusal::ForeignServiceOwner, control));
         }

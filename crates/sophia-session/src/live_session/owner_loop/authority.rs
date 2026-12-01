@@ -507,9 +507,9 @@
                         };
                         session_controls
                             .enqueue(
-                                XAuthorityClientControlCommand {
+                                AuthorityClientControlCommand {
                                     client,
-                                    command: XAuthorityControlCommand::ClearFocus {
+                                    command: AuthorityControlCommand::ClearFocus {
                                         transaction: batch.transaction,
                                         surface,
                                     },

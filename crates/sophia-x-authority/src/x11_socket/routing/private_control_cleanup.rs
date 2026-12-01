@@ -408,7 +408,7 @@ fn record_private_focus_peer_resolution(
 impl XServerFrontendRouteRegistry {
     fn retain_control_route_source(
         &self,
-        command: XAuthorityClientControlCommand,
+        command: AuthorityClientControlCommand,
         token: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
         let Some(token) = token else {

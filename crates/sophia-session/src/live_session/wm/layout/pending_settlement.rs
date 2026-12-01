@@ -2,7 +2,7 @@ impl PersistentLiveLayout {
     /// Retire only this transaction's unanswered obligations. The ordinary
     /// authority observation owns withdrawal/removal of the surface itself.
     fn retire_stale_control(&mut self, key: crate::session_control::SessionControlKey) {
-        use sophia_x_authority::XAuthorityControlKind as Kind;
+        use sophia_protocol::AuthorityControlKind as Kind;
         if key.kind == Kind::AdmitSurface
             && matches!(self.admissions.state(key.surface),
                 sophia_engine::SurfacePresentationAdmissionState::ControlPending { transaction, .. }
@@ -206,9 +206,9 @@ impl PersistentLiveLayout {
                 rollback_withdrawn += 1;
                 continue;
             };
-            session_controls.enqueue(XAuthorityClientControlCommand {
+            session_controls.enqueue(AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::ConfigureSurface {
+                command: AuthorityControlCommand::ConfigureSurface {
                     transaction: rollback_transaction,
                     surface,
                     geometry,
@@ -233,9 +233,9 @@ impl PersistentLiveLayout {
             };
             session_controls
                 .enqueue(
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client,
-                        command: XAuthorityControlCommand::RestorePresentationState {
+                        command: AuthorityControlCommand::RestorePresentationState {
                             transaction: rollback_transaction,
                             surface: *surface,
                             state: previous,
@@ -257,9 +257,9 @@ impl PersistentLiveLayout {
             };
             session_controls
                 .enqueue(
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client,
-                        command: XAuthorityControlCommand::WithdrawSurface {
+                        command: AuthorityControlCommand::WithdrawSurface {
                             transaction: pending.transaction,
                             surface: *surface,
                         },

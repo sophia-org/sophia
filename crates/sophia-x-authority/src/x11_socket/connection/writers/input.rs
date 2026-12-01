@@ -171,7 +171,7 @@ fn spawn_x11_input_event_writer(
             if let Some(reason) = keyboard_discarded
                 && matches!(event, XAuthorityInputEvent::Key(_))
             {
-                receipt.finish(XAuthorityInputDeliveryOutcome::Flushed)?;
+                receipt.finish(AuthorityInputDeliveryOutcome::Flushed)?;
                 tracing::debug!(
                     "sophia_x11_key_delivery schema=1 status=discarded reason={} client={} input_redacted=true",
                     match reason {
@@ -227,7 +227,7 @@ fn spawn_x11_input_event_writer(
                         pointer.surface,
                         &surface_windows,
                     )? else {
-                        receipt.finish(XAuthorityInputDeliveryOutcome::TargetGone)?;
+                        receipt.finish(AuthorityInputDeliveryOutcome::TargetGone)?;
                         tracing::debug!(
                             "sophia_x11_input_delivery schema=1 status=target_gone event=pointer client={} input_redacted=true",
                             client.raw(),
@@ -910,7 +910,7 @@ fn spawn_x11_input_event_writer(
             })();
             match write_result {
                 Ok(X11InputWriteOutcome::Flushed | X11InputWriteOutcome::Inactive) => {
-                    receipt.finish(XAuthorityInputDeliveryOutcome::Flushed)?
+                    receipt.finish(AuthorityInputDeliveryOutcome::Flushed)?
                 }
                 Ok(X11InputWriteOutcome::Cancelled) => {
                     // Nothing reached the socket. Not flushed, and not the
@@ -925,10 +925,10 @@ fn spawn_x11_input_event_writer(
                 }
                 Err(error) => {
                     if error.client_disconnect {
-                        receipt.finish(XAuthorityInputDeliveryOutcome::ClientDisconnected)?;
+                        receipt.finish(AuthorityInputDeliveryOutcome::ClientDisconnected)?;
                         return Ok(());
                     }
-                    let _ = receipt.finish(XAuthorityInputDeliveryOutcome::WriteFailed);
+                    let _ = receipt.finish(AuthorityInputDeliveryOutcome::WriteFailed);
                     return Err(error);
                 }
             }

@@ -158,7 +158,7 @@ struct HeldCapsule {
     /// the answer in that cell by value, with the delivery and recipient the
     /// finalizer was minted for.
     finalizer_completion: Option<Arc<PrivateDeliveryCompletion>>,
-    finalizer_answer: Option<XAuthorityClientInputDelivery>,
+    finalizer_answer: Option<AuthorityClientInputDelivery>,
     finalizer_delivery: Option<AuthorityInputDeliveryId>,
     finalizer_client: Option<AuthorityClientId>,
     /// The recipient this capsule names, kept whole. A registration pointer
@@ -571,7 +571,7 @@ type AdjudicationFault = Box<dyn FnOnce() + Send>;
 struct ArmedAdjudicationFault {
     completion: Arc<PrivateDeliveryCompletion>,
     delivery: AuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    outcome: AuthorityInputDeliveryOutcome,
     fault: AdjudicationFault,
 }
 
@@ -580,7 +580,7 @@ static ADJUDICATION_FAULT: Mutex<Option<ArmedAdjudicationFault>> = Mutex::new(No
 fn arm_adjudication_fault(
     completion: &Arc<PrivateDeliveryCompletion>,
     delivery: AuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    outcome: AuthorityInputDeliveryOutcome,
     fault: AdjudicationFault,
 ) {
     *ADJUDICATION_FAULT.lock().unwrap() = Some(ArmedAdjudicationFault {
@@ -596,7 +596,7 @@ fn arm_adjudication_fault(
 pub(crate) fn before_adjudication(
     completion: &Arc<PrivateDeliveryCompletion>,
     delivery: AuthorityInputDeliveryId,
-    outcome: XAuthorityInputDeliveryOutcome,
+    outcome: AuthorityInputDeliveryOutcome,
 ) {
     // THE FAULT IS TAKEN OUT OF ITS OWN LOCK AND THAT LOCK IS RELEASED BEFORE
     // IT RUNS. What it does takes the recovery ledger, and holding an
@@ -879,9 +879,9 @@ fn focus_leaving_notification_unread(
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -893,7 +893,7 @@ fn focus_leaving_notification_unread(
             .expect("the writer published its own outcome")
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered,
+        AuthorityControlOutcome::Delivered,
         "the focus write actually happened, which is what the unread notification is"
     );
     let ingress = service
@@ -946,7 +946,7 @@ fn blocked_recipient_attempt(
     // original handle so its receipt can be compared against the cell rather
     // than only against a channel message.
     let mut current_cell: Option<Arc<PrivateDeliveryCompletion>> = None;
-    let mut stalling_receipt: Option<XAuthorityClientInputDelivery> = None;
+    let mut stalling_receipt: Option<AuthorityClientInputDelivery> = None;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     'blocking: for round in 0..4_000u64 {
         if std::time::Instant::now() >= deadline {
@@ -982,7 +982,7 @@ fn blocked_recipient_attempt(
                     "{label}: the receipt answers the delivery that was submitted, not another"
                 );
                 let name = format!("{receipt:?}", receipt = receipt.outcome);
-                if receipt.outcome != XAuthorityInputDeliveryOutcome::Flushed {
+                if receipt.outcome != AuthorityInputDeliveryOutcome::Flushed {
                     outcomes.push(name);
                     stalled = Some((
                         "an outcome that establishes nothing",
@@ -1018,7 +1018,7 @@ fn blocked_recipient_attempt(
         .unwrap_or_else(|| panic!("{label}: the recipient stopped the writer and was answered: stalled={stalled:?} outcomes={outcomes:?}"));
     assert_eq!(
         stalling_receipt.outcome,
-        XAuthorityInputDeliveryOutcome::TimedOut,
+        AuthorityInputDeliveryOutcome::TimedOut,
         "{label}: the stall is the declared blocked limit expiring: {stalling_receipt:?}"
     );
     assert_eq!(

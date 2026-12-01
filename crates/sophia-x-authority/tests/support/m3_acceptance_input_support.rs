@@ -82,9 +82,9 @@ impl BConnection {
             .unwrap()
             .submit(
                 &service.owner.lease(),
-                XAuthorityClientControlCommand {
+                AuthorityClientControlCommand {
                     client: self.client(),
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(transaction),
                         surface: self.surface,
                     },
@@ -96,7 +96,7 @@ impl BConnection {
                 .unwrap()
                 .acknowledgement
                 .outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         let mut expected = expected_focus_in(self.sequence, self.window);
         expected[1] = detail;
@@ -157,7 +157,7 @@ fn b_flushed(service: &LifecycleService, id: u64, client: AuthorityClientId) -> 
         (
             client,
             AuthorityInputDeliveryId::from_raw(id),
-            XAuthorityInputDeliveryOutcome::Flushed
+            AuthorityInputDeliveryOutcome::Flushed
         )
     );
     json!({"cell":Arc::as_ptr(&cell) as usize,"delivery":id,"client":client.raw(),"outcome":"Flushed"})

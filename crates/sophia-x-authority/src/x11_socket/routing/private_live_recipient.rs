@@ -36,7 +36,7 @@ impl PrivateDeliveryCustody {
         let Some(finalizer) = self.finalizer(recovery, delivery, client) else {
             return;
         };
-        if finalizer.finalize(XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        if finalizer.finalize(AuthorityInputDeliveryOutcome::ClientDisconnected)
             != PrivateAdjudication::Refused
         {
             // Deferred transfers responsibility to the same terminal authority;

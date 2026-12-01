@@ -52,15 +52,15 @@ fn input_recovery_deadline_releases_the_owner_control_barrier() {
         let (control_sender, commands) = sync_channel(4);
         let transaction = TransactionId::from_raw(11);
         let surface = SurfaceId::new(22, 5);
-        let command = sophia_x_authority::XAuthorityClientControlCommand {
+        let command = sophia_protocol::AuthorityClientControlCommand {
             client: sophia_protocol::AuthorityClientId::from_raw(2),
             command: if close {
-                XAuthorityControlCommand::CloseSurface {
+                AuthorityControlCommand::CloseSurface {
                     transaction,
                     surface,
                 }
             } else {
-                XAuthorityControlCommand::FocusSurface {
+                AuthorityControlCommand::FocusSurface {
                     transaction,
                     surface,
                 }

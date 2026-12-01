@@ -968,7 +968,7 @@ fn a_body_serves_an_admitted_delivery_to_real_bytes_and_answers_for_it() {
     });
     let answer = cell.answer().expect("and the delivery is answered for");
     assert_eq!(answer.delivery, AuthorityInputDeliveryId::from_raw(83910));
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert!(
         stopped_by_cancellation(&outcome),
         "the owner's own word, whichever of the two saw the stop: {outcome:?}"

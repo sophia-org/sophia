@@ -8,7 +8,7 @@ mod generated_egress;
 mod timed_present_service;
 #[path = "../../tests/support/timed_present_wire.rs"]
 mod timed_present_wire;
-use crate::XAuthorityControlKind;
+use crate::AuthorityControlKind;
 use sophia_protocol::{DeviceId, Point};
 use std::sync::mpsc::sync_channel;
 

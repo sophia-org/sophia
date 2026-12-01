@@ -120,7 +120,7 @@ fn a_claim_answers_for_every_state_a_record_can_be_in() {
     assert_eq!(
         registry.publish_with(
             fresh,
-            completion_ack(command(22001), XAuthorityControlOutcome::Delivered),
+            completion_ack(command(22001), AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Retained,
         ),
         Ok(ControlPublication::Retained)
@@ -176,7 +176,7 @@ fn a_poisoned_registry_permits_no_effect() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Retained,
         ),
         Ok(ControlPublication::Retained)
@@ -203,7 +203,7 @@ fn a_poisoned_registry_permits_no_effect() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Err(crate::ControlPublicationRefusal::Unavailable)
@@ -267,9 +267,9 @@ fn a_focus_control_that_cannot_claim_disturbs_no_one_elses_focus() {
     private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client: focused,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(25001),
                 surface: focused_surface,
             },
@@ -287,9 +287,9 @@ fn a_focus_control_that_cannot_claim_disturbs_no_one_elses_focus() {
         .registry
         .control_completion()
         .expect("a private instance to install one");
-    let command = XAuthorityClientControlCommand {
+    let command = AuthorityClientControlCommand {
         client: claimant,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(25002),
             surface: claimant_surface,
         },
@@ -451,11 +451,11 @@ fn an_acknowledgement_the_record_refuses_never_reaches_the_receiver() {
         channels
             .send_ack_for(
                 client,
-                XAuthorityControlAck {
-                    kind: XAuthorityControlKind::ConfigureSurface,
+                AuthorityControlAck {
+                    kind: AuthorityControlKind::ConfigureSurface,
                     transaction: TransactionId::from_raw(28999),
                     surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
                 Some(token),
             )
@@ -472,13 +472,13 @@ fn an_acknowledgement_the_record_refuses_never_reaches_the_receiver() {
     channels
         .send_ack_for(
             client,
-            completion_ack(command, XAuthorityControlOutcome::Delivered).acknowledgement,
+            completion_ack(command, AuthorityControlOutcome::Delivered).acknowledgement,
             Some(token),
         )
         .expect("its own outcome publishes");
     assert_eq!(
         acks.try_recv().unwrap().acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
 
     // Retired now, so a duplicate is refused rather than sent again.
@@ -486,7 +486,7 @@ fn an_acknowledgement_the_record_refuses_never_reaches_the_receiver() {
         channels
             .send_ack_for(
                 client,
-                completion_ack(command, XAuthorityControlOutcome::Delivered).acknowledgement,
+                completion_ack(command, AuthorityControlOutcome::Delivered).acknowledgement,
                 Some(token),
             )
             .is_err(),
@@ -505,7 +505,7 @@ fn a_contradicting_outcome_is_refused_before_it_is_sent() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let channels = X11ControlChannels::ClientBound {
@@ -523,7 +523,7 @@ fn a_contradicting_outcome_is_refused_before_it_is_sent() {
         channels
             .send_ack_for(
                 client,
-                completion_ack(command, XAuthorityControlOutcome::Delivered).acknowledgement,
+                completion_ack(command, AuthorityControlOutcome::Delivered).acknowledgement,
                 Some(token),
             )
             .is_err(),
@@ -539,7 +539,7 @@ fn a_contradicting_outcome_is_refused_before_it_is_sent() {
         channels
             .send_ack_for(
                 client,
-                completion_ack(command, XAuthorityControlOutcome::AuthorityRejected).acknowledgement,
+                completion_ack(command, AuthorityControlOutcome::AuthorityRejected).acknowledgement,
                 Some(token),
             )
             .is_err(),
@@ -561,7 +561,7 @@ fn a_contradicting_outcome_is_refused_before_it_is_sent() {
     );
     assert_eq!(
         published[0].acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
 }
 
@@ -703,7 +703,7 @@ fn no_outcome_is_published_for_a_record_its_producer_still_owns() {
     assert_eq!(
         registry.publish_with(
             reservation,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| panic!("a reservation must not reach the emission"),
         ),
         Err(crate::ControlPublicationRefusal::NotAccepted)
@@ -712,7 +712,7 @@ fn no_outcome_is_published_for_a_record_its_producer_still_owns() {
         channels
             .send_ack_for(
                 client,
-                completion_ack(command, XAuthorityControlOutcome::Delivered).acknowledgement,
+                completion_ack(command, AuthorityControlOutcome::Delivered).acknowledgement,
                 Some(reservation),
             )
             .is_err(),
@@ -963,7 +963,7 @@ fn a_registration_lost_while_its_writer_is_there_abandons_nothing() {
     assert_eq!(
         registry.publish_with(
             owed.token,
-            completion_ack(owed.command, XAuthorityControlOutcome::Delivered),
+            completion_ack(owed.command, AuthorityControlOutcome::Delivered),
             |_| panic!("an abandoned operation must not reach the emission"),
         ),
         Err(crate::ControlPublicationRefusal::Abandoned)

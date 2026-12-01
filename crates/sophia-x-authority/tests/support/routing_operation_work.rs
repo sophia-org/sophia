@@ -323,11 +323,11 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         "the writer reached the delivery and settled it"
     );
     assert!(
-        !outcomes.contains(&XAuthorityInputDeliveryOutcome::Flushed),
+        !outcomes.contains(&AuthorityInputDeliveryOutcome::Flushed),
         "a cancelled write is not a flush: {outcomes:?}"
     );
     assert!(
-        !outcomes.contains(&XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        !outcomes.contains(&AuthorityInputDeliveryOutcome::ClientDisconnected),
         "and it is not the recipient's doing: {outcomes:?}"
     );
 }
@@ -514,9 +514,9 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
 
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(43001),
                 surface,
             },
@@ -900,9 +900,9 @@ fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
     private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client: focused,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(46001),
                 surface: focused_surface,
             },
@@ -914,9 +914,9 @@ fn routing_a_focus_change_counts_the_focus_out_it_queues_elsewhere() {
     // record. Routing queues a FocusOut on the first client's writer.
     private
         .control_producer()
-        .submit(&owner_of_durable.lease(), XAuthorityClientControlCommand {
+        .submit(&owner_of_durable.lease(), AuthorityClientControlCommand {
             client: claimant,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(46002),
                 surface: claimant_surface,
             },
@@ -1012,7 +1012,7 @@ fn only_an_operation_being_applied_can_start_work_elsewhere() {
     assert_eq!(
         registry.publish_with(
             reserved,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -1049,7 +1049,7 @@ fn an_answered_operation_is_still_held_while_work_it_started_can_run() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -1099,7 +1099,7 @@ fn a_retried_acknowledgement_does_not_end_work_the_operation_started() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Retained,
         ),
         Ok(ControlPublication::Retained)

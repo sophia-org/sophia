@@ -55,9 +55,9 @@ pub struct XServerFrontendRouteBroker {
     raw_ingress_exposed: Arc<AtomicBool>,
     route_lease_release_sender: SyncSender<AuthorityRouteLeaseRelease>,
     route_lease_release_receiver: Receiver<AuthorityRouteLeaseRelease>,
-    control_sender: SyncSender<XAuthorityClientControlCommand>,
-    control_receiver: Receiver<XAuthorityClientControlCommand>,
-    acknowledgement_receiver: Option<Receiver<XAuthorityClientControlAck>>,
+    control_sender: SyncSender<AuthorityClientControlCommand>,
+    control_receiver: Receiver<AuthorityClientControlCommand>,
+    acknowledgement_receiver: Option<Receiver<AuthorityClientControlAck>>,
     metadata_candidate_receiver: Option<Receiver<AuthorityClientMetadataCandidate>>,
     source_payload_receiver: Option<Receiver<crate::ClipboardSourcePayload>>,
     raster_sender: sophia_wake::SignalSender<sophia_protocol::SurfaceRasterRequirements>,
@@ -148,7 +148,7 @@ impl XServerFrontendRouteCapacities {
 impl XServerFrontendControlRouter {
     pub fn route_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
     ) -> Result<(), XServerFrontendRouteError> {
         match self.registry.route_control(route) {
             Ok(()) => Ok(()),
@@ -257,7 +257,7 @@ impl XServerFrontendRouteBroker {
     /// Engine-owned bounded queue.
     pub fn with_control_ack_sender(
         queue_capacity: NonZeroUsize,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
     ) -> Self {
         Self::with_transports(
             XServerFrontendRouteCapacities::uniform(queue_capacity),
@@ -272,8 +272,8 @@ impl XServerFrontendRouteBroker {
     /// return through Engine-owned queues.
     pub fn with_control_and_input_delivery_senders(
         queue_capacity: NonZeroUsize,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
-        input_delivery_sender: Sender<XAuthorityClientInputDelivery>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
+        input_delivery_sender: Sender<AuthorityClientInputDelivery>,
     ) -> Self {
         Self::with_transports(
             XServerFrontendRouteCapacities::uniform(queue_capacity),
@@ -286,8 +286,8 @@ impl XServerFrontendRouteBroker {
 
     pub fn with_control_and_input_delivery_senders_and_xkb_config(
         queue_capacity: NonZeroUsize,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
-        input_delivery_sender: Sender<XAuthorityClientInputDelivery>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
+        input_delivery_sender: Sender<AuthorityClientInputDelivery>,
         xkb_config: crate::XkbRmlvoConfig,
     ) -> Result<Self, crate::XkbKeyboardError> {
         crate::XkbKeyboardState::new(&xkb_config)?;
@@ -305,8 +305,8 @@ impl XServerFrontendRouteBroker {
 
     pub fn with_route_capacities_and_xkb_config(
         capacities: XServerFrontendRouteCapacities,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
-        input_delivery_sender: Sender<XAuthorityClientInputDelivery>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
+        input_delivery_sender: Sender<AuthorityClientInputDelivery>,
         xkb_config: crate::XkbRmlvoConfig,
     ) -> Result<Self, crate::XkbKeyboardError> {
         crate::XkbKeyboardState::new(&xkb_config)?;
@@ -324,8 +324,8 @@ impl XServerFrontendRouteBroker {
 
     pub fn with_route_capacities_xkb_and_lease_updates(
         capacities: XServerFrontendRouteCapacities,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
-        input_delivery_sender: Sender<XAuthorityClientInputDelivery>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
+        input_delivery_sender: Sender<AuthorityClientInputDelivery>,
         route_lease_update_sender: SyncSender<AuthorityRouteLeaseUpdate>,
         xkb_config: crate::XkbRmlvoConfig,
     ) -> Result<Self, crate::XkbKeyboardError> {
@@ -344,9 +344,9 @@ impl XServerFrontendRouteBroker {
 
     fn with_transports(
         capacities: XServerFrontendRouteCapacities,
-        acknowledgement_sender: SyncSender<XAuthorityClientControlAck>,
-        acknowledgement_receiver: Option<Receiver<XAuthorityClientControlAck>>,
-        input_delivery_sender: Option<Sender<XAuthorityClientInputDelivery>>,
+        acknowledgement_sender: SyncSender<AuthorityClientControlAck>,
+        acknowledgement_receiver: Option<Receiver<AuthorityClientControlAck>>,
+        input_delivery_sender: Option<Sender<AuthorityClientInputDelivery>>,
         route_lease_update_sender: Option<SyncSender<AuthorityRouteLeaseUpdate>>,
     ) -> Self {
         let (input_sender, input_receiver) = sync_channel(capacities.input.get());
@@ -497,7 +497,7 @@ impl XServerFrontendRouteBroker {
         self.route_lease_release_sender.clone()
     }
 
-    pub fn control_sender(&self) -> SyncSender<XAuthorityClientControlCommand> {
+    pub fn control_sender(&self) -> SyncSender<AuthorityClientControlCommand> {
         self.raw_service_ingress.store(true, Ordering::Release);
         self.control_sender.clone()
     }
@@ -533,7 +533,7 @@ impl XServerFrontendRouteBroker {
     pub fn recv_control_ack_timeout(
         &self,
         timeout: Duration,
-    ) -> Result<XAuthorityClientControlAck, RecvTimeoutError> {
+    ) -> Result<AuthorityClientControlAck, RecvTimeoutError> {
         self.acknowledgement_receiver
             .as_ref()
             .ok_or(RecvTimeoutError::Disconnected)?
@@ -824,7 +824,7 @@ impl XServerFrontendRouteBroker {
                         self.registry.send_input_delivery(
                             route.client,
                             route.delivery,
-                            XAuthorityInputDeliveryOutcome::RouteRejected,
+                            AuthorityInputDeliveryOutcome::RouteRejected,
                         )?;
                         match error {
                             XServerFrontendRouteError::UnknownClient { .. }

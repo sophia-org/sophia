@@ -59,7 +59,7 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
     let outcome = produced_outcome(launched, "shared activation receipt");
     let seen = observe_worker(&custody, &registry);
     // All behavioral comparisons follow collection, including failure cases.
-    assert_eq!(focus, (Some(XAuthorityControlOutcome::Delivered),
+    assert_eq!(focus, (Some(AuthorityControlOutcome::Delivered),
         Some(expected_focus_in(sequence, window))));
     assert!(submitted.iter().all(|accepted| *accepted), "{submitted:?}");
     assert_eq!(early_wire, None);
@@ -70,7 +70,7 @@ fn overlapping_releases_join_the_source_receipt_then_flush_in_order_and_allow_re
         Some(expected_chord_event(false, sequence, window, 1, (1 << 8) | (1 << 9))),
         Some(expected_chord_event(false, sequence, window, 2, 1 << 9)),
     ]);
-    assert_eq!(answers, vec![Some(XAuthorityInputDeliveryOutcome::Flushed); 4]);
+    assert_eq!(answers, vec![Some(AuthorityInputDeliveryOutcome::Flushed); 4]);
     assert!(repressed && released, "same grant becomes usable after both proofs");
     assert_eq!(repress, Some(expected_button_event(true, sequence, window, 1)));
     assert_eq!(rerelease, Some(expected_button_event(false, sequence, window, 1)));

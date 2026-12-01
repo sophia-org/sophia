@@ -109,7 +109,7 @@ fn service_motion_and_axis_use_the_original_request_and_reclaim_exact_writer_rec
     assert_eq!(
         focus,
         (
-            Some(XAuthorityControlOutcome::Delivered),
+            Some(AuthorityControlOutcome::Delivered),
             Some(expected_focus_in(sequence, window))
         )
     );
@@ -142,7 +142,7 @@ fn service_motion_and_axis_use_the_original_request_and_reclaim_exact_writer_rec
             answer.map(|a| (a.delivery, a.outcome)),
             Some((
                 AuthorityInputDeliveryId::from_raw(*id),
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             ))
         );
     }

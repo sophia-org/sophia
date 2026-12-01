@@ -497,8 +497,8 @@ pub(super) struct LifecycleService {
     pub(super) access: PrivateProducerAccess,
     pub(super) commands: Option<SyncSender<XServerFrontendServiceCommand>>,
     pub(super) transactions: Receiver<AuthorityObservedTransactionBatch>,
-    pub(super) acks: Receiver<XAuthorityClientControlAck>,
-    pub(super) deliveries: Receiver<XAuthorityClientInputDelivery>,
+    pub(super) acks: Receiver<AuthorityClientControlAck>,
+    pub(super) deliveries: Receiver<AuthorityClientInputDelivery>,
     pub(super) raster: XServerFrontendRasterRouter,
     pub(super) telemetry: SeenTelemetry,
     begin: Option<SyncSender<()>>,
@@ -902,9 +902,9 @@ pub(super) fn focus_window(
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -916,7 +916,7 @@ pub(super) fn focus_window(
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(
         read_event(peer, 3),

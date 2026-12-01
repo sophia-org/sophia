@@ -578,6 +578,6 @@ fn retained_drive_adjudicates_unknown_only_after_its_exact_source_establishes_te
     );
     assert_eq!(
         completion.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected)
     );
 }

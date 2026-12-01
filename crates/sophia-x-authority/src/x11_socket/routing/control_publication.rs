@@ -30,8 +30,8 @@ impl ControlCompletionRegistry {
     pub fn publish_with(
         &self,
         token: ControlCompletionToken,
-        acknowledgement: XAuthorityClientControlAck,
-        publish: impl FnOnce(&XAuthorityClientControlAck) -> ControlPublication,
+        acknowledgement: AuthorityClientControlAck,
+        publish: impl FnOnce(&AuthorityClientControlAck) -> ControlPublication,
     ) -> Result<ControlPublication, ControlPublicationRefusal> {
         if token.origin != self.origin {
             return Err(ControlPublicationRefusal::Foreign);

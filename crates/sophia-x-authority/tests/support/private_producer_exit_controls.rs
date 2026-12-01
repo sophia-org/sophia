@@ -59,9 +59,9 @@ fn review_producers_close_during_loop_exit(channel_lost: bool) {
     let command = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(99502),
                     surface: SurfaceId::new(1, 1),
                 },
@@ -176,9 +176,9 @@ fn review_ordinary_stop_closes_admission_before_reporting_cancellation() {
     let accepted = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(99530),
                     surface,
                 },

@@ -11,7 +11,7 @@ fn service_keyboard_async_thaw_keeps_original_shift_request_and_exact_writer_ord
     let control = launched.access.control_producer(&lease).unwrap();
     let ingress = launched.access.ingress_for(&lease, client_id, DeviceId::from_raw(1)).unwrap();
     assert_eq!(apply_focus(&launched, &control, &mut client, client_id, surface, 997720),
-        (Some(XAuthorityControlOutcome::Delivered), Some(expected_focus_in(sequence, window))));
+        (Some(AuthorityControlOutcome::Delivered), Some(expected_focus_in(sequence, window))));
     key_service_pointer_pair(&launched, &ingress, &mut client, surface, sequence, window, 997721);
 
     // The actual socket connection produces the synchronous grab and reply.
@@ -30,7 +30,7 @@ fn service_keyboard_async_thaw_keeps_original_shift_request_and_exact_writer_ord
     let configured = control.submit(&lease, configure(client_id, surface, 997724)).unwrap();
     assert!(accepted < configured);
     let configuration = ack_for(&launched.acks, 997724).map(|ack| ack.acknowledgement.outcome);
-    assert_eq!(configuration, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(configuration, Some(AuthorityControlOutcome::Delivered));
     assert!(original.answer().is_none());
     assert_eq!(launched.registry.input_authority.lock().unwrap()
         .pointer_query_state(NamespaceId::from_raw(9772)).mask & 1, 0);
@@ -52,8 +52,8 @@ fn service_keyboard_async_thaw_keeps_original_shift_request_and_exact_writer_ord
         "order {:?}; original {original_answer:?}; release {release_answer:?}; submission {released_submission:?}; terminal {:?}; key releases {:?}", outcome.order, outcome.terminal, outcome.key_releases);
     assert_eq!(released_submission, Ok(()));
     assert_eq!(released, Some(expected_key_service_event(sequence + 2, window, 50, false, 1)));
-    assert_eq!(original_answer.unwrap().outcome, XAuthorityInputDeliveryOutcome::Flushed);
-    assert_eq!(release_answer.unwrap().outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(original_answer.unwrap().outcome, AuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(release_answer.unwrap().outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert!(settled, "writer completion alone cannot close the exact native thaw obligation");
     assert!(outcome.execution_inventory_matches && outcome.execution_collected);
 }

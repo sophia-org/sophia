@@ -279,9 +279,9 @@ fn reconcile_initial_session_focus(
         .checked_add(1)
         .ok_or("initial X11 focus transaction exhausted")?;
     session_controls
-        .enqueue(XAuthorityClientControlCommand {
+        .enqueue(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction,
                 surface,
             },
@@ -690,9 +690,9 @@ fn execute_committed_session_actions(
                     "sophia_live_wm schema=1 status=close_routed transaction={} target=surface surface={surface:?} client={client:?}",
                     transaction.raw()
                 );
-                session_controls.enqueue(XAuthorityClientControlCommand {
+                session_controls.enqueue(AuthorityClientControlCommand {
                     client,
-                    command: XAuthorityControlCommand::CloseSurface {
+                    command: AuthorityControlCommand::CloseSurface {
                         transaction,
                         surface,
                     },

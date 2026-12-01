@@ -120,7 +120,7 @@ impl InputRecovery {
         &self,
         state: &mut InputRecoveryState,
         client: AuthorityClientId,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
         rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<(), XServerFrontendRouteError> {
         if let Some(connection) = state.connections.get_mut(&client) {
@@ -147,13 +147,13 @@ impl InputRecovery {
             .collect();
         for delivery in pending {
             let outcome = if Some(delivery) == rejected {
-                XAuthorityInputDeliveryOutcome::RouteRejected
+                AuthorityInputDeliveryOutcome::RouteRejected
             } else {
                 outcome
             };
             self.terminal_locked(
                 state,
-                XAuthorityClientInputDelivery {
+                AuthorityClientInputDelivery {
                     client,
                     delivery,
                     outcome,
@@ -166,7 +166,7 @@ impl InputRecovery {
     fn disconnect(
         &self,
         client: AuthorityClientId,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         self.disconnect_rejecting(client, outcome, None)
     }
@@ -174,7 +174,7 @@ impl InputRecovery {
     fn disconnect_rejecting(
         &self,
         client: AuthorityClientId,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
         rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut state = self
@@ -204,7 +204,7 @@ impl InputRecovery {
         &self,
         client: AuthorityClientId,
         occupant: &Arc<std::sync::OnceLock<PrivateAppliedClientState>>,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
         rejected: Option<AuthorityInputDeliveryId>,
     ) -> Result<bool, XServerFrontendRouteError> {
         let mut state = self

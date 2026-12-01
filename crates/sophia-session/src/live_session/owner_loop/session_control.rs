@@ -64,8 +64,8 @@ macro_rules! service_session_controls {
                     layout.retire_stale_control(completion.key);
                     let current_focus = session_controls.focus_control_is_current(completion.key)
                         && failure != crate::session_control::SessionControlFailure::Rejected(
-                            sophia_x_authority::XAuthorityControlOutcome::Superseded);
-                    if completion.key.kind == XAuthorityControlKind::FocusSurface && current_focus {
+                            sophia_protocol::AuthorityControlOutcome::Superseded);
+                    if completion.key.kind == AuthorityControlKind::FocusSurface && current_focus {
                         // This exact target can no longer receive focus.
                         // Retire its claims even if destruction is still queued;
                         // no newer target or successful-focus state is changed.
@@ -113,7 +113,7 @@ macro_rules! service_session_controls {
                 );
                 return Err(failure.into());
             }
-            if completion.key.kind == XAuthorityControlKind::FocusSurface
+            if completion.key.kind == AuthorityControlKind::FocusSurface
                 && session_controls.focus_control_is_current(completion.key)
                 && focus.focused_surface(seat) == Some(completion.key.surface)
             {
@@ -135,7 +135,7 @@ macro_rules! service_session_controls {
                     completion.key.surface.index(), completion.key.surface.generation(), completion.key.transaction.raw()
                 );
             }
-            if completion.key.kind == XAuthorityControlKind::ConfigureSurface
+            if completion.key.kind == AuthorityControlKind::ConfigureSurface
             {
                 crate::session_println!(
                     "sophia_live_surface_geometry schema=1 status=frontend_configured transaction={} surface={}",
@@ -143,7 +143,7 @@ macro_rules! service_session_controls {
                     completion.key.surface.index(),
                 );
             }
-            if completion.key.kind == XAuthorityControlKind::SetPresentationState
+            if completion.key.kind == AuthorityControlKind::SetPresentationState
                 && layout.acknowledge_presentation_control(
                     completion.key.transaction,
                     completion.key.surface,
@@ -155,7 +155,7 @@ macro_rules! service_session_controls {
                     completion.key.surface.index(),
                 );
             }
-            if completion.key.kind == XAuthorityControlKind::ConfigureSurface
+            if completion.key.kind == AuthorityControlKind::ConfigureSurface
                 && layout.layout_epochs.acknowledge_recovery_configure(
                     completion.key.transaction,
                     completion.key.surface,
@@ -167,7 +167,7 @@ macro_rules! service_session_controls {
                     completion.key.surface.index(),
                 );
             }
-            if completion.key.kind == XAuthorityControlKind::AdmitSurface {
+            if completion.key.kind == AuthorityControlKind::AdmitSurface {
                 let acknowledged = layout.acknowledge_admission_control(
                     completion.key.transaction,
                     completion.key.surface,
@@ -524,9 +524,9 @@ macro_rules! reconcile_pending_wm_focus {
                             .ok_or("WM focus has no X11 client route")?;
                         session_controls
                             .enqueue(
-                                XAuthorityClientControlCommand {
+                                AuthorityClientControlCommand {
                                     client,
-                                    command: XAuthorityControlCommand::FocusSurface {
+                                    command: AuthorityControlCommand::FocusSurface {
                                         transaction,
                                         surface,
                                     },
@@ -647,9 +647,9 @@ macro_rules! apply_wm_commit_result {
             flush_client_keys!(surface, "clear_focus");
             session_controls
                 .enqueue(
-                    XAuthorityClientControlCommand {
+                    AuthorityClientControlCommand {
                         client,
-                        command: XAuthorityControlCommand::ClearFocus {
+                        command: AuthorityControlCommand::ClearFocus {
                             transaction,
                             surface,
                         },

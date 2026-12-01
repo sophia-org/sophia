@@ -63,7 +63,7 @@ fn d_ready_before_exposure() {
         .unwrap()
         .answer()
         .unwrap();
-    assert_ne!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_ne!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert!(
         ingress
             .submit(
@@ -442,7 +442,7 @@ fn d_service_exit() {
             delivered.delivery,
             AuthorityInputDeliveryId::from_raw(11051)
         );
-        assert_eq!(delivered.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+        assert_eq!(delivered.outcome, AuthorityInputDeliveryOutcome::Flushed);
         let identity = custody_identity(&custody);
         let admission = pause_after_admission_closed(&service.registry);
         let frame =

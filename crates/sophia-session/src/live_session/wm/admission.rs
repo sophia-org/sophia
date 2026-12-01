@@ -1,6 +1,6 @@
 struct LiveSurfaceControlStage {
     admission_owned: bool,
-    command: Option<XAuthorityControlCommand>,
+    command: Option<AuthorityControlCommand>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -178,7 +178,7 @@ impl PersistentLiveLayout {
                 }
                 LiveSurfaceControlStage {
                     admission_owned: true,
-                    command: Some(XAuthorityControlCommand::AdmitSurface {
+                    command: Some(AuthorityControlCommand::AdmitSurface {
                         transaction,
                         surface,
                         geometry,
@@ -191,7 +191,7 @@ impl PersistentLiveLayout {
             },
             AwaitingPixels { .. } | AwaitingRetirement { .. } => LiveSurfaceControlStage {
                 admission_owned: true,
-                command: Some(XAuthorityControlCommand::ConfigureSurface {
+                command: Some(AuthorityControlCommand::ConfigureSurface {
                     transaction,
                     surface,
                     geometry,
@@ -199,7 +199,7 @@ impl PersistentLiveLayout {
             },
             Inactive | Managed => LiveSurfaceControlStage {
                 admission_owned: false,
-                command: Some(XAuthorityControlCommand::ConfigureSurface {
+                command: Some(AuthorityControlCommand::ConfigureSurface {
                     transaction,
                     surface,
                     geometry,

@@ -222,7 +222,7 @@ fn an_established_fact_is_reported_even_when_something_may_have_applied() {
 
     // The recipient's connection ends while the claim is held.
     recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .unwrap();
     assert!(
         receipts.try_recv().is_err(),
@@ -237,7 +237,7 @@ fn an_established_fact_is_reported_even_when_something_may_have_applied() {
         .expect("an established termination is still reported");
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(receipt.client, client);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::ClientDisconnected);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::ClientDisconnected);
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn a_cancellation_deferred_by_binding_under_a_claim_stands_when_nothing_applied(
     let delivery = AuthorityInputDeliveryId::from_raw(1102);
     let (recovery, receipts) = claim_fixture(delivery);
     recovery.register(client, None).unwrap();
-    recovery.disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected).unwrap();
+    recovery.disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected).unwrap();
     assert_eq!(recovery.claim_execution(Some(delivery)), ExecutionClaim::Claimed);
     assert!(!recovery.bind(Some(delivery), client).unwrap());
     assert!(receipts.try_recv().is_err(), "the claim defers this exact binding cancellation");
@@ -258,7 +258,7 @@ fn a_cancellation_deferred_by_binding_under_a_claim_stands_when_nothing_applied(
     let receipt = receipts.try_recv().expect("no application means the deferred cancellation stands");
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(receipt.client, client);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::ClientDisconnected);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::ClientDisconnected);
     recovery.resolve_claim(Some(delivery), false);
     assert!(receipts.try_recv().is_err(), "resolution cannot publish twice");
 }
@@ -307,7 +307,7 @@ fn a_claim_is_given_back_even_when_the_ledger_cannot_be_read() {
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
+        AuthorityInputDeliveryOutcome::EpochRevoked
     );
 }
 
@@ -359,7 +359,7 @@ fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
         .finish(
             AuthorityClientId::from_raw(1),
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::Flushed,
+            AuthorityInputDeliveryOutcome::Flushed,
         )
         .expect("the ledger to be readable");
     assert_eq!(
@@ -367,7 +367,7 @@ fn a_cancellation_cannot_publish_once_the_delivery_may_have_applied() {
             .try_recv()
             .expect("an established outcome to publish")
             .outcome,
-        XAuthorityInputDeliveryOutcome::Flushed,
+        AuthorityInputDeliveryOutcome::Flushed,
         "a writer result is not a denial that the delivery happened, so it \
          publishes"
     );
@@ -437,14 +437,14 @@ fn a_press_that_applied_cannot_be_revoked_afterwards() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     assert_eq!(
         deliveries
             .try_recv()
             .expect("an established recipient fact")
             .outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected
+        AuthorityInputDeliveryOutcome::ClientDisconnected
     );
     drop(registration);
     drop(channels);
@@ -994,7 +994,7 @@ fn private_work_does_not_expire_because_it_waited() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     assert_eq!(
         deliveries

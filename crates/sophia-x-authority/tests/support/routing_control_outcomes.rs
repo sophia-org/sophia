@@ -7,10 +7,10 @@
 
 
 #[cfg(unix)]
-fn configure(client: AuthorityClientId, surface: SurfaceId, transaction: u64) -> XAuthorityClientControlCommand {
-    XAuthorityClientControlCommand {
+fn configure(client: AuthorityClientId, surface: SurfaceId, transaction: u64) -> AuthorityClientControlCommand {
+    AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::ConfigureSurface {
+        command: AuthorityControlCommand::ConfigureSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
             geometry: Rect {
@@ -79,11 +79,11 @@ fn a_control_credit_is_released_exactly_once_when_its_outcome_is_recorded() {
     writer
         .send_ack_for(
             client,
-            XAuthorityControlAck {
+            AuthorityControlAck {
                 kind: command.kind(),
                 transaction: command.transaction(),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
             completion,
         )
@@ -182,13 +182,13 @@ fn an_owed_outcome_is_not_given_up_as_though_it_were_unexecuted() {
     assert_eq!(
         registry.publish_with(
             token,
-            XAuthorityClientControlAck {
+            AuthorityClientControlAck {
                 client,
-                acknowledgement: XAuthorityControlAck {
-                    kind: XAuthorityControlKind::ConfigureSurface,
+                acknowledgement: AuthorityControlAck {
+                    kind: AuthorityControlKind::ConfigureSurface,
                     transaction: TransactionId::from_raw(16001),
                     surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
             },
             |_| ControlPublication::Retained,
@@ -236,13 +236,13 @@ fn a_poisoned_registry_answers_for_nothing_and_frees_nothing() {
     assert_eq!(
         registry.publish_with(
             token,
-            XAuthorityClientControlAck {
+            AuthorityClientControlAck {
                 client,
-                acknowledgement: XAuthorityControlAck {
-                    kind: XAuthorityControlKind::ConfigureSurface,
+                acknowledgement: AuthorityControlAck {
+                    kind: AuthorityControlKind::ConfigureSurface,
                     transaction: TransactionId::from_raw(17002),
                     surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
             },
             |_| ControlPublication::Retained,
@@ -346,7 +346,7 @@ fn a_rejected_control_leaves_no_record_behind_to_answer_again() {
             .expect("the rejection")
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::AuthorityRejected
+        AuthorityControlOutcome::AuthorityRejected
     );
     assert_eq!(
         report.outstanding_control().expect("a readable registry"),
@@ -469,13 +469,13 @@ fn a_recorded_outcome_is_republished_once_the_channel_drains() {
 
     // Prefill the only slot, then let the writer apply and answer.
     acknowledgements
-        .try_send(XAuthorityClientControlAck {
+        .try_send(AuthorityClientControlAck {
             client,
-            acknowledgement: XAuthorityControlAck {
-                kind: XAuthorityControlKind::ConfigureSurface,
+            acknowledgement: AuthorityControlAck {
+                kind: AuthorityControlKind::ConfigureSurface,
                 transaction: TransactionId::from_raw(1),
                 surface,
-                outcome: XAuthorityControlOutcome::Delivered,
+                outcome: AuthorityControlOutcome::Delivered,
             },
         })
         .expect("the empty slot");
@@ -493,11 +493,11 @@ fn a_recorded_outcome_is_republished_once_the_channel_drains() {
         writer
             .send_ack_for(
                 client,
-                XAuthorityControlAck {
+                AuthorityControlAck {
                     kind: command.kind(),
                     transaction: command.transaction(),
                     surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
                 completion,
             )
@@ -546,7 +546,7 @@ fn a_recorded_outcome_is_republished_once_the_channel_drains() {
 #[cfg(unix)]
 fn accepted(
     registry: &crate::ControlCompletionRegistry,
-    command: XAuthorityClientControlCommand,
+    command: AuthorityClientControlCommand,
 ) -> ControlCompletionToken {
     // A client with a running writer is what a test means by an accepted
     // operation. Registered-and-awaiting-a-spawn is a different state and the
@@ -564,12 +564,12 @@ fn accepted(
 
 #[cfg(unix)]
 fn completion_ack(
-    command: XAuthorityClientControlCommand,
-    outcome: XAuthorityControlOutcome,
-) -> XAuthorityClientControlAck {
-    XAuthorityClientControlAck {
+    command: AuthorityClientControlCommand,
+    outcome: AuthorityControlOutcome,
+) -> AuthorityClientControlAck {
+    AuthorityClientControlAck {
         client: command.client,
-        acknowledgement: XAuthorityControlAck {
+        acknowledgement: AuthorityControlAck {
             kind: command.command.kind(),
             transaction: command.command.transaction(),
             surface: command.command.surface(),
@@ -595,7 +595,7 @@ fn an_acknowledgement_for_another_operation_cannot_settle_this_one() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(theirs, XAuthorityControlOutcome::Delivered),
+            completion_ack(theirs, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Err(crate::ControlPublicationRefusal::NotThisOperation),
@@ -610,7 +610,7 @@ fn an_acknowledgement_for_another_operation_cannot_settle_this_one() {
     assert_eq!(
         registry.publish_with(
             token,
-            completion_ack(mine, XAuthorityControlOutcome::Delivered),
+            completion_ack(mine, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered),
@@ -626,14 +626,14 @@ fn an_established_outcome_is_not_replaced_by_a_later_contradiction() {
         registry.claim_execution(token),
         crate::ControlExecutionClaim::Claimed
     );
-    let established = completion_ack(command, XAuthorityControlOutcome::Delivered);
+    let established = completion_ack(command, AuthorityControlOutcome::Delivered);
     assert_eq!(
         registry.publish_with(token, established, |_| ControlPublication::Retained),
         Ok(ControlPublication::Retained),
     );
 
     // What happened does not become something else later.
-    let contradiction = completion_ack(command, XAuthorityControlOutcome::ClientGone);
+    let contradiction = completion_ack(command, AuthorityControlOutcome::ClientGone);
     assert_eq!(
         registry.publish_with(token, contradiction, |_| ControlPublication::Retained),
         Err(crate::ControlPublicationRefusal::OutcomeAlreadyEstablished),
@@ -684,7 +684,7 @@ fn a_retired_registration_cannot_answer_for_a_later_one() {
     assert_eq!(
         registry.publish_with(
             stale,
-            completion_ack(old, XAuthorityControlOutcome::Delivered),
+            completion_ack(old, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Err(crate::ControlPublicationRefusal::NoLongerHeld),
@@ -783,7 +783,7 @@ fn writer_start(
     state: &X11CoreSocketServerState,
     control: impl Into<sophia_wake::channel::Receiver<X11RoutedControl>>,
     completion: Option<crate::ControlCompletionRegistry>,
-    acknowledgements: SyncSender<XAuthorityClientControlAck>,
+    acknowledgements: SyncSender<AuthorityClientControlAck>,
     client: AuthorityClientId,
     windows: Arc<Mutex<BTreeMap<SurfaceId, XResourceId>>>,
     priority: Arc<AtomicUsize>,
@@ -892,7 +892,7 @@ fn a_writer_applies_a_control_and_its_credit_is_released_once() {
         .recv_timeout(std::time::Duration::from_secs(1))
         .expect("the acknowledgement");
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(71001));
-    assert_eq!(ack.acknowledgement.outcome, XAuthorityControlOutcome::Delivered);
+    assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::Delivered);
     // The effect, not a description of one.
     writer_configure_notify(&mut peer, 80);
     assert_eq!(writer_window_width(&state), 80);
@@ -978,7 +978,7 @@ fn a_claimed_control_is_not_cancelled_out_from_under_its_writer() {
     );
     assert_eq!(
         answered.acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     writer_configure_notify(&mut peer, 80);
     assert_eq!(writer_window_width(&state), 80);
@@ -1007,7 +1007,7 @@ fn a_writer_refused_the_claim_produces_no_effect_and_no_outcome() {
     let unclaimed = accepted(&registry, configure(client, surface, 74002));
 
     let routed = |transaction, surface, completion| X11RoutedControl::Authority {
-        command: XAuthorityControlCommand::ConfigureSurface {
+        command: AuthorityControlCommand::ConfigureSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
             geometry: Rect {
@@ -1054,7 +1054,7 @@ fn a_writer_refused_the_claim_produces_no_effect_and_no_outcome() {
     );
     assert_eq!(
         sentinel.acknowledgement.outcome,
-        XAuthorityControlOutcome::UnknownSurface
+        AuthorityControlOutcome::UnknownSurface
     );
     assert!(writer_join(writer));
 
@@ -1152,7 +1152,7 @@ fn a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied() {
     );
     assert_eq!(
         republished.acknowledgement.outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(private.republish_owed_acknowledgements(), 0);
     assert_eq!(private.reclaim_settled(), 1);

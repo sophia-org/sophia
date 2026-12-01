@@ -3,8 +3,8 @@ fn prepared_runner_fixture() -> (
     PrivateServiceOwner,
     XServerFrontendClientRouteRegistration,
     XServerFrontendClientRouteChannels,
-    Receiver<XAuthorityClientControlAck>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientControlAck>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let client = AuthorityClientId::from_raw(9000);
     let durable = PrivateServiceOwner::established_over(

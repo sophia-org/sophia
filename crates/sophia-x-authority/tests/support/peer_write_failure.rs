@@ -6,7 +6,7 @@ fn peer_failure_writer(
 ) -> (
     X11InputEventWriter,
     Sender<XAuthorityClientInputEvent>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let window = XResourceId::new(0x200001, 1);
     let mut selections = XCoreEventSelectionState::default();
@@ -146,7 +146,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
                     .recv_timeout(Duration::from_secs(2))
                     .unwrap()
                     .outcome,
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             );
         }
         drop(peer); // First selected record after shutdown; no close/write race.
@@ -156,7 +156,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
         assert_eq!(receipt.delivery, AuthorityInputDeliveryId::from_raw(91));
         assert_eq!(
             receipt.outcome,
-            XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            AuthorityInputDeliveryOutcome::ClientDisconnected,
             "{kind}"
         );
         let result = writer.thread.join().unwrap();
@@ -180,7 +180,7 @@ fn peer_write_failure_input_paths_settle_once_without_killing_the_frontend() {
                 .recv_timeout(Duration::from_secs(2))
                 .unwrap()
                 .outcome,
-            XAuthorityInputDeliveryOutcome::Flushed
+            AuthorityInputDeliveryOutcome::Flushed
         );
         let mut header = [0; 32];
         good_peer.read_exact(&mut header).unwrap();

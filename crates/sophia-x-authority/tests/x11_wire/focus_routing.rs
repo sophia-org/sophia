@@ -131,9 +131,9 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
     let focus = |index: usize, transaction: u64| {
         let (client, surface) = routes[index];
         control_sender
-            .send(XAuthorityClientControlCommand {
+            .send(AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -145,7 +145,7 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
         assert_eq!(acknowledgement.client, client);
         assert_eq!(
             acknowledgement.acknowledgement.outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
     };
 
@@ -157,9 +157,9 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
     assert_eq!(read_x_record(&mut first)[0], 1);
 
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: routes[1].0,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(102),
                 surface: routes[1].1,
             },
@@ -174,7 +174,7 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
 
     second
@@ -187,9 +187,9 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
     assert_eq!(read_x_record(&mut second)[0], 1);
 
     control_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: routes[0].0,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(103),
                 surface: routes[0].1,
             },
@@ -205,7 +205,7 @@ fn routed_focus_notifies_both_clients_across_repeated_transitions() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
 
     drop(first);

@@ -173,8 +173,8 @@ pub fn run_x11_core_socket_server_once_session_channels(
     namespace: NamespaceId,
     transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     input_receiver: Receiver<XAuthorityClientInputEvent>,
-    control_receiver: Receiver<XAuthorityClientControlCommand>,
-    control_ack_sender: SyncSender<XAuthorityClientControlAck>,
+    control_receiver: Receiver<AuthorityClientControlCommand>,
+    control_ack_sender: SyncSender<AuthorityClientControlAck>,
 ) -> Result<(), X11SetupSocketError> {
     let listener = bind_x11_core_socket_server(path)?;
     let (mut stream, _) = listener.accept().map_err(|error| {

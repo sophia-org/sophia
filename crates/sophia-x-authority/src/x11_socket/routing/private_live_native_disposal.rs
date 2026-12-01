@@ -30,8 +30,8 @@ impl PrivateDeliveryCustody {
                 self.recipient_termination
                     || matches!(
                         outcome,
-                        XAuthorityInputDeliveryOutcome::Flushed
-                            | XAuthorityInputDeliveryOutcome::ClientDisconnected
+                        AuthorityInputDeliveryOutcome::Flushed
+                            | AuthorityInputDeliveryOutcome::ClientDisconnected
                     )
             })
     }
@@ -71,8 +71,8 @@ impl PrivateTerminalInventory {
                     || matches!(
                         release.custody.outcome_seen,
                         Some(
-                            XAuthorityInputDeliveryOutcome::Flushed
-                                | XAuthorityInputDeliveryOutcome::ClientDisconnected
+                            AuthorityInputDeliveryOutcome::Flushed
+                                | AuthorityInputDeliveryOutcome::ClientDisconnected
                         )
                     ))
         })

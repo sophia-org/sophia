@@ -1166,7 +1166,7 @@ fn a_close_adjudicates_the_queued_admission_before_letting_its_payload_go() {
     assert!(owner.retained_unanswered().is_empty() && owner.retained_foreign().is_empty());
     assert_eq!(
         cell.answer().map(|answer| answer.outcome),
-        Some(XAuthorityInputDeliveryOutcome::ClientDisconnected),
+        Some(AuthorityInputDeliveryOutcome::ClientDisconnected),
         "and the answer is on the admission's own completion"
     );
     // The socket really ended. Read with a deadline: a connection that was

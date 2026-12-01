@@ -67,7 +67,7 @@ fn input_delivery_notifications_do_not_backpressure_x11_writers() {
             .send_delivery(
                 client,
                 Some(AuthorityInputDeliveryId::from_raw(raw)),
-                XAuthorityInputDeliveryOutcome::Flushed,
+                AuthorityInputDeliveryOutcome::Flushed,
             )
             .unwrap();
     }

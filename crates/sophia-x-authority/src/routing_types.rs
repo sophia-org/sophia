@@ -1,7 +1,7 @@
 use sophia_protocol::AuthorityInputDeliveryId;
 use std::sync::mpsc::SyncSender;
 
-use sophia_protocol::{ClientAdmissionId, Rect, SurfaceId, TransactionId};
+use sophia_protocol::{ClientAdmissionId, SurfaceId, TransactionId};
 
 use crate::{AuthorityClientId, AuthorityOutputUpdateOutcome, XResourceId};
 
@@ -111,144 +111,6 @@ pub struct XAuthorityClientInputEvent {
     pub delivery: Option<AuthorityInputDeliveryId>,
 }
 
-/// How one routed input event ended.
-///
-/// `EpochRevoked` is deliberately apart from `RouteRejected`. A security epoch
-/// advance is the session closing its own input boundary -- for a topology
-/// change, a policy change, or a seat handover -- and every event it revokes
-/// was revoked on purpose. `RouteRejected` means this event could not be
-/// routed: no resolvable window, an unmappable button, a client whose queue is
-/// full. The first is the session working; the second is a fault. Collapsing
-/// them cost a live session, which ended because the pointer happened to move
-/// while an output policy change closed the epoch.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityInputDeliveryOutcome {
-    Flushed,
-    TargetGone,
-    EpochRevoked,
-    RouteRejected,
-    WriteFailed,
-    ClientDisconnected,
-    TimedOut,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientInputDelivery {
-    pub client: AuthorityClientId,
-    pub delivery: AuthorityInputDeliveryId,
-    pub outcome: XAuthorityInputDeliveryOutcome,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityControlCommand {
-    PublishMetadataRule {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        rule: sophia_protocol::MetadataDisclosureRule,
-    },
-    AdmitSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        geometry: Rect,
-    },
-    ConfigureSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        geometry: Rect,
-    },
-    SetPresentationState {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        state: sophia_protocol::PolicyPresentationState,
-    },
-    RestorePresentationState {
-        transaction: TransactionId,
-        surface: SurfaceId,
-        state: sophia_protocol::PolicyPresentationState,
-    },
-    FocusSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    ClearFocus {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    CloseSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-    WithdrawSurface {
-        transaction: TransactionId,
-        surface: SurfaceId,
-    },
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum XAuthorityControlKind {
-    PublishMetadataRule,
-    AdmitSurface,
-    ConfigureSurface,
-    SetPresentationState,
-    RestorePresentationState,
-    FocusSurface,
-    ClearFocus,
-    CloseSurface,
-    WithdrawSurface,
-}
-
-impl XAuthorityControlCommand {
-    pub const fn kind(self) -> XAuthorityControlKind {
-        match self {
-            Self::PublishMetadataRule { .. } => XAuthorityControlKind::PublishMetadataRule,
-            Self::AdmitSurface { .. } => XAuthorityControlKind::AdmitSurface,
-            Self::ConfigureSurface { .. } => XAuthorityControlKind::ConfigureSurface,
-            Self::SetPresentationState { .. } => XAuthorityControlKind::SetPresentationState,
-            Self::RestorePresentationState { .. } => {
-                XAuthorityControlKind::RestorePresentationState
-            }
-            Self::FocusSurface { .. } => XAuthorityControlKind::FocusSurface,
-            Self::ClearFocus { .. } => XAuthorityControlKind::ClearFocus,
-            Self::CloseSurface { .. } => XAuthorityControlKind::CloseSurface,
-            Self::WithdrawSurface { .. } => XAuthorityControlKind::WithdrawSurface,
-        }
-    }
-
-    pub const fn transaction(self) -> TransactionId {
-        match self {
-            Self::PublishMetadataRule { transaction, .. }
-            | Self::AdmitSurface { transaction, .. }
-            | Self::ConfigureSurface { transaction, .. }
-            | Self::SetPresentationState { transaction, .. }
-            | Self::RestorePresentationState { transaction, .. }
-            | Self::FocusSurface { transaction, .. }
-            | Self::ClearFocus { transaction, .. }
-            | Self::CloseSurface { transaction, .. }
-            | Self::WithdrawSurface { transaction, .. } => transaction,
-        }
-    }
-
-    pub const fn surface(self) -> SurfaceId {
-        match self {
-            Self::PublishMetadataRule { surface, .. }
-            | Self::AdmitSurface { surface, .. }
-            | Self::ConfigureSurface { surface, .. }
-            | Self::SetPresentationState { surface, .. }
-            | Self::RestorePresentationState { surface, .. }
-            | Self::FocusSurface { surface, .. }
-            | Self::ClearFocus { surface, .. }
-            | Self::CloseSurface { surface, .. }
-            | Self::WithdrawSurface { surface, .. } => surface,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientControlCommand {
-    pub client: AuthorityClientId,
-    pub command: XAuthorityControlCommand,
-}
-
 /// Why an operation could not take responsibility for work queued elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlDependentRefusal {
@@ -264,36 +126,6 @@ pub enum ControlDependentRefusal {
     Exhausted,
     /// The registry cannot be reached, so nothing can be established.
     Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum XAuthorityControlOutcome {
-    Delivered,
-    ClientGone,
-    UnknownSurface,
-    /// The exact focus target exists but is no longer viewable.
-    TargetNotViewable,
-    /// The window admission or issuing client's admission is no longer available.
-    AdmissionWithdrawn,
-    /// A newer focus claim already owns the authority.
-    Superseded,
-    InvalidSize,
-    AuthorityRejected,
-    UnsupportedProtocol,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityControlAck {
-    pub kind: XAuthorityControlKind,
-    pub transaction: TransactionId,
-    pub surface: SurfaceId,
-    pub outcome: XAuthorityControlOutcome,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XAuthorityClientControlAck {
-    pub client: AuthorityClientId,
-    pub acknowledgement: XAuthorityControlAck,
 }
 
 #[derive(Clone, Debug)]

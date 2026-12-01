@@ -219,9 +219,9 @@ fn a_parked_operation_is_handed_to_the_durable_owner_at_shutdown() {
     // A control, parked below by a refused start.
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(9010),
                 surface,
             },
@@ -386,9 +386,9 @@ fn a_parked_control_is_answered_exactly_once_after_shutdown() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(9210),
                 surface,
             },
@@ -591,9 +591,9 @@ fn a_parked_control_whose_registry_is_unreadable_is_kept_whole() {
 
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(9510),
                 surface,
             },
@@ -1065,10 +1065,10 @@ fn an_ordered_press_whose_delivery_ended_does_not_execute() {
         "and it is the one this control submitted"
     );
     let cancelled = cell.answer().expect("the original cancellation was published");
-    assert_eq!(cancelled, XAuthorityClientInputDelivery {
+    assert_eq!(cancelled, AuthorityClientInputDelivery {
         client: AuthorityClientId::from_raw(0),
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+        outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
     });
 
     let turn = private
@@ -1116,8 +1116,8 @@ struct OrderedIngressFixture {
     keyboards: crate::PrivateKeyboards,
     registration: XServerFrontendClientRouteRegistration,
     channels: XServerFrontendClientRouteChannels,
-    _acks: Receiver<XAuthorityClientControlAck>,
-    deliveries: Receiver<XAuthorityClientInputDelivery>,
+    _acks: Receiver<AuthorityClientControlAck>,
+    deliveries: Receiver<AuthorityClientInputDelivery>,
     /// Kept for the same reason, and dropped after the instance that used it.
     _keeper: crate::PrivateServiceOwner,
 }

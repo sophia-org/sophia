@@ -358,16 +358,16 @@ impl XtermTwoClientState {
 }
 
 fn focus_xterm_client(
-    sender: &std::sync::mpsc::SyncSender<XAuthorityClientControlCommand>,
-    acknowledgements: &std::sync::mpsc::Receiver<sophia_x_authority::XAuthorityClientControlAck>,
+    sender: &std::sync::mpsc::SyncSender<AuthorityClientControlCommand>,
+    acknowledgements: &std::sync::mpsc::Receiver<sophia_protocol::AuthorityClientControlAck>,
     client: sophia_protocol::AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let transaction = TransactionId::from_raw(transaction);
-    sender.send(XAuthorityClientControlCommand {
+    sender.send(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction,
             surface,
         },
@@ -376,7 +376,7 @@ fn focus_xterm_client(
     if acknowledgement.client != client
         || acknowledgement.acknowledgement.transaction != transaction
         || acknowledgement.acknowledgement.surface != surface
-        || acknowledgement.acknowledgement.outcome != XAuthorityControlOutcome::Delivered
+        || acknowledgement.acknowledgement.outcome != AuthorityControlOutcome::Delivered
     {
         return Err("two-client xterm focus control was not delivered".into());
     }
@@ -537,7 +537,7 @@ fn send_xterm_text_to_client(
 }
 
 fn wait_for_xterm_input_deliveries(
-    receiver: &std::sync::mpsc::Receiver<sophia_x_authority::XAuthorityClientInputDelivery>,
+    receiver: &std::sync::mpsc::Receiver<sophia_protocol::AuthorityClientInputDelivery>,
     deliveries: &[AuthorityInputDeliveryId],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut pending = deliveries.iter().copied().collect::<BTreeSet<_>>();
@@ -549,7 +549,7 @@ fn wait_for_xterm_input_deliveries(
     while !pending.is_empty() && std::time::Instant::now() < deadline {
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(delivery) if pending.remove(&delivery.delivery) => {
-                if delivery.outcome != XAuthorityInputDeliveryOutcome::Flushed {
+                if delivery.outcome != AuthorityInputDeliveryOutcome::Flushed {
                     return Err(format!(
                         "two-client xterm input delivery failed for client {}: {:?}",
                         delivery.client.raw(),

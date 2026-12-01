@@ -24,7 +24,7 @@ fn route(id: u64, surface: SurfaceId) -> AuthorityRoutedInput {
     }
 }
 
-fn ledger(capacity: usize) -> (InputRecovery, Receiver<XAuthorityClientInputDelivery>) {
+fn ledger(capacity: usize) -> (InputRecovery, Receiver<AuthorityClientInputDelivery>) {
     let (sender, receiver) = channel();
     (
         InputRecovery::new(capacity, Some(sender), Arc::default()),
@@ -58,15 +58,11 @@ fn input_recovery_keeps_absolute_deadline_and_five_second_startup_grace() {
     assert_eq!(expired.len(), 1);
     assert_eq!(expired[0].surface, SurfaceId::new(11, 3));
     let receipt = receipts.try_recv().unwrap();
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::TimedOut);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::TimedOut);
     assert!(recovery.observe(receipt));
     assert!(!recovery.observe(receipt));
     recovery
-        .finish(
-            client,
-            old.delivery,
-            XAuthorityInputDeliveryOutcome::Flushed,
-        )
+        .finish(client, old.delivery, AuthorityInputDeliveryOutcome::Flushed)
         .unwrap();
     assert!(receipts.try_recv().is_err());
 }
@@ -79,10 +75,7 @@ fn input_recovery_cancel_before_routing_cannot_resurrect_or_release_capacity_ear
     assert!(recovery.admit(&old, 1, now));
     recovery.recover(now, true).unwrap();
     let receipt = receipts.try_recv().unwrap();
-    assert_eq!(
-        receipt.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
-    );
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::EpochRevoked);
     assert!(recovery.observe(receipt));
     assert!(!recovery.admit(&route(2, old.request.target_surface), 2, now));
     assert!(!recovery.begin_routing(old.delivery));
@@ -101,7 +94,7 @@ fn input_recovery_wrong_client_duplicate_and_late_receipts_cannot_settle() {
         .finish(
             AuthorityClientId::from_raw(2),
             request.delivery,
-            XAuthorityInputDeliveryOutcome::Flushed,
+            AuthorityInputDeliveryOutcome::Flushed,
         )
         .unwrap();
     assert!(receipts.try_recv().is_err());
@@ -109,11 +102,11 @@ fn input_recovery_wrong_client_duplicate_and_late_receipts_cannot_settle() {
         .finish(
             client,
             request.delivery,
-            XAuthorityInputDeliveryOutcome::Flushed,
+            AuthorityInputDeliveryOutcome::Flushed,
         )
         .unwrap();
     let receipt = receipts.try_recv().unwrap();
-    assert!(!recovery.observe(XAuthorityClientInputDelivery {
+    assert!(!recovery.observe(AuthorityClientInputDelivery {
         client: AuthorityClientId::from_raw(2),
         ..receipt
     }));
@@ -191,7 +184,7 @@ fn input_recovery_disconnect_interrupts_a_blocked_writer_without_its_mutex() {
     assert_eq!(&bytes, b"healthy");
     assert_eq!(
         receipts.try_recv().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::TimedOut
+        AuthorityInputDeliveryOutcome::TimedOut
     );
     assert!(receipts.try_recv().is_err());
 }
@@ -301,11 +294,11 @@ fn input_recovery_writer_exit_settles_current_and_queued_deliveries() {
     assert_eq!(results.len(), 2);
     assert_eq!(
         results[0].outcome,
-        XAuthorityInputDeliveryOutcome::WriteFailed
+        AuthorityInputDeliveryOutcome::WriteFailed
     );
     assert_eq!(
         results[1].outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected
+        AuthorityInputDeliveryOutcome::ClientDisconnected
     );
 }
 
@@ -324,7 +317,7 @@ fn input_recovery_expiration_and_completion_have_one_winner() {
                 .finish(
                     client,
                     request.delivery,
-                    XAuthorityInputDeliveryOutcome::Flushed,
+                    AuthorityInputDeliveryOutcome::Flushed,
                 )
                 .unwrap();
         }
@@ -336,7 +329,7 @@ fn input_recovery_expiration_and_completion_have_one_winner() {
                 .finish(
                     client,
                     request.delivery,
-                    XAuthorityInputDeliveryOutcome::Flushed,
+                    AuthorityInputDeliveryOutcome::Flushed,
                 )
                 .unwrap();
         }
@@ -345,9 +338,9 @@ fn input_recovery_expiration_and_completion_have_one_winner() {
         assert_eq!(
             results[0].outcome,
             if completion_first {
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             } else {
-                XAuthorityInputDeliveryOutcome::TimedOut
+                AuthorityInputDeliveryOutcome::TimedOut
             }
         );
     }

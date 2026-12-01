@@ -70,7 +70,7 @@ fn review_private_deadline_forced_unbound_revoke_still_ends_work() {
     assert_eq!(recovery.recover(Instant::now(), true).unwrap().len(), 1);
     let receipt = f.deliveries.try_recv().unwrap();
     assert_eq!(receipt.delivery, delivery);
-    assert_eq!(receipt.outcome, XAuthorityInputDeliveryOutcome::EpochRevoked);
+    assert_eq!(receipt.outcome, AuthorityInputDeliveryOutcome::EpochRevoked);
     assert_eq!(recovery.claim_execution(Some(delivery)), ExecutionClaim::Ended);
     assert!(f.deliveries.try_recv().is_err());
 }

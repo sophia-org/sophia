@@ -422,7 +422,7 @@ fn a_writer_answers_through_the_one_authority_that_owns_the_answer() {
     // EVERY ACCOUNT AGREES. The cell, the ledger's own ticket, and the
     // ordinary observer.
     let answer = cell.answer().expect("the cell carries the adjudicated answer");
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::Flushed);
     assert_eq!(answer.delivery, delivery);
     assert_eq!(answer.client, client);
     let notified = receipts
@@ -504,8 +504,8 @@ fn two_answerable_capsules(
     PrivateEndpointIdentity,
     InputRecovery,
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (one, two, endpoint) =
         private_native_tests::emissions_for_one_writer_fixture(first, second);
@@ -542,7 +542,7 @@ fn answerable_capsule(
     XAuthorityOrderedDelivery,
     PrivateEndpointIdentity,
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (mut capsule, endpoint) = capsule_and_endpoint(delivery);
     let id = capsule.delivery();
@@ -582,7 +582,7 @@ fn an_adjudication_reports_what_the_authority_did_with_it() {
     // decline is reported as a refusal rather than as a recorded answer.
     let foreign = finalizer_from_held(&recovery, &completion, delivery, other);
     assert_eq!(
-        foreign.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        foreign.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Refused,
         "an answer the authority declined is not an answer it recorded"
     );
@@ -594,18 +594,18 @@ fn an_adjudication_reports_what_the_authority_did_with_it() {
     // The right one is recorded.
     let own = finalizer_from_held(&recovery, &completion, delivery, client);
     assert_eq!(
-        own.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        own.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Answered
     );
     assert_eq!(
         completion.answer().map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
 
     // Asked again, it is already answered -- not refused. A writer told
     // otherwise would hold a finished delivery for ever.
     assert_eq!(
-        own.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        own.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::AlreadyAnswered,
         "an admission that already has its answer owes nothing further"
     );
@@ -632,7 +632,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
         .finish(
             client,
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::EpochRevoked,
+            AuthorityInputDeliveryOutcome::EpochRevoked,
         )
         .expect("the cancellation is offered");
     assert!(
@@ -648,7 +648,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
 
     // THE OFFER IS REJECTED, and the older held cancellation is not its fate.
     assert_eq!(
-        foreign.finalize(XAuthorityInputDeliveryOutcome::Flushed),
+        foreign.finalize(AuthorityInputDeliveryOutcome::Flushed),
         PrivateAdjudication::Refused,
         "a declined offer is refused, whatever else is held for this delivery"
     );
@@ -664,7 +664,7 @@ fn a_rejected_offer_stays_refused_even_when_older_work_is_deferred() {
         .expect("the held cancellation stands once the claim resolves");
     assert_eq!(
         published.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked,
+        AuthorityInputDeliveryOutcome::EpochRevoked,
         "the rejected Flushed never displaced it"
     );
     assert_eq!(published.client, client);
@@ -767,7 +767,7 @@ fn a_recipient_that_will_not_take_its_bytes_ends_the_connection_before_returning
     };
     assert_eq!(
         outcome,
-        XAuthorityInputDeliveryOutcome::WriteFailed,
+        AuthorityInputDeliveryOutcome::WriteFailed,
         "a send that failed is a writer fact, not a recipient settlement"
     );
     assert!(

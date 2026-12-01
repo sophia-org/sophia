@@ -1055,13 +1055,13 @@ fn an_instrument_recognises_its_admission_after_the_ticket_is_pruned() {
     // about the handover changes: the capsule and the custody still carry the
     // cell this admission minted.
     recovery
-        .finish(f.client, Some(id), XAuthorityInputDeliveryOutcome::WriteFailed)
+        .finish(f.client, Some(id), AuthorityInputDeliveryOutcome::WriteFailed)
         .unwrap();
     let answer = original
         .answer()
         .expect("the original admission owns the established answer");
     assert_eq!(answer.delivery, id);
-    assert_eq!(answer.outcome, XAuthorityInputDeliveryOutcome::WriteFailed);
+    assert_eq!(answer.outcome, AuthorityInputDeliveryOutcome::WriteFailed);
     assert!(
         recovery.observe(answer),
         "an ordinary observer consumes and prunes the exact answered ticket"

@@ -47,7 +47,7 @@ impl XServerFrontendRouteRegistry {
             self.send_input_delivery(
                 deferred.client,
                 deferred.route.delivery,
-                XAuthorityInputDeliveryOutcome::EpochRevoked,
+                AuthorityInputDeliveryOutcome::EpochRevoked,
             )?;
         }
         Ok(count)
@@ -107,7 +107,7 @@ impl XServerFrontendRouteRegistry {
             self.send_input_delivery(
                 deferred.client,
                 deferred.route.delivery,
-                XAuthorityInputDeliveryOutcome::EpochRevoked,
+                AuthorityInputDeliveryOutcome::EpochRevoked,
             )?;
         }
         Ok(count)
@@ -180,7 +180,7 @@ impl XServerFrontendRouteRegistry {
                 .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
                 .get(&route.request.target_surface).map_or(AuthorityClientId::from_raw(0), |route| route.client);
             self.send_input_delivery(client, route.delivery,
-                XAuthorityInputDeliveryOutcome::EpochRevoked)?;
+                AuthorityInputDeliveryOutcome::EpochRevoked)?;
             return Ok(());
         }
         if route.mode == AuthorityRoutedInputMode::StateOnly {
@@ -236,7 +236,7 @@ impl XServerFrontendRouteRegistry {
             ;
         let Some(surface_route) = surface_route else {
             return self.send_input_delivery(AuthorityClientId::from_raw(0), route.delivery,
-                XAuthorityInputDeliveryOutcome::TargetGone);
+                AuthorityInputDeliveryOutcome::TargetGone);
         };
         if self.route_is_frozen(&route, surface_route.namespace)? {
             let mut frozen = self
@@ -249,7 +249,7 @@ impl XServerFrontendRouteRegistry {
                 self.send_input_delivery(
                     surface_route.client,
                     route.delivery,
-                    XAuthorityInputDeliveryOutcome::RouteRejected,
+                    AuthorityInputDeliveryOutcome::RouteRejected,
                 )?;
                 return Err(XServerFrontendRouteError::ClientQueueFull {
                     client: surface_route.client,
@@ -309,7 +309,7 @@ impl XServerFrontendRouteRegistry {
                     return self.send_input_delivery(
                         client,
                         route.delivery,
-                        XAuthorityInputDeliveryOutcome::RouteRejected,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
                     );
                 };
                 client = resolved.client;
@@ -428,7 +428,7 @@ impl XServerFrontendRouteRegistry {
                     return self.send_input_delivery(
                         client,
                         route.delivery,
-                        XAuthorityInputDeliveryOutcome::RouteRejected,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
                     );
                 };
                 self.input_authority
@@ -441,7 +441,7 @@ impl XServerFrontendRouteRegistry {
                     return self.send_input_delivery(
                         client,
                         route.delivery,
-                        XAuthorityInputDeliveryOutcome::Flushed,
+                        AuthorityInputDeliveryOutcome::Flushed,
                     );
                 };
                 let state = mapped.state_before;
@@ -641,7 +641,7 @@ impl XServerFrontendRouteRegistry {
                     return self.send_input_delivery(
                         client,
                         route.delivery,
-                        XAuthorityInputDeliveryOutcome::RouteRejected,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
                     );
                 };
                 let state = self
@@ -688,7 +688,7 @@ impl XServerFrontendRouteRegistry {
                     self.send_input_delivery(
                         client,
                         route.delivery,
-                        XAuthorityInputDeliveryOutcome::RouteRejected,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
                     )?;
                     return Err(error);
                 }
@@ -713,7 +713,7 @@ impl XServerFrontendRouteRegistry {
                 return self.send_input_delivery(
                     client,
                     route.delivery,
-                    XAuthorityInputDeliveryOutcome::RouteRejected,
+                    AuthorityInputDeliveryOutcome::RouteRejected,
                 );
             }
         };
@@ -825,7 +825,7 @@ impl XServerFrontendRouteRegistry {
         let ended = self.input_recovery.disconnect_exact(
             stalled.client,
             &stalled.occupant,
-            crate::XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            crate::AuthorityInputDeliveryOutcome::ClientDisconnected,
             None,
         )?;
         tracing::warn!(
@@ -956,7 +956,7 @@ impl XServerFrontendRouteRegistry {
         &self,
         client: AuthorityClientId,
         delivery: Option<AuthorityInputDeliveryId>,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         self.input_recovery.finish(client, delivery, outcome)
     }

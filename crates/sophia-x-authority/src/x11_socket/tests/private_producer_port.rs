@@ -166,9 +166,9 @@ fn a_producer_asked_under_a_foreign_owners_lease_or_for_a_gone_connection_is_ref
     let refused = control
         .submit(
             &foreign,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(96301),
                     surface: SurfaceId::new(1, 1),
                 },
@@ -259,13 +259,13 @@ fn apply_focus(
     client_id: AuthorityClientId,
     surface: SurfaceId,
     transaction: u64,
-) -> (Option<XAuthorityControlOutcome>, Option<[u8; 32]>) {
+) -> (Option<AuthorityControlOutcome>, Option<[u8; 32]>) {
     control
         .submit(
             &launched.owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -336,7 +336,7 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
     let outcome = produced_outcome(launched, "two connections");
     let seen_1 = observe_worker(&custody_1, &registry);
     let seen_2 = observe_worker(&custody_2, &registry);
-    assert_eq!(focus_2, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus_2, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in_2, Some(expected_focus_in(sequence_2, window_2)));
     assert_eq!(
         on_second,
@@ -349,7 +349,7 @@ fn two_connections_on_one_service_each_receive_only_their_own_presses() {
         Some(expected_button_event(false, sequence_2, window_2, 1)),
         "the second's release on its own wire"
     );
-    assert_eq!(focus_1, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus_1, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in_1, Some(expected_focus_in_from_another_window(sequence_1, window_1)));
     assert_eq!(
         focus_out_2.map(|event| (event[0], u32::from_le_bytes([event[4], event[5], event[6], event[7]]))),
@@ -464,17 +464,17 @@ fn two_origins_each_over_its_own_owner_issue_producers_only_for_their_own_connec
     assert!(crossed_submission.is_ok(), "crossed admission: {crossed_submission:?}");
     assert_eq!(crossed_on_a, None, "the foreign surface is not re-addressed to A's window");
     assert_eq!(crossed_on_b, None, "nothing reaches B's live wire");
-    assert_eq!(crossed_answer, Some(XAuthorityClientInputDelivery {
+    assert_eq!(crossed_answer, Some(AuthorityClientInputDelivery {
         client: id_a,
         delivery: AuthorityInputDeliveryId::from_raw(96520),
-        outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+        outcome: AuthorityInputDeliveryOutcome::RouteRejected,
     }), "A publishes the actual common refusal only to its original admission");
     assert!(exact_crossed_cell && absent_from_b, "the original cell belongs only to A");
     assert_eq!(crossed_cell.answer(), crossed_answer, "collection preserves A's original answer");
     assert_eq!(ports_live, (PrivatePortStanding::Ready, PrivatePortStanding::Ready));
     assert_eq!(frames_live, (PrivateDestructionStanding::NotRequested, PrivateDestructionStanding::NotRequested));
     assert_eq!(writers_live, (true, true), "both wires still had their live connection writers");
-    assert_eq!((focus_a, focus_b), (Some(XAuthorityControlOutcome::Delivered), Some(XAuthorityControlOutcome::Delivered)));
+    assert_eq!((focus_a, focus_b), (Some(AuthorityControlOutcome::Delivered), Some(AuthorityControlOutcome::Delivered)));
     assert_eq!(focus_in_a, Some(expected_focus_in(sequence_a, window_a)));
     assert_eq!(focus_in_b, Some(expected_focus_in(sequence_b, window_b)));
     assert_eq!(on_a, Some(expected_button_event(true, sequence_a, window_a, 1)));

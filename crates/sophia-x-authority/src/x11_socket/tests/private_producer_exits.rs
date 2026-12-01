@@ -137,7 +137,7 @@ fn held_press(
     let lease = launched.owner.lease();
     let control = launched.access.control_producer(&lease).expect("the control producer");
     let (focus, focus_in) = apply_focus(launched, &control, &mut client, client_id, surface, transaction);
-    assert_eq!(focus, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in, Some(expected_focus_in(sequence, window)));
     let ingress = launched
         .access
@@ -403,9 +403,9 @@ fn producers_refuse_during_collection(unwind: bool) {
     let control_while_collecting = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(96131),
                     surface: SurfaceId::new(1, 1),
                 },
@@ -457,7 +457,7 @@ fn a_submission_is_refused_the_moment_the_exit_closes_admission_before_anything_
     let lease = owner.lease();
     let control = launched.access.control_producer(&lease).expect("the control producer");
     let (focus, focus_in) = apply_focus(&launched, &control, &mut client, client_id, surface, 96151);
-    assert_eq!(focus, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus, Some(AuthorityControlOutcome::Delivered));
     assert_eq!(focus_in, Some(expected_focus_in(sequence, window)));
     let ingress = launched
         .access
@@ -495,9 +495,9 @@ fn a_submission_is_refused_the_moment_the_exit_closes_admission_before_anything_
     let refused_control = control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: client_id,
-                command: XAuthorityControlCommand::ClearFocus {
+                command: AuthorityControlCommand::ClearFocus {
                     transaction: TransactionId::from_raw(96153),
                     surface,
                 },

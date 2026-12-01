@@ -214,8 +214,8 @@ struct PreparedOrderedFixture {
     durable: PrivateSettlementOwner,
     registration: XServerFrontendClientRouteRegistration,
     channels: XServerFrontendClientRouteChannels,
-    _acks: Receiver<XAuthorityClientControlAck>,
-    deliveries: Receiver<XAuthorityClientInputDelivery>,
+    _acks: Receiver<AuthorityClientControlAck>,
+    deliveries: Receiver<AuthorityClientInputDelivery>,
     /// The source's own view of this connection's windows, so a control can
     /// change what a fresh resolution would reach.
     selections: Arc<Mutex<XCoreEventSelectionState>>,

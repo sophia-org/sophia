@@ -1005,7 +1005,7 @@ fn a_connections_place_coming_back_answers_nothing_for_an_interrupted_handover()
     assert_eq!(answer.delivery, AuthorityInputDeliveryId::from_raw(84910));
     assert_eq!(
         answer.outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         "the outcome is that the client went, not that anything reached it"
     );
 
@@ -1097,7 +1097,7 @@ fn a_handover_that_unwound_inside_the_gate_keeps_its_place() {
     let answer = cell.answer().expect("the client going is still an outcome");
     assert_eq!(
         answer.outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+        AuthorityInputDeliveryOutcome::ClientDisconnected,
         "answered as the client going, exactly as in the clean case"
     );
     for _ in 0..8 {

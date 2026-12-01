@@ -69,7 +69,7 @@ impl PrivateDeliveryObserver {
     /// consumer cannot free a place by presenting an answer that belongs to a
     /// different delivery -- and it reports separately when it could not be
     /// read at all, which is not a refusal.
-    pub fn observe(&self, receipt: XAuthorityClientInputDelivery) -> PrivateDeliveryObservation {
+    pub fn observe(&self, receipt: AuthorityClientInputDelivery) -> PrivateDeliveryObservation {
         self.recovery.observe_typed(receipt)
     }
 
@@ -82,7 +82,7 @@ impl PrivateDeliveryObserver {
     pub fn settled(
         &self,
         delivery: AuthorityInputDeliveryId,
-    ) -> Option<XAuthorityClientInputDelivery> {
+    ) -> Option<AuthorityClientInputDelivery> {
         self.recovery.settled(delivery)
     }
 

@@ -295,10 +295,10 @@ fn input_stamped_before_a_transition_is_not_delivered_after_it() {
     assert_eq!(channels.input.try_recv(), Err(TryRecvError::Empty));
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         }
     );
 }
@@ -474,10 +474,10 @@ fn the_privileged_apply_clears_every_population_and_reports_them_together() {
     );
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         }
     );
 }
@@ -790,7 +790,7 @@ fn gated_broker_with_grab(
     window: XResourceId,
 ) -> (
     XServerFrontendRouteBroker,
-    std::sync::mpsc::Receiver<XAuthorityClientInputDelivery>,
+    std::sync::mpsc::Receiver<AuthorityClientInputDelivery>,
     impl std::any::Any,
 ) {
     let (control_ack_sender, control_ack_receiver) = sync_channel(4);
@@ -1040,7 +1040,7 @@ fn one_brokers_receipts_cannot_be_delivered_by_another() {
     );
     assert_eq!(
         deliveries.recv().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
+        AuthorityInputDeliveryOutcome::EpochRevoked
     );
 }
 

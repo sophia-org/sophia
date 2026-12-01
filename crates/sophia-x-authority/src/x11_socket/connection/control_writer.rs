@@ -110,11 +110,11 @@ fn spawn_x11_control_writer(
             // operation's real outcome and closes its record.
             channels.send_ack_for(
                 client,
-                XAuthorityControlAck {
+                AuthorityControlAck {
                     kind: $kind,
                     transaction: $transaction,
                     surface: $surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
                 $completion,
             )?;
@@ -243,11 +243,11 @@ fn spawn_x11_control_writer(
             let Some(window) = window else {
                 channels.send_ack_for(
                     client,
-                    XAuthorityControlAck {
+                    AuthorityControlAck {
                         kind,
                         transaction,
                         surface,
-                        outcome: XAuthorityControlOutcome::UnknownSurface,
+                        outcome: AuthorityControlOutcome::UnknownSurface,
                     },
                     completion,
                 )?;
@@ -263,15 +263,15 @@ fn spawn_x11_control_writer(
             };
             let event_sequence = sequence.load(Ordering::Acquire);
             let records = match command {
-                XAuthorityControlCommand::PublishMetadataRule { rule, .. } => {
+                AuthorityControlCommand::PublishMetadataRule { rule, .. } => {
                     if rule.surface != surface {
                         channels.send_ack_for(
                             client,
-                            XAuthorityControlAck {
+                            AuthorityControlAck {
                                 kind,
                                 transaction,
                                 surface,
-                                outcome: XAuthorityControlOutcome::AuthorityRejected,
+                                outcome: AuthorityControlOutcome::AuthorityRejected,
                             },
                             completion,
                         )?;
@@ -326,12 +326,12 @@ fn spawn_x11_control_writer(
                     }
                     Vec::new()
                 }
-                XAuthorityControlCommand::AdmitSurface { geometry, .. } => {
+                AuthorityControlCommand::AdmitSurface { geometry, .. } => {
                     let admitted = lock_x11_control_runtime(&runtime, &control_runtime_pending)?
                         .admit_window_from_engine(namespace, window, geometry)
                         .map_err(|error| match error {
                             crate::XAuthorityRuntimeError::WindowNotViewable =>
-                                XAuthorityControlOutcome::AdmissionWithdrawn,
+                                AuthorityControlOutcome::AdmissionWithdrawn,
                             error => control_runtime_outcome(error),
                         });
                     let geometry = match admitted {
@@ -339,7 +339,7 @@ fn spawn_x11_control_writer(
                         Err(outcome) => {
                             channels.send_ack_for(
                                 client,
-                                XAuthorityControlAck {
+                                AuthorityControlAck {
                                     kind,
                                     transaction,
                                     surface,
@@ -379,7 +379,7 @@ fn spawn_x11_control_writer(
                         control_execution.as_ref(),
                     )?
                 }
-                XAuthorityControlCommand::ConfigureSurface { geometry, .. } => {
+                AuthorityControlCommand::ConfigureSurface { geometry, .. } => {
                     if geometry.is_empty()
                         || geometry.width > i32::from(u16::MAX)
                         || geometry.height > i32::from(u16::MAX)
@@ -390,11 +390,11 @@ fn spawn_x11_control_writer(
                     {
                         channels.send_ack_for(
                             client,
-                            XAuthorityControlAck {
+                            AuthorityControlAck {
                                 kind,
                                 transaction,
                                 surface,
-                                outcome: XAuthorityControlOutcome::InvalidSize,
+                                outcome: AuthorityControlOutcome::InvalidSize,
                             },
                             completion,
                         )?;
@@ -424,7 +424,7 @@ fn spawn_x11_control_writer(
                         Err(error) => {
                             channels.send_ack_for(
                                 client,
-                                XAuthorityControlAck {
+                                AuthorityControlAck {
                                     kind,
                                     transaction,
                                     surface,
@@ -500,8 +500,8 @@ fn spawn_x11_control_writer(
                         )?
                     }
                 }
-                XAuthorityControlCommand::SetPresentationState { state, .. }
-                | XAuthorityControlCommand::RestorePresentationState { state, .. } => {
+                AuthorityControlCommand::SetPresentationState { state, .. }
+                | AuthorityControlCommand::RestorePresentationState { state, .. } => {
                     let mut atoms = atoms
                         .lock()
                         .map_err(|_| X11SetupSocketError::new("X11 atom table lock poisoned"))?;
@@ -520,11 +520,11 @@ fn spawn_x11_control_writer(
                         Err(_) => {
                             channels.send_ack_for(
                                 client,
-                                XAuthorityControlAck {
+                                AuthorityControlAck {
                                     kind,
                                     transaction,
                                     surface,
-                                    outcome: XAuthorityControlOutcome::AuthorityRejected,
+                                    outcome: AuthorityControlOutcome::AuthorityRejected,
                                 },
                                 completion,
                             )?;
@@ -548,7 +548,7 @@ fn spawn_x11_control_writer(
                         control_execution.as_ref(),
                     )?
                 }
-                XAuthorityControlCommand::CloseSurface { .. } => {
+                AuthorityControlCommand::CloseSurface { .. } => {
                     let atoms = atoms
                         .lock()
                         .map_err(|_| X11SetupSocketError::new("X11 atom table lock poisoned"))?;
@@ -617,7 +617,7 @@ fn spawn_x11_control_writer(
                         },
                     )]
                 }
-                XAuthorityControlCommand::FocusSurface { .. } => {
+                AuthorityControlCommand::FocusSurface { .. } => {
                     let (applied, active_windows) = {
                         let mut runtime = lock_x11_control_runtime(&runtime, &control_runtime_pending)?;
                         let applied = x11_apply_focus_change(&mut runtime, namespace, client, &focused_surface_window,
@@ -630,27 +630,27 @@ fn spawn_x11_control_writer(
                     let applied = match applied {
                         Ok(applied) => applied,
                         Err(X11FocusApplyError::Runtime(error)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
+                            channels.send_ack_for(client, AuthorityControlAck {
                                 kind, transaction, surface, outcome: control_runtime_outcome(error),
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::Superseded) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::Superseded,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::Superseded,
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::State(PrivateAppliedRegistryRefusal::MissingAdmission
                             | PrivateAppliedRegistryRefusal::AdmissionClosed)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::AdmissionWithdrawn,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::AdmissionWithdrawn,
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::State(PrivateAppliedRegistryRefusal::ForeignOrigin)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::AuthorityRejected,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::AuthorityRejected,
                             }, completion)?;
                             continue;
                         }
@@ -677,7 +677,7 @@ fn spawn_x11_control_writer(
                         },
                     )?
                 }
-                XAuthorityControlCommand::ClearFocus { .. } => {
+                AuthorityControlCommand::ClearFocus { .. } => {
                     let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
                     let (applied, active_windows) = {
                         let mut runtime = lock_x11_control_runtime(&runtime, &control_runtime_pending)?;
@@ -691,27 +691,27 @@ fn spawn_x11_control_writer(
                     let applied = match applied {
                         Ok(applied) => applied,
                         Err(X11FocusApplyError::Runtime(error)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
+                            channels.send_ack_for(client, AuthorityControlAck {
                                 kind, transaction, surface, outcome: control_runtime_outcome(error),
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::Superseded) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::Superseded,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::Superseded,
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::State(PrivateAppliedRegistryRefusal::MissingAdmission
                             | PrivateAppliedRegistryRefusal::AdmissionClosed)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::AdmissionWithdrawn,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::AdmissionWithdrawn,
                             }, completion)?;
                             continue;
                         }
                         Err(X11FocusApplyError::State(PrivateAppliedRegistryRefusal::ForeignOrigin)) => {
-                            channels.send_ack_for(client, XAuthorityControlAck {
-                                kind, transaction, surface, outcome: XAuthorityControlOutcome::AuthorityRejected,
+                            channels.send_ack_for(client, AuthorityControlAck {
+                                kind, transaction, surface, outcome: AuthorityControlOutcome::AuthorityRejected,
                             }, completion)?;
                             continue;
                         }
@@ -736,7 +736,7 @@ fn spawn_x11_control_writer(
                         },
                     )?
                 }
-                XAuthorityControlCommand::WithdrawSurface { .. } => {
+                AuthorityControlCommand::WithdrawSurface { .. } => {
                     let was_active = match lock_x11_control_runtime(
                         &runtime,
                         &control_runtime_pending,
@@ -747,7 +747,7 @@ fn spawn_x11_control_writer(
                         Err(error) => {
                             channels.send_ack_for(
                                 client,
-                                XAuthorityControlAck {
+                                AuthorityControlAck {
                                     kind,
                                     transaction,
                                     surface,
@@ -793,11 +793,11 @@ fn spawn_x11_control_writer(
             }
             channels.send_ack_for(
                 client,
-                XAuthorityControlAck {
+                AuthorityControlAck {
                     kind,
                     transaction,
                     surface,
-                    outcome: XAuthorityControlOutcome::Delivered,
+                    outcome: AuthorityControlOutcome::Delivered,
                 },
                 completion,
             )?;
@@ -979,10 +979,10 @@ include!("writers/xi_source.rs");
 
 // Only a runtime's exact missing/not-viewable result proves obsolescence.
 // Other refusals must retain their authority-failure meaning.
-fn control_runtime_outcome(error: crate::XAuthorityRuntimeError) -> XAuthorityControlOutcome {
+fn control_runtime_outcome(error: crate::XAuthorityRuntimeError) -> AuthorityControlOutcome {
     match error {
-        crate::XAuthorityRuntimeError::UnknownResource => XAuthorityControlOutcome::UnknownSurface,
-        crate::XAuthorityRuntimeError::WindowNotViewable => XAuthorityControlOutcome::TargetNotViewable,
-        _ => XAuthorityControlOutcome::AuthorityRejected,
+        crate::XAuthorityRuntimeError::UnknownResource => AuthorityControlOutcome::UnknownSurface,
+        crate::XAuthorityRuntimeError::WindowNotViewable => AuthorityControlOutcome::TargetNotViewable,
+        _ => AuthorityControlOutcome::AuthorityRejected,
     }
 }

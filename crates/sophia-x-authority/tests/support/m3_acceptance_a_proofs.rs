@@ -29,7 +29,7 @@ struct AReleaseReading {
     dispatch: PrivateDispatchPhase,
     attempt: Option<sophia_input_authority::AttemptToken>,
     completion: Option<usize>,
-    answer: Option<XAuthorityInputDeliveryOutcome>,
+    answer: Option<AuthorityInputDeliveryOutcome>,
     endpoint: String,
     grant: String,
 }
@@ -191,7 +191,7 @@ fn a_assert_flushed(cell: &Arc<PrivateDeliveryCompletion>) {
     assert!(waited_for(|| cell.answer().is_some()));
     assert_eq!(
         cell.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
 }
 
@@ -215,7 +215,7 @@ fn a_assert_barrier(
     }
     assert_eq!(
         submitted.1.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     submitted
 }
@@ -329,7 +329,7 @@ fn a_recipient_withheld() -> (Value, Vec<String>) {
     a_assert_flushed(&release);
     assert_eq!(
         blocked.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
         &service, &ingress, &mut peer, surface, sequence, window, 11304,
@@ -404,7 +404,7 @@ fn a_native_withheld_by_overlap() -> (Value, Vec<String>) {
     }
     assert_eq!(
         blocked.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let success = a_repress_after_settlement(
         &service, &ingress, &mut peer, surface, sequence, window, 11316,

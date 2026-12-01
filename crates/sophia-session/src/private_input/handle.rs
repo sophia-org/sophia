@@ -589,17 +589,17 @@ impl PrivateInputHandle {
             .next_transaction()
             .ok_or(PrivateInputControlError::Exhausted)?;
         let surface = action.surface();
-        let command = sophia_x_authority::XAuthorityClientControlCommand {
+        let command = sophia_protocol::AuthorityClientControlCommand {
             client: connection.client,
             command: match action {
                 PrivateInputAction::FocusSurface { surface } => {
-                    sophia_x_authority::XAuthorityControlCommand::FocusSurface {
+                    sophia_protocol::AuthorityControlCommand::FocusSurface {
                         transaction,
                         surface,
                     }
                 }
                 PrivateInputAction::ClearFocus { surface } => {
-                    sophia_x_authority::XAuthorityControlCommand::ClearFocus {
+                    sophia_protocol::AuthorityControlCommand::ClearFocus {
                         transaction,
                         surface,
                     }

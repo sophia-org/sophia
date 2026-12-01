@@ -517,7 +517,7 @@ impl PrivateCleanupRecord {
         match self.input_recovery.disconnect_exact(
             self.client,
             &self.connection_state,
-            XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            AuthorityInputDeliveryOutcome::ClientDisconnected,
             None,
         ) {
             Ok(true) => {}
@@ -591,7 +591,7 @@ impl PrivateCleanupRecord {
             if self
                 .input_recovery
                 .finish(self.client, route.route.delivery,
-                    XAuthorityInputDeliveryOutcome::ClientDisconnected)
+                    AuthorityInputDeliveryOutcome::ClientDisconnected)
                 .is_err()
             {
                 established = false;

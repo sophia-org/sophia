@@ -9,18 +9,18 @@ fn routed_control_discards_another_clients_command_and_labels_its_ack() {
     let surface = SurfaceId::new(44, 1);
     let (command_sender, command_receiver) = sync_channel(2);
     let (ack_sender, ack_receiver) = sync_channel(1);
-    let command = XAuthorityControlCommand::FocusSurface {
+    let command = AuthorityControlCommand::FocusSurface {
         transaction: TransactionId::from_raw(7),
         surface,
     };
     command_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: second,
             command,
         })
         .unwrap();
     command_sender
-        .send(XAuthorityClientControlCommand {
+        .send(AuthorityClientControlCommand {
             client: first,
             command,
         })
@@ -39,16 +39,16 @@ fn routed_control_discards_another_clients_command_and_labels_its_ack() {
         channels.recv_timeout(first).unwrap().authority_command(),
         Some(command)
     );
-    let acknowledgement = XAuthorityControlAck {
+    let acknowledgement = AuthorityControlAck {
         kind: command.kind(),
         transaction: command.transaction(),
         surface: command.surface(),
-        outcome: XAuthorityControlOutcome::Delivered,
+        outcome: AuthorityControlOutcome::Delivered,
     };
     channels.send_ack_for(first, acknowledgement, None).unwrap();
     assert_eq!(
         ack_receiver.recv().unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client: first,
             acknowledgement,
         }
@@ -67,7 +67,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         modifiers_after: 0,
         time_msec: 3,
     });
-    let command = XAuthorityControlCommand::FocusSurface {
+    let command = AuthorityControlCommand::FocusSurface {
         transaction: TransactionId::from_raw(8),
         surface: SurfaceId::new(45, 1),
     };
@@ -92,7 +92,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         .unwrap();
     broker
         .control_sender()
-        .send(XAuthorityClientControlCommand { client, command })
+        .send(AuthorityClientControlCommand { client, command })
         .unwrap();
 
     assert_eq!(broker.route_pending(), Ok(2));
@@ -117,11 +117,11 @@ fn route_broker_delivers_to_the_registered_client_only() {
         channels.control.recv().unwrap().authority_command(),
         Some(command)
     );
-    let acknowledgement = XAuthorityControlAck {
+    let acknowledgement = AuthorityControlAck {
         kind: command.kind(),
         transaction: command.transaction(),
         surface: command.surface(),
-        outcome: XAuthorityControlOutcome::Delivered,
+        outcome: AuthorityControlOutcome::Delivered,
     };
     let channels = X11ControlChannels::ClientBound {
         receiver: channels.control,
@@ -135,7 +135,7 @@ fn route_broker_delivers_to_the_registered_client_only() {
         broker
             .recv_control_ack_timeout(Duration::from_millis(1))
             .unwrap(),
-        XAuthorityClientControlAck {
+        AuthorityClientControlAck {
             client,
             acknowledgement,
         }

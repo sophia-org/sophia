@@ -27,7 +27,7 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
         .unwrap();
     assert_eq!(
         apply_focus(&launched, &control, &mut peer, client, surface, 997840).0,
-        Some(XAuthorityControlOutcome::Delivered)
+        Some(AuthorityControlOutcome::Delivered)
     );
     key_service_pointer_pair(
         &launched, &first, &mut peer, surface, sequence, window, 997841,
@@ -68,7 +68,7 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert!(cells.iter().all(|cell| cell.answer().is_none()));
     let before = launched
@@ -129,7 +129,7 @@ fn service_pointer_async_thaw_keeps_original_motion_axis_cells_and_output_order(
             (answer.delivery, answer.outcome),
             (
                 AuthorityInputDeliveryId::from_raw(id),
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             )
         );
     }

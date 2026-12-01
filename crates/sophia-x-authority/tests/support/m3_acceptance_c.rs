@@ -106,9 +106,9 @@ fn axis_to(
 
 /// The receipt the actual writer published for one delivery.
 fn receipt_for(
-    deliveries: &Receiver<XAuthorityClientInputDelivery>,
+    deliveries: &Receiver<AuthorityClientInputDelivery>,
     delivery: u64,
-) -> XAuthorityInputDeliveryOutcome {
+) -> AuthorityInputDeliveryOutcome {
     let wanted = AuthorityInputDeliveryId::from_raw(delivery);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
@@ -168,7 +168,7 @@ fn press_and_release(
         "the press reached the recipient as its exact decided bytes"
     );
     let press_receipt = receipt_for(&service.deliveries, first_delivery);
-    assert_eq!(press_receipt, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(press_receipt, AuthorityInputDeliveryOutcome::Flushed);
     // A FLUSHED RECEIPT IS NOT A FREED GRANT. The receipt says the bytes went.
     // The grant's one cell is freed later, when the outcome is observed, and
     // the accepted-item credit goes back after that; a release submitted in
@@ -193,7 +193,7 @@ fn press_and_release(
         "the release reached the recipient as its exact decided bytes"
     );
     let release_receipt = receipt_for(&service.deliveries, first_delivery + 1);
-    assert_eq!(release_receipt, XAuthorityInputDeliveryOutcome::Flushed);
+    assert_eq!(release_receipt, AuthorityInputDeliveryOutcome::Flushed);
     // AND THE GRANT IS FREE WHEN THIS RETURNS. Callers submit their next work
     // on it straight away, so what this helper promises is a reusable grant
     // rather than bytes that were received.
@@ -780,7 +780,7 @@ fn c_interrupted_ownership() {
         assert_eq!(read_event(&mut peer, 3), Some(key_bytes));
         assert_eq!(
             receipt_for(&service.deliveries, key),
-            XAuthorityInputDeliveryOutcome::Flushed
+            AuthorityInputDeliveryOutcome::Flushed
         );
         assert!(waited_for(|| store.reserved() == Some(0)));
 
@@ -1331,7 +1331,7 @@ fn c_exact_origin() {
         .collect();
     assert_eq!(
         answers,
-        vec![Some(XAuthorityInputDeliveryOutcome::Flushed); 4],
+        vec![Some(AuthorityInputDeliveryOutcome::Flushed); 4],
         "every half of the shared activation was answered by an actual receipt"
     );
 

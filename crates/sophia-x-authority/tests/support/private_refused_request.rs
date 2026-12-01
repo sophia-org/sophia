@@ -47,10 +47,10 @@ fn actual_refusal_answers_its_original_delivery_and_allows_bounded_grant_reuse()
         private.deliver_one(None, &mut |_, _| Ok(())).unwrap();
         assert_eq!(
             cell.answer(),
-            Some(XAuthorityClientInputDelivery {
+            Some(AuthorityClientInputDelivery {
                 client,
                 delivery: id,
-                outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+                outcome: AuthorityInputDeliveryOutcome::RouteRejected,
             })
         );
         assert_eq!(durable.reserved(), Some(0));
@@ -99,7 +99,7 @@ fn refused_receipt_publication_keeps_the_item_and_retries_only_its_actual_outcom
     assert_eq!(charges, 1);
     assert_eq!(
         cell.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     assert!(private.terminal.undelivered.is_empty());
     assert_eq!(durable.reserved(), Some(0));

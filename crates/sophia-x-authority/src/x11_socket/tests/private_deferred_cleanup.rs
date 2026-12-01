@@ -272,7 +272,7 @@ fn a_stale_visit_after_a_successor_took_the_number_touches_nothing_of_the_succes
     assert!(
         registry
             .input_recovery
-            .disconnect_exact(client, &successor_state, XAuthorityInputDeliveryOutcome::ClientDisconnected, None)
+            .disconnect_exact(client, &successor_state, AuthorityInputDeliveryOutcome::ClientDisconnected, None)
             .is_ok_and(|ours| ours),
         "the successor's recovery entry is still its own to disconnect"
     );

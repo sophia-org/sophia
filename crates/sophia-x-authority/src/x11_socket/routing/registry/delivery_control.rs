@@ -7,7 +7,7 @@
 impl XServerFrontendRouteRegistry {
     fn route_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
     ) -> Result<(), XServerFrontendRouteError> {
         self.route_control_with_completion(route, None)
     }
@@ -101,7 +101,7 @@ impl XServerFrontendRouteRegistry {
     /// miss focus.
     fn route_control_with_completion(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
         completion: Option<ControlCompletionToken>,
     ) -> Result<(), XServerFrontendRouteError> {
         if !self.input_recovery.active(None, route.client) {
@@ -150,17 +150,17 @@ impl XServerFrontendRouteRegistry {
 
     fn acknowledge_stale_control(
         &self,
-        route: XAuthorityClientControlCommand,
+        route: AuthorityClientControlCommand,
     ) -> Result<(), XServerFrontendRouteError> {
         match self
             .acknowledgement_sender
-            .try_send(XAuthorityClientControlAck {
+            .try_send(AuthorityClientControlAck {
                 client: route.client,
-                acknowledgement: XAuthorityControlAck {
+                acknowledgement: AuthorityControlAck {
                     kind: route.command.kind(),
                     transaction: route.command.transaction(),
                     surface: route.command.surface(),
-                    outcome: XAuthorityControlOutcome::ClientGone,
+                    outcome: AuthorityControlOutcome::ClientGone,
                 },
             }) {
             Ok(()) | Err(TrySendError::Disconnected(_)) => Ok(()),

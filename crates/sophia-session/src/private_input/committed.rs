@@ -31,11 +31,9 @@
 //! boundary read again for staging.
 
 use sophia_protocol::AuthorityObservedTransactionBatch;
+use sophia_protocol::{AuthorityClientControlCommand, AuthorityControlKind};
 use sophia_protocol::{Rect, SurfaceId, TransactionId, TransactionOutcome};
-use sophia_x_authority::{
-    AdmissionRefusal, PrivateAdmittedConnection, XAuthorityClientControlCommand,
-    XAuthorityControlKind,
-};
+use sophia_x_authority::{AdmissionRefusal, PrivateAdmittedConnection};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
@@ -82,11 +80,11 @@ struct PrivateInputStagedBatch {
 pub(super) struct PrivateInputBridgeEntry {
     committed_transaction: TransactionId,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     geometry: Option<Rect>,
     connection: PrivateInputConnection,
     transaction: TransactionId,
-    command: XAuthorityClientControlCommand,
+    command: AuthorityClientControlCommand,
 }
 
 /// Every phase of work this service has taken and not yet handed on.
@@ -583,13 +581,13 @@ fn decide(
     live: &[PrivateAdmittedConnection],
     surface: SurfaceId,
     withdrawal: bool,
-) -> Option<(XAuthorityControlKind, PrivateInputConnection)> {
+) -> Option<(AuthorityControlKind, PrivateInputConnection)> {
     if withdrawal {
         // THE ROUTE THAT ADMITTED IT, not one read from the withdrawing batch,
         // which no longer carries it.
         return admitted
             .get(&surface)
-            .map(|connection| (XAuthorityControlKind::WithdrawSurface, *connection));
+            .map(|connection| (AuthorityControlKind::WithdrawSurface, *connection));
     }
     let route = batch
         .surface_routes
@@ -615,9 +613,9 @@ fn decide(
         // A surface whose admission belongs to another connection is a new
         // admission, not a configure of somebody else's window.
         Some(held) if held.admission == connection.admission => {
-            XAuthorityControlKind::ConfigureSurface
+            AuthorityControlKind::ConfigureSurface
         }
-        _ => XAuthorityControlKind::AdmitSurface,
+        _ => AuthorityControlKind::AdmitSurface,
     };
     Some((kind, connection))
 }
@@ -629,11 +627,11 @@ fn decide(
 fn apply_ledger(
     admitted: &mut BTreeMap<SurfaceId, PrivateInputConnection>,
     surface: SurfaceId,
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     connection: PrivateInputConnection,
 ) {
     match kind {
-        XAuthorityControlKind::WithdrawSurface => {
+        AuthorityControlKind::WithdrawSurface => {
             admitted.remove(&surface);
         }
         _ => {
@@ -644,36 +642,36 @@ fn apply_ledger(
 
 /// The command one classified decision is delivered as.
 fn command_for(
-    kind: XAuthorityControlKind,
+    kind: AuthorityControlKind,
     transaction: TransactionId,
     surface: SurfaceId,
     geometry: Option<Rect>,
     connection: PrivateInputConnection,
-) -> Option<XAuthorityClientControlCommand> {
+) -> Option<AuthorityClientControlCommand> {
     let command = match (kind, geometry) {
-        (XAuthorityControlKind::AdmitSurface, Some(geometry)) => {
-            sophia_x_authority::XAuthorityControlCommand::AdmitSurface {
+        (AuthorityControlKind::AdmitSurface, Some(geometry)) => {
+            sophia_protocol::AuthorityControlCommand::AdmitSurface {
                 transaction,
                 surface,
                 geometry,
             }
         }
-        (XAuthorityControlKind::ConfigureSurface, Some(geometry)) => {
-            sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
+        (AuthorityControlKind::ConfigureSurface, Some(geometry)) => {
+            sophia_protocol::AuthorityControlCommand::ConfigureSurface {
                 transaction,
                 surface,
                 geometry,
             }
         }
-        (XAuthorityControlKind::WithdrawSurface, _) => {
-            sophia_x_authority::XAuthorityControlCommand::WithdrawSurface {
+        (AuthorityControlKind::WithdrawSurface, _) => {
+            sophia_protocol::AuthorityControlCommand::WithdrawSurface {
                 transaction,
                 surface,
             }
         }
         _ => return None,
     };
-    Some(XAuthorityClientControlCommand {
+    Some(AuthorityClientControlCommand {
         client: connection.client,
         command,
     })

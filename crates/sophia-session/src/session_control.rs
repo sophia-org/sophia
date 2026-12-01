@@ -3,11 +3,12 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 use std::time::{Duration, Instant};
 
 use sophia_protocol::AuthorityClientId;
-use sophia_protocol::{SurfaceId, TransactionId};
-use sophia_x_authority::{
-    XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlKind,
-    XAuthorityControlOutcome, XServerFrontendControlRouter, XServerFrontendRouteError,
+use sophia_protocol::{
+    AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityControlKind,
+    AuthorityControlOutcome,
 };
+use sophia_protocol::{SurfaceId, TransactionId};
+use sophia_x_authority::{XServerFrontendControlRouter, XServerFrontendRouteError};
 
 pub const SESSION_CONTROL_CAPACITY: usize = 32;
 pub const SESSION_CONTROL_QUEUE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -16,13 +17,13 @@ pub const SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT: Duration = Duration::from_mil
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionControlKey {
     pub client: AuthorityClientId,
-    pub kind: XAuthorityControlKind,
+    pub kind: AuthorityControlKind,
     pub transaction: TransactionId,
     pub surface: SurfaceId,
 }
 
 impl SessionControlKey {
-    pub fn from_command(command: XAuthorityClientControlCommand) -> Self {
+    pub fn from_command(command: AuthorityClientControlCommand) -> Self {
         Self {
             client: command.client,
             kind: command.command.kind(),
@@ -31,7 +32,7 @@ impl SessionControlKey {
         }
     }
 
-    fn from_ack(ack: XAuthorityClientControlAck) -> Self {
+    fn from_ack(ack: AuthorityClientControlAck) -> Self {
         Self {
             client: ack.client,
             kind: ack.acknowledgement.kind,
@@ -43,7 +44,7 @@ impl SessionControlKey {
     fn is_focus(self) -> bool {
         matches!(
             self.kind,
-            XAuthorityControlKind::FocusSurface | XAuthorityControlKind::ClearFocus
+            AuthorityControlKind::FocusSurface | AuthorityControlKind::ClearFocus
         )
     }
 }
@@ -52,7 +53,7 @@ impl SessionControlKey {
 pub enum SessionControlFailure {
     Capacity,
     Duplicate,
-    Rejected(XAuthorityControlOutcome),
+    Rejected(AuthorityControlOutcome),
     TimedOut,
     UnexpectedAcknowledgement,
     Disconnected,
@@ -68,15 +69,15 @@ impl SessionControlFailure {
     pub const fn outcome_code(self) -> &'static str {
         match self {
             Self::Rejected(outcome) => match outcome {
-                XAuthorityControlOutcome::Delivered => "delivered",
-                XAuthorityControlOutcome::ClientGone => "client_gone",
-                XAuthorityControlOutcome::UnknownSurface => "unknown_surface",
-                XAuthorityControlOutcome::TargetNotViewable => "target_not_viewable",
-                XAuthorityControlOutcome::AdmissionWithdrawn => "admission_withdrawn",
-                XAuthorityControlOutcome::Superseded => "superseded",
-                XAuthorityControlOutcome::InvalidSize => "invalid_size",
-                XAuthorityControlOutcome::AuthorityRejected => "authority_rejected",
-                XAuthorityControlOutcome::UnsupportedProtocol => "unsupported_protocol",
+                AuthorityControlOutcome::Delivered => "delivered",
+                AuthorityControlOutcome::ClientGone => "client_gone",
+                AuthorityControlOutcome::UnknownSurface => "unknown_surface",
+                AuthorityControlOutcome::TargetNotViewable => "target_not_viewable",
+                AuthorityControlOutcome::AdmissionWithdrawn => "admission_withdrawn",
+                AuthorityControlOutcome::Superseded => "superseded",
+                AuthorityControlOutcome::InvalidSize => "invalid_size",
+                AuthorityControlOutcome::AuthorityRejected => "authority_rejected",
+                AuthorityControlOutcome::UnsupportedProtocol => "unsupported_protocol",
             },
             _ => "none",
         }
@@ -84,26 +85,26 @@ impl SessionControlFailure {
 
     /// The authority proved this exact command obsolete, without applying it.
     /// Generic authority, size and protocol failures are never stale targets.
-    pub const fn is_stale_target_for(self, kind: XAuthorityControlKind) -> bool {
+    pub const fn is_stale_target_for(self, kind: AuthorityControlKind) -> bool {
         match self {
             Self::ClientDisconnected
             | Self::Rejected(
-                XAuthorityControlOutcome::ClientGone | XAuthorityControlOutcome::UnknownSurface,
+                AuthorityControlOutcome::ClientGone | AuthorityControlOutcome::UnknownSurface,
             ) => true,
-            Self::Rejected(XAuthorityControlOutcome::TargetNotViewable) => {
-                matches!(kind, XAuthorityControlKind::FocusSurface)
+            Self::Rejected(AuthorityControlOutcome::TargetNotViewable) => {
+                matches!(kind, AuthorityControlKind::FocusSurface)
             }
-            Self::Rejected(XAuthorityControlOutcome::AdmissionWithdrawn) => {
+            Self::Rejected(AuthorityControlOutcome::AdmissionWithdrawn) => {
                 matches!(
                     kind,
-                    XAuthorityControlKind::AdmitSurface
-                        | XAuthorityControlKind::FocusSurface
-                        | XAuthorityControlKind::ClearFocus
+                    AuthorityControlKind::AdmitSurface
+                        | AuthorityControlKind::FocusSurface
+                        | AuthorityControlKind::ClearFocus
                 )
             }
-            Self::Rejected(XAuthorityControlOutcome::Superseded) => matches!(
+            Self::Rejected(AuthorityControlOutcome::Superseded) => matches!(
                 kind,
-                XAuthorityControlKind::FocusSurface | XAuthorityControlKind::ClearFocus
+                AuthorityControlKind::FocusSurface | AuthorityControlKind::ClearFocus
             ),
             _ => false,
         }
@@ -172,7 +173,7 @@ impl SessionControlMetrics {
 
 #[derive(Clone, Copy, Debug)]
 struct PendingControl {
-    command: XAuthorityClientControlCommand,
+    command: AuthorityClientControlCommand,
     key: SessionControlKey,
     queued_at: Instant,
     dispatch_eligible_at: Option<Instant>,
@@ -196,15 +197,15 @@ pub struct SessionControlQueue {
 pub trait SessionControlSender {
     fn try_send_control(
         &self,
-        command: XAuthorityClientControlCommand,
-    ) -> Result<(), TrySendError<XAuthorityClientControlCommand>>;
+        command: AuthorityClientControlCommand,
+    ) -> Result<(), TrySendError<AuthorityClientControlCommand>>;
 }
 
-impl SessionControlSender for SyncSender<XAuthorityClientControlCommand> {
+impl SessionControlSender for SyncSender<AuthorityClientControlCommand> {
     fn try_send_control(
         &self,
-        command: XAuthorityClientControlCommand,
-    ) -> Result<(), TrySendError<XAuthorityClientControlCommand>> {
+        command: AuthorityClientControlCommand,
+    ) -> Result<(), TrySendError<AuthorityClientControlCommand>> {
         self.try_send(command)
     }
 }
@@ -212,8 +213,8 @@ impl SessionControlSender for SyncSender<XAuthorityClientControlCommand> {
 impl SessionControlSender for XServerFrontendControlRouter {
     fn try_send_control(
         &self,
-        command: XAuthorityClientControlCommand,
-    ) -> Result<(), TrySendError<XAuthorityClientControlCommand>> {
+        command: AuthorityClientControlCommand,
+    ) -> Result<(), TrySendError<AuthorityClientControlCommand>> {
         match self.route_control(command) {
             Ok(()) => Ok(()),
             Err(XServerFrontendRouteError::ClientQueueFull { .. }) => {
@@ -227,7 +228,7 @@ impl SessionControlSender for XServerFrontendControlRouter {
 impl SessionControlQueue {
     pub fn enqueue(
         &mut self,
-        command: XAuthorityClientControlCommand,
+        command: AuthorityClientControlCommand,
         now: Instant,
     ) -> Result<SessionControlKey, SessionControlFailure> {
         let key = SessionControlKey::from_command(command);
@@ -269,7 +270,7 @@ impl SessionControlQueue {
     pub fn service(
         &mut self,
         sender: &impl SessionControlSender,
-        receiver: &Receiver<XAuthorityClientControlAck>,
+        receiver: &Receiver<AuthorityClientControlAck>,
         now: Instant,
         completions: &mut Vec<SessionControlCompletion>,
     ) -> Result<(), SessionControlFailure> {
@@ -279,7 +280,7 @@ impl SessionControlQueue {
     pub fn service_when(
         &mut self,
         sender: &impl SessionControlSender,
-        receiver: &Receiver<XAuthorityClientControlAck>,
+        receiver: &Receiver<AuthorityClientControlAck>,
         now: Instant,
         completions: &mut Vec<SessionControlCompletion>,
         dispatch_ready: bool,
@@ -379,7 +380,7 @@ impl SessionControlQueue {
     pub fn has_non_configure_pending(&self) -> bool {
         self.pending
             .iter()
-            .any(|pending| pending.key.kind != XAuthorityControlKind::ConfigureSurface)
+            .any(|pending| pending.key.kind != AuthorityControlKind::ConfigureSurface)
     }
 
     /// Late answers must not undo a newer focus request, even for the same surface.
@@ -393,7 +394,7 @@ impl SessionControlQueue {
 
     fn receive_acknowledgements(
         &mut self,
-        receiver: &Receiver<XAuthorityClientControlAck>,
+        receiver: &Receiver<AuthorityClientControlAck>,
         now: Instant,
         completions: &mut Vec<SessionControlCompletion>,
     ) -> Result<(), SessionControlFailure> {
@@ -432,7 +433,7 @@ impl SessionControlQueue {
                 .max_acknowledgement_latency
                 .max(acknowledgement_latency);
             let failure =
-                if acknowledgement.acknowledgement.outcome == XAuthorityControlOutcome::Delivered {
+                if acknowledgement.acknowledgement.outcome == AuthorityControlOutcome::Delivered {
                     self.metrics.delivered += 1;
                     None
                 } else {

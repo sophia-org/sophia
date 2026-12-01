@@ -45,7 +45,7 @@ fn live_endpoint_termination_settles_failed_receipt_without_rewriting_it() {
     let cell = release.completion().unwrap().clone();
     let endpoint = release.native().unwrap().endpoint().clone();
     let failed = cell.answer().unwrap();
-    assert_eq!(failed.outcome, XAuthorityInputDeliveryOutcome::WriteFailed);
+    assert_eq!(failed.outcome, AuthorityInputDeliveryOutcome::WriteFailed);
     assert!(
         !endpoint.ordered_termination(),
         "a receipt is not endpoint authority"
@@ -156,7 +156,7 @@ fn live_termination_keeps_original_pending_capsule_until_its_authority_accepts()
     let _ = private.settle_one_terminated_recipient();
     assert_eq!(
         cell.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected
+        AuthorityInputDeliveryOutcome::ClientDisconnected
     );
     assert!(private.terminal.settling[0].custody.pending.is_none());
     assert!((0..8).any(|_| private.terminal.dispose_live_native_one()));

@@ -177,7 +177,7 @@ struct PrivateDeliveryCustody {
     unadmitted: Option<Arc<PrivateUnadmittedCompletion>>,
     /// The writer's own answer, once there is one, kept apart from what it
     /// settled.
-    outcome_seen: Option<XAuthorityInputDeliveryOutcome>,
+    outcome_seen: Option<AuthorityInputDeliveryOutcome>,
     /// The original endpoint's established termination has independently
     /// supplied the recipient half. The immutable writer outcome is unchanged.
     recipient_termination: bool,
@@ -236,7 +236,7 @@ impl PrivateDeliveryCustody {
     }
 
     /// The writer's own answer, through whichever cell it came.
-    fn writer_outcome(&self) -> Option<XAuthorityInputDeliveryOutcome> {
+    fn writer_outcome(&self) -> Option<AuthorityInputDeliveryOutcome> {
         self.completion
             .as_ref()
             .and_then(|cell| cell.answer())
@@ -402,7 +402,7 @@ impl PrivateSettlingRelease {
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
-    fn outcome_seen(&self) -> Option<XAuthorityInputDeliveryOutcome> {
+    fn outcome_seen(&self) -> Option<AuthorityInputDeliveryOutcome> {
         self.custody.outcome_seen
     }
 
@@ -477,12 +477,12 @@ impl PrivateSettlingRelease {
     /// could be pruned and re-admitted between establishing identity and
     /// reading the outcome.
     #[cfg_attr(not(test), allow(dead_code))] // Controls read the admitted cell directly.
-    fn completion_answer(&self) -> Option<XAuthorityClientInputDelivery> {
+    fn completion_answer(&self) -> Option<AuthorityClientInputDelivery> {
         self.custody.completion.as_ref()?.answer()
     }
 
     /// Keep the writer's own answer, whatever it settled.
-    fn record_outcome(&mut self, outcome: XAuthorityInputDeliveryOutcome) {
+    fn record_outcome(&mut self, outcome: AuthorityInputDeliveryOutcome) {
         self.custody.outcome_seen = Some(outcome);
     }
 

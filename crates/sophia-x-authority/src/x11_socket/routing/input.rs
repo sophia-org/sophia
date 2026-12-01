@@ -60,7 +60,7 @@ enum X11InputEventReceiver {
     Plain(Receiver<XAuthorityInputEvent>),
     Routed {
         receiver: sophia_wake::channel::Receiver<XAuthorityClientInputEvent>,
-        deliveries: Option<Sender<XAuthorityClientInputDelivery>>,
+        deliveries: Option<Sender<AuthorityClientInputDelivery>>,
         recovery: Option<InputRecovery>,
     },
 }
@@ -132,7 +132,7 @@ impl X11InputEventReceiver {
                     // observe its stop flag before it receives again.
                     Ok(route) => {
                         let _ = self.send_delivery(route.client, route.delivery,
-                            XAuthorityInputDeliveryOutcome::RouteRejected);
+                            AuthorityInputDeliveryOutcome::RouteRejected);
                         Err(RecvTimeoutError::Timeout)
                     },
                     Err(error) => Err(error),
@@ -145,7 +145,7 @@ impl X11InputEventReceiver {
         &self,
         client: AuthorityClientId,
         delivery: Option<AuthorityInputDeliveryId>,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> Result<(), X11SetupSocketError> {
         if let Self::Routed { recovery: Some(recovery), .. } = self {
             return recovery.finish(client, delivery, outcome)
@@ -159,7 +159,7 @@ impl X11InputEventReceiver {
         else {
             return Ok(());
         };
-        match sender.send(XAuthorityClientInputDelivery {
+        match sender.send(AuthorityClientInputDelivery {
             client,
             delivery,
             outcome,
@@ -172,15 +172,15 @@ impl X11InputEventReceiver {
 #[cfg(unix)]
 enum X11ControlChannels {
     Routed {
-        receiver: Receiver<XAuthorityClientControlCommand>,
-        acknowledgements: sophia_wake::SignalSender<XAuthorityClientControlAck>,
+        receiver: Receiver<AuthorityClientControlCommand>,
+        acknowledgements: sophia_wake::SignalSender<AuthorityClientControlAck>,
         /// Present only on a private instance, where every accepted control
         /// has a registration waiting for its outcome.
         completion: Option<ControlCompletionRegistry>,
     },
     ClientBound {
         receiver: sophia_wake::channel::Receiver<X11RoutedControl>,
-        acknowledgements: sophia_wake::SignalSender<XAuthorityClientControlAck>,
+        acknowledgements: sophia_wake::SignalSender<AuthorityClientControlAck>,
         completion: Option<ControlCompletionRegistry>,
     },
 }
@@ -244,7 +244,7 @@ impl X11ControlChannels {
     /// Delivered, retained because the channel is full, or not published at
     /// all because the receiver is gone. The last two are different facts and
     /// neither is a delivery.
-    fn emit_ack(&self, acknowledgement: XAuthorityClientControlAck) -> ControlPublication {
+    fn emit_ack(&self, acknowledgement: AuthorityClientControlAck) -> ControlPublication {
         match self {
             Self::Routed {
                 acknowledgements, ..
@@ -319,10 +319,10 @@ impl X11ControlChannels {
     fn send_ack_for(
         &self,
         client: AuthorityClientId,
-        acknowledgement: XAuthorityControlAck,
+        acknowledgement: AuthorityControlAck,
         token: Option<ControlCompletionToken>,
     ) -> Result<(), X11SetupSocketError> {
-        let owned = XAuthorityClientControlAck {
+        let owned = AuthorityClientControlAck {
             client,
             acknowledgement,
         };
@@ -527,7 +527,7 @@ impl XServerFrontendRouteRegistry {
                 self.send_input_delivery(
                     client,
                     delivery,
-                    XAuthorityInputDeliveryOutcome::RouteRejected,
+                    AuthorityInputDeliveryOutcome::RouteRejected,
                 )?;
                 Err(error)
             }
@@ -724,7 +724,7 @@ impl XServerFrontendRouteRegistry {
                 self.send_input_delivery(
                     deferred.client,
                     route.delivery,
-                    XAuthorityInputDeliveryOutcome::RouteRejected,
+                    AuthorityInputDeliveryOutcome::RouteRejected,
                 )?;
                 continue;
             };

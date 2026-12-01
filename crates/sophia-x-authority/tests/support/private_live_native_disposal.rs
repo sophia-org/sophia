@@ -147,7 +147,7 @@ fn repeated_live_native_service(key: bool) {
     assert_eq!(
         apply_focus(&launched, &control, &mut client, client_id, surface, 99620),
         (
-            Some(XAuthorityControlOutcome::Delivered),
+            Some(AuthorityControlOutcome::Delivered),
             Some(expected_focus_in(sequence, window))
         )
     );
@@ -192,7 +192,7 @@ fn repeated_live_native_service(key: bool) {
             assert!(waited_for(|| cell.answer().is_some()));
             assert_eq!(
                 cell.answer().unwrap().outcome,
-                XAuthorityInputDeliveryOutcome::Flushed
+                AuthorityInputDeliveryOutcome::Flushed
             );
             let _ = launched.deliveries.try_iter().count();
         }

@@ -3,14 +3,15 @@ use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
 use sophia_protocol::AuthorityClientId;
+use sophia_protocol::{
+    AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityControlAck,
+    AuthorityControlCommand, AuthorityControlOutcome,
+};
 use sophia_protocol::{Rect, SurfaceId, TransactionId};
 use sophia_session::session_control::{
     SESSION_CONTROL_ACKNOWLEDGEMENT_TIMEOUT, SessionControlFailure, SessionControlQueue,
 };
-use sophia_x_authority::{
-    XAuthorityClientControlAck, XAuthorityClientControlCommand, XAuthorityControlAck,
-    XAuthorityControlCommand, XAuthorityControlOutcome, XServerFrontendRouteBroker,
-};
+use sophia_x_authority::XServerFrontendRouteBroker;
 
 use sophia_session::session_shutdown::{
     SessionLogoutDrainDecision, SessionLogoutDrainState, SessionQuiescence,
@@ -166,10 +167,10 @@ fn quiescence_waits_for_each_accepted_work_domain_without_extending_deadline() {
     );
 }
 
-fn configure(sequence: u64) -> XAuthorityClientControlCommand {
-    XAuthorityClientControlCommand {
+fn configure(sequence: u64) -> AuthorityClientControlCommand {
+    AuthorityClientControlCommand {
         client: AuthorityClientId::from_raw(1),
-        command: XAuthorityControlCommand::ConfigureSurface {
+        command: AuthorityControlCommand::ConfigureSurface {
             transaction: TransactionId::from_raw(sequence),
             surface: SurfaceId::new(7, 1),
             geometry: Rect {
@@ -183,12 +184,12 @@ fn configure(sequence: u64) -> XAuthorityClientControlCommand {
 }
 
 fn acknowledge(
-    command: XAuthorityClientControlCommand,
-    outcome: XAuthorityControlOutcome,
-) -> XAuthorityClientControlAck {
-    XAuthorityClientControlAck {
+    command: AuthorityClientControlCommand,
+    outcome: AuthorityControlOutcome,
+) -> AuthorityClientControlAck {
+    AuthorityClientControlAck {
         client: command.client,
-        acknowledgement: XAuthorityControlAck {
+        acknowledgement: AuthorityControlAck {
             transaction: command.command.transaction(),
             surface: command.command.surface(),
             kind: command.command.kind(),
@@ -283,7 +284,7 @@ fn delayed_ack_and_followup_layout_control_each_hold_quiescence_open() {
             state.decision(turn, with_controls(&queue)),
             SessionQuiescenceDecision::Pending
         );
-        acks.send(acknowledge(command, XAuthorityControlOutcome::Delivered))
+        acks.send(acknowledge(command, AuthorityControlOutcome::Delivered))
             .unwrap();
         queue
             .service(
@@ -343,7 +344,7 @@ fn input_release_barrier_blocks_shutdown_without_extending_quiescence_deadline()
 
 #[test]
 fn missing_acknowledgements_and_rejections_remain_failed_terminal_accounting() {
-    for outcome in [None, Some(XAuthorityControlOutcome::AuthorityRejected)] {
+    for outcome in [None, Some(AuthorityControlOutcome::AuthorityRejected)] {
         let now = Instant::now();
         let (sender, commands) = sync_channel(4);
         let (acks, receiver) = sync_channel(4);
@@ -381,7 +382,7 @@ fn unexpected_acknowledgement_still_fails_service_during_shutdown() {
     let mut completions = Vec::new();
     acks.send(acknowledge(
         configure(99),
-        XAuthorityControlOutcome::Delivered,
+        AuthorityControlOutcome::Delivered,
     ))
     .unwrap();
     assert_eq!(

@@ -37,7 +37,7 @@ struct PrivateAcceptedInputCompletion {
 #[cfg(unix)]
 struct TrackedInputDelivery {
     ticket: XAuthorityInputDeliveryTicket,
-    terminal: Option<XAuthorityClientInputDelivery>,
+    terminal: Option<AuthorityClientInputDelivery>,
     /// This admission's completion, shared with whoever took custody of it.
     completion: Arc<PrivateDeliveryCompletion>,
     observed: bool,
@@ -81,21 +81,21 @@ struct TrackedInputDelivery {
 /// publishable. Conflating the two would leave a delivery whose effect
 /// happened with no way to ever be answered.
 #[cfg(unix)]
-fn cancels_before_the_effect(outcome: XAuthorityInputDeliveryOutcome) -> bool {
+fn cancels_before_the_effect(outcome: AuthorityInputDeliveryOutcome) -> bool {
     match outcome {
         // The epoch withdrew the request, or the route was refused before it
         // was carried. Both say it did not happen.
-        XAuthorityInputDeliveryOutcome::EpochRevoked
-        | XAuthorityInputDeliveryOutcome::RouteRejected
-        | XAuthorityInputDeliveryOutcome::TargetGone => true,
+        AuthorityInputDeliveryOutcome::EpochRevoked
+        | AuthorityInputDeliveryOutcome::RouteRejected
+        | AuthorityInputDeliveryOutcome::TargetGone => true,
         // What became of a delivery that did happen. A deadline passing with
         // no receipt is a statement about the receipt, not a denial of the
         // effect, so it stays available -- otherwise a delivery whose writer
         // never reported could never be answered at all.
-        XAuthorityInputDeliveryOutcome::Flushed
-        | XAuthorityInputDeliveryOutcome::WriteFailed
-        | XAuthorityInputDeliveryOutcome::ClientDisconnected
-        | XAuthorityInputDeliveryOutcome::TimedOut => false,
+        AuthorityInputDeliveryOutcome::Flushed
+        | AuthorityInputDeliveryOutcome::WriteFailed
+        | AuthorityInputDeliveryOutcome::ClientDisconnected
+        | AuthorityInputDeliveryOutcome::TimedOut => false,
     }
 }
 
@@ -110,7 +110,7 @@ fn cancels_before_the_effect(outcome: XAuthorityInputDeliveryOutcome) -> bool {
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy)]
 struct DeferredCancellation {
-    receipt: XAuthorityClientInputDelivery,
+    receipt: AuthorityClientInputDelivery,
     /// What the ticket was bound to when this was deferred. `None` means the
     /// delivery had no recipient, so the receipt names none either.
     bound: Option<AuthorityClientId>,
@@ -132,7 +132,7 @@ struct InputRecovery {
     /// or cleanup authority. Installed before a private frontend is returned.
     watchdog: Arc<std::sync::OnceLock<private_watchdog::PrivateWatchdogRegistrar>>,
     state: Arc<Mutex<InputRecoveryState>>,
-    sender: Option<Sender<XAuthorityClientInputDelivery>>,
+    sender: Option<Sender<AuthorityClientInputDelivery>>,
     capacity: usize,
     // The ordinary compatibility path keeps its admission-age policy. Private
     // execution requires writer-produced transport deadlines instead.
@@ -189,7 +189,7 @@ pub enum RecoveryAdmissionRefusal {
 impl InputRecovery {
     fn new(
         capacity: usize,
-        sender: Option<Sender<XAuthorityClientInputDelivery>>,
+        sender: Option<Sender<AuthorityClientInputDelivery>>,
         authority: Arc<Mutex<crate::XInputAuthorityState>>,
     ) -> Self {
         Self {
@@ -316,7 +316,7 @@ impl InputRecovery {
         completion: &Arc<PrivateDeliveryCompletion>,
         client: AuthorityClientId,
         delivery: AuthorityInputDeliveryId,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> PrivateAdjudication {
         // LABELLED ACCEPTANCE FAULT, TEST BUILDS ONLY, BEFORE THIS TAKES ANY
         // LOCK OF ITS OWN. An acceptance case arms one shot against one exact
@@ -342,7 +342,7 @@ impl InputRecovery {
         completion: &Arc<PrivateDeliveryCompletion>,
         client: AuthorityClientId,
         delivery: AuthorityInputDeliveryId,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> PrivateAdjudication {
         // An admission whose answer this handle already holds is finished,
         // whether or not its ticket still exists. Reporting a refusal here
@@ -365,7 +365,7 @@ impl InputRecovery {
         // any earlier receipt happened to be held on the same delivery.
         match self.terminal_locked(
             &mut state,
-            XAuthorityClientInputDelivery {
+            AuthorityClientInputDelivery {
                 client,
                 delivery,
                 outcome,
@@ -413,7 +413,7 @@ impl InputRecovery {
     fn settled(
         &self,
         id: AuthorityInputDeliveryId,
-    ) -> Option<XAuthorityClientInputDelivery> {
+    ) -> Option<AuthorityClientInputDelivery> {
         self.state.lock().ok()?.tickets.get(&id)?.terminal
     }
 
@@ -580,7 +580,7 @@ impl InputRecovery {
             // The delivery had no recipient when it was cancelled and has one
             // now. Resolving an identity the cancellation left open is not
             // inventing one: the outcome was always this delivery's.
-            (None, Some(client)) => XAuthorityClientInputDelivery {
+            (None, Some(client)) => AuthorityClientInputDelivery {
                 client,
                 ..deferred.receipt
             },
@@ -624,10 +624,10 @@ impl InputRecovery {
         if revoked {
             self.terminal_locked(
                 &mut state,
-                XAuthorityClientInputDelivery {
+                AuthorityClientInputDelivery {
                     client,
                     delivery: id.expect("tracked ID"),
-                    outcome: XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                    outcome: AuthorityInputDeliveryOutcome::ClientDisconnected,
                 },
             );
         }
@@ -662,7 +662,7 @@ impl InputRecovery {
     fn terminal_locked(
         &self,
         state: &mut InputRecoveryState,
-        receipt: XAuthorityClientInputDelivery,
+        receipt: AuthorityClientInputDelivery,
     ) -> PrivateTerminalDisposition {
         if let Some(entry) = state.tickets.get_mut(&receipt.delivery) {
             if entry.terminal.is_some()
@@ -729,7 +729,7 @@ impl InputRecovery {
         &self,
         client: AuthorityClientId,
         id: Option<AuthorityInputDeliveryId>,
-        outcome: XAuthorityInputDeliveryOutcome,
+        outcome: AuthorityInputDeliveryOutcome,
     ) -> Result<(), XServerFrontendRouteError> {
         let Some(delivery) = id else { return Ok(()) };
         let mut state = self
@@ -743,8 +743,8 @@ impl InputRecovery {
         // A route rejected before queue publication keeps its precise failure
         // even if an earlier expanded event caused the connection to close.
         // Revocation can never turn a late writer result into a successful flush.
-        let outcome = if revoked && outcome == XAuthorityInputDeliveryOutcome::Flushed {
-            XAuthorityInputDeliveryOutcome::ClientDisconnected
+        let outcome = if revoked && outcome == AuthorityInputDeliveryOutcome::Flushed {
+            AuthorityInputDeliveryOutcome::ClientDisconnected
         } else {
             outcome
         };
@@ -754,12 +754,12 @@ impl InputRecovery {
                 state.tickets.remove(&delivery);
                 return Ok(());
             }
-        } else if revoked && outcome != XAuthorityInputDeliveryOutcome::RouteRejected {
+        } else if revoked && outcome != AuthorityInputDeliveryOutcome::RouteRejected {
             return Ok(());
         }
         self.terminal_locked(
             &mut state,
-            XAuthorityClientInputDelivery {
+            AuthorityClientInputDelivery {
                 client,
                 delivery,
                 outcome,
@@ -768,7 +768,7 @@ impl InputRecovery {
         Ok(())
     }
 
-    fn observe(&self, receipt: XAuthorityClientInputDelivery) -> bool {
+    fn observe(&self, receipt: AuthorityClientInputDelivery) -> bool {
         self.observe_typed(receipt) == PrivateDeliveryObservation::Observed
     }
 
@@ -782,7 +782,7 @@ impl InputRecovery {
     /// treats a poisoned ledger exactly as it treats a duplicate.
     fn observe_typed(
         &self,
-        receipt: XAuthorityClientInputDelivery,
+        receipt: AuthorityClientInputDelivery,
     ) -> PrivateDeliveryObservation {
         let Ok(mut state) = self.state.lock() else {
             return PrivateDeliveryObservation::Unreadable;
@@ -849,18 +849,18 @@ impl InputRecovery {
                 // withdrawn -- and hides, from anything that classifies by
                 // outcome, that this one denies the delivery happened.
                 let outcome = if force {
-                    XAuthorityInputDeliveryOutcome::EpochRevoked
+                    AuthorityInputDeliveryOutcome::EpochRevoked
                 } else {
-                    XAuthorityInputDeliveryOutcome::TimedOut
+                    AuthorityInputDeliveryOutcome::TimedOut
                 };
                 self.disconnect_locked(&mut state, client, outcome, None)?;
             } else {
                 self.terminal_locked(
                     &mut state,
-                    XAuthorityClientInputDelivery {
+                    AuthorityClientInputDelivery {
                         client: AuthorityClientId::from_raw(0),
                         delivery: ticket.delivery,
-                        outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+                        outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
                     },
                 );
             }
@@ -911,7 +911,7 @@ impl XAuthorityRoutedInputSender {
     ) -> Option<XAuthorityInputDeliveryTicket> {
         self.recovery.ticket(id)
     }
-    pub fn observe_delivery(&self, receipt: XAuthorityClientInputDelivery) -> bool {
+    pub fn observe_delivery(&self, receipt: AuthorityClientInputDelivery) -> bool {
         self.recovery.observe(receipt)
     }
     pub fn recover_input_deliveries(
@@ -926,7 +926,7 @@ impl XAuthorityRoutedInputSender {
         client: AuthorityClientId,
     ) -> Result<(), XServerFrontendRouteError> {
         self.recovery
-            .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+            .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
     }
 }
 
@@ -963,7 +963,7 @@ impl Drop for X11InputWriterRecoveryGuard<'_> {
         {
             let _ = recovery.disconnect(
                 self.client,
-                XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                AuthorityInputDeliveryOutcome::ClientDisconnected,
             );
         }
     }
@@ -978,7 +978,7 @@ struct X11InputDeliveryGuard<'a> {
 }
 #[cfg(unix)]
 impl X11InputDeliveryGuard<'_> {
-    fn finish(&self, outcome: XAuthorityInputDeliveryOutcome) -> Result<(), X11SetupSocketError> {
+    fn finish(&self, outcome: AuthorityInputDeliveryOutcome) -> Result<(), X11SetupSocketError> {
         if !self.settled.replace(true) {
             self.receiver
                 .send_delivery(self.client, self.delivery, outcome)?;
@@ -989,6 +989,6 @@ impl X11InputDeliveryGuard<'_> {
 #[cfg(unix)]
 impl Drop for X11InputDeliveryGuard<'_> {
     fn drop(&mut self) {
-        let _ = self.finish(XAuthorityInputDeliveryOutcome::WriteFailed);
+        let _ = self.finish(AuthorityInputDeliveryOutcome::WriteFailed);
     }
 }

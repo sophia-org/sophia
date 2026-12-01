@@ -134,7 +134,7 @@ impl PrivateDeliveryFinalizer {
     /// answer still owed -- the ledger could not be read, the admission is
     /// gone with no answer, the entry is not the one this finalizer was made
     /// for, or the offer was declined.
-    pub(crate) fn finalize(&self, outcome: XAuthorityInputDeliveryOutcome) -> PrivateAdjudication {
+    pub(crate) fn finalize(&self, outcome: AuthorityInputDeliveryOutcome) -> PrivateAdjudication {
         match (&self.unadmitted, self.delivery) {
             // ANSWERED INTO THE CUSTODY'S OWN CELL, and never refused: a refusal
             // would leave the writer owing an answer for ever, since no
@@ -167,17 +167,17 @@ impl PrivateDeliveryFinalizer {
 #[cfg(unix)]
 #[derive(Debug, Default)]
 pub(crate) struct PrivateUnadmittedCompletion {
-    outcome: std::sync::OnceLock<XAuthorityInputDeliveryOutcome>,
+    outcome: std::sync::OnceLock<AuthorityInputDeliveryOutcome>,
 }
 
 #[cfg(unix)]
 impl PrivateUnadmittedCompletion {
     /// Record the writer's answer; false if one already stands.
-    pub(crate) fn publish(&self, outcome: XAuthorityInputDeliveryOutcome) -> bool {
+    pub(crate) fn publish(&self, outcome: AuthorityInputDeliveryOutcome) -> bool {
         self.outcome.set(outcome).is_ok()
     }
 
-    pub(crate) fn answer(&self) -> Option<XAuthorityInputDeliveryOutcome> {
+    pub(crate) fn answer(&self) -> Option<AuthorityInputDeliveryOutcome> {
         self.outcome.get().copied()
     }
 }
@@ -200,16 +200,16 @@ impl PrivateUnadmittedCompletion {
 #[cfg(unix)]
 #[derive(Debug, Default)]
 pub(crate) struct PrivateDeliveryCompletion {
-    outcome: std::sync::OnceLock<XAuthorityClientInputDelivery>,
+    outcome: std::sync::OnceLock<AuthorityClientInputDelivery>,
 }
 
 #[cfg(unix)]
 impl PrivateDeliveryCompletion {
-    pub(crate) fn publish(&self, receipt: XAuthorityClientInputDelivery) {
+    pub(crate) fn publish(&self, receipt: AuthorityClientInputDelivery) {
         let _ = self.outcome.set(receipt);
     }
 
-    pub(crate) fn answer(&self) -> Option<XAuthorityClientInputDelivery> {
+    pub(crate) fn answer(&self) -> Option<AuthorityClientInputDelivery> {
         self.outcome.get().copied()
     }
 }

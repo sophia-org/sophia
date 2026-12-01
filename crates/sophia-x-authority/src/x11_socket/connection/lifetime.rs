@@ -37,7 +37,7 @@ fn apply_x11_kill_client(
         if let Some(routing) = routing {
             routing
                 .input_recovery
-                .disconnect(owner, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+                .disconnect(owner, AuthorityInputDeliveryOutcome::ClientDisconnected)
                 .map_err(|error| {
                     X11SetupSocketError::new(format!(
                         "failed to kill X11 client {}: {error}",

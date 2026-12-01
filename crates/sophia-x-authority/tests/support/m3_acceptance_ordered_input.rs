@@ -119,7 +119,7 @@ fn b_ordered_input() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert!(cells.iter().all(|cell| cell.answer().is_none()));
     assert!(delivery_cell(&service.registry, 112046).is_none());

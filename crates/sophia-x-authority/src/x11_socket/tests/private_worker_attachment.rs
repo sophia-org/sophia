@@ -86,7 +86,7 @@ fn supplied_capsule(
     XAuthorityOrderedDelivery,
     Arc<PrivateDeliveryCompletion>,
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let endpoint = served_endpoint(custody);
     let client = custody.cleanup_record().client;

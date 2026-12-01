@@ -68,12 +68,12 @@ fn one_drain_visits_no_more_than_its_bound() {
     {
         let mut retained = runtime.retained_receipts.lock().unwrap();
         for index in 0..seeded {
-            retained.push_back(sophia_x_authority::XAuthorityClientInputDelivery {
+            retained.push_back(sophia_protocol::AuthorityClientInputDelivery {
                 client: sophia_protocol::AuthorityClientId::from_raw(1),
                 delivery: sophia_protocol::AuthorityInputDeliveryId::from_raw(
                     u64::try_from(index + 1).unwrap(),
                 ),
-                outcome: sophia_x_authority::XAuthorityInputDeliveryOutcome::Flushed,
+                outcome: sophia_protocol::AuthorityInputDeliveryOutcome::Flushed,
             });
         }
     }

@@ -47,7 +47,7 @@ fn a_poisoned_owner_still_takes_pending_work_from_a_dropping_handle() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -107,7 +107,7 @@ fn a_sweep_that_unwinds_leaves_its_work_owned_and_returnable() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -171,7 +171,7 @@ fn restoring_reaches_through_the_poison_the_interruption_caused() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::with_capacities(2, 2);
@@ -234,7 +234,7 @@ fn an_unreadable_completion_registry_is_not_permission_to_answer() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -293,7 +293,7 @@ fn an_attempt_interrupted_while_emitting_is_not_returned_as_retryable() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();
@@ -410,7 +410,7 @@ fn an_obligation_a_live_record_still_answers_for_is_not_published_here() {
     assert_eq!(
         completion.publish_with(
             token,
-            completion_ack(command, XAuthorityControlOutcome::Delivered),
+            completion_ack(command, AuthorityControlOutcome::Delivered),
             |_| ControlPublication::Delivered,
         ),
         Ok(ControlPublication::Delivered)
@@ -430,7 +430,7 @@ fn a_full_channel_is_congestion_and_the_obligation_survives_it() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::default();

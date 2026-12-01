@@ -281,7 +281,7 @@ fn a_body_ends_on_the_owners_word_when_the_last_sender_disappears() {
     assert_eq!(
         outcome.last,
         Some(PrivateWorkerAsk::Said(X11OrderedServeStep::Ended {
-            outcome: XAuthorityInputDeliveryOutcome::ClientDisconnected,
+            outcome: AuthorityInputDeliveryOutcome::ClientDisconnected,
             shutdown: true,
         })),
         "the owner's own ending, with its exact outcome and what it shut down"
@@ -371,7 +371,7 @@ fn a_body_that_spends_its_budget_still_says_what_it_was_doing() {
     assert_eq!(seen[0], 4);
     assert_eq!(
         cell.answer().expect("answered for").outcome,
-        XAuthorityInputDeliveryOutcome::Flushed
+        AuthorityInputDeliveryOutcome::Flushed
     );
     assert_eq!(outcome.trigger, PrivateWorkerTrigger::Exhausted);
     assert!(

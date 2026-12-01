@@ -210,7 +210,7 @@ fn an_ordered_press_binds_its_delivery_to_the_client_that_receives_it() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     let receipt = deliveries
         .try_recv()
@@ -219,7 +219,7 @@ fn an_ordered_press_binds_its_delivery_to_the_client_that_receives_it() {
     assert_eq!(receipt.client, client);
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::ClientDisconnected
+        AuthorityInputDeliveryOutcome::ClientDisconnected
     );
 }
 
@@ -250,7 +250,7 @@ fn a_press_whose_recipient_is_already_gone_leaves_no_hold() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     ingress
         .submit(&keeper.lease(), button_to(surface, delivery, 272, true))
@@ -292,10 +292,10 @@ fn a_press_whose_recipient_is_already_gone_leaves_no_hold() {
 
     assert_eq!(cell.answer(), None, "the source refusal has not been published yet");
     assert!(private.deliver_turn(turn).is_empty());
-    let rejected = XAuthorityClientInputDelivery {
+    let rejected = AuthorityClientInputDelivery {
         client: source_client,
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+        outcome: AuthorityInputDeliveryOutcome::RouteRejected,
     };
     assert_eq!(cell.answer(), Some(rejected));
     assert_eq!(deliveries.try_recv().unwrap(), rejected);
@@ -408,7 +408,7 @@ fn a_release_to_a_gone_recipient_still_lifts_the_button() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     assert!(
         private
@@ -776,7 +776,7 @@ fn a_release_whose_delivery_ended_does_not_end_its_hold() {
         .expect("the ledger to be readable");
     let cancelled = release_cell.answer().expect("the actual original cancellation");
     assert_eq!(cancelled.delivery, AuthorityInputDeliveryId::from_raw(9982));
-    assert_eq!(cancelled.outcome, XAuthorityInputDeliveryOutcome::EpochRevoked);
+    assert_eq!(cancelled.outcome, AuthorityInputDeliveryOutcome::EpochRevoked);
 
     let turn = private
         .route_pending_ordered(keyboards, watch)
@@ -903,7 +903,7 @@ fn claim_fixture(
     delivery: AuthorityInputDeliveryId,
 ) -> (
     InputRecovery,
-    Receiver<XAuthorityClientInputDelivery>,
+    Receiver<AuthorityClientInputDelivery>,
 ) {
     let (sender, receipts) = channel();
     let recovery = InputRecovery::new(
@@ -982,7 +982,7 @@ fn a_cancellation_that_lost_to_an_execution_applying_nothing_still_stands() {
     assert_eq!(receipt.delivery, delivery);
     assert_eq!(
         receipt.outcome,
-        XAuthorityInputDeliveryOutcome::EpochRevoked
+        AuthorityInputDeliveryOutcome::EpochRevoked
     );
     assert_eq!(
         recovery.claim_execution(Some(delivery)),
@@ -1066,7 +1066,7 @@ fn an_ordered_turn_gives_its_claim_back() {
         .broker
         .registry
         .input_recovery
-        .disconnect(client, XAuthorityInputDeliveryOutcome::ClientDisconnected)
+        .disconnect(client, AuthorityInputDeliveryOutcome::ClientDisconnected)
         .expect("the ledger to be readable");
     let receipt = deliveries
         .try_recv()

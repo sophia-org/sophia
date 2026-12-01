@@ -190,7 +190,7 @@ fn work_from_a_client_that_ended_before_staging_is_refused_not_admitted() {
         !report
             .effects
             .iter()
-            .any(|effect| effect.kind() == XAuthorityControlKind::AdmitSurface),
+            .any(|effect| effect.kind() == AuthorityControlKind::AdmitSurface),
         "nothing is admitted for an ended client: {:?}",
         report.effects
     );

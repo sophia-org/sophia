@@ -384,9 +384,9 @@ fn a_producer_asks_again_at_every_acceptance() {
     );
     let control_refused = control.submit(
         &stranger.lease(),
-        XAuthorityClientControlCommand {
+        AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(8515),
                 surface,
             },

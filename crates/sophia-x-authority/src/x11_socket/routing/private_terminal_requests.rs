@@ -51,7 +51,7 @@ impl PrivateOutstandingRequest {
                             &held.cell,
                             custody.client(),
                             held.delivery,
-                            XAuthorityInputDeliveryOutcome::RouteRejected,
+                            AuthorityInputDeliveryOutcome::RouteRejected,
                         ),
                         PrivateAdjudication::Answered | PrivateAdjudication::AlreadyAnswered
                     )

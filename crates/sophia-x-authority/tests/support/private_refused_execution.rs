@@ -27,7 +27,7 @@ fn an_execution_refusal_answers_the_delivery_and_frees_the_grant_for_the_next_re
         .expect("the control producer");
     // The window selects keys, not FocusChange, so no FocusIn is owed.
     let (focus, _) = apply_focus(&launched, &control, &mut client, client_id, surface, 96401);
-    assert_eq!(focus, Some(XAuthorityControlOutcome::Delivered));
+    assert_eq!(focus, Some(AuthorityControlOutcome::Delivered));
 
     // REFUSED BEFORE THE AUTHORITY: a repeat-mode key is declined by the
     // executor's own checks, which never enter common.
@@ -45,7 +45,7 @@ fn an_execution_refusal_answers_the_delivery_and_frees_the_grant_for_the_next_re
         (receipt.delivery, receipt.outcome),
         (
             AuthorityInputDeliveryId::from_raw(96411),
-            XAuthorityInputDeliveryOutcome::RouteRejected
+            AuthorityInputDeliveryOutcome::RouteRejected
         )
     );
 

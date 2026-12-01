@@ -93,7 +93,7 @@ fn a_recipient_disconnect() {
         .unwrap();
     assert_eq!(
         (press.client, press.delivery.raw(), press.outcome),
-        (receiving, 11701, XAuthorityInputDeliveryOutcome::Flushed)
+        (receiving, 11701, AuthorityInputDeliveryOutcome::Flushed)
     );
 
     // Hold the original writer before submitting the release. Native work
@@ -165,7 +165,7 @@ fn a_recipient_disconnect() {
     let failed = cell
         .answer()
         .expect("actual failed write answered before shutdown publication");
-    assert_eq!(failed.outcome, XAuthorityInputDeliveryOutcome::WriteFailed);
+    assert_eq!(failed.outcome, AuthorityInputDeliveryOutcome::WriteFailed);
     let before = recipient_debt(&service, 11702).unwrap();
     assert!(before.native && before.present && !before.recipient && !before.ended);
     release.release();

@@ -44,7 +44,7 @@ fn stale_controls_release_only_their_exact_layout_obligations() {
     };
     let mut key = crate::session_control::SessionControlKey {
         client: sophia_protocol::AuthorityClientId::from_raw(1),
-        kind: sophia_x_authority::XAuthorityControlKind::ConfigureSurface,
+        kind: sophia_protocol::AuthorityControlKind::ConfigureSurface,
         transaction: TransactionId::from_raw(147),
         surface: gone,
     };

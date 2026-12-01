@@ -12,12 +12,12 @@
 
 use sophia_protocol::AuthorityObservedTransactionBatch;
 use sophia_protocol::ClientAdmissionId;
+use sophia_protocol::{AuthorityClientControlAck, AuthorityClientInputDelivery};
 use sophia_runtime::NamespaceRegistry;
 use sophia_x_authority::{
     PrivateAdmissionParticipant, PrivatePortStanding, PrivateProducerAccess, PrivateServiceBinding,
     PrivateServiceFailure, PrivateServiceOwner, PrivateSettlementOwner, PrivateXServerFrontend,
-    XAuthorityClientControlAck, XAuthorityClientInputDelivery, XServerFrontendConfig,
-    XServerFrontendServiceCommand,
+    XServerFrontendConfig, XServerFrontendServiceCommand,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -108,7 +108,7 @@ pub(super) struct PrivateInputRuntime {
     /// takes its ticket's place with it for good, because the ledger frees a
     /// place only when the delivery is observed. Holding it here is what lets
     /// a later drain try again.
-    pub(super) retained_receipts: Mutex<std::collections::VecDeque<XAuthorityClientInputDelivery>>,
+    pub(super) retained_receipts: Mutex<std::collections::VecDeque<AuthorityClientInputDelivery>>,
     /// Observed batches taken off the transaction channel at shutdown and
     /// never committed.
     ///
@@ -149,8 +149,8 @@ pub(super) struct PrivateInputRuntime {
     /// shared, so draining through a shared reference needs one. Separate
     /// locks rather than one, because draining acknowledgements must not wait
     /// behind a bounded wait for deliveries.
-    pub(super) acknowledgements: Mutex<Receiver<XAuthorityClientControlAck>>,
-    pub(super) deliveries: Mutex<Receiver<XAuthorityClientInputDelivery>>,
+    pub(super) acknowledgements: Mutex<Receiver<AuthorityClientControlAck>>,
+    pub(super) deliveries: Mutex<Receiver<AuthorityClientInputDelivery>>,
     pub(super) transactions: Mutex<Receiver<AuthorityObservedTransactionBatch>>,
     pub(super) closed: Mutex<Receiver<ServiceClosed>>,
     pub(super) thread: Mutex<Option<std::thread::JoinHandle<()>>>,

@@ -204,9 +204,9 @@ fn a_number_is_not_free_because_its_row_went() {
     // Its endpoint goes; the next send finds it disconnected and removes the
     // row, which is one of the paths this rule exists for.
     drop(channels);
-    let sent = private.broker.registry.route_control(XAuthorityClientControlCommand {
+    let sent = private.broker.registry.route_control(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(91010),
             surface: SurfaceId::new(9101, 1),
         },
@@ -280,9 +280,9 @@ fn a_number_is_not_free_because_its_row_went() {
     let accepted = private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(91011),
                 surface: SurfaceId::new(9101, 2),
             },
@@ -528,9 +528,9 @@ fn an_old_senders_failure_does_not_remove_the_connection_that_took_its_number() 
     let accepted = private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(91060),
                 surface: SurfaceId::new(9106, 1),
             },
@@ -601,9 +601,9 @@ fn a_stale_cleanup_request_does_not_run_against_the_successor() {
     let accepted = private
         .broker
         .registry
-        .route_control(XAuthorityClientControlCommand {
+        .route_control(AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(91070),
                 surface: SurfaceId::new(9107, 1),
             },
@@ -666,9 +666,9 @@ fn a_refused_publication_changes_nothing_under_the_number_it_could_not_take() {
         .writer_started(client);
 
     drop(channels);
-    let sent = private.broker.registry.route_control(XAuthorityClientControlCommand {
+    let sent = private.broker.registry.route_control(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(91090),
             surface: SurfaceId::new(9109, 1),
         },
@@ -986,9 +986,9 @@ fn two_attempts_at_one_number_cannot_both_have_it() {
 
     // AND THE WINNER IS A WHOLE CONNECTION, not one that the loser's refusal
     // took anything from.
-    let accepted = registry.route_control(XAuthorityClientControlCommand {
+    let accepted = registry.route_control(AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(91120),
             surface: SurfaceId::new(9112, 1),
         },
@@ -1076,9 +1076,9 @@ fn a_refused_attempt_at_an_excluded_number_consumes_no_place() {
     // Its row goes through a real routing failure, so the attempt below has to
     // reach the number itself.
     drop(channels);
-    let sent = registry.route_control(XAuthorityClientControlCommand {
+    let sent = registry.route_control(AuthorityClientControlCommand {
         client: first,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(91140),
             surface: SurfaceId::new(9114, 1),
         },

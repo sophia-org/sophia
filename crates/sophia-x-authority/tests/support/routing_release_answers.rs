@@ -306,12 +306,12 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
     // again -- the two situations that defeated a dispatch-time lookup.
     let recovery = &private.broker.registry.input_recovery;
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the original admission is answered");
-    recovery.observe(XAuthorityClientInputDelivery {
+    recovery.observe(AuthorityClientInputDelivery {
         client,
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::Flushed,
+        outcome: AuthorityInputDeliveryOutcome::Flushed,
     });
     let reused = button_to(surface, delivery, 274, true);
     let readmitted = recovery.admit(&reused, 0, std::time::Instant::now());
@@ -339,7 +339,7 @@ fn a_release_holds_the_completion_of_the_admission_it_was_recorded_for() {
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::Flushed),
+        Some(AuthorityInputDeliveryOutcome::Flushed),
         "the debt reads the answer of the admission it was recorded for"
     );
 }
@@ -490,20 +490,20 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
         .finish(
             client,
             Some(delivery),
-            XAuthorityInputDeliveryOutcome::WriteFailed,
+            AuthorityInputDeliveryOutcome::WriteFailed,
         )
         .expect("the first admission is answered");
     assert_eq!(
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "the held cell carries its own admission's answer"
     );
-    recovery.observe(XAuthorityClientInputDelivery {
+    recovery.observe(AuthorityClientInputDelivery {
         client,
         delivery,
-        outcome: XAuthorityInputDeliveryOutcome::WriteFailed,
+        outcome: AuthorityInputDeliveryOutcome::WriteFailed,
     });
 
     // A fresh admission under the reused number. IT GETS ITS OWN CELL, which
@@ -526,13 +526,13 @@ fn a_reused_delivery_id_does_not_settle_the_debt_that_had_it_before() {
          the one an earlier admission is still answered through"
     );
     recovery
-        .finish(client, Some(delivery), XAuthorityInputDeliveryOutcome::Flushed)
+        .finish(client, Some(delivery), AuthorityInputDeliveryOutcome::Flushed)
         .expect("the new admission is answered");
     assert_eq!(
         private.terminal.settling[0]
             .completion_answer()
             .map(|receipt| receipt.outcome),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "and the older debt still reads its own answer, not the newer one"
     );
 }
@@ -603,8 +603,8 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // The writer answers: one flushed, one failed.
     let recovery = &private.broker.registry.input_recovery;
     for (index, outcome) in [
-        (0usize, XAuthorityInputDeliveryOutcome::Flushed),
-        (1, XAuthorityInputDeliveryOutcome::WriteFailed),
+        (0usize, AuthorityInputDeliveryOutcome::Flushed),
+        (1, AuthorityInputDeliveryOutcome::WriteFailed),
     ] {
         let delivery = private.terminal.settling[index]
             .delivery()
@@ -622,7 +622,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // THE FLUSH SETTLED THE RECIPIENT'S HALF.
     assert_eq!(
         private.terminal.settling[0].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::Flushed)
+        Some(AuthorityInputDeliveryOutcome::Flushed)
     );
     assert_eq!(
         private.terminal.settling[0].dispatch(),
@@ -635,7 +635,7 @@ fn a_receipt_settles_only_what_it_establishes_and_never_authorises_a_replay() {
     // have put part of the event on the wire, so the event is never rebuilt.
     assert_eq!(
         private.terminal.settling[1].outcome_seen(),
-        Some(XAuthorityInputDeliveryOutcome::WriteFailed),
+        Some(AuthorityInputDeliveryOutcome::WriteFailed),
         "the cause is kept apart from what it settled"
     );
     assert_eq!(

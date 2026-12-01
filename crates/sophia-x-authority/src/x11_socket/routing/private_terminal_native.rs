@@ -751,8 +751,8 @@ fn dispatch_custody(
         let settlement = match outcome {
             // The writer established that the bytes went, or that the
             // recipient is gone. Both answer the recipient's half.
-            XAuthorityInputDeliveryOutcome::Flushed
-            | XAuthorityInputDeliveryOutcome::ClientDisconnected => {
+            AuthorityInputDeliveryOutcome::Flushed
+            | AuthorityInputDeliveryOutcome::ClientDisconnected => {
                 sophia_input_authority::SettlementBit {
                     native_reconciled: false,
                     recipient_settled: true,

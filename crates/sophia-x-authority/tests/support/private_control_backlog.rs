@@ -129,9 +129,9 @@ fn a_focus_change_whose_focus_out_went_out_is_not_repeated_when_its_own_control_
         admitted_client_with_channels(&private, second, second_surface, 0x200903);
     let producer = private.control_producer();
     let lease = service_keeper.lease();
-    let focus = |client, surface, transaction| XAuthorityClientControlCommand {
+    let focus = |client, surface, transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },
@@ -231,7 +231,7 @@ fn a_kept_control_for_a_client_whose_channel_is_gone_is_acknowledged_gone_and_ne
         .expect("the kept control is acknowledged");
     assert_eq!(ack.client, client);
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(9042));
-    assert_eq!(ack.acknowledgement.outcome, XAuthorityControlOutcome::ClientGone);
+    assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::ClientGone);
     assert!(acks.try_recv().is_err(), "acknowledged once");
 
     // A SUCCESSOR UNDER THE SAME NUMBER receives nothing that was routed to
@@ -275,9 +275,9 @@ fn the_public_broker_still_answers_a_full_control_queue_as_the_fault_it_was() {
     let surface = SurfaceId::new(905, 1);
     let broker = XServerFrontendRouteBroker::new(NonZeroUsize::new(1).unwrap());
     let (_registration, channels) = broker.registry.register_client(client).unwrap();
-    let focus = |transaction| XAuthorityClientControlCommand {
+    let focus = |transaction| AuthorityClientControlCommand {
         client,
-        command: XAuthorityControlCommand::FocusSurface {
+        command: AuthorityControlCommand::FocusSurface {
             transaction: TransactionId::from_raw(transaction),
             surface,
         },

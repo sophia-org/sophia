@@ -66,8 +66,8 @@ impl PrivateTransientInventory {
         custody.outcome_seen = Some(answer.outcome);
         if matches!(
             answer.outcome,
-            XAuthorityInputDeliveryOutcome::Flushed
-                | XAuthorityInputDeliveryOutcome::ClientDisconnected
+            AuthorityInputDeliveryOutcome::Flushed
+                | AuthorityInputDeliveryOutcome::ClientDisconnected
         ) {
             self.records.remove(index);
             Some(true)

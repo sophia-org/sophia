@@ -104,7 +104,7 @@ fn frozen_original_cancelled_by_shutdown_is_disposed_only_after_exact_publicatio
     assert!(matches!(inventory.retire_request_one(&mut 0).unwrap(), PrivateTerminalVisit::Request { disposed: true }));
     assert!(inventory.frozen.is_empty());
     assert_eq!(durable.reserved(), Some(0));
-    assert_eq!(original.answer().unwrap().outcome, XAuthorityInputDeliveryOutcome::RouteRejected);
+    assert_eq!(original.answer().unwrap().outcome, AuthorityInputDeliveryOutcome::RouteRejected);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn recovery_cancellation_of_a_frozen_request_closes_the_same_common_reservation(
     };
     assert_eq!(custody.token(), token);
     assert_eq!(custody.phase.get(), PrivateRequestPhase::Settled);
-    assert_eq!(custody.input_completion().unwrap().cell.answer().unwrap().outcome, XAuthorityInputDeliveryOutcome::EpochRevoked);
+    assert_eq!(custody.input_completion().unwrap().cell.answer().unwrap().outcome, AuthorityInputDeliveryOutcome::EpochRevoked);
     assert!(private.terminal.holds.is_empty());
     private.deliver_one(None, &mut |_, _| Ok(())).unwrap();
     assert!(private.terminal.turn.is_empty() && private.terminal.undelivered.is_empty());

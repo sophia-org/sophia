@@ -12,10 +12,10 @@ mod pointer_queries {
     pub(super) struct Fixture {
         path: std::path::PathBuf,
         input: XAuthorityRoutedInputSender,
-        controls: mpsc::SyncSender<XAuthorityClientControlCommand>,
-        acks: mpsc::Receiver<XAuthorityClientControlAck>,
+        controls: mpsc::SyncSender<AuthorityClientControlCommand>,
+        acks: mpsc::Receiver<AuthorityClientControlAck>,
         owners: std::collections::BTreeMap<SurfaceId, AuthorityClientId>,
-        deliveries: mpsc::Receiver<XAuthorityClientInputDelivery>,
+        deliveries: mpsc::Receiver<AuthorityClientInputDelivery>,
         transactions: mpsc::Receiver<AuthorityObservedTransactionBatch>,
         stop: mpsc::SyncSender<XServerFrontendServiceCommand>,
         server: Option<std::thread::JoinHandle<()>>,
@@ -189,7 +189,7 @@ mod pointer_queries {
                 .recv_timeout(Duration::from_secs(2))
                 .unwrap();
             assert_eq!(delivered.delivery, id);
-            assert_eq!(delivered.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+            assert_eq!(delivered.outcome, AuthorityInputDeliveryOutcome::Flushed);
         }
 
         pub(super) fn route(&mut self, surface: SurfaceId, kind: InputEventKind) {
@@ -199,15 +199,15 @@ mod pointer_queries {
                 .recv_timeout(Duration::from_secs(2))
                 .unwrap();
             assert_eq!(delivered.delivery, id);
-            assert_eq!(delivered.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+            assert_eq!(delivered.outcome, AuthorityInputDeliveryOutcome::Flushed);
         }
 
         fn route_barrier(&mut self, surface: SurfaceId) {
             self.serial += 1;
             self.controls
-                .send(XAuthorityClientControlCommand {
+                .send(AuthorityClientControlCommand {
                     client: self.owners[&surface],
-                    command: XAuthorityControlCommand::FocusSurface {
+                    command: AuthorityControlCommand::FocusSurface {
                         transaction: TransactionId::from_raw(self.serial),
                         surface,
                     },
@@ -219,7 +219,7 @@ mod pointer_queries {
                     .unwrap()
                     .acknowledgement
                     .outcome,
-                XAuthorityControlOutcome::Delivered
+                AuthorityControlOutcome::Delivered
             );
         }
     }
@@ -467,9 +467,9 @@ mod pointer_queries {
         owner.barrier();
         assert_eq!(observer.query(child).1, [143, 259, 23, 29]);
         f.controls
-            .send(XAuthorityClientControlCommand {
+            .send(AuthorityClientControlCommand {
                 client: f.owners[&surface],
-                command: XAuthorityControlCommand::ConfigureSurface {
+                command: AuthorityControlCommand::ConfigureSurface {
                     transaction: TransactionId::from_raw(90),
                     surface,
                     geometry: Rect {
@@ -487,7 +487,7 @@ mod pointer_queries {
                 .unwrap()
                 .acknowledgement
                 .outcome,
-            XAuthorityControlOutcome::Delivered
+            AuthorityControlOutcome::Delivered
         );
         assert_eq!(observer.query(top).1, [143, 259, 33, 49]);
         assert_eq!(observer.query(child).1, [143, 259, 13, 19]);
@@ -577,7 +577,7 @@ mod pointer_queries {
         grabber.thaw();
         let delivered = f.deliveries.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(delivered.delivery, pending);
-        assert_eq!(delivered.outcome, XAuthorityInputDeliveryOutcome::Flushed);
+        assert_eq!(delivered.outcome, AuthorityInputDeliveryOutcome::Flushed);
         assert_eq!(grabber.query(top).1, [160, 270, 60, 70]);
         grabber.grab(popup, true);
         let revoked = f.send(
@@ -592,7 +592,7 @@ mod pointer_queries {
         assert_eq!(delivered.delivery, revoked);
         assert_eq!(
             delivered.outcome,
-            XAuthorityInputDeliveryOutcome::EpochRevoked
+            AuthorityInputDeliveryOutcome::EpochRevoked
         );
         assert_eq!(grabber.query(X_SETUP_DEFAULT_ROOT), (0, [0; 4], 0));
     }

@@ -745,7 +745,7 @@ mod keys {
                     .disconnect_locked(
                         &mut state,
                         client(),
-                        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                        AuthorityInputDeliveryOutcome::ClientDisconnected,
                         None,
                     )
                     .unwrap();

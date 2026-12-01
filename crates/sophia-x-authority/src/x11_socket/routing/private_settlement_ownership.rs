@@ -98,18 +98,18 @@ fn settle_one(registry: &XServerFrontendRouteRegistry, operation: &PrivateOperat
                     .send_input_delivery(
                         client,
                         envelope.route.delivery,
-                        XAuthorityInputDeliveryOutcome::RouteRejected,
+                        AuthorityInputDeliveryOutcome::RouteRejected,
                     )
                     .is_ok()
             }
             PrivateOperation::Control(control, _token) => {
-                let acknowledgement = XAuthorityClientControlAck {
+                let acknowledgement = AuthorityClientControlAck {
                     client: control.client,
-                    acknowledgement: XAuthorityControlAck {
+                    acknowledgement: AuthorityControlAck {
                         kind: control.command.kind(),
                         transaction: control.command.transaction(),
                         surface: control.command.surface(),
-                        outcome: XAuthorityControlOutcome::AuthorityRejected,
+                        outcome: AuthorityControlOutcome::AuthorityRejected,
                     },
                 };
                 // Nothing here executed the command, so what is retained on

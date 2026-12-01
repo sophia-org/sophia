@@ -75,9 +75,9 @@ fn run_x_authority_vkcube_admission_smoke()
                     .client
                     .ok_or("deferred vkcube map intent omitted its routed client")?;
                 let admission_transaction = TransactionId::from_raw(9_100_000);
-                control_sender.send(XAuthorityClientControlCommand {
+                control_sender.send(AuthorityClientControlCommand {
                     client,
-                    command: XAuthorityControlCommand::AdmitSurface {
+                    command: AuthorityControlCommand::AdmitSurface {
                         transaction: admission_transaction,
                         surface: intent.surface,
                         geometry: intent.geometry,
@@ -90,7 +90,7 @@ fn run_x_authority_vkcube_admission_smoke()
                         == admission_transaction
                     && acknowledgement.acknowledgement.surface == intent.surface
                     && acknowledgement.acknowledgement.outcome
-                        == XAuthorityControlOutcome::Delivered;
+                        == AuthorityControlOutcome::Delivered;
                 if !admission_delivered {
                     return Err("deferred vkcube map admission was not delivered".into());
                 }

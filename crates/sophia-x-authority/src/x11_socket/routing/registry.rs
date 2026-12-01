@@ -76,8 +76,8 @@ struct XServerFrontendRouteRegistry {
     /// A client writer reads it here because this is what both routing sites
     /// and every client registration already reach.
     control_completion: Arc<std::sync::OnceLock<ControlCompletionRegistry>>,
-    acknowledgement_sender: sophia_wake::SignalSender<XAuthorityClientControlAck>,
-    input_delivery_sender: Option<Sender<XAuthorityClientInputDelivery>>,
+    acknowledgement_sender: sophia_wake::SignalSender<AuthorityClientControlAck>,
+    input_delivery_sender: Option<Sender<AuthorityClientInputDelivery>>,
     metadata_candidate_sender: sophia_wake::SignalSender<AuthorityClientMetadataCandidate>,
     route_lease_updates: RouteLeaseOutbox,
     /// Configured before serving clients, only by a caller that services the
@@ -804,7 +804,7 @@ impl XServerFrontendRouteRegistry {
                     self.input_recovery.disconnect_exact(
                         client,
                         &incarnation,
-                        XAuthorityInputDeliveryOutcome::ClientDisconnected,
+                        AuthorityInputDeliveryOutcome::ClientDisconnected,
                         route.delivery,
                     )?;
                 }

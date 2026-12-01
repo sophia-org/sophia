@@ -968,10 +968,10 @@ fn the_private_host_revokes_work_whose_revision_closed_before_it_ran() {
     );
     assert_eq!(
         delivery_receiver.recv().unwrap(),
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery,
-            outcome: XAuthorityInputDeliveryOutcome::EpochRevoked,
+            outcome: AuthorityInputDeliveryOutcome::EpochRevoked,
         }
     );
 }
@@ -1148,9 +1148,9 @@ fn nothing_accepted_is_lost_when_a_pass_cannot_admit_it_all() {
         .expect("an open coordinator to accept work");
     private
         .control_producer()
-        .submit(&service_keeper.lease(), XAuthorityClientControlCommand {
+        .submit(&service_keeper.lease(), AuthorityClientControlCommand {
             client,
-            command: XAuthorityControlCommand::FocusSurface {
+            command: AuthorityControlCommand::FocusSurface {
                 transaction: TransactionId::from_raw(7),
                 surface,
             },

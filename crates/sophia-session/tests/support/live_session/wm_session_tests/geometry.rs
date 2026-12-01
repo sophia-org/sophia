@@ -33,7 +33,7 @@ fn register_test_routes(layout: &mut PersistentLiveLayout, surfaces: &[SurfaceId
 
 fn drain_test_controls(
     controls: &mut crate::session_control::SessionControlQueue,
-) -> Vec<sophia_x_authority::XAuthorityClientControlCommand> {
+) -> Vec<sophia_protocol::AuthorityClientControlCommand> {
     let (sender, receiver) = std::sync::mpsc::sync_channel(8);
     let (_acknowledgements, acknowledgement_receiver) = std::sync::mpsc::sync_channel(8);
     controls
@@ -150,9 +150,9 @@ fn move_only_surface_receives_geometry_control_without_becoming_a_resize_obligat
     let commands = drain_test_controls(&mut controls);
     assert_eq!(commands.len(), 3);
     for (index, surface) in surfaces.iter().copied().enumerate() {
-        assert!(commands.contains(&sophia_x_authority::XAuthorityClientControlCommand {
+        assert!(commands.contains(&sophia_protocol::AuthorityClientControlCommand {
             client: sophia_protocol::AuthorityClientId::from_raw(1),
-            command: sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
+            command: sophia_protocol::AuthorityControlCommand::ConfigureSurface {
                 transaction,
                 surface,
                 geometry: next[index],
@@ -253,7 +253,7 @@ fn recovery_reseed_reasserts_geometry_when_only_committed_pixels_are_stale() {
     assert_eq!(commands.len(), 1);
     assert_eq!(
         commands[0].command,
-        sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
+        sophia_protocol::AuthorityControlCommand::ConfigureSurface {
             transaction,
             surface,
             geometry,
@@ -519,7 +519,7 @@ fn resize_timeout_restores_the_complete_committed_rectangle() {
     assert_eq!(commands.len(), 1);
     assert_eq!(
         commands[0].command,
-        sophia_x_authority::XAuthorityControlCommand::ConfigureSurface {
+        sophia_protocol::AuthorityControlCommand::ConfigureSurface {
             transaction: commands[0].command.transaction(),
             surface,
             geometry: committed,
@@ -578,7 +578,7 @@ fn public_presentation_state_waits_for_frontend_acknowledgement() {
     assert_eq!(commands.len(), 1);
     assert_eq!(
         commands[0].command,
-        sophia_x_authority::XAuthorityControlCommand::SetPresentationState {
+        sophia_protocol::AuthorityControlCommand::SetPresentationState {
             transaction,
             surface,
             state,
@@ -647,7 +647,7 @@ fn rejected_presentation_state_restores_the_last_frontend_value() {
     assert_eq!(commands.len(), 1);
     assert_eq!(
         commands[0].command,
-        sophia_x_authority::XAuthorityControlCommand::RestorePresentationState {
+        sophia_protocol::AuthorityControlCommand::RestorePresentationState {
             transaction,
             surface,
             state: previous,

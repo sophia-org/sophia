@@ -73,9 +73,9 @@ fn b_applied_focus() {
     control
         .submit(
             &service.owner.lease(),
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client: connection.client(),
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(112000),
                     surface: connection.surface,
                 },
@@ -112,7 +112,7 @@ fn b_applied_focus() {
     assert!(waited_for(|| refused.answer().is_some()));
     assert_eq!(
         refused.answer().unwrap().outcome,
-        XAuthorityInputDeliveryOutcome::RouteRejected
+        AuthorityInputDeliveryOutcome::RouteRejected
     );
     let pending = json!({"source":refused_source,"writer":format!("{focus_worker:?}"),"queued_focus":112000,"key_cell":Arc::as_ptr(&refused) as usize,"outcome":"RouteRejected","focus_applied":false});
     release.release();
@@ -121,7 +121,7 @@ fn b_applied_focus() {
             .unwrap()
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered
+        AuthorityControlOutcome::Delivered
     );
     assert_eq!(
         read_event(&mut connection.peer, 3),

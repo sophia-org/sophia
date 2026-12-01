@@ -229,7 +229,7 @@ fn enqueued_observation(namespace: u64, window: u32) -> (Value, Vec<String>) {
     let completion = completion.expect("the released worker published its own completion");
     assert_eq!(
         completion,
-        XAuthorityInputDeliveryOutcome::Flushed,
+        AuthorityInputDeliveryOutcome::Flushed,
         "which is its own flush"
     );
     // THE TWO EXACT WHEEL FRAMES, hand-encoded from the X protocol and the
@@ -335,9 +335,9 @@ fn focus_window_without_motion(
     control
         .submit(
             &lease,
-            XAuthorityClientControlCommand {
+            AuthorityClientControlCommand {
                 client,
-                command: XAuthorityControlCommand::FocusSurface {
+                command: AuthorityControlCommand::FocusSurface {
                     transaction: TransactionId::from_raw(transaction),
                     surface,
                 },
@@ -349,7 +349,7 @@ fn focus_window_without_motion(
             .expect("the writer published its own outcome")
             .acknowledgement
             .outcome,
-        XAuthorityControlOutcome::Delivered,
+        AuthorityControlOutcome::Delivered,
         "the focus control was actually applied"
     );
     assert_eq!(
@@ -673,7 +673,7 @@ fn refused_publication(namespace: u64, window: u32) -> (Value, Vec<String>) {
     arm_adjudication_fault(
         &cell,
         wanted,
-        XAuthorityInputDeliveryOutcome::RouteRejected,
+        AuthorityInputDeliveryOutcome::RouteRejected,
         Box::new(move || {
             // Removes the real admission and keeps it, and returns. No wait
             // and no assertion inside a charged visit: an empty slot is what
@@ -978,10 +978,10 @@ fn refused_publication(namespace: u64, window: u32) -> (Value, Vec<String>) {
     let published = cell.answer().expect("its answer");
     assert_eq!(
         published,
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery: wanted,
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         },
         "and what it published is the refusal, to that exact delivery"
     );
@@ -1012,10 +1012,10 @@ fn refused_publication(namespace: u64, window: u32) -> (Value, Vec<String>) {
         .expect("the refusal reached this client");
     assert_eq!(
         receipt,
-        XAuthorityClientInputDelivery {
+        AuthorityClientInputDelivery {
             client,
             delivery: wanted,
-            outcome: XAuthorityInputDeliveryOutcome::RouteRejected,
+            outcome: AuthorityInputDeliveryOutcome::RouteRejected,
         },
         "as the one receipt for this delivery"
     );

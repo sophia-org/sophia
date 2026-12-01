@@ -775,7 +775,7 @@ fn a_sweep_leaves_its_inventory_the_buffer_it_reserved() {
     acknowledgements
         .try_send(completion_ack(
             configure(client, surface, 1),
-            XAuthorityControlOutcome::Delivered,
+            AuthorityControlOutcome::Delivered,
         ))
         .expect("the empty slot");
     let durable = crate::PrivateSettlementOwner::with_capacity(8);
