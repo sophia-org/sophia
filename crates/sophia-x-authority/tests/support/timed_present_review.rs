@@ -85,9 +85,9 @@ fn add_window(fixture: &Fixture, number: u32) -> OtherWindow {
     }
 }
 
-fn hardware(msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -184,8 +184,8 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
     let fixture = Fixture::new(true);
     fixture.schedule(hardware(10), 20);
     let router = fixture.broker.present_clock_router();
-    let next = crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+    let next = crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 2,
             incarnation: 1,
         },
@@ -196,8 +196,8 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
         .observe(
             SURFACE,
             next,
-            Some(crate::XPresentClockSample {
-                source: crate::XPresentClockSource::Fake,
+            Some(crate::AuthorityPresentClockSample {
+                source: crate::AuthorityPresentClockSource::Fake,
                 ust: 11_000,
                 msc: 11,
             }),
@@ -229,7 +229,7 @@ fn timed_present_surface_observation_rejects_the_whole_window_update() {
 
 fn install_wait_fence(
     fixture: &Fixture,
-    sample: crate::XPresentClockSample,
+    sample: crate::AuthorityPresentClockSample,
     target: u64,
 ) -> (XResourceId, Arc<std::os::fd::OwnedFd>) {
     let fence = XResourceId::new(0x400003, 1);
@@ -314,7 +314,11 @@ fn timed_present_never_triggered_fence_backs_off_despite_other_wakes() {
 #[test]
 fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadline() {
     let fixture = Fixture::new(true);
-    let (fence, _) = install_wait_fence(&fixture, crate::XPresentClockSample::background(0), 1);
+    let (fence, _) = install_wait_fence(
+        &fixture,
+        crate::AuthorityPresentClockSample::background(0),
+        1,
+    );
     let mut generated = XGeneratedEgress::default();
     assert!(
         !service_timed_presents(
@@ -338,7 +342,7 @@ fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadli
             .schedule_prepared_present(
                 equal,
                 crate::XPresentMscTiming::new(1, 0, 0, true).unwrap(),
-                crate::XPresentClockSample::background(1_000_000),
+                crate::AuthorityPresentClockSample::background(1_000_000),
                 None
             )
             .unwrap()
@@ -363,7 +367,7 @@ fn timed_present_fence_waiter_is_not_scrapped_or_allowed_to_hide_a_future_deadli
         .schedule_prepared_present(
             future,
             crate::XPresentMscTiming::new(2, 0, 0, false).unwrap(),
-            crate::XPresentClockSample::background(1_000_000),
+            crate::AuthorityPresentClockSample::background(1_000_000),
             None,
         )
         .unwrap();

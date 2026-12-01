@@ -11,9 +11,9 @@ mod recovery;
 #[path = "timed_present_unclocked.rs"]
 mod unclocked;
 
-fn hardware(msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 1,
             incarnation: 1,
         },
@@ -61,7 +61,7 @@ fn prepare_notify(
     request
 }
 
-fn bind(f: &Fixture, request: TransactionId, sample: crate::XPresentClockSample) -> bool {
+fn bind(f: &Fixture, request: TransactionId, sample: crate::AuthorityPresentClockSample) -> bool {
     f.broker
         .present_clock_router()
         .bind_admission(request, sample, None)
@@ -94,7 +94,7 @@ fn notify_current_without_modulus_and_next_matching_field_with_modulus() {
         let clocks = f.broker.present_clock_router();
         assert_eq!(
             clocks.admissions().unwrap(),
-            vec![crate::XPresentClockAdmission {
+            vec![crate::AuthorityPresentClockAdmission {
                 request: id,
                 target: None, // The fixture's window has not been mapped.
             }]
@@ -162,7 +162,7 @@ fn fake_notify_arms_one_second_deadline_and_lost_hardware_settles_once() {
     assert!(bind(
         &f,
         id,
-        crate::XPresentClockSample::background(10_100_000)
+        crate::AuthorityPresentClockSample::background(10_100_000)
     ));
     let mut generated = XGeneratedEgress::default();
     let now = Instant::now();
@@ -354,7 +354,7 @@ fn later_notify_rebinds_only_itself_and_an_earlier_target_completes_first() {
     assert!(bind(&f, first, hardware(10)));
     let later = prepare_notify(&f, 92, 11, 0, 0);
     let mut second = hardware(800);
-    second.source = crate::XPresentClockSource::Hardware {
+    second.source = crate::AuthorityPresentClockSource::Hardware {
         domain: 2,
         incarnation: 1,
     };

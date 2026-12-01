@@ -5,31 +5,31 @@ struct XPresentCompletionState {
     binding: crate::XPresentClockBinding,
     // Immutable fallback if every retained observation is newer than
     // the retirement event. No future query may timestamp an old retirement.
-    executed: crate::XPresentClockSample,
+    executed: crate::AuthorityPresentClockSample,
     // Newest first, fixed storage. Repeated observations must not evict the
     // pre-event sample when clock service precedes retirement in the pass.
-    history: [crate::XPresentClockSample; X_PRESENT_COMPLETION_OBSERVATIONS],
+    history: [crate::AuthorityPresentClockSample; X_PRESENT_COMPLETION_OBSERVATIONS],
     lost: bool,
     rejected: u8,
 }
 
 impl XPresentCompletionState {
-    fn new(binding: crate::XPresentClockBinding, executed: crate::XPresentClockSample) -> Self {
+    fn new(binding: crate::XPresentClockBinding, executed: crate::AuthorityPresentClockSample) -> Self {
         Self { binding, executed, history: [executed; X_PRESENT_COMPLETION_OBSERVATIONS], lost: false, rejected: 0 }
     }
 
-    fn latest(&self) -> crate::XPresentClockSample {
+    fn latest(&self) -> crate::AuthorityPresentClockSample {
         self.history[0]
     }
 
-    fn remember(&mut self, sample: crate::XPresentClockSample) {
+    fn remember(&mut self, sample: crate::AuthorityPresentClockSample) {
         if self.latest() != sample {
             self.history.rotate_right(1);
             self.history[0] = sample;
         }
     }
 
-    fn at_or_before(&self, ust: u64) -> crate::XPresentClockSample {
+    fn at_or_before(&self, ust: u64) -> crate::AuthorityPresentClockSample {
         self.history.iter().find(|sample| sample.ust <= ust).copied().unwrap_or(self.executed)
     }
 }
@@ -49,7 +49,7 @@ impl XServerFrontendRouteRegistry {
     fn route_bound_present_complete(
         &self,
         transaction: TransactionId,
-        sample: crate::XPresentClockSample,
+        sample: crate::AuthorityPresentClockSample,
         mode: XPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
@@ -76,11 +76,11 @@ impl XServerFrontendRouteRegistry {
             let Some(p) = pending.get(&transaction) else { return Ok((no_delivery, None)); };
             if p.phases.completed() { return Ok((no_delivery, None)); }
             if let Some(clock) = &p.clock {
-                let selected = if matches!(clock.binding.source, crate::XPresentClockSource::Unclocked { .. }) {
+                let selected = if matches!(clock.binding.source, crate::AuthorityPresentClockSource::Unclocked { .. }) {
                     // Permission and UST come from real retirement. The
                     // counter stays at its execution plateau, even if the
                     // source was lost meanwhile; no clock is revived.
-                    crate::XPresentClockSample { ust: retirement.0, ..clock.executed }
+                    crate::AuthorityPresentClockSample { ust: retirement.0, ..clock.executed }
                 } else if clock.lost {
                     clock.latest()
                 } else if let Some(sample) = samples.clone().find(|evidence| evidence.sample.source == clock.binding.source) {
@@ -106,8 +106,8 @@ impl XServerFrontendRouteRegistry {
     /// never create Complete or Idle, including after an invalid sample.
     fn observe_completion_clock(
         &self,
-        source: crate::XPresentClockSource,
-        sample: Option<crate::XPresentClockSample>,
+        source: crate::AuthorityPresentClockSource,
+        sample: Option<crate::AuthorityPresentClockSample>,
         mut runtime: Option<&mut XAuthorityRuntime>,
     ) -> Result<(), XServerFrontendRouteError> {
         let mut pending = self.pending_presentations.entries.lock()
@@ -190,7 +190,7 @@ impl XServerFrontendRouteRegistry {
 }
 
 impl XPresentCompletionState {
-    fn remember_retirement(&mut self, sample: crate::XPresentClockSample) {
+    fn remember_retirement(&mut self, sample: crate::AuthorityPresentClockSample) {
         if !self.lost && sample.ust > self.latest().ust
             && sample.msc.wrapping_sub(self.latest().msc) < (1 << 63) {
             self.remember(sample);
@@ -202,7 +202,7 @@ impl XPresentCompletionState {
 #[cfg(test)]
 impl XServerFrontendRouteRegistry {
     pub(crate) fn completion_clock_snapshot(&self, transaction: TransactionId)
-        -> ([crate::XPresentClockSample; X_PRESENT_COMPLETION_OBSERVATIONS], u8, bool) {
+        -> ([crate::AuthorityPresentClockSample; X_PRESENT_COMPLETION_OBSERVATIONS], u8, bool) {
         let pending = self.pending_presentations.entries.lock().unwrap();
         let clock = pending.get(&transaction).unwrap().clock.unwrap();
         (clock.history, clock.rejected, clock.lost)

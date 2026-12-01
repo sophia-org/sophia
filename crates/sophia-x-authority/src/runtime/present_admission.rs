@@ -1,12 +1,4 @@
-/// Request-scoped demand for Session's source selection. No X resource names
-/// cross this boundary; requests cancelled before binding simply disappear.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct XPresentClockAdmission {
-    pub request: TransactionId,
-    /// None is an explicit fake-clock demand, not a missing admission. A
-    /// valid window need not have a viewable compositor-facing ancestor.
-    pub target: Option<(sophia_protocol::SurfaceId, Rect)>,
-}
+use sophia_protocol::AuthorityPresentClockAdmission;
 
 #[derive(Debug)]
 struct XQueuedMscNotify {
@@ -112,7 +104,7 @@ impl XAuthorityRuntime {
     /// Geometry is only a fallback for Session's actual sampling table.
     /// Never filter out an unresolved target: it would leave this request
     /// unbound and block all later requests on the same window.
-    pub fn present_clock_admissions(&self) -> Vec<XPresentClockAdmission> {
+    pub fn present_clock_admissions(&self) -> Vec<AuthorityPresentClockAdmission> {
         let requests = self.prepared_presents.iter().filter(|(_, p)| p.wire_ready && p.timing.is_some())
             .map(|(id, p)| (*id, p.request.namespace, p.request.window))
             .chain(self.prepared_msc_notifies.iter().filter(|(_, p)| p.wire_ready && p.timing.is_some())
@@ -126,7 +118,7 @@ impl XAuthorityRuntime {
                 let geometry = self.window_geometry(namespace, root).ok()?;
                 Some((surface, geometry))
             })();
-            XPresentClockAdmission { request, target }
+            AuthorityPresentClockAdmission { request, target }
         }).collect::<Vec<_>>();
         admissions.sort_unstable_by_key(|a| a.request.raw());
         admissions
@@ -153,7 +145,7 @@ impl XAuthorityRuntime {
     /// never rebind a request after its target has been frozen. Earlier
     /// requests on this window bind first; unrelated windows may progress.
     pub fn bind_present_clock_admission(&mut self, request: TransactionId,
-        sample: crate::XPresentClockSample, previous: Option<crate::XPresentClockSample>)
+        sample: crate::AuthorityPresentClockSample, previous: Option<crate::AuthorityPresentClockSample>)
         -> Result<Option<Vec<TransactionId>>, XPreparedPresentScheduleError>
     {
         let admission = self.prepared_presents.get(&request).filter(|p| p.wire_ready).and_then(|p|
@@ -188,7 +180,7 @@ impl XAuthorityRuntime {
         if wire_request {
             let stats = &mut self.present_timing_statistics;
             stats.wire_bound = stats.wire_bound.saturating_add(1);
-            if matches!(sample.source, crate::XPresentClockSource::Hardware { .. }) {
+            if matches!(sample.source, crate::AuthorityPresentClockSource::Hardware { .. }) {
                 stats.wire_hardware_bound = stats.wire_hardware_bound.saturating_add(1);
             }
         }

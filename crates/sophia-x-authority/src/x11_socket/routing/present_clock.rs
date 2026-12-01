@@ -9,7 +9,7 @@ pub struct XServerFrontendPresentClockRouter {
 impl XServerFrontendPresentClockRouter {
     /// Pending source choices only. Session selects from its current sampling
     /// table, outside runtime, then binds the still-live request once.
-    pub fn admissions(&self) -> Result<Vec<crate::XPresentClockAdmission>, X11SetupSocketError> {
+    pub fn admissions(&self) -> Result<Vec<crate::AuthorityPresentClockAdmission>, X11SetupSocketError> {
         let Some(runtime) = self.registry.runtime.get().and_then(std::sync::Weak::upgrade) else {
             return Ok(Vec::new());
         };
@@ -17,8 +17,8 @@ impl XServerFrontendPresentClockRouter {
             .present_clock_admissions())
     }
 
-    pub fn bind_admission(&self, request: TransactionId, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>)
+    pub fn bind_admission(&self, request: TransactionId, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>)
         -> Result<bool, X11SetupSocketError>
     {
         self.bind_admission_with_time(request, sample, previous, || {
@@ -27,19 +27,19 @@ impl XServerFrontendPresentClockRouter {
         })
     }
 
-    fn bind_admission_with_time(&self, request: TransactionId, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>, now_usec: impl FnOnce() -> u64)
+    fn bind_admission_with_time(&self, request: TransactionId, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>, now_usec: impl FnOnce() -> u64)
         -> Result<bool, X11SetupSocketError>
     {
         let runtime = self.registry.runtime.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| X11SetupSocketError::new("Present clock authority unavailable"))?;
         let mut runtime = runtime.lock().map_err(|_| X11SetupSocketError::new("Present clock runtime poisoned"))?;
-        let bound = if matches!(sample.source, crate::XPresentClockSource::Unclocked { .. }) {
+        let bound = if matches!(sample.source, crate::AuthorityPresentClockSource::Unclocked { .. }) {
             // The bounded NotifyMSC wait starts when binding actually occurs,
             // not at an earlier Session query that may have waited on runtime.
             let now = now_usec();
             runtime.resolve_present_clock_admission(request,
-                crate::XPresentClockSample { ust: now, msc: 0, ..sample }, previous, || now)
+                crate::AuthorityPresentClockSample { ust: now, msc: 0, ..sample }, previous, || now)
         } else {
             runtime.resolve_present_clock_admission(request, sample, previous, now_usec)
         };
@@ -68,7 +68,7 @@ impl XServerFrontendPresentClockRouter {
     /// Queued requests need progress. Executed requests retain their binding
     /// for loss and completion mapping, but no longer need periodic queries:
     /// the retirement supplies its own timestamp/permission.
-    pub fn query_demands(&self) -> Result<Vec<(crate::XPresentClockSource, u64)>, X11SetupSocketError> {
+    pub fn query_demands(&self) -> Result<Vec<(crate::AuthorityPresentClockSource, u64)>, X11SetupSocketError> {
         // The first client setup binds runtime. An empty Session can service
         // clocks before that happens; it has no queued timing obligations.
         let Some(runtime) = self.registry.runtime.get().and_then(std::sync::Weak::upgrade) else {
@@ -101,7 +101,7 @@ impl XServerFrontendPresentClockRouter {
     /// release a clock obligation; Complete alone does release the clock but
     /// leaves the independent buffer obligation in the feedback registry.
     /// A window moving changes only the clock chosen by its next request.
-    pub fn bound_sources(&self) -> Result<Vec<crate::XPresentClockSource>, X11SetupSocketError> {
+    pub fn bound_sources(&self) -> Result<Vec<crate::AuthorityPresentClockSource>, X11SetupSocketError> {
         let mut sources = BTreeSet::new();
         if let Some(runtime) = self.registry.runtime.get().and_then(std::sync::Weak::upgrade) {
             sources.extend(runtime.lock().map_err(|_| X11SetupSocketError::new("Present clock runtime poisoned"))?
@@ -120,7 +120,7 @@ impl XServerFrontendPresentClockRouter {
             .collect())
     }
 
-    pub fn observe_source(&self, sample: crate::XPresentClockSample) -> Result<(), X11SetupSocketError> {
+    pub fn observe_source(&self, sample: crate::AuthorityPresentClockSample) -> Result<(), X11SetupSocketError> {
         let stats = &self.registry.pending_presentations;
         let _ = stats.source_observations.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
             |n| Some(n.saturating_add(1)));
@@ -164,7 +164,7 @@ impl XServerFrontendPresentClockRouter {
 
     /// Explicitly ends obligations on a disabled/lost counter. Queued
     /// pixmaps settle Skip; no new counter incarnation can revive them.
-    pub fn lose_source(&self, source: crate::XPresentClockSource) -> Result<(), X11SetupSocketError> {
+    pub fn lose_source(&self, source: crate::AuthorityPresentClockSource) -> Result<(), X11SetupSocketError> {
         let runtime = self.registry.runtime.get().and_then(std::sync::Weak::upgrade);
         let mut runtime = runtime.as_ref().map(|runtime| runtime.lock()
             .map_err(|_| X11SetupSocketError::new("Present clock runtime poisoned"))).transpose()?;
@@ -185,8 +185,8 @@ impl XServerFrontendPresentClockRouter {
     }
 
     pub fn observe(
-        &self, surface: SurfaceId, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>,
+        &self, surface: SurfaceId, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>,
     ) -> Result<(), X11SetupSocketError> {
         let runtime = self.registry.runtime.get().and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| X11SetupSocketError::new("Present clock authority unavailable"))?;

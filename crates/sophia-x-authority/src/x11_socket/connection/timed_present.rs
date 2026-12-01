@@ -19,8 +19,8 @@ fn service_timed_presents(
         let now_usec = clock();
         runtime.record_present_service_lock(false);
         runtime.advance_prepared_present_fake_clocks(now_usec).map_err(X11SetupSocketError::new)?;
-        routing.observe_completion_clock(crate::XPresentClockSource::Fake,
-            Some(crate::XPresentClockSample::background(now_usec)), Some(&mut runtime))
+        routing.observe_completion_clock(crate::AuthorityPresentClockSource::Fake,
+            Some(crate::AuthorityPresentClockSample::background(now_usec)), Some(&mut runtime))
             .map_err(|_| X11SetupSocketError::new("timed Present completion clock routing failed"))?;
         runtime.settle_prepared_present_fake_terminals(now_usec);
         // Scrapping never waits for the target or an acquire fence. Keep the
@@ -52,7 +52,7 @@ fn service_timed_presents(
             let pending = routing.pending_presentations.entries.lock()
                 .map_err(|_| X11SetupSocketError::new("timed Present feedback registry poisoned"))?;
             let fake_pending = pending.values().any(|p| !p.phases.completed()
-                && p.clock.as_ref().is_some_and(|c| c.binding.source == crate::XPresentClockSource::Fake));
+                && p.clock.as_ref().is_some_and(|c| c.binding.source == crate::AuthorityPresentClockSource::Fake));
             if !fake_pending {
                 // Same lock order as preparation -> executed feedback transfer.
                 // No producer can publish between this proof and the clear.

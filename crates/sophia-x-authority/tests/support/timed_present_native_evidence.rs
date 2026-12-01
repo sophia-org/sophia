@@ -5,7 +5,7 @@ fn native_complete(
     f: &Fixture,
     transaction: TransactionId,
     ust: u64,
-    samples: &[crate::XPresentClockSample],
+    samples: &[crate::AuthorityPresentClockSample],
 ) -> bool {
     f.broker
         .protocol_router()
@@ -84,7 +84,7 @@ fn old_incarnation_event_never_matches_a_reused_head() {
     let f = Fixture::new(true);
     subscribe(&f);
     let mut current = sample(1, 10);
-    current.source = crate::XPresentClockSource::Hardware {
+    current.source = crate::AuthorityPresentClockSource::Hardware {
         domain: 1,
         incarnation: 2,
     };

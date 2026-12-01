@@ -220,8 +220,8 @@ impl XPresentSessionObserver {
             self.idle_fence_triggers = self.idle_fence_triggers.saturating_add(1);
         }
         let clocks = outcome.clocks.evidence().iter().map(|evidence| sophia_x_authority::XPresentRetirementClock {
-            sample: sophia_x_authority::XPresentClockSample {
-                source: sophia_x_authority::XPresentClockSource::Hardware {
+            sample: sophia_protocol::AuthorityPresentClockSample {
+                source: sophia_protocol::AuthorityPresentClockSource::Hardware {
                     domain: evidence.sample.source.owner, incarnation: evidence.sample.source.incarnation,
                 },
                 ust: evidence.sample.ust_usec,

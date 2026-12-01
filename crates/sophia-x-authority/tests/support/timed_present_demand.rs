@@ -106,7 +106,7 @@ fn timed_work_after_an_empty_visit_is_not_lost_and_clears_after_cancellation() {
         .present_clock_router()
         .bind_admission(
             request,
-            crate::XPresentClockSample::background(1_000_000),
+            crate::AuthorityPresentClockSample::background(1_000_000),
             None,
         )
         .unwrap();
@@ -154,7 +154,7 @@ fn concurrent_producer_and_service_clear_never_erase_new_demand() {
             .present_clock_router()
             .bind_admission(
                 new,
-                crate::XPresentClockSample::background(tick * 1_000_000),
+                crate::AuthorityPresentClockSample::background(tick * 1_000_000),
                 None,
             )
             .unwrap();
@@ -203,7 +203,7 @@ fn executed_fake_feedback_keeps_service_alive_after_prepared_queue_empties() {
         .registry
         .select_present_input(CLIENT, XResourceId::new(0x40000a, 1), WINDOW, 6)
         .unwrap();
-    f.schedule(crate::XPresentClockSample::background(1_000_000), 2);
+    f.schedule(crate::AuthorityPresentClockSample::background(1_000_000), 2);
     let mut generated = XGeneratedEgress::default();
     assert!(
         service_timed_presents(&f.state, &f.broker.registry, &mut generated, || 2_000_000).unwrap()
@@ -231,14 +231,17 @@ fn executed_fake_feedback_keeps_service_alive_after_prepared_queue_empties() {
         .as_ref()
         .unwrap()
         .latest();
-    assert_eq!(observed, crate::XPresentClockSample::background(9_000_000));
+    assert_eq!(
+        observed,
+        crate::AuthorityPresentClockSample::background(9_000_000)
+    );
     assert!(
         f.broker
             .protocol_router()
             .route_clocked_present_complete(
                 execution,
-                crate::XPresentClockSample {
-                    source: crate::XPresentClockSource::Hardware {
+                crate::AuthorityPresentClockSample {
+                    source: crate::AuthorityPresentClockSource::Hardware {
                         domain: 1,
                         incarnation: 1
                     },

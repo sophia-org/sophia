@@ -5,7 +5,7 @@
 struct XPreparedWindowSchedule {
     clock: crate::XPresentWindowClock,
     queue: crate::XPresentWindowSchedule,
-    rejections: BTreeMap<crate::XPresentClockSource, u8>,
+    rejections: BTreeMap<crate::AuthorityPresentClockSource, u8>,
 }
 
 impl Default for XPreparedWindowSchedule {
@@ -76,12 +76,12 @@ pub(crate) type XPresentClockInterests = Arc<Mutex<BTreeMap<crate::XResourceId, 
 #[derive(Debug)]
 pub(crate) struct XPresentClockInterest {
     pub(crate) current: Option<crate::XPresentClockBinding>,
-    pub(crate) queued: BTreeSet<crate::XPresentClockSource>,
+    pub(crate) queued: BTreeSet<crate::AuthorityPresentClockSource>,
 }
 
 impl XPreparedWindowSchedule {
-    fn observe_clock(&mut self, sample: crate::XPresentClockSample, previous: Option<crate::XPresentClockSample>)
-        -> Result<(), (crate::XPresentClockSource, crate::XPresentTimingError)>
+    fn observe_clock(&mut self, sample: crate::AuthorityPresentClockSample, previous: Option<crate::AuthorityPresentClockSample>)
+        -> Result<(), (crate::AuthorityPresentClockSource, crate::XPresentTimingError)>
     {
         let source = self.clock.binding().map_or(sample.source, |binding| binding.source);
         let mut clock = self.clock.clone();
@@ -91,11 +91,11 @@ impl XPreparedWindowSchedule {
         self.clock = clock;
         Ok(())
     }
-    fn rejects_source(&self, source: crate::XPresentClockSource) -> bool {
+    fn rejects_source(&self, source: crate::AuthorityPresentClockSource) -> bool {
         self.rejections.get(&source).is_some_and(|n| *n == X_PRESENT_CLOCK_REJECTION_LIMIT)
     }
 
-    fn rejects_observation(&mut self, source: crate::XPresentClockSource,
+    fn rejects_observation(&mut self, source: crate::AuthorityPresentClockSource,
         error: crate::XPresentTimingError, statistics: &mut XPresentTimingStatistics)
         -> Vec<crate::XPresentScheduledRequest>
     {
@@ -157,8 +157,8 @@ impl XAuthorityRuntime {
         &mut self,
         preparation: TransactionId,
         timing: crate::XPresentMscTiming,
-        sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>,
+        sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>,
     ) -> Result<Vec<TransactionId>, XPreparedPresentScheduleError> {
         let request = &self.prepared_presents.get(&preparation)
             .ok_or(XPreparedPresentScheduleError::MissingPreparation)?.request;
@@ -180,8 +180,8 @@ impl XAuthorityRuntime {
     fn schedule_present_clock_request(
         &mut self, window: crate::XResourceId, preparation: TransactionId,
         kind: crate::XPresentScheduledKind, replaces_contents: bool,
-        timing: crate::XPresentMscTiming, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>,
+        timing: crate::XPresentMscTiming, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>,
     ) -> Result<Vec<crate::XPresentScheduledRequest>, XPreparedPresentScheduleError> {
         let state = self.prepared_present_schedules.entry(window).or_default();
         if state.rejects_source(sample.source) {
@@ -197,7 +197,7 @@ impl XAuthorityRuntime {
             binding: clock.binding().map_err(XPreparedPresentScheduleError::Clock)?,
         }).map_err(XPreparedPresentScheduleError::Queue)?;
         state.clock = clock;
-        if matches!(sample.source, crate::XPresentClockSource::Unclocked { .. }) {
+        if matches!(sample.source, crate::AuthorityPresentClockSource::Unclocked { .. }) {
             let count = &mut self.present_timing_statistics.unclocked_bound;
             *count = count.saturating_add(1);
         }
@@ -212,8 +212,8 @@ impl XAuthorityRuntime {
     pub fn observe_prepared_present_clock(
         &mut self,
         window: crate::XResourceId,
-        sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>,
+        sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>,
     ) -> Result<(), crate::XPresentTimingError> {
         if let Some(state) = self.prepared_present_schedules.get_mut(&window) {
             state.observe_clock(sample, previous).map_err(|(_, error)| error)?;
@@ -223,17 +223,17 @@ impl XAuthorityRuntime {
     }
 
     pub fn advance_prepared_present_fake_clocks(&mut self, now_usec: u64) -> Result<(), &'static str> {
-        self.observe_prepared_source_clock(crate::XPresentClockSample::background(now_usec))?;
+        self.observe_prepared_source_clock(crate::AuthorityPresentClockSample::background(now_usec))?;
         // The ordinary clocked desktop does no additional queue scan.
         if self.present_timing_statistics.unclocked_bound == 0 { return Ok(()); }
         // Only queued obligations need a timer. An executed unclocked
         // pixmap completes from actual retirement and creates no idle work.
         let unclocked = self.prepared_present_schedules.values()
             .flat_map(|state| state.queue.clock_sources())
-            .filter(|source| matches!(source, crate::XPresentClockSource::Unclocked { .. }))
+            .filter(|source| matches!(source, crate::AuthorityPresentClockSource::Unclocked { .. }))
             .collect::<BTreeSet<_>>();
         for source in unclocked {
-            self.observe_prepared_source_clock(crate::XPresentClockSample { source, ust: now_usec, msc: 0 })?;
+            self.observe_prepared_source_clock(crate::AuthorityPresentClockSample { source, ust: now_usec, msc: 0 })?;
         }
         Ok(())
     }
@@ -242,7 +242,7 @@ impl XAuthorityRuntime {
         if self.prepared_msc_notifies.get(&request).and_then(|notify|
             self.prepared_present_schedules.get(&notify.window))
             .and_then(|state| state.queue.get(request))
-            .is_some_and(|request| matches!(request.binding.source, crate::XPresentClockSource::Unclocked { .. }))
+            .is_some_and(|request| matches!(request.binding.source, crate::AuthorityPresentClockSource::Unclocked { .. }))
         {
             let count = &mut self.present_timing_statistics.unclocked_notify_settled;
             *count = count.saturating_add(1);
@@ -251,7 +251,7 @@ impl XAuthorityRuntime {
 
     /// Observing an old source never changes a window's currently selected
     /// clock. Its still-queued requests keep their original source/offset.
-    pub(crate) fn observe_prepared_source_clock(&mut self, sample: crate::XPresentClockSample)
+    pub(crate) fn observe_prepared_source_clock(&mut self, sample: crate::AuthorityPresentClockSample)
         -> Result<bool, &'static str>
     {
         let mut changed = false;
@@ -340,12 +340,12 @@ impl XAuthorityRuntime {
             p.terminal.map(|(ust, msc)| (id, ust, msc)))).collect()
     }
 
-    pub(crate) fn prepared_present_clock_bindings(&self) -> Vec<crate::XPresentClockSource> {
+    pub(crate) fn prepared_present_clock_bindings(&self) -> Vec<crate::AuthorityPresentClockSource> {
         self.prepared_present_schedules.values().flat_map(|s| s.queue.clock_sources())
             .collect::<BTreeSet<_>>().into_iter().collect()
     }
 
-    pub(crate) fn prepared_present_clock_demands(&self) -> Vec<(crate::XPresentClockSource, u64)> {
+    pub(crate) fn prepared_present_clock_demands(&self) -> Vec<(crate::AuthorityPresentClockSource, u64)> {
         let mut demands = BTreeMap::<_, u64>::new();
         for (source, fields) in self.prepared_present_schedules.values().flat_map(|s| s.queue.clock_demands()) {
             demands.entry(source).and_modify(|n| *n = (*n).min(fields)).or_insert(fields);
@@ -353,7 +353,7 @@ impl XAuthorityRuntime {
         demands.into_iter().collect()
     }
 
-    pub(crate) fn lose_prepared_present_clock(&mut self, source: crate::XPresentClockSource)
+    pub(crate) fn lose_prepared_present_clock(&mut self, source: crate::AuthorityPresentClockSource)
         -> Result<(), &'static str>
     {
         let idle = self.prepared_present_schedules.values_mut()
@@ -379,7 +379,7 @@ impl XAuthorityRuntime {
     /// if the new binding later uses the same source with a different offset.
     pub(crate) fn observe_executed_present_clock(
         &mut self, window: crate::XResourceId, binding: crate::XPresentClockBinding,
-        sample: crate::XPresentClockSample,
+        sample: crate::AuthorityPresentClockSample,
     ) {
         let Some(state) = self.prepared_present_schedules.get_mut(&window) else { return; };
         if state.clock.binding() != Ok(binding) { return; }
@@ -397,7 +397,7 @@ impl XAuthorityRuntime {
     /// Apply progress to this window's queue and anchor together.
     pub(crate) fn observe_retirement_present_clock(
         &mut self, window: crate::XResourceId, binding: crate::XPresentClockBinding,
-        sample: crate::XPresentClockSample,
+        sample: crate::AuthorityPresentClockSample,
     ) -> (bool, bool) {
         let Some(state) = self.prepared_present_schedules.get_mut(&window) else { return (false, false); };
         if state.rejects_source(binding.source) { return (false, false); }
@@ -445,8 +445,8 @@ impl XAuthorityRuntime {
     }
 
     pub(crate) fn observe_prepared_surface_clock(
-        &mut self, surface: sophia_protocol::SurfaceId, sample: crate::XPresentClockSample,
-        previous: Option<crate::XPresentClockSample>,
+        &mut self, surface: sophia_protocol::SurfaceId, sample: crate::AuthorityPresentClockSample,
+        previous: Option<crate::AuthorityPresentClockSample>,
     ) -> Result<bool, &'static str> {
         let windows = self.prepared_present_schedules.keys().copied().filter(|window| {
             self.windows.get(*window).and_then(|record|

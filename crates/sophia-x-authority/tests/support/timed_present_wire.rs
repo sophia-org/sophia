@@ -259,9 +259,9 @@ impl Client {
     }
 }
 
-fn hardware(msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn hardware(msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: 993,
             incarnation: 1,
         },
@@ -668,7 +668,7 @@ fn no_native_owner_notify_uses_fake_deadline_without_more_socket_requests() {
     let mut client = Client::new(&f);
     let window = client.window();
     client.subscribe(window);
-    let sample = crate::XPresentClockSample::background(present_monotonic_usec());
+    let sample = crate::AuthorityPresentClockSample::background(present_monotonic_usec());
     client.notify(window, 90, sample.msc + 1, 0, 0);
     let (id, _) = f.observed.recv_timeout(Duration::from_secs(5)).unwrap();
     published(&f, id);

@@ -107,7 +107,7 @@ impl Fixture {
         }
     }
 
-    fn schedule(&self, sample: crate::XPresentClockSample, target: u64) {
+    fn schedule(&self, sample: crate::AuthorityPresentClockSample, target: u64) {
         self.state
             .runtime
             .lock()
@@ -164,7 +164,7 @@ impl Fixture {
 #[test]
 fn timed_present_scrap_releases_only_pixels_and_idle_before_the_target() {
     let fixture = Fixture::new(true);
-    let sample = crate::XPresentClockSample::background(10_500_000);
+    let sample = crate::AuthorityPresentClockSample::background(10_500_000);
     let timing = crate::XPresentMscTiming::new(20, 0, 0, false).unwrap();
     fixture.schedule(sample, 20);
     fixture
@@ -336,7 +336,7 @@ fn timed_present_scrap_uses_the_private_idle_fence_and_forgets_both_fences() {
                     .unwrap();
             }
         }
-        let sample = crate::XPresentClockSample::background(10_500_000);
+        let sample = crate::AuthorityPresentClockSample::background(10_500_000);
         fixture.schedule(sample, 20);
         let next = fixture.prepare_next(PIXMAP, false);
         let mut runtime = fixture.state.runtime.lock().unwrap();
@@ -363,7 +363,7 @@ fn timed_present_scrap_uses_the_private_idle_fence_and_forgets_both_fences() {
 #[test]
 fn timed_present_scrapped_completions_still_consume_the_client_bound() {
     let fixture = Fixture::new(true);
-    let sample = crate::XPresentClockSample::background(10_500_000);
+    let sample = crate::AuthorityPresentClockSample::background(10_500_000);
     fixture.schedule(sample, 20);
     for _ in 1..crate::X_PRESENT_PER_CLIENT_CAPACITY {
         let next = fixture.prepare_next(PIXMAP, false);
@@ -420,11 +420,11 @@ fn timed_present_scrapped_completions_still_consume_the_client_bound() {
 #[test]
 fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
     let fixture = Fixture::new(true);
-    let source = crate::XPresentClockSource::Hardware {
+    let source = crate::AuthorityPresentClockSource::Hardware {
         domain: 1,
         incarnation: 1,
     };
-    let sample = crate::XPresentClockSample {
+    let sample = crate::AuthorityPresentClockSample {
         source,
         ust: 10_000,
         msc: 10,
@@ -454,8 +454,8 @@ fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
     router
         .observe(
             SURFACE,
-            crate::XPresentClockSample {
-                source: crate::XPresentClockSource::Hardware {
+            crate::AuthorityPresentClockSample {
+                source: crate::AuthorityPresentClockSource::Hardware {
                     domain: 2,
                     incarnation: 1,
                 },
@@ -482,7 +482,7 @@ fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
     ));
     for msc in [19, 20] {
         router
-            .observe_source(crate::XPresentClockSample {
+            .observe_source(crate::AuthorityPresentClockSample {
                 source,
                 ust: msc * 1000,
                 msc,
@@ -534,12 +534,12 @@ fn timed_present_skip_waits_for_its_original_head_and_keeps_its_frozen_msc() {
 #[test]
 fn timed_present_lost_head_settles_skip_and_idle_once_without_execution() {
     let fixture = Fixture::new(true);
-    let source = crate::XPresentClockSource::Hardware {
+    let source = crate::AuthorityPresentClockSource::Hardware {
         domain: 1,
         incarnation: 7,
     };
     fixture.schedule(
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source,
             ust: 10_000,
             msc: 10,
@@ -702,12 +702,12 @@ fn timed_present_execution_and_feedback_rekey_are_atomic_against_destroy() {
 #[test]
 fn timed_present_rejection_publishes_an_empty_fresh_ticket() {
     let fixture = Fixture::new(false);
-    let source = crate::XPresentClockSource::Hardware {
+    let source = crate::AuthorityPresentClockSource::Hardware {
         domain: 1,
         incarnation: 1,
     };
     fixture.schedule(
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source,
             ust: 10_000,
             msc: 10,
@@ -763,7 +763,7 @@ fn timed_present_rejection_publishes_an_empty_fresh_ticket() {
     fixture
         .broker
         .present_clock_router()
-        .observe_source(crate::XPresentClockSample {
+        .observe_source(crate::AuthorityPresentClockSample {
             source,
             ust: 11_000,
             msc: 11,
@@ -807,8 +807,8 @@ fn timed_present_rejection_publishes_an_empty_fresh_ticket() {
 fn timed_present_keeps_its_original_clock_after_a_source_change() {
     let fixture = Fixture::new(true);
     fixture.schedule(
-        crate::XPresentClockSample {
-            source: crate::XPresentClockSource::Hardware {
+        crate::AuthorityPresentClockSample {
+            source: crate::AuthorityPresentClockSource::Hardware {
                 domain: 1,
                 incarnation: 1,
             },
@@ -829,7 +829,11 @@ fn timed_present_keeps_its_original_clock_after_a_source_change() {
     fixture
         .broker
         .present_clock_router()
-        .observe(SURFACE, crate::XPresentClockSample::background(200), None)
+        .observe(
+            SURFACE,
+            crate::AuthorityPresentClockSample::background(200),
+            None,
+        )
         .unwrap();
     let mut generated = XGeneratedEgress::default();
     assert!(
@@ -869,7 +873,7 @@ fn timed_present_fake_deadline_and_hardware_wake_are_obligations_only() {
         timed_present_service_deadline(&fixture.state, 250_000, origin, false, true).unwrap(),
         None
     );
-    fixture.schedule(crate::XPresentClockSample::background(250_000), 1);
+    fixture.schedule(crate::AuthorityPresentClockSample::background(250_000), 1);
     assert_eq!(
         timed_present_service_deadline(&fixture.state, 250_000, origin, false, true).unwrap(),
         Some(origin + Duration::from_micros(750_000))
@@ -899,12 +903,12 @@ fn timed_present_fake_deadline_and_hardware_wake_are_obligations_only() {
     );
 
     let fixture = Fixture::new(true);
-    let source = crate::XPresentClockSource::Hardware {
+    let source = crate::AuthorityPresentClockSource::Hardware {
         domain: 1,
         incarnation: 1,
     };
     fixture.schedule(
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source,
             ust: 100,
             msc: 40,
@@ -922,7 +926,7 @@ fn timed_present_fake_deadline_and_hardware_wake_are_obligations_only() {
     router
         .observe(
             SURFACE,
-            crate::XPresentClockSample {
+            crate::AuthorityPresentClockSample {
                 source,
                 ust: 110,
                 msc: 42,
@@ -952,18 +956,18 @@ fn timed_present_idle_routed_service_executes_on_a_deadline_or_clock_wake() {
     for hardware in [false, true] {
         let fixture = Fixture::new(true);
         let now_usec = present_monotonic_usec();
-        let source = crate::XPresentClockSource::Hardware {
+        let source = crate::AuthorityPresentClockSource::Hardware {
             domain: 7,
             incarnation: 2,
         };
         let sample = if hardware {
-            crate::XPresentClockSample {
+            crate::AuthorityPresentClockSample {
                 source,
                 ust: now_usec,
                 msc: 40,
             }
         } else {
-            crate::XPresentClockSample::background(now_usec)
+            crate::AuthorityPresentClockSample::background(now_usec)
         };
         fixture.schedule(sample, if hardware { 43 } else { sample.msc + 1 });
         let router = fixture.broker.present_clock_router();
@@ -1015,7 +1019,7 @@ fn timed_present_idle_routed_service_executes_on_a_deadline_or_clock_wake() {
             router
                 .observe(
                     SURFACE,
-                    crate::XPresentClockSample {
+                    crate::AuthorityPresentClockSample {
                         source,
                         ust: present_monotonic_usec(),
                         msc: 42,

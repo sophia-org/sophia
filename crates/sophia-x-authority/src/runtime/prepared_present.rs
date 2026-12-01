@@ -33,7 +33,7 @@ pub struct XPreparedPresentExecution {
     pub offset: (i16, i16),
     pub fences: XPreparedPresentFences,
     pub schedule: Option<crate::XPresentScheduledRequest>,
-    pub clock_sample: Option<crate::XPresentClockSample>,
+    pub clock_sample: Option<crate::AuthorityPresentClockSample>,
     pub response: XAuthorityResponsePacket,
 }
 

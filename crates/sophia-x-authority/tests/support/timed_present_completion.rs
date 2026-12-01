@@ -13,9 +13,9 @@ fn an_empty_session_has_no_clock_demand_before_the_first_x_client_binds_runtime(
     assert_eq!(clocks.completed_count(), 0);
 }
 
-fn sample(head: u64, msc: u64) -> crate::XPresentClockSample {
-    crate::XPresentClockSample {
-        source: crate::XPresentClockSource::Hardware {
+fn sample(head: u64, msc: u64) -> crate::AuthorityPresentClockSample {
+    crate::AuthorityPresentClockSample {
+        source: crate::AuthorityPresentClockSource::Hardware {
             domain: head,
             incarnation: 1,
         },
@@ -146,7 +146,11 @@ fn subscribe(f: &Fixture) {
         .unwrap();
 }
 
-fn complete(f: &Fixture, transaction: TransactionId, sample: crate::XPresentClockSample) -> bool {
+fn complete(
+    f: &Fixture,
+    transaction: TransactionId,
+    sample: crate::AuthorityPresentClockSample,
+) -> bool {
     f.broker
         .protocol_router()
         .route_clocked_present_complete(transaction, sample, XPresentCompletionMode::Copy, None)
@@ -165,7 +169,7 @@ fn event(f: &Fixture) -> (u32, u64, u64) {
 
 fn schedule_next(
     f: &Fixture,
-    sample: crate::XPresentClockSample,
+    sample: crate::AuthorityPresentClockSample,
     target: u64,
 ) -> (TransactionId, TransactionId) {
     let preparation = f.prepare_next(PIXMAP, false);
@@ -271,7 +275,7 @@ fn off_head_retirement_never_uses_a_bound_observation_from_after_the_event() {
     let first = execute(&f, f.preparation);
     let (next, second) = schedule_next(
         &f,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 11_000,
             msc: 800,
@@ -287,7 +291,7 @@ fn off_head_retirement_never_uses_a_bound_observation_from_after_the_event() {
     assert!(complete(
         &f,
         first,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 12_000,
             msc: 801,
@@ -299,7 +303,7 @@ fn off_head_retirement_never_uses_a_bound_observation_from_after_the_event() {
     assert!(complete(
         &f,
         second,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 14_000,
             msc: 802,
@@ -332,7 +336,7 @@ fn completion_history_is_bounded_and_duplicate_or_rejected_samples_do_not_evict_
         assert!(complete(
             &f,
             transaction,
-            crate::XPresentClockSample {
+            crate::AuthorityPresentClockSample {
                 source: sample(2, 0).source,
                 ust: 15_500,
                 msc: 900,
@@ -354,7 +358,7 @@ fn frozen_sources_keep_their_real_counts_even_when_independent_rates_cross() {
     let first = execute(&f, f.preparation);
     let (next, second) = schedule_next(
         &f,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 11_000,
             msc: 800,
@@ -366,7 +370,7 @@ fn frozen_sources_keep_their_real_counts_even_when_independent_rates_cross() {
     assert!(complete(
         &f,
         second,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 21_000,
             msc: 802,
@@ -664,16 +668,16 @@ fn clock_interest_is_published_before_admission_releases_runtime() {
 fn fake_bound_retirement_completes_without_waiting_for_frontend_service() {
     let f = Fixture::new(true);
     subscribe(&f);
-    f.schedule(crate::XPresentClockSample::background(1_000_000), 2);
+    f.schedule(crate::AuthorityPresentClockSample::background(1_000_000), 2);
     f.broker
         .present_clock_router()
-        .observe_source(crate::XPresentClockSample::background(2_000_000))
+        .observe_source(crate::AuthorityPresentClockSample::background(2_000_000))
         .unwrap();
     let transaction = execute(&f, f.preparation);
     assert!(complete(
         &f,
         transaction,
-        crate::XPresentClockSample {
+        crate::AuthorityPresentClockSample {
             source: sample(2, 0).source,
             ust: 2_100_000,
             msc: 800,

@@ -5,11 +5,13 @@
 mod control;
 pub mod cpu_buffer;
 mod observation;
+mod present_clock;
 
 use std::time::Instant;
 
 pub use control::*;
 pub use observation::*;
+pub use present_clock::*;
 
 pub use cpu_buffer::{
     AUTHORITY_CPU_PATCH_BATCH_MAX_RECTS, AuthorityCpuBufferPatch, AuthorityCpuBufferPatchBatch,

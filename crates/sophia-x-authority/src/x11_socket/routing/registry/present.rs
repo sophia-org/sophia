@@ -9,7 +9,7 @@
 #[derive(Clone, Copy)]
 enum XPresentCompletionClock {
     Legacy { ust: u64, msc: u64 },
-    Bound(crate::XPresentClockSample),
+    Bound(crate::AuthorityPresentClockSample),
 }
 
 #[cfg(unix)]

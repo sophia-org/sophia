@@ -153,8 +153,8 @@ fn clocked_completion_keeps_layout_advice_without_waiting_on_runtime() {
     for runtime_busy in [false, true] {
         let fixture = fixture();
         let transaction = queue(&fixture, 212, true);
-        let sample = crate::XPresentClockSample {
-            source: crate::XPresentClockSource::Hardware {
+        let sample = crate::AuthorityPresentClockSample {
+            source: crate::AuthorityPresentClockSource::Hardware {
                 domain: 1,
                 incarnation: 1,
             },

@@ -1,4 +1,7 @@
-use super::{XPresentClockSample, XPresentClockSource, XPresentClockTarget, XPresentTimingError};
+use super::{
+    AuthorityPresentClockSample, AuthorityPresentClockSource, XPresentClockTarget,
+    XPresentTimingError,
+};
 use sophia_protocol::TransactionId;
 use std::num::NonZeroUsize;
 
@@ -42,14 +45,14 @@ pub struct XPresentWindowSchedule {
 #[derive(Clone, Copy, Debug)]
 struct QueuedRequest {
     request: XPresentScheduledRequest,
-    observed: XPresentClockSample,
+    observed: AuthorityPresentClockSample,
     elapsed: u128,
     source_lost: bool,
     waiting_msc: bool,
 }
 
 impl QueuedRequest {
-    fn observe(mut self, sample: XPresentClockSample) -> Result<Self, XPresentTimingError> {
+    fn observe(mut self, sample: AuthorityPresentClockSample) -> Result<Self, XPresentTimingError> {
         if sample.source != self.request.binding.source || self.source_lost {
             return Ok(self);
         }
@@ -66,7 +69,7 @@ impl QueuedRequest {
     }
 
     fn ready(self) -> bool {
-        if let XPresentClockSource::Unclocked {
+        if let AuthorityPresentClockSource::Unclocked {
             minimum_period_usec,
             ..
         } = self.request.binding.source
@@ -85,7 +88,7 @@ impl QueuedRequest {
             self.request.kind == XPresentScheduledKind::Pixmap
                 && matches!(
                     self.request.binding.source,
-                    XPresentClockSource::Hardware { .. }
+                    AuthorityPresentClockSource::Hardware { .. }
                 ),
         );
         self.source_lost
@@ -93,7 +96,7 @@ impl QueuedRequest {
     }
 
     fn background_deadline(self) -> Option<u64> {
-        if let XPresentClockSource::Unclocked {
+        if let AuthorityPresentClockSource::Unclocked {
             minimum_period_usec,
             ..
         } = self.request.binding.source
@@ -106,7 +109,7 @@ impl QueuedRequest {
                     .saturating_add(minimum_period_usec.max(1)),
             );
         }
-        if self.request.binding.source != XPresentClockSource::Fake {
+        if self.request.binding.source != AuthorityPresentClockSource::Fake {
             return None;
         }
         if self.ready() {
@@ -173,7 +176,7 @@ impl XPresentWindowSchedule {
             // blocked on its fence is not eligible for equal-target scrap.
             waiting_msc: !matches!(
                 request.binding.source,
-                XPresentClockSource::Unclocked { .. }
+                AuthorityPresentClockSource::Unclocked { .. }
             ),
         });
         self.requests
@@ -194,7 +197,10 @@ impl XPresentWindowSchedule {
     /// Queued requests stay on their original source even if the window's
     /// next request chooses another one. Each source progresses only from
     /// its own observations; a rejected observation changes no entry.
-    pub fn observe(&mut self, sample: XPresentClockSample) -> Result<(), XPresentTimingError> {
+    pub fn observe(
+        &mut self,
+        sample: AuthorityPresentClockSample,
+    ) -> Result<(), XPresentTimingError> {
         self.observe_pair(None, sample).map_err(|(_, error)| error)
     }
 
@@ -202,9 +208,9 @@ impl XPresentWindowSchedule {
     /// rejected new-source sample must not commit the previous-source half.
     pub(crate) fn observe_pair(
         &mut self,
-        previous: Option<XPresentClockSample>,
-        sample: XPresentClockSample,
-    ) -> Result<(), (XPresentClockSource, XPresentTimingError)> {
+        previous: Option<AuthorityPresentClockSample>,
+        sample: AuthorityPresentClockSample,
+    ) -> Result<(), (AuthorityPresentClockSource, XPresentTimingError)> {
         let update = |mut entry: QueuedRequest| {
             if let Some(previous) = previous {
                 entry = entry.observe(previous).map_err(|e| (previous.source, e))?;
@@ -237,7 +243,7 @@ impl XPresentWindowSchedule {
         true
     }
 
-    pub fn clock_sources(&self) -> impl Iterator<Item = XPresentClockSource> + '_ {
+    pub fn clock_sources(&self) -> impl Iterator<Item = AuthorityPresentClockSource> + '_ {
         self.requests
             .iter()
             .filter(|p| !p.source_lost)
@@ -248,7 +254,7 @@ impl XPresentWindowSchedule {
     /// preparation lead. This is scheduling demand, never predicted progress.
     /// Once ready, fences and egress govern execution; they need no more clock
     /// queries. Keep the binding in clock_sources for loss reconciliation.
-    pub fn clock_demands(&self) -> impl Iterator<Item = (XPresentClockSource, u64)> + '_ {
+    pub fn clock_demands(&self) -> impl Iterator<Item = (AuthorityPresentClockSource, u64)> + '_ {
         self.requests
             .iter()
             .filter(|p| !p.source_lost && !p.ready())
@@ -257,7 +263,7 @@ impl XPresentWindowSchedule {
                     p.request.kind == XPresentScheduledKind::Pixmap
                         && matches!(
                             p.request.binding.source,
-                            XPresentClockSource::Hardware { .. }
+                            AuthorityPresentClockSource::Hardware { .. }
                         ),
                 );
                 let remaining = u128::from(p.request.target.fields)
@@ -270,7 +276,10 @@ impl XPresentWindowSchedule {
     /// A disabled/lost source is never migrated. Sophia deliberately settles
     /// its queued pixmaps as Skip using the last real observation. NotifyMSC
     /// retains its kind. Return the pixmaps whose Idle is now owed.
-    pub fn lose_source(&mut self, source: XPresentClockSource) -> Vec<XPresentScheduledRequest> {
+    pub fn lose_source(
+        &mut self,
+        source: AuthorityPresentClockSource,
+    ) -> Vec<XPresentScheduledRequest> {
         let mut idle = Vec::new();
         for entry in &mut self.requests {
             if entry.request.binding.source != source || entry.source_lost {
@@ -294,7 +303,7 @@ impl XPresentWindowSchedule {
             && (entry.elapsed < u128::from(entry.request.target.fields)
                 || (matches!(
                     entry.request.binding.source,
-                    XPresentClockSource::Unclocked { .. }
+                    AuthorityPresentClockSource::Unclocked { .. }
                 ) && !entry.ready()))
         {
             return None;
@@ -309,7 +318,10 @@ impl XPresentWindowSchedule {
             .map(|p| p.request)
     }
 
-    pub(crate) fn observation(&self, request: TransactionId) -> Option<XPresentClockSample> {
+    pub(crate) fn observation(
+        &self,
+        request: TransactionId,
+    ) -> Option<AuthorityPresentClockSample> {
         self.requests
             .iter()
             .find(|p| p.request.request == request)
@@ -318,8 +330,8 @@ impl XPresentWindowSchedule {
 
     pub(crate) fn latest_observation(
         &self,
-        source: XPresentClockSource,
-    ) -> Option<XPresentClockSample> {
+        source: AuthorityPresentClockSource,
+    ) -> Option<AuthorityPresentClockSample> {
         self.requests
             .iter()
             .filter(|p| !p.source_lost && p.observed.source == source)

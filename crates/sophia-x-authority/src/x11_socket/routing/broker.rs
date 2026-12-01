@@ -172,7 +172,7 @@ impl XServerFrontendProtocolRouter {
     pub fn route_clocked_present_complete(
         &self,
         transaction: TransactionId,
-        sample: crate::XPresentClockSample,
+        sample: crate::AuthorityPresentClockSample,
         mode: XPresentCompletionMode,
         comparison: Option<crate::AuthorityLayoutComparison>,
     ) -> Result<crate::XPresentCompleteRouteOutcome, XServerFrontendRouteError> {
