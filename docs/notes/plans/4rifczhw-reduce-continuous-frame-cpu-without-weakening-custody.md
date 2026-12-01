@@ -253,6 +253,34 @@ on an observed input turn, a different call site. Compare whole-turn CPU
 in the fixture before proposing a desktop run. Evidence, disassembly and
 reducers are in `~/.local/state/t331/mapped-service-9hXpMDbf/`.
 
+**December 1, established image channel.** Candidate `ba9dc5c23` on
+`perf/t344-established-flush` defers listener accept and packet receive
+on a role's journal flush when the image peer is already established.
+The peer's authority is checked on the flush. The next owner visit
+handles late connectors and incoming descriptors. A test revoked the
+grant between visits and observed closure during the flush. A separate
+fault-injected run made the first mapping reply return `WouldBlock`.
+The flush retried it, and the peer received the descriptor and completed
+the mapped-ring handshake. The all-features runtime suite passed.
+
+In twelve alternating-order release-build pairs against `4ac46fa76`,
+an authenticated peer read one output publication per cycle on the
+mapped ring and acknowledged it on the following cycle. The owner
+serviced input, published new facts and flushed the journal. After
+256 warm-up cycles, its thread clock averaged 11.36 µs per cycle on
+control and 8.80 on the candidate across 2,048 measured cycles per
+arm per pair. All twelve pairs favored the candidate, with a mean
+saving of 2.56 µs/cycle (range 1.52–2.87). The peer checked every
+generation and acknowledgement. The fixture excludes peer CPU, waiting
+between cycles and display work.
+
+Retain this candidate for the next combined owner-path comparison.
+There is no new desktop CPU/frame result. The 35.35 µs/frame of
+sampled image service above includes other publication callers and
+work this candidate still performs. The fixture, binary hashes, raw
+pairs and test receipts are under
+`~/.local/state/t331/flush-probes-mdp4RZnP/`.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
