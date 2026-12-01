@@ -167,9 +167,28 @@ The full device-hidden workspace check passed with two test threads.
 Earlier parallel runs stopped in the SDK snapshot-deadline and seat-broker
 lease-close tests. Both passed in isolation. The evidence directory retains
 both failure logs and the successful full run in `gate-final.log`.
-Run `bash ~/.local/state/t331/paired-journal-oYvmFDmx/run.sh` on crunch
-from SSH during a free seat window. The launcher reports completion in
-the terminal. Promotion and the updated CPU gap await the hardware result.
+
+**November 30 native result.** All 18 arms qualified and tty4 was
+restored. A replay from the raw records reproduced each saved arm, the
+paired CPU interval and the latency result. Mean CPU per presented frame
+in µs was:
+
+| Build | Session or compositor | Producer or client | Combined |
+| --- | ---: | ---: | ---: |
+| Shipping Sophia, Void | 743.20 | 184.13 | 927.33 |
+| Paired journal, Void | 710.27 | 193.21 | 903.48 |
+| niri | 351.03 | 41.27 | 392.30 |
+
+The candidate removed 2.144 owner passes and 2.090 wire wakes per
+completed frame. Session CPU fell in all six pairs, by 32.93 µs/frame
+on average. Producer CPU rose by 9.08 µs/frame on average. Five pairs
+favored the candidate on combined CPU. The paired saving was 23.85
+µs/frame (95% interval −4.08 to 51.78). Mean fill-to-peer-terminal p99
+rose 26.50 µs, within the 50 µs allowance. The CPU interval crossed
+zero. Retain `69b7546fe` on its branch and count no shipped savings.
+The next owner-side target is the metadata broker's per-pass child-exit
+check in step 2. Preserve broker traffic service, caller-fresh custody
+checks and the termination deadline.
 
 ## Current resumption, scanout worker plane exports
 
