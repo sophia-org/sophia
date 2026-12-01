@@ -424,8 +424,8 @@ receipts in `~/.local/state/sophia/t321/` retain the earlier display
 collision and the byte-count assertion that sampled before ring cutover.
 
 The task stays open on two clauses. The injection policy keeps its X types:
-each policy now installs itself from an X adapter module, and the contract
-itself waits for t320. The run loop still names `XCoreKeyboardMapper` and
+each policy now installs itself from an X adapter module, and the passive records specified by the
+[accepted t320 design](#t320) remain to be implemented. The run loop still names `XCoreKeyboardMapper` and
 `XkbKeymapSnapshot` where it builds routed key events; a neutral keymap record
 needs its own design. X bootstrap (frontend configuration, the route broker,
 admission and render-device providers, setup errors) and the private input
@@ -652,6 +652,20 @@ modifier state and held keys during focus replacement, cancellation and lock.
 Document how these cases relate to routed input without confusing physical key
 events with text commits. Reuse t111's text boundary when available; neither
 task imports terminal encoding or authorizes additional injection rights.
+
+### Design accepted, December 1
+
+niltempus accepted the [injection decision](../decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
+at reviewed revision `af7a1dc6b`. Injected records enter the routed synthetic
+input path used by XTEST. The application authority checks the target at
+commit. Holds affect only the target window, including physical input delivered
+to that window. XTEST and 9P share a Session policy switch and require separate
+grants.
+
+The [target text](../../sophia-9p-authority.md#injected-input-target)
+specifies the file and result lifecycle and lists 39 planned device-free
+tests. This completes t320's design exit. Implementing the injection contract
+and designing the routed-input keymap remain open under t321.
 
 ## t324
 

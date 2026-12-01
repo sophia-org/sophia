@@ -140,8 +140,9 @@ tree by its grant and never visible to the application itself. Injected
 events enter Engine's routing at the same seam as admitted XTEST injection,
 so target resolution against presented state, capture, cancellation, the
 lock refusal and revocation epochs apply unchanged, and the journal records
-their provenance. The contract is designed under t320 before the application
-authority gains an API.
+their provenance. The [t320 amendment](0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md),
+accepted on 2026-12-01, identifies the routed synthetic ingress and specifies
+the target and grant checks required when an event takes effect.
 
 ```text
   X11 clients          9P clients: WM · shells · output · lock ·        third-party protocol
