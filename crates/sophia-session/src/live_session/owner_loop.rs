@@ -9,7 +9,7 @@ struct SessionLoopChannels<'a> {
     route_lease_updates: &'a Receiver<AuthorityRouteLeaseUpdate>,
     route_lease_releases: &'a dyn SessionSender<AuthorityRouteLeaseRelease>,
     explicit_pointer_grabs: &'a sophia_x_authority::XAuthorityExplicitPointerGrabOwner,
-    frontend_service: &'a dyn SessionSender<XServerFrontendServiceCommand>,
+    frontend_service: FrontendService<'a>,
     metadata_candidates: &'a Receiver<sophia_protocol::AuthorityClientMetadataCandidate>,
     /// Every producer above rings this after publishing; see `owner_wake`.
     owner_wake: &'a OwnerWake,

@@ -472,10 +472,7 @@ pub(crate) fn run_persistent_xterm_session(
             .validate()
             .map_err(|error| format!("invalid --inject-output-size topology: {error:?}"))?;
         let (ack_sender, ack_receiver) = sync_channel(1);
-        service_command_sender.send(XServerFrontendServiceCommand::UpdateOutputTopology {
-            snapshot,
-            acknowledgement: ack_sender,
-        })?;
+        FrontendService::new(&service_command_sender).update_output_topology(snapshot, ack_sender)?;
         let outcome = ack_receiver.recv_timeout(Duration::from_secs(1))?;
         let notifications = match outcome {
             sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
@@ -615,7 +612,7 @@ pub(crate) fn run_persistent_xterm_session(
             route_lease_updates: &route_lease_update_receiver,
             route_lease_releases: &route_lease_release_sender,
             explicit_pointer_grabs: &explicit_pointer_grab_owner,
-            frontend_service: &service_command_sender,
+            frontend_service: FrontendService::new(&service_command_sender),
             metadata_candidates: &metadata_candidate_receiver,
             owner_wake: &owner_wake,
         },
@@ -676,7 +673,7 @@ pub(crate) fn run_persistent_xterm_session(
     // leave a bounded burst in the Engine ingress queue; killing xterm first
     // turns that normal shutdown backlog into a client-queue disconnect.
     let intake_status =
-        match service_command_sender.send(XServerFrontendServiceCommand::StopAccepting) {
+        match FrontendService::new(&service_command_sender).send(AuthorityServiceCommand::StopAccepting) {
             Ok(()) => "requested",
             Err(_) => "already_stopped",
         };
@@ -690,7 +687,7 @@ pub(crate) fn run_persistent_xterm_session(
         outer_cleanup_failures.push(format!("session client cleanup failed: {error}"));
     }
     let cancellation_status =
-        match service_command_sender.send(XServerFrontendServiceCommand::StopAndDisconnect) {
+        match FrontendService::new(&service_command_sender).send(AuthorityServiceCommand::StopAndDisconnect) {
             Ok(()) => "requested",
             Err(_) => "already_stopped",
         };

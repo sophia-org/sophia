@@ -5,10 +5,12 @@ use super::super::shutdown::{
 };
 use super::super::{
     AuthorityIngressState, AuthorityObservedTransactionBatch, SessionQuiescence,
-    SessionQuiescenceDecision, SessionQuiescenceSnapshot, XServerFrontendServiceCommand,
-    drain_queued_authority_batches, observe_authority_ingress, stop_frontend_intake,
+    SessionQuiescenceDecision, SessionQuiescenceSnapshot, drain_queued_authority_batches,
+    observe_authority_ingress, stop_frontend_intake,
 };
+use crate::live_session::FrontendService;
 use sophia_protocol::TransactionId;
+use sophia_x_authority::XServerFrontendServiceCommand;
 use std::collections::VecDeque;
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
@@ -253,14 +255,14 @@ fn authority_disconnect_before_quiescence_remains_fatal() {
 fn frontend_stop_is_idempotent_after_successful_stop() {
     let (sender, receiver) = sync_channel(1);
     let mut stopped = false;
-    stop_frontend_intake(&sender, &mut stopped).unwrap();
+    stop_frontend_intake(FrontendService::new(&sender), &mut stopped).unwrap();
     assert!(matches!(
         receiver.recv().unwrap(),
         XServerFrontendServiceCommand::StopAccepting
     ));
     drop(receiver);
 
-    stop_frontend_intake(&sender, &mut stopped).unwrap();
+    stop_frontend_intake(FrontendService::new(&sender), &mut stopped).unwrap();
     assert!(stopped);
 }
 
@@ -268,14 +270,14 @@ fn frontend_stop_is_idempotent_after_successful_stop() {
 fn frontend_drain_disconnect_is_idempotent_after_successful_request() {
     let (sender, receiver) = sync_channel(1);
     let mut stopped = false;
-    disconnect_frontend_for_drain(&sender, &mut stopped).unwrap();
+    disconnect_frontend_for_drain(FrontendService::new(&sender), &mut stopped).unwrap();
     assert!(matches!(
         receiver.recv().unwrap(),
         XServerFrontendServiceCommand::DrainAndDisconnect
     ));
     drop(receiver);
 
-    disconnect_frontend_for_drain(&sender, &mut stopped).unwrap();
+    disconnect_frontend_for_drain(FrontendService::new(&sender), &mut stopped).unwrap();
     assert!(stopped);
 }
 
@@ -285,7 +287,7 @@ fn initial_frontend_stop_failure_is_retained() {
     drop(receiver);
     let mut stopped = false;
 
-    assert!(stop_frontend_intake(&sender, &mut stopped).is_err());
+    assert!(stop_frontend_intake(FrontendService::new(&sender), &mut stopped).is_err());
     assert!(!stopped);
 }
 

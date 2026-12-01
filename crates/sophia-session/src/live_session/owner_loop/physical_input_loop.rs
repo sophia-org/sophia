@@ -799,7 +799,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                             |checksum| checksum.to_string(),
                         );
                     let cancellation = match frontend_service_sender
-                        .send(XServerFrontendServiceCommand::StopAndDisconnect)
+                        .send(AuthorityServiceCommand::StopAndDisconnect)
                     {
                         Ok(()) => "requested",
                         Err(_) => "frontend_already_stopped",

@@ -536,12 +536,7 @@
                                     generation,
                                 )?;
                                 let (ack_sender, ack_receiver) = sync_channel(1);
-                                frontend_service_sender.send(
-                                    XServerFrontendServiceCommand::UpdateOutputTopology {
-                                        snapshot,
-                                        acknowledgement: ack_sender,
-                                    },
-                                )?;
+                                frontend_service_sender.update_output_topology(snapshot, ack_sender)?;
                                 if !matches!(
                                     ack_receiver.recv_timeout(Duration::from_secs(1))?,
                                     sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. }
@@ -655,12 +650,7 @@
                             generation,
                         )?;
                         let (ack_sender, ack_receiver) = sync_channel(1);
-                        frontend_service_sender.send(
-                            XServerFrontendServiceCommand::UpdateOutputTopology {
-                                snapshot,
-                                acknowledgement: ack_sender,
-                            },
-                        )?;
+                        frontend_service_sender.update_output_topology(snapshot, ack_sender)?;
                         match ack_receiver.recv_timeout(Duration::from_secs(1))? {
                             sophia_protocol::AuthorityOutputUpdateOutcome::Applied { .. } => {
                                 execution.frontend_candidate_published = true;

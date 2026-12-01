@@ -87,12 +87,7 @@
             match rollback_snapshot {
                 Ok((generation, snapshot)) => {
                     let (ack_sender, ack_receiver) = sync_channel(1);
-                    match frontend_service_sender.send(
-                        XServerFrontendServiceCommand::UpdateOutputTopology {
-                            snapshot,
-                            acknowledgement: ack_sender,
-                        },
-                    ) {
+                    match frontend_service_sender.update_output_topology(snapshot, ack_sender) {
                         Ok(()) => match ack_receiver.recv_timeout(Duration::from_secs(1)) {
                             Ok(sophia_protocol::AuthorityOutputUpdateOutcome::Applied {
                                 ..

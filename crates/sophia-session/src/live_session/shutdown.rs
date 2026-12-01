@@ -1,7 +1,7 @@
 use super::{
-    AuthorityObservedTransactionBatch, SessionQuiescence, SessionSender,
-    XServerFrontendServiceCommand,
+    AuthorityObservedTransactionBatch, SessionQuiescence, x_frontend::service::FrontendService,
 };
+use sophia_protocol::AuthorityServiceCommand;
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, SendError, TryRecvError};
 use std::time::{Duration, Instant};
@@ -92,10 +92,10 @@ pub(super) fn observe_authority_ingress(
 }
 
 fn send_frontend_stop(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-    command: XServerFrontendServiceCommand,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
+    command: AuthorityServiceCommand,
+) -> Result<(), SendError<AuthorityServiceCommand>> {
     if *stopped {
         return Ok(());
     }
@@ -106,36 +106,28 @@ fn send_frontend_stop(
 
 /// Stops frontend admission once. Fatal cleanup terminates clients separately.
 pub(super) fn stop_frontend_intake(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
-    send_frontend_stop(
-        sender,
-        stopped,
-        XServerFrontendServiceCommand::StopAccepting,
-    )
+) -> Result<(), SendError<AuthorityServiceCommand>> {
+    send_frontend_stop(sender, stopped, AuthorityServiceCommand::StopAccepting)
 }
 
 /// Closes client streams without cancelling their accepted ordered work.
 /// Merely closing admission leaves a live browser holding quiescence open.
 pub(super) fn disconnect_frontend_for_drain(
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
-    send_frontend_stop(
-        sender,
-        stopped,
-        XServerFrontendServiceCommand::DrainAndDisconnect,
-    )
+) -> Result<(), SendError<AuthorityServiceCommand>> {
+    send_frontend_stop(sender, stopped, AuthorityServiceCommand::DrainAndDisconnect)
 }
 
 /// Close optional publication before the frontend can consume its drain request.
 /// A failed send remains fatal and never reopens the publisher.
 pub(super) fn begin_frontend_quiescence(
     publisher: &mut super::window_allocation::LiveWindowAllocationPublisher,
-    sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    sender: FrontendService<'_>,
     stopped: &mut bool,
-) -> Result<(), SendError<XServerFrontendServiceCommand>> {
+) -> Result<(), SendError<AuthorityServiceCommand>> {
     publisher.begin_quiescence();
     disconnect_frontend_for_drain(sender, stopped)
 }

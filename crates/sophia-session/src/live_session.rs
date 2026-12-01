@@ -61,6 +61,7 @@ use sophia_engine::{
 use sophia_protocol::{
     AuthorityClientControlAck, AuthorityClientControlCommand, AuthorityClientInputDelivery,
     AuthorityControlCommand, AuthorityControlKind, AuthorityInputDeliveryOutcome,
+    AuthorityServiceCommand,
 };
 use sophia_protocol::{
     AuthorityInputDeliveryId, AuthorityRouteLeaseRelease, AuthorityRouteLeaseUpdate,
@@ -79,8 +80,7 @@ use sophia_x_authority::{
     XServerFrontendPixmapAllocationError, XServerFrontendPixmapAllocator,
     XServerFrontendProtocolRouter, XServerFrontendRenderDeviceError,
     XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker,
-    XServerFrontendRouteCapacities, XServerFrontendServiceCommand,
-    XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
+    XServerFrontendRouteCapacities, XServerFrontendSetupAuthorization, XkbKeymapSnapshot,
     run_x_server_frontend_routed_until_stopped,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -160,6 +160,7 @@ use startup_readiness::{
     startup_surface_visual_detail,
 };
 use x_frontend::LiveXAdmissionPolicy;
+use x_frontend::service::FrontendService;
 include!("live_session/config.rs");
 include!("live_session/input.rs");
 include!("live_session/input_capacity.rs");

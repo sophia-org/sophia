@@ -235,7 +235,7 @@ impl LiveWindowAllocationPublisher {
         native: &LiveProductionNativeScanout,
         layout: &PersistentLiveLayout,
         outputs: &[sophia_engine::HeadlessOutput],
-        service: &dyn SessionSender<XServerFrontendServiceCommand>,
+        service: FrontendService<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.poll_snapshot(now, topology_generation, service, || {
             window_allocation_rows(
@@ -251,7 +251,7 @@ impl LiveWindowAllocationPublisher {
         &mut self,
         now: Instant,
         topology_generation: u64,
-        service: &dyn SessionSender<XServerFrontendServiceCommand>,
+        service: FrontendService<'_>,
         snapshot: impl FnOnce() -> Vec<sophia_protocol::AuthorityAllocationPreference>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.quiescing {
@@ -292,12 +292,7 @@ impl LiveWindowAllocationPublisher {
             windows,
         };
         let (sender, receiver) = sync_channel(1);
-        match service.try_send(
-            XServerFrontendServiceCommand::UpdateWindowAllocationPreferences {
-                snapshot: snapshot.clone(),
-                acknowledgement: sender,
-            },
-        ) {
+        match service.try_update_allocation_preferences(snapshot.clone(), sender) {
             Ok(()) => {
                 self.generation = generation;
                 self.pending = Some((snapshot, receiver));

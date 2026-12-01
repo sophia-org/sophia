@@ -3,7 +3,7 @@ fn service_application_route_leases(
     leases: &mut ApplicationRouteLeaseState,
     seat: sophia_protocol::SeatId,
     started: Instant,
-    frontend_service_sender: &dyn SessionSender<XServerFrontendServiceCommand>,
+    frontend_service_sender: FrontendService<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
         let lease_updates = drain_application_route_lease_updates(
             receiver,
@@ -32,7 +32,7 @@ fn service_application_route_leases(
                 u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             )
         {
-            frontend_service_sender.try_send(XServerFrontendServiceCommand::RevokeAdmission {
+            frontend_service_sender.try_send(AuthorityServiceCommand::RevokeAdmission {
                 admission: lease.admission,
             })?;
             crate::session_eprintln!(

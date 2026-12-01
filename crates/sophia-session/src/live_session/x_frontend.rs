@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) mod portal;
 mod render_device;
+pub(super) mod service;
 pub(super) mod xtest;
 
 pub(super) struct LiveXAdmissionPolicy {

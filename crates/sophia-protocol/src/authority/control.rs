@@ -1,5 +1,7 @@
 //! Commands the session sends an authority, and how each one ended.
-use crate::{AuthorityClientId, AuthorityInputDeliveryId, Rect, SurfaceId, TransactionId};
+use crate::{
+    AuthorityClientId, AuthorityInputDeliveryId, ClientAdmissionId, Rect, SurfaceId, TransactionId,
+};
 
 /// How one routed input event ended.
 ///
@@ -165,4 +167,22 @@ pub struct AuthorityControlAck {
 pub struct AuthorityClientControlAck {
     pub client: AuthorityClientId,
     pub acknowledgement: AuthorityControlAck,
+}
+
+/// A one-way instruction from the session to an authority's service loop.
+///
+/// The two acknowledged updates are not here: their payloads are
+/// `OutputTopologySnapshot` and `AuthorityAllocationPreferences`, and the
+/// transport that carries them pairs each with its reply channel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthorityServiceCommand {
+    StopAccepting,
+    /// Close admission and client streams, but preserve ordered authority
+    /// egress until accepted requests and resource teardown have drained.
+    DrainAndDisconnect,
+    /// Emergency cancellation after the owner's bounded drain has expired.
+    StopAndDisconnect,
+    RevokeAdmission {
+        admission: ClientAdmissionId,
+    },
 }

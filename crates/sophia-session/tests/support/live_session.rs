@@ -168,6 +168,8 @@ mod device_identity_tests;
 mod direct_cursor_proof_tests;
 #[path = "live_session/direct_overlay_proof_tests.rs"]
 mod direct_overlay_proof_tests;
+#[path = "live_session/frontend_service_adapter_tests.rs"]
+mod frontend_service_adapter_tests;
 #[path = "live_session/input_policy_tests.rs"]
 mod input_policy_tests;
 #[path = "live_session/metadata_shell_tests.rs"]

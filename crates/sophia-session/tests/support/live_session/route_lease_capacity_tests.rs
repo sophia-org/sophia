@@ -1,3 +1,4 @@
+use crate::live_session::FrontendService;
 use crate::live_session::service_application_route_leases;
 use sophia_engine::{
     ApplicationRouteLeaseBinding, ApplicationRouteLeaseCandidate, ApplicationRouteLeaseOrigin,
@@ -71,7 +72,7 @@ fn route_lease_stale_drain_returns_capacity_wake_without_command() {
         &mut leases,
         candidate().seat,
         Instant::now(),
-        &commands,
+        FrontendService::new(&commands),
     )
     .unwrap();
     assert!(wake.wait(Some(Instant::now())).unwrap());
@@ -83,7 +84,7 @@ fn route_lease_stale_drain_returns_capacity_wake_without_command() {
         &mut leases,
         candidate().seat,
         Instant::now(),
-        &commands,
+        FrontendService::new(&commands),
     )
     .unwrap();
     assert!(
@@ -133,7 +134,7 @@ fn route_lease_old_notifications_cannot_change_replacement() {
             &mut leases,
             candidate().seat,
             Instant::now(),
-            &commands,
+            FrontendService::new(&commands),
         )
         .unwrap();
         assert_eq!(leases.lease(candidate().seat), Some(replacement));
