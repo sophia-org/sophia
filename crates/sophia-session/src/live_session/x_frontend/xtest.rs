@@ -17,7 +17,7 @@ use sophia_protocol::{
     Point, SeatId, SurfaceId,
 };
 use sophia_x_authority::{
-    PrivateRequestBarrier, RoutedXTestInjector, XAuthorityRoutedInputSender,
+    PrivateRequestBarrier, RoutedXTestInjector, XAuthorityRoutedInputSender, XServerFrontendConfig,
     XServerFrontendInjectionError, XServerFrontendInjectionPolicy, XTestAccepted,
     XTestInjectionRefusal, XTestInjector,
 };
@@ -215,6 +215,14 @@ pub(crate) struct LiveXTestInjectionPolicy {
     pub(crate) sender: XAuthorityRoutedInputSender,
     pub(crate) evidence: Arc<LiveXTestEvidence>,
     pub(crate) scene: Arc<LiveXTestPointerScene>,
+}
+
+impl LiveXTestInjectionPolicy {
+    /// Installs this policy as the frontend's one injection decision, so
+    /// discovery and every XTEST request answer from it.
+    pub(crate) fn install(self, config: XServerFrontendConfig) -> XServerFrontendConfig {
+        config.with_injection_policy(Arc::new(self))
+    }
 }
 
 impl XServerFrontendInjectionPolicy for LiveXTestInjectionPolicy {

@@ -357,17 +357,15 @@ pub(crate) fn run_persistent_xterm_session(
     if config.admit_xtest {
         // Attached here rather than where the config was built, because the
         // sender an injector needs exists only once the broker does.
-        frontend_config = frontend_config.with_injection_policy(Arc::new(
-            x_frontend::xtest::LiveXTestInjectionPolicy {
-                namespace: xtest_namespace,
-                seat: SeatId::from_raw(SESSION_SEAT_RAW),
-                device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),
-                sender: input_sender.clone(),
-                evidence: Arc::clone(&xtest_evidence),
-                scene: Arc::clone(&xtest_scene),
-            },
-        )
-            as Arc<dyn sophia_x_authority::XServerFrontendInjectionPolicy>);
+        frontend_config = x_frontend::xtest::LiveXTestInjectionPolicy {
+            namespace: xtest_namespace,
+            seat: SeatId::from_raw(SESSION_SEAT_RAW),
+            device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),
+            sender: input_sender.clone(),
+            evidence: Arc::clone(&xtest_evidence),
+            scene: Arc::clone(&xtest_scene),
+        }
+        .install(frontend_config);
     }
     // The raw sender would return the frontend to its polling service.
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();

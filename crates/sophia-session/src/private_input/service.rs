@@ -368,13 +368,12 @@ impl PrivateInputRuntime {
             // mapped. The two halves would be deciding the same thing
             // independently, and the frontend would always get there first.
             .with_policy_map_deferred(true)
-            .with_admission_policy(policy)
-            // ONE DECISION, NOT TWO. Discovery and every XTEST request share
-            // the admission this answers with, so a connection Session would
-            // refuse a submission finds the extension absent rather than
-            // present and refusing.
-            .with_injection_policy(Arc::clone(&injection)
-                as Arc<dyn sophia_x_authority::XServerFrontendInjectionPolicy>);
+            .with_admission_policy(policy);
+        // ONE DECISION, NOT TWO. Discovery and every XTEST request share
+        // the admission this answers with, so a connection Session would
+        // refuse a submission finds the extension absent rather than
+        // present and refusing.
+        let frontend_config = injection.install(frontend_config);
 
         let store = PrivateSettlementOwner::with_capacity(settlement_capacity);
         let owner = Arc::new(

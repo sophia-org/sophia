@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use sophia_protocol::{ClientAdmissionContext, DeviceId, Point, SurfaceId};
 use sophia_x_authority::{
-    PrivateRequestBarrier, PrivateSendError, XServerFrontendInjectionError,
+    PrivateRequestBarrier, PrivateSendError, XServerFrontendConfig, XServerFrontendInjectionError,
     XServerFrontendInjectionPolicy, XTestAccepted, XTestInjectionRefusal, XTestInjector,
 };
 
@@ -42,6 +42,17 @@ impl PrivateInputInjectionPolicy {
     /// recover from: the second runtime would answer for the first's clients.
     pub(super) fn publish(&self, runtime: &Arc<PrivateInputRuntime>) -> bool {
         self.runtime.set(Arc::downgrade(runtime)).is_ok()
+    }
+}
+
+impl PrivateInputInjectionPolicy {
+    /// Installs this policy as the frontend's one injection decision. The
+    /// caller keeps its own handle to publish the runtime through.
+    pub(super) fn install(
+        self: &Arc<Self>,
+        config: XServerFrontendConfig,
+    ) -> XServerFrontendConfig {
+        config.with_injection_policy(Arc::clone(self) as Arc<dyn XServerFrontendInjectionPolicy>)
     }
 }
 
