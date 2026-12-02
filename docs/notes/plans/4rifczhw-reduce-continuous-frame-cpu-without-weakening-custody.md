@@ -316,6 +316,34 @@ wire wakes from 11.70 to 9.94. The combined change meets the promotion
 criteria for this workload. The run measured the three changes together.
 The most recent matched niri measurement remains the November 30 comparison.
 
+**December 2, reuse of validated panel opacity.** The earlier mapped-panel
+profile attributed 12.0 µs/frame to the Session owner scanning alpha bytes
+before overlay admission. The validation worker already reduces those bytes
+while checking premultiplied colors. Candidate `2a712a763` retains that result
+in the same immutable resource as the pixels, using the bounded reduction
+from `0b0557319`. Tight ARGB rows use the checked result. XRGB ignores alpha
+and a padded ARGB layout still checks visible rows. Admission retains the
+existing custody, version, layout and placement checks.
+
+With the pinned Rust 1.96.1 compiler, twelve alternating-order device-free
+pairs exercised validation and the overlay decision on warm 1920×24 owned
+buffers. Thread CPU for the opaque case fell from 12.08 to 2.53 µs per
+buffer, a paired saving of 9.55 µs (95% interval 9.32–9.78). One translucent
+pixel at the end saved 9.65 µs. The synthetic padded case had no resolved
+difference. Measuring validation alone showed an additional 0.32–0.36 µs
+per buffer across the five fixtures. Consumers that discard the opacity
+result can still pay that cost. All 32 correctness cases per build passed,
+including a split validation unit and an unaligned padded row.
+
+The fixture runs both operations on one thread and excludes scheduling,
+producer work and scanout. Receipts and source excerpts are under
+`~/.local/state/t331/opacity-cost-UzaqifDI/pinned-1.96.1/`. The complete
+device-hidden repository gate passed on `2a712a763`. Its receipt is
+in `~/.local/state/t331/panel-opacity-gate-ovkx0Ukp/check-final.log`. Keep the
+shipping total at 886.70 µs/frame until a desktop comparison qualifies a
+change. The same six-pair native comparison of `0d4f72c55` and
+`2a712a763` is staged under `~/.local/state/t331/opacity-native-q1R6Bfpg/`.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
