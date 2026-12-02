@@ -733,11 +733,13 @@ does not authorize an operation. t046 proves these rules at portal execution.
 ### Design proposed, December 1
 
 The [grant-channel design](../decisions/072f5aie-an-independent-local-client-authenticates-through-a-claimed-grant-channel.md)
-is proposed for review and is not accepted. A host-domain process claims a
-grant for a policy recipe marked independent, and the claiming connection
-then serves the t317 relay. No credential is stored. The record lists the
-device-free controls for each term of the exit above and five questions for
-review. Implementation remains unpromoted.
+is proposed for review and is not accepted. Session hands an issuer
+descriptor to a launch that trusted policy names an issuer. A process holding
+it binds a grant for an independent recipe to one provisioning connection,
+which then serves the t317 relay. No credential is stored. The handoff of a
+second descriptor through the protected spawn is a recorded dependency. The
+record lists the device-free controls for each term of the exit above and
+four questions for review. Implementation remains unpromoted.
 
 ## Connections
 

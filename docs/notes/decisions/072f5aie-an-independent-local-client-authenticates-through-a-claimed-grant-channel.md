@@ -14,10 +14,8 @@ a client that Session did not start, such as a tool run from a terminal,
 obtains and proves a credential. The answer may not be a UID check, a reused
 password or a new cryptographic algorithm, and it must reuse the attach and
 recipe boundaries that t317 and t318 delivered. This record is a design for
-review at master `d0184faa4`. Nothing here is implemented, and the task is not
-promoted by it.
-
-Three facts from the delivered work decide most of the design.
+review at master `d0184faa4`, in its second revision after review of
+`bb5f38f47`. Nothing here is implemented, and the task is not promoted by it.
 
 The [t317 mechanism](../../factotum-launch-authentication.md) never gave a
 client a secret. A launched child holds a private 9P connection to Session,
@@ -25,268 +23,333 @@ the channel `P`, on which the only reachable file is `rpc`. The child reads a
 nonce from its own afid on the role transport, writes it to `rpc`, and
 Factotum's verdict reaches Session over a connection the child cannot see.
 What the child possesses is a kernel descriptor. Session chose its principal,
-namespace and audiences when it reserved the launch, and Session checks live
-custody again at attach and on retained operations.
+namespace and audiences when it reserved the launch, and checks live custody
+again at attach and on retained operations.
 
 The [t318 recipe layer](../../namespaces-and-portals.md#namespace-recipe-contract-target)
 compiles a trusted policy recipe into a sealed endpoint directory and an
 approved audience set, registered with Factotum by command 9
-(`ReserveAudiences`). The [developer launch](../../developer-launch-files.md)
-already accepts a request from a process Session did not start. It admits
-that process through `HostDomain`: the same user, a live kernel peer, and the
-same user, mount and PID namespaces as Session. It is published only when the
-profile grants `host-admin` and marks a recipe for it.
+(`ReserveAudiences`). An application that Session launches under a recipe,
+shared or confined, is spawned in a protection domain and receives `P`,
+whether or not it uses it. A terminal started that way passes the descriptor
+to its shell and to everything the shell runs.
 
-The last fact is a limit of the platform. Two unconfined processes of one
-user in the same namespaces can read each other's files and, subject to the
-kernel's ptrace policy, each other's memory. No credential format separates
-them. A secret in a file or an environment variable adds persistence and
-nothing else, which is why the [t133 handoff](../plans/esnqxpqw-pidfd-and-namespace-admission-optimizations.md#scope-for-ordinary-tools-and-alternatives)
-rejected both. What Sophia can enforce is the difference between an explicit,
-scoped, recorded and revocable grant and ambient reach, and the difference
-between the host domain and a confined one. Keeping untrusted software out of
-the host domain is t142's work.
+`HostDomain` admission, which the [developer launch](../../developer-launch-files.md)
+uses, cannot be the authority here, for two reasons. It admits every
+unconfined process of the user alike, so it cannot tell a provisioned client
+from an unprovisioned one or keep the second from administering the first's
+grant. And a tool run in a Session-launched terminal is inside that terminal's
+protection domain, where the mount and PID namespaces differ from Session's,
+so it would fail the check. The design does not use `HostDomain` at all.
 
 ## Decision
 
-An independent client authenticates with the t317 exchange, unchanged, over a
-**grant channel**: a connection that an admitted host-domain process opened to
-a Session provisioning endpoint and on which Session accepted a claim for one
-policy recipe. The channel plays the part of `P`. The credential is the open
-descriptor. Nothing is written to a file, an environment variable or the
-Factotum key ring, and no new exchange or algorithm is introduced.
+The authority to issue a grant is a descriptor that Session hands to a launch
+it started, when trusted policy names that launch an issuer. A process that
+holds the descriptor performs one explicit act to bind a grant to one
+connection. That connection then serves the t317 relay and is the client's
+credential. Nothing is written to a file or to the Factotum key ring, and no
+new exchange or algorithm is introduced.
 
 ```text
- terminal: sophia run --recipe tools -- tool args
+ trusted policy: application "registered:terminal" may issue recipe "observer",
+                 lifetime and maximum stated
         |
-        | connect (HostDomain admission at accept and at every use)
+ Session launch L of the terminal: P, and an issuer descriptor I(L)
+        |  inherited by the shell
         v
- Session provisioning export            trusted policy: host-admin and a
-   request / submit / result  <-------- recipe marked independent, with a
-        |                               lifetime and eligible roles only
-        | granted: grant generation G, sealed view, audiences
-        | Session: ReserveAudiences(G) + Activate(G) with Factotum
-        v
- the same transport now serves the relay view (rpc only)
+ sophia run --recipe observer -- tool args
+   1. connect to the provisioning endpoint in L's view; read ticket T
+   2. send one datagram on I(L): Issue, T, "observer"
+   3. close I(L) and the inherited P; read result on the connection
+   4. exec the tool with the connection as its launch channel
         |
-        | exec: the tool inherits the descriptor and the view's directory
         v
- tool SDK: discovery -> role endpoint -> Tauth -> nonce -> rpc -> Tattach
+ tool SDK: Tversion; attach relay view; rpc; role Tauth ... Tattach
 ```
 
-### The trusted authority
+### The issuer
 
-Provisioning has two parts and neither belongs to the client's request.
-Trusted configuration declares what may be granted: the profile grants
-`host-admin`, and a confined recipe carries `independent=#true` and an
-explicit `independent-lifetime`. There is no default lifetime, so a recipe
-without one cannot be claimed. The claim itself is an act by a process that
-passes `HostDomain` admission. This is the authority the developer launch
-already trusts, used for a narrower purpose: the developer launch asks Session
-to start a process, and a claim asks Session to recognize one.
+A policy assignment for an application may carry issuer rights: the recipes
+it may issue, a lifetime for each and a maximum number of live grants. There
+are no defaults, and a recipe may be issued only if it is itself marked
+`independent=#true`. When Session launches such an application it creates a
+connected `SOCK_SEQPACKET` pair bound to the launch generation `L`, keeps one
+end and hands the other through the protected spawn beside `P`.
+`SOPHIA_GRANT_ISSUER_FD` names its number, which is not a credential.
 
-The consequence is stated plainly because the exit depends on it. Where the
-profile enables these grants, any unconfined process of the user in Session's
-namespaces can make a claim, exactly as it can run the developer launch. The
-design does not pretend to tell the operator's shell from another host-domain
-process. What an unprovisioned same-user client lacks is everything else: it
-has no grant channel, so a role endpoint gives it a nonce and no verdict; a
-claim for a recipe not marked independent is denied; a claim from a confined
-domain fails admission; and with `host-admin` absent the endpoint does not
-exist. A profile that wants an operator's confirmation for each claim needs a
-trusted prompt, which Sophia does not have. The attribute `confirm=#true` is
-reserved on the recipe and refuses every claim until one exists.
+This is new work and a dependency of the design. The
+[protected handoff](../../factotum-launch-authentication.md#protected-channel-handoff)
+retains exactly one descriptor above stdio today. Carrying a second typed
+descriptor needs the same Bubblewrap and sentinel-descriptor qualification
+that `P` had. No existing channel can serve instead. `P` is one 9P byte
+stream with one fid table, and two commands run at once in two tabs of a
+terminal would interleave on it and break it for the whole launch. The issuer
+channel therefore carries whole datagrams in one direction only, and Session
+never replies on it. Concurrent senders cannot corrupt one another, and
+nothing readable on it can be taken by a sibling.
 
-### Claiming a grant
+Every datagram is little-endian: version `u32` 1, operation `u32`, ticket
+`u64`, argument `u64`, then for Issue a recipe name of 1 to 64 bytes. The
+operations are 1 Issue, 2 Renew, 3 Revoke, 4 RevokeAll and 5 List. The
+argument is a grant ID for Renew and Revoke and zero otherwise. Anything
+malformed is dropped and counted. The outcome of every operation appears on
+the provisioning connection the ticket names, and nowhere else.
 
-The provisioning endpoint is a 9P2000.L export on the shared core, published
-under the same conditions and with the same admission as the developer launch.
-Its attach name is `sophia-provision-v1`. One connection may claim one grant.
+The issuer's trust domain is the launch's process tree, chosen by trusted
+configuration. Any process in the terminal holds the descriptor and may issue
+within the policy's recipes and maximum. That is the scoped inherited
+capability; no prompt is involved. Holding it authenticates nothing by
+itself. A tool gains a grant only through the explicit act above.
+
+### The provisioning connection and its ticket
+
+The provisioning endpoint is a 9P2000.L export on the shared core with attach
+name `sophia-provision-v1`. Session publishes it only in the view directory
+of a launch that has issuer rights, as the endpoint `provision`. With no
+issuer in the profile it does not exist.
 
 | File | Access | Meaning |
 | --- | --- | --- |
 | `api` | read | The exact API text from `sophia-protocol` |
-| `request` | write | One whole JSON candidate at offset zero |
-| `submit` | write | Four bytes, the candidate's nonzero request ID |
-| `result` | read | The immutable result; `EAGAIN` until it exists |
-| `grants` | read | Live grants: ID, recipe, remaining lifetime, claimant PID |
-| `ctl` | write | `revoke ID`, `renew ID`, `reset` |
+| `ticket` | read | Eight bytes: this connection's nonzero ticket |
+| `result` | read | The immutable outcome; `EAGAIN` until it exists |
 
-The request is `{"version":1,"request":N,"recipe":"NAME"}` and has no other
-field. It carries no principal, role, namespace, audience, lifetime, label or
-executable. The result is `{"version":1,"request":N,"status":S,"grant":ID,
-"directory":PATH,"lifetime":SECONDS}`, with status `granted`, `denied` or
-`unavailable` and JSON null in the last three fields unless granted. The
-directory is the sealed view's location for `SOPHIA_NAMESPACE_DIR`. Like the
-grant ID, it is a name and authorizes nothing. Record sizes, the single
-writer, exact retry of `submit`, and the five-second unsubmitted and unclaimed
-deadlines follow the developer launch.
+A connection is anonymous and holds nothing. Session assigns it a ticket that
+is never reused within the Session. The ticket is a name: knowing or guessing
+one authorizes nothing, because only a datagram on an issuer channel can
+settle a connection, and a holder names its own ticket. A connection is
+settled once, by the first valid datagram for its ticket, and expires five
+seconds after accept if none arrives. A second datagram for a settled or
+expired ticket is dropped.
 
-On an accepted claim Session takes a grant generation from the allocator that
-issues launch generations, so a grant and a launch can never share an
-identity. It compiles and privately materializes the recipe's view, registers
-`(principal, namespace, G)` and the view's audience set with Factotum, and
-activates it. The principal and namespace come from the recipe policy, as they
-do for a launch. A failure at any step retires the generation and publishes
-nothing. Factotum's owner protocol needs no new command.
+The result is JSON: `{"version":1,"status":S,"grant":ID,"directory":PATH,
+"lifetime":SECONDS,"grants":[...]}`. Status is `granted`, `done`, `denied`,
+`unknown` or `unavailable`. Fields that do not apply are null. `directory` is
+the sealed view's location for `SOPHIA_NAMESPACE_DIR`. Like the grant ID, it
+is a name and authorizes nothing. `grants` answers List with the issuer's own
+live grants: ID, recipe and remaining lifetime.
 
-After `granted`, and only then, the transport accepts an attach of
-`sophia-launch-relay-v1` and serves the relay's `rpc` file bound to `G`, with
-the relay's existing records, bounds and deadlines. From that attach on, the
-transport refuses the provisioning view: a grant holder cannot open `ctl`,
-read `grants` or claim again. `Tversion` resets fids on the channel and keeps
-its grant, its budgets and its deadline.
+### Binding the grant to its recipient
+
+On a valid Issue, Session checks that issuer `L` is live, that policy lets it
+issue the named recipe and that it is under its maximum. It takes a grant
+generation `G` from the allocator that issues launch generations, so a grant
+and a launch never share an identity. It compiles and privately materializes
+the recipe's view, registers `(principal, namespace, G)` and the audience set
+with Factotum, and activates it. The principal and namespace come from the
+recipe policy. A failure at any step retires `G` and publishes nothing.
+Factotum's owner protocol needs no new command.
+
+The grant is bound to two kernel objects taken from the ticketed connection:
+the connection itself, and the pidfd of the process that opened it, read with
+`SO_PEERPIDFD` at accept. The feature is published only where that facility
+exists, and there is no fallback. The wrapper replaces itself with the tool
+by `exec` and does not fork, so the bound process is the tool. No namespace
+check is repeated afterwards. The tool may be inside the terminal's
+protection domain already, or may enter a further sandbox, and the pidfd
+follows it.
+
+### The switch to the relay
+
+After `granted`, the transport accepts an attach of `sophia-launch-relay-v1`
+and serves the relay's `rpc` file bound to `G`, with the relay's existing
+records, bounds and deadlines. Three rules govern the switch. The relay
+attach is refused with `EBUSY` while any provisioning fid is open on the
+transport. From the first relay attach the provisioning view is gone for the
+life of the transport, and `Tversion` does not bring it back. `Tversion`
+resets fids and keeps the grant, its budgets and its deadline.
+
+Both SDKs already meet the first rule. The C client sends `Tversion` on the
+relay before its attach (`launch_auth/client.c`, stages `VERSION_RELAY` then
+`RELAY_ATTACH`), and the Rust client runs a version handshake on both
+connections before its first request (`sophia-launch-client/src/lib.rs`).
+That `Tversion` discards the wrapper's fids. Both clients clunk `rpc` and the
+relay root after each exchange and attach again for the next endpoint, which
+the second rule allows. Both set close-on-exec when they adopt the
+descriptor. A tool started by `sophia run` therefore runs the published flow
+with no change. The wrapper sets `SOPHIA_LAUNCH_AUTH_FD` to the grant channel
+and `SOPHIA_NAMESPACE_DIR` to the grant's view, and closes the issuer
+descriptor and the terminal's own `P` before `exec`.
 
 ### What a grant is and is not
 
 A grant carries a new provenance, `FactotumGrant { principal,
 grant_generation }`, beside `FactotumLaunch`. It is recorded in a Session
-grant table and never in the supervisor's launch custody table.
+grant table with its issuer `L`, and never in the supervisor's launch custody
+table.
 
 Two independent rules keep authentication from becoming custody or a desktop
 role. The recipe compiler refuses `independent=#true` on a recipe that names
-an endpoint outside the independent-eligible set, so a custody role's audience
-is never registered for a grant. Separately, every custody role's owner looks
-up a live supervisor launch for the verified generation, and a grant
-generation has none. The first eligible set is inspection and status, and the
-portal requester with request-only capture participation: the observer recipe.
-Window manager, lock, output, shell components, the developer launch, host
-administration and the injection driver of t320 are not eligible. Widening
-the set is a reviewed change to the catalog and never a recipe attribute.
+an endpoint outside the independent-eligible set, so a custody role's
+audience is never registered for a grant. Separately, every custody role's
+owner looks up a live supervisor launch for the verified generation, and a
+grant generation has none.
 
-The role endpoints of an independent view admit by afid alone, under the
-existing unauthenticated transport budgets. Custody endpoints keep their
-expected-peer filter and stay unreachable.
+The first eligible set is two audiences. One is the `inspection` interface,
+including its `status` alias. The other is the `portal` endpoint with exactly
+one participation capability, the request bit of
+`NamespacePortalCapability::ScreenCapture`, and no publish bit. That
+capability lets the client ask for a capture. Each capture still needs its
+own transfer grant under t319 and t046, and the bytes it yields are not
+covered by this design. No other portal capability, and no window manager,
+lock, output, shell component, developer launch, host administration or
+injection driver audience, is eligible. Widening the set is a reviewed change
+to the catalog.
 
 ### Lifetime, renewal, revocation and reset
 
-A grant ends at the first of these: its lifetime runs out; an administrator
-revokes it; the claimant process exits, observed through the pidfd admission
-already holds; the claimant leaves the host domain; the grant channel closes;
-the recipe or profile is replaced with less authority; Session's control
-connection to Factotum is lost; Session ends. Ending retires the Factotum
-registration, cancels pending attempts and makes retained fids answer
-`ESTALE` through the owners' existing live checks. Bytes already delivered
-cannot be recalled. An ended generation never returns.
+A grant ends at the first of these: its lifetime runs out; its issuer revokes
+it; the bound process exits; the grant channel closes; the issuer launch `L`
+ends or loses its issuer rights; the recipe is replaced with less authority;
+Session's connection to Factotum is lost; Session ends. Ending retires the
+Factotum registration, cancels pending attempts and makes retained fids
+answer `ESTALE` through the owners' existing live checks. Bytes already
+delivered cannot be recalled. An ended generation never returns.
 
-Renewal is an administrator's write of `renew ID` on a provisioning
-connection that has not claimed. It sets the remaining lifetime back to the
-recipe's value and changes nothing else. It is refused for an ended grant and
-for a recipe whose policy no longer allows the grant. The holder cannot renew
-itself, and a role transport cannot. `revoke ID` ends one grant. `reset` ends
-every independent grant and is the response to a suspected leak; because no
-credential is stored, restarting Session has the same effect. Each verb is
-authorized by the writer's current host admission. The ID selects a grant and
-proves nothing: a stale, foreign or guessed ID is refused by name, and a
-request ID or a recent time authorizes nothing.
+Renew sets the remaining lifetime back to the policy's value and changes
+nothing else. Revoke ends one grant, and RevokeAll ends every grant of that
+issuer, which is the response to a suspected leak. Because nothing is stored,
+ending the terminal or restarting Session has the same effect. Each acts only
+on grants recorded against the sending issuer. A grant of another issuer, an
+ended grant and a number that never existed all answer `unknown`, so the
+answer discloses nothing. A request with no issuer datagram behind it cannot
+be made at all: the provisioning connection has no file that administers
+anything.
+
+### Two co-resident clients
+
+Let A be a tool run with `sophia run` in an issuer terminal, and B another
+process of the same user that the operator did not provision, in the host
+domain or in another launch.
+
+| B or A attempts | Outcome |
+| --- | --- |
+| B connects to a role endpoint | It reads a nonce and has no channel to relay it on; no verdict, no attach |
+| B connects to provisioning and reads a ticket | No issuer descriptor, so no datagram names the ticket; the connection expires unsettled |
+| B learns or guesses A's ticket or grant ID | Neither is accepted anywhere without an issuer datagram |
+| B, itself in another issuer launch, sends Revoke or Renew for A's grant | `unknown`; A's grant is untouched |
+| B sends Issue for a recipe its own policy does not list | `denied` |
+| A, after exec, tries to administer or issue | It holds no issuer descriptor and its transport has no provisioning view |
+| A replays its channel after its grant ended | The relay answers `ESTALE`; a new claim needs an issuer again |
+
+Two limits are recorded and not hidden. A process in the issuer's own tree
+can issue, because that tree is the trust domain policy chose. And a holder
+can pass a descriptor on, or another process can interfere with a holder
+through the kernel's debugging interfaces where its ptrace policy allows.
+Sophia's interfaces offer neither. Keeping untrusted software from doing
+either is t142's containment.
 
 ### Reconnect and delegation
 
 A role transport may be closed and opened again within a live grant. Each
 attempt is a fresh nonce through the same channel, and the first attach on
 each transport pins the grant's principal, namespace and generation as t317
-pins a launch's. The grant channel itself is not reconnected. A new claim is a
-new generation with a new view directory.
+pins a launch's. The grant channel is not reconnected. A new claim is a new
+generation with a new view.
 
-The channel can be inherited and passed on. Every holder has the one
-principal, namespace and audience set, cannot change them, and loses them when
-the grant ends. A holder can relay a nonce read from another process's
-transport, as a launched child can. Binding the grant to the claimant's
-lifetime bounds this: a descendant that keeps the descriptor after the
-claimant exits holds nothing. The wrapper therefore replaces itself with the
-tool by `exec` and does not fork, so the claimant is the tool.
+Every holder of a grant channel has the one principal, namespace and audience
+set, cannot change them, and loses them when the bound process exits. A
+descendant that keeps the descriptor after that holds nothing.
 
-### Bounds
+### Capacity
 
-These are proposed policy limits for review and are measurements of nothing.
-Provisioning accepts at most eight connections and eight queued claims, as the
-developer launch does. At most 16 independent grants are live in a Session,
-and at most eight for one recipe. They occupy Factotum's 64 delegation slots,
-so supervised reservations are limited to the remaining 48; the review should
-confirm that no profile approaches that. Of the 32 globally pending attempts,
-independent grants may hold eight. The per-launch limit of two pending
-attempts and the per-principal limit of eight apply to a grant as written.
-Refusal for capacity is `unavailable`, evicts nothing and is never retried by
-the SDK or the CLI.
+With no issuer in the profile, nothing changes: the 64 delegations and 32
+pending attempts of t317 serve supervised launches as they do now.
 
-### SDK flow
+Grants and launches share Factotum's one table, so a burst of either could
+otherwise starve the other, and the launch that must never be starved is the
+lock provider's replacement. Each issuer states its maximum. Their sum `S`
+may not exceed 16, and Session sets it aside at configuration load:
+supervised reservations are then limited to `64 - S`. The profile is refused
+if `64 - S` is less than twice the number of configured fixed desktop roles,
+which is one live launch and one replacement for each. Independent grants
+may hold at most eight of the 32 pending attempts, and only when `S` is not
+zero. The per-launch limit of two pending attempts and the per-principal
+limit of eight apply to a grant as written. Provisioning accepts at most
+eight unsettled connections. Session reads a bounded number of issuer
+datagrams in each turn, and a sender that finds the socket full reports
+`unavailable`. Refusal for capacity evicts nothing and is never retried
+automatically. The numbers 16 and eight are proposals for review and are
+measurements of nothing.
 
-A tool started by `sophia run` receives `SOPHIA_LAUNCH_AUTH_FD` and
-`SOPHIA_NAMESPACE_DIR` and runs the published t317 client flow with no
-change: adopt the descriptor and set close-on-exec, read discovery, pick an
-endpoint, authenticate, attach. The C and Rust SDKs each add one call that
-performs the claim for a program that wants no wrapper. It connects to an
-endpoint the caller names, checks `api`, submits once, reads the result and
-attaches the relay view. It reports `denied` and `unavailable` as final, never
-reconnects after a submitted claim, and never falls back to another endpoint
-or to an unauthenticated attach. The CLI gains `sophia run`, `sophia grants`,
-`sophia grants revoke|renew ID` and `sophia grants reset`.
+### SDK and command
+
+The C and Rust SDKs each add one call for a program that wants no wrapper and
+runs where an issuer descriptor is present: connect, check `api`, read the
+ticket, send Issue, set close-on-exec on the issuer descriptor, read the
+result, and hand the connection to the existing launch client. It treats
+`denied`, `unknown` and `unavailable` as final and never falls back to
+another endpoint or an unauthenticated attach. The CLI gains `sophia run`,
+`sophia grants`, `sophia grants renew|revoke ID` and `sophia grants reset`,
+each of which opens its own provisioning connection for the outcome.
 
 ## Alternatives
 
-A bearer token in a file or the environment is readable by exactly the
-processes the grant is meant to exclude and survives the session; t133
-rejected it. A key in Factotum's ring with a ported challenge protocol such as
-dp9ik would add storage, a way for an unadmitted client to reach the agent,
-and a protocol port, and would still not separate two host-domain processes.
-It is the right shape for remote authentication and is left to that work.
-Giving every terminal Session starts an inheritable channel would authenticate
-whatever runs in it with no explicit act. Peer credentials on the role
-endpoints are the UID fallback the task forbids. Passing a descriptor from
-Session to the claimant would keep `P` exactly as it is, at the price of
-ancillary data on a core transport that carries none today.
+A bearer token in a file or the environment is readable by the processes the
+grant is meant to exclude and survives the session; t133 rejected it.
+`HostDomain` admission as the authority was the first revision of this record
+and fails for the reasons given in the context. A key in Factotum's ring with
+a ported challenge protocol such as dp9ik would add storage, a way for an
+unadmitted client to reach the agent, and a protocol port; it suits remote
+authentication and is left to that work. Using the terminal's own `P` for
+tools would give every program in the terminal the terminal's audiences with
+no explicit act and no separate principal, and cannot be shared safely.
+Passing a descriptor from Session to the claimant would need ancillary data
+on a core transport that carries none. A trusted prompt for each claim would
+make the feature wait on a component Sophia does not have.
 
 ## Consequences
 
-Factotum, the afid transcript, the relay records and discovery are unchanged.
-The new parts are the provisioning export and its Session owner, the grant
-table and provenance, a recipe attribute pair and the compiler's eligibility
-check, a Session-side partition of two existing quotas, one SDK call in each
-language, and four CLI verbs. X application admission is untouched. An
-authenticated grant establishes neither the application frontend nor anything
-remote.
+Factotum, the afid transcript, the relay records, discovery and the SDK
+exchange are unchanged. The new parts are the issuer descriptor and its
+handoff, the provisioning export and its Session owner, the grant table and
+provenance, the policy attributes and the compiler's eligibility check, the
+capacity reservation, one SDK call in each language and the CLI verbs. X
+application admission is untouched. An authenticated grant establishes
+neither the application frontend nor anything remote.
 
-A confined application started by a host-domain launcher can be given a
-channel across its sandbox boundary by inheritance and cannot claim one
-itself. A tool that outlives its terminal keeps its grant until the lifetime
-ends. A tool that daemonizes by forking and exiting loses it, which is
-intended.
+A tool can be provisioned only from a process tree that Session launched as
+an issuer. A login on a virtual terminal or over ssh has no issuer and gets
+nothing, which is the intended reading of "no UID-only fallback". A tool that
+daemonizes by forking and exiting loses its grant.
 
 ## Device-free controls
 
 Each row needs a positive case and the named mutant or refusal. Tests with
-supplied verdicts qualify the state machine only; the independent C and Rust
+supplied verdicts qualify the state machine only; independent C and Rust
 peers must run the real exchange.
 
 | Control | Observation |
 | --- | --- |
-| Unprovisioned client | A same-user host process with no channel reads a nonce and gets no verdict; plain attach and a forged afid write are refused. A confined same-user process cannot connect to provisioning. With `host-admin` absent, or no independent recipe, there is no endpoint. |
-| Explicit grant | A process started outside Session claims the observer recipe and reads status through the admitted view. A recipe without the attribute, without a lifetime, or with `confirm=#true` is denied. |
-| Request carries no authority | Extra fields refuse. No principal, role, audience or lifetime in the request reaches policy. |
+| Two co-resident clients | Every row of the table above, with A's grant working throughout. |
+| No issuer, no feature | A profile without issuer rights publishes no provisioning endpoint and hands no second descriptor; supervised capacity is 64 and 32. |
+| Issuer handoff | The issuer launch receives exactly `P` and the issuer descriptor; a sentinel is absent; a launch without rights receives none. Qualified at the minimum Bubblewrap version. |
+| Explicit grant | A tool the shell started claims the observer recipe and reads status. A recipe not listed for the issuer, not marked independent, or over the maximum is `denied`. |
+| Ticket is a name | A datagram for another connection's ticket settles that connection only; the sender gains nothing. A duplicate, expired or unknown ticket is dropped. A ticket is never reused. |
+| Concurrent issue | Two wrappers sharing one issuer descriptor each receive their own grant. |
 | Replay | A spent nonce, a nonce relayed twice and a late verdict after reset are refused at the exact attempt without consuming another. |
-| Another transport or audience | A nonce from grant A's afid relayed on grant B's channel, on a launched child's `P`, or for an audience outside the view is refused. Removing each correlation field fails its own case. |
+| Another transport or audience | A nonce from grant A's afid relayed on grant B's channel, on the terminal's `P`, or for an audience outside the view is refused. Removing each correlation field fails its own case. |
 | Expiry | At the deadline a verified but unattached result, an open fid and a blocked read lose authority. Activity does not extend it. Removing the final live check discriminates. |
-| Revocation | `revoke`, claimant exit, channel close and policy reduction each end retained authority while an unrelated grant and a supervised launch continue. An ended ID cannot be renewed or revived. |
-| Reset | `Tversion` on the role transport destroys afids and keeps the pin; on the channel it keeps the grant and its budgets. `reset` ends all independent grants and no supervised launch. |
+| Revocation | Revoke, bound-process exit, channel close, issuer launch exit and policy reduction each end retained authority while another issuer's grant and a supervised launch continue. An ended grant cannot be renewed. |
+| Foreign and stale administration | Renew and Revoke for another issuer's grant, an ended grant and an invented ID answer `unknown` and change nothing. |
+| Role switch | Relay attach before `granted` and with a provisioning fid open is refused. After it, a provisioning attach is refused, also after `Tversion`. The unmodified C and Rust launch clients complete on a channel the wrapper used. |
+| Reset | `Tversion` on a role transport destroys afids and keeps the pin. RevokeAll ends that issuer's grants and nothing else. |
 | Reconnect | A second role transport in a live grant authenticates afresh to the same identity. A new claim gets a new generation, and the old channel cannot authenticate for it. |
-| Role escalation | A recipe naming a custody or ineligible role with `independent=#true` fails to compile. With the compiler check removed, the custody owner still refuses for want of a launch record. A grant holder cannot open `ctl` or `grants`. |
-| Administration | `renew` and `revoke` from the holder's channel, from a confined peer, with a stale or foreign ID, or after the grant ended are refused by name. |
-| Overload | The 17th grant, the ninth for a recipe, the ninth connection and the ninth pending independent attempt are refused while a lock-provider reauthentication completes. Counts return exactly once on every exit path. |
-| Delegation | A forked holder and a passed descriptor authenticate as the same principal and stop when the claimant exits. |
-| SDK | Each SDK claims, adopts with close-on-exec, relays only its own afid's nonce, treats `denied` and `unavailable` as final and does not retry an uncertain claim. An ordinary exec after adoption does not inherit the channel. |
-| Storage | No file, environment value, log line or journal record contains a nonce. The journal records claim, renew and end with grant ID, recipe and reason. |
+| Role escalation | A recipe naming an ineligible audience with `independent=#true` fails to compile. With that check removed, the custody owner still refuses for want of a launch record. A portal capability other than the capture request bit is absent from the admitted context. |
+| Overload | One grant over an issuer's maximum, the ninth unsettled connection, the ninth pending independent attempt and a full datagram socket are refused while a lock-provider reauthentication completes. Counts return exactly once on every exit path. A profile whose reservation leaves too little for its fixed roles is refused at load. |
+| Delegation | A forked holder and a passed descriptor authenticate as the same principal and stop when the bound process exits. The issuer descriptor cannot be opened through another process's descriptor table. |
+| SDK | Each SDK performs the claim, treats refusals as final, relays only its own afid's nonce and leaves no issuer descriptor open across an exec. |
+| Storage | No file, environment value, log line or journal record contains a nonce. The journal records issue, renew and end with grant ID, issuer launch, recipe and reason. |
 
 ## Open for review
 
-1. Whether `HostDomain` admission under explicit policy is an acceptable
-   trusted authority for the first version, or the task should wait for a
-   trusted prompt.
-2. The first eligible set: observer roles only.
-3. The partition of Factotum's 64 delegations and 32 pending attempts.
-4. Ending a grant when the claimant exits, which excludes daemonizing tools.
-5. One implementation fact to check before promotion: that both SDKs begin
-   with `Tversion` on an adopted descriptor, so a channel the wrapper has
-   already used is accepted unchanged.
+1. The issuer channel is a private datagram socket and not 9P. The one-core
+   decision governs public roles; the review should confirm that this private
+   channel is acceptable beside `P`.
+2. The reservation rule and the numbers 16 and eight.
+3. Requiring `SO_PEERPIDFD` for the feature, with no fallback.
+4. The trust domain being the whole issuer process tree.
 
 ## Connections
 
