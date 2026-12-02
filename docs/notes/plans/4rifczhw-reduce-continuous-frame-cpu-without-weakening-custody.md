@@ -294,11 +294,27 @@ combined Session and producer CPU saving per presented frame and the 50 µs
 p99 allowance above. Require all twelve arms to pass cadence, custody and
 seat cleanup. The runner prints both process totals, the paired interval
 and the latency change on completion. A replay of the previous twelve
-Sophia arms reproduced their paired savings and interval. The native run
-is pending. This comparison has no new niri arm.
+Sophia arms reproduced their paired savings and interval.
 
 The input pins, package and replay receipt are under
 `~/.local/state/t331/combined-owner-dZK1TyzZ/`.
+
+**December 1 result.** All twelve runs passed postflight with zero late
+slots and restored tty4. Recomputing each arm from its raw records
+reproduced the saved results. Mean CPU per presented frame in µs was
+
+| Build | Session | Panel producer | Combined |
+| --- | ---: | ---: | ---: |
+| Shipping source `d0184faa4` | 745.48 | 181.67 | 927.16 |
+| Combined owner changes `35a36ca37` | 701.91 | 184.79 | 886.70 |
+
+All six pairs favored the candidate. The combined saving was
+40.46 µs/frame (4.36%, paired 95% interval 20.22 to 60.69).
+Fill-to-peer-terminal p99 rose by a mean of 25.50 µs, within the 50 µs
+allowance. Owner passes fell from 13.60 to 11.73 per completed frame and
+wire wakes from 11.70 to 9.94. The combined change meets the promotion
+criteria for this workload. The run measured the three changes together.
+The most recent matched niri measurement remains the November 30 comparison.
 
 ### Metadata broker exit discovery
 
