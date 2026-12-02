@@ -34,8 +34,10 @@ fn overlay_checks_visible_alpha_and_ignores_stride_padding() {
 #[test]
 fn tight_argb_uses_the_accepted_resources_opacity_while_xrgb_ignores_alpha() {
     use drm::buffer::DrmFourcc;
-    use sophia_protocol::{ContentGrant, ContentResourceBegin, ContentResourceId, TransactionId};
-    use sophia_runtime::{ContentLimits, ContentResourceStore, CpuPixelValidation};
+    use sophia_protocol::{
+        ContentGrant, ContentLimits, ContentResourceBegin, ContentResourceId, TransactionId,
+    };
+    use sophia_runtime::{ContentResourceStore, CpuPixelValidation};
 
     let size = Size {
         width: 1,
