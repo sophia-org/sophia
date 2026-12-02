@@ -730,6 +730,15 @@ bound to the admitted principal and live request, with foreign, stale and
 post-revocation attempts refused. A correlation ID or recent timestamp alone
 does not authorize an operation. t046 proves these rules at portal execution.
 
+### Design proposed, December 1
+
+The [grant-channel design](../decisions/072f5aie-an-independent-local-client-authenticates-through-a-claimed-grant-channel.md)
+is proposed for review and is not accepted. A host-domain process claims a
+grant for a policy recipe marked independent, and the claiming connection
+then serves the t317 relay. No credential is stored. The record lists the
+device-free controls for each term of the exit above and five questions for
+review. Implementation remains unpromoted.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
