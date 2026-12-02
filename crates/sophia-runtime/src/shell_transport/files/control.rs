@@ -97,7 +97,7 @@ impl ShellFileWire {
                     if epochs.resources(grant).is_some_and(|store| store.can_release_on_retire(tx, request)))
             });
             if !ready {
-                return self.service(true, false);
+                return self.service(true, None);
             }
         }
         // A withheld grant or interrupted role visit must leave the reader runnable.
