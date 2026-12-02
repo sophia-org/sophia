@@ -14,8 +14,8 @@ a client that Session did not start, such as a tool run from a terminal,
 obtains and proves a credential. The answer may not be a UID check, a reused
 password or a new cryptographic algorithm, and it must reuse the attach and
 recipe boundaries that t317 and t318 delivered. This record is a design for
-review at master `d0184faa4`, in its third revision after reviews of
-`bb5f38f47` and `71091d18d`. Nothing here is implemented, and the task is not promoted by it.
+review at master `d0184faa4`, in its fourth revision after reviews of
+`bb5f38f47`, `71091d18d` and `fee325475`. Nothing here is implemented, and the task is not promoted by it.
 
 The [t317 mechanism](../../factotum-launch-authentication.md) never gave a
 client a secret. A launched child holds a private 9P connection to Session,
@@ -307,8 +307,21 @@ limit of two is charged to the grant's own generation. Whether `64 - S` and
 24 are enough for a given profile has not been measured, and the numbers 16
 and eight are proposals.
 
-Provisioning accepts at most eight unsettled connections for each issuer
-launch. Session reads a bounded number of issuer datagrams in each turn, and
+Each issuer launch has eight provisioning slots, and a slot is charged for
+the whole life of a provisioning connection, settled or not. The slot holds
+the connection, its request, its result and its pidfd together, and they are
+released together. An unsettled connection is closed five seconds after
+accept. A settled one whose outcome is anything but `granted` is closed five
+seconds after settlement, whether or not its result was opened or read, and
+earlier if the peer closes it or clunks its last fid after reading the
+result. A `granted` connection moves out of its provisioning slot and into a
+grant slot in one step, in the same transition that activates the grant, so
+it is never counted in both and never in neither. If the grant slot cannot be
+taken the outcome is `unavailable` and the connection stays in its
+provisioning slot under the ordinary deadline. A granted connection that
+never attaches the relay holds only its grant slot, which the grant's
+lifetime bounds. No deadline is renewed by reading, by `Tversion` or by an
+open fid. A ninth connection is refused at accept. Session reads a bounded number of issuer datagrams in each turn, and
 a sender that finds the socket full reports `unavailable`. Refusal for
 capacity evicts nothing and is never retried automatically.
 
@@ -386,6 +399,7 @@ peers must run the real exchange.
 | Reconnect | A second role transport in a live grant authenticates afresh to the same identity. A new claim gets a new generation, and the old channel cannot authenticate for it. |
 | Role escalation | A recipe naming an ineligible audience with `independent=#true` fails to compile. With that check removed, the custody owner still refuses for want of a launch record. A portal capability other than the capture request bit is absent from the admitted context. |
 | Overload | One grant over an issuer's maximum, one over `S` across three live launches of one issuer application, the ninth unsettled connection, the ninth pending independent attempt and a full datagram socket are refused. With all of them saturated a supervised launch still reserves within `64 - S`, starts an attempt within its 24 and is charged to its own principal. An independent recipe sharing a principal is refused at load. Counts return exactly once on every exit path. |
+| Slow reader | Eight peers settle List and leave the result unopened, or opened and unread, with a fid retained. A ninth connection is refused; five seconds after settlement all eight are closed, their pidfds released and a new connection is accepted. `Tversion` and partial reads do not extend it. A successful Issue frees its provisioning slot at once and occupies one grant slot; with the grant pool full it stays in its provisioning slot as `unavailable`. Counts return exactly once. |
 | Delegation | A forked holder and a passed descriptor authenticate as the same principal and stop when the bound process exits. The issuer descriptor cannot be opened through another process's descriptor table. |
 | SDK | Each SDK performs the claim, treats refusals as final and relays only its own afid's nonce. After the consuming call the process holds no issuer descriptor and a further issue from it fails locally; the borrowing call leaves it open. |
 | Storage | No file, environment value, log line or journal record contains a nonce. The journal records issue, renew and end with grant ID, issuer launch, recipe and reason. |
