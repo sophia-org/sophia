@@ -281,6 +281,25 @@ work this candidate still performs. The fixture, binary hashes, raw
 pairs and test receipts are under
 `~/.local/state/t331/flush-probes-mdp4RZnP/`.
 
+**December 1, combined desktop comparison.** Candidate `35a36ca37`
+combines the paired FramePermit and retirement replies, metadata broker
+exit readiness, and the established image-channel flush change on shipping
+source `d0184faa4`. A held retirement retries journal service while leaving
+incoming image work to the owner visit. Both Void release binaries use the
+same host libraries, changing-panel peer and profile.
+
+Six pairs alternate which binary runs first on HDMI-A-2 at 60 Hz. Each
+arm has 120 warm-up frames and 2,000 measured intervals. Use the paired
+combined Session and producer CPU saving per presented frame and the 50 µs
+p99 allowance above. Require all twelve arms to pass cadence, custody and
+seat cleanup. The runner prints both process totals, the paired interval
+and the latency change on completion. A replay of the previous twelve
+Sophia arms reproduced their paired savings and interval. The native run
+is pending. This comparison has no new niri arm.
+
+The input pins, package and replay receipt are under
+`~/.local/state/t331/combined-owner-dZK1TyzZ/`.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
