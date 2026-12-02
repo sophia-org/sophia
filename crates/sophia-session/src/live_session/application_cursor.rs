@@ -546,6 +546,8 @@ pub(crate) enum CursorInstall {
     },
 }
 
+type NativeCursorResult = Result<(), Box<dyn std::error::Error>>;
+
 /// Installs a cursor asset in the scene and on the hardware. Every writer
 /// goes through here: startup, reload, shake, a rebuilt native owner and an
 /// application's cursor.
@@ -556,7 +558,7 @@ pub(crate) fn install_cursor(
     scene: &mut LiveProductionCpuScene,
     asset: &CursorAsset,
     base: &CursorAsset,
-    native: Option<&mut dyn FnMut(CursorAsset) -> Result<(), Box<dyn std::error::Error>>>,
+    native: Option<&mut dyn FnMut(CursorAsset) -> NativeCursorResult>,
 ) -> CursorInstall {
     scene.set_cursor_asset(asset.clone());
     let Some(native) = native else {

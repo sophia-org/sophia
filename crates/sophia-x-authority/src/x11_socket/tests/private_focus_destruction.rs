@@ -588,7 +588,7 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
     assert!(answer().is_none(), "and a change with no context is not one");
 
     // A context over a tree with no cursor: answered, as the Session's own.
-    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 1).unwrap();
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion), 1).unwrap();
     let first = answer().expect("a new context is answered");
     assert_eq!((first.context.generation, first.identity, first.appearance), (1, 0, Unresolved));
     assert!(answer().is_none(), "once");
@@ -616,29 +616,29 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
     assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
 
     // Motion into the child, which inherits: the same cursor, no answer.
-    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert!(answer().is_none());
     // The child takes its own while the pointer is still inside it.
     runtime.lock().unwrap().set_window_cursor(ns, child, 0x200274).unwrap();
     registry.mark_pointer_cursor_dirty();
     assert_eq!(answer().map(|cursor| (cursor.identity, cursor.appearance)), Some((plain, Unresolved)));
     // Motion for another surface moves nothing; motion back out does.
-    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    registry.observe_pointer_cursor_route(&at(SurfaceId::new(0x999, 1), 10.0, motion), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert!(answer().is_none());
-    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 10.0, motion), crate::AuthorityRoutedInputOrigin::Physical).unwrap();
     assert_eq!(answer().map(|cursor| cursor.identity), Some(hand));
 
     // Motion on another seat, and synthetic motion, which did not move the
     // presented pointer, leave the point where it is.
-    let mut other_seat = at(surface, 60.0, motion.clone());
+    let mut other_seat = at(surface, 60.0, motion);
     other_seat.seat = sophia_protocol::SeatId::from_raw(2);
     registry.observe_pointer_cursor_route(&other_seat, crate::AuthorityRoutedInputOrigin::Physical).unwrap();
-    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion.clone()), crate::AuthorityRoutedInputOrigin::Synthetic).unwrap();
+    registry.observe_pointer_cursor_route(&at(surface, 60.0, motion), crate::AuthorityRoutedInputOrigin::Synthetic).unwrap();
     registry.mark_pointer_cursor_dirty();
     assert!(answer().is_none(), "still over the top-level, not the child");
 
     // A new generation over the same cursor is still answered.
-    registry.set_pointer_cursor_context(&at(surface, 10.0, motion.clone()), 2).unwrap();
+    registry.set_pointer_cursor_context(&at(surface, 10.0, motion), 2).unwrap();
     assert_eq!(answer().map(|cursor| (cursor.context.generation, cursor.identity)), Some((2, hand)));
 
     // From here no grab change is marked by hand: installing or ending the
