@@ -2,18 +2,19 @@
 id: lv26isrv
 date: 2026-09-07
 kind: investigation
-status: investigating
+status: resolved
 tags: [investigation, x11, rendering]
 ---
 # Application cursor shapes do not follow hyperlink hover
 
 ## Current resumption
 
-The cursor fix is merged. Sophia `8952303ec` and desktop integration
-`572b17160` produced release `niltempus-ce87c9a756beab5e0769` for crunch.
-The installed-session check is still open. In Brave, hover over a link,
-leave it, repeat, then move to another window. Record the installed release,
-the browser version, and the shape seen at each transition.
+On 2026-12-01, niltempus confirmed the hand cursor appeared on repeated
+link hovers in Brave and the appropriate cursor returned on leaving the link
+and moving to another window. The running browser on crunch identified itself
+as Brave Origin 158.1.100.59. The live Sophia processes ran from release
+`niltempus-ce87c9a756beab5e0769`, built from Sophia `8952303ec` and desktop
+integration `572b17160`. This completes the installed-session check for t067.
 
 On the candidate commit, 5,219 tests passed in the five affected crates with
 all features, and 6,691 passed in the default workspace. The complete X11
@@ -406,11 +407,10 @@ tested over scripted facts. A query refused for lack of room is retried on
 the next owner pass, which needs something else to cause one. A point
 repair sent while a focus handoff still holds older motion can be followed
 by that motion; the handoff clears the visit while it is pending, so the
-next visit starts from a fresh context. None of this has run in a live
-session.
+next visit starts from a fresh context.
 
 ## Connections
 
-`t067` in [todo.md](../../../todo.md) owns task status. This cursor-shape report is
+`t067` is recorded in the [December completion ledger](../../../done-2026-12.md). This cursor-shape report is
 separate from the [t066 input and redraw investigation](37xvg0y7-qt-menus-fail-to-open-while-pointer-leases-are-rejected.md):
 successful clicking does not establish correct cursor appearance.
