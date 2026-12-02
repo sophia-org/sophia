@@ -14,8 +14,8 @@ a client that Session did not start, such as a tool run from a terminal,
 obtains and proves a credential. The answer may not be a UID check, a reused
 password or a new cryptographic algorithm, and it must reuse the attach and
 recipe boundaries that t317 and t318 delivered. This record is a design for
-review at master `d0184faa4`, in its second revision after review of
-`bb5f38f47`. Nothing here is implemented, and the task is not promoted by it.
+review at master `d0184faa4`, in its third revision after reviews of
+`bb5f38f47` and `71091d18d`. Nothing here is implemented, and the task is not promoted by it.
 
 The [t317 mechanism](../../factotum-launch-authentication.md) never gave a
 client a secret. A launched child holds a private 9P connection to Session,
@@ -59,7 +59,7 @@ new exchange or algorithm is introduced.
         |  inherited by the shell
         v
  sophia run --recipe observer -- tool args
-   1. connect to the provisioning endpoint in L's view; read ticket T
+   1. connect to L's provisioning endpoint; write the request; read ticket T
    2. send one datagram on I(L): Issue, T, "observer"
    3. close I(L) and the inherited P; read result on the connection
    4. exec the tool with the connection as its launch channel
@@ -89,39 +89,68 @@ channel therefore carries whole datagrams in one direction only, and Session
 never replies on it. Concurrent senders cannot corrupt one another, and
 nothing readable on it can be taken by a sibling.
 
-Every datagram is little-endian: version `u32` 1, operation `u32`, ticket
-`u64`, argument `u64`, then for Issue a recipe name of 1 to 64 bytes. The
+Every datagram is little-endian: version `u32` 1, operation `u32`, a 32-byte
+ticket, argument `u64`, then for Issue a recipe name of 1 to 64 bytes. The
 operations are 1 Issue, 2 Renew, 3 Revoke, 4 RevokeAll and 5 List. The
 argument is a grant ID for Renew and Revoke and zero otherwise. Anything
 malformed is dropped and counted. The outcome of every operation appears on
 the provisioning connection the ticket names, and nowhere else.
 
-The issuer's trust domain is the launch's process tree, chosen by trusted
-configuration. Any process in the terminal holds the descriptor and may issue
-within the policy's recipes and maximum. That is the scoped inherited
-capability; no prompt is involved. Holding it authenticates nothing by
-itself. A tool gains a grant only through the explicit act above.
+The issuer's trust domain is the launch's process tree. Any process in the
+terminal inherits the descriptor and may issue within the policy's recipes
+and maximum. This is an opt-in that only trusted configuration can make, for
+a named application, and it is niltempus's decision whether to make it for
+any application at all. A launch without the attribute receives no
+descriptor. Holding the descriptor authenticates nothing by itself. A tool
+gains a grant only through the explicit act above.
 
 ### The provisioning connection and its ticket
 
 The provisioning endpoint is a 9P2000.L export on the shared core with attach
-name `sophia-provision-v1`. Session publishes it only in the view directory
-of a launch that has issuer rights, as the endpoint `provision`. With no
-issuer in the profile it does not exist.
+name `sophia-provision-v1`. Each issuer launch has its own listener, published
+only in that launch's view directory as the endpoint `provision`. With no
+issuer in the profile there is none.
 
 | File | Access | Meaning |
 | --- | --- | --- |
 | `api` | read | The exact API text from `sophia-protocol` |
-| `ticket` | read | Eight bytes: this connection's nonzero ticket |
+| `request` | write | One whole JSON request at offset zero, written once |
+| `ticket` | read | 32 bytes, readable after the request is accepted |
 | `result` | read | The immutable outcome; `EAGAIN` until it exists |
 
-A connection is anonymous and holds nothing. Session assigns it a ticket that
-is never reused within the Session. The ticket is a name: knowing or guessing
-one authorizes nothing, because only a datagram on an issuer channel can
-settle a connection, and a holder names its own ticket. A connection is
-settled once, by the first valid datagram for its ticket, and expires five
-seconds after accept if none arrives. A second datagram for a settled or
-expired ticket is dropped.
+A connection is anonymous and holds nothing. At accept Session binds it to
+the issuer launch `L` whose listener took it and to that launch's current
+view generation. Neither can change, and neither comes from the client.
+
+The recipient states what it wants before anything can be settled. The
+request is `{"version":1,"operation":O,"recipe":NAME,"grant":ID}` with
+operation `issue`, `renew`, `revoke`, `revoke-all` or `list`, and null in the
+fields that do not apply. Session then generates the ticket from the kernel's
+random source, as Factotum generates a nonce, and refuses the request if the
+source is unavailable. A ticket is used once and is never logged.
+
+A datagram settles a connection only when all of the following hold, checked
+together before any state changes: the ticket names a live, unsettled
+connection; that connection was accepted on the listener of the same launch
+`L` whose issuer descriptor carried the datagram; `L` is live and its view
+generation is the one bound at accept; and the datagram's operation, recipe
+and grant ID equal the connection's request exactly. If any check fails the
+datagram is dropped and counted against its sender. The connection is not
+settled, not consumed and not changed, and nothing about it is disclosed.
+This holds for List as for every other operation. A connection with no valid
+datagram expires five seconds after accept.
+
+The ticket designates the recipient. It is not a credential: it is useless
+without the issuer descriptor of the same launch, and the issuer descriptor
+is useless without a ticket. Because a ticket is unguessable and tied to one
+stated request, an issuer process cannot settle a connection it was not
+shown. A wrong, stale or invented ticket matches nothing, and a right ticket
+with a different operation changes nothing. Settlement of another process's
+connection is therefore always deliberate: that process gave its ticket to an
+issuer holder, which chose to send the matching datagram. The command and the
+SDK call in this design only ever send the ticket of their own connection.
+Handing a ticket to another holder is possible at the protocol and is the one
+form of delegation at issue time; it stays inside launch `L`.
 
 The result is JSON: `{"version":1,"status":S,"grant":ID,"directory":PATH,
 "lifetime":SECONDS,"grants":[...]}`. Status is `granted`, `done`, `denied`,
@@ -132,8 +161,8 @@ live grants: ID, recipe and remaining lifetime.
 
 ### Binding the grant to its recipient
 
-On a valid Issue, Session checks that issuer `L` is live, that policy lets it
-issue the named recipe and that it is under its maximum. It takes a grant
+On a settled Issue, Session checks that policy lets `L` issue the named
+recipe and that `L` and the Session are under their maxima. It takes a grant
 generation `G` from the allocator that issues launch generations, so a grant
 and a launch never share an identity. It compiles and privately materializes
 the recipe's view, registers `(principal, namespace, G)` and the audience set
@@ -226,9 +255,10 @@ domain or in another launch.
 | B or A attempts | Outcome |
 | --- | --- |
 | B connects to a role endpoint | It reads a nonce and has no channel to relay it on; no verdict, no attach |
-| B connects to provisioning and reads a ticket | No issuer descriptor, so no datagram names the ticket; the connection expires unsettled |
-| B learns or guesses A's ticket or grant ID | Neither is accepted anywhere without an issuer datagram |
-| B, itself in another issuer launch, sends Revoke or Renew for A's grant | `unknown`; A's grant is untouched |
+| B reaches a provisioning listener, writes a request and reads a ticket | No issuer descriptor of that launch, so no datagram can match; the connection expires unsettled |
+| B learns A's grant ID | It is accepted nowhere without a matching issuer datagram |
+| B, in another issuer launch, sends a datagram with a ticket from A's listener | Dropped at the launch check; A's connection is not settled, consumed or listed |
+| B, in another issuer launch, asks on its own connection to Revoke, Renew or List A's grant | `unknown`, and a list of B's own grants only; A's grant is untouched |
 | B sends Issue for a recipe its own policy does not list | `denied` |
 | A, after exec, tries to administer or issue | It holds no issuer descriptor and its transport has no provisioning view |
 | A replays its channel after its grant ended | The relay answers `ESTALE`; a new claim needs an issuer again |
@@ -257,28 +287,45 @@ descendant that keeps the descriptor after that holds nothing.
 With no issuer in the profile, nothing changes: the 64 delegations and 32
 pending attempts of t317 serve supervised launches as they do now.
 
-Grants and launches share Factotum's one table, so a burst of either could
-otherwise starve the other, and the launch that must never be starved is the
-lock provider's replacement. Each issuer states its maximum. Their sum `S`
-may not exceed 16, and Session sets it aside at configuration load:
-supervised reservations are then limited to `64 - S`. The profile is refused
-if `64 - S` is less than twice the number of configured fixed desktop roles,
-which is one live launch and one replacement for each. Independent grants
-may hold at most eight of the 32 pending attempts, and only when `S` is not
-zero. The per-launch limit of two pending attempts and the per-principal
-limit of eight apply to a grant as written. Provisioning accepts at most
-eight unsettled connections. Session reads a bounded number of issuer
-datagrams in each turn, and a sender that finds the socket full reports
-`unavailable`. Refusal for capacity evicts nothing and is never retried
-automatically. The numbers 16 and eight are proposals for review and are
-measurements of nothing.
+The claim made here is narrow. Independent grants cannot take from the
+supervised share of any of the three limits. It is not claimed that the lock
+provider's replacement always finds a slot. Nothing in the existing allocator
+sets capacity aside for one supervised launch against the others, and this
+design does not add that.
+
+The policy block states one Session-wide number `S` of live independent
+grants, at most 16, and each issuer assignment states its own maximum. Every
+live grant counts against both, whichever launch issued it, so three
+terminals of one issuer application share `S` and cannot multiply it. For
+launch slots, Session sets `S` aside at configuration load and limits
+supervised reservations to `64 - S`. For the global limit, independent grants
+may hold at most eight of the 32 pending attempts, which leaves supervised
+launches 24. For the per-principal limit of eight, configuration refuses an
+independent recipe whose principal is used by any other assignment, so a
+grant's attempts are never charged to a supervised principal. The per-launch
+limit of two is charged to the grant's own generation. Whether `64 - S` and
+24 are enough for a given profile has not been measured, and the numbers 16
+and eight are proposals.
+
+Provisioning accepts at most eight unsettled connections for each issuer
+launch. Session reads a bounded number of issuer datagrams in each turn, and
+a sender that finds the socket full reports `unavailable`. Refusal for
+capacity evicts nothing and is never retried automatically.
 
 ### SDK and command
 
 The C and Rust SDKs each add one call for a program that wants no wrapper and
-runs where an issuer descriptor is present: connect, check `api`, read the
-ticket, send Issue, set close-on-exec on the issuer descriptor, read the
-result, and hand the connection to the existing launch client. It treats
+runs where an issuer descriptor is present: connect, check `api`, write the
+request, read the ticket, send Issue, read the result, and hand the
+connection to the existing launch client. The call takes ownership of the
+issuer descriptor and closes it once the datagram is sent, whatever the
+outcome. After it returns, that process cannot issue or administer. Closing
+drops one reference only. The shell that started the program still holds its
+own, and so does a program that duplicated the descriptor or forked before
+the call, which is a deliberate act the SDK neither performs nor prevents.
+Close-on-exec is no substitute, since it guards an exec and nothing else. A
+program that means to issue more than once keeps its descriptor and calls a
+second entry point that borrows it. The call treats
 `denied`, `unknown` and `unavailable` as final and never falls back to
 another endpoint or an unauthenticated attach. The CLI gains `sophia run`,
 `sophia grants`, `sophia grants renew|revoke ID` and `sophia grants reset`,
@@ -326,7 +373,8 @@ peers must run the real exchange.
 | No issuer, no feature | A profile without issuer rights publishes no provisioning endpoint and hands no second descriptor; supervised capacity is 64 and 32. |
 | Issuer handoff | The issuer launch receives exactly `P` and the issuer descriptor; a sentinel is absent; a launch without rights receives none. Qualified at the minimum Bubblewrap version. |
 | Explicit grant | A tool the shell started claims the observer recipe and reads status. A recipe not listed for the issuer, not marked independent, or over the maximum is `denied`. |
-| Ticket is a name | A datagram for another connection's ticket settles that connection only; the sender gains nothing. A duplicate, expired or unknown ticket is dropped. A ticket is never reused. |
+| Ticket binding | A datagram from another launch's issuer, for an older view generation, or with an operation, recipe or grant ID differing from the request is dropped, and the connection then settles normally on the right datagram. Each of the four checks removed fails its own case. A duplicate, expired or invented ticket matches nothing. List is covered like the rest. |
+| Recipient designation | An issuer holder that was not given a ticket cannot settle that connection in any number of attempts the datagram bound allows. A holder that was given it can, which is the recorded delegation. |
 | Concurrent issue | Two wrappers sharing one issuer descriptor each receive their own grant. |
 | Replay | A spent nonce, a nonce relayed twice and a late verdict after reset are refused at the exact attempt without consuming another. |
 | Another transport or audience | A nonce from grant A's afid relayed on grant B's channel, on the terminal's `P`, or for an audience outside the view is refused. Removing each correlation field fails its own case. |
@@ -337,19 +385,21 @@ peers must run the real exchange.
 | Reset | `Tversion` on a role transport destroys afids and keeps the pin. RevokeAll ends that issuer's grants and nothing else. |
 | Reconnect | A second role transport in a live grant authenticates afresh to the same identity. A new claim gets a new generation, and the old channel cannot authenticate for it. |
 | Role escalation | A recipe naming an ineligible audience with `independent=#true` fails to compile. With that check removed, the custody owner still refuses for want of a launch record. A portal capability other than the capture request bit is absent from the admitted context. |
-| Overload | One grant over an issuer's maximum, the ninth unsettled connection, the ninth pending independent attempt and a full datagram socket are refused while a lock-provider reauthentication completes. Counts return exactly once on every exit path. A profile whose reservation leaves too little for its fixed roles is refused at load. |
+| Overload | One grant over an issuer's maximum, one over `S` across three live launches of one issuer application, the ninth unsettled connection, the ninth pending independent attempt and a full datagram socket are refused. With all of them saturated a supervised launch still reserves within `64 - S`, starts an attempt within its 24 and is charged to its own principal. An independent recipe sharing a principal is refused at load. Counts return exactly once on every exit path. |
 | Delegation | A forked holder and a passed descriptor authenticate as the same principal and stop when the bound process exits. The issuer descriptor cannot be opened through another process's descriptor table. |
-| SDK | Each SDK performs the claim, treats refusals as final, relays only its own afid's nonce and leaves no issuer descriptor open across an exec. |
+| SDK | Each SDK performs the claim, treats refusals as final and relays only its own afid's nonce. After the consuming call the process holds no issuer descriptor and a further issue from it fails locally; the borrowing call leaves it open. |
 | Storage | No file, environment value, log line or journal record contains a nonce. The journal records issue, renew and end with grant ID, issuer launch, recipe and reason. |
 
 ## Open for review
 
-1. The issuer channel is a private datagram socket and not 9P. The one-core
-   decision governs public roles; the review should confirm that this private
-   channel is acceptable beside `P`.
-2. The reservation rule and the numbers 16 and eight.
-3. Requiring `SO_PEERPIDFD` for the feature, with no fallback.
-4. The trust domain being the whole issuer process tree.
+1. For niltempus: whether any application is made an issuer, since that
+   trusts its whole process tree. The design supplies the attribute and no
+   profile sets it.
+2. The numbers 16 and eight, and whether a guarantee for the lock provider's
+   replacement should be added to the existing allocator as separate work.
+
+Review of `71091d18d` accepted the private one-way datagram channel and the
+fail-closed `SO_PEERPIDFD` requirement.
 
 ## Connections
 
