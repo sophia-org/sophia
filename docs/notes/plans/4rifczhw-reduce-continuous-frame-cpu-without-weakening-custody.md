@@ -436,8 +436,19 @@ cadence, custody and cleanup checks. The reducer reproduced the earlier
 The full device-hidden `cargo xtask check` passed on the combined candidate.
 Two earlier gate runs recorded `UnsafeMode` with group-writable checkout
 fixtures. Correcting the checkout modes made the focused regression and full
-gate pass. All 18 launch preflights passed. Native timing awaits the
-privileged launch on crunch.
+gate pass. Seventeen arms qualified and replayed. In the last shipping arm
+(`b6`), the process observer found a child whose reported parent disagreed
+with the parent's child list. It stopped before CPU sampling and tty4 was
+restored with no residual processes. In the five complete blocks, mean
+Session CPU was 708.49 µs/frame on shipping and 677.24 on the candidate.
+The matched niri compositor used 364.58. All five blocks favored the
+candidate on combined CPU, by a mean of 32.26 µs/frame. These figures are
+interim. The original six-block promotion rule still applies.
+
+The preflighted `~/.local/state/t331/validator-last-pbEJSMLy/` package
+retries only `b6` on the same boot. It uses the original build hashes,
+run order and reducer, retains the 17 qualified arms, and leaves the failed
+attempt intact. Record the interruption when reporting the final pair.
 
 ### Metadata broker exit discovery
 
