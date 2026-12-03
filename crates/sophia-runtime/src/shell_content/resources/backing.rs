@@ -7,7 +7,7 @@ pub use sophia_renderer_image::CapturedImage as ContentCapturedImage;
 struct CpuPixels {
     version: Option<std::num::NonZeroU64>,
     description: ContentResourceBegin,
-    bytes: super::super::isb_pixels::ImmutableCpuPixels,
+    pixels: super::super::ValidatedCpuPixels,
 }
 
 #[cfg(feature = "experimental-shell-capture")]
@@ -38,7 +38,11 @@ impl ContentCpuResourceLease {
         self.0.version
     }
     pub fn bytes(&self) -> &[u8] {
-        self.0.bytes.bytes()
+        self.0.pixels.bytes()
+    }
+    /// Whole-backing opacity established before this immutable resource was accepted.
+    pub fn opaque(&self) -> bool {
+        self.0.pixels.opaque()
     }
     pub fn description(&self) -> &ContentResourceBegin {
         &self.0.description
@@ -48,11 +52,11 @@ impl ContentCpuResourceLease {
 impl ContentResourceLease {
     pub(super) fn cpu(
         description: ContentResourceBegin,
-        bytes: super::super::isb_pixels::ImmutableCpuPixels,
+        pixels: super::super::ValidatedCpuPixels,
     ) -> Self {
         Self(Backing::Cpu(Arc::new(CpuPixels {
             description,
-            bytes,
+            pixels,
             version: crate::next_cpu_pixel_version(),
         })))
     }
@@ -70,7 +74,7 @@ impl ContentResourceLease {
 
     pub fn cpu_bytes(&self) -> Option<&[u8]> {
         match &self.0 {
-            Backing::Cpu(pixels) => Some(pixels.bytes.bytes()),
+            Backing::Cpu(resource) => Some(resource.pixels.bytes()),
             #[cfg(feature = "experimental-shell-capture")]
             Backing::Captured(_) => None,
         }

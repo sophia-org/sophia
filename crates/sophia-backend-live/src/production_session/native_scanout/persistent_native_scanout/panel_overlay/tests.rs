@@ -12,24 +12,104 @@ fn overlay_checks_visible_alpha_and_ignores_stride_padding() {
     };
     let mut bytes = [0; 16];
     bytes[3] = 255;
-    let panel = |has_alpha| Panel {
+    let panel = |opacity| Panel {
         rect,
         bytes: &bytes,
         stride: 8,
-        has_alpha,
+        opacity,
     };
-    assert!(!panel(true).is_opaque());
-    assert!(panel(false).is_opaque());
+    assert!(!panel(None).is_opaque());
     bytes[11] = 255;
     assert!(
         Panel {
             rect,
             bytes: &bytes,
             stride: 8,
-            has_alpha: true
+            opacity: None
         }
         .is_opaque()
     );
+}
+
+#[test]
+fn tight_argb_uses_the_accepted_resources_opacity_while_xrgb_ignores_alpha() {
+    use drm::buffer::DrmFourcc;
+    use sophia_protocol::{
+        ContentGrant, ContentLimits, ContentResourceBegin, ContentResourceId, TransactionId,
+    };
+    use sophia_runtime::{ContentResourceStore, CpuPixelValidation};
+
+    let size = Size {
+        width: 1,
+        height: 1,
+    };
+    let grant = ContentGrant {
+        connection_epoch: 1,
+        content_grant_epoch: 1,
+    };
+    let resource = ContentResourceId {
+        id: 1,
+        generation: 1,
+    };
+    for alpha in [0, 254, 255] {
+        let mut store = ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+        let description = ContentResourceBegin {
+            grant,
+            resource,
+            width_px: 1,
+            height_px: 1,
+            rendered_scale_numerator: 1,
+            rendered_scale_denominator: 1,
+            pixel_format: 1,
+            chunk_count: 1,
+            total_bytes: 4,
+        };
+        store
+            .begin_isb(TransactionId::from_raw(1), description, 0)
+            .unwrap();
+        let mut scan = CpuPixelValidation::from_owned(Box::new([0, 0, 0, alpha])).unwrap();
+        assert!(scan.step().unwrap());
+        store
+            .complete_isb(grant, resource, &mut Some(scan.finish()), 1)
+            .unwrap();
+        let lease = store
+            .lease(grant, resource)
+            .unwrap()
+            .into_cpu()
+            .ok()
+            .expect("accepted CPU lease");
+        for (format, expected) in [
+            (DrmFourcc::Argb8888, alpha == 255),
+            (DrmFourcc::Xrgb8888, true),
+        ] {
+            let layers = [Layer::Cpu {
+                buffer: sophia_renderer_live::LiveSharedCpuBufferSource {
+                    pixel_version: lease.pixel_version(),
+                    handle: 1,
+                    size,
+                    stride: 4,
+                    format: format as u32,
+                    generation: 1,
+                    bytes: LiveCpuPixelStorage::Content(lease.clone()),
+                },
+                placement: LiveCompositionPlacement {
+                    target: Rect {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                    clip: None,
+                    transform: Transform::IDENTITY,
+                    alpha: 1.0,
+                    sampling: sophia_engine::HeadSamplingClass::Exact,
+                },
+            }];
+            let panel = admit(&layers, size).unwrap();
+            assert_eq!(panel.opacity, Some(expected));
+            assert_eq!(panel.is_opaque(), expected);
+        }
+    }
 }
 
 #[test]

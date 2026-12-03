@@ -276,3 +276,28 @@ fn published_validation_budget_can_split_pixels_without_skipping_components() {
         .unwrap();
     assert_eq!(completion(&mut worker).result.unwrap().bytes(), &[0; 8]);
 }
+
+#[test]
+fn idle_visits_and_coalesced_completions_leave_the_next_job_wakeable() {
+    let mut worker = IsbValidationWorker::new(4, 32).unwrap();
+    let bytes = [0; 8];
+    let deadline = Instant::now() + Duration::from_secs(5);
+    for _ in 0..64 {
+        assert!(worker.take_completed().unwrap().is_none());
+        let jobs = std::array::from_fn::<_, 4, _>(|_| {
+            worker
+                .submit(source(&bytes), bytes.len(), deadline)
+                .unwrap()
+        });
+        for id in jobs {
+            let done = completion(&mut worker);
+            assert_eq!(done.job, id);
+            assert_eq!(done.result.unwrap().bytes(), bytes);
+        }
+        assert_eq!(worker.pending(), 0);
+    }
+    let last = worker
+        .submit(source(&bytes), bytes.len(), deadline)
+        .unwrap();
+    assert_eq!(completion(&mut worker).job, last);
+}

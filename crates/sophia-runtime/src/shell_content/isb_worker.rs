@@ -6,7 +6,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
     mpsc,
 };
 use std::time::Instant;
@@ -63,10 +63,25 @@ struct Pending {
 
 /// Result-channel disconnection alone cannot wake an eventfd waiter. Signal
 /// on every thread exit, including unwinding, after the result sender drops.
-struct NotifyOnExit(sophia_wake::Notifier);
+struct NotifyOnExit {
+    notifier: sophia_wake::Notifier,
+    state: Arc<AtomicU8>,
+}
+
+const QUIET: u8 = 0;
+const NOTIFYING: u8 = 1;
+const NOTIFIED: u8 = 2;
+
+impl NotifyOnExit {
+    fn notify(&self) {
+        self.state.store(NOTIFYING, Ordering::Release);
+        self.notifier.notify();
+        self.state.store(NOTIFIED, Ordering::Release);
+    }
+}
 impl Drop for NotifyOnExit {
     fn drop(&mut self) {
-        self.0.notify();
+        self.notify();
     }
 }
 
@@ -93,6 +108,7 @@ pub struct IsbValidationWorker<P: Send + 'static = NoCombinedPlan> {
     max_jobs: usize,
     max_bytes: usize,
     wake: Wake,
+    wake_state: Arc<AtomicU8>,
     /// Distinct per worker in this process, allocated at spawn; job numbers
     /// are per worker, so (serial, job) names one admission (G3-5d d-2b2,
     /// gate 4 C3b). 0 is the never-issued value of an exhausted allocator.
@@ -140,7 +156,11 @@ impl<P: Send + 'static> IsbValidationWorker<P> {
             ));
         }
         let wake = Wake::new()?;
-        let notify = wake.notifier();
+        let wake_state = Arc::new(AtomicU8::new(QUIET));
+        let notify = NotifyOnExit {
+            notifier: wake.notifier(),
+            state: wake_state.clone(),
+        };
         let (sender, jobs) = mpsc::sync_channel::<Job<P>>(max_jobs);
         let (results, completed) = mpsc::sync_channel(max_jobs);
         #[cfg(any(
@@ -166,7 +186,7 @@ impl<P: Send + 'static> IsbValidationWorker<P> {
         std::thread::Builder::new()
             .name("isb-validation".into())
             .spawn(move || {
-                let _exit = NotifyOnExit(notify.clone());
+                let wake_on_exit = notify;
                 // Declared after the guard so the sender drops first on unwind.
                 let completion_sender = results;
                 #[cfg(feature = "experimental-draw")]
@@ -200,7 +220,7 @@ impl<P: Send + 'static> IsbValidationWorker<P> {
                     {
                         break;
                     }
-                    notify.notify();
+                    wake_on_exit.notify();
                 }
             })?;
         Ok(Self {
@@ -211,6 +231,7 @@ impl<P: Send + 'static> IsbValidationWorker<P> {
             max_jobs,
             max_bytes,
             wake,
+            wake_state,
             #[cfg(any(
                 all(
                     any(test, feature = "test-support"),
@@ -352,7 +373,18 @@ impl<P: Send + 'static> IsbValidationWorker<P> {
     /// Drain until None before polling readiness again. Clearing the wake
     /// precedes queue inspection, so a concurrent completion cannot be lost.
     pub fn take_completed(&mut self) -> io::Result<Option<IsbValidationCompletion>> {
-        self.wake.clear()?;
+        // Only the validation thread rings this fd. During a write we can
+        // drain it, but only acknowledge a notification that finished writing.
+        // Always inspect the queue, even before the worker starts its wake.
+        if self.wake_state.load(Ordering::Acquire) != QUIET {
+            let _ = self.wake_state.compare_exchange(
+                NOTIFIED,
+                QUIET,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            self.wake.clear()?;
+        }
         match self.completed.try_recv() {
             Ok(completion) => {
                 let slot = self

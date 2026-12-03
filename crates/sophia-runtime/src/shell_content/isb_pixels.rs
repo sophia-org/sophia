@@ -9,23 +9,27 @@ pub struct CpuPixelValidation {
     backing: ImmutableCpuPixels,
     checked: usize,
     failed: bool,
+    opaque: bool,
 }
 
 /// Only the complete premultiplied-pixel scan can construct this value.
-pub struct ValidatedCpuPixels(pub(super) ImmutableCpuPixels);
+pub struct ValidatedCpuPixels {
+    backing: ImmutableCpuPixels,
+    opaque: bool,
+}
 
 /// Existing sealed-ISB entry point; owned-copy admission uses its own source type.
 pub type IsbPixelValidation = CpuPixelValidation;
 /// Compatibility name for the existing sealed-ISB completion API.
 pub type ValidatedIsbPixels = ValidatedCpuPixels;
 
-pub(super) enum ImmutableCpuPixels {
+enum ImmutableCpuPixels {
     Sealed(SealedMapping),
     Owned(Box<[u8]>),
 }
 
 impl ImmutableCpuPixels {
-    pub(super) fn bytes(&self) -> &[u8] {
+    fn bytes(&self) -> &[u8] {
         match self {
             Self::Sealed(mapping) => mapping.bytes(),
             Self::Owned(bytes) => bytes,
@@ -35,13 +39,18 @@ impl ImmutableCpuPixels {
 
 impl ValidatedCpuPixels {
     pub fn bytes(&self) -> &[u8] {
-        self.0.bytes()
+        self.backing.bytes()
+    }
+
+    /// Every four-byte pixel in this backing has alpha 255, including padding.
+    pub const fn opaque(&self) -> bool {
+        self.opaque
     }
 
     /// Transfer validated backing to an immutable consumer lease without a
     /// pixel copy. This does not grant presentation or release accounting.
     pub fn into_shared(self) -> crate::SharedPixels {
-        match self.0 {
+        match self.backing {
             ImmutableCpuPixels::Sealed(mapping) => crate::SharedPixels::isb(mapping),
             ImmutableCpuPixels::Owned(bytes) => crate::SharedPixels::owned(bytes),
         }
@@ -68,6 +77,7 @@ impl CpuPixelValidation {
             backing,
             checked: 0,
             failed: false,
+            opaque: true,
         })
     }
 
@@ -91,10 +101,11 @@ impl CpuPixelValidation {
             .saturating_add(bytes.min(ISB_PIXEL_VALIDATION_BYTES))
             .min(self.backing.bytes().len());
         let pixels = self.backing.bytes();
-        if !valid_unit(pixels, self.checked, end) {
+        let Some(opaque) = valid_unit(pixels, self.checked, end) else {
             self.failed = true;
             return Err(ContentStoreError::Malformed);
-        }
+        };
+        self.opaque &= opaque;
         self.checked = end;
         Ok(end == self.backing.bytes().len())
     }
@@ -103,16 +114,21 @@ impl CpuPixelValidation {
         if self.failed || self.checked != self.backing.bytes().len() {
             return Err(ContentStoreError::Incomplete);
         }
-        Ok(ValidatedCpuPixels(self.backing))
+        Ok(ValidatedCpuPixels {
+            backing: self.backing,
+            opaque: self.opaque,
+        })
     }
 }
 
-fn valid_unit(pixels: &[u8], start: usize, end: usize) -> bool {
+/// `None` when a pixel in the unit is not premultiplied; otherwise whether every
+/// pixel the unit touched is opaque.
+fn valid_unit(pixels: &[u8], start: usize, end: usize) -> Option<bool> {
     // A budget may split a pixel. Only its alpha can be read beyond the unit;
     // colour components outside the unit must wait for a later step.
     let head_end = (start + (4 - start % 4) % 4).min(end);
     if (start..head_end).any(|i| pixels[i] > pixels[i | 3]) {
-        return false;
+        return None;
     }
     let (whole, tail) = pixels[head_end..end].as_chunks::<4>();
     // Fixed-size arrays expose a constant trip count to the vectorizer. Test
@@ -129,16 +145,26 @@ fn valid_unit(pixels: &[u8], start: usize, end: usize) -> bool {
                 valid &= (b <= a) & (g <= a) & (r <= a);
             }
             if !valid {
-                return false;
+                return None;
             }
         }
         if remainder
             .iter()
             .any(|&[b, g, r, a]| b > a || g > a || r > a)
         {
-            return false;
+            return None;
         }
     }
     let tail_start = end - tail.len();
-    (tail_start..end).all(|i| pixels[i] <= pixels[i | 3])
+    if !(tail_start..end).all(|i| pixels[i] <= pixels[i | 3]) {
+        return None;
+    }
+    // Whole pixels are opaque when `common` kept every alpha bit; a split
+    // pixel is judged by its alpha byte, which is always inside the slice.
+    Some(
+        common >> 24 == 255
+            && (start..head_end)
+                .chain(tail_start..end)
+                .all(|i| pixels[i | 3] == 255),
+    )
 }
