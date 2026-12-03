@@ -448,7 +448,26 @@ interim. The original six-block promotion rule still applies.
 The preflighted `~/.local/state/t331/validator-last-pbEJSMLy/` package
 retries only `b6` on the same boot. It uses the original build hashes,
 run order and reducer, retains the 17 qualified arms, and leaves the failed
-attempt intact. Record the interruption when reporting the final pair.
+attempt intact.
+
+**December 2 native result.** The retried shipping control qualified on the
+same boot after the interruption. All 18 accepted arms passed cleanup and
+restored tty4. Replaying the raw records reproduced every arm and the full
+comparison byte for byte. Mean CPU per presented frame in µs was
+
+| Build | Session or compositor | Panel producer or client | Combined |
+| --- | ---: | ---: | ---: |
+| Previous shipping Sophia | 708.26 | 188.56 | 896.82 |
+| Validator wake and validated opacity | 677.87 | 187.71 | 865.59 |
+| niri | 360.26 | 41.89 | 402.15 |
+
+All six blocks favored the combined change. Session saved 30.39 µs/frame
+and combined CPU saved 31.24 µs/frame (paired 95% interval 12.18–50.29).
+Mean fill-to-peer-terminal p99 fell 1.50 µs. Owner passes averaged 11.96
+per frame versus 11.87 before. The Session now costs 1.88 times the niri
+compositor on this workload. The two changes were measured together.
+Merge `e68602665` promoted the tested crate sources. Raw input hashes and
+the replay are beside the final `summary.txt` in the retry package above.
 
 ### Metadata broker exit discovery
 
