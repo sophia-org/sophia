@@ -469,6 +469,38 @@ compositor on this workload. The two changes were measured together.
 Merge `e68602665` promoted the tested crate sources. Raw input hashes and
 the replay are beside the final `summary.txt` in the retry package above.
 
+### Overlapping one panel image offer with frame demand
+
+On December 2 the shipping revision-10 mapped ring carried a frame demand
+while a single 1920×24 CPU image was being validated. Across 12 alternating
+pairs of 256 submissions per arm, the first 32 submissions of each arm were
+excluded. The serial and early-demand schedules took 7.42 and 5.91 owner
+passes per submission. All 12 pairs favored early demand for passes and owner
+CPU. Owner-thread CPU fell from 84.06 to 74.61 µs (paired saving 9.44 µs,
+95% interval 7.66–11.23). The SDK peer saving was 0.68 µs (−1.07 to 2.43).
+The window ends at candidate submission and excludes the validation worker
+and display. The native Session baseline is 677.87 µs/frame, against 360.26
+for the niri compositor. Including the respective producers gives 865.59
+and 402.15 µs/frame.
+
+The Lom candidate overlaps only a single fresh CPU upload after mapped-ring
+cutover. Admission of the image offer precedes demand. A matching accepted
+resource, settled slot and live permit precede the candidate. If validation
+outlives the early permit's conservative lifetime, Lom waits for its exact
+expiry before requesting a replacement. The device-free fixture, paired
+logs and replay are in `~/.local/state/t331/overlap-demand-1xDWYeyn/`.
+
+The next comparison uses the same shipping Session binary in both arms,
+serial and early-demand CPU panel peers, and the matched niri reference. The
+native journal tracks the actual time after the offer was queued, checks both
+dependencies before submission, and requires the early schedule on all 2,000
+counted candidate frames. Use the standing six-block combined CPU, Session
+direction, p99, cadence and custody criteria. The qualification package is
+under `~/.local/state/t331/demand-native-Q0gvtjgw/`. Lom candidate
+`c21ccaa`, benchmark peer `2c3c848` and journal validator `30b6c03`
+are signed. All 18 arms passed input and unprivileged seat preflight.
+Native timing awaits the privileged launch.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
