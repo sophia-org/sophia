@@ -580,6 +580,34 @@ pairs. The fixture verified wake and reap on real child exit. It leaves
 the Session's termination, authentication and restart paths untested.
 Keep this as a secondary target behind eliminating whole owner visits.
 
+### Lom pixel conversion on the producer
+
+Lom candidate `755c109` on `perf/t344-opaque-pixel-blocks` checks 64
+pixels together. When every alpha is 255, it swaps red and blue in packed
+words. At the first block with any transparency, it converts the remaining
+pixels with the shipping per-pixel rounding rule. Both the CPU renderer
+and the GPU readback caller use this conversion. The resource format,
+ownership and offer order stay the same.
+
+On crunch, using the pinned Rust release toolchain, six runs compared both
+converters on Lom's saved scene in an SDK ring loan. For the opaque
+1920×24 panel, conversion fell from 28.63 to 6.90 µs of thread CPU per
+image. On the same image with alternating alpha, it went from 49.78 to
+48.06 µs. The independent parity check compared bytes and the reported
+opacity against `c21ccaa` for 589,824 inputs, including unaligned slices
+and incomplete final pixels. The full device-hidden Lom gate passed.
+
+Twelve alternating pairs timed the complete checksum-off CPU worker
+`render` call on the saved 1920×24 scene. Each arm rendered 120 warmups
+and 200 counted images per pair. Every image matched the saved checksum.
+Calling-thread CPU fell from 120.80 to 105.26 µs per render, a paired
+saving of 15.53 µs (95% interval 12.98–18.09). This price includes the
+CPU renderer. Session, hardware GPU readback and native cadence remain
+outside it. Keep the candidate on its branch. The sealed retirement
+comparison uses a different producer. Its price cannot include this gain.
+Sources, build logs and both paired replays are under
+`~/.local/state/t331/pixel-convert-XJ9cwdU0/`.
+
 Lom also has a separate readback-storage candidate, `f0c6dbf`, with a
 software-Vulkan fixture at `e0b1c78`. Reusing the texture and staging
 buffer gave matching pixels across clear, row padding and resize. The
