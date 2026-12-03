@@ -560,6 +560,26 @@ paired logs, source overlays, replay and negative-path receipts are under
 `~/.local/state/t331/retire-demand-TPbL309O/`. Qualify the known-due
 finite workload before changing Lom. An idle panel has no next demand.
 
+The native package at `~/.local/state/t331/retire-native-72plPIOC/`
+uses the same signed benchmark peer (`d64337f`), observer (`d4a4f96`)
+and Session executable in both arms. Both schedules journal the same
+event types. The checker binds the requested schedule to the observed
+retirement, release, permit and fill times. On the last frame it requires
+retirement without another demand. Six alternating pairs keep the
+standing gates for combined process CPU, Session direction, cadence,
+p99 latency and cleanup. The matched niri reference is from December 2.
+The two rebuilt helper executables are common to both arms. Their source
+revisions and new hashes are in `helpers.json`. All 245 launch pins and
+12 unprivileged argument and seat checks passed. Sudo required a password for the unattended
+launch. No native run had started at this check.
+
+A separate syscall fixture in `retire-demand-TPbL309O/reap/` priced moving
+child-exit discovery into an existing ready poll. One quiet child saved
+0.41 µs per visit and two saved 0.75 µs together, over 12 alternating
+pairs. The fixture verified wake and reap on real child exit. It leaves
+the Session's termination, authentication and restart paths untested.
+Keep this as a secondary target behind eliminating whole owner visits.
+
 Lom also has a separate readback-storage candidate, `f0c6dbf`, with a
 software-Vulkan fixture at `e0b1c78`. Reusing the texture and staging
 buffer gave matching pixels across clear, row padding and resize. The
