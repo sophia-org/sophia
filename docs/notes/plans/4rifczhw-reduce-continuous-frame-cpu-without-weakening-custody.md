@@ -524,6 +524,50 @@ holds `native-results.sha256` and the raw measurements. At replay 334 of the
 338 launch inputs still matched their hashes. Four cached helper binaries
 were absent. All inputs had passed verification at launch.
 
+The crunch integration branch `install/t344-early-demand` at `9e3b26c`
+builds release `niltempus-d341d8dacafa5a8a0cdb` with Lom `c21ccaa`
+and Sophia `2836d95e0`. All 87 package checksums passed. The installed
+release at this check still pinned Lom `e41d1fe`. Its direct GPU renderer
+reads back into the owned ring under the desktop configuration. The new
+release therefore reaches the single-image scheduling path on source
+inspection. A live Lom timing receipt is outstanding.
+
+### Demand while the previous resource retires
+
+The changing panel has a known next frame. It can ask for that frame's
+permit when it retires the previous resource, before waiting for permission
+to reuse the resource ID. Six native early-demand runs each had 1,999
+counted inter-frame retirement intervals. Their median elapsed waits were
+53–56 µs. This is wall time and gives no CPU price.
+
+A device-free comparison used the mapped SDK, the Session transport and
+the image validation worker. Each submission retired the current resource,
+waited for its release, then filled and offered its next generation. Both
+arms waited for image acceptance, slot settlement and the matching permit
+before submission. The control sent demand after queuing the image offer,
+as in `c21ccaa`. The candidate sent it with the previous retirement.
+Across 12 alternating pairs of 224 counted submissions per arm, mean owner
+passes fell from 10.31 to 9.28. Paired owner plus producer thread CPU fell
+25.75 µs per submission (95% interval 19.31–32.20), including 8.92 µs on
+the owner. This fixture uses a fresh connection per submission and excludes
+worker CPU, presentation and scanout.
+
+Two additional cases each ran eight times with a real resource lease held
+until the peer observed the early permit. One then released the lease.
+The other expired the permit while the lease was held and required the
+matching timeout, exact release and fresh permit before submission. The
+paired logs, source overlays, replay and negative-path receipts are under
+`~/.local/state/t331/retire-demand-TPbL309O/`. Qualify the known-due
+finite workload before changing Lom. An idle panel has no next demand.
+
+Lom also has a separate readback-storage candidate, `f0c6dbf`, with a
+software-Vulkan fixture at `e0b1c78`. Reusing the texture and staging
+buffer gave matching pixels across clear, row padding and resize. The
+calling thread saved 5.3 µs/frame on llvmpipe (95% interval 1.2–9.4).
+The software device runs rendering on CPU. Hardware producer cost remains
+open. Receipts are under
+`~/.local/state/sophia/development-evidence/lom-direct-gpu-lane-01/`.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
