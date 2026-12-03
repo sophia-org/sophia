@@ -339,10 +339,33 @@ The fixture runs both operations on one thread and excludes scheduling,
 producer work and scanout. Receipts and source excerpts are under
 `~/.local/state/t331/opacity-cost-UzaqifDI/pinned-1.96.1/`. The complete
 device-hidden repository gate passed on `2a712a763`. Its receipt is
-in `~/.local/state/t331/panel-opacity-gate-ovkx0Ukp/check-final.log`. Keep the
-shipping total at 886.70 µs/frame until a desktop comparison qualifies a
-change. The same six-pair native comparison of `0d4f72c55` and
-`2a712a763` is staged under `~/.local/state/t331/opacity-native-q1R6Bfpg/`.
+in `~/.local/state/t331/panel-opacity-gate-ovkx0Ukp/check-final.log`.
+
+**December 2 native result.** All twelve changing-panel runs passed
+postflight, recorded zero late slots and restored tty4. Replaying the raw
+records reproduced each arm and the paired summary. Mean CPU in µs per
+presented frame was
+
+| Build | Session | Panel producer | Combined |
+| --- | ---: | ---: | ---: |
+| Shipping source `0d4f72c55` | 708.56 | 190.71 | 899.27 |
+| Validated opacity `2a712a763` | 699.32 | 189.26 | 888.58 |
+
+Five of six pairs favored the candidate. The paired mean saving was
+10.69 µs/frame (95% interval −28.27 to 49.66). Mean fill-to-peer-terminal
+p99 rose 2.83 µs, within the 50 µs allowance. The CPU interval includes
+zero, so retain the candidate for a combined comparison and credit no
+additional desktop saving. The control used the same source that measured
+886.70 µs/frame on December 1. The two dates have separate paired controls.
+Raw runs, cleanup receipts and hashes are in
+`~/.local/state/t331/opacity-native-q1R6Bfpg/`.
+
+The next owner-side lead is the validator completion wake. This control
+averaged 11.95 owner passes and 0.86 waits reporting the image worker ready
+per completed frame. Those counts do not identify empty reads. Count them
+at `IsbValidationWorker::take_completed` in a device-free fixture before
+changing how the owner clears the wake. Preserve queue inspection, worker
+exit detection and notification during a concurrent completion.
 
 ### Metadata broker exit discovery
 
