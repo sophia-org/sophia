@@ -367,6 +367,37 @@ at `IsbValidationWorker::take_completed` in a device-free fixture before
 changing how the owner clears the wake. Preserve queue inspection, worker
 exit detection and notification during a concurrent completion.
 
+**December 2, shipping Session owner profile.** A 25-second CPU-clock capture
+on shipping source `0d4f72c55` covered 1,501 completed frame intervals on
+the changing 60 Hz panel. Of 1,363 samples, 1,000 landed on the Session
+owner. Sampled CPU was 666.89 µs/frame on the owner, 28.68 on the validation
+worker and 16.67 on other Session threads (712.24 total). The panel producer
+used 196.73 separately. The run passed postflight with zero late slots.
+Decoding the raw perf data again reproduced the stacks and all three reports
+byte for byte. Receipts and hashes are in
+`~/.local/state/t331/owner-stacks-SxmySiMN/`.
+
+The largest disjoint owner groups were child supervision and launch custody
+(84.69 µs/frame), scanout preparation (62.69), and waiting and waking
+(54.68 of on-CPU work). The custody and supervision group split four ways:
+
+| Caller | Owner samples | µs/frame |
+| --- | ---: | ---: |
+| Request, image-service and read authorization through `Authority::authorize` | 48 | 32.01 |
+| File-service liveness through `RoleFileAuthentication::poll` | 46 | 30.68 |
+| Shell component process supervision | 20 | 13.34 |
+| WM restart supervision | 13 | 8.67 |
+
+Of the 46 file-service samples, 37 came through `service_owner_observed`,
+seven through content resource service and two through content candidate
+service. Start with the ordinary owner visit. In the existing shell-readiness
+fixture, count wire turns and liveness polls on unrelated wakes, publication
+flushes, pending reads and the idle deadline. A candidate must identify a
+whole unnecessary visit and preserve prompt revocation for idle clients and
+held reads, plus fresh authorization at request and delivery. Keep the
+validator wake as the second lead. These sample periods measure CPU spent;
+they establish neither the number of redundant calls nor a saving.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
