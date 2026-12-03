@@ -398,6 +398,47 @@ held reads, plus fresh authorization at request and delivery. Keep the
 validator wake as the second lead. These sample periods measure CPU spent;
 they establish neither the number of redundant calls nor a saving.
 
+**December 2, owner visits and validator notifications.** The device-free
+readiness fixture counted one wire turn and two authentication polls on a
+quiet visit. The same idle observation preceded a grant revocation in one
+case and an expired authentication deadline in another. The owner closed
+the image peer on revocation and reported the connection closed on expiry.
+On the revision-10 mapped ring, 2,304 cycles of input and publication each
+required service. Each phase made 4,608 authentication polls while the peer
+checked every generation. Keep the ordinary connection visit and its fresh
+checks. An idle wire observation alone cannot authorize skipping them.
+
+Candidate `cc6d9672c` lets the image owner skip an eventfd read when its
+validator has issued no notification since the last drain. It still checks
+the completion queue on every call. The single writer marks a notification
+in progress before writing and complete afterwards. The owner can drain a
+write in progress without claiming it finished. Worker exit uses the same
+notification after dropping the result sender. A staged test paused the
+worker on both sides of the write for a completion and for exit.
+
+Twelve alternating release-build pairs on two CPUs exercised eleven idle
+visits, one real validation and a final drain per cycle. Owner thread CPU
+per cycle fell from 10.57 to 6.55 µs. All pairs favored the candidate
+(mean saving 4.01 µs, paired 95% interval 3.70–4.33). Separate syscall
+traces counted 52,224 empty eventfd reads on control and 17 on the
+candidate over 4,352 cycles including warm-up. These cycles used eight-byte
+buffers and excluded worker CPU. The native comparison determines the
+desktop effect. Fixture sources and receipts are in
+`~/.local/state/t331/owner-service-ccgfIIWf/`.
+
+The native comparison at `~/.local/state/t331/validator-native-2UheTl2O/`
+uses shipping binary `0d4f72c55`, combined validator and opacity candidate
+`6086ef7a3`, and niri in six balanced blocks on the changing 60 Hz panel.
+Promotion requires lower mean Session CPU, a positive lower bound for the
+paired combined CPU saving, the existing 50 µs p99 allowance, and all
+cadence, custody and cleanup checks. The reducer reproduced the earlier
+18-arm results and rejected a synthetic gain entirely on the producer.
+The full device-hidden `cargo xtask check` passed on the combined candidate.
+Two earlier gate runs recorded `UnsafeMode` with group-writable checkout
+fixtures. Correcting the checkout modes made the focused regression and full
+gate pass. All 18 launch preflights passed. Native timing awaits the
+privileged launch on crunch.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
