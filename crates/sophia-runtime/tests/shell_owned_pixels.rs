@@ -211,3 +211,27 @@ fn owned_resources_have_independent_generations_and_resident_capacity() {
     store.collect();
     assert_eq!(store.usage(), ContentMemoryUsage::default());
 }
+
+#[test]
+fn owned_scan_reports_opacity_across_every_unit_split() {
+    // One pixel below 255 anywhere, however the budget splits it, is not opaque.
+    let len = ISB_PIXEL_VALIDATION_BYTES + 12;
+    for budget in [1, 3, 4, 7, 16, 65, ISB_PIXEL_VALIDATION_BYTES] {
+        let scan = |bytes: Vec<u8>| {
+            let mut scan = CpuPixelValidation::from_owned(bytes.into_boxed_slice()).unwrap();
+            while !scan.step_with_budget(budget).unwrap() {}
+            scan.finish().unwrap()
+        };
+        let mut opaque = vec![0; len];
+        opaque.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+        assert!(scan(opaque.clone()).opaque(), "budget={budget}");
+        for pixel in [0, 1, 15, 16, len / 4 - 2, len / 4 - 1] {
+            let mut bytes = opaque.clone();
+            bytes[pixel * 4 + 3] = 254;
+            let pixels = scan(bytes);
+            assert!(!pixels.opaque(), "budget={budget} pixel={pixel}");
+            assert_eq!(pixels.bytes().len(), len);
+        }
+    }
+    assert!(!validated(Box::new([0, 0, 0, 0, 1, 2, 3, 255])).opaque());
+}

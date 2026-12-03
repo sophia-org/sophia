@@ -20,7 +20,7 @@ pub(super) struct SessionPanelProbe {
 }
 
 struct Panel<'a> {
-    has_alpha: bool,
+    opacity: Option<bool>,
     rect: Rect,
     bytes: &'a [u8],
     stride: usize,
@@ -28,12 +28,13 @@ struct Panel<'a> {
 
 impl Panel<'_> {
     fn is_opaque(&self) -> bool {
-        !self.has_alpha
-            || self.bytes.chunks_exact(self.stride).all(|row| {
+        self.opacity.unwrap_or_else(|| {
+            self.bytes.chunks_exact(self.stride).all(|row| {
                 row[..self.rect.width as usize * 4]
                     .chunks_exact(4)
                     .all(|pixel| pixel[3] == 255)
             })
+        })
     }
 }
 
@@ -112,7 +113,12 @@ fn admit(layers: &[Layer], output: Size) -> Result<Panel<'_>, &'static str> {
         return Err("layout");
     }
     Ok(Panel {
-        has_alpha: buffer.format == drm::buffer::DrmFourcc::Argb8888 as u32,
+        // With padding the visible rows can be opaque even if the backing isn't.
+        opacity: if buffer.format == drm::buffer::DrmFourcc::Xrgb8888 as u32 {
+            Some(true)
+        } else {
+            (stride == w * 4).then(|| lease.opaque())
+        },
         rect: placement.target,
         bytes: lease.bytes(),
         stride,
