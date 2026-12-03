@@ -570,8 +570,26 @@ standing gates for combined process CPU, Session direction, cadence,
 p99 latency and cleanup. The matched niri reference is from December 2.
 The two rebuilt helper executables are common to both arms. Their source
 revisions and new hashes are in `helpers.json`. All 245 launch pins and
-12 unprivileged argument and seat checks passed. Sudo required a password for the unattended
-launch. No native run had started at this check.
+12 unprivileged argument and seat checks passed.
+
+All 12 native runs finished December 3 with zero late slots and restored
+tty4. Replaying the process clocks, journals and owner counters reproduced
+every arm and the paired result.
+
+| Demand schedule | Session (µs/frame) | Producer (µs/frame) | Combined (µs/frame) |
+| --- | ---: | ---: | ---: |
+| After queuing the image offer (shipping) | 649.23 | 178.07 | 827.30 |
+| With predecessor retirement | 663.39 | 172.01 | 835.40 |
+
+The candidate cost 8.10 µs/frame more combined (paired 95% interval
+−9.15 to +25.34 for candidate minus control). Two of six pairs favored
+it. Fill-to-terminal p99 fell 2.67 µs. Across all 12,000 counted
+candidate frames the peer observed the permit after or at predecessor
+release. Relative to that release, it observed the permit sooner
+(102.00 to 53.17 µs), but submitted the candidate later (160.00 to
+165.83 µs). These timings are means of six within-run medians. Total
+owner passes rose from 10.45 to 10.62 per frame. Retain the shipping
+after-offer schedule in Lom and close the retire-with-demand experiment.
 
 A separate syscall fixture in `retire-demand-TPbL309O/reap/` priced moving
 child-exit discovery into an existing ready poll. One quiet child saved
