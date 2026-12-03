@@ -499,7 +499,30 @@ direction, p99, cadence and custody criteria. The qualification package is
 under `~/.local/state/t331/demand-native-Q0gvtjgw/`. Lom candidate
 `c21ccaa`, benchmark peer `2c3c848` and journal validator `30b6c03`
 are signed. All 18 arms passed input and unprivileged seat preflight.
-Native timing awaits the privileged launch.
+The six-block native comparison finished December 2. All 18 runs qualified
+and restored tty4. Replaying the CPU windows, journals and owner counters
+reproduced every arm and both final reports. The candidate requested demand
+early on all 12,000 counted frames across its six runs.
+
+| Changing 1920×24 panel at 60 Hz | Session or compositor (µs/frame) | Producer or client (µs/frame) | Combined (µs/frame) |
+| --- | ---: | ---: | ---: |
+| Sophia with serial demand | 690.92 | 189.86 | 880.78 |
+| Sophia with early demand | 635.27 | 174.40 | 809.67 |
+| niri reference | 345.62 | 39.65 | 385.27 |
+
+All six blocks favored early demand for both Session and producer CPU.
+The paired combined saving was 71.11 µs/frame (95% interval 46.54–95.69).
+Mean fill-to-peer-terminal p99 fell 0.67 µs. Owner passes per completed
+frame fell from 11.96 to 10.51. The 55.64 µs/frame Session saving uses the
+unrounded paired observations. Session CPU with early demand was 1.84 times
+the matched niri compositor. The native timing peer implements the scheduling
+change on the same shipping Sophia binary in both arms. Full Lom rendering
+and other workloads remain outside this measurement.
+
+Lom master adopted the gated producer change at `c21ccaa`. The package
+holds `native-results.sha256` and the raw measurements. At replay 334 of the
+338 launch inputs still matched their hashes. Four cached helper binaries
+were absent. All inputs had passed verification at launch.
 
 ### Metadata broker exit discovery
 
