@@ -13,7 +13,7 @@
 //! its own wait, then calls [`Server::turn`] with a zero timeout.
 
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -91,6 +91,7 @@ static NEXT_SERVER: AtomicU64 = AtomicU64::new(1);
 
 /// One subscription to an admitted socket. It grants no authority and cannot
 /// be reused after a service turn, flush or connection change.
+#[derive(Eq, PartialEq)]
 pub struct Subscription {
     server: u64,
     generation: u64,
@@ -342,21 +343,34 @@ impl<E: Export> Server<E> {
         self.serve(Readiness {
             wake: observation.flags[0],
             listener: PollFlags::empty(),
-            slots: SlotReadiness::Single([observation.flags[1]]),
+            slots: SlotReadiness::Single([(
+                observation.subscription.descriptors[1],
+                observation.flags[1],
+            )]),
         })
     }
 
     /// Allows an owner to skip a validated idle observation. Late arrivals
     /// remain level-ready for the next wait; consume observations only once.
     pub fn observation_is_current(&self, observation: &Observation) -> bool {
-        self.subscription().is_some_and(|current| {
-            let prior = &observation.subscription;
-            current.server == prior.server
-                && current.generation == prior.generation
-                && current.connection == prior.connection
-                && current.interests == prior.interests
-                && current.descriptors == prior.descriptors
-        })
+        let current = self.subscription_with(|slot| {
+            // An arrival can switch poll_source to the local ready eventfd.
+            // Keep the socket the owner actually polled, so service drains it.
+            #[cfg(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            if let Some(ring) = &slot.ring
+                && observation.flags[1].intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR)
+                && ring.as_fd().as_raw_fd() == observation.subscription.descriptors[1]
+            {
+                return ring.as_fd().as_raw_fd();
+            }
+            Self::slot_poll_fd(slot).as_fd().as_raw_fd()
+        });
+        current.as_ref() == Some(&observation.subscription)
     }
 
     fn invalidate(&mut self) {
@@ -370,7 +384,7 @@ impl<E: Export> Server<E> {
         if readiness.listener.contains(PollFlags::IN) {
             self.accept()?;
         }
-        for (slot, flags) in self.slots.iter_mut().zip(readiness.slots.as_slice()) {
+        for (slot, &(_descriptor, flags)) in self.slots.iter_mut().zip(readiness.slots.as_slice()) {
             if flags.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
                 #[cfg(all(
                     feature = "panel-control-ring",
@@ -385,7 +399,9 @@ impl<E: Export> Server<E> {
                         interests.contains(PollFlags::OUT),
                     );
                     if immediate.is_err()
-                        || (matches!(immediate, Ok(false)) && ring.consume_notification().is_err())
+                        || ((_descriptor == ring.as_fd().as_raw_fd()
+                            || matches!(immediate, Ok(false)))
+                            && ring.consume_notification().is_err())
                     {
                         slot.ended = true;
                         continue;
@@ -449,19 +465,25 @@ impl<E: Export> Server<E> {
 
     /// Only the single admitted-socket case supports a readiness handoff.
     pub fn subscription(&self) -> Option<Subscription> {
+        self.subscription_with(|slot| Self::slot_poll_fd(slot).as_fd().as_raw_fd())
+    }
+
+    fn subscription_with(
+        &self,
+        descriptor: impl FnOnce(&Slot<E>) -> RawFd,
+    ) -> Option<Subscription> {
         let [slot] = self.slots.as_slice() else {
             return None;
         };
         if self.listener.is_some() {
             return None;
         }
-        let descriptor = Self::slot_poll_fd(slot);
         Some(Subscription {
             server: self.identity,
             generation: self.generation?,
             connection: slot.connection.id(),
-            descriptors: [self.reader.as_raw_fd(), descriptor.as_fd().as_raw_fd()],
-            interests: [PollFlags::IN, Self::poll_interests(slot)],
+            descriptors: [self.reader.as_raw_fd(), descriptor(slot)],
+            interests: [PollFlags::IN, Self::slot_interests(slot)],
         })
     }
 
@@ -525,19 +547,6 @@ impl<E: Export> Server<E> {
         PollFd::new(&slot.stream, Self::slot_interests(slot))
     }
 
-    fn poll_interests(slot: &Slot<E>) -> PollFlags {
-        #[cfg(all(
-            feature = "panel-control-ring",
-            target_os = "linux",
-            target_pointer_width = "64",
-            target_has_atomic = "64"
-        ))]
-        if slot.ring.is_some() {
-            return PollFlags::IN;
-        }
-        Self::slot_interests(slot)
-    }
-
     fn slot_interests(slot: &Slot<E>) -> PollFlags {
         let mut flags = PollFlags::empty();
         if slot.connection.input_room() > 0 {
@@ -569,7 +578,7 @@ impl<E: Export> Server<E> {
             return Ok(Readiness {
                 wake: fds[0].revents(),
                 listener: PollFlags::empty(),
-                slots: SlotReadiness::Single([fds[1].revents()]),
+                slots: SlotReadiness::Single([slot_observation(&fds[1])]),
             });
         }
         let mut fds = self.poll_set();
@@ -582,7 +591,7 @@ impl<E: Export> Server<E> {
             } else {
                 PollFlags::empty()
             },
-            slots: SlotReadiness::Many(fds[offset..].iter().map(PollFd::revents).collect()),
+            slots: SlotReadiness::Many(fds[offset..].iter().map(slot_observation).collect()),
         })
     }
 
@@ -802,17 +811,21 @@ struct Readiness {
 }
 
 enum SlotReadiness {
-    Single([PollFlags; 1]),
-    Many(Vec<PollFlags>),
+    Single([(RawFd, PollFlags); 1]),
+    Many(Vec<(RawFd, PollFlags)>),
 }
 
 impl SlotReadiness {
-    fn as_slice(&self) -> &[PollFlags] {
+    fn as_slice(&self) -> &[(RawFd, PollFlags)] {
         match self {
             Self::Single(flags) => flags,
             Self::Many(flags) => flags,
         }
     }
+}
+
+fn slot_observation(fd: &PollFd<'_>) -> (RawFd, PollFlags) {
+    (fd.as_fd().as_raw_fd(), fd.revents())
 }
 
 #[cfg(test)]

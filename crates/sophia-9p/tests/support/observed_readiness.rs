@@ -3,6 +3,104 @@ use super::*;
 mod support;
 use support::StaticExport;
 
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+mod ring_arrival {
+    use super::*;
+    use sophia_ring_transport::{Local, Notification, RingStream};
+
+    fn connected() -> (Server<StaticExport>, RingStream) {
+        let (mut server, peer) = server();
+        let (local, read_side) = Local::create().unwrap();
+        let (remote, write_side) = Local::create().unwrap();
+        let slot = &mut server.slots[0];
+        slot.ring = Some(
+            RingStream::new(
+                local.connect(&write_side).unwrap(),
+                slot.stream.try_clone().unwrap(),
+                Notification::WaitingPeer,
+            )
+            .unwrap(),
+        );
+        let peer = RingStream::new(
+            remote.connect(&read_side).unwrap(),
+            peer,
+            Notification::WaitingPeer,
+        )
+        .unwrap();
+        (server, peer)
+    }
+
+    #[test]
+    fn an_armed_ring_request_consumes_its_notification_in_the_same_owner_turn() {
+        let (mut server, mut peer) = connected();
+        let subscription = server.subscription().unwrap();
+        let mut fds = server.poll_fds();
+        assert_eq!(
+            fds[1].as_fd().as_raw_fd(),
+            server.slots[0].ring.as_ref().unwrap().as_fd().as_raw_fd()
+        );
+        let request = support::frame(
+            100,
+            support::NOTAG,
+            support::Body::default().u32(65536).string(b"9P2000.L"),
+        );
+        peer.write_all(&request).unwrap();
+        assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+        let arrival = subscription.observe(&fds).unwrap();
+        drop(fds);
+        assert!(server.turn_observed(arrival).unwrap());
+        let mut reply = vec![0; request.len()];
+        peer.read_exact(&mut reply).unwrap();
+        assert_eq!(reply[4], 101);
+        let quiet = observe(&server);
+        assert!(
+            !quiet.is_ready(),
+            "the socket bell woke the owner again after it delivered this request"
+        );
+        assert_eq!(
+            server.polls.get(),
+            0,
+            "the owner's ready bell already witnessed the arrival"
+        );
+        drop(peer);
+        assert!(server.turn_observed(observe(&server)).unwrap());
+        assert_eq!(server.connection_count(), 0);
+    }
+
+    #[test]
+    fn prequeued_ring_work_uses_the_local_descriptor_and_a_foreign_bell_is_rejected() {
+        let (mut server, mut peer) = connected();
+        let request = support::frame(
+            100,
+            support::NOTAG,
+            support::Body::default().u32(65536).string(b"9P2000.L"),
+        );
+        peer.write_all(&request).unwrap();
+        let mut ready = observe(&server);
+        assert!(ready.is_ready());
+        let bell = server.slots[0].ring.as_ref().unwrap().as_fd().as_raw_fd();
+        assert_ne!(ready.subscription.descriptors[1], bell);
+        // A real notification on another connection cannot stand in for ours.
+        let (foreign, _peer) = connected();
+        let saved = ready.subscription.descriptors[1];
+        ready.subscription.descriptors[1] =
+            foreign.slots[0].ring.as_ref().unwrap().as_fd().as_raw_fd();
+        assert!(!server.observation_is_current(&ready));
+        ready.subscription.descriptors[1] = saved;
+        assert!(server.turn_observed(ready).unwrap());
+        let mut reply = vec![0; request.len()];
+        peer.read_exact(&mut reply).unwrap();
+        assert_eq!(reply[4], 101);
+        assert!(!observe(&server).is_ready());
+        assert_eq!(server.polls.get(), 0);
+    }
+}
+
 fn server() -> (Server<StaticExport>, UnixStream) {
     let (local, peer) = UnixStream::pair().unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
