@@ -634,6 +634,45 @@ The software device runs rendering on CPU. Hardware producer cost remains
 open. Receipts are under
 `~/.local/state/sophia/development-evidence/lom-direct-gpu-lane-01/`.
 
+### Native Lom comparison and separate Session owner profile
+
+The December 3 package is at `~/.local/state/t331/lom-owner-f80skvyL/`.
+Its `start` command installs desktop release `niltempus-d341d8dacafa5a8a0cdb`
+for the next login. That release includes Lom's qualified early demand at
+`c21ccaa`. The opaque conversion at `755c109` stays on its branch pending
+the result. After login, `python3 -IB check-live.py` in the package checks
+that the running Sophia Session and its Lom child match the installed
+release and the immutable store binaries.
+
+The six alternating pairs run the real Lom diagnostic CPU cadence entry
+on the 1920×24 panel with checksumming disabled. Both arms use the same
+native Void Session and Hagia. Compare the paired sum of Session, Lom
+and Hagia process CPU per hardware interval, and report the roles
+separately. Use kernel page-flip times for the 2,000 counted intervals after
+120 warmups. The promotion gates require positive lower 95% bounds for
+Session plus Lom and for all three processes, and a lower mean Lom cost.
+All custody and cleanup checks must pass, with no missed refresh and
+at most a 50 µs mean paired p99 increase for each specified latency
+measure. Both builds passed the saved-scene pixel check outside the
+timing arms. This workload prices the CPU renderer. The installed panel's GPU readback
+uses the converter too, but its driver and synchronization costs differ.
+
+After all twelve arms restore tty4, a separate 25-second profile uses
+the shipping Session and the changing, after-offer benchmark peer. It
+records exclusive owner-thread leaf samples, their callers and the last
+observed peer or hardware event. The owner counters use complete receipts
+inside that profile window and carry their own interval denominator.
+Use the receipts and the caller's source to identify one avoidable
+operation before changing the Session. A sample's position between
+journal events establishes timing only.
+
+All 13 unprivileged launch checks passed. The Lom input manifest SHA-256
+is `b73f93f9f60d5a9d03e4e1eb4cb0ef230dd8eabbfe884785300982414e92bfcd`.
+The package manifest SHA-256 is
+`94840a84ac5a322206f81d8045150a32ee31122778d588f6cb8b0285493b35d2`.
+The adapted Lom collector awaits its first native run. No native result
+or installed-session observation is available for this package yet.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
