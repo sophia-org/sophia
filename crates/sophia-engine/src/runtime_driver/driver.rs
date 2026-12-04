@@ -45,13 +45,14 @@ impl HeadlessSessionDriver {
         frame_serial: u64,
         adapter: &mut impl RuntimeDriverAdapter,
     ) -> Result<HeadlessSessionDriverReport, EngineError> {
-        let mut executor = HeadlessSessionCommandExecutor {
+        let executor = HeadlessSessionCommandExecutor {
             engine: &self.engine,
             runtime: &mut self.runtime,
             last_committed: &mut self.last_committed,
             output,
             frame_serial,
             adapter,
+            events: Vec::new(),
             runtime_commands: Vec::new(),
             pending_commands: Vec::new(),
             session_tick: None,
@@ -67,13 +68,14 @@ struct HeadlessSessionCommandExecutor<'a> {
     output: OutputId,
     frame_serial: u64,
     adapter: &'a mut dyn RuntimeDriverAdapter,
+    events: Vec<sophia_runtime::SessionRuntimeEvent>,
     runtime_commands: Vec<SessionRuntimeCommand>,
     pending_commands: Vec<SessionRuntimeCommand>,
     session_tick: Option<SessionTickReport>,
 }
 
 impl HeadlessSessionCommandExecutor<'_> {
-    fn run(&mut self) -> Result<HeadlessSessionDriverReport, EngineError> {
+    fn run(mut self) -> Result<HeadlessSessionDriverReport, EngineError> {
         self.observe([SessionRuntimeObservation::TickStarted])?;
 
         while let Some(command) = self.pending_commands.pop() {
@@ -120,8 +122,8 @@ impl HeadlessSessionCommandExecutor<'_> {
 
         Ok(HeadlessSessionDriverReport {
             runtime_state: self.runtime.state().clone(),
-            runtime_commands: self.runtime_commands.clone(),
-            session_tick: self.session_tick.clone(),
+            runtime_commands: self.runtime_commands,
+            session_tick: self.session_tick,
             cached_layers: self.last_committed.layers().len(),
         })
     }
@@ -130,34 +132,19 @@ impl HeadlessSessionCommandExecutor<'_> {
         &mut self,
         observations: impl IntoIterator<Item = SessionRuntimeObservation>,
     ) -> Result<(), EngineError> {
-        // Adapter intake describes work already completed, and one atomic
-        // authority batch or scanout drain can exceed the bounded runtime
-        // batch limit. Validate bounded chunks without splitting that work or
-        // discarding its observations. Validate the entire intake first so a
-        // malformed late record cannot partially change runtime state.
-        let mut observations = observations.into_iter().peekable();
-        let mut batches = Vec::new();
-        while observations.peek().is_some() {
-            batches.push(
-                sophia_runtime::SessionRuntimeEventBatch::from_observations(
-                    observations
-                        .by_ref()
-                        .take(sophia_runtime::MAX_SESSION_RUNTIME_OBSERVATION_BATCH),
-                )
-                .map_err(EngineError::RuntimeObservation)?,
+        // Validate the entire intake before changing runtime state, including bursts
+        // that span multiple authority batches.
+        for observation in observations {
+            self.events.push(
+                sophia_runtime::session_runtime_event_from_observation(observation)
+                    .map_err(EngineError::RuntimeObservation)?,
             );
         }
-        // Reduce in source order, then schedule commands once. Reversing each
-        // chunk onto the command stack would execute the last chunk first.
-        let report = self.runtime.step(
-            batches
-                .into_iter()
-                .flat_map(sophia_runtime::SessionRuntimeEventBatch::into_events),
-        );
-        self.runtime_commands
-            .extend(report.commands.iter().copied());
+        let first_command = self.runtime_commands.len();
+        self.runtime
+            .step_into(self.events.drain(..), &mut self.runtime_commands);
         self.pending_commands
-            .extend(report.commands.into_iter().rev());
+            .extend(self.runtime_commands[first_command..].iter().rev().copied());
         Ok(())
     }
 }
