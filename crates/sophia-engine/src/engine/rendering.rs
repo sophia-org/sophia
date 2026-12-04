@@ -6,7 +6,7 @@ use crate::{
 };
 
 impl HeadlessEngine {
-    #[instrument(skip_all, fields(
+    #[instrument(level = "debug", skip_all, fields(
         output = request.output.raw(),
         frame_serial = request.frame_serial,
         layer_count = layers.len()
@@ -90,7 +90,7 @@ impl HeadlessEngine {
         })
     }
 
-    #[instrument(skip_all, fields(
+    #[instrument(level = "debug", skip_all, fields(
         output = frame.output.raw(),
         frame_serial = frame.frame_serial,
         command_count = frame.commands.len()

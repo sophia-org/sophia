@@ -32,19 +32,30 @@ impl SessionRuntimeLoop {
         &mut self,
         events: impl IntoIterator<Item = SessionRuntimeEvent>,
     ) -> SessionRuntimeStepReport {
-        let mut report = SessionRuntimeStepReport::default();
+        let mut commands = Vec::new();
+        let events_processed = self.step_into(events, &mut commands);
+        SessionRuntimeStepReport {
+            events_processed,
+            commands,
+        }
+    }
 
+    /// Append this turn's commands in observation order to the caller's journal.
+    pub fn step_into(
+        &mut self,
+        events: impl IntoIterator<Item = SessionRuntimeEvent>,
+        commands: &mut Vec<SessionRuntimeCommand>,
+    ) -> usize {
+        let mut processed = 0;
         for event in events {
             let (state, command) = update_session_runtime(std::mem::take(&mut self.state), event);
             self.state = state;
-            report.events_processed += 1;
-
+            processed += 1;
             if command != SessionRuntimeCommand::None {
-                report.commands.push(command);
+                commands.push(command);
             }
         }
-
-        report
+        processed
     }
 
     pub fn step_observations(
