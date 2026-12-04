@@ -192,17 +192,16 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-The December 4 device-free comparison below is the current work. The
-last physical after-offer reference measured 635.27 µs/frame for Session
-and 345.62 for niri. Both figures exclude the producer. The virtual runs
-measure separate workloads and cannot update that physical comparison.
-In the direct 30 Hz virtual comparison, the source bundle with profile
-use measured 762.49 µs/frame against niri's 496.18. The guest main
-threads accounted for 41.97 µs of the 266.31 µs process gap. In the
-sustained virtual overlay comparison the shipping Session used 863.46
-and the trained bundle 584.03 µs/frame. Both arms completed every
-interval on the expected vblank. The native candidate package and
-device-free evidence are in the December 4 section.
+The last physical 60 Hz comparison measured 635.27 µs/frame for the
+shipping Sophia Session and 345.62 for niri, excluding both producers.
+The frozen trained candidate is ELF `57e78535` from source `97afb33fb`.
+On a sustained virtual overlay at 60 Hz it saved 249.30 µs/frame against
+shipping in the five pairs that passed every workload and renderer check.
+On the separate virtual fallback path, five fully hardware-timestamped
+blocks measured 662.46 for trained Sophia and 579.94 for niri. The
+difference there remains unresolved. The physical comparison package
+`pgo-native-Wk4YAh7l` is ready. Details and exceptions follow in the
+December 4 section.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
@@ -967,6 +966,46 @@ All-thread savings for that additional source bundle were unresolved
 there. Niri handles some graphics work on its main thread, so compare
 whole-process CPU when estimating the gap. See
 `qemu-niri-ACJyFtBP/virgl/scheduled/trained-source-compare/RESULT.md`.
+
+At 60 Hz the physical comparison's panel executable and workload
+configuration drove the sustained virtual overlay for 2,120 generations
+per boot. Five pairs passed the original workload and renderer criteria.
+Whole Session CPU was 826.52 µs/frame shipping and 577.23 trained, saving
+249.30 (148.07–350.53). The owner saved 242.27 (146.06–338.47). Including
+the producer, the saving was 252.49 (122.58–382.41). One shipping boot
+in the sixth pair reported a startup renderer soft stall. Counting all
+six pairs gave 852.14 and 590.07. All 12,720 generations per arm were
+displayed. Of 12,000 scored intervals on trained Sophia, one took an extra
+vblank. Separate full-output CRC diagnostics matched 500 of 500 expected
+samples in each arm. The guest driver, display and launch environment
+differ from the installed desktop. See `native-workload-vkms/REPORT.md`
+under the morning evidence directory.
+
+In the independent 60 Hz virtual fallback comparison, five fully
+hardware-timestamped three-arm blocks measured 939.75 µs/presentation
+shipping, 662.46 trained and 579.94 for niri. Trained Sophia's excess
+was 82.52, with a paired interval of −31.76 to 196.80. In a sixth block
+niri switched to software timestamps for 598 of 600 presentations.
+All-six means were 968.22, 673.75 and 595.89. All 309 eligible pixel
+reads matched across the three arms. One trained frame took 41.15 ms.
+See `qemu-niri-ACJyFtBP/virgl/scheduled/physical-rate-60/RESULT.md`.
+
+Paired KVM hardware-counter reads on the owner help explain the
+same-source compiler gain. Across six boots per arm it retired 1.409
+million instructions per frame ordinary and 1.280 million trained,
+saving 129,381 (63,478–195,285). Branch misses fell from 33,405 to
+22,936 per frame. The four grouped counters ran for the full measured
+window. See `morning-owner-p2ecev3J/pgo-counters/REPORT.md`.
+
+The maintained QEMU CPU workload can export a Session training profile.
+The stock two-client X workload completed all 720 presentations when
+collecting the profile and again when consuming it. The host verifies
+the workload result and the guest file digest before publishing. The
+recipe is in `docs/validation.md`. Training twelve crates and adding a
+sustained overlay workload did not improve the six-crate package in an
+eight-block virtual comparison. The direct matched-source estimate was
+−1.04 µs/frame saved (−82.18 to 80.11). Keep the original trained binary
+for the physical gate.
 
 ### Metadata broker exit discovery
 
