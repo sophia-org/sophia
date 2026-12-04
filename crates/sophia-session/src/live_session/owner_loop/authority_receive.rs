@@ -63,6 +63,12 @@
     }
     let relay_waits = authenticated_launches.subscribe_relays(shell_wires.len(), |fd| shell_wires.push(fd));
     shell_wires.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
+    let exit_waits = crate::live_session::supervisor_exit_wait::subscribe(
+        wm_session.as_ref().and_then(LiveWmSession::steady_supervisor).into_iter().chain(
+            shell_components.as_ref().into_iter().flat_map(|components| components.steady_supervisors()),
+        ),
+        &mut shell_wires,
+    );
     if let Some(deadline) = authenticated_launches.relay_deadline() {
         plan.cap(deadline.saturating_duration_since(now), R::ShellAuthentication);
     }
@@ -82,6 +88,7 @@
         |fds| {
             if let Some(waits) = component_waits { owner_wake.note_wait_causes(waits.observe(fds)); }
             for registration in relay_waits { registration.observe(fds); }
+            exit_waits.observe(fds);
         },
     )?
 }
