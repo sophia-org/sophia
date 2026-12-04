@@ -196,6 +196,11 @@ The December 4 device-free comparison below is the current work. The
 last physical after-offer reference measured 635.27 µs/frame for Session
 and 345.62 for niri. Both figures exclude the producer. The virtual runs
 measure separate workloads and cannot update that physical comparison.
+In the direct 30 Hz virtual comparison, the source bundle with profile
+use measured 762.49 µs/frame against niri's 496.18. The guest main
+threads accounted for 41.97 µs of the 266.31 µs process gap. Separate
+thread accounting and the interval from image offer to publication are
+the next places to look.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
@@ -866,6 +871,37 @@ The held-out X and virtual panel results support retaining the bundle for
 physical comparison. The native six-pair package is prepared in
 `~/.local/state/t331/bundle-FFvJQBNm/`. Its preflight and postflight
 fixtures have been exercised. Physical savings still require a run.
+
+The source bundle also ran on a virtual KMS overlay with the real WM and
+one 1920×24 owned-ring panel. Twelve paired boots saved 52.86 µs of Session
+CPU per frame (95% interval 1.96–103.76) and 56.10 µs of owner CPU
+(3.33–108.88). Direct framebuffer reads verified 500 generations per arm.
+An independent check matched the whole-output CRC on 1,000 consecutive
+vblanks per arm. The guest VKMS driver advertised a render minor for this
+test. Receipts are in `~/.local/state/t331/vkms-sustained-G5CzfBiy/`.
+
+Profile-guided optimization on the bundled source used fresh in-guest
+training on a 30 Hz authenticated panel and two X clients. On the matched
+virgl panel, the same-source wrapper control used 1,067.27 µs/frame and
+profile use 792.54. The paired saving was 274.73 (133.82–415.63), with
+lower CPU in all six orders. An independent direct comparison against
+niri used eight balanced pairs and 9,600 verified presentations.
+
+| Guest CPU per presented frame | Sophia bundle with PGO | niri | Paired gap (95% interval) |
+| --- | ---: | ---: | ---: |
+| Compositor, all threads | 762.49 | 496.18 | 266.31 (225.40–307.21) |
+| Main thread | 536.25 | 494.28 | 41.97 (20.90–63.04) |
+| Producer | 204.95 | 75.56 | 129.39 (115.32–143.46) |
+| Compositor and producer | 967.44 | 571.74 | 395.69 (365.36–426.03) |
+
+All values are µs/frame. Other compositor threads account for 224.34 µs of
+the mean process gap. Both stacks used an emulated display and host software
+rendering. The profile-use binary rebuilt byte-for-byte from the archived
+raw profiles. The direct clocks, pixel checks and independent PGO comparison
+are in `~/.local/state/t331/qemu-niri-ACJyFtBP/virgl/scheduled/{pgo-niri,pgo-triad}/`.
+The shipping-versus-PGO native package is
+`~/.local/state/t331/pgo-native-Wk4YAh7l/`. Its input hashes, twelve Session
+argument parses and postflight accept/refuse controls have been replayed.
 
 ### Metadata broker exit discovery
 
