@@ -330,10 +330,19 @@ pub fn verify(log: &str, mode: Mode) -> Result<Vec<String>, String> {
                         .to_owned(),
                 );
             }
-            if !all_gone
-                .iter()
-                .any(|record| record.is(TOPOLOGY, "unavailable"))
-            {
+            // A clean availability probe with no heads reports Waiting. A
+            // refused rebuild uses the older topology-unavailable record.
+            if !all_gone.iter().any(|record| {
+                record.is(TOPOLOGY, "unavailable")
+                    || (record.is("sophia_live_output_resolution", "waiting")
+                        && record.get("schema") == Some("1")
+                        && record.get("phase") == Some("runtime")
+                        && record.get("reason") == Some("unavailable")
+                        && record.get("stage") == Some("availability")
+                        && record.get("failure_code") == Some("none")
+                        && record.get("errno") == Some("0")
+                        && record.get("validation") == Some("not_attempted"))
+            }) {
                 return Err(
                     "no unavailable topology after the last removal and before the first return"
                         .to_owned(),

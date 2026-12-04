@@ -616,7 +616,24 @@ fn all_heads_loss_requires_guest_and_session_witnesses_after_the_last_removal() 
     let last_off = "sophia_qemu_unplug schema=1 status=sending action=off target=Console_1\n";
     let first_on = "sophia_qemu_unplug schema=1 status=sending action=on target=Console_0\n";
     let log = all_return();
+    let waiting = "sophia_live_output_resolution schema=1 phase=runtime status=waiting reason=unavailable generation=1 transition=1 notice=4 attempt=1 stage=availability failure_code=none errno=0 validation=not_attempted\n";
+    let clean_loss = log.replace(unavailable, waiting);
+    verify(&clean_loss, Mode::AllReturn).unwrap();
     let cases = [
+        (
+            clean_loss.replace("phase=runtime", "phase=startup"),
+            "no unavailable topology",
+        ),
+        (
+            clean_loss.replace("stage=availability", "stage=prepare"),
+            "no unavailable topology",
+        ),
+        (
+            clean_loss
+                .replace(waiting, "")
+                .replace(first_on, &format!("{first_on}{waiting}")),
+            "no unavailable topology",
+        ),
         (log.replace(zero, ""), "no zero-connected observation"),
         (
             log.replace(zero, "")
