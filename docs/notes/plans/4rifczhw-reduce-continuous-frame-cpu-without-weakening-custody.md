@@ -717,6 +717,34 @@ notification, replacement and termination deadlines before changing either
 caller. The caller breakdown, fixture and receipts are in the package's
 `custody/` directory.
 
+### Window manager and bar exit checks
+
+Both supervisors can use the Session owner's existing wait to observe the
+exit of their direct child. In the archived after-offer profile, 12,822
+owner passes completed 12,822 waits over 1,200 frame intervals. The
+candidate `0db22049e` on `perf/t344-supervisor-exit` adds the child's pidfd to both
+wait paths. A quiet result can stand in for one steady reap visit for that
+child. A signalled descriptor, a missing observation, shutdown, or a
+pending restart or settlement takes the ordinary supervisor path. Guarded
+requests still make their own custody checks.
+
+A device-free release fixture timed two live children in a real supervisor
+visit on CPU 10. Across 12 balanced pairs, the candidate saved 0.799 µs
+of thread CPU per visit with eight other descriptors (95% interval
+0.794–0.803) and 0.742 µs with 32 (0.691–0.793). Forcing `pidfd_open`
+to fail with `EMFILE` produced five fresh quiet reap calls followed by a
+successful reap on exit. Fixture correction `2e91bd673` counts the owned
+image ring and control mappings at each protected-process transition.
+The corrected fixture passed on both revisions, including replacement.
+
+The frozen patch, benchmark, lifecycle receipts and comparison inputs
+are under `~/.local/state/t331/supervisor-ready-x48Ng3l3/`. The native
+gate compares Session and combined CPU per frame across six pairs with
+the same after-offer peer. All twelve packages passed native argument and
+SSH preflight checks. The signed candidate produced the same release binary
+as the frozen tree (SHA-256 `2735c087ce1dd924b67fc00084c42e656ac2631ff31a6c90232823baea063c73`).
+The per-frame effect awaits the native run.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
