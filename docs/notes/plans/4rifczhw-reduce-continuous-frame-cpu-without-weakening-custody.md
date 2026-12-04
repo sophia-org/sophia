@@ -192,7 +192,12 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-The latest paired run put the shipping Session at 743.20 µs per presented
+The December 4 device-free comparison below is the current work. The
+last physical after-offer reference measured 635.27 µs/frame for Session
+and 345.62 for niri. Both figures exclude the producer. The virtual runs
+measure separate workloads and cannot update that physical comparison.
+
+The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks
 predate the mapped control ring. The November 30 capture sampled the shipping Session and producer for 25
@@ -805,6 +810,36 @@ including the combined change (−108 to +554 µs/frame saving). This guest
 establishes frame and transport correctness at the matched 30 Hz test rate;
 the fixture's owner-visit reduction has no qualified full-session CPU price.
 The full comparison is in `guest-paced/result.json` in the same package.
+
+A release built with Rust profile-guided optimization used two virtual
+training workloads, an authenticated panel and two X clients. The control
+and profile-use binaries share sources and compiler settings except for
+profile use. Two separate workloads measured CPU on held-out runs.
+
+| QEMU workload | Owner control → PGO | Paired owner saving (95% interval) | All Session threads, control → PGO | Paired Session saving (95% interval) |
+| --- | ---: | ---: | ---: | ---: |
+| 1920×24 owned-ring bar, 30 presentations/s | 1513.28 → 1310.24 | 203.04 (71.66–334.42) | 2565.83 → 2460.14 | 105.70 (−87.96–299.35) |
+| One X client, 120×120 damage at 24 Presents/s | 770.24 → 610.46 | 159.78 (49.21–270.34) | 1939.54 → 1816.27 | 123.27 (−71.55–318.09) |
+
+Units are µs per completed presentation. The panel ran 12 pairs with 600
+kernel-joined frames in every boot. Owner retired instructions fell 8.1%.
+The X workload ran eight pairs with 6,912 verified client-to-retirement
+joins per arm. Both owner intervals exclude zero. Whole-process intervals
+include zero on both workloads. The two llvmpipe workers used 28.36 µs
+more per X Present on average. No hardware price follows from software
+rendering. Profile generation and exact replay are under
+`~/.local/state/t331/morning-owner-p2ecev3J/{pgo,pgo-panel,pgo-x}/`.
+
+A separate allocator diagnostic counted approximately 886 owner heap
+allocations per virtual panel frame. Moving the per-tick plan and replay
+tracing spans to debug (`56a90398c`) brought this to 711. Reusing the
+validated event vector and final command report (`36fd84f8d`) brought
+it to 552. Warnings, request validation and command order remain covered.
+With one layer and normal info logging the Engine trip fell from 2.599
+to 0.738 µs in 12 paired blocks. An Engine trip and a presented frame
+have different denominators. The archived physical profile put five of
+887 owner samples in those plan/replay spans. Fixture and profile
+breakdowns are in `engine/` and `alloc/` under the same package.
 
 ### Metadata broker exit discovery
 
