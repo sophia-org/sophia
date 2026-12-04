@@ -745,6 +745,34 @@ SSH preflight checks. The signed candidate produced the same release binary
 as the frozen tree (SHA-256 `2735c087ce1dd924b67fc00084c42e656ac2631ff31a6c90232823baea063c73`).
 The per-frame effect awaits the native run.
 
+### December 4 device-free results
+
+Lom candidate `90c92fb` preserves the existing FNV-1a checksum for GPU
+readback. When source blocks match byte for byte it derives the next hash
+from the previous block and the change in the incoming hash. The 1920×24
+panel took 14.65 µs per hash, down from 143.91. In 16 paired runs through
+the complete panel service with a software Vulkan adapter, the Lom owner
+took 144.30 µs per rendered update, down from 271.78. The paired saving
+was 127.48 µs (95% interval 119.18–135.77). The renderer worker's change
+was inconclusive. This applies to redraws on which Lom computes the hash.
+The qualified CPU panel cadence comparison above disabled checksumming.
+The paired receipts and the corrected waiting fixture are in
+`~/.local/state/t331/lom-pixels-dm2FsqVX/REPORT.md`.
+
+In the mapped revision-10 control transport, new request bytes can make
+the ring ready after Session has armed the socket bell. Servicing those
+bytes can leave the bell readable and send the owner around its loop
+again. Candidate `8545d5418` consumes that bell in the same turn after
+validating the observed connection, generation, interests and descriptor.
+A real SDK fixture exercised the upload, frame demand and submission on
+the same connection. Across 20 pairs of 224 counted exchanges per arm,
+owner visits fell from 5.87 to 4.67 per exchange. The paired owner CPU
+saving was 5.84 µs (4.19–7.49). The peer used 3.52 µs more, and the
+combined saving of 2.33 µs had an interval from −2.22 to 6.88. The
+fixture ends at submission. The host candidate and SDK upstream ring
+candidate have separate results. The host runs and exact replay are in
+`~/.local/state/t331/morning-owner-p2ecev3J/pairs-base-bell2/`.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
