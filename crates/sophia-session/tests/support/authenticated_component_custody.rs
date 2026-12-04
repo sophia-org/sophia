@@ -185,6 +185,33 @@ struct Fixture {
     owner: ShellComponentProcesses,
 }
 
+/// Each role holds one owned image ring for its 4 MiB resource limit.
+fn image_source_bytes() -> u64 {
+    sophia_runtime::OwnedRingGeometry::new(1, 4 * 1024 * 1024)
+        .unwrap()
+        .source_bytes() as u64
+}
+
+/// Both control mappings, charged to the bar's grant from admission. The
+/// launcher is offered no control ring. The bar child reports only after it
+/// has cut over, so the charge is for a ring in use.
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+const BAR_CONTROL_BYTES: u64 = 2 * 66_048;
+#[cfg(not(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+)))]
+const BAR_CONTROL_BYTES: u64 = 0;
+
+const MIB: u64 = 1024 * 1024;
+
 impl Fixture {
     fn visit(&mut self) -> ComponentProcessVisit {
         self.auth.tick();
@@ -342,6 +369,12 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     let bar_pixels = f.receive_resource(bar, &reports);
     let menu_pixels = f.receive_resource(menu, &reports);
     assert_eq!(bar_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
+    let bar_source = image_source_bytes() + BAR_CONTROL_BYTES;
+    let menu_source = image_source_bytes();
+    let both = f.owner.accounting();
+    assert_eq!((both.active_epochs, both.retired_epochs), (2, 0));
+    assert_eq!(both.source_bytes, bar_source + menu_source);
+    assert_eq!(both.reserved_bytes, 48 * MIB + bar_source + menu_source);
     f.owner.request_stop(menu).unwrap();
     assert!(f.owner.start(1, prepare, policy).is_err());
     f.until_released(&[menu]);
@@ -353,8 +386,11 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     // The successor fits beside the live bar by reducing its retiring budget;
     // the old lease stays charged until its consumer releases it.
     let retained = f.owner.collect();
-    assert_eq!(retained.retired_epochs, 1);
-    assert_eq!(retained.reserved_bytes, 24 * 1024 * 1024 + 4);
+    assert_eq!((retained.active_epochs, retained.retired_epochs), (1, 1));
+    // The stopped launcher's image ring is released with its process; its
+    // leased four bytes stay charged. The bar keeps its image and control.
+    assert_eq!(retained.source_bytes, bar_source);
+    assert_eq!(retained.reserved_bytes, 24 * MIB + 4 + bar_source);
     assert_eq!(menu_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
     assert!(f.owner.process_retained(bar));
     let replacement = f.owner.start(1, prepare, policy).unwrap();
@@ -367,12 +403,20 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
         .unwrap();
     assert_eq!(limits.max_retiring_bytes, 8 * 1024 * 1024 - 4);
     assert_eq!(limits.max_resident_bytes, 12 * 1024 * 1024);
-    assert_eq!(f.owner.accounting().reserved_bytes, 48 * 1024 * 1024);
+    let replaced = f.owner.accounting();
+    assert_eq!((replaced.active_epochs, replaced.retired_epochs), (2, 1));
+    // The replacement launcher is charged one image ring of its own.
+    assert_eq!(replaced.source_bytes, bar_source + menu_source);
+    assert_eq!(replaced.reserved_bytes, 48 * MIB + bar_source + menu_source);
     assert_eq!(menu_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
     drop(menu_pixels);
     let released = f.owner.collect();
     assert_eq!(released.retired_epochs, 0);
-    assert_eq!(released.reserved_bytes, 48 * 1024 * 1024 - 4);
+    assert_eq!(released.source_bytes, bar_source + menu_source);
+    assert_eq!(
+        released.reserved_bytes,
+        48 * MIB - 4 + bar_source + menu_source
+    );
     assert!(f.owner.request_stop(menu).is_err());
     for _ in 0..10 {
         f.visit();
@@ -383,7 +427,15 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     f.owner.request_stop(bar).unwrap();
     f.owner.request_stop(replacement).unwrap();
     f.until_released(&[bar, replacement]);
+    // Teardown returns every image and control charge with the processes;
+    // only the two leased resources remain until their consumers drop them.
+    let stopped = f.owner.collect();
+    assert_eq!((stopped.active_epochs, stopped.retired_epochs), (0, 2));
+    assert_eq!((stopped.source_bytes, stopped.reserved_bytes), (0, 8));
     drop((bar_pixels, replacement_pixels));
+    let dropped = f.owner.collect();
+    assert_eq!((dropped.active_epochs, dropped.retired_epochs), (0, 0));
+    assert_eq!((dropped.source_bytes, dropped.reserved_bytes), (0, 0));
     assert!(f.owner.finish_after_backend_drop(()).unwrap().1.quiescent());
     drop(f);
     std::fs::remove_dir_all(directory).unwrap();
@@ -739,6 +791,21 @@ fn protected_custody_child() {
         native_upload(&mut client, metadata, &[1, 2, 3, 255]);
     } else {
         sdk_image::upload(&mut client, metadata, &[1, 2, 3, 255]);
+    }
+    // The parent asserts the bar's control charge only for a ring in use.
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    if !native {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !client.uses_control_ring() {
+            client.poll_io().unwrap();
+            assert!(Instant::now() < deadline, "bar control cutover stalled");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
     // Only a settled and forgotten offer is reported; the parent's lease waits.
     std::fs::write(&report, b"settled").unwrap();
