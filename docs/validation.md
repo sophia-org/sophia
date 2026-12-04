@@ -114,6 +114,10 @@ unset SOPHIA_QEMU_CPU_SECONDS SOPHIA_QEMU_CPU_GRACE SOPHIA_QEMU_CPU_RATE SOPHIA_
 
 Keep the source revision, Rust and LLVM versions, training workload, profile
 hash, release hashes and compiler diagnostics with the timing receipts.
+LLVM can emit a release even when its function profiles do not match. For
+a matched comparison, train again from the exact source in the same
+worktree if the use build reports missing function profiles. Check the
+compiler log before using the printed executable hash in a timing run.
 Compare against the helper's `control` build to isolate profile use. Compare
 separately against the ordinary release to measure the deployable change.
 
