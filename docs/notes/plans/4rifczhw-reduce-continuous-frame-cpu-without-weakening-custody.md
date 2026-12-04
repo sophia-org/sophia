@@ -841,6 +841,32 @@ have different denominators. The archived physical profile put five of
 887 owner samples in those plan/replay spans. Fixture and profile
 breakdowns are in `engine/` and `alloc/` under the same package.
 
+The ordinary release at `97afb33fb` combines the supervisor, owner wait,
+ring bell, Engine and linear framebuffer changes. Its eight paired held-out
+X runs saved 87.91 µs of whole Session CPU per completed Present (95%
+interval 47.53–128.30). The owner saved 82.64 µs (66.86–98.41). All
+6,912 client completions per arm joined to the workload and all 40 checks
+passed on every boot. This workload uses one 320×240 client updating
+120×120 at 24 Hz. The full result is in
+`~/.local/state/t331/morning-owner-p2ecev3J/bundle-x/REPORT.md`.
+
+At 30 Hz on a 1920×24 panel with paced producers and virtual virgl KMS,
+the shipping Session used 1,327.39 µs per frame, the bundle 1,197.10 and
+niri 594.31. The panel pixels matched across all three. The paired Session
+saving was 130.29 µs (1.81–258.77) across all six orderings. With the
+producer included, the saving was 143.50 µs (13.57–273.43). All 10,800
+timed frames completed. Background host load was higher in the shipping
+arm. The separate 60 Hz Sophia comparison estimated a 46.06 µs Session
+saving (−84.59 to 176.71). The 30 Hz result leaves a 602.79 µs Session
+gap to niri on this virtual device. Both compositors used host software
+rendering. The timing and pixel receipts are under
+`~/.local/state/t331/qemu-niri-ACJyFtBP/virgl/`.
+
+The held-out X and virtual panel results support retaining the bundle for
+physical comparison. The native six-pair package is prepared in
+`~/.local/state/t331/bundle-FFvJQBNm/`. Its preflight and postflight
+fixtures have been exercised. Physical savings still require a run.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
