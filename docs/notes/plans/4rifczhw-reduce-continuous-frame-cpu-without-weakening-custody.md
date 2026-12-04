@@ -199,6 +199,8 @@ With the managed recorder, physical-package helper binaries and a 60 Hz
 virtual overlay, shipping used 928.63 and the candidate used 647.63
 µs/frame. All eight paired blocks favored the candidate and every measured
 refresh was on time. The last physical numbers above still apply.
+Against trained master in a separate paired guest comparison, the frozen
+bundle saved 41.26 µs/frame (95% interval 6.99 to 75.53).
 On a sustained virtual overlay at 60 Hz it saved 249.30 µs/frame against
 shipping in the five pairs that passed every workload and renderer check.
 On the separate virtual fallback path, five fully hardware-timestamped
@@ -1073,6 +1075,18 @@ These absolute times come from a separate cohort from the runtime-plus-
 training comparison. The savings cannot be added or subtracted to
 estimate individual source changes. See
 `morning-owner-p2ecev3J/master-pgo/REPORT.md`.
+
+A subsequent head-to-head comparison used both trained executables in the
+same managed 60 Hz guest. Trained master (`49375999`) used 636.36 Session
+µs/frame and the frozen bundle (`57e78535`) used 595.10. The bundle saved
+41.26 (95% interval 6.99 to 75.53) across six paired blocks, five in its
+favor. The owner accounted for 40.27 of that saving. Session plus producer
+saved 45.84 (1.10 to 90.58). Both arms retained all 51,876 journal records,
+joined 12,720 generations to kernel presentations and missed zero measured
+refreshes. Each release used its own training profile, so this prices the
+two deliverable binaries together with their training. Keep the frozen
+bundle in the physical comparison against shipping. See
+`trained-builds-8cpSBqhO/REPORT.md`.
 
 The final idle-card follow-up `e4e7ed9c8` removed the singleton wait
 allocation on the normal owner path and both allocations on the fair

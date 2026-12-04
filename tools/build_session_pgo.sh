@@ -33,5 +33,15 @@ for crate in $SOPHIA_PGO_CRATES; do
     test -f "$root"
     touch -c "$root"
 done
-cargo build --release --locked --offline -p sophia-cli --features native-session
+build=(cargo build --release --locked --offline -p sophia-cli --features native-session)
+if [[ $SOPHIA_PGO_MODE == use ]]; then
+    # LLVM can discard function counts and still return a successful build.
+    "${build[@]}" 2>&1 | awk '
+        { print; fflush() }
+        /no profile data available for function|function control flow change detected \(hash mismatch\)/ { stale = 1 }
+        END { if (stale) { print "Session PGO build refused: retrain on this source and toolchain"; exit 1 } }
+    ' >&2
+else
+    "${build[@]}"
+fi
 sha256sum "$CARGO_TARGET_DIR/release/sophia"
