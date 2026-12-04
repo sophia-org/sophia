@@ -19,16 +19,18 @@ struct Key {
 #[derive(Debug, Default)]
 pub(crate) struct NativePrimaryPropertyCache {
     entry: Cell<Option<(Key, LibdrmNativePrimaryPlanePropertyHandles)>>,
+    modifier_capability: Cell<Option<(u64, Option<bool>)>>,
 }
 
 impl NativePrimaryPropertyCache {
     pub(crate) fn invalidate(&self) {
         self.entry.set(None);
+        self.modifier_capability.set(None);
     }
 }
 
-/// Borrow the real device for one head visit. Only primary-plane ID discovery
-/// is retained; all value reads, allocations, cleanup and commits reach it.
+/// Borrow the real device for one head visit. Retain primary-plane property IDs
+/// and the card's AddFB2 modifier capability. KMS property values stay live.
 pub(crate) struct TargetPropertyDevice<'a, D> {
     device: &'a D,
     cache: &'a NativePrimaryPropertyCache,
@@ -166,6 +168,19 @@ impl<D: LibdrmNativeKmsSelectionDevice> LibdrmNativeKmsSelectionDevice
 impl<D: LibdrmNativePrimaryPlaneResourceDevice> LibdrmNativePrimaryPlaneResourceDevice
     for TargetPropertyDevice<'_, D>
 {
+    fn addfb2_modifiers_supported(&self) -> Option<bool> {
+        if let Some((card, supported)) = self.cache.modifier_capability.get()
+            && card == self.device_identity
+        {
+            return supported;
+        }
+        let supported = self.device.addfb2_modifiers_supported();
+        self.cache
+            .modifier_capability
+            .set(Some((self.device_identity, supported)));
+        supported
+    }
+
     fn create_mode_blob_for_selection(
         &self,
         s: LibdrmNativePrimaryPlaneSelection,

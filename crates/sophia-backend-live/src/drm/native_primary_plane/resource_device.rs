@@ -4,6 +4,12 @@ use std::os::fd::BorrowedFd;
 
 #[cfg(feature = "libdrm-events")]
 pub trait LibdrmNativePrimaryPlaneResourceDevice {
+    /// A known false permits explicit linear buffers to use implicit AddFB2 directly.
+    /// Unknown cards retain the normal modifier attempt and its fallback.
+    fn addfb2_modifiers_supported(&self) -> Option<bool> {
+        None
+    }
+
     fn create_mode_blob_for_selection(
         &self,
         selection: LibdrmNativePrimaryPlaneSelection,
@@ -64,6 +70,12 @@ impl<D> LibdrmNativePrimaryPlaneResourceDevice for D
 where
     D: drm::control::Device,
 {
+    fn addfb2_modifiers_supported(&self) -> Option<bool> {
+        self.get_driver_capability(drm::DriverCapability::AddFB2Modifiers)
+            .ok()
+            .map(|value| value != 0)
+    }
+
     fn create_mode_blob_for_selection(
         &self,
         selection: LibdrmNativePrimaryPlaneSelection,

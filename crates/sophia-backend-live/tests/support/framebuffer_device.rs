@@ -40,6 +40,10 @@ pub(crate) struct Device {
     pub(crate) close_failure: Cell<bool>,
     pub(crate) imports: Cell<usize>,
     pub(crate) addfb_calls: Cell<usize>,
+    pub(crate) modifiers_supported: Cell<Option<bool>>,
+    pub(crate) capability_queries: Cell<usize>,
+    pub(crate) framebuffer_calls: RefCell<Option<Vec<&'static str>>>,
+    pub(crate) implicit_errno: Cell<Option<i32>>,
     pub(crate) test_errno: Cell<Option<i32>>,
     pub(crate) tests: RefCell<Vec<(drm::control::AtomicCommitFlags, String)>>,
     pub(crate) closed: RefCell<Vec<u32>>,
@@ -56,6 +60,10 @@ impl Device {
             close_failure: Cell::new(false),
             imports: Cell::new(0),
             addfb_calls: Cell::new(0),
+            modifiers_supported: Cell::new(None),
+            capability_queries: Cell::new(0),
+            framebuffer_calls: RefCell::new(None),
+            implicit_errno: Cell::new(None),
             test_errno: Cell::new(None),
             tests: RefCell::new(Vec::new()),
             closed: RefCell::new(Vec::new()),
@@ -105,6 +113,12 @@ impl LibdrmNativePropertyLookupDevice for Device {
 }
 
 impl LibdrmNativePrimaryPlaneResourceDevice for Device {
+    fn addfb2_modifiers_supported(&self) -> Option<bool> {
+        self.capability_queries
+            .set(self.capability_queries.get() + 1);
+        self.modifiers_supported.get()
+    }
+
     fn create_mode_blob_for_selection(
         &self,
         _: LibdrmNativePrimaryPlaneSelection,
@@ -122,6 +136,9 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
         buffer: &B,
     ) -> io::Result<drm::control::framebuffer::Handle> {
         self.addfb_calls.set(self.addfb_calls.get() + 1);
+        if let Some(calls) = self.framebuffer_calls.borrow_mut().as_mut() {
+            calls.push("explicit");
+        }
         let rejected = self.rejected_descriptor.get();
         if buffer.modifier().map(u64::from) == rejected.modifier {
             assert_eq!(buffer.pitches(), rejected.plane_pitches);
@@ -144,7 +161,15 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
         &self,
         _: &B,
     ) -> io::Result<drm::control::framebuffer::Handle> {
-        panic!("explicit layout must not become implicit")
+        self.framebuffer_calls
+            .borrow_mut()
+            .as_mut()
+            .expect("explicit layout must not become implicit")
+            .push("implicit");
+        self.implicit_errno.get().map_or_else(
+            || Ok(drm::control::from_u32(100).unwrap()),
+            |errno| Err(io::Error::from_raw_os_error(errno)),
+        )
     }
     fn add_legacy_scanout_framebuffer<B: drm::buffer::Buffer + ?Sized>(
         &self,
@@ -152,7 +177,12 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
         _: u32,
         _: u32,
     ) -> io::Result<drm::control::framebuffer::Handle> {
-        panic!("explicit layout must not become legacy")
+        self.framebuffer_calls
+            .borrow_mut()
+            .as_mut()
+            .expect("explicit layout must not become legacy")
+            .push("legacy");
+        Ok(drm::control::from_u32(100).unwrap())
     }
     fn import_scanout_dma_buf(&self, _: BorrowedFd<'_>) -> io::Result<drm::buffer::Handle> {
         let call = self.imports.get() + 1;
