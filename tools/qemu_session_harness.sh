@@ -25,6 +25,15 @@ CPU_CLIENTS="${SOPHIA_QEMU_CPU_CLIENTS:-2}"
 CPU_SIZE="${SOPHIA_QEMU_CPU_SIZE:-small}"
 CPU_DAMAGE="${SOPHIA_QEMU_CPU_DAMAGE:-absent}"
 CPU_EVIDENCE="${SOPHIA_QEMU_CPU_EVIDENCE:-full}"
+CPU_PGO="${SOPHIA_QEMU_CPU_PGO:-0}"
+if [[ "$CPU_PGO" != 0 && ( "$CPU_PGO" != 1 || "$SCENARIO" != cpu ) ]]; then
+    echo "SOPHIA_QEMU_CPU_PGO=1 requires the cpu scenario" >&2
+    exit 1
+fi
+if [[ "$CPU_PGO" == 1 && ( -e "$OUT_DIR/session.profraw" || -L "$OUT_DIR/session.profraw" ) ]]; then
+    echo "session.profraw already exists in the QEMU output directory" >&2
+    exit 1
+fi
 # The session-lock-provider scenario's stand-in provider: baseline, flood or stall.
 LOCK_PROVIDER_MODE="${SOPHIA_QEMU_LOCK_PROVIDER_MODE:-}"
 lock_provider_cmdline=""
@@ -370,6 +379,11 @@ if [[ "$SCENARIO" == cpu ]]; then
     cpu_export_args=(-device virtio-serial-pci
         -chardev "file,id=cpuevidence,path=$CPU_EXPORT_FILE"
         -device virtserialport,chardev=cpuevidence,name=sophia.cpu.evidence)
+    if [[ "$CPU_PGO" == 1 ]]; then
+        profile_tmp=$(mktemp "$OUT_DIR/session.XXXXXXXX.profraw.partial")
+        cpu_export_args+=(-chardev "file,id=cpuprofile,path=$profile_tmp"
+            -device virtserialport,chardev=cpuprofile,name=sophia.cpu.profile)
+    fi
 fi
 
 "$QEMU_BIN" \
@@ -405,8 +419,23 @@ if [[ "$SCENARIO" == cpu ]]; then
     QEMU_PID=""
     wait "$LOGGER_PID"
     LOGGER_PID=""
-    grep -q '^sophia_qemu_cpu schema=1 status=exited session_exit=0 export_exit=0$' "$EVIDENCE_FILE"
-    grep -q '^sophia_present_cpu_result ' "$CPU_EXPORT_FILE"
+    if ! grep -q '^sophia_qemu_cpu schema=1 status=exited session_exit=0 export_exit=0$' "$EVIDENCE_FILE" ||
+        ! grep -q '^sophia_present_cpu_result ' "$CPU_EXPORT_FILE"; then
+        echo "QEMU CPU workload failed. Details in $EVIDENCE_FILE and $CPU_EXPORT_FILE" >&2
+        exit 1
+    fi
+    if [[ "$CPU_PGO" == 1 ]]; then
+        [[ -s "$profile_tmp" ]] || { echo "instrumented Session produced no profile" >&2; exit 1; }
+        digest=$(sha256sum < "$profile_tmp")
+        receipt=$(grep '^sophia_qemu_cpu_profile ' "$EVIDENCE_FILE" || true)
+        [[ "$receipt" == "sophia_qemu_cpu_profile schema=1 sha256=${digest%% *}" ]] || {
+            echo "Session training profile differs from its guest receipt" >&2
+            exit 1
+        }
+        ln -T -- "$profile_tmp" "$OUT_DIR/session.profraw"
+        rm -- "$profile_tmp"
+        echo "Session training complete. Profile saved to $OUT_DIR/session.profraw"
+    fi
     exit 0
 fi
 
