@@ -141,7 +141,7 @@ impl LiveWmSession {
 
     fn finish_public_restart(
         &mut self,
-        mut public: LivePublicPolicyState,
+        mut public: Box<LivePublicPolicyState>,
         worker: PolicyTransportWorker,
         next_epoch: u64,
         layout: &mut PersistentLiveLayout,

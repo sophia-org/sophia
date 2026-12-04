@@ -414,3 +414,31 @@ fn file_profile_rollback_preserves_selection_and_exact_launch_spec() {
             .any(|(key, _)| key == "SOPHIA_WM_SOCKET")
     );
 }
+
+#[test]
+fn public_policy_poll_preserves_the_checkpoint_until_the_owner_is_dropped() {
+    let mut fixture = ReloadFixture::new();
+    let wm = &mut fixture.wm;
+    let mut layout = PersistentLiveLayout::default();
+    let output = sophia_engine::HeadlessOutput::deterministic();
+    let checkpoint = wm.public.as_ref().unwrap().checkpoint_path.clone();
+    std::fs::write(&checkpoint, b"checkpoint").unwrap();
+    let (worker, _commands, events) = policy_transport_worker::worker_capture::capturing_worker();
+    wm.public.as_mut().unwrap().worker = Some(worker);
+
+    assert!(wm.poll_request(&mut layout, output, true).unwrap().is_none());
+    drop(events);
+    assert!(wm.poll_request(&mut layout, output, true).unwrap().is_none());
+    assert!(wm.force_transport_restart);
+    assert!(checkpoint.is_file());
+
+    // Loss of the event channel requested a restart with the owner retained.
+    // A missing worker during a poll instead propagates the error and drops it.
+    wm.public.as_mut().unwrap().worker.take();
+    let Err(error) = wm.poll_request(&mut layout, output, true) else {
+        panic!("missing worker must end the policy poll");
+    };
+    assert_eq!(error.to_string(), "public WM transport is unavailable");
+    assert!(wm.public.is_none());
+    assert!(!checkpoint.exists());
+}
