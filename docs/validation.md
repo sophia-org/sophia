@@ -36,6 +36,38 @@ GPU proof fixture also declares its own standard descriptors, so a socket
 inherited from a terminal or agent launcher cannot change the test's result.
 The production proof still refuses inherited sockets.
 
+### Profile-guided Session builds
+
+Use one writable worktree, toolchain, Cargo lockfile and release configuration
+for all three builds. The helper instruments the Session executable and the
+five workspace libraries used in the t344 comparison. It prints the binary's
+path and SHA-256. Record each build before starting the next one, since Cargo
+uses the same output filename. Running the helper only builds the executable.
+
+```sh
+profile_dir=$(mktemp -d)
+cargo-slot sophia tools/build_session_pgo.sh control
+cargo-slot sophia tools/build_session_pgo.sh generate "$profile_dir"
+```
+
+Run the instrumented binary through representative workloads in a private
+guest. Set `LLVM_PROFILE_FILE` there to a writable private directory and a
+unique filename such as `/run/pgo/session-%m-%p.profraw`. Shut Session down
+normally and collect the raw profiles. Keep evaluation boots separate from
+training. Merge the collected files with a compatible LLVM profiler, then
+build the optimized executable in the original worktree.
+
+```sh
+llvm-profdata merge -o "$profile_dir/session.profdata" "$profile_dir"/*.profraw
+llvm-profdata show "$profile_dir/session.profdata"
+cargo-slot sophia tools/build_session_pgo.sh use "$profile_dir/session.profdata"
+```
+
+Keep the source revision, Rust and LLVM versions, training workload, profile
+hash, release hashes and compiler diagnostics with the timing receipts.
+Compare against the helper's `control` build to isolate profile use. Compare
+separately against the ordinary release to measure the deployable change.
+
 ### Offscreen renderer tests on a selected GPU
 
 Use `tools/run_render_node_test.py` for an already-built test that accepts
