@@ -704,6 +704,19 @@ sampled on the benchmark peer; the Lom comparison above has its own
 process-clock totals. Raw receipt digests are in `result-sha256.txt`
 (SHA-256 `fa734ceee9ad56a8ba9dde4c6f70bd575d6307ed805f63e49f3286d0786dde48`).
 
+The source and return addresses split the 48.68 µs/frame of exact-process
+liveness checks into file-service polls (26.01), guarded requests (12.67),
+image-channel checks (6.67) and waiting reads (3.33). Preserve the fresh
+check at each boundary. Three device-free trials replaced a zero-time
+`ppoll` with `poll` on the same two process descriptors. Each saved about
+35 ns of thread CPU per call. The native profile did not count calls.
+Keep the existing syscall. The distinct lifecycle target is the WM and
+bar supervisors' repeated `try_wait` calls (10.00 µs/frame each).
+Use the [reaping obligations](../investigations/rug93yha-which-per-pass-obligations-can-move-to-their-own-trigger-without-weakening-custody.md) to check exit
+notification, replacement and termination deadlines before changing either
+caller. The caller breakdown, fixture and receipts are in the package's
+`custody/` directory.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
