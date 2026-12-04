@@ -197,12 +197,17 @@ impl ShellComponentProcesses {
         let mut events = std::array::from_fn(|_| None);
         for (offset, event) in events.iter_mut().enumerate() {
             let index = (self.cursor + offset) % MAX_SHELL_COMPONENTS;
+            // Rechecked at the visit: a registration made while connected
+            // excuses nothing once the component has left that phase.
+            let steady = self.slots[index].key.is_some_and(|key| self.steady(key));
             let slot = &mut self.slots[index];
             let (Some(key), Some(process)) = (slot.key, slot.process.as_mut()) else {
                 continue;
             };
             let result = if process.child_id().is_none() {
                 Ok(Some(SupervisorEvent::ProcessExited))
+            } else if steady {
+                process.poll_after_owner_wait()
             } else {
                 process.poll()
             };
@@ -341,6 +346,27 @@ impl ShellComponentProcesses {
         fds: &mut smallvec::SmallVec<[rustix::event::PollFd<'a>; 64]>,
     ) -> crate::shell_component_connections::ComponentWaits<'a> {
         self.connections.subscribe_wait(fds)
+    }
+
+    /// Steady service is a connected component of a native session. A slot
+    /// that is negotiating, refused, revoked or stopping is not steady.
+    fn steady(&self, key: ComponentConnectionKey) -> bool {
+        cfg!(feature = "native-session")
+            && matches!(
+                self.connections.phase(key),
+                Ok(ComponentConnectionPhase::Connected)
+            )
+    }
+
+    /// Supervisors of steady components, whose reap `visit` may leave to
+    /// the owner wait's observation.
+    #[cfg_attr(not(feature = "native-session"), allow(dead_code))]
+    pub(crate) fn steady_supervisors(&self) -> impl Iterator<Item = &ProcessSupervisor> {
+        self.slots.iter().filter_map(|slot| {
+            slot.process
+                .as_ref()
+                .filter(|_| slot.key.is_some_and(|key| self.steady(key)))
+        })
     }
 
     /// The connection owner, for wait subscriptions made beside other descriptors.

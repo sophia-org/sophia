@@ -696,6 +696,12 @@ impl ShellComponentSession {
         self.processes.subscribe_wait(fds)
     }
 
+    pub(crate) fn steady_supervisors(
+        &self,
+    ) -> impl Iterator<Item = &sophia_runtime::ProcessSupervisor> {
+        self.processes.steady_supervisors()
+    }
+
     pub(crate) fn connections(
         &self,
     ) -> &crate::shell_component_connections::ShellComponentConnections {

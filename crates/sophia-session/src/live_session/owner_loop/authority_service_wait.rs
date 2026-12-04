@@ -54,6 +54,12 @@
                         let relay_waits = authenticated_launches
                             .subscribe_relays(relay_fds.len(), |fd| relay_fds.push(fd));
                         relay_fds.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
+                        let exit_waits = crate::live_session::supervisor_exit_wait::subscribe(
+        wm_session.as_ref().and_then(LiveWmSession::steady_supervisor).into_iter().chain(
+            shell_components.as_ref().into_iter().flat_map(|components| components.steady_supervisors()),
+        ),
+        &mut relay_fds,
+    );
                         if let Some(deadline) = authenticated_launches.relay_deadline() {
                             wait = wait.min(deadline.saturating_duration_since(now));
                         }
@@ -69,6 +75,7 @@
                             |fds| {
                                 crate::live_session::service_wait_components::observe(owner_wake, component_waits, fds);
                                 for registration in relay_waits { registration.observe(fds); }
+                                exit_waits.observe(fds);
                             },
                         )?;
                     }

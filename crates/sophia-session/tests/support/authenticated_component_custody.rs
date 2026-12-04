@@ -366,9 +366,16 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     let menu = f.owner.start(1, prepare, policy).unwrap();
     assert_ne!(bar.grant, menu.grant);
     assert!(f.owner.process_retained(bar) && f.owner.process_retained(menu));
+    // A spawned but still negotiating component is not in steady service.
+    assert_ne!(
+        f.owner.phase(bar).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    assert_eq!(f.owner.steady_supervisors().count(), 0);
     let bar_pixels = f.receive_resource(bar, &reports);
     let menu_pixels = f.receive_resource(menu, &reports);
     assert_eq!(bar_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
+    assert_eq!(f.owner.steady_supervisors().count(), 2);
     let bar_source = image_source_bytes() + BAR_CONTROL_BYTES;
     let menu_source = image_source_bytes();
     let both = f.owner.accounting();
@@ -376,6 +383,8 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert_eq!(both.source_bytes, bar_source + menu_source);
     assert_eq!(both.reserved_bytes, 48 * MIB + bar_source + menu_source);
     f.owner.request_stop(menu).unwrap();
+    // The stopped component leaves steady service before it has exited.
+    assert_eq!(f.owner.steady_supervisors().count(), 1);
     assert!(f.owner.start(1, prepare, policy).is_err());
     f.until_released(&[menu]);
     assert!(f.owner.process_retained(bar));
@@ -419,6 +428,20 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     );
     assert!(f.owner.request_stop(menu).is_err());
     for _ in 0..10 {
+        // As the owner wait does: poll each steady child's exit descriptor
+        // and let the quiet result stand in for this visit's reap.
+        let waits: Vec<_> = f
+            .owner
+            .steady_supervisors()
+            .filter_map(|supervisor| Some((supervisor, supervisor.exit_wait()?)))
+            .collect();
+        let mut fds: Vec<_> = waits.iter().map(|(_, wait)| wait.fd.clone()).collect();
+        rustix::event::poll(&mut fds, Some(&rustix::event::Timespec::default())).unwrap();
+        for ((supervisor, wait), fd) in waits.iter().zip(&fds) {
+            assert!(fd.revents().is_empty());
+            supervisor.observe_exit_wait(wait, fd);
+        }
+        drop((waits, fds));
         f.visit();
         assert!(f.owner.process_retained(replacement));
         assert!(f.owner.process_retained(bar));

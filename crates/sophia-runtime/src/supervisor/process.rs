@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::Instant;
 
@@ -172,6 +172,27 @@ struct ManagedChild {
     protection: Option<ProtectionDomainEvidence>,
     launch_reservation: Option<LaunchReservation>,
     custody_active: Arc<AtomicBool>,
+    // Opened by the first `poll_after_owner_wait`, so only supervisors whose
+    // owner uses that visit hold one. `exit_armed` records the one attempt.
+    exit: Option<std::os::fd::OwnedFd>,
+    exit_armed: bool,
+    // Registration count above `EXIT_STATE` bits holding one of the states.
+    exit_watch: AtomicU64,
+}
+
+const EXIT_STATE: u64 = 0b11;
+const EXIT_UNOBSERVED: u64 = 0;
+/// Not readable in one completed poll; excuses one `poll_after_owner_wait`.
+const EXIT_QUIET: u64 = 1;
+/// Readable or failed once. Never registered again for this child, so a
+/// zombie nobody is ready to reap cannot keep ending the owner's waits.
+const EXIT_SIGNALLED: u64 = 2;
+
+/// One registration of a child's exit descriptor in an owner wait. Only the
+/// result of a poll made with `fd` under this registration is accepted.
+pub struct ExitWait<'a> {
+    pub fd: rustix::event::PollFd<'a>,
+    token: u64,
 }
 
 impl Drop for ManagedChild {
@@ -458,6 +479,9 @@ impl ProcessSupervisor {
         self.spawned_pid = Some(child.id());
         self.child = Some(ManagedChild {
             peer_pid: child.id(),
+            exit: None,
+            exit_armed: false,
+            exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
             child,
             protection: None,
             launch_reservation: Some(reservation),
@@ -492,6 +516,12 @@ impl ProcessSupervisor {
         let Some(child) = self.child.as_mut() else {
             return Ok(None);
         };
+        // The ordinary visit always reaps; an unused quiet result is spent.
+        let _ = child
+            .exit_watch
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+                (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
+            });
 
         match child.child.try_wait() {
             Ok(Some(status)) => {
@@ -504,6 +534,88 @@ impl ProcessSupervisor {
                 process: self.process,
                 message: error.to_string(),
             }),
+        }
+    }
+
+    /// The reap visit for a caller that has just checked its child is in
+    /// steady service: no restart, settlement, stop or proof in progress. If
+    /// the owner's last wait polled this exact child's exit descriptor and
+    /// found it quiet, that result stands in for this one visit. An exit
+    /// after that poll ends the next wait that registers the descriptor, or
+    /// is reaped by the next visit. Everything else is `poll`.
+    pub fn poll_after_owner_wait(
+        &mut self,
+    ) -> Result<Option<SupervisorEvent>, ProcessSupervisorError> {
+        if self.termination_deadline.is_none()
+            && let Some(child) = self.child.as_mut()
+        {
+            #[cfg(target_os = "linux")]
+            if !child.exit_armed {
+                // Still our unreaped direct child: the PID cannot be reused.
+                child.exit_armed = true;
+                child.exit =
+                    rustix::process::Pid::from_raw(child.child.id() as i32).and_then(|pid| {
+                        rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
+                    });
+            }
+            let quiet =
+                child
+                    .exit_watch
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+                        (watch & EXIT_STATE == EXIT_QUIET).then_some(watch & !EXIT_STATE)
+                    });
+            if quiet.is_ok() {
+                return Ok(None);
+            }
+        }
+        self.poll()
+    }
+
+    /// Offer the steady child's exit descriptor to an owner wait that already
+    /// polls. Registering discards any earlier result. A terminating or
+    /// absent child, one never visited by `poll_after_owner_wait`, or one
+    /// whose descriptor already signalled offers nothing.
+    pub fn exit_wait(&self) -> Option<ExitWait<'_>> {
+        if self.termination_deadline.is_some() {
+            return None;
+        }
+        let child = self.child.as_ref()?;
+        let exit = child.exit.as_ref()?;
+        let registered = child
+            .exit_watch
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |watch| {
+                (watch & EXIT_STATE != EXIT_SIGNALLED)
+                    .then_some((watch >> 2).wrapping_add(1) << 2 | EXIT_UNOBSERVED)
+            })
+            .ok()?;
+        Some(ExitWait {
+            fd: rustix::event::PollFd::new(exit, rustix::event::PollFlags::IN),
+            token: (registered >> 2).wrapping_add(1) << 2,
+        })
+    }
+
+    /// Record what a completed poll returned for `wait.fd`. A superseded
+    /// registration, another supervisor's registration or another descriptor
+    /// records nothing.
+    pub fn observe_exit_wait(&self, wait: &ExitWait<'_>, polled: &rustix::event::PollFd<'_>) {
+        use std::os::fd::{AsFd, AsRawFd};
+        if self.termination_deadline.is_none()
+            && let Some(child) = &self.child
+            && let Some(exit) = &child.exit
+            && wait.fd.as_fd().as_raw_fd() == exit.as_raw_fd()
+            && polled.as_fd().as_raw_fd() == exit.as_raw_fd()
+        {
+            let seen = if polled.revents().is_empty() {
+                EXIT_QUIET
+            } else {
+                EXIT_SIGNALLED
+            };
+            let _ = child.exit_watch.compare_exchange(
+                wait.token | EXIT_UNOBSERVED,
+                wait.token | seen,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         }
     }
 
@@ -656,6 +768,9 @@ impl ProcessSupervisor {
             };
             ManagedChild {
                 peer_pid: protected.evidence.peer_pid,
+                exit: None,
+                exit_armed: false,
+                exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child: protected.child,
                 protection: Some(protected.evidence),
                 launch_reservation: protected.launch_reservation,
@@ -684,6 +799,9 @@ impl ProcessSupervisor {
                 })?;
             ManagedChild {
                 peer_pid: child.id(),
+                exit: None,
+                exit_armed: false,
+                exit_watch: AtomicU64::new(EXIT_UNOBSERVED),
                 child,
                 protection: None,
                 launch_reservation: None,
