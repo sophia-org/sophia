@@ -621,7 +621,9 @@ impl<E: Export> Server<E> {
         let mut buffer = [0; 64];
         loop {
             match rustix::io::read(&self.reader, &mut buffer) {
-                Ok(0) | Err(rustix::io::Errno::AGAIN) => return Ok(()),
+                // A later publication remains readable for the next wait.
+                Ok(n) if n < buffer.len() => return Ok(()),
+                Err(rustix::io::Errno::AGAIN) => return Ok(()),
                 Ok(_) | Err(rustix::io::Errno::INTR) => {}
                 Err(error) => return Err(error.into()),
             }
