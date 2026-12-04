@@ -26,11 +26,11 @@ CPU_SIZE="${SOPHIA_QEMU_CPU_SIZE:-small}"
 CPU_DAMAGE="${SOPHIA_QEMU_CPU_DAMAGE:-absent}"
 CPU_EVIDENCE="${SOPHIA_QEMU_CPU_EVIDENCE:-full}"
 CPU_PGO="${SOPHIA_QEMU_CPU_PGO:-0}"
-if [[ "$CPU_PGO" != 0 && ( "$CPU_PGO" != 1 || "$SCENARIO" != cpu ) ]]; then
-    echo "SOPHIA_QEMU_CPU_PGO=1 requires the cpu scenario" >&2
+if [[ "$CPU_PGO" != 0 && ( "$SCENARIO" != cpu || ( "$CPU_PGO" != 1 && "$CPU_PGO" != panel ) ) ]]; then
+    echo "Session training requires the cpu scenario and SOPHIA_QEMU_CPU_PGO=1 or panel" >&2
     exit 1
 fi
-if [[ "$CPU_PGO" == 1 && ( -e "$OUT_DIR/session.profraw" || -L "$OUT_DIR/session.profraw" ) ]]; then
+if [[ "$CPU_PGO" != 0 && ( -e "$OUT_DIR/session.profraw" || -L "$OUT_DIR/session.profraw" ) ]]; then
     echo "session.profraw already exists in the QEMU output directory" >&2
     exit 1
 fi
@@ -210,7 +210,10 @@ if [[ "$QEMU_ACCEL" != kvm && "$QEMU_ACCEL" != tcg && "$QEMU_ACCEL" != kvm:tcg ]
     echo "SOPHIA_QEMU_ACCEL must be kvm, tcg, or kvm:tcg" >&2
     exit 1
 fi
-MEMORY_MIB="${SOPHIA_QEMU_MEMORY_MIB:-2048}"
+default_memory_mib=2048
+# Instrumented executables and their raw profiles need more initramfs space.
+if [[ "$CPU_PGO" != 0 ]]; then default_memory_mib=3072; fi
+MEMORY_MIB="${SOPHIA_QEMU_MEMORY_MIB:-$default_memory_mib}"
 VIRTUAL_CPUS="${SOPHIA_QEMU_CPUS:-2}"
 VNC_SOCKET="${SOPHIA_QEMU_VNC_SOCKET:-$OUT_DIR/display.sock}"
 QMP_SOCKET="${SOPHIA_QEMU_QMP_SOCKET:-$OUT_DIR/qmp.sock}"
@@ -286,7 +289,13 @@ else
 fi
 
 forced_connector=""
-if [[ "$SINGLE_CARD" == 1 && "$SCENARIO" != output-unplug ]]; then
+if [[ "$CPU_PGO" == panel ]]; then
+    gpu_args=(-device virtio-vga,max_outputs=1,xres=1920,yres=1080)
+    if [[ "$GPU_MODE" != software ]]; then
+        echo "panel training uses software guest graphics" >&2; exit 1
+    fi
+    forced_connector=" sophia.cpu_pgo_panel=1 video=Virtual-1:1920x1080@60e"
+elif [[ "$SINGLE_CARD" == 1 && "$SCENARIO" != output-unplug ]]; then
     forced_connector=" video=Virtual-2:1280x800@60e"
 fi
 # The output-unplug scenario takes heads away the way a display does: QEMU's
@@ -359,7 +368,11 @@ case "$SCENARIO" in
         echo "sophia_qemu_xtest_selection schema=1 status=starting isolation=headless control=none host_drm=none host_vt=none gpu=virtio-gpu input=xtest row=${XTEST_ROW:-0}" | tee -a "$EVIDENCE_FILE"
         ;;
     *)
-        echo "sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=2 gpu_heads=2 keyboard=virtio mouse=virtio ticks=300" | tee -a "$EVIDENCE_FILE"
+        if [[ "$CPU_PGO" == panel ]]; then
+            echo "sophia_qemu_cpu schema=1 status=starting workload=authenticated_panel host_drm=none gpu_devices=1 gpu_heads=1" | tee -a "$EVIDENCE_FILE"
+        else
+            echo "sophia_qemu_session schema=3 status=starting isolation=headless display_sink=vnc-unix control=qmp-unix host_drm=none host_vt=none guest_network=none storage=none gpu=virtio-gpu gpu_devices=2 gpu_heads=2 keyboard=virtio mouse=virtio ticks=300" | tee -a "$EVIDENCE_FILE"
+        fi
         ;;
 esac
 
@@ -379,7 +392,7 @@ if [[ "$SCENARIO" == cpu ]]; then
     cpu_export_args=(-device virtio-serial-pci
         -chardev "file,id=cpuevidence,path=$CPU_EXPORT_FILE"
         -device virtserialport,chardev=cpuevidence,name=sophia.cpu.evidence)
-    if [[ "$CPU_PGO" == 1 ]]; then
+    if [[ "$CPU_PGO" != 0 ]]; then
         profile_tmp=$(mktemp "$OUT_DIR/session.XXXXXXXX.profraw.partial")
         cpu_export_args+=(-chardev "file,id=cpuprofile,path=$profile_tmp"
             -device virtserialport,chardev=cpuprofile,name=sophia.cpu.profile)
@@ -420,23 +433,13 @@ if [[ "$SCENARIO" == cpu ]]; then
     wait "$LOGGER_PID"
     LOGGER_PID=""
     if ! grep -q '^sophia_qemu_cpu schema=1 status=exited session_exit=0 export_exit=0$' "$EVIDENCE_FILE" ||
-        ! grep -q '^sophia_present_cpu_result ' "$CPU_EXPORT_FILE"; then
+        { [[ "$CPU_PGO" != panel ]] && ! grep -q '^sophia_present_cpu_result ' "$CPU_EXPORT_FILE"; }; then
         echo "QEMU CPU workload failed. Details in $EVIDENCE_FILE and $CPU_EXPORT_FILE" >&2
         exit 1
     fi
-    if [[ "$CPU_PGO" == 1 ]]; then
+    if [[ "$CPU_PGO" != 0 ]]; then
         [[ -s "$profile_tmp" ]] || { echo "instrumented Session produced no profile" >&2; exit 1; }
-        # A failed Present client also exports a workload JSON record.
-        python3 -I - "$CPU_EXPORT_FILE" <<'PROFILE_WORKLOAD'
-import json
-import sys
-
-prefix = b"sophia_present_cpu_result "
-with open(sys.argv[1], "rb") as stream:
-    results = [line[len(prefix):] for line in stream if line.startswith(prefix)]
-if len(results) != 1 or json.loads(results[0]).get("status") != "complete":
-    sys.exit("Session training workload did not complete")
-PROFILE_WORKLOAD
+        python3 -EsB "$ROOT_DIR/tools/present_cpu/verify_training.py" "$CPU_PGO" "$CPU_EXPORT_FILE"
         digest=$(sha256sum < "$profile_tmp")
         receipt=$(grep '^sophia_qemu_cpu_profile ' "$EVIDENCE_FILE" || true)
         [[ "$receipt" == "sophia_qemu_cpu_profile schema=1 sha256=${digest%% *}" ]] || {

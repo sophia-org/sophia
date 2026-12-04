@@ -1,0 +1,1 @@
+{"wire": "files", "output": 1, "frames": 360, "height": 24, "hold_msec": 60000, "source": "owned_ring", "capture_profile": false, "ring_slots": 2, "producer": "cpu", "retire_on_present": false}

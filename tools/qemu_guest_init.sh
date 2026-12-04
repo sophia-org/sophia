@@ -41,7 +41,7 @@ esac
 # so they are unmounted first.
 protection_domains=false
 case " $cmdline " in
-    *" sophia.scenario=session-lock-provider "*|*" sophia.unplug_wm=1 "*) protection_domains=true ;;
+    *" sophia.scenario=session-lock-provider "*|*" sophia.unplug_wm=1 "*|*" sophia.cpu_pgo_panel=1 "*) protection_domains=true ;;
 esac
 if [ "$protection_domains" = true ]; then
     if [ "${1:-}" != "--rerooted" ]; then
@@ -351,6 +351,21 @@ elif [ "$scenario" = "cpu" ]; then
         "--session-app-arg=cpu=--size=$cpu_size" "--session-app-arg=cpu=--damage=$cpu_damage" \
         --session-app-arg=cpu=--sample-pid=parent --session-app-arg=cpu=--guest-process-accounting=true \
         --session-app-arg=cpu=--output=/run/present-cpu/workload.json
+    case " $cmdline " in
+        *" sophia.cpu_pgo_panel=1 "*)
+            input_devices=""
+            export USER=root LOGNAME=root
+            mkdir -p /etc/pam.d
+            cp /usr/share/sophia/pam.d/sophia-lock /etc/pam.d/sophia-lock
+            chmod 0644 /etc/pam.d/sophia-lock
+            printf '%s\n' 'schema 2' 'session {' '    application-catalog "shell-timing" launch-policy="trusted-host" {}' '}' > /run/present-cpu/core.kdl
+            chmod 0600 /run/present-cpu/core.kdl
+            set -- session run --session-mode=normal --display=:94 --input-seat=seat0 --native-scanout \
+                --max-runtime-ms=18000 --config=/run/present-cpu/core.kdl \
+                --desktop-profile=/usr/share/sophia/panel-training/desktop.kdl --wm-process=/usr/bin/panel-wm \
+                --factotum-agent=/usr/bin/sophia-factotum --factotum-pam-helper=/usr/bin/sophia-factotum-pam
+            ;;
+    esac
     echo "sophia_qemu_cpu schema=1 status=running mode=$cpu_mode"
 elif [ "$scenario" = "xtest-selection" ]; then
     # The headless gate's session, on a scanned-out head: XTEST admitted,

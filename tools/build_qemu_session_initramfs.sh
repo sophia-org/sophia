@@ -42,11 +42,18 @@ PINNED_MANIFEST="${SOPHIA_QEMU_PINNED_MANIFEST:-}"
 CPU_PGO="${SOPHIA_QEMU_CPU_PGO:-0}"
 case "$CPU_PGO" in
     0) ;;
-    1) [[ -z "$PINNED_MANIFEST" ]] || {
+    1|panel) [[ -z "$PINNED_MANIFEST" ]] || {
         echo "the pinned image omits the CPU training workload" >&2; exit 1;
     } ;;
-    *) echo "SOPHIA_QEMU_CPU_PGO must be 0 or 1" >&2; exit 1 ;;
+    *) echo "SOPHIA_QEMU_CPU_PGO must be 0, 1 or panel" >&2; exit 1 ;;
 esac
+if [[ "$CPU_PGO" == panel ]]; then
+    panel_peer=${SOPHIA_QEMU_PANEL_PEER:?set the CPU owned-ring gpu-bar-dma executable for panel training}
+    panel_wm=${SOPHIA_QEMU_PANEL_WM:?set the Hagia executable for panel training}
+    for binary in "$panel_peer" "$panel_wm"; do
+        [[ -f "$binary" && -x "$binary" ]] || { echo "invalid panel training executable: $binary" >&2; exit 1; }
+    done
+fi
 if [[ -n "$PINNED_MANIFEST" ]]; then
     pinned_dir="$OUT_DIR/pinned"
     rm -rf "$pinned_dir"
@@ -72,7 +79,7 @@ fi
 (
     cd "$ROOT_DIR"
     if [[ -z "$PINNED_MANIFEST" ]]; then
-        if [[ "$CPU_PGO" == 1 ]]; then
+        if [[ "$CPU_PGO" != 0 ]]; then
             mkdir -p "$OUT_DIR/pgo"
             tools/build_session_pgo.sh generate "$OUT_DIR/pgo"
         else
@@ -172,6 +179,17 @@ extra_includes=(
     --include "$GUEST_TOOLS/sophia-qemu-dri3-layout" /usr/bin/sophia-qemu-dri3-layout
     --include "$ROOT_DIR/examples/pam.d/sophia-lock" /usr/share/sophia/pam.d/sophia-lock
 )
+if [[ "$CPU_PGO" == panel ]]; then
+    # Session requires its policy and component configuration to be protected.
+    install -m 0644 "$ROOT_DIR/tools/present_cpu/panel_training.kdl" "$GUEST_TOOLS/panel_training.kdl"
+    install -m 0644 "$ROOT_DIR/tools/present_cpu/panel_training.json" "$GUEST_TOOLS/panel_training.json"
+    extra_includes+=(
+        --include "$panel_peer" /usr/bin/sophia-panel-peer
+        --include "$panel_wm" /usr/bin/panel-wm
+        --include "$GUEST_TOOLS/panel_training.kdl" /usr/share/sophia/panel-training/desktop.kdl
+        --include "$GUEST_TOOLS/panel_training.json" /usr/share/sophia/panel-training/peer.json
+    )
+fi
 required_guest_paths=(
     /usr/bin/bwrap
     /etc/ld.so.cache
@@ -251,6 +269,12 @@ initramfs_listing="$(lsinitrd "$INITRAMFS")"
     echo "$(sha256sum "$SOPHIA_BIN" | cut -d' ' -f1)  usr/bin/sophia"
     echo "$(sha256sum "$FACTOTUM_BIN" | cut -d' ' -f1)  usr/bin/sophia-factotum"
     echo "$(sha256sum "$FACTOTUM_PAM_BIN" | cut -d' ' -f1)  usr/bin/sophia-factotum-pam"
+    if [[ "$CPU_PGO" == panel ]]; then
+        echo "$(sha256sum "$panel_peer" | cut -d' ' -f1)  usr/bin/sophia-panel-peer"
+        echo "$(sha256sum "$panel_wm" | cut -d' ' -f1)  usr/bin/panel-wm"
+        echo "$(sha256sum "$ROOT_DIR/tools/present_cpu/panel_training.kdl" | cut -d' ' -f1)  usr/share/sophia/panel-training/desktop.kdl"
+        echo "$(sha256sum "$ROOT_DIR/tools/present_cpu/panel_training.json" | cut -d' ' -f1)  usr/share/sophia/panel-training/peer.json"
+    fi
     while read -r digest name; do
         echo "$digest  usr/bin/$name"
     done < "$GUEST_TOOLS/SHA256SUMS"

@@ -1,0 +1,30 @@
+schema 1
+shell {
+    enabled #true
+    content #true
+    content-input #true
+    panel 24
+}
+session {
+    shell-component "panel" "bar" {
+        executable "/usr/bin/sophia-panel-peer"
+        config "/usr/share/sophia/panel-training/peer.json"
+        gpu "denied"
+        transport "9p2000.L"
+        reservation "top" 24
+    }
+    application-catalog "shell-timing"
+    startup
+}
+input { inherit-sophia #true; }
+output {
+    availability "adaptive"
+    inherit-sophia #false
+    named "Virtual-1" {
+        enabled #true
+        focus-at-startup #true
+        mode "1920x1080@60"
+        vrr 0
+    }
+}
+broker { enabled #false; }

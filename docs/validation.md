@@ -81,9 +81,36 @@ cargo-slot sophia tools/build_session_pgo.sh use "$training_dir/session.profdata
 unset SOPHIA_QEMU_CPU_PGO SOPHIA_QEMU_SCENARIO SOPHIA_QEMU_EVIDENCE SOPHIA_QEMU_OUT_DIR
 ```
 
-The CLI reports completion after it checks the workload result and the
-profile digest from the guest. This example trains on the stock X client
-workload. The t344 comparison also trained on an authenticated shell panel.
+The CLI reports completion after checking the workload result and the
+profile digest from the guest. To train on both t344 workload families,
+build one instrumented image with the CPU `gpu-bar-dma` peer and Hagia
+from the comparison package and run it twice. The panel boot checks
+the authenticated WM, mapped control ring and 360 presented generations.
+The X boot uses the same instrumented executable. Use separate output
+directories so both raw profiles survive.
+
+```sh
+training_dir=$(mktemp -d)
+export SOPHIA_QEMU_PANEL_PEER=/absolute/path/to/gpu-bar-dma
+export SOPHIA_QEMU_PANEL_WM=/absolute/path/to/hagia
+export SOPHIA_QEMU_SCENARIO=cpu SOPHIA_QEMU_SINGLE_CARD=1
+export SOPHIA_QEMU_OUT_DIR="$training_dir/image" SOPHIA_QEMU_CPU_PGO=panel
+cargo-slot sophia tools/build_qemu_session_initramfs.sh
+export SOPHIA_QEMU_INITRAMFS="$SOPHIA_QEMU_OUT_DIR/sophia-$(uname -r).img"
+export SOPHIA_QEMU_OUT_DIR="$training_dir/panel"
+export SOPHIA_QEMU_EVIDENCE="$SOPHIA_QEMU_OUT_DIR/serial.log"
+tools/qemu_session_harness.sh
+export SOPHIA_QEMU_OUT_DIR="$training_dir/x" SOPHIA_QEMU_CPU_PGO=1
+export SOPHIA_QEMU_EVIDENCE="$SOPHIA_QEMU_OUT_DIR/serial.log"
+export SOPHIA_QEMU_CPU_SECONDS=12 SOPHIA_QEMU_CPU_GRACE=5 SOPHIA_QEMU_CPU_RATE=30
+export SOPHIA_QEMU_CPU_DAMAGE=full
+tools/qemu_session_harness.sh
+llvm-profdata merge -o "$training_dir/session.profdata" "$training_dir/panel/session.profraw" "$training_dir/x/session.profraw"
+cargo-slot sophia tools/build_session_pgo.sh use "$training_dir/session.profdata"
+unset SOPHIA_QEMU_CPU_PGO SOPHIA_QEMU_SINGLE_CARD SOPHIA_QEMU_INITRAMFS SOPHIA_QEMU_SCENARIO
+unset SOPHIA_QEMU_OUT_DIR SOPHIA_QEMU_EVIDENCE SOPHIA_QEMU_PANEL_PEER SOPHIA_QEMU_PANEL_WM
+unset SOPHIA_QEMU_CPU_SECONDS SOPHIA_QEMU_CPU_GRACE SOPHIA_QEMU_CPU_RATE SOPHIA_QEMU_CPU_DAMAGE
+```
 
 Keep the source revision, Rust and LLVM versions, training workload, profile
 hash, release hashes and compiler diagnostics with the timing receipts.
