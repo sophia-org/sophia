@@ -195,6 +195,10 @@ checks and the termination deadline.
 The last physical 60 Hz comparison measured 635.27 µs/frame for the
 shipping Sophia Session and 345.62 for niri, excluding both producers.
 The frozen trained candidate is ELF `57e78535` from source `97afb33fb`.
+With the managed recorder, physical-package helper binaries and a 60 Hz
+virtual overlay, shipping used 928.63 and the candidate used 647.63
+µs/frame. All eight paired blocks favored the candidate; every measured
+refresh was on time. The last physical numbers above still apply.
 On a sustained virtual overlay at 60 Hz it saved 249.30 µs/frame against
 shipping in the five pairs that passed every workload and renderer check.
 On the separate virtual fallback path, five fully hardware-timestamped
@@ -1006,6 +1010,55 @@ sustained overlay workload did not improve the six-crate package in an
 eight-block virtual comparison. The direct matched-source estimate was
 −1.04 µs/frame saved (−82.18 to 80.11). Keep the original trained binary
 for the physical gate.
+
+### The managed 60 Hz panel and compiler training
+
+Eight balanced four-arm blocks ran the shipping Session, the frozen
+trained candidate, the later trained source bundle, and that bundle
+with the null-console change and a fresh profile. The guest verified the
+peer, Hagia, Factotum, PAM helper, peer workload JSON and core policy
+against their native-package hashes. Session and its peers wrote to actual
+null devices and kept the managed recorder. Every boot retained its
+8,646 records and joined all 2,120 generations to kernel timestamps.
+All 64,000 measured intervals met the 60 Hz deadline.
+
+| Executable | Session µs/frame | Owner µs/frame | Producer µs/frame |
+| --- | ---: | ---: | ---: |
+| Shipping `a3533ba1` | 928.63 | 773.48 | 165.64 |
+| Frozen package `57e78535` | 647.63 | 507.32 | 162.19 |
+| Cumulative `b6599f6b` | 631.96 | 497.83 | 161.74 |
+| Cumulative plus retrained null-console change `6cd26591` | 606.76 | 473.05 | 157.90 |
+
+The package saved 281.00 µs/frame against shipping (paired 95% interval
+196.14 to 365.86), with 266.16 on the owner. Including the producer
+gave a 284.46 saving (186.63 to 382.28). The incremental null-console
+comparison gave 25.20 (−117.19 to 167.59); its difference from the frozen
+candidate also spanned zero. Keep `57e78535` as the physical comparison.
+The virtual guest used VKMS and its own output configuration. See
+`morning-owner-p2ecev3J/managed-package/REPORT.md`.
+
+In a separate eight-block comparison on one source and compiler path,
+adding authenticated panel execution to X training cut 60 Hz panel CPU
+from 612.17 to 491.15 µs/frame, saving 121.02 (88.05 to 153.99).
+The ordinary release used 632.93 and training on CLI help alone used
+742.50. Removing X from the combined training gave no supported gain
+on either panel or a held-out X client. The maintained trainer
+`7471715a2` now runs both workloads in one instrumented image. It
+checked 360 presented panel outcomes and 720 X completions, merged
+the profiles, and booted the resulting release for 720 X completions.
+See `morning-owner-p2ecev3J/training-ablation/REPORT.md` and
+`morning-owner-p2ecev3J/maintained-panel/REPORT.md`.
+
+A separate ring census found a timing limit on ACK batching. After 972
+waking ACK replies the next event read still had no bytes at the
+requested journal offset in the same visit. Later service published the
+event. SDK batching reduced producer publications from 15.73 to 12.90
+per frame with an unresolved owner saving of 0.60 (−28.82 to 30.02).
+The idle-card source change removed 6.81 empty DRM reads per frame. Its
+trained managed-panel price of 6.18 (−34.41 to 46.77) also remains
+unresolved. Both changes remain separate from the physical package.
+See `qemu-niri-ACJyFtBP/virgl/scheduled/doorbell-census/RESULT.md` and
+`morning-owner-p2ecev3J/idle-card-trained/REPORT.md`.
 
 ### Metadata broker exit discovery
 
