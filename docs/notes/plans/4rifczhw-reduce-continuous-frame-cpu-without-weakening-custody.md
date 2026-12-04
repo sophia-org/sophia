@@ -198,9 +198,11 @@ and 345.62 for niri. Both figures exclude the producer. The virtual runs
 measure separate workloads and cannot update that physical comparison.
 In the direct 30 Hz virtual comparison, the source bundle with profile
 use measured 762.49 µs/frame against niri's 496.18. The guest main
-threads accounted for 41.97 µs of the 266.31 µs process gap. Separate
-thread accounting and the interval from image offer to publication are
-the next places to look.
+threads accounted for 41.97 µs of the 266.31 µs process gap. In the
+sustained virtual overlay comparison the shipping Session used 863.46
+and the trained bundle 584.03 µs/frame. Both arms completed every
+interval on the expected vblank. The native candidate package and
+device-free evidence are in the December 4 section.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
@@ -934,6 +936,37 @@ unresolved (−9.42 µs/frame saving, interval −138.91 to 120.08). Use the
 simpler panel and X training recipe for the next comparison. The commands,
 accepted raw profiles and release hashes are in `portable-pgo/` under
 the morning package.
+
+A direct shipping-to-trained run on the sustained overlay measured
+863.46 versus 584.03 µs/frame, a paired saving of 279.43 (240.16–318.69).
+The owner saved 273.79 (235.38–312.21); combined with its producer,
+the Session saved 290.80 (241.96–339.64). All twelve pairs favored the
+trained Session and all 6,000 kernel-confirmed intervals per arm spanned
+two vblanks. This prices shipping `a3533ba1` against the frozen
+`57e78535` executable in the prepared hardware package. It is independent
+of the same-source price and cannot be added to it.
+
+On the quiet Lom/Hagia desktop, eight held-out paired 60-second windows
+on the same source put Session at 12.083 ms CPU/s ordinary and 7.775
+with profile use, saving 4.308 (2.422–6.195). The owner saved 4.045
+(2.573–5.517). Both arms showed 480 clock redraws, all tested workspace
+pixels matched, and each arm completed sixteen workspace transitions.
+CPU per wall second includes the time between visible updates. See
+`morning-owner-p2ecev3J/lom-clock-pgo/REPORT.md`.
+
+Two independent changes removed idle helper wakeups. The inotify watcher
+at `2810c5513` went from 39.88 scheduler visits/s to zero. The DRM udev
+monitor at `046da393e` went from 19.94/s to zero; a one-head unplug and
+return passed on both binaries. An all-heads loss also reached the clean
+runtime availability wait and recovered. The QEMU verifier had only
+recognized the refused-rebuild form of this receipt. Commit `1bf7e4698`
+recognizes both and replayed all four preserved serial logs. With both
+changes in the trained cumulative build, the formerly polling helper
+threads saved 19.30 µs/frame (17.03–21.57) on virgl across eight pairs.
+All-thread savings for that additional source bundle were unresolved
+there. Niri handles some graphics work on its main thread, so compare
+whole-process CPU when estimating the gap. See
+`qemu-niri-ACJyFtBP/virgl/scheduled/trained-source-compare/RESULT.md`.
 
 ### Metadata broker exit discovery
 
