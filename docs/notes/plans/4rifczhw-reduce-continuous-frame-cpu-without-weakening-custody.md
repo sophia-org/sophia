@@ -903,6 +903,38 @@ The shipping-versus-PGO native package is
 `~/.local/state/t331/pgo-native-Wk4YAh7l/`. Its input hashes, twelve Session
 argument parses and postflight accept/refuse controls have been replayed.
 
+The same-source profile-use comparison on the sustained virtual overlay
+saved 201.72 µs/frame across twelve pairs (95% interval 185.14–218.31).
+Whole Session CPU fell from 790.33 to 588.61, owner CPU from 712.53
+to 513.84, and producer CPU was 187.00 and 187.91 respectively. Every
+measured interval spanned exactly two vblanks. The framebuffer and CRC
+checks above passed on each arm. On the held-out 24 Hz X client, the
+direct comparison from shipping to the trained bundle saved 253.24
+µs/completion (36.63–469.86) across six balanced blocks and 5,184 joined
+presentations per arm. The X comparison isolating profile use on the
+same source gave 119.91 µs/completion (−132.15 to 371.96). See
+`vkms-sustained-G5CzfBiy/pgo-paired.json` and
+`morning-owner-p2ecev3J/bundle-pgo-x/summary.json` under the t331 receipts.
+
+The paired niri comparison puts most of the remaining virtual fallback
+gap on workers. In separate thread-clock boots Sophia’s renderer used
+188.93 µs/frame, owned-image validation 48.31 and the two display/config
+monitors together 22.84. These clocks came from different boots than
+the eight-pair process comparison. The frozen shipping hardware profile
+instead put 591.53 of 638.21 µs/frame on the Session owner. The previous
+physical price remains Sophia 635.27 versus niri 345.62 excluding producers.
+
+The build recipe in `tools/build_session_pgo.sh` reproduced a profile-use
+saving on a separately rebuilt binary. On an instrumented 30 Hz guest
+panel, six balanced three-arm blocks gave 2,325.38 µs/frame ordinary,
+2,116.05 after training on the panel and X, and 2,125.47 after adding a
+real Lom/Hagia desktop training session. Both training recipes saved
+CPU against the ordinary build. The direct difference between them was
+unresolved (−9.42 µs/frame saving, interval −138.91 to 120.08). Use the
+simpler panel and X training recipe for the next comparison. The commands,
+accepted raw profiles and release hashes are in `portable-pgo/` under
+the morning package.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
