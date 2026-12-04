@@ -670,8 +670,39 @@ All 13 unprivileged launch checks passed. The Lom input manifest SHA-256
 is `b73f93f9f60d5a9d03e4e1eb4cb0ef230dd8eabbfe884785300982414e92bfcd`.
 The package manifest SHA-256 is
 `94840a84ac5a322206f81d8045150a32ee31122778d588f6cb8b0285493b35d2`.
-The adapted Lom collector awaits its first native run. No native result
-or installed-session observation is available for this package yet.
+All twelve timing arms and the separate profile subsequently completed.
+The kernel anchors, process clocks, twelve arm verdicts and exclusive
+owner samples reproduced from the raw receipts. The six alternating
+pairs all favored the Lom change.
+
+| Process CPU (µs per completed frame) | Lom `c21ccaa` | Lom `755c109` |
+| --- | ---: | ---: |
+| Session | 693.47 | 689.75 |
+| Lom | 431.30 | 400.94 |
+| Hagia | 0.23 | 0.23 |
+| Combined | 1125.00 | 1090.92 |
+
+On the real CPU panel the paired combined saving was 34.07 µs/frame
+(95% interval 7.52–60.63). Lom saved 30.36 (26.08–34.64), while the
+Session interval crossed zero. Eligible-to-presented p99 fell 2.03 µs
+and offer-to-presented p99 rose 23.56 µs. All custody, cleanup and
+cadence checks passed. Lom master fast-forwarded to signed `755c109`.
+Integration `3daaebb` pins it in desktop `niltempus-e206a058448b80566176`.
+The package's `desktop` symlink names that build. All release checksums
+passed and the only changed release executable is Lom. At preparation
+time the installed pointer still selected `niltempus-d341d8dacafa5a8a0cdb`.
+
+The separate after-offer benchmark profile sampled 638.21 µs/frame of
+Session CPU, including 591.53 on the owner. Child supervision and launch
+custody accounted for 68.69 on the owner. Its two largest call paths
+were `LaunchCustody::is_live` from role authentication poll (26.01)
+and from authorization (22.67). The two supervisor polls accounted
+for 10.00 each. Interior counters recorded 10.685 owner passes and
+9.303 wire wake causes per interval. Investigate the repeated liveness
+work with its freshness and revoke obligations intact. These are costs
+sampled on the benchmark peer; the Lom comparison above has its own
+process-clock totals. Raw receipt digests are in `result-sha256.txt`
+(SHA-256 `fa734ceee9ad56a8ba9dde4c6f70bd575d6307ed805f63e49f3286d0786dde48`).
 
 ### Metadata broker exit discovery
 
