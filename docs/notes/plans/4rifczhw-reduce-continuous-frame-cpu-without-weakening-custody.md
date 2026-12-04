@@ -197,7 +197,7 @@ shipping Sophia Session and 345.62 for niri, excluding both producers.
 The frozen trained candidate is ELF `57e78535` from source `97afb33fb`.
 With the managed recorder, physical-package helper binaries and a 60 Hz
 virtual overlay, shipping used 928.63 and the candidate used 647.63
-µs/frame. All eight paired blocks favored the candidate; every measured
+µs/frame. All eight paired blocks favored the candidate and every measured
 refresh was on time. The last physical numbers above still apply.
 On a sustained virtual overlay at 60 Hz it saved 249.30 µs/frame against
 shipping in the five pairs that passed every workload and renderer check.
@@ -1032,7 +1032,7 @@ All 64,000 measured intervals met the 60 Hz deadline.
 The package saved 281.00 µs/frame against shipping (paired 95% interval
 196.14 to 365.86), with 266.16 on the owner. Including the producer
 gave a 284.46 saving (186.63 to 382.28). The incremental null-console
-comparison gave 25.20 (−117.19 to 167.59); its difference from the frozen
+comparison gave 25.20 (−117.19 to 167.59). Its difference from the frozen
 candidate also spanned zero. Keep `57e78535` as the physical comparison.
 The virtual guest used VKMS and its own output configuration. See
 `morning-owner-p2ecev3J/managed-package/REPORT.md`.
@@ -1059,6 +1059,44 @@ trained managed-panel price of 6.18 (−34.41 to 46.77) also remains
 unresolved. Both changes remain separate from the physical package.
 See `qemu-niri-ACJyFtBP/virgl/scheduled/doorbell-census/RESULT.md` and
 `morning-owner-p2ecev3J/idle-card-trained/REPORT.md`.
+
+### Build-only comparison on current master
+
+The maintained trainer also reduced CPU without merging a runtime
+branch. On the same production sources as the shipping reference,
+ordinary release `fb9f0ac7` used 782.06 and trained release `49375999`
+used 627.62 µs/frame. The paired saving was 154.43 (124.37 to 184.50),
+or 19.7%. Owner CPU fell by 150.26 (120.76 to 179.75). All six managed
+60 Hz pairs favored training, all 25,440 panel generations joined to a
+kernel presentation, and every measured refresh met its deadline.
+These absolute times come from a separate cohort from the runtime-plus-
+training comparison. The savings cannot be added or subtracted to
+estimate individual source changes. See
+`morning-owner-p2ecev3J/master-pgo/REPORT.md`.
+
+The final idle-card follow-up `e4e7ed9c8` removed the singleton wait
+allocation on the normal owner path and both allocations on the fair
+service path. Three repetitions of 1,000 real polls found zero
+allocations on both paths. Its managed guest presented all 2,120
+generations. A separate pixel guest matched all 500 full-output CRCs
+and directly verified 59 distinct generations. The CPU cost of the
+follow-up remains open. See `inline-card-wait-86IpvnAn/REPORT.md`
+and `morning-owner-p2ecev3J/inline-card/REPORT.md`.
+
+The managed recorder runs on a separate Session thread. A per-thread
+census placed it near 100 µs/frame. Of 482 independent samples on the
+trained binary, 313 passed through appending an event and 114 through
+the private directory lock. Processing at most four immediately
+available records under one lock reduced lock calls from 4.03 to 2.85
+per frame while retaining all writes, private file checks and 2,120
+presentations per boot. The first six pairs suggested a whole-Session
+saving of 59.98 (6.80 to 113.15). A second six-pair test, with the
+separate thread sampler removed and all arm orders reversed, measured
+732.82 versus 735.67, saving −2.85 (−14.93 to 9.23). Owner CPU
+increased by 11.83 (3.72 to 19.93) on the second test. Leave this
+source off the deployment path. Both receipts and the priority and
+FIFO checks are in `morning-owner-p2ecev3J/record-lock/REPORT.md` and
+`morning-owner-p2ecev3J/record-lock-confirm/REPORT.md`.
 
 ### Metadata broker exit discovery
 
