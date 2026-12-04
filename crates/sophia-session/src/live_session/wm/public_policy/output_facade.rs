@@ -22,7 +22,7 @@ impl LiveWmSession {
 
     fn output_topology_effect_pending(&self) -> bool {
         self.public
-            .as_ref()
+            .as_deref()
             .is_some_and(LivePublicPolicyState::output_topology_effect_pending)
     }
 
@@ -99,7 +99,7 @@ impl LiveWmSession {
 
     fn ordinary_policy_settlement_idle(&self) -> bool {
         self.public
-            .as_ref()
+            .as_deref()
             .is_none_or(LivePublicPolicyState::ordinary_policy_settlement_idle)
     }
 
@@ -111,7 +111,7 @@ impl LiveWmSession {
 
     fn take_output_topology_reload_request(&mut self) -> bool {
         self.public
-            .as_mut()
+            .as_deref_mut()
             .is_some_and(LivePublicPolicyState::take_output_topology_reload_request)
     }
 
@@ -148,13 +148,13 @@ impl LiveWmSession {
 
     fn output_candidate_active(&self) -> bool {
         self.public
-            .as_ref()
+            .as_deref()
             .is_some_and(LivePublicPolicyState::output_candidate_active)
     }
 
     fn output_authority_topology_epoch(&self) -> Option<u64> {
         self.public
-            .as_ref()
+            .as_deref()
             .and_then(LivePublicPolicyState::output_authority_topology_epoch)
     }
 

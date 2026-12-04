@@ -206,7 +206,7 @@ impl LiveWmSession {
             supervisor_state,
             restart_policy,
             socket_path,
-            public: Some(public),
+            public: Some(Box::new(public)),
             _shell_profile: Some(shell_profile),
             _broker_profile: Some(broker_profile),
             requests: 0,
