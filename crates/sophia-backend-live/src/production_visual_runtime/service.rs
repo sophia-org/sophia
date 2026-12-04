@@ -355,9 +355,18 @@ impl LiveProductionVisualRuntime {
         native_scanout: &mut LiveProductionNativeScanout,
         scene: &LiveProductionCpuScene,
     ) -> Result<LiveProductionNativeServiceReport, Box<dyn std::error::Error>> {
-        // One readiness pass per card, before any output can retire, submit a
-        // successor, or declare its outstanding request stalled.
-        native_scanout.pump_native_completions()?;
+        self.service_native_after_wait(native_scanout, scene, None)
+    }
+
+    /// A prior owner poll can supply the ordinary readiness check for one
+    /// unchanged in-flight card. Fence, stall and rollback checks read afresh.
+    pub fn service_native_after_wait(
+        &mut self,
+        native_scanout: &mut LiveProductionNativeScanout,
+        scene: &LiveProductionCpuScene,
+        quiet: Option<crate::LiveNativeQuietCard>,
+    ) -> Result<LiveProductionNativeServiceReport, Box<dyn std::error::Error>> {
+        native_scanout.pump_native_after_wait(quiet)?;
         let collected_retirements = native_scanout.collected_retirement_outputs();
         // Optional evidence owns resources even when no frame is pending.
         native_scanout.service_layout_probe_cleanup();

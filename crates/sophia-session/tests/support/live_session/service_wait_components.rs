@@ -101,7 +101,7 @@ fn a_component_request_ends_the_service_wait_and_steers_the_next_turn() {
     });
     let started = Instant::now();
     owner
-        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds| {
+        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds, _| {
             assert!(fds[relay_index].revents().is_empty(), "quiet relay fired");
             observe(&owner, waits, fds);
         })
@@ -165,7 +165,7 @@ fn a_ring_ends_a_quiet_subscribed_wait_and_the_next_turn_is_still_observed() {
     });
     let started = Instant::now();
     owner
-        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds| {
+        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds, _| {
             assert_eq!(fds.len(), subscribed);
             assert!(
                 fds.iter().all(|fd| fd.revents().is_empty()),
@@ -206,7 +206,7 @@ fn a_ready_relay_behind_the_component_prefix_is_other_readiness() {
     let relay_index = fds.len();
     fds.push(PollFd::new(&relay, PollFlags::IN));
     owner
-        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds| {
+        .wait_for_service_observed(WAIT, fds, Vec::new(), None, |fds, _| {
             assert!(
                 !fds[relay_index].revents().is_empty(),
                 "ready relay did not fire"

@@ -87,3 +87,172 @@ fn new_or_pending_fences_keep_readiness_after_a_predecessor_signalled() {
         assert!(!wait.short_service);
     }
 }
+
+fn submitted_head(id: u32) -> LiveProductionNativeHead {
+    let mut head = native_head_fixture::head(
+        id,
+        1,
+        crate::LibdrmNativePlaneFormatCapabilities::parse(id + 200, 0, &[]),
+    );
+    head.submitted_at = Some(Instant::now());
+    head.submissions = 1;
+    head
+}
+
+#[test]
+fn a_quiet_card_matches_only_its_original_owner_head_target_submission_and_read() {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let (card, _peer) = UnixStream::pair().unwrap();
+    let mut polled = [PollFd::new(&card, PollFlags::IN)];
+    assert_eq!(
+        poll(&mut polled, Some(&rustix::time::Timespec::default())).unwrap(),
+        0
+    );
+    let mut heads = [submitted_head(1)];
+    let subscribe = |owner, open, heads: &[LiveProductionNativeHead], reads, pending| {
+        LiveNativeCardSubscription::for_submission(card.as_fd(), owner, open, heads, reads, pending)
+    };
+    let observe = |heads: &[LiveProductionNativeHead]| {
+        subscribe(1, 2, heads, 3, 0)
+            .unwrap()
+            .observe(&polled)
+            .unwrap()
+    };
+    assert!(observe(&heads).still_quiet(subscribe(1, 2, &heads, 3, 0)));
+    for (owner, open, reads, pending) in [(2, 2, 3, 0), (1, 3, 3, 0), (1, 2, 4, 0), (1, 2, 3, 1)] {
+        assert!(!observe(&heads).still_quiet(subscribe(owner, open, &heads, reads, pending)));
+    }
+    let original = observe(&heads);
+    heads[0].target_generation += 1;
+    assert!(!original.still_quiet(subscribe(1, 2, &heads, 3, 0)));
+    let original = observe(&heads);
+    heads[0].submissions += 1;
+    assert!(!original.still_quiet(subscribe(1, 2, &heads, 3, 0)));
+    let original = observe(&heads);
+    assert!(!original.still_quiet(subscribe(1, 2, &[submitted_head(9)], 3, 0)));
+    let original = observe(&heads);
+    heads[0].pending_callback = Some(crate::LivePageFlipCallback {
+        output: heads[0].output.id,
+        head: heads[0].head,
+        frame_serial: 1,
+    });
+    assert!(!original.still_quiet(subscribe(1, 2, &heads, 3, 0)));
+    heads[0].pending_callback = None;
+    let original = observe(&heads);
+    heads[0].submitted_at = None;
+    assert!(!original.still_quiet(subscribe(1, 2, &heads, 3, 0)));
+    assert!(subscribe(1, 2, &[submitted_head(1), submitted_head(2)], 3, 0).is_none());
+
+    let heads = [submitted_head(1)];
+    assert!(
+        subscribe(1, 2, &heads, 3, 0)
+            .unwrap()
+            .observe(&[])
+            .is_none()
+    );
+    let (other, _peer) = UnixStream::pair().unwrap();
+    let mut wrong = [PollFd::new(&other, PollFlags::IN)];
+    assert_eq!(
+        poll(&mut wrong, Some(&rustix::time::Timespec::default())).unwrap(),
+        0
+    );
+    assert!(
+        subscribe(1, 2, &heads, 3, 0)
+            .unwrap()
+            .observe(&wrong)
+            .is_none()
+    );
+}
+
+// The drm crate reads events from AsFd. A nonblocking socket takes the exact
+// kernel-record decode and callback path without a graphics device.
+struct EventSocket(UnixStream);
+
+impl AsFd for EventSocket {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+impl ::drm::Device for EventSocket {}
+impl ::drm::control::Device for EventSocket {}
+
+fn drm_event(kind: u32, sequence: u32, crtc: u32) -> Vec<u8> {
+    // Linux drm_event_vblank, including eight zero bytes of user_data.
+    [kind, 32, 0, 0, 123, 0, sequence, crtc]
+        .into_iter()
+        .flat_map(u32::to_ne_bytes)
+        .collect()
+}
+
+#[test]
+fn a_flip_after_the_quiet_poll_wakes_the_next_wait_and_keeps_its_kernel_timestamp() {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::io::Write;
+    let (card, mut kernel) = UnixStream::pair().unwrap();
+    card.set_nonblocking(true).unwrap();
+    let heads = [submitted_head(1)];
+    let slot = crate::LibdrmNativeOutputSlot::new(1).unwrap();
+    let mut reader =
+        crate::NativeLibdrmPageFlipEventReader::new(EventSocket(card.try_clone().unwrap()))
+            .with_crtc_routes([heads[0].selection.crtc_route(slot)]);
+    let mut poller = crate::NativeLibdrmPageFlipEventPoller::new(
+        crate::LibdrmNativePageFlipSource::from_authority(
+            crate::LibdrmBackendFdAuthority::new(1).unwrap(),
+        ),
+    )
+    .with_routes([crate::LibdrmNativeOutputRoute {
+        slot,
+        output: heads[0].output.id,
+        head: heads[0].head,
+    }]);
+    let subscribe = |poller: &crate::NativeLibdrmPageFlipEventPoller| {
+        LiveNativeCardSubscription::for_submission(
+            card.as_fd(),
+            1,
+            2,
+            &heads,
+            poller.cumulative_diagnostics().read_calls,
+            poller.pending_callback_count(),
+        )
+    };
+    let mut fds = [PollFd::new(&card, PollFlags::IN)];
+    assert_eq!(
+        poll(&mut fds, Some(&rustix::time::Timespec::default())).unwrap(),
+        0
+    );
+    let quiet = subscribe(&poller).unwrap().observe(&fds).unwrap();
+    let crtc = heads[0].selection.crtc_id();
+    kernel.write_all(&drm_event(2, 42, crtc)).unwrap();
+    assert!(quiet.still_quiet(subscribe(&poller)));
+    assert_eq!(poller.cumulative_diagnostics().read_calls, 0);
+    assert_eq!(
+        poll(&mut fds, Some(&rustix::time::Timespec::default())).unwrap(),
+        1
+    );
+    assert!(subscribe(&poller).unwrap().observe(&fds).is_none());
+    let mut callbacks = Vec::new();
+    let mut times = Vec::new();
+    poller.read_and_collect_page_flip_events(&mut reader, &mut callbacks, &mut times, 1, 1);
+    assert_eq!(poller.cumulative_diagnostics().read_calls, 1);
+    assert_eq!(callbacks.len(), 1);
+    assert_eq!(callbacks[0].head, heads[0].head);
+    assert_eq!(times[0].kernel_sequence, Some(42));
+    assert_eq!(times[0].ust_usec, 123_000_000);
+
+    // An unrelated VBLANK record is readable and takes the ordinary drain too.
+    kernel.write_all(&drm_event(1, 43, crtc)).unwrap();
+    assert_eq!(
+        poll(&mut fds, Some(&rustix::time::Timespec::default())).unwrap(),
+        1
+    );
+    assert!(subscribe(&poller).unwrap().observe(&fds).is_none());
+    poller.read_and_collect_page_flip_events(&mut reader, &mut callbacks, &mut times, 1, 1);
+    assert_eq!(poller.cumulative_diagnostics().read_calls, 2);
+    assert_eq!(callbacks.len(), 1);
+    drop(kernel);
+    assert_eq!(
+        poll(&mut fds, Some(&rustix::time::Timespec::default())).unwrap(),
+        1
+    );
+    assert!(subscribe(&poller).unwrap().observe(&fds).is_none());
+}

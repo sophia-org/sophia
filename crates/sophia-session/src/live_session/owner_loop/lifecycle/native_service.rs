@@ -33,7 +33,7 @@ if let (Some(runtime), Some(native_scanout)) = (runtime.as_mut(), native_scanout
                 feature = "diagnostic-combined-witness"
             ))]
             crate::shell_component_connections::combined_row::witness::native_begin(witness_iteration, "lifecycle");
-            let served = runtime.service_native(native_scanout, scene);
+            let served = runtime.service_native_after_wait(native_scanout, scene, previous_quiet_card);
             #[cfg(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",

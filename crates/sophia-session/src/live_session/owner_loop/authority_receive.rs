@@ -85,7 +85,8 @@
         native_wait.descriptors.into_iter()
             .map(|fd| rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN)),
         native_scanout.as_ref().map(LiveProductionNativeScanout::completion_progress),
-        |fds| {
+        |fds, native| {
+            next_quiet_card = native_wait.single_card.and_then(|card| card.observe(native));
             if let Some(waits) = component_waits { owner_wake.note_wait_causes(waits.observe(fds)); }
             for registration in relay_waits { registration.observe(fds); }
             exit_waits.observe(fds);

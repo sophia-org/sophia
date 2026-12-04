@@ -159,7 +159,7 @@ impl OwnerWake {
         native: impl IntoIterator<Item = PollFd<'a>>,
         progress: Option<(u64, u64)>,
     ) -> io::Result<Result<T, RecvTimeoutError>> {
-        self.receive_observed(receiver, timeout, fds, native, progress, |_| {})
+        self.receive_observed(receiver, timeout, fds, native, progress, |_, _| {})
     }
 
     /// The callback runs only after an actual successful wait, never when the
@@ -171,7 +171,7 @@ impl OwnerWake {
         fds: impl IntoIterator<Item = PollFd<'a>>,
         native: impl IntoIterator<Item = PollFd<'a>>,
         progress: Option<(u64, u64)>,
-        observed: impl FnOnce(&[PollFd<'a>]),
+        observed: impl FnOnce(&[PollFd<'a>], &[PollFd<'a>]),
     ) -> io::Result<Result<T, RecvTimeoutError>> {
         match receiver.try_recv() {
             Ok(item) => {
@@ -202,7 +202,7 @@ impl OwnerWake {
         native: Vec<PollFd<'a>>,
         progress: Option<(u64, u64)>,
     ) -> io::Result<()> {
-        self.wait_for_service_observed(timeout, Vec::new(), native, progress, |_| {})
+        self.wait_for_service_observed(timeout, Vec::new(), native, progress, |_, _| {})
     }
 
     pub(super) fn wait_for_service_observed<'a>(
@@ -211,7 +211,7 @@ impl OwnerWake {
         fds: impl IntoIterator<Item = PollFd<'a>>,
         native: Vec<PollFd<'a>>,
         progress: Option<(u64, u64)>,
-        observed: impl FnOnce(&[PollFd<'a>]),
+        observed: impl FnOnce(&[PollFd<'a>], &[PollFd<'a>]),
     ) -> io::Result<()> {
         let mut stats = self.statistics.get();
         stats.service_waits = stats.service_waits.saturating_add(1);
@@ -259,7 +259,7 @@ impl OwnerWake {
         fds: impl IntoIterator<Item = PollFd<'a>>,
         native: impl IntoIterator<Item = PollFd<'a>>,
         progress: Option<(u64, u64)>,
-        observed: impl FnOnce(&[PollFd<'a>]),
+        observed: impl FnOnce(&[PollFd<'a>], &[PollFd<'a>]),
     ) -> io::Result<()> {
         let now = Instant::now();
         let plan = self
@@ -275,7 +275,7 @@ impl OwnerWake {
         let ring_index = fds.len();
         fds.push(PollFd::new(&self.wake, PollFlags::IN));
         let ready = sophia_wake::wait(&mut fds, Some(now.checked_add(timeout).unwrap_or(now)))?;
-        observed(&fds[..native_start]);
+        observed(&fds[..native_start], &fds[native_start..ring_index]);
         let mut stats = self.statistics.get();
         stats.waits = stats.waits.saturating_add(1);
         let ring_ready = !fds[ring_index].revents().is_empty();

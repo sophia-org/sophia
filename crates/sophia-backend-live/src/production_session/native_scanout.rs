@@ -38,11 +38,11 @@ pub use persistent_native_scanout::{
 
 #[cfg(all(feature = "libdrm-events", feature = "gbm-probe"))]
 pub use persistent_native_scanout::{
-    LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL, LiveNativeCompletionWait, LiveNativeOutputRequest,
-    LiveOutputAllocationContext, LiveOutputAllocationFormatPreference,
-    LiveOutputAllocationPreference, LiveOutputCaptureTarget, LiveOutputCaptureValidity,
-    LivePersistentRenderMetrics, LivePreviewFrameFailure, LivePreviewImageRefusal,
-    LiveProductionCompletionTimestamp, LiveProductionCpuFrameQueueStatus,
+    LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL, LiveNativeCardSubscription, LiveNativeCompletionWait,
+    LiveNativeOutputRequest, LiveNativeQuietCard, LiveOutputAllocationContext,
+    LiveOutputAllocationFormatPreference, LiveOutputAllocationPreference, LiveOutputCaptureTarget,
+    LiveOutputCaptureValidity, LivePersistentRenderMetrics, LivePreviewFrameFailure,
+    LivePreviewImageRefusal, LiveProductionCompletionTimestamp, LiveProductionCpuFrameQueueStatus,
     LiveProductionDirectScanoutTotals, LiveProductionHeadCompositionFrame,
     LiveProductionKmsCompletionSource, LiveProductionMirrorGenerationQueue,
     LiveProductionMirrorGroupBegin, LiveProductionMirrorGroupLifecycle,
