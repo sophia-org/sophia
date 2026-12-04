@@ -35,16 +35,18 @@ impl LaunchBook {
         start: usize,
         visit: impl FnMut(PollFd<'a>),
     ) -> SmallVec<[RelayWait<'a>; MAX_DELEGATIONS]> {
-        self.relay_subscriptions(start, visit, false)
+        let mut waits = SmallVec::new();
+        self.relay_subscriptions(start, visit, false, |wait| waits.push(wait));
+        waits
     }
 
-    fn relay_subscriptions<'a>(
+    pub(super) fn relay_subscriptions<'a>(
         &'a self,
         mut start: usize,
         mut visit: impl FnMut(PollFd<'a>),
         missing_only: bool,
-    ) -> SmallVec<[RelayWait<'a>; MAX_DELEGATIONS]> {
-        let mut waits = SmallVec::new();
+        mut collect: impl FnMut(RelayWait<'a>),
+    ) {
         for record in &self.records {
             let Some(relay) = &record.relay else {
                 continue;
@@ -64,21 +66,21 @@ impl LaunchBook {
                 visit(fd);
                 start += 1;
             });
-            waits.push(RelayWait {
+            collect(RelayWait {
                 start: first,
                 subscription,
                 target: &record.readiness,
             });
         }
-        waits
     }
 
     pub(super) fn sample_missing_readiness(&self) -> Result<(), Error> {
         let mut fds = SmallVec::<[PollFd<'_>; 128]>::new();
-        let waits = self.relay_subscriptions(0, |fd| fds.push(fd), true);
+        let mut waits = SmallVec::<[_; MAX_DELEGATIONS]>::new();
+        self.relay_subscriptions(0, |fd| fds.push(fd), true, |w| waits.push(w));
         if !fds.is_empty() {
             poll(&mut fds, Some(&Timespec::default())).map_err(|e| Error::Io(e.into()))?;
-            for wait in waits {
+            for wait in waits.drain(..) {
                 wait.observe(&fds);
             }
         }

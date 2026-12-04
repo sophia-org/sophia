@@ -78,6 +78,19 @@ impl LaunchCoordinator {
             })
     }
 
+    pub(crate) fn visit_relay_waits<'a>(
+        &'a self,
+        start: usize,
+        visit: impl FnMut(rustix::event::PollFd<'a>),
+        collect: impl FnMut(super::RelayWait<'a>),
+    ) {
+        if let Some(connection) = &self.current {
+            connection
+                .book
+                .relay_subscriptions(start, visit, false, collect);
+        }
+    }
+
     pub fn new(service: LaunchService, namespaces: Arc<Mutex<NamespaceRegistry>>) -> Self {
         Self {
             service,
