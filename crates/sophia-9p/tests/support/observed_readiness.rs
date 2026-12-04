@@ -242,3 +242,20 @@ fn a_wake_retries_interrupted_writes_and_still_coalesces_when_full() {
     server.drain_wake().unwrap();
     assert!(wake_pipe_is_empty(&server));
 }
+
+#[test]
+fn a_wake_drain_handles_full_and_partial_reads_and_the_next_publication() {
+    let (server, _peer) = server();
+    let wake = server.wake();
+    let bytes = [1; 65];
+    for count in [1, 64, 65] {
+        assert_eq!(
+            rustix::io::write(&wake.inner.writer, &bytes[..count]),
+            Ok(count)
+        );
+        server.drain_wake().unwrap();
+        assert!(wake_pipe_is_empty(&server));
+        wake.wake();
+        assert_eq!(rustix::io::read(&server.reader, &mut [0; 1]), Ok(1));
+    }
+}
