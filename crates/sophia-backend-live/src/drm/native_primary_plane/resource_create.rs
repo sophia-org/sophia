@@ -470,7 +470,9 @@ where
     D: LibdrmNativePrimaryPlaneResourceDevice,
     B: drm::buffer::Buffer + drm::buffer::PlanarBuffer + ?Sized,
 {
-    if has_explicit_modifier(buffer) {
+    if has_explicit_modifier(buffer)
+        && (has_non_linear_modifier(buffer) || device.addfb2_modifiers_supported() != Some(false))
+    {
         match device.add_scanout_framebuffer_with_modifiers(buffer) {
             Ok(framebuffer) => LibdrmNativePrimaryPlaneFramebufferCreateResult {
                 detail: LibdrmNativePrimaryPlaneFramebufferCreateDetail::CreatedWithAddFb2Modifiers,

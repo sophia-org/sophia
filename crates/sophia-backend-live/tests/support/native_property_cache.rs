@@ -271,6 +271,7 @@ fn atomic_failure_is_returned_and_invalidates_discovery() {
 #[test]
 fn cached_preparation_preserves_framebuffer_failure_and_cleanup() {
     let device = framebuffer::Device::new();
+    device.modifiers_supported.set(Some(false));
     let cache = NativePrimaryPropertyCache::default();
     let wrapped = TargetPropertyDevice::new(&device, &cache, 0, 1);
     let selection = LibdrmNativePrimaryPlaneSelectionResult {
@@ -293,6 +294,7 @@ fn cached_preparation_preserves_framebuffer_failure_and_cleanup() {
     assert!(result.prepared.is_none());
     assert_eq!(device.imports.get(), 2);
     assert_eq!(device.addfb_calls.get(), 1);
+    assert_eq!(device.capability_queries.get(), 0);
     assert_eq!(*device.closed.borrow(), vec![200]);
     assert!(cache.entry.get().is_none());
 }
@@ -348,5 +350,80 @@ fn warm_preparation_still_tests_commits_and_cleans_up_a_rejected_frame() {
         assert_eq!(*device.destroyed.borrow(), vec![100, 100]);
         assert_eq!(*device.closed.borrow(), vec![200, 201]);
         assert!(cache.entry.get().is_none());
+    }
+}
+
+#[test]
+fn linear_framebuffer_uses_only_the_reported_card_capability() {
+    use LibdrmNativePrimaryPlaneFramebufferCreateDetail::{
+        CreatedWithAddFb2 as Implicit, CreatedWithAddFb2Modifiers as Explicit,
+        CreatedWithLegacyAddFb as Legacy,
+    };
+
+    let cache = NativePrimaryPropertyCache::default();
+    let selection = LibdrmNativePrimaryPlaneSelectionResult {
+        status: LibdrmNativePrimaryPlaneSelectionStatus::Selected,
+        selection: Some(LibdrmNativePrimaryPlaneSelection::new(
+            drm::control::from_u32(1).unwrap(),
+            drm::control::from_u32(2).unwrap(),
+            drm::control::from_u32(3).unwrap(),
+            framebuffer::SIZE,
+            None,
+        )),
+    };
+    let implicit = &["implicit"][..];
+    let explicit = &["explicit"][..];
+    let retried = &["explicit", "implicit"][..];
+    let legacy = &["implicit", "legacy"][..];
+    for (card, supported, explicit_error, implicit_error, detail, calls) in [
+        (1, Some(false), None, None, Implicit, implicit),
+        (2, Some(true), None, None, Explicit, explicit),
+        (3, None, None, None, Explicit, explicit),
+        (4, None, Some(22), None, Implicit, retried),
+        (5, Some(false), None, Some(22), Legacy, legacy),
+        (6, Some(true), Some(22), None, Implicit, retried),
+    ] {
+        // Keep the head and all object numbers across different open card identities.
+        let device = framebuffer::Device::new();
+        let descriptor = framebuffer::descriptor(0);
+        device.rejected_descriptor.set(descriptor);
+        device.errno.set(explicit_error);
+        device.implicit_errno.set(implicit_error);
+        device.modifiers_supported.set(supported);
+        device.framebuffer_calls.replace(Some(Vec::new()));
+        let wrapped = TargetPropertyDevice::new(&device, &cache, card, 1);
+        for turn in 1..=2 {
+            let (fd, _other) = std::os::unix::net::UnixStream::pair().unwrap();
+            let result = crate::prepare_native_primary_plane_scanout_from_selection_and_renderer_dma_bufs_with_policy(
+                &wrapped, selection, descriptor, [Some(fd.into()), None, None, None],
+                LibdrmNativePrimaryPlaneScanoutSubmitPolicy::page_flip(),
+            );
+            assert_eq!(result.framebuffer, Some(detail));
+            assert!(
+                crate::cancel_prepared_native_primary_plane_scanout(
+                    &wrapped,
+                    result.prepared.expect("accepted framebuffer")
+                )
+                .cleanup
+                .is_none()
+            );
+            assert_eq!(
+                device
+                    .framebuffer_calls
+                    .borrow_mut()
+                    .as_mut()
+                    .unwrap()
+                    .drain(..)
+                    .collect::<Vec<_>>(),
+                calls
+            );
+            // A real ioctl refusal still invalidates discovery and the capability.
+            let failed_attempt = explicit_error.is_some() || implicit_error.is_some();
+            assert_eq!(cache.entry.get().is_none(), failed_attempt);
+            assert_eq!(
+                device.capability_queries.get(),
+                if failed_attempt { turn } else { 1 }
+            );
+        }
     }
 }
