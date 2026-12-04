@@ -773,6 +773,39 @@ fixture ends at submission. The host candidate and SDK upstream ring
 candidate have separate results. The host runs and exact replay are in
 `~/.local/state/t331/morning-owner-p2ecev3J/pairs-base-bell2/`.
 
+Two one-minute observations of the installed Lom sources and one-second
+clock produced 60 checked redraws each on one panel. At that rate the checksum
+candidate saves about 8 ms of producer CPU per minute. Pixel packing, BGRA
+conversion and the ring copy together took another 27–29 µs per redraw.
+The historical 1920×24 RADV comparison charged more combined CPU to DMA
+even with source reuse. Keep the owned ring for this panel. The observed
+redraw rate and size-specific comparisons are in
+`~/.local/state/t331/lom-production-rate-L7zm7xi9/REPORT.md` and
+`~/.local/state/t331/lom-dma-history-wZr25OYg/REPORT.md`.
+
+Six pairs of KVM guests ran the real Session, authenticated Hagia WM and an
+owned-ring bar through virtio KMS. Candidate `0db22049e` reduced the owner
+thread's `wait4` calls from 22.71 per presented frame to zero in every pair.
+Each run joined 600 generations to kernel presentation completions and counted
+the inner 500 intervals. The guest CPU comparison was inconclusive. Killing
+the bar on each revision ended its connection epoch, released its endpoint
+and negotiated a replacement that presented all 220 frames. In a separate
+two-window guest with only an authenticated WM, owner `wait4` fell from
+12.03 to 7.83 per completed window frame over six pairs. The WM restarted
+and preserved layout on both revisions after a forced exit. These restart
+checks establish recovery without identifying which observer first saw exit.
+Receipts are in `~/.local/state/t331/morning-owner-p2ecev3J/guest-probes/`,
+`guest-restart/verified.json` in that package and
+`~/.local/state/t331/supervisor-qemu-claude/RESULT.md`.
+
+The 30 Hz paced panel also tested the host bell change and upstream SDK
+notification change `87b06e88`, independently and together. All 32 guests
+qualified. Every paired interval for combined process CPU crossed zero,
+including the combined change (−108 to +554 µs/frame saving). This guest
+establishes frame and transport correctness at the matched 30 Hz test rate;
+the fixture's owner-visit reduction has no qualified full-session CPU price.
+The full comparison is in `guest-paced/result.json` in the same package.
+
 ### Metadata broker exit discovery
 
 Candidate `eea2c8805` on `perf/t344-broker-exit` retains a pidfd for
