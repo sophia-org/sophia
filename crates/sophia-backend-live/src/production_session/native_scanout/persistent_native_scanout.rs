@@ -32,7 +32,9 @@ mod native_head_fixture;
 mod panel_overlay;
 mod prepared_cancellation;
 mod renderer_deferral;
-pub use completion_wait::{LiveNativeCompletionWait, native_short_service};
+pub use completion_wait::{
+    LiveNativeCardSubscription, LiveNativeCompletionWait, LiveNativeQuietCard, native_short_service,
+};
 mod composition_admission;
 mod composition_installation;
 mod mirror_completion;

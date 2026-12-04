@@ -66,7 +66,8 @@
                                 .map(|fd| rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN))
                                 .collect(),
                             native_scanout.as_ref().map(LiveProductionNativeScanout::completion_progress),
-                            |fds| {
+                            |fds, native| {
+                                next_quiet_card = native_wait.single_card.and_then(|card| card.observe(native));
                                 crate::live_session::service_wait_components::observe(owner_wake, component_waits, fds);
                                 for registration in relay_waits { registration.observe(fds); }
                             },

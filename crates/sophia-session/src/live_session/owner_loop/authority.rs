@@ -883,7 +883,7 @@
                         feature = "diagnostic-combined-witness"
                     ))]
                     crate::shell_component_connections::combined_row::witness::native_begin(witness_iteration, "authority");
-                    let served = runtime.service_native(native_scanout, scene);
+                    let served = runtime.service_native_after_wait(native_scanout, scene, next_quiet_card.take());
                     #[cfg(all(
                         feature = "experimental-combined-frame-job",
                         feature = "experimental-native-frame-transaction",
