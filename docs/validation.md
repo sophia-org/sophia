@@ -63,6 +63,28 @@ llvm-profdata show "$profile_dir/session.profdata"
 cargo-slot sophia tools/build_session_pgo.sh use "$profile_dir/session.profdata"
 ```
 
+The QEMU CPU scenario can build a training image and return the Session
+profile over a private virtio channel after the workload exits. On a
+Linux host with the QEMU harness prerequisites, run these commands in the
+same worktree. A fresh output directory keeps the training boot and its
+artifacts together.
+
+```sh
+training_dir=$(mktemp -d)
+export SOPHIA_QEMU_OUT_DIR="$training_dir"
+export SOPHIA_QEMU_EVIDENCE="$training_dir/serial.log"
+export SOPHIA_QEMU_SCENARIO=cpu SOPHIA_QEMU_CPU_PGO=1
+cargo-slot sophia tools/build_qemu_session_initramfs.sh
+cargo-slot sophia tools/qemu_session_harness.sh
+llvm-profdata merge -o "$training_dir/session.profdata" "$training_dir/session.profraw"
+cargo-slot sophia tools/build_session_pgo.sh use "$training_dir/session.profdata"
+unset SOPHIA_QEMU_CPU_PGO SOPHIA_QEMU_SCENARIO SOPHIA_QEMU_EVIDENCE SOPHIA_QEMU_OUT_DIR
+```
+
+The CLI reports completion after it checks the workload result and the
+profile digest from the guest. This example trains on the stock X client
+workload. The t344 comparison also trained on an authenticated shell panel.
+
 Keep the source revision, Rust and LLVM versions, training workload, profile
 hash, release hashes and compiler diagnostics with the timing receipts.
 Compare against the helper's `control` build to isolate profile use. Compare

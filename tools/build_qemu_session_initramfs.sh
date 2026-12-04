@@ -39,6 +39,14 @@ mkdir -p "$OUT_DIR" "$OUT_DIR/dracut-tmp"
 # by absolute path or relative to the manifest's directory. They are verified, copied, and the copies verified again;
 # dracut runs with --nostrip, and the built image is checked to hold exactly the bytes the manifest pins.
 PINNED_MANIFEST="${SOPHIA_QEMU_PINNED_MANIFEST:-}"
+CPU_PGO="${SOPHIA_QEMU_CPU_PGO:-0}"
+case "$CPU_PGO" in
+    0) ;;
+    1) [[ -z "$PINNED_MANIFEST" ]] || {
+        echo "the pinned image omits the CPU training workload" >&2; exit 1;
+    } ;;
+    *) echo "SOPHIA_QEMU_CPU_PGO must be 0 or 1" >&2; exit 1 ;;
+esac
 if [[ -n "$PINNED_MANIFEST" ]]; then
     pinned_dir="$OUT_DIR/pinned"
     rm -rf "$pinned_dir"
@@ -64,7 +72,12 @@ fi
 (
     cd "$ROOT_DIR"
     if [[ -z "$PINNED_MANIFEST" ]]; then
-        cargo build --release --offline -p sophia-cli --features native-session
+        if [[ "$CPU_PGO" == 1 ]]; then
+            mkdir -p "$OUT_DIR/pgo"
+            tools/build_session_pgo.sh generate "$OUT_DIR/pgo"
+        else
+            cargo build --release --offline -p sophia-cli --features native-session
+        fi
         # The session-lock scenario's authenticator: the agent and its PAM helper.
         cargo build --release --offline -p sophia-factotum -p sophia-factotum-pam
     fi
@@ -122,8 +135,9 @@ cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/probes/dri3_layout.c" \
 XTEST_SELECTION_DRIVER="$TARGET_DIR/release/examples/xtest_selection_driver"
 # The driver asks xterm for DejaVu Sans Mono; a proportional fallback would
 # move the text row it aims at.
-DEJAVU_MONO="$(fc-match -f '%{file}' 'DejaVu Sans Mono' 2>/dev/null || true)"
-if [[ -z "$DEJAVU_MONO" || "$(basename "$DEJAVU_MONO")" != DejaVuSansMono.ttf ]]; then
+DEJAVU_MONO="$(fc-list -f '%{file}\n' 'DejaVu Sans Mono' |
+    LC_ALL=C sort -u | awk -F/ '$NF == "DejaVuSansMono.ttf" && !found { print; found = 1 }')"
+if [[ -z "$DEJAVU_MONO" || ! -r "$DEJAVU_MONO" ]]; then
     echo "DejaVu Sans Mono is not installed; the xtest-selection guest scenario needs it" >&2
     exit 1
 fi

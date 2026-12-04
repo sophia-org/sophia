@@ -325,11 +325,16 @@ elif [ "$scenario" = "cpu" ]; then
         poweroff -f
     fi
     cpu_export_device=""
+    cpu_profile_device=""
     for port in /sys/class/virtio-ports/*; do
         [ -r "$port/name" ] || continue
         read -r port_name < "$port/name"
         if [ "$port_name" = sophia.cpu.evidence ]; then
             cpu_export_device="/dev/${port##*/}"
+        elif [ "$port_name" = sophia.cpu.profile ]; then
+            cpu_profile_device="/dev/${port##*/}"
+            mkdir -m 0700 /run/session-pgo
+            export LLVM_PROFILE_FILE=/run/session-pgo/session-%p.profraw
         fi
     done
     if [ ! -c "$cpu_export_device" ]; then
@@ -806,6 +811,15 @@ if [ "$scenario" = "cpu" ]; then
     # PID 1 under set -e and replace the actual reason with a kernel panic.
     export_status=0
     /bin/sh /usr/bin/sophia-cpu-export /run/present-cpu > "$cpu_export_device" || export_status=$?
+    if [ -n "$cpu_profile_device" ] && [ "$status" -eq 0 ]; then
+        set -- /run/session-pgo/session-*.profraw
+        if [ "$#" -eq 1 ] && [ -s "$1" ] && digest=$(sha256sum < "$1") && cat "$1" > "$cpu_profile_device"; then
+            echo "sophia_qemu_cpu_profile schema=1 sha256=${digest%% *}"
+        else
+            echo "sophia_qemu_cpu schema=1 status=failed reason=session_profile_export"
+            export_status=1
+        fi
+    fi
     echo "sophia_qemu_cpu schema=1 status=exited session_exit=$status export_exit=$export_status"
     if [ "$export_status" -ne 0 ]; then status=1; fi
 fi
