@@ -426,6 +426,17 @@ if [[ "$SCENARIO" == cpu ]]; then
     fi
     if [[ "$CPU_PGO" == 1 ]]; then
         [[ -s "$profile_tmp" ]] || { echo "instrumented Session produced no profile" >&2; exit 1; }
+        # A failed Present client also exports a workload JSON record.
+        python3 -I - "$CPU_EXPORT_FILE" <<'PROFILE_WORKLOAD'
+import json
+import sys
+
+prefix = b"sophia_present_cpu_result "
+with open(sys.argv[1], "rb") as stream:
+    results = [line[len(prefix):] for line in stream if line.startswith(prefix)]
+if len(results) != 1 or json.loads(results[0]).get("status") != "complete":
+    sys.exit("Session training workload did not complete")
+PROFILE_WORKLOAD
         digest=$(sha256sum < "$profile_tmp")
         receipt=$(grep '^sophia_qemu_cpu_profile ' "$EVIDENCE_FILE" || true)
         [[ "$receipt" == "sophia_qemu_cpu_profile schema=1 sha256=${digest%% *}" ]] || {
