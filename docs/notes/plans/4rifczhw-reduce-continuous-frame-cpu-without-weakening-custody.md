@@ -261,13 +261,35 @@ Changing Lom alone cannot deliver the proposed comparison on the shipping
 transport. The five startup tests and three image-channel tests passed.
 Receipts and the replay patch are in `~/.local/state/t331/lom-sft-admission-dSiVKZcL/`.
 
-The smallest next host experiment would pair ordinary and single-frame
-transactions on mapped control using an already eligible GPU-denied bar.
-First demonstrate a mapped commit, terminal receipt and release, and count
-owner visits per presentation. A saving there would justify reviewing
-GPU-readback panel admission separately before extending the comparison to
-the installed Lom workload. Its older direct-CPU prototype at `0b92a7b`
-does not establish that saving.
+The December 5 QEMU experiment paired the ordinary and single-frame
+sequences on mapped control with the same GPU-denied CPU reference peer,
+1920×24 pixels, 60 Hz schedule and release Session. It needed both host
+disclosure and SDK discovery. A host-only guest timed out before sending
+its first frame. In the two proof boots each arm presented 600 frames,
+settled 600 source slots, observed 599 predecessor releases and matched
+all 76 stable KMS panel readbacks. Four uninstrumented pairs met cadence.
+
+| Guest measurement per presented frame | Ordinary revision 10 | Single-frame revision 13 | Paired saving (95% interval) |
+| --- | ---: | ---: | ---: |
+| Session CPU, µs | 894.48 | 783.27 | 111.21 (91.57 to 130.85) |
+| Session owner thread, µs | 747.98 | 642.23 | 105.75 (90.01 to 121.48) |
+| Session and producer CPU, µs | 1077.60 | 935.65 | 141.95 (114.81 to 169.09) |
+| Owner visits | 11.62 | 8.18 | 3.44 (2.66 to 4.23) |
+
+CPU covers 500 presentation intervals per boot and visits cover 300. Every
+pair favored the single-frame path on Session CPU. Mean fill-to-terminal
+p99 fell by 139.25 µs. The experimental host is `38128a69d`, Rust SDK
+`0c68219`, C SDK `2cdfc2b` and benchmark peer `16b3526`. Only Rust drove
+the guest. The paired receipts, local checks and replay instructions are in
+`~/.local/state/t331/mapped-frame-PK9VEDj8/`.
+
+The next comparison should use real Lom in both arms. Its revision 10 path
+can request demand before the image settles. The CPU reference waited for
+settlement. For an isolated GPU-readback candidate, review admission of
+CPU-owned pixels from an independently GPU-authorized bar, keep the DMA
+path outside that permission, and exercise the actual producer and its
+input service. The guest figures do not change the physical Session baseline
+of 496.36 µs/frame.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
