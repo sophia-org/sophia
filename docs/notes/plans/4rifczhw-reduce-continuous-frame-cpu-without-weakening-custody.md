@@ -214,11 +214,17 @@ The ring replay found no pair proven ready for the first write. The 972
 event reads checked after a waking acknowledgement were still pending on
 their requested offset. The timing comparison kept the existing wire order.
 
-The remaining gate is one physical comparison against the installed trained
-release, before promoting runtime source. Evidence is under
-`~/.local/state/t331/owner-cumulative-spYb6Mxd/REPORT.md`. The twelve arms
-in `~/.local/state/t331/oc-6hvpej2a/` passed offline input verification.
-Both arms pin the host's updated libwacom 2.20.1_1.
+The December 5 physical comparison kept the installed release. Six pairs
+on the 60 Hz panel averaged 496.36 µs/frame for the installed Session and
+495.57 for the cumulative candidate. The paired saving was 0.79 (95%
+interval −16.25 to 17.84). Including the producer, the saving was 1.15
+(−20.26 to 22.57). Only two pairs favored the candidate on either metric.
+Mean p99 latency rose 1.50 µs. All twelve postflights and seat cleanup
+checks passed. Replaying the raw captures reproduced the verdict. The
+owner averaged 10.86 versus 11.02 visits per frame, including 9.37 versus
+9.61 wire wakeups. The guest saving did not carry over. Leave the runtime
+candidate off master. Physical receipts are in `~/.local/state/t331/oc-6hvpej2a/`
+and the guest comparison is in `~/.local/state/t331/owner-cumulative-spYb6Mxd/`.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
