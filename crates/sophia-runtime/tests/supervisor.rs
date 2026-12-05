@@ -17,6 +17,10 @@ use sophia_runtime::{
 #[path = "supervisor/supervisor_process.rs"]
 mod supervisor_process;
 
+#[cfg(target_os = "linux")]
+#[path = "supervisor/supervisor_exit_wait.rs"]
+mod supervisor_exit_wait;
+
 #[test]
 fn session_runtime_reducer_runs_one_continuous_tick() {
     let state = SessionRuntimeState::default();

@@ -124,6 +124,7 @@ mod output_startup_activation;
 mod owner_wake;
 mod present_clock;
 mod service_wait_components;
+mod supervisor_exit_wait;
 use owner_wake::{OwnerWake, SessionSender};
 mod visual_progress;
 use native_session_evidence::{NativeEvidenceSnapshot, NativeSessionEvidence};

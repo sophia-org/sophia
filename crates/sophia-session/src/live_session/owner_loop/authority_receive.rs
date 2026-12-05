@@ -61,8 +61,15 @@
         plan.pending(R::ShellOutput);
         plan.cap(Duration::from_millis(1), R::ShellOutput);
     }
-    let relay_waits = authenticated_launches.subscribe_relays(shell_wires.len(), |fd| shell_wires.push(fd));
+    let mut relay_waits = smallvec::SmallVec::<[_; sophia_factotum::launch::MAX_DELEGATIONS]>::new();
+    authenticated_launches.visit_relay_waits(shell_wires.len(), |fd| shell_wires.push(fd), |wait| relay_waits.push(wait));
     shell_wires.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
+    let exit_waits = crate::live_session::supervisor_exit_wait::subscribe(
+        wm_session.as_ref().and_then(LiveWmSession::steady_supervisor).into_iter().chain(
+            shell_components.as_ref().into_iter().flat_map(|components| components.steady_supervisors()),
+        ),
+        &mut shell_wires,
+    );
     if let Some(deadline) = authenticated_launches.relay_deadline() {
         plan.cap(deadline.saturating_duration_since(now), R::ShellAuthentication);
     }
@@ -79,9 +86,11 @@
         native_wait.descriptors.into_iter()
             .map(|fd| rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN)),
         native_scanout.as_ref().map(LiveProductionNativeScanout::completion_progress),
-        |fds| {
+        |fds, native| {
+            next_quiet_card = native_wait.single_card.and_then(|card| card.observe(native));
             if let Some(waits) = component_waits { owner_wake.note_wait_causes(waits.observe(fds)); }
-            for registration in relay_waits { registration.observe(fds); }
+            for registration in relay_waits.drain(..) { registration.observe(fds); }
+            exit_waits.observe(fds);
         },
     )?
 }

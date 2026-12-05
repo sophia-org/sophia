@@ -1,5 +1,6 @@
 use super::*;
-use std::os::fd::{AsFd, BorrowedFd};
+use rustix::event::PollFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 
 /// Why a wait took the bounded short retry instead of an fd wait, one bit per
 /// source, so the owner receipt can name the obligation behind each Service
@@ -54,6 +55,8 @@ use native_short_service as reason;
 #[derive(Default)]
 pub struct LiveNativeCompletionWait<'a> {
     pub descriptors: Vec<BorrowedFd<'a>>,
+    /// A submitted singleton's card is the first descriptor. Fences follow.
+    pub single_card: Option<LiveNativeCardSubscription<'a>>,
     /// Work without a readiness contract still receives bounded short service.
     pub short_service: bool,
     /// Which `native_short_service` sources set `short_service`.
@@ -107,7 +110,101 @@ impl<'a> LiveNativeCompletionWait<'a> {
     }
 }
 
+/// One borrowed card subscription, consumed after the owner's successful poll.
+pub struct LiveNativeCardSubscription<'a> {
+    fd: BorrowedFd<'a>,
+    submission: LiveNativeQuietCard,
+}
+
+impl<'a> LiveNativeCardSubscription<'a> {
+    pub(super) fn for_submission(
+        fd: BorrowedFd<'a>,
+        owner: u64,
+        card: u64,
+        heads: &[LiveProductionNativeHead],
+        read_calls: usize,
+        pending_callbacks: usize,
+    ) -> Option<Self> {
+        let [head] = heads else { return None };
+        if !head.enabled
+            || head.group != 0
+            || head.submitted_at.is_none()
+            || head.pending_callback.is_some()
+            || pending_callbacks != 0
+            || head.submissions == usize::MAX
+            || read_calls == usize::MAX
+        {
+            return None;
+        }
+        Some(Self {
+            fd,
+            submission: LiveNativeQuietCard {
+                owner,
+                card,
+                head: head.head,
+                target_generation: head.target_generation,
+                submission: head.submissions,
+                read_calls,
+            },
+        })
+    }
+
+    /// Anything ready, including a fence or a descriptor error, gets normal service.
+    pub fn observe(self, native: &[PollFd<'_>]) -> Option<LiveNativeQuietCard> {
+        let first = native.first()?;
+        (first.as_fd().as_raw_fd() == self.fd.as_raw_fd()
+            && native.iter().all(|fd| fd.revents().is_empty()))
+        .then_some(self.submission)
+    }
+}
+
+/// One negative poll observation for one submitted request; never a retirement proof.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LiveNativeQuietCard {
+    owner: u64,
+    card: u64,
+    head: sophia_engine::RenderHeadId,
+    target_generation: u64,
+    submission: usize,
+    read_calls: usize,
+}
+
+impl LiveNativeQuietCard {
+    pub(super) fn still_quiet(self, current: Option<LiveNativeCardSubscription<'_>>) -> bool {
+        current.is_some_and(|current| current.submission == self)
+    }
+}
+
 impl LiveProductionNativeScanout {
+    fn single_submitted_card(&self) -> Option<LiveNativeCardSubscription<'_>> {
+        let [group] = self.groups.as_slice() else {
+            return None;
+        };
+        if self.output_topology_preparation.is_some() {
+            return None;
+        }
+        let session = &group.session;
+        let card = session.card();
+        LiveNativeCardSubscription::for_submission(
+            card.as_fd(),
+            self.retirement_owner_identity(),
+            card.property_identity(),
+            &self.heads,
+            session.page_flip_poller_cumulative_diagnostics().read_calls,
+            session.page_flip_poller_diagnostics().pending_callbacks,
+        )
+    }
+
+    pub(crate) fn pump_native_after_wait(
+        &mut self,
+        quiet: Option<LiveNativeQuietCard>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if quiet.is_some_and(|quiet| quiet.still_quiet(self.single_submitted_card())) {
+            return Ok(());
+        }
+        self.pump_native_completions()
+    }
+
     /// Attach the owner wake to every exporter worker, once each, so a render
     /// result ends the owner's wait instead of its 1 ms fallback.
     pub fn attach_owner_wake(&self, notifier: &sophia_wake::Notifier) {
@@ -123,6 +220,7 @@ impl LiveProductionNativeScanout {
             wait.short_if(true, reason::TOPOLOGY_DRAIN);
             return wait;
         }
+        wait.single_card = self.single_submitted_card();
         for (group, owner) in self.groups.iter().enumerate() {
             wait.observe_group(
                 owner.session.card().as_fd(),

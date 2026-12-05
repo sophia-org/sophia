@@ -107,7 +107,10 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
         feature = "diagnostic-combined-witness"
     ))]
     let mut witness_capture_open = false;
+    let mut next_quiet_card = None;
     'session: loop {
+        // A wait can excuse at most the first native service through the next pass.
+        let previous_quiet_card = next_quiet_card.take();
         // Before any producer is inspected, so a ring that lands during this
         // pass stays readable and ends the pass's wait at once. Idle waits
         // are bounded by authority_wait_timeout (at most 25 ms).

@@ -21,7 +21,8 @@ fn observation_requires_an_actual_wait() {
     let called = Cell::new(false);
     assert_eq!(
         owner
-            .receive_observed(&queue, Duration::ZERO, [], [], None, |_| called.set(true))
+            .receive_observed(&queue, Duration::ZERO, [], [], None, |_, _| called
+                .set(true))
             .unwrap(),
         Ok(7)
     );
@@ -29,7 +30,8 @@ fn observation_requires_an_actual_wait() {
     drop(sender);
     assert_eq!(
         owner
-            .receive_observed(&queue, Duration::ZERO, [], [], None, |_| called.set(true))
+            .receive_observed(&queue, Duration::ZERO, [], [], None, |_, _| called
+                .set(true))
             .unwrap(),
         Err(RecvTimeoutError::Disconnected)
     );
@@ -37,36 +39,55 @@ fn observation_requires_an_actual_wait() {
 }
 
 #[test]
-fn observation_preserves_socket_flags_and_timeout() {
+fn observation_keeps_native_and_shell_flags_separate_on_receive_and_service_waits() {
     let owner = OwnerWake::new().unwrap();
     let (_sender, queue) = sync_channel::<u8>(1);
-    let (socket, mut peer) = UnixStream::pair().unwrap();
+    let (socket, mut shell_peer) = UnixStream::pair().unwrap();
+    let (card, mut native_peer) = UnixStream::pair().unwrap();
     let observed = Cell::new(None);
+    let observe = |shell: &[PollFd<'_>], native: &[PollFd<'_>]| {
+        assert_eq!((shell.len(), native.len()), (1, 1));
+        observed.set(Some((shell[0].revents(), native[0].revents())));
+    };
     owner
         .receive_observed(
             &queue,
             Duration::ZERO,
             [PollFd::new(&socket, PollFlags::IN)],
-            [],
+            [PollFd::new(&card, PollFlags::IN)],
             None,
-            |fds| observed.set(Some(fds[0].revents())),
+            observe,
         )
         .unwrap()
         .unwrap_err();
-    assert_eq!(observed.take(), Some(PollFlags::empty()));
-    peer.write_all(&[1]).unwrap();
+    assert_eq!(
+        observed.take(),
+        Some((PollFlags::empty(), PollFlags::empty()))
+    );
+    shell_peer.write_all(&[1]).unwrap();
     owner
         .receive_observed(
             &queue,
             Duration::ZERO,
             [PollFd::new(&socket, PollFlags::IN)],
-            [],
+            [PollFd::new(&card, PollFlags::IN)],
             None,
-            |fds| observed.set(Some(fds[0].revents())),
+            observe,
         )
         .unwrap()
         .unwrap_err();
-    assert!(observed.take().unwrap().contains(PollFlags::IN));
+    assert_eq!(observed.take(), Some((PollFlags::IN, PollFlags::empty())));
+    native_peer.write_all(&[1]).unwrap();
+    owner
+        .wait_for_service_observed(
+            Duration::ZERO,
+            [PollFd::new(&socket, PollFlags::IN)],
+            vec![PollFd::new(&card, PollFlags::IN)],
+            None,
+            observe,
+        )
+        .unwrap();
+    assert_eq!(observed.get(), Some((PollFlags::IN, PollFlags::IN)));
 }
 
 #[test]
@@ -642,7 +663,7 @@ fn wait_causes_partition_waits_by_joint_cause() {
             [PollFd::new(&socket, PollFlags::IN)],
             [],
             None,
-            |_| owner.note_wait_causes(JOURNAL),
+            |_, _| owner.note_wait_causes(JOURNAL),
         )
         .unwrap()
         .unwrap_err();
@@ -654,7 +675,7 @@ fn wait_causes_partition_waits_by_joint_cause() {
             [PollFd::new(&socket, PollFlags::IN)],
             Vec::new(),
             None,
-            |_| {},
+            |_, _| {},
         )
         .unwrap();
     let causes = owner.wait_causes();

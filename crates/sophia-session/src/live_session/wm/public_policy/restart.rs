@@ -1,4 +1,17 @@
 impl LiveWmSession {
+    /// The supervisor while the next `poll_public_restart` reaches its
+    /// ordinary reap with no restart, proof or authentication in progress.
+    fn steady_supervisor(&self) -> Option<&ProcessSupervisor> {
+        let steady = !self.authenticated_restart_pending()
+            && self.control_restart.is_none()
+            && !self.degraded
+            && !self.force_transport_restart
+            && self.public.as_ref().is_none_or(|public| {
+                public.proof_restart_checkpoint_before.is_none()
+            });
+        steady.then_some(&self.supervisor)
+    }
+
     fn poll_public_restart(
         &mut self,
         layout: &mut PersistentLiveLayout,
@@ -14,10 +27,17 @@ impl LiveWmSession {
         }
         self.poll_public_proof_restart()?;
         let restart_requested = self.force_transport_restart;
-        let process_exited = self.supervisor.poll()?.is_some();
         // Output has its own supervisor and physical settlement lifetime.
         let settlement_pending = layout.pending.as_ref()
             .is_some_and(|pending| pending.policy_settlement.is_some());
+        // Steady service is rechecked here: the wait's registration cannot
+        // excuse a reap once a restart, proof or settlement has begun.
+        let process_exited = if self.steady_supervisor().is_some() && !settlement_pending {
+            self.supervisor.poll_after_owner_wait()?
+        } else {
+            self.supervisor.poll()?
+        }
+        .is_some();
         match public_policy_restart_decision(
             restart_requested,
             process_exited,
@@ -141,7 +161,7 @@ impl LiveWmSession {
 
     fn finish_public_restart(
         &mut self,
-        mut public: LivePublicPolicyState,
+        mut public: Box<LivePublicPolicyState>,
         worker: PolicyTransportWorker,
         next_epoch: u64,
         layout: &mut PersistentLiveLayout,

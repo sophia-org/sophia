@@ -99,7 +99,8 @@ struct LiveWmSession {
     supervisor_state: sophia_runtime::SupervisorState,
     restart_policy: RestartPolicy,
     socket_path: std::path::PathBuf,
-    public: Option<LivePublicPolicyState>,
+    // Request and restart visits temporarily take ownership of this long-lived state.
+    public: Option<Box<LivePublicPolicyState>>,
     _shell_profile: Option<PreparedAuthorityFragment>,
     _broker_profile: Option<PreparedAuthorityFragment>,
     requests: usize,
