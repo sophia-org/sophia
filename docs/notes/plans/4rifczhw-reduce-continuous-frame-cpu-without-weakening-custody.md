@@ -226,6 +226,29 @@ owner averaged 10.86 versus 11.02 visits per frame, including 9.37 versus
 candidate off master. Physical receipts are in `~/.local/state/t331/oc-6hvpej2a/`
 and the guest comparison is in `~/.local/state/t331/owner-cumulative-spYb6Mxd/`.
 
+On December 5 Rust SDK candidate `bac6ed5` bounded standalone ACKs on the
+mapped panel. Two separate QEMU traces counted six ACK writes per presented
+frame on the shipping SDK and three on the candidate. Both covered the same
+4,500 journal sequence increments over 500 presentations. Four uninstrumented
+pairs averaged 626.05 versus 607.83 µs/frame for Session, a paired saving
+of 18.22 (95% interval −16.44 to 52.88). Combined CPU fell in all four
+pairs by a mean 24.20 (−14.75 to 63.15). Owner visits averaged 10.04 versus
+10.09 per frame. All eight boots sustained 60 Hz. All 155 stable panel pixel
+readbacks matched. A separate idle guest settled both a manual ACK and the
+25 ms automatic deadline through validated replies. Retain the SDK candidate
+for cumulative work. The installed build and its physical price stay in place.
+Receipts are in `~/.local/state/t331/mapped-ack-window-X1ABkPHC/`.
+
+Two archived 500-frame mapped-ring traces attribute 526 and 625 direct
+peer-to-owner wakes to standalone event reads, versus 8 and 10 to
+standalone ACK writes. Two further QEMU pairs tried deferred event reads
+with the new ACK policy. This reduced owner visits by 1.10 and 0.63 per
+frame, below the requirement of at least one in both pairs. The next
+structural question is whether the installed Lom GPU-readback path can use
+the existing single frame transaction. Lom's prototype at `0b92a7b`
+currently takes a direct CPU renderer. Check image and input ownership
+before transferring that design or its older benchmark figures.
+
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks
