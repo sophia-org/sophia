@@ -283,13 +283,29 @@ p99 fell by 139.25 µs. The experimental host is `38128a69d`, Rust SDK
 the guest. The paired receipts, local checks and replay instructions are in
 `~/.local/state/t331/mapped-frame-PK9VEDj8/`.
 
-The next comparison should use real Lom in both arms. Its revision 10 path
-can request demand before the image settles. The CPU reference waited for
-settlement. For an isolated GPU-readback candidate, review admission of
-CPU-owned pixels from an independently GPU-authorized bar, keep the DMA
-path outside that permission, and exercise the actual producer and its
-input service. The guest figures do not change the physical Session baseline
-of 496.36 µs/frame.
+A second December 5 comparison exercised real Lom, including its revision 10
+early demand, with both arms using mapped control. A separately authorized
+bar rendered through guest software Vulkan, read back a full 1920×24 panel
+and published CPU-owned pixels. The candidate keeps DMA-BUF outside the frame
+profile. Each workload ran four alternating-order pairs in QEMU.
+
+| Session CPU per completed Lom update | Revision 10 | Revision 13 | Paired saving (95% interval) |
+| --- | ---: | ---: | ---: |
+| Clock driven at 30 Hz, 300 intervals per boot | 887.34 µs | 810.95 µs | 76.39 µs (61.61 to 91.17) |
+| Ordinary clock at 1 Hz, 12 intervals per boot | 5617.08 µs | 6034.89 µs | −417.81 µs (−1863.79 to 1028.18) |
+
+At 30 Hz the Session owner saved 80.92 µs/update. Every pair improved on
+Session CPU. The combined Session and producer interval crossed zero. At 1 Hz
+each interval includes a second of background activity. In separate input
+boots each arm matched all 67 stable panel framebuffer samples and delivered
+workspace clicks through Lom to a committed WM action.
+
+The signed experimental sources are Sophia `a01c4adb4`, Lom `cddb5df` and
+Rust SDK `0c68219`. Receipts are in
+`~/.local/state/t331/lom-mapped-frame-LHqU8FDM/`. Carry this candidate into
+the next available hardware comparison for sustained panel updates. Use the
+same real producer and early-demand control there. The default stays on
+revision 10 and the last physical Session measurement is 496.36 µs/frame.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
