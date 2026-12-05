@@ -1,6 +1,7 @@
 // Bootstrap on the authenticated panel image channel. Each packet carries one fd.
 protocol "sophia_control_ring_v1" api-version=1 byte-order="little" {
     discovery "control-ring-v1" role="bar" shell-revision=10 deadline-ms=2000
+    discovery "control-ring-v1" role="bar" shell-revision=13 permission="experimental-native-frame-transaction" source="owned-ring" deadline-ms=2000
     packet "Offer" magic="Q1OF" bytes=48 rights=1
     packet "Ready" magic="Q1RD" bytes=48 rights=1
     header {

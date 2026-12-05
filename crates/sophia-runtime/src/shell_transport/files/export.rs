@@ -336,7 +336,8 @@ impl ShellFiles {
         self.panel
             && self.image_revision == 10
             && self.owned_current_identity().is_some()
-            && self.capabilities & SHELL_FRAME_CAPABILITY == 0
+            && (self.capabilities & SHELL_FRAME_CAPABILITY == 0
+                || self.submission_revision() == SHELL_FRAME_REVISION)
             && !self.ring_installed
             && self.upgrade.is_none()
     }

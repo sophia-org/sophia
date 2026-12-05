@@ -6,6 +6,11 @@ owned pixel ring. The existing image channel must be ready and bound to the
 assignee. Walking an absent file returns ENOENT and leaves the socket usable.
 The operation grants no image, GPU, or session authority.
 
+On the experimental mapped-frame branch a GPU-denied bar may also discover
+this file after negotiating revision 13 frame transactions and registering its
+owned pixel ring. The same barrier, identity checks, charges and close rules
+apply. The frame startup permission and role selection are still required.
+
 1. Walk and open the file read-only. A one-byte read at offset 0 returns
    ASCII P and starts a two-second monotonic setup deadline. Only one
    upgrade may occupy a connection. Before replying P, the host charges both

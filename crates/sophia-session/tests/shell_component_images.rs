@@ -274,6 +274,8 @@ fn joined_epochs(frame_transactions: bool, terminal_only: bool, revisions: &[(u1
             admitted.send(()).unwrap();
             await_close.recv_timeout(Duration::from_secs(2)).unwrap();
             if key.grant.connection_epoch == 3 {
+                let (kind, body) = peer.walk_reply(81, b"control-ring-v1");
+                assert_eq!((kind, body.as_slice()), (7, 2_u32.to_le_bytes().as_slice()));
                 image_custody::complete_source(
                     &mut peer,
                     &socket,
@@ -281,6 +283,14 @@ fn joined_epochs(frame_transactions: bool, terminal_only: bool, revisions: &[(u1
                     metadata,
                     discovery.channel_generation,
                 );
+                if cfg!(all(
+                    feature = "panel-control-ring",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                )) {
+                    peer.open(81, b"control-ring-v1", 0);
+                }
             }
             completed.send(()).unwrap();
             finished.recv_timeout(Duration::from_secs(2)).unwrap();
