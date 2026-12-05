@@ -192,22 +192,14 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-The last physical 60 Hz comparison measured 635.27 µs/frame for the
-shipping Sophia Session and 345.62 for niri, excluding both producers.
-The frozen trained candidate is ELF `57e78535` from source `97afb33fb`.
-With the managed recorder, physical-package helper binaries and a 60 Hz
-virtual overlay, shipping used 928.63 and the candidate used 647.63
-µs/frame. All eight paired blocks favored the candidate and every measured
-refresh was on time. The last physical numbers above still apply.
-Against trained master in a separate paired guest comparison, the frozen
-bundle saved 41.26 µs/frame (95% interval 6.99 to 75.53).
-On a sustained virtual overlay at 60 Hz it saved 249.30 µs/frame against
-shipping in the five pairs that passed every workload and renderer check.
-On the separate virtual fallback path, five fully hardware-timestamped
-blocks measured 662.46 for trained Sophia and 579.94 for niri. The
-difference there remains unresolved. The physical comparison package
-`pgo-native-Wk4YAh7l` is ready. Details and exceptions follow in the
-December 4 section.
+On December 4 the trained release `57e78535` from source `97afb33fb`
+passed the six-pair physical 60 Hz panel comparison. Session CPU fell
+from 644.47 to 496.54 µs/frame. Including the producer, CPU fell from
+817.98 to 674.08. The earlier physical niri reference was 345.62 for
+the compositor alone. The December 4 run compared the two Sophia releases.
+Merge `0d25e02ad` brought the qualified runtime sources to master. The
+measured saving applies to the bundle built with its training profile.
+Desktop release packaging and activation are separate from source promotion.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
@@ -1111,6 +1103,28 @@ increased by 11.83 (3.72 to 19.93) on the second test. Leave this
 source off the deployment path. Both receipts and the priority and
 FIFO checks are in `morning-owner-p2ecev3J/record-lock/REPORT.md` and
 `morning-owner-p2ecev3J/record-lock-confirm/REPORT.md`.
+
+### December 4 physical result for the trained runtime bundle
+
+Six paired blocks on HDMI-A-2 at 1920×1080 and 60 Hz measured the shipping
+release (`a3533ba1`) and the trained bundle (`57e78535`). Each arm supplied
+2,000 measured frame intervals after warmup. All six pairs favored the bundle
+on both Session and combined CPU.
+
+| Mean CPU, µs/frame | Shipping | Trained bundle | Saving (paired 95% interval) |
+| --- | ---: | ---: | ---: |
+| Session | 644.47 | 496.54 | 147.92 (133.71 to 162.13) |
+| Producer | 173.51 | 177.53 | −4.02 (−7.77 to −0.27) |
+| Combined | 817.98 | 674.08 | 143.90 (132.08 to 155.73) |
+
+Mean fill-to-peer-terminal p99 fell 6.33 µs. The first attempt at the
+last shipping arm had one late CPU-sampler slot. Its 2,000 display intervals
+remained between 16,666 and 16,668 µs. Only that arm was repeated on the
+same boot, with the original executable, workload and acceptance criteria.
+Replaying all twelve accepted captures reproduced the archived rows and
+the passing verdict. The other eleven runs and the rejected control are in
+`pgo-retry-foXc575H`. The final control and comparison are in
+`pgo-last-xtl4d3Dz` under `~/.local/state/t331/`.
 
 ### Metadata broker exit discovery
 
