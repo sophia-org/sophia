@@ -29,7 +29,7 @@ fn sft_is_off_without_one_explicit_supported_native_flag() {
 }
 
 #[test]
-fn sft_requires_an_independent_cpu_bar() {
+fn sft_requires_an_independent_bar_and_explicit_gpu_readback_support() {
     use sophia_config::{ShellComponentConfig, ShellComponentRole, ShellGpuMode};
     let mut bar = ShellComponentConfig {
         id: "bar".into(),
@@ -43,7 +43,10 @@ fn sft_requires_an_independent_cpu_bar() {
     assert!(frame_transactions::validate_selection(&[]).is_err());
     assert!(frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_ok());
     bar.gpu = ShellGpuMode::Direct;
-    assert!(frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_err());
+    assert_eq!(
+        frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_ok(),
+        cfg!(feature = "experimental-native-frame-readback")
+    );
     bar.gpu = ShellGpuMode::Denied;
     bar.role = ShellComponentRole::ApplicationLauncher;
     assert!(frame_transactions::validate_selection(std::slice::from_ref(&bar)).is_err());
