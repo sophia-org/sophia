@@ -302,18 +302,24 @@ workspace clicks through Lom to a committed WM action.
 
 The signed experimental sources are Sophia `a01c4adb4`, Lom `cddb5df` and
 Rust SDK `0c68219`. Receipts are in
-`~/.local/state/t331/lom-mapped-frame-LHqU8FDM/`. Carry this candidate into
-the next available hardware comparison for sustained panel updates. Use the
-same real producer and early-demand control there. The default stays on
-revision 10 and the last physical Session measurement is 496.36 µs/frame.
+`~/.local/state/t331/lom-mapped-frame-LHqU8FDM/`.
 
-The eight-arm hardware comparison is prepared at
-`~/.local/state/t331/lom-hw-frame-Q91vafrp/`. Both arms use the real
-grant-bound Vulkan selector, the same 30 Hz stimulus, and 300 completed
-intervals per capture. All eight tty4 packages passed their user-side
-preflight. A render-node-only preview produced the 1920×24 panel on RADV;
-the physical Session measurement still awaits sudo authentication for tty4.
-The launcher reports the comparison in its terminal.
+The December 5 physical comparison ran the same real Lom workload on RADV.
+All four pairs completed 300 consecutive panel update intervals per arm at
+30 Hz. Savings below are revision 10 minus revision 13.
+
+| CPU per completed panel update | Revision 10 | Revision 13 | Paired saving (95% interval) | Pairs lower on revision 13 |
+| --- | ---: | ---: | ---: | ---: |
+| Session | 691.73 µs | 687.63 µs | 4.10 µs (−65.68 to 73.88) | 2/4 |
+| Session owner thread | 610.09 µs | 602.80 µs | 7.29 µs (−57.50 to 72.08) | 2/4 |
+| Lom | 884.90 µs | 867.17 µs | 17.73 µs (−28.02 to 63.49) | 3/4 |
+| Session and Lom | 1576.63 µs | 1554.80 µs | 21.83 µs (−34.29 to 77.95) | 3/4 |
+
+Keep revision 10 with early demand as the default. On hardware, each interval
+includes both a saving and a regression. Revision 13 remains experimental.
+This comparison had no niri arm. The earlier 496.36 µs/frame physical result
+belongs to a different workload. Raw receipts and the paired reduction are in
+`~/.local/state/t331/lom-hw-frame-Q91vafrp/`.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
