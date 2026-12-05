@@ -199,7 +199,26 @@ from 644.47 to 496.54 µs/frame. Including the producer, CPU fell from
 the compositor alone. The December 4 run compared the two Sophia releases.
 Merge `0d25e02ad` brought the qualified runtime sources to master. The
 measured saving applies to the bundle built with its training profile.
-Desktop release packaging and activation are separate from source promotion.
+Desktop release `niltempus-ca46d3819c510de5a34e` runs the qualified executable.
+
+On December 5 the cumulative candidate `8d37676f8` (trained ELF `c4bf5d28`)
+combined settled DRM card readiness, inline singleton waits and the recorder's
+single checked open. In six balanced three-arm QEMU blocks, whole Session CPU
+fell from 596.69 to 569.83 µs/frame against the installed ELF. The paired
+saving was 26.86 (95% interval 16.76 to 36.97), and Session plus producer
+saved 27.14 (19.80 to 34.47). Readiness alone averaged 608.38. Each arm
+joined all 12,720 generations with zero missed refreshes. Separate checks
+matched 500 full-output CRCs per release and measured a +3 µs mean p99 latency
+shift. Held-out X and quiet-desktop workloads passed once per release.
+The ring replay found no pair proven ready for the first write. The 972
+event reads checked after a waking acknowledgement were still pending on
+their requested offset. The timing comparison kept the existing wire order.
+
+The remaining gate is one physical comparison against the installed trained
+release, before promoting runtime source. Evidence is under
+`~/.local/state/t331/owner-cumulative-spYb6Mxd/REPORT.md`. The twelve arms
+in `~/.local/state/t331/oc-6hvpej2a/` passed offline input verification.
+Both arms pin the host's updated libwacom 2.20.1_1.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
