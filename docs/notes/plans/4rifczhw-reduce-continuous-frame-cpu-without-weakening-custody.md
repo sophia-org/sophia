@@ -307,6 +307,14 @@ the next available hardware comparison for sustained panel updates. Use the
 same real producer and early-demand control there. The default stays on
 revision 10 and the last physical Session measurement is 496.36 µs/frame.
 
+The eight-arm hardware comparison is prepared at
+`~/.local/state/t331/lom-hw-frame-Q91vafrp/`. Both arms use the real
+grant-bound Vulkan selector, the same 30 Hz stimulus, and 300 completed
+intervals per capture. All eight tty4 packages passed their user-side
+preflight. A render-node-only preview produced the 1920×24 panel on RADV;
+the physical Session measurement still awaits sudo authentication for tty4.
+The launcher reports the comparison in its terminal.
+
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks
