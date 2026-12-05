@@ -243,11 +243,31 @@ Two archived 500-frame mapped-ring traces attribute 526 and 625 direct
 peer-to-owner wakes to standalone event reads, versus 8 and 10 to
 standalone ACK writes. Two further QEMU pairs tried deferred event reads
 with the new ACK policy. This reduced owner visits by 1.10 and 0.63 per
-frame, below the requirement of at least one in both pairs. The next
-structural question is whether the installed Lom GPU-readback path can use
-the existing single frame transaction. Lom's prototype at `0b92a7b`
-currently takes a direct CPU renderer. Check image and input ownership
-before transferring that design or its older benchmark figures.
+frame, below the requirement of at least one in both pairs.
+
+On December 5 the installed Sophia binary accepted the reference native
+panel arguments in validation mode and refused the single-frame transaction
+flag at startup. The installed desktop profile gives the Lom panel direct
+GPU access. Even a host built with the experimental feature requires a
+GPU-denied bar. Lom reading its rendered pixels back to CPU memory does
+not change that launch permission.
+
+A device-free 9P probe on the installed source revision `97afb33fb` tested
+the control transport independently. With the owned pixel ring ready, a
+walk to `control-ring-v1` returned one qid for revision 10 and `ENOENT` for
+revision 13. Revision 13 uses image revision 10 internally, but negotiating
+the frame capability excludes that connection from the mapped control ring.
+Changing Lom alone cannot deliver the proposed comparison on the shipping
+transport. The five startup tests and three image-channel tests passed.
+Receipts and the replay patch are in `~/.local/state/t331/lom-sft-admission-dSiVKZcL/`.
+
+The smallest next host experiment would pair ordinary and single-frame
+transactions on mapped control using an already eligible GPU-denied bar.
+First demonstrate a mapped commit, terminal receipt and release, and count
+owner visits per presentation. A saving there would justify reviewing
+GPU-readback panel admission separately before extending the comparison to
+the installed Lom workload. Its older direct-CPU prototype at `0b92a7b`
+does not establish that saving.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
