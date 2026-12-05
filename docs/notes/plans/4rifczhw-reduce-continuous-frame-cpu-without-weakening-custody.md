@@ -321,6 +321,36 @@ This comparison had no niri arm. The earlier 496.36 µs/frame physical result
 belongs to a different workload. Raw receipts and the paired reduction are in
 `~/.local/state/t331/lom-hw-frame-Q91vafrp/`.
 
+**December 5, Lom checksum on mapped revision 10.** Replaying 1,015 owner
+wakes found 972 follow-up reads whose offsets were still pending during the
+ACK visit. The other 43 led to writes. In 565 adjacent same-visit writes
+the first matching availability observation came after the first write.
+These traces established no safely removable owner visit. The producer stage
+replay put packing, conversion and the ring copy at 27–29 µs of thread CPU
+per redraw, versus 147–148 µs for the exact serial checksum.
+
+Two four-pair QEMU comparisons exercised Lom checksum candidate `90c92fb`
+on the 30 Hz mapped revision 10 path with early demand. The first measured
+whole processes. Its combined estimate favored the candidate by 183.75
+µs/update (95% interval −134.86 to 502.37). The second also measured
+Lom's main thread. Its CPU fell from 384.70 to 241.92 µs/update, a saving
+of 142.78 (120.35–165.21), lower in all four pairs. Combined CPU saved
+226.35 (28.01–424.69) in that series. Neither series resolved a Session
+saving. Lom's process includes the software Vulkan driver in both series.
+
+Each pricing boot scored 300 panel intervals. All eight primary boots
+settled at shutdown, and mean p99 inter-presentation spacing was 33.749 ms
+on control and 33.727 ms on the candidate. The candidate matched all 67
+stable framebuffer checks in a separate boot, and a panel click reached
+a committed workspace change. The [ordinary clock and workspace pixel
+replay](../investigations/yhsocuvc-what-prior-art-on-9p-transport-cost-says-about-the-shell-wire.md#t335-damage-update-for-retained-shell-resources)
+records the damage bounds for t335.
+
+Keep the installed producer pin pending the hardware comparison. Guest
+receipts and replays are in `~/.local/state/t331/lom-r10-checksum-6guSXEfX/`.
+The prepared RADV comparison is `~/.local/state/t331/lom-r10-native-d_h03d4n/`.
+Both arms require revision 10. All eight launch preflights passed.
+
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks

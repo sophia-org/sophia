@@ -217,6 +217,14 @@ rate per role from the installed desktop, and either a recorded decision not
 to proceed or the short-circuit landed in both SDKs with the paired
 conformance tests and the pass count per skipped frame recorded.
 
+On December 5, byte comparisons of two saved one-minute Lom clock runs on
+software Vulkan found zero identical updates out of 120. Layout status and
+click handling already avoided rendering while their visible state stayed
+the same. All 1,200 adjacent pairs in the four physical revision 10 control
+windows also had different checksums with the 30 Hz clock stimulus. A
+whole-frame duplicate check would add work on these panel workloads. The
+other shell components and ordinary installed desktop remain open.
+
 ## t335: damage update for retained shell resources
 
 Specify a damage update for a retained shell resource: a sub-rectangle write
@@ -230,6 +238,15 @@ own decision record. Exit: a contract section with the custody and
 retirement rules, paired SDK support, and the panel's steady-state bytes and
 Session passes per frame measured against the full-upload path on the
 installed desktop.
+
+The same two single-panel software captures bound the changed region for
+ordinary redraws. Each panel had 46,080 pixels. The median clock change
+affected 55.5 pixels and fit inside a 63-pixel rectangle. In each run,
+activating the second workspace changed 1,045 pixels within a 1,056-pixel
+rectangle. These are comparisons of the actual upload bytes. They establish
+the spatial opportunity for this scene. They do not price producing the
+rectangle or preserving the rest of the image. The replay and its inputs are
+identified in `~/.local/state/t331/lom-r10-checksum-6guSXEfX/damage.py`.
 
 ## Connections
 
