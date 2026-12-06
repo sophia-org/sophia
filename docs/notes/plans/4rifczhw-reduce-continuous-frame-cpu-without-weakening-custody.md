@@ -348,8 +348,13 @@ records the damage bounds for t335.
 
 Keep the installed producer pin pending the hardware comparison. Guest
 receipts and replays are in `~/.local/state/t331/lom-r10-checksum-6guSXEfX/`.
-The prepared RADV comparison is `~/.local/state/t331/lom-r10-native-d_h03d4n/`.
-Both arms require revision 10. All eight launch preflights passed.
+The first RADV package (`lom-r10-native-d_h03d4n`) stopped before timing.
+The generated desktop profile was group-writable, so Session refused it
+with `Io(UnsafeMode)`. The launcher restored tty4. The corrected package
+at `~/.local/state/t331/lom-r10-native-3yjmo_xf/` creates private profiles
+and checks each arm with Session's argument validator before requesting
+sudo. Both revision 10 binary hashes and the arm order match the first
+package. All eight parser checks and launcher preflights passed.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
