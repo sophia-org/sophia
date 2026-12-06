@@ -192,6 +192,23 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 6, delivering a pending journal read earlier.** Keep the current
+reply order. On experimental branch `4f38346ad` the mapped server retried
+pending reads immediately after processing incoming requests. A functional
+guest added a 59-byte read reply on 360 of 2,339 retries across 360 frames.
+Although the local submission fixture saved 1.29 µs in combined CPU
+(95% interval 0.09–2.49), the full 60 Hz guest panel cost more in every
+one of six paired blocks.
+
+With the same trained host and producer, Session CPU rose from 570.22
+to 602.14 µs per presented frame. The owner cost 27.46 µs more. Combined
+CPU rose from 733.01 to 757.24, a paired increase of 24.23 µs (2.37–46.08).
+Wire-only wakeups averaged 8.34 per frame on both arms. All 24,000 measured
+refresh intervals met cadence, and replay reproduced the result. This
+candidate did not qualify for physical timing. The installed 60 Hz Session
+reference remains 496.36 µs/frame. The experiment and receipts are in
+`~/.local/state/t331/ready-reply-UgVRvXBK/REPORT.md`.
+
 **December 5, qualified notification handoff.** Keep the socket notification
 on the shipping shared ring. A Session-owned pair of one-way pipes cost
 14.24 µs more per submission in the matched SDK exchange (95% interval
