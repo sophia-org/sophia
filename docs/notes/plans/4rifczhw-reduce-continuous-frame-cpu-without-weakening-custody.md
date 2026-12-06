@@ -223,11 +223,34 @@ mode the dump began after the final sampler bracket. The initial guest images
 had a group-writable helper directory and failed authentication before any
 frames. Packaging the guest directories with umask 022 fixed startup.
 
-Hardware package `~/.local/state/t331/jr-j0IY6hvh/` compares streaming,
-deferred and niri across all six arm orders. Its preflight and archived replay
-passed. The physical result is pending. Price the logging difference before
-assigning the remaining producer gap to SDK or pixel work. This changes the
-benchmark peer only.
+Hardware package `~/.local/state/t331/jr-j0IY6hvh/` completed all six
+orders of streaming Sophia, deferred Sophia and niri. Replay verified the
+18 raw arms and the six dump timestamps against their final sampler brackets.
+CPU per presented frame, in microseconds:
+
+| Panel | Compositor | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Sophia streaming | 491.80 | 178.50 | 670.30 |
+| Sophia deferred | 485.75 | 170.32 | 656.07 |
+| niri | 359.70 | 41.25 | 400.95 |
+
+Deferral saved the benchmark producer 8.17 µs/frame (paired 95% interval
+1.79–14.56), about 6% of its original 137.24 µs excess in this campaign.
+The combined saving of 14.22 had an interval of −8.50 to 36.94.
+With deferral, the producer gap was 129.07 (121.03–137.11) and the
+compositor gap was 126.05 (99.22–152.87). Their paired difference was
+3.03 (−18.59 to 24.65). The combined gap was 255.12 (221.93–288.30).
+The deferred peer still emitted one preparation diagnostic on stderr per
+frame. In a separate QEMU boot, 268 of 523 on-CPU stacks included the SDK's
+poll_io, 89 included the ring notification reader, 85 the CPU fill and 30
+the preparation diagnostic. Sites overlap. A second guest traced 12,075
+notification reads across 479 presentations. Of those, 7,871 returned
+EAGAIN. Only 31 consecutive empty pairs occurred inside a single SDK drive,
+so collapsing repeated empty reads within one drive has little reach.
+Investigate carrying actual socket readiness across service calls. Lom also
+services the SDK after renderer and timer wakes. Closing the peer must still
+be observed and buffered replies settled. See producer-findings.md in the
+hardware package. No shipping change is priced by these runs.
 
 **December 6, candidate submission acknowledgments.** Keep the revision 10
 receipt. The submit write reply gives the tagged byte count. The journal's
