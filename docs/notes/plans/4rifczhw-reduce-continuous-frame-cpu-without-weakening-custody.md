@@ -192,6 +192,35 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 5, owner servicing and ring notifications.** The next candidate
+is a pair of one-way pipes to notify a reader of existing shared-ring data
+or credit. The trained release previously placed 94 of 104 ring-writer
+samples on its one-byte socket notification. In the Rust Session transport
+and SDK submission fixture, two pipes reduced combined CPU from 186.76
+to 172.38 µs/exchange. All 24 pairs improved, with a paired saving of
+14.38 µs (95% interval 12.20 to 16.57). The owner saved 6.83 and the peer
+7.55. The fixture retained final payloads, detected disconnects and returned
+all descriptors. The pair used six live descriptors versus four. Its setup
+prearranged them inside one process and timing ended at candidate submission.
+
+Next, test a Session-owned descriptor handoff scoped to the admitted
+connection, descriptor limits, peer exit and compatibility with the
+existing socket notification. Price the two carriers through kernel
+presentation with the same trained Session and early-demand producer.
+A qualifying result warrants one physical comparison with shipping and niri.
+
+Keep scheduler candidate `1d829c6a1` on its branch. It reduced scheduler
+starts from 18.20 to 6.89 per frame in a guest while retaining the retirement
+path. Six paired 60 Hz runs measured a Session saving of 3.99 µs/frame
+(−16.97 to 24.95) and a combined saving of 6.35 (−18.21 to 30.91).
+Every measured refresh met cadence, all 500 virtual KMS CRCs matched and
+mean p99 latency moved by −2.5 µs. The CPU intervals crossed zero, so the
+prepared physical comparison stayed idle. A separate replay of 8,000
+console records saved 1.16 µs/frame on a null sink and 2.45 on a cached
+file while reproducing every byte. The latest installed 60 Hz Session
+measurement remains 496.36 µs/frame. Evidence, source pins and replay
+instructions are in `~/.local/state/t331/owner-visit-log-qpRimBRb/REPORT.md`.
+
 On December 4 the trained release `57e78535` from source `97afb33fb`
 passed the six-pair physical 60 Hz panel comparison. Session CPU fell
 from 644.47 to 496.54 µs/frame. Including the producer, CPU fell from
