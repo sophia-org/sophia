@@ -371,14 +371,17 @@ This is a 17.0% reduction in producer CPU and a 9.3% reduction in combined
 CPU on the sustained workload. The result supports promoting Lom `90c92fb`
 with revision 10 early demand. The Session difference remains unresolved.
 Lom master fast-forwarded to `90c92fb`. Desktop integration `47b2ee4`
-pins that source. Staged release `niltempus-5a3f34fda99fc7260041` contains
+pins that source. Release `niltempus-5a3f34fda99fc7260041` contains
 the production Nix build. File-by-file comparison with the installed release
 found one changed executable, Lom. The trained Sophia executable retained
 SHA-256 `57e7853579807c090ed7eea67b9e3ec82c3ddcf6229c24a4f9f1a4bb236f689f`.
 Package checksums, the profile with paths resolved into the staged release,
 and the packaged policy checks passed. The physical price above used the
-benchmark build. The production package awaits privileged activation and
-login. Its launcher and verification are in
+benchmark build. The production release is installed and selected, with
+`niltempus-ca46d3819c510de5a34e` retained for rollback. The installed
+files, executable hashes, profile and policy checks passed. The seat was
+at the greeter during verification; the live panel check awaits login.
+The launcher and installation receipt are in
 `~/.local/state/t331/lom-qualified-1aQfaOwH/`.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
