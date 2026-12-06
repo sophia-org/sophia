@@ -192,6 +192,25 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 6, candidate submission acknowledgments.** Keep the revision 10
+receipt. The submit write reply gives the tagged byte count. The journal's
+Submitted record identifies the submission and candidate kind, settles custody
+if it arrives first, and supplies the sequence that unlocks the reusable
+writer through a cumulative ACK. Presentation and resource release come later.
+The Rust and C SDKs both depend on this distinction.
+
+Host experiment `a7fce0c47` kept both records and gave a pending event reader
+room to receive Submitted with the first candidate outcome during the existing
+owner visit. Short readers could still take the receipt alone. The installed
+binary and both modes of the prototype each sent 3,594 journal read replies
+over 599 presented frames in separate QEMU traces. Every candidate receipt
+occupied its own reply. In two uninstrumented AB/BA pairs, Session and producer
+together cost 923.22 µs/frame on control and 924.09 on the prototype. The
+paired differences had opposite signs. All 8,000 measured intervals met
+cadence. No physical comparison qualified. The prototype stays off master. The typed captures,
+reducer and CPU observations are in
+`~/.local/state/t331/submit-exchange-pZT27ISc/REPORT.md`.
+
 **December 6, delivering a pending journal read earlier.** Keep the current
 reply order. On experimental branch `4f38346ad` the mapped server retried
 pending reads immediately after processing incoming requests. A functional
