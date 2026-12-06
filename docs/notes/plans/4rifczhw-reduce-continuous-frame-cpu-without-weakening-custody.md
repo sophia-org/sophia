@@ -384,6 +384,44 @@ tty7, the running Session and its Lom descendant both matched the qualified
 release by executable path and SHA-256. The launch and live receipts are in
 `~/.local/state/t331/lom-qualified-1aQfaOwH/`.
 
+The December 5 caller replay found 95 socket-send samples among 135 trained
+owner mapped-ring samples and 44 among 62 in the older physical capture. The
+saved readiness trace still gives no earlier proof for the 565 second replies
+in question. Trace formatting or its sink appears in 44 of 93 trained scanout
+preparation samples and 18 of 72 physical ones. The existing one-output
+admission scratch change measured 0.41 µs per visit in isolation. These
+results do not identify a new removable wire turn or price a change to logging.
+
+Lom candidate `cb49903` keeps revision 10, early demand and the full-image
+checksum. For an opaque 1920×24 scale-one top panel with a change confined to
+the end group, it rasterizes at the original coordinates and reads back only
+the last 640 columns. A single producer-private full-image baseline supplies
+the other pixels. Across twelve pairs, 588 worker outputs matched ordinary
+full GPU rendering, including workspace changes. Separate controls covered
+output, allocation, grant and scale changes and popouts. QEMU matched 69
+stable scanout samples and confirmed committed workspace input. An earlier
+attempt that translated the scene into a smaller target changed glyph
+antialiasing and failed byte parity. Its timings are excluded.
+
+Four alternating QEMU pairs at 30 updates/s gave the following CPU per
+completed panel update. Each boot supplied all 301 presentation markers and
+rendered checksums across its 300 measured intervals and settled on exit.
+
+| Process | Full readback | Right-third readback | Paired saving in µs/update (95% interval) |
+| --- | ---: | ---: | ---: |
+| Lom | 3336.29 | 3239.23 | 97.06 (48.83 to 145.29) |
+| Sophia Session | 868.47 | 873.32 | −4.85 (−25.52 to 15.83) |
+| Session and Lom | 4204.76 | 4112.55 | 92.21 (62.11 to 122.31) |
+
+Mean p99 presentation spacing was 33.789 versus 33.728 ms. The isolated
+render worker showed no resolved CPU change. Whole-process QEMU pricing includes
+the software Vulkan driver. The RADV package passed all eight argument
+checks, input hashes and reducer replays. The live-seat guard refused takeover
+while the desktop was active. Keep the candidate on its branch pending a
+physical comparison. The guest report is in
+`~/.local/state/t331/lom-gpu-strip-MNSJgDnp/RESULT.md` and the sealed
+launcher is `~/.local/state/t331/lom-strip-native-47mqhezh/start`.
+
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
 producers used 184.13 and 41.27 respectively. The existing Session stacks
