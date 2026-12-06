@@ -268,6 +268,14 @@ With no credit notification due, the final read and subsequent disconnect
 were both observed. The fixture and the two guest traces are indexed in
 `~/.local/state/t331/wakeclass-rXBGEUu8/RESULT.md`. No SDK runtime or desktop pin changed.
 
+The final-read fix is verified on local SDK branches, Rust `6248249` and C
+`c51743a`. The negotiated Rust 9P pipeline delivers a complete final reply
+and rejects a truncated frame. The C shell delivers its final allocation
+event before reporting disconnect. Both also drain committed input when
+the peer closes with an unread socket hint. See
+`~/.local/state/t331/final-read-F6ty7ldQ/RESULT.md` for the regression
+receipts and SDK gates. Desktop pin adoption is pending.
+
 **December 6, candidate submission acknowledgments.** Keep the revision 10
 receipt. The submit write reply gives the tagged byte count. The journal's
 Submitted record identifies the submission and candidate kind, settles custody
