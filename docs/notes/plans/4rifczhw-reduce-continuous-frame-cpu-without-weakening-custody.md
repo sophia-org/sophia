@@ -192,6 +192,27 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 6, shipping Sophia and niri on the same hardware.** Six alternating
+pairs on one boot used the same HDMI-A-2 output at 60 Hz and a changing
+1920×24 panel. Each run scored 2,000 consecutive presentation intervals.
+All 24,000 intervals met cadence. Replaying the twelve raw captures reproduced
+the paired results exactly.
+
+| CPU per presented frame (µs) | Sophia | niri | Sophia minus niri (paired 95% interval) |
+| --- | ---: | ---: | ---: |
+| Compositor process | 488.58 | 362.47 | 126.11 (100.62–151.60) |
+| Panel producer | 177.72 | 41.52 | 136.20 (132.42–139.97) |
+| Combined | 666.30 | 403.99 | 262.31 (236.03–288.59) |
+
+This is the current physical reference for the continuous CPU panel. Sophia's
+producer uses the revision 10 owned ring with early demand. Niri's producer
+is the Wayland reference panel. These process totals locate the gap on both
+sides of the connection. They do not isolate the cost of a protocol or measure
+Lom's ordinary clock workload. The first Sophia capture is in
+`~/.local/state/t331/sn-7oC5SoDk/b1/`. Its CPU sampler skipped three ticks
+before scoring and none within the scored window or its brackets. The remaining
+captures and paired result are in `~/.local/state/t331/sr-Q6joAXZU/`.
+
 **December 6, candidate submission acknowledgments.** Keep the revision 10
 receipt. The submit write reply gives the tagged byte count. The journal's
 Submitted record identifies the submission and candidate kind, settles custody
