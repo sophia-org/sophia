@@ -192,6 +192,25 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 6, mapped frame commits against early demand.** Four QEMU pairs
+used the same freshly trained release Session and the same deferred-journal
+CPU peer. Revision 10 submitted demand before observing image acceptance.
+Revision 13 combined the frame commit and predecessor retirement. CPU per
+presented frame fell from 618.81 to 557.80 µs for Session and from 166.63
+to 135.38 µs for the producer. The combined saving was 92.26 µs (paired
+95% interval 77.24–107.28). All four pairs improved and met cadence.
+Separate proof runs matched 77 and 76 stable virtual KMS pixel observations,
+respectively, with all 599 predecessors released on each arm. The original
+guest attempt exposed an idle-credit expiry while the peer delayed closing
+its frame stream. All reported pairs used the corrected close order.
+
+Source pins, guest receipts and the isolated native fill-loop comparison
+are in `~/.local/state/t331/r13-early-uKLIBcLK/RESULT.md`. The next
+physical gate is the six-block Sophia revision 10, revision 13 and niri
+comparison in `~/.local/state/t331/r13-native-fW8sDpgp/`. The installed
+desktop and the measured shipping hardware reference below remain the basis
+for release decisions.
+
 **December 6, shipping Sophia and niri on the same hardware.** Six alternating
 pairs on one boot used the same HDMI-A-2 output at 60 Hz and a changing
 1920×24 panel. Each run scored 2,000 consecutive presentation intervals.
