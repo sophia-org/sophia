@@ -213,6 +213,22 @@ Lom's ordinary clock workload. The first Sophia capture is in
 before scoring and none within the scored window or its brackets. The remaining
 captures and paired result are in `~/.local/state/t331/sr-Q6joAXZU/`.
 
+**December 6, pricing the producer journal.** The integration benchmark peer
+at `b078574` can keep its six per-frame events as typed records and write
+the original JSON after sampling. Runner `5f0b8ff` admits the mode for the
+counted CPU ring workload. Both modes ran with the same peer and host in QEMU.
+Each joined 2,120 presentations with 2,119 explicit predecessor retirements
+and releases. All 2,000 scored intervals in each run met cadence. In deferred
+mode the dump began after the final sampler bracket. The initial guest images
+had a group-writable helper directory and failed authentication before any
+frames. Packaging the guest directories with umask 022 fixed startup.
+
+Hardware package `~/.local/state/t331/jr-j0IY6hvh/` compares streaming,
+deferred and niri across all six arm orders. Its preflight and archived replay
+passed. The physical result is pending. Price the logging difference before
+assigning the remaining producer gap to SDK or pixel work. This changes the
+benchmark peer only.
+
 **December 6, candidate submission acknowledgments.** Keep the revision 10
 receipt. The submit write reply gives the tagged byte count. The journal's
 Submitted record identifies the submission and candidate kind, settles custody
