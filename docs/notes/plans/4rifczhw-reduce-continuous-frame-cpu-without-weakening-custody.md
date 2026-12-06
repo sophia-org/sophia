@@ -192,8 +192,29 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 5, owner servicing and ring notifications.** The next candidate
-is a pair of one-way pipes to notify a reader of existing shared-ring data
+**December 5, qualified notification handoff.** Keep the socket notification
+on the shipping shared ring. A Session-owned pair of one-way pipes cost
+14.24 µs more per submission in the matched SDK exchange (95% interval
+11.39–17.10). All 24 pairs favored the socket. The experimental carrier
+retained the authenticated socket for disconnects and protected callers
+from a broken pipe. A separate QEMU process check verified one shared
+pipe in each direction and 360 completed presentations. The CPU result
+stopped the physical comparison. The latest physical Session measurement
+remains 496.36 µs/frame.
+
+In a separate 599-frame trace of the shipping executable, 2,983 pairs
+of socket notifications carried a 9P write reply followed by a read
+reply in the same owner visit. At the first write the complete encoded
+queue contained only the bytes being sent. Batching bytes already
+queued for delivery offers no saving for these pairs. Whether a pending
+read could produce its reply earlier is a separate question. Preserve
+prompt delivery of a lone write reply and all existing admission checks.
+Evidence and replay scripts are in
+`~/.local/state/t331/pipe-handoff-A2495gzR/REPORT.md`. Source prototypes
+are Sophia `22f02d818` and Rust SDK `6eb9313`.
+
+**Earlier December 5, owner servicing and ring notifications.** The initial candidate
+was a pair of one-way pipes to notify a reader of existing shared-ring data
 or credit. The trained release previously placed 94 of 104 ring-writer
 samples on its one-byte socket notification. In the Rust Session transport
 and SDK submission fixture, two pipes reduced combined CPU from 186.76
@@ -203,11 +224,7 @@ to 172.38 µs/exchange. All 24 pairs improved, with a paired saving of
 all descriptors. The pair used six live descriptors versus four. Its setup
 prearranged them inside one process and timing ended at candidate submission.
 
-Next, test a Session-owned descriptor handoff scoped to the admitted
-connection, descriptor limits, peer exit and compatibility with the
-existing socket notification. Price the two carriers through kernel
-presentation with the same trained Session and early-demand producer.
-A qualifying result warrants one physical comparison with shipping and niri.
+That fixture motivated the independent handoff and CPU comparison above.
 
 Keep scheduler candidate `1d829c6a1` on its branch. It reduced scheduler
 starts from 18.20 to 6.89 per frame in a guest while retaining the retirement
