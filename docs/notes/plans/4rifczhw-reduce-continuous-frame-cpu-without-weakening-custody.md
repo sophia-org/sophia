@@ -252,6 +252,22 @@ services the SDK after renderer and timer wakes. Closing the peer must still
 be observed and buffered replies settled. See producer-findings.md in the
 hardware package. No shipping change is priced by these runs.
 
+**December 6, socket readiness after a producer wait.** In the deferred
+benchmark guest all 2,663 kernel waits returned readable on the first
+descriptor. It was the real bell on 2,635 waits. Across 479 presentations,
+none of 7,212 empty hint reads qualified for omission on the basis of a
+quiet bell at the preceding wait. Park this change for the continuous panel.
+The installed Lom executable on a virtual CPU-rendered clock panel had
+40 eligible empty reads across 20 redraws, one timer and one renderer wake
+per redraw. There is no hardware CPU price for these calls.
+
+The boundary fixture on the pinned SDK also exposed a pre-existing final-read
+error. A peer filled the ring, armed for writable credit, then closed. The
+reader copied its bytes but reported BrokenPipe when returning credit.
+With no credit notification due, the final read and subsequent disconnect
+were both observed. The fixture and the two guest traces are indexed in
+`~/.local/state/t331/wakeclass-rXBGEUu8/RESULT.md`. No SDK runtime or desktop pin changed.
+
 **December 6, candidate submission acknowledgments.** Keep the revision 10
 receipt. The submit write reply gives the tagged byte count. The journal's
 Submitted record identifies the submission and candidate kind, settles custody
