@@ -379,9 +379,9 @@ Package checksums, the profile with paths resolved into the staged release,
 and the packaged policy checks passed. The physical price above used the
 benchmark build. The production release is installed and selected, with
 `niltempus-ca46d3819c510de5a34e` retained for rollback. The installed
-files, executable hashes, profile and policy checks passed. The seat was
-at the greeter during verification; the live panel check awaits login.
-The launcher and installation receipt are in
+files, executable hashes, profile and policy checks passed. After login on
+tty7, the running Session and its Lom descendant both matched the qualified
+release by executable path and SHA-256. The launch and live receipts are in
 `~/.local/state/t331/lom-qualified-1aQfaOwH/`.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
