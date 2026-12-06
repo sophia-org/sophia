@@ -416,11 +416,21 @@ rendered checksums across its 300 measured intervals and settled on exit.
 Mean p99 presentation spacing was 33.789 versus 33.728 ms. The isolated
 render worker showed no resolved CPU change. Whole-process QEMU pricing includes
 the software Vulkan driver. The RADV package passed all eight argument
-checks, input hashes and reducer replays. The live-seat guard refused takeover
-while the desktop was active. Keep the candidate on its branch pending a
-physical comparison. The guest report is in
-`~/.local/state/t331/lom-gpu-strip-MNSJgDnp/RESULT.md` and the sealed
-launcher is `~/.local/state/t331/lom-strip-native-47mqhezh/start`.
+checks, input hashes and reducer replays. The guest receipts are in
+`~/.local/state/t331/lom-gpu-strip-MNSJgDnp/RESULT.md`.
+
+The December 5 physical RADV comparison supports keeping Lom `90c92fb`
+in the desktop release. At 30 panel updates/s, full readback averaged
+1441.53 µs/update for Session and Lom together. Right-third readback
+averaged 1474.39. The paired saving was −32.86 µs/update (95% interval
+−126.10 to 60.38), with two of four pairs favoring the candidate.
+Lom alone went from 722.25 to 736.09, and Session from 719.27 to 738.30.
+The hardware measurements establish neither a saving nor a regression.
+Replaying the raw clocks reproduced all eight arm results and the paired
+summary. Every arm supplied all 301 presentation markers and full-image
+checksum receipts across the 300 measured intervals, settled its resources
+and cleared tty4. Keep `cb49903` on the experiment branch. The physical
+receipts are in `~/.local/state/t331/lom-strip-native-47mqhezh/`.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
