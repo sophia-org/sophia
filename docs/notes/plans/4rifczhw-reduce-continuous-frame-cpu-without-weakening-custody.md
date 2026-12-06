@@ -346,8 +346,7 @@ a committed workspace change. The [ordinary clock and workspace pixel
 replay](../investigations/yhsocuvc-what-prior-art-on-9p-transport-cost-says-about-the-shell-wire.md#t335-damage-update-for-retained-shell-resources)
 records the damage bounds for t335.
 
-Keep the installed producer pin pending the hardware comparison. Guest
-receipts and replays are in `~/.local/state/t331/lom-r10-checksum-6guSXEfX/`.
+Guest receipts and replays are in `~/.local/state/t331/lom-r10-checksum-6guSXEfX/`.
 The first RADV package (`lom-r10-native-d_h03d4n`) stopped before timing.
 The generated desktop profile was group-writable, so Session refused it
 with `Io(UnsafeMode)`. The launcher restored tty4. The corrected package
@@ -355,6 +354,23 @@ at `~/.local/state/t331/lom-r10-native-3yjmo_xf/` creates private profiles
 and checks each arm with Session's argument validator before requesting
 sudo. Both revision 10 binary hashes and the arm order match the first
 package. All eight parser checks and launcher preflights passed.
+
+The corrected RADV run qualified the Lom checksum change for integration.
+All four pairs favored it on both Lom and combined CPU. The 1920×24 panel
+updated at 30 Hz on a 60 Hz output. Every run recorded 300 consecutive
+update intervals, settled its resources and restored tty4. Replaying the
+raw process clocks and presentation markers reproduced all eight results.
+
+| CPU per completed panel update | Serial checksum | Exact block checksum | Paired saving (95% interval) |
+| --- | ---: | ---: | ---: |
+| Lom | 882.93 µs | 732.84 µs | 150.09 µs (94.41 to 205.77) |
+| Sophia Session | 709.66 µs | 711.18 µs | −1.52 µs (−79.67 to 76.64) |
+| Session and Lom | 1592.59 µs | 1444.02 µs | 148.57 µs (28.27 to 268.87) |
+
+This is a 17.0% reduction in producer CPU and a 9.3% reduction in combined
+CPU on the sustained workload. The result supports promoting Lom `90c92fb`
+with revision 10 early demand. The Session difference remains unresolved.
+Deployment and a new comparison with niri are outside this receipt.
 
 The November 30 paired run put the shipping Session at 743.20 µs per presented
 frame and the niri server at 351.03 on the same changing panel. Their
