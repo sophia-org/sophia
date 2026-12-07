@@ -205,11 +205,33 @@ guest attempt exposed an idle-credit expiry while the peer delayed closing
 its frame stream. All reported pairs used the corrected close order.
 
 Source pins, guest receipts and the isolated native fill-loop comparison
-are in `~/.local/state/t331/r13-early-uKLIBcLK/RESULT.md`. The next
-physical gate is the six-block Sophia revision 10, revision 13 and niri
-comparison in `~/.local/state/t331/r13-native-fW8sDpgp/`. The installed
-desktop and the measured shipping hardware reference below remain the basis
-for release decisions.
+are in `~/.local/state/t331/r13-early-uKLIBcLK/RESULT.md`.
+
+**December 6, physical result against early demand and niri.** All six
+balanced blocks completed on HDMI-A-2 at 60 Hz. CPU per presented frame
+for the changing 1920×24 CPU reference panel was:
+
+| Arm | Compositor or Session | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Sophia revision 10, early demand | 480.03 µs | 163.33 µs | 643.36 µs |
+| Sophia revision 13, frame transaction | 454.41 µs | 130.62 µs | 585.03 µs |
+| niri | 353.08 µs | 40.19 µs | 393.26 µs |
+
+Combined CPU fell in all six pairs, by 58.33 µs/frame on average (paired
+95% interval 21.06–95.60). The producer saved 32.71 µs (21.42–44.01).
+The Session estimate was 25.61 µs (−1.61–52.84). Owner passes fell from
+10.30 to 9.00 per frame and wire wakes from 8.75 to 7.06. Mean paired
+fill-to-presented p99 increased by 28.33 µs, within the 50 µs allowance.
+Revision 13 closed 23.3% of the matched combined gap. The remaining gap
+was 191.77 µs/frame (157.56–225.97).
+
+The corrected checker replayed the first control from its original raw
+capture. Recomputing the 18 rows from the run receipts reproduced all paired
+CPU intervals and the latency result. See
+`~/.local/state/t331/r13-resume-8dj7Bmk1/{result.json,RECOVERY.md}`.
+This qualifies revision 13 for the CPU reference workload. The separate
+30 Hz physical Lom comparison below still has an inconclusive combined
+result. The reference producer's pixel fill is the next isolated target.
 
 **December 6, shipping Sophia and niri on the same hardware.** Six alternating
 pairs on one boot used the same HDMI-A-2 output at 60 Hz and a changing
