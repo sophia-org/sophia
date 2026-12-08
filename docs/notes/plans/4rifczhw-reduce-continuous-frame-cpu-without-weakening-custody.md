@@ -219,6 +219,13 @@ a host-isolated comparison, reserve both physical cores or run on a
 dedicated idle host. The physical reference remains 558.49 µs/frame.
 Receipts and reducers are in `~/.local/state/t331/lean-workers-3xXRNr37/`.
 
+The reserved-core launcher is `~/.local/state/t331/lean-reserved-pGuDtihv/start`.
+It reserves both SMT sibling pairs on crunch (6/22 and 7/23), runs the same
+eight QEMU arms as the invoking user, verifies exclusive membership during
+sampling and restores the host cpuset settings. A kernel rehearsal exercised
+success, child failure with a surviving descendant and restoration with
+cpuset already enabled. Host qualification requires the new run receipts.
+
 **December 7, lean frame receipts on the bulk-fill producer.** Keep ordinary
 revision 13 as the CPU reference. Both QEMU proof runs presented all 600
 frames, released all 599 predecessors and matched all 76 stable virtual KMS
