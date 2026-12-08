@@ -192,6 +192,25 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 7, physical bulk-fill qualification.** The revision 13 CPU
+reference panel at 1920×24 and 60 Hz used 558.49 µs of combined CPU per
+presented frame, down from 590.91 with the previous fill. All six pairs
+favored the bulk fill for both producer and combined CPU.
+
+| CPU per presented frame | Previous fill | Bulk fill | Paired saving (95% interval) |
+| --- | ---: | ---: | ---: |
+| Session | 460.27 µs | 452.54 µs | 7.72 µs (−6.04 to 21.49) |
+| Producer | 130.64 µs | 105.95 µs | 24.69 µs (19.73 to 29.65) |
+| Combined | 590.91 µs | 558.49 µs | 32.41 µs (18.75 to 46.08) |
+
+The mean paired fill-to-presentation p99 increased by 0.17 µs. All twelve
+runs passed postflight on HDMI-A-2. Replaying the 24,000 scored presentation
+intervals reproduced all twelve CPU rows and the aggregate. The qualified
+fill is on integration master at `9a5981b`. Live Lom remains on revision 10.
+The earlier niri reference was 393.26 µs/frame. This comparison held Sophia
+Session fixed on both arms and measured only the fill change. Receipts are
+in `~/.local/state/t331/fill-hw-5itsqn52/`.
+
 **December 7, revision 13 integration and CPU fill.** The Rust and C SDK
 master branches carry the measured protocol at `7760c34` and `606d31f`.
 Host negotiation at `38128a69d` passed the mapped and fallback tests. The
