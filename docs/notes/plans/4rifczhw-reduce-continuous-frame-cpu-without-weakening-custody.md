@@ -192,6 +192,44 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 7, revision 13 integration and CPU fill.** The Rust and C SDK
+master branches carry the measured protocol at `7760c34` and `606d31f`.
+Host negotiation at `38128a69d` passed the mapped and fallback tests. The
+CPU reference producer's default-feature and explicit revision 10 builds
+both passed against that host. Live Lom remains on revision 10.
+
+For the same revision 13 producer, filling the panel with repeated
+four-byte BGRA pixels reduced the isolated loop from 18.97 to 2.38 µs.
+In four alternating QEMU pairs producer CPU fell from 141.71 to 116.38
+µs/presented frame, a paired saving of 25.34 µs (95% interval 21.07–29.61).
+Both pixel proofs matched all 77 stable samples. The combined CPU interval
+was −112.25 to 233.89 µs. A physical comparison of the two fills is still
+needed to update the hardware result below.
+
+Two further guest traces each covered 300 frames. The first found 387
+wire-only owner visits with no mapped bytes read or written. In the second,
+all 265 such visits consumed between one and three socket notification bytes.
+Skipping those visits outright would leave the socket readable. A third trace
+matched all 2,185 sent and drained notification bytes. For 182 of 205
+notification-only visits, the peer had already sent every byte before the
+preceding visit's last payload transfer. Timing was ambiguous for the other
+23. A device-free regression reproduced the extra wake. A candidate drains
+the socket while serving rediscovered mapped bytes, passes the regression
+and the 9P suite, and still observes peer closure. It adds a nonblocking
+socket read on the local-ready path.
+
+Four alternating QEMU pairs priced that change with identical revision 13
+producers and per-build profile training on the same two workloads. Owner
+visits fell from 8.26 to 7.32 per frame in every pair. Owner CPU moved
+from 433.38 to 432.18 µs/frame (paired saving 1.20, 95% interval −33.77
+to 36.17). Combined CPU saved 0.18 µs/frame (−20.15 to 20.52). Mean
+fill-to-presentation p99 increased by 39.5 µs. All arms met cadence and
+both pixel proofs matched 77 stable samples. Keep the existing wake behavior.
+The next physical comparison is the producer fill, with the same host on
+both arms. Its checker reproduced all six archived revision 13 hardware
+rows exactly. Receipts and reducers are in
+`~/.local/state/t331/r13-land-g1aWs08T/`.
+
 **December 6, mapped frame commits against early demand.** Four QEMU pairs
 used the same freshly trained release Session and the same deferred-journal
 CPU peer. Revision 10 submitted demand before observing image acceptance.
