@@ -192,6 +192,39 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 7, lean frame receipts on the bulk-fill producer.** Keep ordinary
+revision 13 as the CPU reference. Both QEMU proof runs presented all 600
+frames, released all 599 predecessors and matched all 76 stable virtual KMS
+pixel samples. Lean suppressed all 600 Prepared records. In four uninstrumented
+pairs it reduced producer CPU by 52.06 µs/frame (paired 95% interval 40.97 to
+63.15) and Session owner CPU by 135.89 µs/frame (87.42 to 184.35).
+
+The combined result failed qualification. The first three pairs saved
+179–239 µs/frame. In pair four lean cost 1,445.97 µs/frame more, only 454
+of 500 producer intervals met the cadence tolerance (475 required), and
+fill-to-presentation p99 reached 21.42 ms. Across all four pairs the mean
+combined saving was −203.73 µs/frame (−1,522.10 to 1,114.64). In the
+fourth lean run other Session threads consumed 1,727 µs/frame, up from
+133–151 in the first three. Repaint area held steady and service-deadline
+wakes rose from zero to 359 in the 300-frame counter window. The next lean
+diagnostic needs per-thread CPU and worker completion timing during that
+excursion. The prepared hardware comparison stays on hold.
+
+Separate 300-frame guest traces of ordinary revision 13 found 98 of 281
+owner CPU samples in component transport polling, including overlapping
+work in the wire service and custody checks. Native service appeared on
+21 stacks, five of which included retained projection queuing. Of 107.14 MB
+copied by observed owner-thread libc calls, the owner-loop closure accounted
+for 16.86 MB, native service for 12.25 MB and the owner wake receive path
+for 8.64 MB. The largest individual copy was 16 KiB. Repeated stack and
+service-record moves warrant inspection before changing image custody.
+Inlined copies, kernel transfers and other threads are outside this trace.
+The two diagnostics ran separately from the comparison.
+
+Receipts, reducers and the predeclared rule are under
+`~/.local/state/t331/lean-bulk-fxyAXS0x/`. The benchmark-runner change is
+on `bench/mapped-lean-bulk` at `7405ee8`. The last physical result follows.
+
 **December 7, physical bulk-fill qualification.** The revision 13 CPU
 reference panel at 1920×24 and 60 Hz used 558.49 µs of combined CPU per
 presented frame, down from 590.91 with the previous fill. All six pairs
