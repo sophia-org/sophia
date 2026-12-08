@@ -192,6 +192,31 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 8, host CPU accounting and qualification for physical comparison.**
+The old host-load check can report competing work that did not execute.
+In a 754 ms ordinary-panel window it attributed 385 ms beyond QEMU and
+Xvnc. Across the same four CPUs, scheduler runtime exceeded those two
+process clocks by 9.8 ms, with a further 10 ms charged to interrupts. One
+KVM CPU reported 900 ms across its busy and idle tick fields in that window.
+The two earlier reserved captures lack the fields needed for an individual
+diagnosis and retain their original results.
+
+A known competing task pinned to a KVM CPU consumed 350 ms. Both scheduler
+runtime plus interrupts and steal, and elapsed CPU capacity less idle and
+iowait, detected the load. Each measure subtracts the same QEMU and display
+process clocks. A new shared-host four-pair comparison required both measures
+to pass the original 150 ms limit in every scored window. Their maxima were
+88.44 and 35.97 ms. All eight boots passed; the old tick sum flagged three.
+
+Combined CPU fell from 694.30 to 488.97 µs/frame, saving 205.33 (paired
+95% interval 165.27–245.39). Session saved 147.86 µs/frame and the producer
+saved 57.47. All 4,000 intervals met cadence; mean paired fill-to-presentation
+p99 fell by 17.50 µs. This qualifies lean for the physical ordinary/lean/niri
+comparison at `~/.local/state/t331/lean-hw-c87ywm17/start`. Ordinary rev13
+remains the qualified 558.49 µs/frame physical reference. Diagnostic controls,
+the prospective rule and full receipts are in
+`~/.local/state/t331/host-account-zhXCHdOl/`.
+
 **December 8, reserved-core lean comparison.** All four QEMU pairs favored
 lean, and all 4,000 scored producer intervals met cadence. Ordinary revision
 13 used 691.53 µs/frame combined and lean used 480.40, a paired saving of
