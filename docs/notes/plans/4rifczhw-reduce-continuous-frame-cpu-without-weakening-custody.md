@@ -192,6 +192,33 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 7, lean worker diagnosis and independent repeat.** A host SDK
+build/test overlapped the original refused QEMU run. All 62 frames that took
+more than 5 ms from fill to flip clustered in generations 311–410. Across
+the full scored window the p99 from queue admission to the GL sampling log
+was 161 µs, and from that log to completion logging it was 20,982 µs.
+The guest charged other Session threads 808 ms during the burst. Even with
+two seconds of margin on either end, the three host vCPUs together accrued
+only 477 ms. The original run establishes a presentation delay but cannot
+identify a thread consuming that much physical CPU.
+
+Six lean diagnostic boots and one ordinary boot joined 500 worker requests
+each by request ID, render interval and native frame. All met cadence.
+Lean's render worker used 91–107 µs/frame and its worker render p99 was
+100–116 µs. The original latency excursion did not recur.
+
+A separate four-pair uninstrumented repeat used the original binaries and
+guest images. All 4,000 scored intervals met cadence. Lean reduced combined
+CPU from 680.43 to 484.49 µs/frame, a paired saving of 195.94 (95% interval
+180.90–210.98). Producer CPU saved 59.16 µs/frame and Session saved 136.78.
+Mean paired fill-to-presentation p99 rose by 23 µs. Seven of eight boots
+passed the added host-load check. The first ordinary control recorded
+416 ms of host activity beyond QEMU and Xvnc in a rolling 750 ms window
+(limit 150 ms). Keep the four pairs together and lean experimental. For
+a host-isolated comparison, reserve both physical cores or run on a
+dedicated idle host. The physical reference remains 558.49 µs/frame.
+Receipts and reducers are in `~/.local/state/t331/lean-workers-3xXRNr37/`.
+
 **December 7, lean frame receipts on the bulk-fill producer.** Keep ordinary
 revision 13 as the CPU reference. Both QEMU proof runs presented all 600
 frames, released all 599 predecessors and matched all 76 stable virtual KMS
