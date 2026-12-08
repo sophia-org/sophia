@@ -192,6 +192,24 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 8, reserved-core lean comparison.** All four QEMU pairs favored
+lean, and all 4,000 scored producer intervals met cadence. Ordinary revision
+13 used 691.53 µs/frame combined and lean used 480.40, a paired saving of
+211.13 (95% interval 184.16–238.10). Session saved 156.44 µs/frame and
+the producer saved 54.69. Mean paired fill-to-presentation p99 fell by
+97.75 µs.
+
+The exclusive CPU partition stayed valid across all eight runs and its
+supervisor restored CPUs 0–31. Lean arm 2 and ordinary arm 3 nevertheless
+recorded 317 and 340 ms of CPU busy time beyond QEMU and Xvnc in a rolling
+750 ms window, above the 150 ms limit. The host counters cannot identify
+what contributed that time. The combined CPU and cadence criteria passed,
+but the host-load criterion held the hardware comparison. Before another
+QEMU comparison, reconcile the host counters with per-CPU execution and
+interrupt accounting in a flagged window. Replaying the reducers reproduced
+both result files in `~/.local/state/t331/lean-reserved-pGuDtihv/guest/`.
+Ordinary rev13 with the bulk fill remains the qualified physical reference.
+
 **December 7, lean worker diagnosis and independent repeat.** A host SDK
 build/test overlapped the original refused QEMU run. All 62 frames that took
 more than 5 ms from fill to flip clustered in generations 311–410. Across
