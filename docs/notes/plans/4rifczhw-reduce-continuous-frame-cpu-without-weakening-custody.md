@@ -192,23 +192,30 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 8, lean Lom is ready for the physical GPU-readback comparison.**
-Lom `47a09e7` adds explicit lean selection on the mapped readback path. In
-QEMU, revision 10 and lean each matched 67 stable framebuffer samples and
-committed three workspace clicks while the clock was idle. Both presented
-300 consecutive scored updates at 30 Hz and uploaded the same bytes. Lom
-service turns fell from 12,935 to 5,462 over one boot per arm. The installed
-desktop still selects revision 10. The physical campaign uses the same Lom
-binary in both arms and an independently authorized GPU-readback Session.
+**December 8, physical lean Lom saves CPU and misses the latency gate.**
+Keep revision 10 in the installed desktop. Six balanced pairs on the same
+30 Hz GPU-readback panel compared early-demand revision 10 with lean
+revision 13 (Lom `47a09e7`, Session `a01c4adb4`). Combined process CPU fell
+from 1462.80 to 1196.26 µs per completed update. The saving was 266.54
+µs/update (paired 95% interval 199.01–334.07), lower in all six pairs.
+Session saved 206.63 µs/update and Lom saved 59.91. All twelve raw CPU
+reductions reproduced, and all twelve runs restored tty4.
 
-The first native launch refused a group-writable desktop profile before
-the panel started. The replacement creates private profiles and validates
-all twelve argument vectors as the Session user before requesting the seat.
-Run `ssh -t crunch '~/.local/state/t331/lr-J2KIIEWD/start'` from
-mini after logout to greetd. Six balanced pairs measure combined process CPU
-per completed update and render-start to observed-presentation p99. Promote
-only if every run passes, the lower paired 95% bound on combined CPU saved
-exceeds zero, and mean paired p99 grows by at most 50 µs.
+Mean run p99 from render start to observed presentation rose from 7.797
+to 10.794 ms, above the allowed 0.050 ms increase. Lean had a higher p99
+in four pairs and a lower p99 in two. Mean run median shifted by 2.988 ms,
+close to the 2.998 ms p99 shift. Across 1,800 scored intervals per arm,
+the DRM timestamps advanced by exactly two refresh intervals in 1,796 on
+revision 10 and 1,798 on lean. The fixture schedules 30 Hz updates from
+wall time and the output scans at 60 Hz. Test both arms at matched offsets
+within the refresh cycle to distinguish launch phase from protocol latency.
+Keep the existing CPU and latency thresholds for that comparison. Receipts
+and per-run replay are in `~/.local/state/t331/lr-J2KIIEWD/`.
+
+The earlier guest proof matched 67 stable framebuffer samples and committed
+three workspace clicks per arm. The first hardware attempt refused the
+group-writable generated profile before any frame. Its replacement validated
+all twelve configurations as the Session user before the run.
 
 On the separate 60 Hz CPU peer, guest profiling found preparation logging
 in 55 of 273 CPU samples and transport polling in 88. Deferring the log in
