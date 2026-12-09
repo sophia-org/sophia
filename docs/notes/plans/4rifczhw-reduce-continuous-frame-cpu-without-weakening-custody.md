@@ -278,10 +278,14 @@ from 58.87 to 55.00 µs/frame, saving 3.87 (0.59–7.15). Combined CPU fell
 by 12.82 on average (−4.58 to 30.22), and mean paired p99 fell by 11.33 µs.
 All six pairs met cadence. The confirmation met the gate to try hardware.
 
-The physical comparison is prepared at `~/.local/state/t331/hint-hw-obv8k5fs/`.
+The physical comparison is prepared at `~/.local/state/t331/hint-hw-cscps3_a/`.
 It compares the current and candidate SDKs on matched lean peers with niri
-in each of six balanced blocks. All campaign inputs and all 12 Sophia launch
-argument lists passed offline validation. Promote only on positive paired
+in each of six balanced blocks. On December 9 the earlier package failed
+preflight when a superseded peer disappeared from the build cache. The
+generator now takes Sophia's cached executable pins from each arm's actual
+request. All 334 package pins, 12 Sophia launch argument lists and six niri
+commands passed offline checks. The seat guard refused takeover while the
+desktop was active. Promote only on positive paired
 combined CPU savings at 95% confidence and at most +50 µs mean paired p99
 regression with all arm checks passing. The SDK change remains on its local
 branch. Accounting, source lineage and pixel proofs are under
