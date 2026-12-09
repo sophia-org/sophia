@@ -730,6 +730,15 @@ bound to the admitted principal and live request, with foreign, stale and
 post-revocation attempts refused. A correlation ID or recent timestamp alone
 does not authorize an operation. t046 proves these rules at portal execution.
 
+### Accepted design, December 9
+
+The [grant-channel decision](../decisions/072f5aie-an-independent-local-client-authenticates-through-a-claimed-grant-channel.md)
+keeps every production profile issuer-free. It sets initial bounds for an
+explicitly configured issuer and records the device-free acceptance controls.
+Implementation starts with qualifying the second descriptor through the
+protected spawn. The working authenticated client, overload and revocation
+controls remain outstanding. This design decision leaves t324 in planning.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
