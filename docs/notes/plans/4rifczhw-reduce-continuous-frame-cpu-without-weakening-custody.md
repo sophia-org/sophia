@@ -212,6 +212,18 @@ within the refresh cycle to distinguish launch phase from protocol latency.
 Keep the existing CPU and latency thresholds for that comparison. Receipts
 and per-run replay are in `~/.local/state/t331/lr-J2KIIEWD/`.
 
+The matched-phase campaign is prepared at
+`~/.local/state/t331/phase-wxi5uaDu/`. Its clock advances the intended
+render start by 27.78 µs relative to two refreshes per update, covering
+the full cycle in 600 updates. It verifies the actual offset of every
+render start from a generation-bound DRM timestamp. All six pairs must
+match across the cycle before the original CPU and latency gates can pass.
+The software-Vulkan guest produced all 600 timestamp joins on each protocol.
+It failed the physical phase checks. A rehearsal using the previous hardware
+traces passed the matching checks with the proposed clock shift applied.
+Only a new hardware run can qualify the candidate. From mini at greetd run
+`ssh -t crunch '~/.local/state/t331/phase-wxi5uaDu/start'`.
+
 The earlier guest proof matched 67 stable framebuffer samples and committed
 three workspace clicks per arm. The first hardware attempt refused the
 group-writable generated profile before any frame. Its replacement validated
