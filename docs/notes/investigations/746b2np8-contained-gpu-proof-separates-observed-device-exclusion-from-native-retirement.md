@@ -49,6 +49,14 @@ production component service with supplied backend completions. The output
 topology suite supplied connector facts. Those controls establish three
 parts of the transition independently.
 
+On the final tree, the focused CLI, Session, budget, reconnect and topology
+suites passed 161 tests with two ignored. The integration verifier's offline
+gate passed. The default workspace run reported seven failures, all in the
+C and Rust desktop SDK snapshot targets. The canonical check stopped on the
+C copy of `sophia-control-ring.md`. Both pinned copies lack the revision 13
+mapped-control paragraph already present on `003088221`. The proof change
+did not modify either SDK, the contract or the snapshot checks.
+
 The outstanding hardware gate needs one causal trace. On an isolated KMS
 output, record the old bar grant, resource, submitted native owner/frame and
 head generation. With the old frame still held, exhaust the budget and
