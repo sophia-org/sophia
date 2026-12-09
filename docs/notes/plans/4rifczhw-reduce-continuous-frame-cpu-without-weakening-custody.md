@@ -192,6 +192,32 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 8, lean revision 13 qualifies as the physical CPU panel reference.**
+All six run orders compared the same changing 1920×24 panel at 60 Hz on
+HDMI-A-2. The captures used Sophia `38128a69d` and CPU peer `9a5981b`.
+Figures are process CPU in µs per presented frame.
+
+| Mode | Compositor or Session | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Sophia ordinary revision 13 | 451.79 | 106.43 | 558.22 |
+| Sophia lean revision 13 | 323.25 | 60.00 | 383.25 |
+| niri | 348.59 | 40.16 | 388.75 |
+
+Lean saved combined CPU in every pair, averaging 174.97 µs/frame (paired
+95% interval 158.27–191.67). The Session owner went from 8.84 to 3.00
+passes per frame and from 6.97 to 1.00 wire wakes. Mean paired
+fill-to-presentation p99 rose 20.67 µs against a 50 µs allowance. Replaying
+the 18 raw captures reproduced the CPU and latency results. Every postflight
+passed and every outer cleanup reported an empty seat session and TTY.
+
+Against niri, lean used 25.34 µs/frame less compositor CPU (paired 95%
+interval 4.06–46.62) and 19.84 more producer CPU (16.75–22.93). Combined
+Sophia minus niri was −5.50 (−29.56 to +18.56). The remaining measured
+gap is in the producer. Attribute that difference on the lean peer before
+changing Session scheduling again. Use lean in the CPU reference preset
+with explicit host grants. The installed Lom panel needs its own evidence.
+Receipts are in `~/.local/state/t331/lean-hw-c87ywm17/`.
+
 **December 8, host CPU accounting and qualification for physical comparison.**
 The old host-load check can report competing work that did not execute.
 In a 754 ms ordinary-panel window it attributed 385 ms beyond QEMU and
