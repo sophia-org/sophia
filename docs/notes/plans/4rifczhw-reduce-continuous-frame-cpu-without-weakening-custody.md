@@ -304,6 +304,29 @@ same measured binaries and scoring rules. All 15 pending arm preflights
 passed off-seat. Observer receipts are in
 `~/.local/state/t331/hint-observer-j3I13nEy/`.
 
+**December 9 hardware decision.** Park SDK candidate `1274a4c` on its
+branch. All 18 accepted captures and their CPU reductions replayed from
+the original records, including the retained first block. Each accepted
+arm ended with an empty test seat and TTY. Mean CPU in µs per presented
+frame on this 60 Hz CPU-produced panel was:
+
+| Build | Compositor or Session | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Current lean revision 13 | 325.94 | 62.15 | 388.09 |
+| Reuse empty notification checks | 325.16 | 57.30 | 382.46 |
+| niri | 388.61 | 43.92 | 432.53 |
+
+Five of six pairs favored the candidate on combined CPU. Its mean combined
+saving was 5.63 µs/frame (paired 95% interval −2.23 to 13.49).
+Producer savings averaged 4.85 µs/frame (−0.82 to 10.52). Mean paired p99
+rose 19 µs, within the 50 µs allowance. The combined interval crossed
+zero, so the current SDK remains the deployment choice. The current lean
+path averaged 44.44 µs/frame less combined CPU than niri (paired saving
+interval −15.51 to 104.40). This comparison leaves the overall ranking
+unresolved. The six-block results are in `hint-resume-qyn6jyfa/result.json`;
+`hint-observer-j3I13nEy/replay-complete.log` records the independent replay,
+both under `~/.local/state/t331/`.
+
 **December 8, lean revision 13 qualifies as the physical CPU panel reference.**
 All six run orders compared the same changing 1920×24 panel at 60 Hz on
 HDMI-A-2. The captures used Sophia `38128a69d` and CPU peer `9a5981b`.
