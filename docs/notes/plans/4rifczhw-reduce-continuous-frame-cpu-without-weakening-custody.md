@@ -291,6 +291,19 @@ regression with all arm checks passing. The SDK change remains on its local
 branch. Accounting, source lineage and pixel proofs are under
 `~/.local/state/t331/producer-hints-pcQcIFLF/`.
 
+The first physical block passed for all three arms. In the second control
+arm, the observer lost a proc stat entry during startup. Sophia presented
+2,120 frames, but no CPU sampling window opened. The failed run stays in
+the original package. Timing observer `9263cd6` treats a reaped task as
+absent whether its stat file vanishes on open or on read. A retained proc
+descriptor reproduced the read failure with a real child; all 510 executed
+xtask tests passed with the fix. The three retained results replayed from
+the original records. The remaining five blocks are prepared in
+`~/.local/state/t331/hint-resume-qyn6jyfa/` on the same boot with the
+same measured binaries and scoring rules. All 15 pending arm preflights
+passed off-seat. Observer receipts are in
+`~/.local/state/t331/hint-observer-j3I13nEy/`.
+
 **December 8, lean revision 13 qualifies as the physical CPU panel reference.**
 All six run orders compared the same changing 1920×24 panel at 60 Hz on
 HDMI-A-2. The captures used Sophia `38128a69d` and CPU peer `9a5981b`.
