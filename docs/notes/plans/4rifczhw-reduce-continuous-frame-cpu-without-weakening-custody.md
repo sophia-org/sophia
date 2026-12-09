@@ -211,8 +211,8 @@ and retained every scored generation. Both hardware comparisons used the
 same GPU-authorized Session `a01c4adb4` and Lom source `47a09e7`. The older
 captures remain in `~/.local/state/t331/lr-J2KIIEWD/`.
 
-The installed desktop remains on revision 10. With the real desktop profile,
-the installed profile-guided Session `97afb33fb` accepts its current arguments
+Before the coordinated release the desktop ran revision 10. With the real desktop profile,
+the previous profile-guided Session `97afb33fb` accepts its current arguments
 and refuses the revision 13 frame option. The qualified host accepts the
 lean arguments. Deliver the qualified path as a coordinated desktop release
 with a profile-guided, readback-enabled Session and a production Lom selected
@@ -236,6 +236,12 @@ on output 1. The same directory holds `live-verification.json`. The Session ELF
 identifies rustc 1.96.1. The packaged build record took its compiler version
 from the packaging shell and incorrectly lists 1.99.0-nightly.
 
+Sophia master `811b3bc7a` and Lom master `9f33431` were published before
+the deployment pin `db348eb` on the integration repository's
+`install/t344-lean-panel` branch. That branch carries crunch's HDMI-A-2
+profile. The release assembler now reads compiler provenance from the
+Session ELF. The installed manifest still carries the original entry.
+
 The earlier guest proof matched 67 stable framebuffer samples and committed
 three workspace clicks per arm. The first hardware attempt refused the
 group-writable generated profile before any frame. Its replacement validated
@@ -250,6 +256,36 @@ producer gap, investigate transport hint consumption (51 of the 88 poll
 samples) while preserving disconnect detection and readiness. Results,
 source pins and qualification limits are in
 `~/.local/state/t331/lean-delivery-z1fk3xNN/RESULT.md`.
+
+**December 8, producer notification reads.** On the current 60 Hz CPU peer
+the guest counted 12 notification reads per update. Ten returned EAGAIN,
+while the transport completed two replies. On the 30 Hz GPU-readback Lom
+fixture, 15 of 17 reads were empty. The production Lom executable, running
+with its CPU renderer in a guest, also made empty reads (21.11 per update).
+Those workloads have different schedules.
+
+SDK candidate `1274a4c` reuses an empty notification observation during one
+bounded shell service call. Each round still checks ring records and credit.
+The next external call starts fresh. On the same CPU peer, empty reads fell
+from 10.00 to 5.00 per update, with two writes and two replies per update
+in both arms. The SDK workspace tests and Clippy passed. The guest pixel
+check matched all 76 stable control samples and all 77 candidate samples.
+
+The four-pair timing pilot yielded a producer saving of 9.87 µs/frame
+(95% interval −8.87 to 28.60), with large guest timing excursions in both
+arms. A separate six-pair confirmation kept every run. Producer CPU fell
+from 58.87 to 55.00 µs/frame, saving 3.87 (0.59–7.15). Combined CPU fell
+by 12.82 on average (−4.58 to 30.22), and mean paired p99 fell by 11.33 µs.
+All six pairs met cadence. The confirmation met the gate to try hardware.
+
+The physical comparison is prepared at `~/.local/state/t331/hint-hw-obv8k5fs/`.
+It compares the current and candidate SDKs on matched lean peers with niri
+in each of six balanced blocks. All campaign inputs and all 12 Sophia launch
+argument lists passed offline validation. Promote only on positive paired
+combined CPU savings at 95% confidence and at most +50 µs mean paired p99
+regression with all arm checks passing. The SDK change remains on its local
+branch. Accounting, source lineage and pixel proofs are under
+`~/.local/state/t331/producer-hints-pcQcIFLF/`.
 
 **December 8, lean revision 13 qualifies as the physical CPU panel reference.**
 All six run orders compared the same changing 1920×24 panel at 60 Hz on

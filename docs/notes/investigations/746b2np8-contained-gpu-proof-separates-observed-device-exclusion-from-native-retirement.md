@@ -15,6 +15,39 @@ current contained proof? This investigation starts from accepted `caca7e37`.
 No hardware execution, live session, installation, main-tree operation or task
 closure is authorized by this checkpoint.
 
+## Current resumption, December 8
+
+On the active crunch release `niltempus-5eb16ce4039a46465c35`, the bar
+negotiated a direct grant for device 226:129. Its executable digest matched
+the release. At the time of observation the host had two card nodes and two
+render nodes. The bar's mount namespace exposed only `renderD129` under
+`/dev/dri` and had no `/dev/input` tree. Its three open DRM descriptors all
+named that render node. Their DRM fdinfo records independently named amdgpu
+and PCI device `0000:16:00.0`, matching sysfs. This was a
+post-launch observation of the existing session.
+
+For the first 256 bar generations in connection and content-grant epoch 1,
+each prepared and presented byte total equalled staging plus resident plus
+retiring bytes. All 256 bindings matched distinct kernel-timestamped native
+frames on output 1. At presentation 254 generations had a nonzero retirement
+charge. The peak observed backing was 368,640 bytes. Generation numbers can
+recur on a new connection, and a generation can bind to another native frame
+on repaint. Keep the join scoped to the grant and retain the native frame
+identity when following an allocation's final release.
+
+The running kernel was `6.18.65_1`, the installed Void kernel package was
+`6.18.67_1`, and Bubblewrap was 0.13.1. The September proof package pins
+different versions and selects the other GPU, at PCI `0000:03:00.0`.
+The installed CLI's current `shell-gpu-content-proof` entry point refused
+an unarmed invocation with devices hidden. Rebuild the proof request for
+this interface and the granted GPU. For the contained proof, qualify the actual running
+kernel and binaries, record the selected Vulkan adapter before rendering,
+and follow a charged allocation across revocation through exact native
+retirement and reclamation. Exhaust the bounded backing budget while an older
+frame is held and check that already accepted work survives. The existing
+desktop supplied normal-operation observations only. The scripts and numeric
+receipts are in `~/.local/state/t331/producer-hints-pcQcIFLF/live-{gpu,backing}.*`.
+
 ## Evidence reconciliation
 
 | Exit | Reusable evidence | Limit or remaining check |
