@@ -192,6 +192,31 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 8, lean Lom is ready for the physical GPU-readback comparison.**
+Lom `47a09e7` adds explicit lean selection on the mapped readback path. In
+QEMU, revision 10 and lean each matched 67 stable framebuffer samples and
+committed three workspace clicks while the clock was idle. Both presented
+300 consecutive scored updates at 30 Hz and uploaded the same bytes. Lom
+service turns fell from 12,935 to 5,462 over one boot per arm. The installed
+desktop still selects revision 10. The physical campaign uses the same Lom
+binary in both arms and an independently authorized GPU-readback Session.
+
+Run `ssh -t crunch '~/.local/state/t331/lom-lean-hw-tVp6YPq4/start'` from
+mini after logout to greetd. Six balanced pairs measure combined process CPU
+per completed update and render-start to observed-presentation p99. Promote
+only if every run passes, the lower paired 95% bound on combined CPU saved
+exceeds zero, and mean paired p99 grows by at most 50 µs.
+
+On the separate 60 Hz CPU peer, guest profiling found preparation logging
+in 55 of 273 CPU samples and transport polling in 88. Deferring the log in
+benchmark peer `e11f7d8` preserved all 600 receipts, but four balanced guest
+pairs yielded producer savings of only 0.09 µs/frame (95% interval −12.33
+to +12.51). Keep the current peer default. For the remaining physical
+producer gap, investigate transport hint consumption (51 of the 88 poll
+samples) while preserving disconnect detection and readiness. Results,
+source pins and qualification limits are in
+`~/.local/state/t331/lean-delivery-z1fk3xNN/RESULT.md`.
+
 **December 8, lean revision 13 qualifies as the physical CPU panel reference.**
 All six run orders compared the same changing 1920×24 panel at 60 Hz on
 HDMI-A-2. The captures used Sophia `38128a69d` and CPU peer `9a5981b`.
