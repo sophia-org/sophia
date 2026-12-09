@@ -201,7 +201,10 @@ service turns fell from 12,935 to 5,462 over one boot per arm. The installed
 desktop still selects revision 10. The physical campaign uses the same Lom
 binary in both arms and an independently authorized GPU-readback Session.
 
-Run `ssh -t crunch '~/.local/state/t331/lom-lean-hw-tVp6YPq4/start'` from
+The first native launch refused a group-writable desktop profile before
+the panel started. The replacement creates private profiles and validates
+all twelve argument vectors as the Session user before requesting the seat.
+Run `ssh -t crunch '~/.local/state/t331/lr-J2KIIEWD/start'` from
 mini after logout to greetd. Six balanced pairs measure combined process CPU
 per completed update and render-start to observed-presentation p99. Promote
 only if every run passes, the lower paired 95% bound on combined CPU saved
