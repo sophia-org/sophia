@@ -192,37 +192,33 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 8, physical lean Lom saves CPU and misses the latency gate.**
-Keep revision 10 in the installed desktop. Six balanced pairs on the same
-30 Hz GPU-readback panel compared early-demand revision 10 with lean
-revision 13 (Lom `47a09e7`, Session `a01c4adb4`). Combined process CPU fell
-from 1462.80 to 1196.26 µs per completed update. The saving was 266.54
-µs/update (paired 95% interval 199.01–334.07), lower in all six pairs.
-Session saved 206.63 µs/update and Lom saved 59.91. All twelve raw CPU
-reductions reproduced, and all twelve runs restored tty4.
+**December 8, lean revision 13 qualifies on physical GPU-readback Lom.**
+All six refresh-phase pairs used less combined CPU. Across 7,200 completed
+updates, early-demand revision 10 used 1,465.96 µs/update and lean used
+1,230.42. The paired saving was 235.54 µs/update (95% interval
+210.55–260.53), comprising 169.84 in Session and 65.70 in Lom. The largest
+pair p99 difference in render-start offset within the refresh cycle was
+48.01 µs, within the 50 µs matching limit. Mean render-start to
+observed-presentation p99 fell from 17.852 to 17.806 ms (−46.67 µs).
+All twelve raw reductions and six phase matches reproduced, and all twelve
+arms restored tty4. Hardware receipts, per-generation timestamps and release
+compatibility checks are in `~/.local/state/t331/phase-wxi5uaDu/`.
 
-Mean run p99 from render start to observed presentation rose from 7.797
-to 10.794 ms, above the allowed 0.050 ms increase. Lean had a higher p99
-in four pairs and a lower p99 in two. Mean run median shifted by 2.988 ms,
-close to the 2.998 ms p99 shift. Across 1,800 scored intervals per arm,
-the DRM timestamps advanced by exactly two refresh intervals in 1,796 on
-revision 10 and 1,798 on lean. The fixture schedules 30 Hz updates from
-wall time and the output scans at 60 Hz. Test both arms at matched offsets
-within the refresh cycle to distinguish launch phase from protocol latency.
-Keep the existing CPU and latency thresholds for that comparison. Receipts
-and per-run replay are in `~/.local/state/t331/lr-J2KIIEWD/`.
+The earlier free-running clock measured 266.54 µs/update of combined CPU
+saving but missed the latency gate (+2.998 ms p99). The matched run
+swept the render start across a full 60 Hz refresh in 600 updates per arm
+and retained every scored generation. Both hardware comparisons used the
+same GPU-authorized Session `a01c4adb4` and Lom source `47a09e7`. The older
+captures remain in `~/.local/state/t331/lr-J2KIIEWD/`.
 
-The matched-phase campaign is prepared at
-`~/.local/state/t331/phase-wxi5uaDu/`. Its clock advances the intended
-render start by 27.78 µs relative to two refreshes per update, covering
-the full cycle in 600 updates. It verifies the actual offset of every
-render start from a generation-bound DRM timestamp. All six pairs must
-match across the cycle before the original CPU and latency gates can pass.
-The software-Vulkan guest produced all 600 timestamp joins on each protocol.
-It failed the physical phase checks. A rehearsal using the previous hardware
-traces passed the matching checks with the proposed clock shift applied.
-Only a new hardware run can qualify the candidate. From mini at greetd run
-`ssh -t crunch '~/.local/state/t331/phase-wxi5uaDu/start'`.
+The installed desktop remains on revision 10. With the real desktop profile,
+the installed profile-guided Session `97afb33fb` accepts its current arguments
+and refuses the revision 13 frame option. The qualified host accepts the
+lean arguments. Deliver the qualified path as a coordinated desktop release
+with a profile-guided, readback-enabled Session and a production Lom selected
+for lean. Preserve the independent bar GPU grant and the previous release
+for rollback. The physical comparison used the same host on both arms and
+did not measure replacement of the installed trained Session.
 
 The earlier guest proof matched 67 stable framebuffer samples and committed
 three workspace clicks per arm. The first hardware attempt refused the
