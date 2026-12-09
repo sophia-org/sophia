@@ -220,7 +220,7 @@ for lean. Preserve the independent bar GPU grant and the previous release
 for rollback. The physical comparison used the same host on both arms and
 did not measure replacement of the installed trained Session.
 
-Release `niltempus-5eb16ce4039a46465c35` is staged for the next login.
+Release `niltempus-5eb16ce4039a46465c35` is active on seat0, tty7.
 Integration `db348eb` pairs the production Lom package at `9f33431` with
 the readback-capable Session. Its PGO executable was built from `a01c4adb4`
 and trained on X clients and both panel protocols. The final executable
@@ -229,7 +229,12 @@ configuration, the packaged Lom's plain `--serve` requested revision 13,
 terminal-only receipts and lean frames. The login recipe's 22 Session
 arguments passed offline validation. The seven changed package files and
 activation checks are recorded in `~/.local/state/t331/lean-release-CdZuZA0d/`.
-Activation and confirmation of a presented panel after greetd login remain open.
+After greetd login, the live Session and Lom executable hashes matched the release.
+The bar negotiated revision 13 with lean and terminal-only receipts under its direct
+GPU grant. Generations 1 through 79 each matched a kernel-timestamped presentation
+on output 1. The same directory holds `live-verification.json`. The Session ELF
+identifies rustc 1.96.1. The packaged build record took its compiler version
+from the packaging shell and incorrectly lists 1.99.0-nightly.
 
 The earlier guest proof matched 67 stable framebuffer samples and committed
 three workspace clicks per arm. The first hardware attempt refused the
