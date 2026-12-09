@@ -89,6 +89,16 @@ pub struct ShellComponentSession {
     #[cfg(feature = "experimental-shell-capture")]
     capture_wait: [Option<std::time::Instant>; MAX_SHELL_COMPONENTS],
 }
+
+pub(super) fn component_launch_identity(role: ShellComponentRole) -> Option<(u64, &'static str)> {
+    match role {
+        ShellComponentRole::Bar => Some((4, "bar")),
+        ShellComponentRole::Dock => Some((5, "dock")),
+        ShellComponentRole::ApplicationLauncher => Some((6, "launcher")),
+        ShellComponentRole::Descriptor => None,
+    }
+}
+
 impl ShellComponentSession {
     #[cfg(feature = "experimental-shell-capture")]
     pub(crate) fn service_capture_maintenance(
@@ -170,14 +180,8 @@ impl ShellComponentSession {
         namespaces: &mut sophia_runtime::NamespaceRegistry,
     ) -> Result<()> {
         for (slot, plan) in self.plans.iter().enumerate() {
-            let (principal, role) = match plan.selection().role {
-                ShellComponentRole::Bar => (4, "bar"),
-                ShellComponentRole::Dock => (5, "dock"),
-                ShellComponentRole::ApplicationLauncher => (6, "launcher"),
-                ShellComponentRole::Descriptor => {
-                    return Err("descriptor has a separate owner".into());
-                }
-            };
+            let (principal, role) = component_launch_identity(plan.selection().role)
+                .ok_or("descriptor has a separate owner")?;
             let namespace = namespaces.create_namespace(
                 sophia_protocol::NamespaceProfile::Confined,
                 sophia_protocol::NamespaceCapabilities::NONE,

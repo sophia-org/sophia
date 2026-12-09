@@ -86,10 +86,14 @@ fn invalid_parameters_never_reach_the_render_inventory() {
     invalid.push(slow);
     for parameters in invalid {
         let consulted = Cell::new(false);
-        let error = run_with_inventory(&parameters, |_| {
-            consulted.set(true);
-            Err("inventory spy reached".into())
-        })
+        let error = run_with_inventory(
+            &parameters,
+            sophia_config::ShellComponentRole::Descriptor,
+            |_| {
+                consulted.set(true);
+                Err("inventory spy reached".into())
+            },
+        )
         .unwrap_err();
         assert!(!consulted.get(), "inventory consulted for {parameters:?}");
         assert!(
@@ -104,10 +108,14 @@ fn invalid_parameters_never_reach_the_render_inventory() {
 #[test]
 fn valid_parameters_still_check_the_client_file_before_the_inventory() {
     let consulted = Cell::new(false);
-    let error = run_with_inventory(&proof(), |_| {
-        consulted.set(true);
-        Err("inventory spy reached".into())
-    })
+    let error = run_with_inventory(
+        &proof(),
+        sophia_config::ShellComponentRole::Descriptor,
+        |_| {
+            consulted.set(true);
+            Err("inventory spy reached".into())
+        },
+    )
     .unwrap_err();
     assert!(!consulted.get());
     assert_eq!(error.to_string(), "shell client must be an absolute file");
@@ -119,11 +127,15 @@ fn inventory_is_read_only_after_every_local_check_passes() {
     let mut parameters = proof();
     parameters.client = client;
     let consulted = Cell::new(false);
-    let error = run_with_inventory(&parameters, |seat| {
-        assert_eq!(seat, "seat0");
-        consulted.set(true);
-        Ok(Vec::new())
-    })
+    let error = run_with_inventory(
+        &parameters,
+        sophia_config::ShellComponentRole::Descriptor,
+        |seat| {
+            assert_eq!(seat, "seat0");
+            consulted.set(true);
+            Ok(Vec::new())
+        },
+    )
     .unwrap_err();
     assert!(consulted.get());
     assert_eq!(

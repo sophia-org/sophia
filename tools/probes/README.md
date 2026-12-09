@@ -47,7 +47,9 @@ changes topology or treats a timeout as output loss.
 ## Protected shell GPU/content proof
 
 `sophia shell-gpu-content-proof` accepts an explicit client, geometry, outcome
-sequence and pixel policy. It exercises the protected render-device grant and
+sequence and pixel policy. The authenticated attach defaults to the descriptor
+role. Select `--component-role=bar` to exercise a bar with its production
+launch identity. It exercises the protected render-device grant and
 the 9P2000.L content file wire without acquiring DRM master; the retired socket
 wire is refused. The `contract` pixel policy
 checks transport validation; `full-surface-raster` additionally requires the

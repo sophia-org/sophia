@@ -37,7 +37,12 @@ pub(super) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
     proof
         .validate()
         .map_err(|error| format!("invalid {COMMAND} parameters: {error}"))?;
-    sophia_session::run_shell_gpu_content_proof(&proof)?;
+    let role = match arg_value(args, "--component-role").as_deref() {
+        None | Some("descriptor") => sophia_config::ShellComponentRole::Descriptor,
+        Some("bar") => sophia_config::ShellComponentRole::Bar,
+        Some(other) => return Err(format!("unsupported proof component role {other:?}").into()),
+    };
+    proof.run_for_component(role)?;
     Ok(true)
 }
 

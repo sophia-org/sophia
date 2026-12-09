@@ -88,16 +88,35 @@ const WIRE: &str = "9p2000.L";
 /// client's disconnect. A final PresentedSynthetic end state has not been
 /// exercised on hardware; it remains unclaimed until a manual gate runs it.
 pub fn run(proof: &ShellGpuContentProof) -> Result<(), Box<dyn std::error::Error>> {
-    run_with_inventory(proof, |seat| {
-        Ok(sophia_backend_live::snapshot_seat_render_inventory(seat)?)
-    })
+    proof.run_for_component(sophia_config::ShellComponentRole::Descriptor)
+}
+
+impl ShellGpuContentProof {
+    /// Use the selected component's authenticated attach on this isolated endpoint.
+    pub fn run_for_component(
+        &self,
+        role: sophia_config::ShellComponentRole,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        run_with_inventory(self, role, |seat| {
+            Ok(sophia_backend_live::snapshot_seat_render_inventory(seat)?)
+        })
+    }
 }
 
 fn run_with_inventory(
     proof: &ShellGpuContentProof,
+    role: sophia_config::ShellComponentRole,
     inventory: impl FnOnce(&str) -> Result<Inventory, Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     proof.validate()?;
+    let (principal, aname) = match role {
+        sophia_config::ShellComponentRole::Descriptor => (7, "descriptor"),
+        sophia_config::ShellComponentRole::Bar => {
+            super::component_session::component_launch_identity(role)
+                .ok_or("missing bar launch identity")?
+        }
+        _ => return Err("shell GPU proof supports only descriptor or bar".into()),
+    };
     refuse_retired_socket(std::env::var_os(RETIRED_SOCKET_ENV).is_some())?;
     validate_input(&proof.client, "shell client")?;
     if let Some(config) = &proof.config {
@@ -172,9 +191,15 @@ fn run_with_inventory(
         Some(&factotum),
         wake.notifier(),
     );
-    let namespaces = std::sync::Arc::new(std::sync::Mutex::new(
-        sophia_runtime::NamespaceRegistry::new(1)?,
-    ));
+    let mut registry = sophia_runtime::NamespaceRegistry::new(1)?;
+    let namespace = registry
+        .create_namespace(
+            sophia_protocol::NamespaceProfile::Confined,
+            sophia_protocol::NamespaceCapabilities::NONE,
+        )
+        .id
+        .raw();
+    let namespaces = std::sync::Arc::new(std::sync::Mutex::new(registry));
     let mut launches = LaunchCoordinator::new(service, namespaces);
     let mut startup = Startup::new(
         ProcessSupervisor::new(SupervisedProcessKind::Shell, spec),
@@ -185,13 +210,13 @@ fn run_with_inventory(
         launches.endpoint(),
         Recipe {
             policy: LaunchPolicy {
-                principal: 7,
-                namespace: 1,
-                audience: 7,
+                principal,
+                namespace,
+                audience: principal,
                 role: ProtectionDomainRole::MetadataShell,
             },
             uname: b"shell".to_vec(),
-            aname: b"descriptor".to_vec(),
+            aname: aname.as_bytes().to_vec(),
         },
         Instant::now(),
     )?;

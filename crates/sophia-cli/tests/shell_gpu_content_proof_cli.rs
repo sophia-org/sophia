@@ -195,3 +195,12 @@ fn invalid_parameters_never_open_the_render_node() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn unsupported_component_role_refuses_before_device_access() {
+    let stderr = refuse(true, &with("--component-role=", Some("dock")));
+    assert!(
+        stderr.contains("unsupported proof component role"),
+        "{stderr}"
+    );
+}
