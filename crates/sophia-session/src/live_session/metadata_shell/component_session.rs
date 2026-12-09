@@ -140,18 +140,19 @@ impl ShellComponentSession {
         let _ = enabled;
     }
 
-    /// The first native SFT profile is an authenticated, CPU-only bar.
+    /// Frame transport accepts only the authenticated bar's owned-ring image source.
     #[cfg(feature = "experimental-native-frame-transaction")]
     pub(crate) fn enable_frame_transactions(
         &mut self,
         terminal_only: bool,
         lean: bool,
     ) -> Result<()> {
-        if !self.plans.iter().any(|plan| {
-            plan.selection().role == ShellComponentRole::Bar
-                && plan.selection().gpu == ShellGpuMode::Denied
-        }) {
-            return Err("SFT requires a selected bar with gpu denied".into());
+        if !self
+            .plans
+            .iter()
+            .any(|plan| crate::live_session::frame_transactions::eligible_bar(plan.selection()))
+        {
+            return Err("SFT requires a selected bar permitted by the frame profile".into());
         }
         if lean {
             self.processes.enable_lean_frame_transactions()?;

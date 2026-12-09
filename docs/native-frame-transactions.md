@@ -704,6 +704,13 @@ epoch through the runtime entry above. Other roles and ordinary r10 requests
 keep their existing negotiation. Existing Factotum, custody, admission and
 content completion paths are reused.
 
+The experimental `experimental-native-frame-readback` build includes this
+startup option and also accepts an independently configured `gpu direct` bar.
+The renderer may use its existing device grant to produce CPU-owned pixels.
+The frame export requires an owned-ring-only source configuration, and the
+handshake refuses a DMA-BUF capability request. The ordinary build and
+operator defaults keep the existing selection rules.
+
 The real Session socket test covers r13/r10/r13 reconnects, current image
 discovery, owned source registration and disconnection. It exposed a missing
 disconnect guard in SFT copy admission: the image worker outlives a closed

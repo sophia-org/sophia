@@ -81,7 +81,8 @@
         };
       });
 
-      sophia = craneLib.buildPackage (common // {
+      buildSophia = extraFlags: craneLib.buildPackage (common // {
+        cargoExtraArgs = common.cargoExtraArgs + extraFlags;
         inherit cargoArtifacts;
         doCheck = false;
         # The PAM helper must use the host's PAM: the host's pam_unix runs its
@@ -104,6 +105,8 @@
         '';
       });
 
+      sophia = buildSophia "";
+
       # Every workspace crate and feature, as the gate builds them.
       workspaceCommon = common // {
         pname = "sophia-workspace";
@@ -122,6 +125,7 @@
       packages.${system} = {
         inherit sophia;
         default = sophia;
+        sophia-readback = buildSophia " --features sophia-cli/experimental-native-frame-readback";
         # Sophia's scoped GPU stack, exported for inspection and host checks.
         sophia-gbm = sophiaGbm;
         sophia-glvnd = sophiaGlvnd;
