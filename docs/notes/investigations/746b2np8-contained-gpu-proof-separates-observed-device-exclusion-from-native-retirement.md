@@ -15,6 +15,52 @@ current contained proof? This investigation starts from accepted `caca7e37`.
 No hardware execution, live session, installation, main-tree operation or task
 closure is authorized by this checkpoint.
 
+## Authenticated bar on the selected AMD render node, December 9
+
+The installed proof host isolated the selected render node, then refused
+the installed bar at authentication. It had reserved a descriptor launch
+and supplied a namespace ID from an empty registry. Sophia `f30275adf`
+creates the confined namespace and lets the operator select the production
+bar launch identity. The descriptor remains the default. The integration
+verifier at niltempus `2fa43b7` requires the revision 10 owned-ring
+contract and the sole launch-auth socket for this case. Its original
+revision 6 mode still requires the historical descriptor inventory.
+
+On crunch, the signed-source debug host and the installed release's Lom
+rendered two 256×24 frames, 24,576 bytes each. The child saw only
+`renderD129` (226:129), with no input or display socket. The parent bound
+the same observation, grant and device to the protected process. RADV
+reported the matching integrated Vulkan adapter at PCI `0000:16:00.0`.
+The image named by the running kernel's boot command line matched the
+`vmlinuz` member of the cached Void `linux6.18-6.18.65_1` package by SHA-256.
+Bubblewrap was 0.13.1.
+
+The first outcome was synthetic presentation. The second was a deliberate
+renderer refusal. Lom exited and backing reached zero. The explicit legacy
+frame-protocol selection exercised revision 10. The probe neither drives
+the daily revision 13 schedule nor acquires DRM master. Receipts, binary
+digests and command are under `~/.local/state/t331/t097-current-cH8bRTGZ/`,
+with the final-head run in `bar03/`.
+
+The device-hidden budget control kept 28 MiB charged after disconnect,
+refused a replacement that could not fit, and admitted the fit only after
+a source consumer released its lease. The Session reconnect controls used
+production component service with supplied backend completions. The output
+topology suite supplied connector facts. Those controls establish three
+parts of the transition independently.
+
+The outstanding hardware gate needs one causal trace. On an isolated KMS
+output, record the old bar grant, resource, submitted native owner/frame and
+head generation. With the old frame still held, exhaust the budget and
+observe a further request refused while the accepted frame stays charged.
+Revoke the grant. Record its charge immediately before and after the exact
+kernel completion that releases the last holder, and establish that the same
+bytes become available once. For t100, carry the neighbor and replacement
+grant identities through output removal and return. Require the neighbor to
+keep making progress and the successor to start with a fresh grant. The
+existing contained host supplies its own completions, so rerunning it cannot
+supply either hardware exit.
+
 ## Current resumption, December 8
 
 On the active crunch release `niltempus-5eb16ce4039a46465c35`, the bar
