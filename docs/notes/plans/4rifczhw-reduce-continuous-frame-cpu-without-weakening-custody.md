@@ -220,6 +220,17 @@ for lean. Preserve the independent bar GPU grant and the previous release
 for rollback. The physical comparison used the same host on both arms and
 did not measure replacement of the installed trained Session.
 
+Release `niltempus-5eb16ce4039a46465c35` is staged for the next login.
+Integration `db348eb` pairs the production Lom package at `9f33431` with
+the readback-capable Session. Its PGO executable was built from `a01c4adb4`
+and trained on X clients and both panel protocols. The final executable
+joined 600 panel generations to presentation in QEMU. With the daily
+configuration, the packaged Lom's plain `--serve` requested revision 13,
+terminal-only receipts and lean frames. The login recipe's 22 Session
+arguments passed offline validation. The seven changed package files and
+activation checks are recorded in `~/.local/state/t331/lean-release-CdZuZA0d/`.
+Activation and confirmation of a presented panel after greetd login remain open.
+
 The earlier guest proof matched 67 stable framebuffer samples and committed
 three workspace clicks per arm. The first hardware attempt refused the
 group-writable generated profile before any frame. Its replacement validated
