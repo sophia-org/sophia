@@ -2,7 +2,7 @@
 id: 072f5aie
 date: 2026-12-01
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, 9p, security, namespaces, authentication]
 ---
 # An independent local client authenticates through a claimed grant channel
@@ -13,9 +13,8 @@ tags: [adr, 9p, security, namespaces, authentication]
 a client that Session did not start, such as a tool run from a terminal,
 obtains and proves a credential. The answer may not be a UID check, a reused
 password or a new cryptographic algorithm, and it must reuse the attach and
-recipe boundaries that t317 and t318 delivered. This record is a design for
-review at master `d0184faa4`, in its fourth revision after reviews of
-`bb5f38f47`, `71091d18d` and `fee325475`. Nothing here is implemented, and the task is not promoted by it.
+recipe boundaries that t317 and t318 delivered. The design was reviewed through `e22d81e21` and accepted on December 9.
+Implementation still requires promotion under t324.
 
 The [t317 mechanism](../../factotum-launch-authentication.md) never gave a
 client a secret. A launched child holds a private 9P connection to Session,
@@ -303,9 +302,8 @@ may hold at most eight of the 32 pending attempts, which leaves supervised
 launches 24. For the per-principal limit of eight, configuration refuses an
 independent recipe whose principal is used by any other assignment, so a
 grant's attempts are never charged to a supervised principal. The per-launch
-limit of two is charged to the grant's own generation. Whether `64 - S` and
-24 are enough for a given profile has not been measured, and the numbers 16
-and eight are proposals.
+limit of two is charged to the grant's own generation. These are initial admission limits. Capacity for a particular desktop profile
+requires validation with the overload and supervised-progress controls below.
 
 Each issuer launch has eight provisioning slots, and a slot is charged for
 the whole life of a provisioning connection, settled or not. The slot holds
@@ -404,16 +402,18 @@ peers must run the real exchange.
 | SDK | Each SDK performs the claim, treats refusals as final and relays only its own afid's nonce. After the consuming call the process holds no issuer descriptor and a further issue from it fails locally; the borrowing call leaves it open. |
 | Storage | No file, environment value, log line or journal record contains a nonce. The journal records issue, renew and end with grant ID, issuer launch, recipe and reason. |
 
-## Open for review
+## Acceptance, December 9
 
-1. For niltempus: whether any application is made an issuer, since that
-   trusts its whole process tree. The design supplies the attribute and no
-   profile sets it.
-2. The numbers 16 and eight, and whether a guarantee for the lock provider's
-   replacement should be added to the existing allocator as separate work.
+All production profiles keep issuance disabled. Enabling a named issuer in
+a future profile requires an explicit decision to trust its whole process
+tree. With no issuer, the existing 64 launch slots and 32 pending attempts
+remain available for supervised work.
 
-Review of `71091d18d` accepted the private one-way datagram channel and the
-fail-closed `SO_PEERPIDFD` requirement.
+For implementation, use a Session-wide maximum of 16 live independent grants,
+eight pending independent attempts, and eight provisioning connections per
+issuer launch. These caps bound distinct resources. The overload controls
+must exercise each before any profile enables issuance. A dedicated
+lock-provider replacement reservation remains a separate allocator decision.
 
 ## Connections
 
