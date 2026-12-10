@@ -347,6 +347,11 @@ shorter or longer than the physical one: events processed in one batch can
 measure zero apart, and there is no hard bound on how soon a timer is answered.
 Events are still processed in the order they arrived.
 
+When a key press or modifier release selects the configured Session lock,
+it takes precedence over an open application launcher or shortcut reference.
+While the lock covers the desktop, Session keeps servicing existing shell
+components and defers new component launches until unlock.
+
 The desktop profile recognizes `session:window-switcher` as a session-owned
 action; it is not registered by the WM. The compiled profile enables the shell
 and binds the action to `Super+P`. Core and admitted XI explicit pointer grabs

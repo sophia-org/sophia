@@ -64,6 +64,48 @@ used one connector. The same investigation records a GPU panel replacement
 across grants on virtual KMS. Physical multi-output and the attended desktop
 matrix remain open.
 
+## December 10 — component restart and the lock shortcut
+
+On two virtual heads, stopping Lom while Bemenu was open replaced the panel
+on both heads. The same launcher grant kept editing its original query.
+Stopping Bemenu instead gave its successor an empty query while the original
+bar kept presenting. A longer run replaced Lom four times. Grants 1, 3, 4
+and 5 each retired once. Grant 6 presented on both heads. Each replacement
+admission charged 245760 bytes to one retired epoch. Source reservations
+stayed at 29609984 bytes and backing reservations at 25415680. The launcher
+edited again under grant 2. The guest delayed hotplug until that edit actually
+presented. Earlier timed trials crossed a topology change and lost the
+original launcher grant. See runs 04, 05 and 15 under
+`~/.local/state/t331/t100-desktop-OUFDr1M7/`.
+
+The installed Session let Bemenu consume Super+Escape even when the shortcut
+router had already selected the lock action. With the menu closed, the same
+binary locked. At `c777b1d77` a selected lock preempts launcher and shortcut
+reference capture. In guest run 10 it locked over a live Bemenu, stayed covered
+across loss and return of a connector, and restored keyboard input to the
+same admitted X application after guest PAM authentication. The application
+received no key while locked. After a connector change the old launcher's
+pixels could remain inert after unlock. With stable topology, run 11 preserved
+the active launcher, which handled typing and Escape before the application
+received input again. The hardware-backed guest repeated the coverage check
+in the [framebuffer investigation](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md).
+
+The long lock exposed a separate restart loop. In the matched stationary CPU
+runs, Session negotiated two new panel grants while covered. With
+`791cf5db6` it negotiated none. The already admitted panel timed out once
+and retired. After unlock its replacement presented on both outputs, while
+the original Bemenu grant continued handling the query. In the accelerated
+guest, unplug and return under the lock made the earlier Session negotiate
+six components before unlock. The corrected Session negotiated zero and
+restored both roles afterward. Both GPU runs passed their topology and input
+checks. The stationary CPU runs passed their input checks and failed the
+subsequent topology check while the fixed-size X client missed a resize.
+Runs 18 and 19 used a client that repainted at the size in ConfigureNotify.
+Both builds passed the full topology gate, with one output committed after
+removal and two after return. The two builds again admitted zero and two
+replacement panels respectively during lock. `held-comparison.json` and
+`lock-pins.json` give the results and boot-image comparison for all three pairs.
+
 ## Question and boundary
 
 Does the production Session component service settle a disconnected content

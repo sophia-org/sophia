@@ -81,6 +81,55 @@ isolated guest launcher access to the unplugged GPU's render node. The
 guest owned the connectors and DRM framebuffer IDs. Physical HDMI
 scanout and visible pixel correctness are separate observations.
 
+## December 10 — accelerated dual-head pixels and lock coverage
+
+Under virgl, the default two renderer workers intermittently drew the panel
+black on one head. In run 17 all 85 sampled source regions contained 30,720
+nonblack pixels. Seven final GL regions were black, and three of twelve
+stable kernel framebuffer reads showed the blank panel. Full repaint,
+serializing the two workers' draw calls, and combining those controls each
+left blank regions. The existing single-worker-per-card option produced
+all 174 expected final regions in runs 22–23 and all 24 sampled panels.
+Runs 24–25 then restored both accelerated heads from zero, with 181 visible
+panel regions, 24 stable framebuffer observations, and committed workspace
+actions before removal and after return. The guest harness at `fdb16890b`
+waits for the guest kernel to observe the first returned connector before
+issuing the second return. The [virgl investigation](r2m9cx6v-static-retained-dma-buf-images-can-sample-black-before-hotplug.md)
+records the unresolved context ownership question. The driver-level cause
+and the behavior on physical outputs remain open.
+
+Runs 26–27 combined Vulkan Lom, GPU-denied Bemenu and a launched X application.
+The selected render node appeared in Lom's device namespace and its adapter
+reported the same device number. The observer found no primary, framebuffer
+or input device under either client's guest device tree, and no render node
+under Bemenu's. In each run Session kept the lock on two heads, one, and two
+again. Five stable kernel framebuffer reads per run counted every pixel black.
+After guest PAM accepted the unlock, the same focused application received a
+key and painted its new color. Run 26 excludes a pre-lock sample that crossed
+a flip. The guest owned the connectors. Receipts and negative controls are in
+`verify-covered.py`, `verify-all-gpu.py` and `region-summary.json` under
+`~/.local/state/t331/t097-venus-JymkCneU/`.
+
+The two-output run also exposed an independent Lom error. At the same grant,
+frames 53 then 54 entered the queue, but output 2 completed frame 54 before
+output 1 completed frame 53. The panel exited with `InvalidCandidate`.
+Lom `55fb981` records frame input metadata at successful queue admission.
+On a repeat with the same grant and the same completion order, it accepted
+both and continued through frame 92. The refusal path still checks the
+transaction and removes the rejected pending input. Run 30 used the signed
+Lom change. Run 31 paired it with Sophia `791cf5db6`, passed the same
+coverage and device checks, and restored both components after unlock.
+See `~/.local/state/t331/t100-lom-order-BmzOsvnW/order.json`.
+
+Runs 33–34 removed both connectors during lock. The guest observed zero
+connected displays, and a Shift key at that point did not reach the
+application. Both heads read fully black before removal and after return,
+before PAM unlock. Afterward the panel resumed at an independently
+admitted GPU grant. In 34 stale menu-colored pixels remained after
+unlock. Opening the fresh launcher, editing and dismissing it cleared
+those pixels on both heads and returned keyboard input to the same
+application. Each pixel count covers one stable framebuffer read.
+
 ## December 9 — what a page flip releases
 
 The proposed single-credit hardware assertion below failed before KMS in two
