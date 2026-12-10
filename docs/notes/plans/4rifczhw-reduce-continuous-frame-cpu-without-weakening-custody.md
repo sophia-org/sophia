@@ -192,6 +192,18 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+On December 10 a device-free release fixture priced the transfer of one
+encoded revision 13 record into the Rust SDK outbox at SDK `7760c341`.
+The configured panel-sized reference strip had previously cost 18.23 µs
+more producer CPU per presented frame than its niri counterpart. The
+fixture removed one temporary allocation and one free per admission. Across
+16 alternating pairs, the cycle fell from 36.69 to 26.41 ns of thread CPU,
+including disposal of the frame. At one transfer per frame this amounts to
+0.010 µs. Keep the direct-insertion arm in the fixture. The measurement
+excluded raster fill and did not exercise Lom or either compositor.
+The allocation counts, paired results and fixture are in
+`~/.local/state/t331/live-recovery-KYLWIylB/producer/`.
+
 **December 8, lean revision 13 qualifies on physical GPU-readback Lom.**
 All six refresh-phase pairs used less combined CPU. Across 7,200 completed
 updates, early-demand revision 10 used 1,465.96 µs/update and lean used
