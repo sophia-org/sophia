@@ -1,14 +1,14 @@
-tree 6236033d54cfff3a4bf8c02690e4497d22f28d44
-parent 24a733bc4b6fb922a2423fd6cdd83e7b7f3c8c60
-author Mason Green <mason@greenm01.net> 1796004323 -0500
-committer Mason Green <mason@greenm01.net> 1796004323 -0500
+tree d1d736d078587b041aa4eed951c0529ae65e1911
+parent 62482494ff0238529ac69bf5ead339660e2561ff
+author Mason Green <mason@greenm01.net> 1796504211 -0500
+committer Mason Green <mason@greenm01.net> 1796589480 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCawzZ4xsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJmUQD/Y8gJrh5mUsxa1FnnF4F9
- S3ktAAit6fEZG1EHuZP1OysBALHri4TfGKLgVkodg1E0H1YRBFcOHzUXSiV4EhrD
- kesB
- =RJS4
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaxXHqBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK9BQD/UyxWhuFMZIB5jy2rGCiM
+ IlkWUfI7HlwwHl3jQVml/8IBANsCn63Gc3WtsqZ1tns4AJJCvd/Bl18037hne9fq
+ pMwI
+ =hVwX
  -----END PGP SIGNATURE-----
 
-Publish ready control fragments together and receive into private caller space
+Discover mapped control on a qualified revision 13 bar

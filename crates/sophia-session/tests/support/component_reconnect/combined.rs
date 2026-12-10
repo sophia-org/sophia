@@ -206,7 +206,16 @@ impl Lane {
             a.peer.poll_io().unwrap();
             self.plain_turn();
             self.content(&mut a, false);
-            if a.stream.has_credit() && a.peer.image_adapter().unwrap().ring_identity().is_some() {
+            // Finish carrier negotiation before a test parks the owner.
+            if (!cfg!(all(
+                feature = "panel-control-ring",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            )) || a.peer.uses_control_ring())
+                && a.stream.has_credit()
+                && a.peer.image_adapter().unwrap().ring_identity().is_some()
+            {
                 match a.peer.image_acquire_ring_fill(4, Instant::now()) {
                     Ok(mut fill) => {
                         a.peer.image_abort_ring_fill(&mut fill).unwrap();

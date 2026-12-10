@@ -129,3 +129,7 @@ it fits. Short reads retain a private snapshot after returning slot credit.
 A write fills the slots covered by current credit and publishes one tail for
 that prefix. The ring layout and the arm, recheck and notify ordering still
 follow control-ring-v1.
+
+After the peer closes, a failed credit notification cannot discard a committed
+receive. The reader drains complete replies and reports disconnection. A partial
+final 9P frame produces no reply.

@@ -2162,3 +2162,11 @@ follow. After a paired Open the C writer still waits for the caller's
 standalone ACK before the next commit is armed (stage 7), whereas Rust lets
 the first lean commit carry that covering ACK. Wire bytes, custody results
 and refusal classes match; no native performance claim.
+
+## Experimental mapped frame transactions, 2026-12-05
+
+A revision 13 CPU bar with a ready, authenticated owned pixel ring can try
+the existing control-ring handshake when the host grants frame transactions.
+A missing discovery file leaves the negotiated frame stream on ordinary 9P.
+The experiment retains the same mapping charges, deadlines and disconnect
+rules as revision 10. Desktop releases still use their pinned contracts.

@@ -5,6 +5,7 @@
 #include <string.h>
 #if SOPHIA_CONTROL_RING
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -93,9 +94,11 @@ int p9_ring_hint(struct sophia_9p_ring *r, int bell)
     uint64_t available, used;
     if (n > 0 || (n < 0 && (errno == EAGAIN || errno == EINTR)))
         return 0;
-    if (n < 0 || counts(r, &available, &used) < 0)
+    if ((n < 0 && errno != ECONNRESET) || counts(r, &available, &used) < 0)
         return -1;
-    return available || r->start < r->end ? 0 : 1;
+    if (available || r->start < r->end)
+        return 0;
+    return n < 0 ? -1 : 1;
 }
 static int notify(const struct sophia_9p_ring *r, int bell, unsigned interest)
 {
@@ -156,8 +159,17 @@ ssize_t p9_ring_recv(struct sophia_9p_ring *r, int bell, void *buf, size_t n)
             r->end = (size_t)bytes;
         }
         write_word(r->writer, HEAD, ++r->head, __ATOMIC_SEQ_CST);
-        if (notify(r, bell, 2) < 0)
-            return -1;
+        if (notify(r, bell, 2) < 0) {
+            int err = errno, rc;
+            struct pollfd fd = { bell, 0, 0 };
+            if (err != EPIPE && err != ECONNRESET)
+                return -1;
+            /* After hangup the peer cannot use credit. Deliver its committed bytes first. */
+            do rc = poll(&fd, 1, 0); while (rc < 0 && errno == EINTR);
+            if (rc < 0)
+                return -1;
+            if (!(fd.revents & POLLHUP)) { errno = err; return -1; }
+        }
         if (bytes <= n)
             return (ssize_t)bytes;
     }

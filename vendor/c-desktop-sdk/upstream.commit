@@ -1,14 +1,14 @@
-tree 2452e1228c597f96ca114ffaf075a7f1c46b9877
-parent ab5474a81995f9d358d75014adb4179f731d51c2
-author Mason Green <mason@greenm01.net> 1796004323 -0500
-committer Mason Green <mason@greenm01.net> 1796004323 -0500
+tree 16d64bf8e95400daec9f3cb0ba2de2d9fe4db40b
+parent c51743ae6883acc2697170061658c919d418af13
+author Mason Green <mason@greenm01.net> 1796504211 -0500
+committer Mason Green <mason@greenm01.net> 1796590312 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCawzZ4xsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLmmQD9HK4fd4UYJEWmFj5Tu4Sl
- vV3lzzlCIDYJtnQnhXfIGi8BAJasPnILSrE6JW0UrvUxLrHGNHZ1p5ul2CCCCXpE
- +RwK
- =oi+m
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaxXK6BsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKDgwD+Kgmd/xm906NDhzE+FB2B
+ bdmhB+VJR/UD3cbw7XKUeGMA/j8s7LmFfPJhK3KrG0+lfh75k+ZQsGUEI18ZzSVm
+ kHcF
+ =fObi
  -----END PGP SIGNATURE-----
 
-Batch control slots and copy fitting fragments into private caller space
+Exercise mapped control discovery on revision 13 bars

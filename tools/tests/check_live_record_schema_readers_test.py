@@ -36,8 +36,8 @@ class SchemaReaderChecks(unittest.TestCase):
             self.readers['tools/' + name] = 'sophia_live_session .*status=bounded_complete \n' + expression
         for name in guard.FIELD_ONLY_READERS:
             self.readers['tools/' + name] = 'sophia_live_session .*status=bounded_complete '
-        for name in guard.WM_READERS:
-            self.readers['tools/' + name] += '\nsophia_live_wm schema=4 status=ready '
+        for path in guard.WM_READERS:
+            self.readers[path] = 'sophia_live_wm schema=4 status=ready '
         self.readers[guard.RUST_PROOF_READER] = 'last_record(&text, "sophia_live_session schema=16 ")'
 
     def failures(self):
@@ -97,10 +97,9 @@ class SchemaReaderChecks(unittest.TestCase):
             self.failures()
 
     def test_stale_native_readiness_is_detected_despite_generic_selector(self):
-        name = 'tools/fixture-wm.sh'
-        with patch.object(guard, 'WM_READERS', ('fixture-wm.sh',)):
-            self.readers[name] = 'sophia_live_wm schema=1 status=ready \nsophia_live_wm schema=[0-9]+ status=ready '
-            self.assertTrue(any('no readiness branch' in f for f in self.failures()))
+        name = 'tools/present_cpu/verify_training.py'
+        self.readers[name] = 'sophia_live_wm schema=1 status=ready \nsophia_live_wm schema=[0-9]+ status=ready '
+        self.assertTrue(any('no readiness branch' in f for f in self.failures()))
 
     def test_every_direct_acceptance_site_is_checked(self):
         self.readers[guard.RUST_PROOF_READER] += '\nsophia_live_session schema=15 status=bounded_complete '

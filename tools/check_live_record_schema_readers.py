@@ -44,7 +44,11 @@ FIELD_ONLY_READERS = {
     'verify_qemu_emergency_recovery_evidence.sh': 'cleanup fields, no startup-proof claim',
     'verify_qemu_xtest_selection_evidence.sh': 'one bounded completion, no startup-proof claim',
 }
-WM_READERS = ()  # Product readiness verifiers moved to niltempus.
+# Authenticated WM readiness is a prerequisite for the panel training profile.
+WM_READERS = (
+    'tools/present_cpu/verify_training.py',
+    'tools/present_cpu/test_verify_training.py',
+)
 RUST_PROOF_READER = 'crates/sophia-conformance/src/direct_scanout.rs'
 TOKEN = r'''([^\s\\/'"]+)'''
 
@@ -151,8 +155,8 @@ def check_readers(readers, versions, completion):
                 check_patterns(path, schema_patterns(source, SESSION, 'bounded_complete'), inventory[name], proof_only=name in PROOF_READERS)
         patterns = schema_patterns(source, WM, 'ready')
         if patterns:
-            seen_wm.add(name)
-            if path != 'tools/' + name or name not in WM_READERS:
+            seen_wm.add(path)
+            if path not in WM_READERS:
                 failures.append(f'{path}: WM readiness reader has no reviewed purpose')
             else:
                 # Firefox has two complete compatibility branches. A generic
@@ -164,7 +168,7 @@ def check_readers(readers, versions, completion):
     for missing in sorted(set(inventory) - seen_session):
         failures.append(f'tools/{missing}: registered completion reader disappeared')
     for missing in sorted(set(WM_READERS) - seen_wm):
-        failures.append(f'tools/{missing}: registered readiness reader disappeared')
+        failures.append(f'{missing}: registered readiness reader disappeared')
     if RUST_PROOF_READER not in readers:
         failures.append(f'{RUST_PROOF_READER}: registered completion reader disappeared')
     return checked, failures

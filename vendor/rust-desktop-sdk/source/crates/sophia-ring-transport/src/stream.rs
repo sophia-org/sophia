@@ -1,4 +1,5 @@
 use super::{Endpoint, SLOT_BYTES};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
@@ -72,6 +73,12 @@ impl RingStream {
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
+            {
+                Ok(0)
+            }
+            Err(e)
+                if e.kind() == io::ErrorKind::ConnectionReset
+                    && (!self.remaining.is_empty() || self.endpoint.occupied(false)? != 0) =>
             {
                 Ok(0)
             }
@@ -149,8 +156,21 @@ impl Read for RingStream {
             self.remaining.start += used;
             count += used;
         }
-        if popped != 0 {
-            self.notify(waiting)?;
+        if popped != 0
+            && let Err(error) = self.notify(waiting)
+        {
+            if !matches!(
+                error.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+            ) {
+                return Err(error);
+            }
+            // After hangup the peer cannot use credit. Deliver its committed bytes first.
+            let mut fd = [PollFd::new(&self.bell, PollFlags::empty())];
+            rustix::io::retry_on_intr(|| poll(&mut fd, Some(&Timespec::default())))?;
+            if !fd[0].revents().contains(PollFlags::HUP) {
+                return Err(error);
+            }
         }
         Ok(count)
     }

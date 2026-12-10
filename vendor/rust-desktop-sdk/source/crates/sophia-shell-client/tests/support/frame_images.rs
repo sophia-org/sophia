@@ -212,6 +212,25 @@ impl Fixture {
     }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn absent_control_ring_leaves_the_frame_stream_on_the_socket() {
+    let f = Fixture::new("frame-control-absent");
+    assert_eq!(
+        f.p.walks
+            .iter()
+            .filter(|name| *name == "control-ring-v1")
+            .count(),
+        1
+    );
+    assert!(!f.c.uses_control_ring());
+    assert!(f.stream.has_credit());
+}
+
 #[test]
 fn queue_refusal_and_fill_unwind_leave_source_and_credit_unspent() {
     let mut f = Fixture::new("frame-rollback");

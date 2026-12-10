@@ -965,7 +965,12 @@ impl ShellConnection {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
-            if _can_discover && self.welcome.selected_revision == 10 {
+            if _can_discover
+                && matches!(
+                    self.welcome.selected_revision,
+                    10 | sophia_shell_protocol::shell_files::SHELL_FRAME_REVISION
+                )
+            {
                 adapter.discover_control(&mut self.wire, now)?;
             }
         }

@@ -139,7 +139,9 @@ int ss_control_drive(struct sophia_ss_image *img, uint64_t now)
     const char *name = "control-ring-v1";
     int r;
     if (c->phase == IDLE) {
-        if (f->profile != SOPHIA_SF_BAR || f->welcome.selected_revision != 10 ||
+        if (f->profile != SOPHIA_SF_BAR ||
+            (f->welcome.selected_revision != SOPHIA_SF_REVISION_OWNED_RING &&
+             f->welcome.selected_revision != SOPHIA_SFT_REVISION) ||
             img->config.dma_buf || img->ring.state != SOPHIA_SS_RING_READY)
             return 0;
         c->identity = img->ring.registration.identity;

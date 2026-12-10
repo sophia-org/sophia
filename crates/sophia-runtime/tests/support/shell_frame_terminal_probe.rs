@@ -175,6 +175,9 @@ pub(super) fn run(
         host(t, owner, f);
         if t.candidates().pending_candidate_count() == 1
             && owner.pending() == 0
+            // Finish optional carrier negotiation before pricing frame notices.
+            && (!cfg!(all(feature = "panel-control-ring", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))
+                || client.uses_control_ring())
             && client.image_ring_offer(pending.source).unwrap().state
                 == sophia_shell_client::RingOfferState::Settled
         {
@@ -280,11 +283,14 @@ pub(super) fn run(
     assert_eq!(bundle.candidate_generation, 1);
     image::assert_pixels(&t.transport.content_epochs, 1);
     let exchanges = 1 + usize::from(split && !omit_prepared);
+    // A mapped exchange also services returned slot credit. Socket exchanges
+    // retain the original one input visit and two wire services per ACK.
+    let visits_per_exchange = if client.uses_control_ring() { 2 } else { 1 };
     assert_eq!(counts.acknowledgements, exchanges);
-    assert_eq!(counts.input_visits, exchanges);
+    assert_eq!(counts.input_visits, exchanges * visits_per_exchange);
     assert_eq!(
         t.transport.state.wire_turn_count() - before,
-        2 * u64::try_from(exchanges).unwrap()
+        u64::try_from(exchanges * (visits_per_exchange + 1)).unwrap()
     );
     std::io::stderr().write_all(format!(
         "TERMINAL_PROBE_END omit={omit_prepared} split={split} negotiated={negotiated} records={} acks={} input_visits={} wire_services={} wake_ready={}\n",

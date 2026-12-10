@@ -6,6 +6,8 @@ use std::os::fd::AsFd;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Peer {
     Active,
+    FinalReply,
+    TruncatedReply,
     Missing,
     WrongIdentity,
     Budget,
@@ -22,6 +24,9 @@ fn check(mode: Peer) {
     )
     .unwrap();
     let identity = [1, 2, 3, 7, 1];
+    let final_read = matches!(mode, Peer::FinalReply | Peer::TruncatedReply);
+    let mapped = mode == Peer::Active || final_read;
+    let accepts = mapped || matches!(mode, Peer::Missing | Peer::Budget);
     let (done, stop) = std::sync::mpsc::channel::<()>();
     let (client, server) = scripted(
         move |s| {
@@ -105,7 +110,20 @@ fn check(mode: Peer) {
             ring.write_all(&reply(121, u16::from_le_bytes([clunk[5], clunk[6]]), &[]))
                 .unwrap();
             ring.write_all(&rread(pending_read, b"ok")).unwrap();
-            let _ = stop.recv_timeout(Duration::from_secs(3));
+            if final_read {
+                stop.recv_timeout(Duration::from_secs(3)).unwrap();
+                let mut read = [0; 23];
+                ring.read_exact(&mut read).unwrap();
+                assert_eq!(read[4], 116);
+                let mut response = rread(u16::from_le_bytes([read[5], read[6]]), b"ok");
+                if mode == Peer::TruncatedReply {
+                    response.pop();
+                }
+                ring.write_all(&response).unwrap();
+                ring.prepare_wait(false, true).unwrap();
+            } else {
+                let _ = stop.recv_timeout(Duration::from_secs(3));
+            }
         },
         PipelineLimits::default(),
     );
@@ -124,18 +142,44 @@ fn check(mode: Peer) {
                 if let Some((tag, r)) = client.take_reply() {
                     assert_eq!(tag, t);
                     assert_eq!(r, Reply::Read(b"ok".to_vec()));
-                    assert!(matches!(mode, Peer::Active | Peer::Missing | Peer::Budget));
-                    assert_eq!(client.uses_control_ring(), mode == Peer::Active);
+                    assert!(accepts);
+                    assert_eq!(client.uses_control_ring(), mapped);
                     break;
                 }
             }
             Err(_) => {
-                assert!(!matches!(mode, Peer::Active | Peer::Missing | Peer::Budget));
+                assert!(!accepts);
                 assert!(!client.uses_control_ring());
                 break;
             }
         }
         std::thread::yield_now();
+    }
+    if final_read {
+        assert!(client.uses_control_ring());
+        let tag = client.read(root, 0, 2).unwrap();
+        client.poll().unwrap();
+        done.send(()).unwrap();
+        server.join().unwrap(); // The peer has committed its last slot and closed.
+        if mode == Peer::FinalReply {
+            assert_eq!(
+                client.wait(tag, deadline()).unwrap(),
+                Reply::Read(b"ok".to_vec())
+            );
+        }
+        let end = deadline();
+        loop {
+            assert!(Instant::now() < end);
+            match client.poll() {
+                Ok(()) => assert!(client.take_reply().is_none()),
+                Err(PipelineError::Io(ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset)) => {
+                    break;
+                }
+                Err(e) => panic!("unexpected disconnect: {e:?}"),
+            }
+        }
+        assert!(client.take_reply().is_none());
+        return;
     }
     drop(client);
     drop(done);
@@ -156,4 +200,10 @@ fn failed_handoffs_never_report_an_active_ring() {
     ] {
         check(mode);
     }
+}
+
+#[test]
+fn peer_close_delivers_only_complete_mapped_replies() {
+    check(Peer::FinalReply);
+    check(Peer::TruncatedReply);
 }
