@@ -165,7 +165,7 @@
                         if key_repeat_map.evdev_key_repeats(keycode) { key_repeat.cancel_seat(event.seat); }
                         continue;
                     }
-                    // The switcher and help exceptions follow an action this event
+                    // The shell capture exceptions follow an action this event
                     // selects: an immediate chord's, or a modifier tap's at its
                     // release. A press that only may lead to one (an undecided
                     // hold, any sequence step, an arming modifier) keeps the
@@ -174,13 +174,14 @@
                     let selected = proposal
                         .as_ref()
                         .filter(|proposal| matches!(proposal.kind, sophia_engine::WmPressKind::Immediate | sophia_engine::WmPressKind::FireModifierTap))
-                        .and_then(|proposal| proposal.possible_actions.first().copied());
-                    let switcher = selected.is_some_and(is_shell_switcher_shortcut);
-                    let help = selected == Some(SHELL_HELP_SHORTCUT_ACTION);
+                        .and_then(|proposal| proposal.possible_actions.first().copied())
+                        .map(physical_action_route);
+                    let bypass_shell_capture = matches!(selected, Some(PhysicalActionRoute::Switcher | PhysicalActionRoute::Lock));
+                    let help = selected == Some(PhysicalActionRoute::Help);
                     // A capture that takes the event declines the proposal; the
                     // outputs are taken before the capture continues.
                     let mut captured = false;
-                    if !switcher && !help && let Some((capture,keyboard))=launcher.as_mut() {
+                    if !bypass_shell_capture && !help && let Some((capture,keyboard))=launcher.as_mut() {
                         let (text,clear)=launcher_text.as_ref().map_or((None,false),|(text,clear)|(text.as_deref(),*clear));
                         let(consumed,input)=capture.route(&event,text,pointer.position(),clear,keyboard.command_modifier_active());
                         if input.as_ref().is_some_and(|event| matches!(event.input, sophia_engine::LauncherInput::CaptureCapacityExceeded)) {
@@ -189,7 +190,7 @@
                         report.launcher_events.extend(input);
                         captured = consumed;
                     }
-                    if !captured && !switcher && let Some(capture)=reference_capture.as_deref_mut() {
+                    if !captured && !bypass_shell_capture && let Some(capture)=reference_capture.as_deref_mut() {
                         let (consumed,operation)=capture.route(&event);
                         report.reference_operations.extend(operation);
                         captured = consumed;

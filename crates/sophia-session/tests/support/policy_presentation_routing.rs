@@ -675,7 +675,7 @@ fn shell_shapes() -> WmShortcutRouter {
     use sophia_protocol::WmModifierMask;
     let step = |keycode, modifiers| WmKeyStep { keycode, modifiers };
     let plan = WmShortcutPlan {
-        immediate: [(SWITCHER, 25), (HELP, 35)]
+        immediate: [(SWITCHER, 25), (HELP, 35), (SESSION_LOCK_SHORTCUT_ACTION, 1)]
             .map(|(action, keycode)| sophia_protocol::WmBindingRegistration {
                 action,
                 keycode,
@@ -736,8 +736,9 @@ fn only_a_selected_action_skips_the_launcher_or_reference_capture() {
     // after it closes, whether it took the first open key, actions fired)
     type Keys = &'static [(u32, bool)];
     type Row = (&'static str, Keys, Keys, Keys, bool, &'static [WmActionId]);
-    let rows: [Row; 7] = [
+    let rows: [Row; 8] = [
         ("immediate switcher", &[(SUPER_KEY, true)], &[(25, true)], &[], false, &[SWITCHER]),
+        ("immediate lock", &[(SUPER_KEY, true)], &[(1, true)], &[], false, &[SESSION_LOCK_SHORTCUT_ACTION]),
         ("undecided hold", &[(SUPER_KEY, true)], &[(45, true)], &[(45, false)], true, &[]),
         ("sequence prefix", &[(SUPER_KEY, true)], &[(17, true)], &[(17, false), (37, true)], true, &[]),
         (
