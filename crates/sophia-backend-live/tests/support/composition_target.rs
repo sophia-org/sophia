@@ -190,7 +190,13 @@ impl Target {
         output: OutputId,
         wrong: Option<crate::LiveNativeFrameIdentity>,
     ) -> bool {
-        let content = self.submitted[&output];
+        let content = if let Some(pending) = self.submitted.get(&output) {
+            self.serial += 1;
+            *pending
+        } else {
+            // Replay the displayed identity when there is no newer submission.
+            self.newest[&output]
+        };
         let target = self.outputs[&output];
         let expected = wrong.unwrap_or_else(|| {
             self.owner.frame(
@@ -200,7 +206,6 @@ impl Target {
                 content.frame().raw(),
             )
         });
-        self.serial += 1;
         let result = self.custody.get_mut(&output).unwrap().present(
             &self.device,
             &crate::LivePageFlipCallbackReport {

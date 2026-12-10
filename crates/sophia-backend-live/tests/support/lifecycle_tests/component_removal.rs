@@ -188,3 +188,98 @@ fn exact_component_removal_retains_bar_and_waits_for_actual_replacement() {
             .interaction_revoked
     );
 }
+
+#[test]
+fn revoked_bar_resource_and_displayed_copy_have_independent_owners() {
+    let head = outputs()[0];
+    let mut runtime = LiveProductionVisualRuntime::new(&[head], None).unwrap();
+    let scene = LiveProductionCpuScene::new(head.size);
+    let mut target = Target::new(&[head]);
+    let grant = grant();
+    let mut limits = ContentLimits::prototype(grant);
+    limits.max_resource_bytes = 32;
+    limits.max_resident_bytes = 32;
+    let mut store = sophia_runtime::ContentResourceStore::new(limits).unwrap();
+    let resource = ContentResourceId {
+        id: 1,
+        generation: 1,
+    };
+    let lease = upload(&mut store, grant, resource);
+    let mut extra = lease.description().clone();
+    extra.resource.id += 1;
+    assert_eq!(
+        store.begin_isb(TransactionId::from_raw(2), extra, 0),
+        Err(sophia_runtime::ContentStoreError::Budget)
+    );
+    assert_eq!(store.usage().backing, 32);
+    runtime
+        .set_shell_component_content_on_target(
+            shell_frame(head, 1, lease),
+            LiveShellContentLayer::Shell,
+            &scene,
+            Some(&mut target),
+        )
+        .unwrap();
+    target.complete(head.id);
+    runtime.publish_presented_input_layers(&target);
+    store.revoke();
+    store.collect();
+    assert_eq!(store.usage().backing, 32, "displayed at revocation");
+    runtime.revoke_shell_content_retirement_claims(grant);
+    let successor = ContentGrant {
+        connection_epoch: 8,
+        content_grant_epoch: 10,
+    };
+    let mut fresh =
+        sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(successor)).unwrap();
+    runtime
+        .set_shell_component_content_on_target(
+            shell_frame(head, 1, upload(&mut fresh, successor, resource)),
+            LiveShellContentLayer::Shell,
+            &scene,
+            Some(&mut target),
+        )
+        .unwrap();
+    store.collect();
+    assert_eq!(
+        store.usage().backing,
+        0,
+        "accepted pixels have no remaining reader"
+    );
+    assert_eq!(
+        target.backing_owners.get(),
+        1,
+        "predecessor still displayed"
+    );
+    target.begin_render(head.id);
+    target.finish_render(head.id);
+    let wrong = crate::NativeFrameOwner::new().frame(head.id, RenderHeadId::from_raw(1), 1, 1);
+    assert!(!target.flip(head.id, Some(wrong)));
+    runtime.publish_presented_input_layers(&target);
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(head.id, successor, 1)
+            .is_none()
+    );
+    store.collect();
+    assert_eq!(
+        target.backing_owners.get(),
+        2,
+        "wrong flip releases neither copy"
+    );
+    assert!(target.flip(head.id, None));
+    runtime.publish_presented_input_layers(&target);
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(head.id, successor, 1)
+            .is_some()
+    );
+    assert_eq!(target.backing_owners.get(), 1, "only the successor remains");
+    assert!(
+        !target.flip(head.id, None),
+        "duplicate replacement callback"
+    );
+    runtime.publish_presented_input_layers(&target);
+    assert_eq!(target.backing_owners.get(), 1);
+    assert_eq!(fresh.usage().backing, 32);
+}
