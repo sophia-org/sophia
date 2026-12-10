@@ -949,6 +949,9 @@ impl<E: Export> Connection<E> {
             self.send(waiting.tag, &Reply::Lerror(Errno::EBADF))?;
         }
         export.release(state.node, state.open.map(|opened| opened.handle));
+        if self.fids.is_empty() {
+            export.last_fid_clunked(self.id);
+        }
         Ok(reply)
     }
 

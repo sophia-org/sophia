@@ -1,0 +1,258 @@
+#![cfg(target_os = "linux")]
+#[path = "support/inspection_wire.rs"]
+mod wire;
+use sophia_runtime::{
+    GRANT_ISSUER_FD_ENV, ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole,
+    ProtectionDomainSpec, SupervisedProcessKind,
+    provision::{IssuerListener, IssuerReservation},
+};
+use std::{
+    io::{Read, Write},
+    num::NonZeroU64,
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
+use wire::*;
+
+#[test]
+#[ignore = "subprocess for the protected issuer fixture"]
+fn issuer_child() {
+    let mut auth = sophia_runtime::inherited_launch_channel().unwrap();
+    let raw = std::env::var(GRANT_ISSUER_FD_ENV).unwrap().parse().unwrap();
+    let sender = sophia_linux_peer::duplicate_inherited_fd(raw).unwrap();
+    auth.write_all(b"R").unwrap();
+    loop {
+        let mut size = [0; 2];
+        if auth.read_exact(&mut size).is_err() {
+            break;
+        }
+        let mut data = vec![0; u16::from_le_bytes(size) as usize];
+        auth.read_exact(&mut data).unwrap();
+        rustix::net::send(&sender, &data, rustix::net::SendFlags::NOSIGNAL).unwrap();
+        auth.write_all(b"S").unwrap();
+    }
+}
+struct Fixture {
+    server: IssuerListener,
+    auth: UnixStream,
+    supervisor: ProcessSupervisor,
+    path: PathBuf,
+}
+const VIEW: Option<NonZeroU64> = NonZeroU64::new(7);
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let path = std::env::temp_dir().join(format!(
+            "provision-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let listener = UnixListener::bind(&path).unwrap();
+        let (issuer, mut auth, child) = IssuerReservation::reserve(1).unwrap();
+        auth.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+            .arg("--ignored")
+            .arg("--exact")
+            .arg("issuer_child")
+            .protection_domain(
+                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            );
+        let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
+        supervisor.start_with_launch_channel(child).unwrap();
+        let mut b = [0];
+        auth.read_exact(&mut b).unwrap();
+        assert_eq!(b, *b"R");
+        let server = issuer
+            .start(&mut supervisor, listener, VIEW.unwrap())
+            .unwrap();
+        Self {
+            server,
+            auth,
+            supervisor,
+            path,
+        }
+    }
+    fn turn(&mut self) {
+        assert!(self.server.service(VIEW).unwrap());
+    }
+    fn packet(&mut self, data: &[u8]) {
+        self.auth
+            .write_all(&(data.len() as u16).to_le_bytes())
+            .unwrap();
+        self.auth.write_all(data).unwrap();
+        let mut ack = [0];
+        self.auth.read_exact(&mut ack).unwrap();
+        assert_eq!(ack, *b"S");
+        self.turn();
+    }
+    fn rpc(&mut self, s: &mut UnixStream, msg: &[u8]) -> Vec<u8> {
+        s.write_all(msg).unwrap();
+        for _ in 0..3 {
+            self.turn();
+        }
+        receive(s).unwrap()
+    }
+    fn connect(&mut self) -> UnixStream {
+        let mut s = UnixStream::connect(&self.path).unwrap();
+        s.set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        self.attach_files(&mut s);
+        s
+    }
+    fn attach_files(&mut self, s: &mut UnixStream) {
+        assert_eq!(self.rpc(s, &version())[4], 101);
+        let mut b = 0u32.to_le_bytes().to_vec();
+        b.extend(u32::MAX.to_le_bytes());
+        string(&mut b, b"");
+        string(&mut b, b"sophia-provision-v1");
+        b.extend(u32::MAX.to_le_bytes());
+        assert_eq!(self.rpc(s, &frame(104, 1, &b))[4], 105);
+        for (id, name, mode) in [
+            (1, b"request".as_slice(), 1),
+            (2, b"ticket", 0),
+            (3, b"result", 0),
+        ] {
+            assert_eq!(self.rpc(s, &walk(2, id, name))[4], 111);
+            assert_eq!(self.rpc(s, &open(3, id, mode))[4], 13);
+        }
+    }
+    fn request(&mut self, s: &mut UnixStream, data: &[u8]) -> Vec<u8> {
+        let mut b = 1u32.to_le_bytes().to_vec();
+        b.extend(0u64.to_le_bytes());
+        b.extend((data.len() as u32).to_le_bytes());
+        b.extend(data);
+        self.rpc(s, &frame(118, 4, &b))
+    }
+    fn list(&mut self) -> (UnixStream, Vec<u8>) {
+        let mut s = self.connect();
+        assert_eq!(
+            self.request(
+                &mut s,
+                br#"{"version":1,"operation":"list","recipe":null,"grant":null}"#
+            )[4],
+            119
+        );
+        let r = self.rpc(&mut s, &read(5, 2, 0, 32));
+        assert_eq!(r.len(), 43);
+        let mut d = 1u32.to_le_bytes().to_vec();
+        d.extend(5u32.to_le_bytes());
+        d.extend(&r[11..]);
+        d.extend(0u64.to_le_bytes());
+        (s, d)
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.supervisor.terminate();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[test]
+fn settlement_requires_the_original_issuer_ticket_request_and_view() {
+    let mut a = Fixture::new();
+    let mut b = Fixture::new();
+    let (mut peer, packet) = a.list();
+    let (_other, _) = b.list();
+    b.packet(&packet);
+    assert_eq!(b.server.dropped_datagrams(), 1);
+    for idx in [0, 4, 8, 40] {
+        let mut changed = packet.clone();
+        changed[idx] ^= 1;
+        a.packet(&changed);
+    }
+    a.packet(&[0; 150]);
+    assert_eq!(a.server.dropped_datagrams(), 5);
+    assert_eq!(errno(&a.rpc(&mut peer, &read(6, 3, 0, 512))), 11);
+    a.packet(&packet);
+    a.packet(&packet);
+    assert_eq!(a.server.dropped_datagrams(), 6);
+    let r = a.rpc(&mut peer, &read(6, 3, 0, 512));
+    assert_eq!(r[4], 117);
+    let obj: serde_json::Value = serde_json::from_slice(&r[11..]).unwrap();
+    assert_eq!(obj["status"], "done");
+    assert_eq!(obj["grants"], serde_json::json!([]));
+    for id in [1, 2, 3, 0] {
+        assert_eq!(a.rpc(&mut peer, &clunk(7, id))[4], 121);
+    }
+    assert_eq!(a.server.connections(), 0);
+    assert!(!b.server.service(NonZeroU64::new(8)).unwrap());
+    assert!(!b.server.service(VIEW).unwrap());
+    assert_eq!(b.server.connections(), 0);
+}
+
+#[test]
+fn settled_unread_results_hold_slots_until_deadline() {
+    let mut f = Fixture::new();
+    let mut clients = Vec::new();
+    for _ in 0..8 {
+        let (s, p) = f.list();
+        f.packet(&p);
+        clients.push(s);
+    }
+    assert_eq!(f.server.connections(), 8);
+    let mut extra = UnixStream::connect(&f.path).unwrap();
+    f.turn();
+    assert_eq!(extra.read(&mut [0]).unwrap(), 0);
+    std::thread::sleep(Duration::from_millis(5050));
+    f.turn();
+    assert_eq!(f.server.connections(), 0);
+    for mut s in clients {
+        assert_eq!(s.read(&mut [0]).unwrap(), 0);
+    }
+    let (_s, _ticket) = f.list();
+    assert_eq!(f.server.connections(), 1);
+}
+
+#[test]
+fn renegotiation_preserves_the_request_and_a_closed_recipient_cannot_settle() {
+    let mut f = Fixture::new();
+    let (mut s, packet) = f.list();
+    f.attach_files(&mut s);
+    assert_eq!(body(&f.rpc(&mut s, &read(6, 2, 0, 32))), &packet[8..40]);
+    assert_eq!(
+        errno(&f.request(
+            &mut s,
+            br#"{"version":1,"operation":"revoke-all","recipe":null,"grant":null}"#
+        )),
+        16
+    );
+    drop(s);
+    f.packet(&packet);
+    assert_eq!(f.server.dropped_datagrams(), 1);
+    assert_eq!(f.server.connections(), 0);
+    let (_peer, _ticket) = f.list();
+    f.supervisor.terminate().unwrap();
+    assert!(!f.server.service(VIEW).unwrap());
+    assert_eq!(f.server.connections(), 0);
+}
+
+#[test]
+fn file_and_issuer_requests_agree_on_each_operation() {
+    use sophia_protocol::provision::Request;
+    for (number, op, name, grant) in [
+        (1u32, "issue", Some("observer"), None),
+        (2, "renew", None, Some(23u64)),
+        (3, "revoke", None, Some(11)),
+        (4, "revoke-all", None, None),
+        (5, "list", None, None),
+    ] {
+        let json = serde_json::json!({"version":1,"operation":op,"recipe":name,"grant":grant});
+        let expected = Request::from_json(&serde_json::to_vec(&json).unwrap()).unwrap();
+        let mut packet = 1u32.to_le_bytes().to_vec();
+        packet.extend(number.to_le_bytes());
+        packet.extend([0xa7; 32]);
+        packet.extend(grant.unwrap_or(0).to_le_bytes());
+        packet.extend(name.unwrap_or("").as_bytes());
+        let (t, r) = Request::from_packet(&packet).unwrap();
+        assert_eq!(t, &[0xa7; 32]);
+        assert!(r == expected);
+        for field in ["grant", "recipe"] {
+            let mut missing = json.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(Request::from_json(&serde_json::to_vec(&missing).unwrap()).is_none());
+        }
+    }
+}

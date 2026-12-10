@@ -327,5 +327,8 @@ pub trait Export {
         Err(Errno::EOPNOTSUPP)
     }
 
+    /// The last live fid was explicitly clunked or removed on this connection.
+    fn last_fid_clunked(&mut self, _connection: ConnectionId) {}
+
     fn release(&mut self, node: Self::Node, handle: Option<Self::Handle>);
 }

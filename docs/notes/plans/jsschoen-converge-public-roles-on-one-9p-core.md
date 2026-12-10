@@ -753,6 +753,28 @@ The next slice is the issuer-bound provisioning listener and its ticket
 settlement. No profile issues grants. The working client and remaining
 acceptance controls in the decision are still open.
 
+### Provisioning listener and ticket, December 10
+
+The runtime now serves `sophia-provision-v1` over the shared 9P core on a
+listener supplied for one protected launch and view generation. Each of its
+eight connections retains its connecting process's pidfd. A complete request
+receives a random ticket. Only a matching datagram on that launch's issuer
+descriptor settles it. Renegotiating 9P preserves the outstanding request.
+The owner retires expired slots during service, including unread results.
+Losing the issuer's custody or policy view closes the listener.
+
+The transport tests use two independently supervised issuers, real Unix
+sockets and the protected descriptor handoff. They cover a foreign ticket,
+mismatched request, replay, view loss, recipient disconnect, issuer exit,
+a full listener, and reclamation after the five-second deadline. The receipt
+is in `~/.local/state/t331/issuer-queue-WZGUt6RV/`.
+
+No production profile creates an issuer. The next integration must bind the
+listener in the authorized recipe's view, drive it from the provisioning
+worker, implement the grant table and switch a successful Issue to the
+Factotum relay. Until then Issue returns unavailable and the issuer's grant
+list is empty.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)

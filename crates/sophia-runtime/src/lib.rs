@@ -47,6 +47,8 @@ mod policy_profile_io;
 #[cfg(target_os = "linux")]
 mod policy_socket;
 #[cfg(target_os = "linux")]
+pub mod provision;
+#[cfg(target_os = "linux")]
 mod role_endpoint;
 mod session;
 mod shared_pixels;

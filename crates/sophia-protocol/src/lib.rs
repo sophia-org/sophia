@@ -28,6 +28,7 @@ pub mod policy_profile;
 pub mod policy_scalars;
 pub mod portal_files;
 pub mod presentation;
+pub mod provision;
 pub mod table;
 pub mod wm_files;
 pub mod wm_records;

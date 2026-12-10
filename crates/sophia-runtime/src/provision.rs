@@ -1,0 +1,174 @@
+//! Session-owned provisioning transport for one explicitly authorized protected
+//! launch. The namespace publisher owns the private listener pathname.
+use crate::{
+    LaunchChannel, LaunchCustody, LaunchReservation, ProcessSupervisor, ProtectionDomainRole,
+};
+use rustix::net::{RecvFlags, recv};
+use sophia_9p::{records::Limits, unix::Server};
+use sophia_protocol::provision::{MAX_PACKET, Request};
+use std::{
+    io,
+    num::NonZeroU64,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::{UnixListener, UnixStream},
+    },
+    time::{Duration, Instant},
+};
+
+mod files;
+use files::Provision;
+
+const SLOTS: usize = 8;
+const LIFETIME: Duration = Duration::from_secs(5);
+
+/// Kept by Session until the exact launch has entered its protection domain.
+pub struct IssuerReservation {
+    receiver: OwnedFd,
+    launch: LaunchReservation,
+}
+impl IssuerReservation {
+    pub fn reserve(generation: u64) -> io::Result<(Self, UnixStream, LaunchChannel)> {
+        let (auth, receiver, child) = LaunchChannel::reserve_for_issuer(generation)?;
+        // Refuse before a listener is published on kernels without peer pidfds.
+        sophia_linux_peer::socket_peer_pidfd(auth.as_fd())?;
+        Ok((
+            Self {
+                receiver,
+                launch: child.reservation(),
+            },
+            auth,
+            child,
+        ))
+    }
+    /// Adopt only the private listener prepared for this launch's view.
+    pub fn start(
+        self,
+        supervisor: &mut ProcessSupervisor,
+        listener: UnixListener,
+        view: NonZeroU64,
+    ) -> io::Result<IssuerListener> {
+        let custody = supervisor
+            .launch_custody(&self.launch, ProtectionDomainRole::NamespaceClient)?
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        listener.set_nonblocking(true)?;
+        Ok(IssuerListener {
+            live: Some(Live {
+                listener,
+                receiver: self.receiver,
+                custody,
+                view,
+                peers: Vec::new(),
+                next_qid: 1,
+            }),
+            dropped: 0,
+        })
+    }
+}
+pub struct IssuerListener {
+    live: Option<Live>,
+    dropped: u64,
+}
+struct Live {
+    listener: UnixListener,
+    receiver: OwnedFd,
+    custody: LaunchCustody,
+    view: NonZeroU64,
+    peers: Vec<Server<Provision>>,
+    next_qid: u64,
+}
+impl IssuerListener {
+    pub fn dropped_datagrams(&self) -> u64 {
+        self.dropped
+    }
+    pub fn connections(&self) -> usize {
+        self.live.as_ref().map_or(0, |live| live.peers.len())
+    }
+
+    /// A provisioning worker supplies the current policy view on each visit.
+    /// Loss of policy or custody permanently closes this listener and its peers.
+    pub fn service(&mut self, current: Option<NonZeroU64>) -> io::Result<bool> {
+        let Some(live) = self.live.as_mut() else {
+            return Ok(false);
+        };
+        let result = if current == Some(live.view) {
+            live.turn(&mut self.dropped)
+        } else {
+            Ok(false)
+        };
+        if !matches!(result, Ok(true)) {
+            self.live = None;
+        }
+        result
+    }
+}
+impl Live {
+    fn turn(&mut self, dropped: &mut u64) -> io::Result<bool> {
+        if !self.custody.is_live()? {
+            return Ok(false);
+        }
+        self.peers.retain_mut(|peer| {
+            peer.export().live()
+                && peer.turn(Some(Duration::ZERO)).unwrap_or(false)
+                && peer.connection_count() != 0
+                && peer.export().live()
+        });
+        for _ in 0..SLOTS {
+            let (stream, _) = match self.listener.accept() {
+                Ok(pair) => pair,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            if self.peers.len() == SLOTS {
+                continue;
+            }
+            let Ok(pid) = sophia_linux_peer::socket_peer_pidfd(stream.as_fd()) else {
+                continue;
+            };
+            let base = self.next_qid;
+            self.next_qid = base
+                .checked_add(5)
+                .ok_or_else(|| io::Error::other("provisioning qid exhaustion"))?;
+            let export = Provision::new(base, pid, stream.try_clone()?, self.custody.clone());
+            let limits = Limits::new(64 * 1024, 512, 8, 16, 128 * 1024, 1)
+                .expect("fixed provisioning limits");
+            let mut peer = Server::new(export, limits)?;
+            if peer.adopt(stream).is_ok() {
+                self.peers.push(peer);
+            }
+        }
+        // One extra byte rejects an oversized packet even if recv truncated it.
+        let mut buf = [0; MAX_PACKET + 1];
+        for _ in 0..SLOTS {
+            let n = match recv(&self.receiver, &mut buf[..], RecvFlags::DONTWAIT) {
+                Ok((_, n)) => n,
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if n == 0 {
+                // A zero-length datagram can also be sent by a live writer.
+                let mut fds = [rustix::event::PollFd::new(
+                    &self.receiver,
+                    rustix::event::PollFlags::HUP,
+                )];
+                rustix::event::poll(&mut fds, Some(&rustix::event::Timespec::default()))?;
+                if !fds[0].revents().is_empty() {
+                    // Closing the issuer descriptor after sending does not cancel the result.
+                    break;
+                }
+            }
+            if let Some((ticket, request)) = Request::from_packet(&buf[..n])
+                && self
+                    .peers
+                    .iter_mut()
+                    .any(|p| p.export_mut().settle(ticket, &request))
+            {
+                continue;
+            }
+            *dropped = dropped.saturating_add(1);
+        }
+        Ok(true)
+    }
+}
