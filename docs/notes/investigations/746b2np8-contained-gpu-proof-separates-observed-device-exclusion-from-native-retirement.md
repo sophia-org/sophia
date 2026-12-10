@@ -57,6 +57,30 @@ fixtures remains a failed attempt. Receipts are under
 `~/.local/state/t331/t100-pending-bFqfvJjd/`. The physical run above
 predates this repair.
 
+## December 10 — GPU panel replacement on virtual KMS
+
+The installed Lom executable rendered on the spare RX 7900 GRE through
+Venus. Its protected process matched the virtual render device by DRM
+device number and read the rendered panel back into its owned ring.
+Sophia used the production native path with the framebuffer observation
+patch. Both heads presented content from the old and new grants.
+
+The guest sent TERM through a pidfd to the verified grant-1 Lom process.
+On head 1, grant 2 candidate 1 directly replaced grant 1 candidate 3.
+Kernel-timestamped frames 15 and 17 belonged to the same native owner.
+The replacement removed framebuffer 54 on its first attempt and released
+the old frame. On head 2, frame 19 intervened between grant 1 frame 16
+and grant 2 frame 20. Both replacements removed the predecessor framebuffer
+and released custody. Frame 19 had no shell-candidate binding.
+
+`verify-retire.py` replays the candidate, presentation, kernel flip,
+framebuffer and custody records from guest run 14. It rejects a borrowed
+buffer, a failed removal and a release that required a retry. Evidence is
+under `~/.local/state/t331/t097-venus-JymkCneU/`. The host granted the
+isolated guest launcher access to the unplugged GPU's render node. The
+guest owned the connectors and DRM framebuffer IDs. Physical HDMI
+scanout and visible pixel correctness are separate observations.
+
 ## December 9 — what a page flip releases
 
 The proposed single-credit hardware assertion below failed before KMS in two

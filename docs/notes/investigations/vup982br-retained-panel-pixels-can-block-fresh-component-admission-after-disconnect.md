@@ -49,10 +49,20 @@ processed udev events still trigger recovery. On guest disconnect, a
 processed event arrived three seconds after its kernel event and initiated
 another rescan of unchanged outputs.
 
+A paired guest replay also reproduced both user-visible failure modes.
+After two rejected guest VT switches, the parent at `454dc356b` missed
+the display removal. After three, it ended the Session with a stale-notice
+error. In both cases `ab698e046` published the single remaining output,
+restored both, and shut down cleanly. The verifier compared the contents,
+permissions and ownership of each pair's boot overlays. Only the Session
+executable differed. Each condition ran once. Receipts are under
+`~/.local/state/t331/t100-vt-order-olXGu4k4/`.
+
 These results cover per-output CPU panel recovery in a virtual machine.
 The [physical framebuffer observation](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md)
-used one connector. Physical multi-output, GPU panel retirement across
-grants, and the attended desktop matrix remain open.
+used one connector. The same investigation records a GPU panel replacement
+across grants on virtual KMS. Physical multi-output and the attended desktop
+matrix remain open.
 
 ## Question and boundary
 
