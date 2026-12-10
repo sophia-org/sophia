@@ -7,6 +7,53 @@ tags: [investigation, session, shell, lifecycle]
 ---
 # Retained panel pixels can block fresh component admission after disconnect
 
+## Current resumption, December 10 — panel recovery on two virtual heads
+
+The installed Sophia and Lom executables from release
+`niltempus-5eb16ce4039a46465c35` ran with a pinned Hagia build inside
+KVM. The panel rendered its workspace and clock on the CPU and negotiated
+revision 13. The guest owned two 1280×800 virtio outputs. With one removed,
+the survivor kept presenting; fresh grants presented on both after return.
+When both disappeared, Session observed a click and issued no panel action.
+Clicks before removal and after return reached Hagia commits on output 1,
+under grants 1 and 2 respectively. Four screenshots showed the workspace
+pills and configured background on both heads. These runs used guest input
+and software KMS without opening a host display or render node.
+
+After a further reconnect, reducing output 2 to 1024×768 changed its panel
+from 122880 to 98304 bytes. Two presented allocations per output matched
+Session's native bindings and marks returned to Lom. Output 1 stayed
+1280 pixels wide. A pointer crossing onto the resized output issued action
+11 under grant 5. Hagia committed it on output 2 at activation serial 19.
+Returning to 1280×800 restored the allocation under grant 6. Replays reject
+a stale grant, wrong target, missing acknowledgement, action during the
+blank interval, missing second-head presentations, and black panel images.
+Runs 03, 05, 06 and 08 and their limits are under
+`~/.local/state/t331/t100-lom-HHujEftw/`. Run 07's stricter resize
+check failed because its driver resized before both heads had presented
+twice. The generic owned-ring peer separately presented on the survivor
+across both transitions in two runs with bounded serial diagnostics;
+see `~/.local/state/t331/t100-hotplug-zeJ9TPtA/`. Its earlier
+high-volume logging run hit the watchdog and remains failed.
+
+A separate ordering regression compared raw DRM monitor sequence numbers
+with a counter also advanced by seat recovery and profile changes. After two
+owner requests, the first DRM notice incorrectly ended in a stale-notice
+error. Another control delivered an older deferred notice after the newer
+one that arrived at settlement. Both controls failed before `ab698e046`.
+Session now consumes the latest pending monitor fact once and allocates
+a fresh owner sequence. All 32 output-owner tests and the device-hidden
+workspace gate passed. Receipts are under
+`~/.local/state/t331/t100-notices-m45Qsh7V/`. Distinct kernel and
+processed udev events still trigger recovery. On guest disconnect, a
+processed event arrived three seconds after its kernel event and initiated
+another rescan of unchanged outputs.
+
+These results cover per-output CPU panel recovery in a virtual machine.
+The [physical framebuffer observation](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md)
+used one connector. Physical multi-output, GPU panel retirement across
+grants, and the attended desktop matrix remain open.
+
 ## Question and boundary
 
 Does the production Session component service settle a disconnected content
