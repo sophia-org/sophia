@@ -15,7 +15,37 @@ current contained proof? This investigation starts from accepted `caca7e37`.
 No hardware execution, live session, installation, main-tree operation or task
 closure is authorized by this checkpoint.
 
-## Current resumption, December 9 — what a page flip releases
+## Current resumption, December 10 — physical replacement
+
+On crunch, the CPU panel presented candidate 1 on HDMI-A-2 at 1920×1080,
+60 Hz. Grant 1 retired, and grant 2 presented its own candidate 1.
+The kernel completion timestamps for native frames 5 and 6 under owner 1
+were 920301862442 and 920305045867 µs. At the accepted replacement
+callback, the diagnostic build recorded old framebuffer 135, a successful
+RmFB on its first attempt, and release of the predecessor by the custody
+owner. The two presentations each reported 184320 bytes of content backing.
+This observation covers the framebuffer handle and Sophia's custody of it.
+It does not establish when the underlying GPU memory was freed.
+
+The complete run failed at shutdown. A fifth component launch was pending
+at the 24-second bound. Shutdown requested cancellation, and the component
+poll reported that cancellation as a process cleanup failure. Native
+retirement reported drained. PAM closed, tty4 returned to its login prompt,
+and no test processes remained on that VT. Preserve the failed exit alongside
+the narrower hardware observation. The first attempt, its trace patch and its
+line-numbered result are under `~/.local/state/t331/t097-kms-QSc3Hedb/`.
+
+The follow-up held each panel for 14 s. Within the same 24-second bound,
+grant 1 retired and grant 2 presented on HDMI-A-2. Native frame 6 replaced
+frame 5 under owner 1 at flip serial 55229179. RmFB succeeded on the first
+attempt for framebuffer 135, and Sophia released its custody. Session exited
+0 with clean shutdown. PAM closed, tty4 was restored, and no test processes
+remained. The physical verifier reproduced the saved result from the raw
+log. The receipt and checksums are under
+`~/.local/state/t331/t097-hold-DNAOLNOz/`. This completes the single-output
+framebuffer check. Shutdown during a pending component launch remains open.
+
+## December 9 — what a page flip releases
 
 The proposed single-credit hardware assertion below failed before KMS in two
 independent production-runtime controls. With 32 bytes of accepted pixels
