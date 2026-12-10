@@ -752,6 +752,15 @@ if [[ "$SCENARIO" == output-unplug ]]; then
                 echo "sophia_qemu_unplug schema=1 status=sending action=on target=Console_$console" | tee -a "$EVIDENCE_FILE"
                 head_size "$console" 1280 800 || unplug_failed head_enable
                 echo "sophia_qemu_unplug schema=1 status=sent action=on target=Console_$console" | tee -a "$EVIDENCE_FILE"
+                if [[ "$GPU_MODE" == virgl && "$UNPLUG_MODE" == all-return && "$console" == 0 ]]; then
+                    # Two immediate return requests on one virtio card can leave one connector disabled.
+                    outcome=$(unplug_wait_for "$EVIDENCE_FILE" 100 "$QEMU_PID" awk '
+                        /^sophia_qemu_unplug schema=1 status=sending action=on target=Console_0$/ { returning=1 }
+                        returning && /^sophia_qemu_unplug schema=1 status=connectors connectors=2 connected=1 / { seen=1 }
+                        END { exit !seen }
+                    ' "$EVIDENCE_FILE")
+                    [[ "$outcome" == ready ]] || unplug_failed "first_connector_return_$outcome"
+                fi
             done
         fi
     else
