@@ -94,21 +94,12 @@
         .map(sophia_backend_live::LiveDrmTopologyMonitor::poll_notice)
         .transpose()?
         .flatten();
-    let monitor_notice = if active_output_topology_preparation.is_some() {
-        if let Some(notice) = polled_monitor_notice
-            && deferred_output_topology_notice
-                .is_none_or(|deferred| notice.sequence > deferred.sequence)
-            {
-                deferred_output_topology_notice = Some(notice);
-            }
-        None
-    } else {
-        polled_monitor_notice.or_else(|| deferred_output_topology_notice.take())
-    };
-    if let Some(notice) = monitor_notice {
+    if let Some(notice) = output_topology_owner.take_monitor_notice(
+        polled_monitor_notice.map(|n| n.sequence), active_output_topology_preparation.is_some(),
+    )? {
         // Revoke at observation, before the rescan's debounce or retirement.
         application_launches.revoke_captures();
-        let advance_security_epoch = output_topology_owner.begin_rescan(notice.sequence)?;
+        let advance_security_epoch = output_topology_owner.begin_rescan(notice)?;
         output_topology_retry_at = Some(output_replacement::runtime_output_notice_deadline(
             Instant::now(), output_topology_retry_at,
         ));

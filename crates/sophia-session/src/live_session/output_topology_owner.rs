@@ -34,6 +34,8 @@ struct LiveOutputTopologyOwner {
     phase: LiveOutputTopologyPhase,
     transition: u64,
     notice_sequence: u64,
+    last_monitor_sequence: u64,
+    monitor_notice_pending: bool,
     topology_epoch: u64,
     publication_generation: u64,
     outputs: Vec<sophia_engine::HeadlessOutput>,
@@ -70,6 +72,8 @@ impl LiveOutputTopologyOwner {
             phase: LiveOutputTopologyPhase::Stable,
             transition: 0,
             notice_sequence: 0,
+            last_monitor_sequence: 0,
+            monitor_notice_pending: false,
             topology_epoch: 1,
             publication_generation,
             outputs,
@@ -80,6 +84,35 @@ impl LiveOutputTopologyOwner {
             presentation_pending: false,
             deferred_hotplug_notice: false,
         })
+    }
+
+    fn next_notice_sequence(&self) -> Result<u64, &'static str> {
+        self.notice_sequence
+            .checked_add(1)
+            .ok_or("output topology notice sequence exhausted")
+    }
+
+    fn take_monitor_notice(
+        &mut self,
+        polled: Option<u64>,
+        preparing: bool,
+    ) -> Result<Option<u64>, &'static str> {
+        if let Some(sequence) = polled {
+            if sequence == 0 || sequence < self.last_monitor_sequence {
+                return Err("DRM monitor notice is invalid or stale");
+            }
+            if sequence > self.last_monitor_sequence {
+                self.last_monitor_sequence = sequence;
+                self.monitor_notice_pending = true;
+            }
+        }
+        if preparing || !self.monitor_notice_pending {
+            return Ok(None);
+        }
+        // Seat recovery and profile changes also advance the owner's sequence.
+        let notice = self.next_notice_sequence()?.max(self.last_monitor_sequence);
+        self.monitor_notice_pending = false;
+        Ok(Some(notice))
     }
 
     /// Returns true only when the caller must advance the application-input

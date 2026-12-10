@@ -5,10 +5,7 @@ macro_rules! schedule_output_topology_rebuild {
         schedule_output_topology_rebuild!(@same_budget $reason, $security_epoch_already_advanced);
     }};
     (@same_budget $reason:literal, $security_epoch_already_advanced:expr) => {{
-        let notice_sequence = output_topology_owner
-            .notice_sequence
-            .checked_add(1)
-            .ok_or("synthetic output topology notice sequence exhausted")?;
+        let notice_sequence = output_topology_owner.next_notice_sequence()?;
         let advance_security_epoch =
             output_topology_owner.begin_rescan(notice_sequence)?;
         if advance_security_epoch && !$security_epoch_already_advanced {

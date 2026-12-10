@@ -512,9 +512,6 @@ fn run_session_loop_inner(
     let mut output_topology_waiting_for_output = false;
     let mut output_topology_waiting_attempts = 0usize;
     let mut output_topology_waiting_identity = None;
-    let mut deferred_output_topology_notice: Option<
-        sophia_backend_live::LiveDrmTopologyRescanNotice,
-    > = None;
     let mut output_topology_policy_commit_baseline = 0u64;
     let scene = render_owners.scene.insert(LiveProductionCpuScene::new(output.size));
     let _ = application_cursor::install_cursor(scene, &config.cursor_resolution.asset, &config.cursor_resolution.asset, None);

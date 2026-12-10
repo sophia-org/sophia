@@ -282,6 +282,53 @@ fn duplicate_coalescer_token_does_not_restart_a_transition() {
 }
 
 #[test]
+fn monitor_notice_after_owner_recovery_remains_fresh() {
+    let mut owner = owner();
+    for _ in 0..2 {
+        owner
+            .begin_rescan(owner.next_notice_sequence().unwrap())
+            .unwrap();
+    }
+    let first = owner.take_monitor_notice(Some(1), false).unwrap().unwrap();
+    assert_eq!(owner.begin_rescan(first), Ok(false));
+    assert_eq!(owner.notice_sequence, 3);
+    assert_eq!(owner.take_monitor_notice(Some(1), false), Ok(None));
+}
+
+#[test]
+fn monitor_notice_arriving_at_settlement_consumes_deferred_work() {
+    let mut owner = owner();
+    assert_eq!(owner.take_monitor_notice(Some(4), true), Ok(None));
+    assert_eq!(owner.take_monitor_notice(Some(6), true), Ok(None));
+    let recent = owner.take_monitor_notice(Some(8), false).unwrap().unwrap();
+    assert!(owner.begin_rescan(recent).unwrap());
+    assert_eq!(owner.take_monitor_notice(None, false), Ok(None));
+    assert_eq!(owner.take_monitor_notice(Some(8), false), Ok(None));
+    assert!(owner.take_monitor_notice(Some(7), false).is_err());
+    assert!(owner.take_monitor_notice(Some(0), false).is_err());
+}
+
+#[test]
+fn monitor_notice_after_a_settled_rescan_quarantines_input_again() {
+    let mut owner = owner();
+    assert!(owner.take_monitor_notice(Some(0), true).is_err());
+    owner
+        .begin_rescan(owner.next_notice_sequence().unwrap())
+        .unwrap();
+    observe_unmirrored(&mut owner, vec![output(1, 1280)]).unwrap();
+    owner.mark_published(7, false).unwrap();
+    assert!(owner.observe_presentation(8));
+    assert_eq!(owner.take_monitor_notice(Some(1), true), Ok(None));
+    assert_eq!(owner.take_monitor_notice(Some(1), true), Ok(None));
+    let notice = owner.take_monitor_notice(None, false).unwrap().unwrap();
+    assert!(owner.begin_rescan(notice).unwrap());
+    assert!(owner.input_quarantined());
+    owner.begin_rescan(u64::MAX).unwrap();
+    assert!(owner.take_monitor_notice(Some(2), false).is_err());
+    assert!(owner.monitor_notice_pending);
+}
+
+#[test]
 fn policy_change_keeps_published_identity_private_until_commit() {
     let mut owner = owner();
     assert_eq!(owner.begin_policy_change(), Ok(true));
