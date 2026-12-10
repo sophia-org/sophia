@@ -93,13 +93,14 @@ first minute. After unlock, their first completions arrived at 12 ms and 13 ms
 respectively. The physical receipt is in
 `~/.local/state/t331/t308-credit-release-LCSdl5eg/`.
 
-Desktop integration commit de4ba2f pins that Kleis revision. The staged greetd
-release, `niltempus-32445029ea6e3008a443`, contains the exact executable tested
-on both Dells. Kleis is the only executable whose bytes differ from the
-installed release. The package checksums, desktop profile and all 22 login
-arguments passed preflight. At staging time greetd still selected
-`niltempus-cc6897937f9b06bf1184`. The activation command and package comparison
-are in `~/.local/state/t331/kleis-promotion-7SrTA7iA/`.
+Desktop integration commit de4ba2f pins that Kleis revision. Greetd now selects
+`niltempus-32445029ea6e3008a443`. Its rollback target is
+`niltempus-cc6897937f9b06bf1184`. Kleis is the only executable that differs
+between those releases. Its installed SHA-256 matches the provider tested on
+both Dells. After activation, all installed checksums matched the sealed
+package, the native policy executables verified, and the desktop profile and
+all 22 login arguments passed preflight. The activation command and package
+comparison are in `~/.local/state/t331/kleis-promotion-7SrTA7iA/`.
 
 The physical timing and guest receipts are under
 `~/.local/state/t331/live-recovery-KYLWIylB/locked-freeze/` and
