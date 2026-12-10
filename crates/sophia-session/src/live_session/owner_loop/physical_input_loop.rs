@@ -617,7 +617,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             )))]
             component_service::service_components(components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches,
                 #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                 pointer.position())?;
@@ -629,7 +629,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             ))]
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));

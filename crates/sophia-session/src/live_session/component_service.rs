@@ -23,6 +23,7 @@ pub(super) fn service_components(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     available: bool,
+    shell_launch_allowed: bool,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -221,7 +222,8 @@ pub(super) fn service_components(
     // Native startup may negotiate once its source snapshot is ready. Opening
     // and input remain separately gated by current native presentation authority.
     if let Err(error) = components.start_next(Instant::now(), |role| {
-        role == sophia_config::ShellComponentRole::Bar || catalog.ready()
+        // A covered desktop cannot present a replacement. Keep servicing and reaping existing roles.
+        shell_launch_allowed && (role == sophia_config::ShellComponentRole::Bar || catalog.ready())
     }) {
         // `slot` is already an approved field for this record; without it a
         // retained start failure reduces to schema and status alone and cannot
@@ -779,6 +781,7 @@ pub(super) fn service_components_witnessed(
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
     available: bool,
+    shell_launch_allowed: bool,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -810,6 +813,7 @@ pub(super) fn service_components_witnessed(
         bounds,
         wm,
         available,
+        shell_launch_allowed,
         launches,
         children,
         config,
