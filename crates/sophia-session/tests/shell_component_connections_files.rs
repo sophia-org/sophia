@@ -62,8 +62,7 @@ fn retained_launcher_bytes_tighten_replacement_while_bar_uploads() {
     let bar_bytes = upload(&mut h, panel, &mut bar, 1);
     assert_eq!(bar_bytes.description().grant, panel.grant);
     drop(held);
-    let released = h.owner.collect();
-    assert_eq!(released.retired_epochs, 0);
+    assert_eq!(h.owner.collect().retired_epochs, 0);
     let ring_bytes = OwnedRingGeometry::new(1, 4 * 1024 * 1024)
         .unwrap()
         .source_bytes() as u64;
@@ -87,8 +86,9 @@ fn retained_launcher_bytes_tighten_replacement_while_bar_uploads() {
         }
         ring_bytes + 2 * 66_048
     };
-    assert_eq!(released.source_bytes, ring_bytes);
-    assert_eq!(released.reserved_bytes, 48 * 1024 * 1024 - 4 + ring_bytes);
+    let accounting = h.owner.accounting();
+    assert_eq!(accounting.source_bytes, ring_bytes);
+    assert_eq!(accounting.reserved_bytes, 48 * 1024 * 1024 - 4 + ring_bytes);
     assert_eq!(replacement.grant.connection_epoch, 3);
     assert_eq!(replacement.grant.content_grant_epoch, 3);
     assert_eq!(
