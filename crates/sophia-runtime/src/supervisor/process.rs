@@ -420,6 +420,9 @@ impl ProcessSupervisor {
         channel: LaunchChannel,
     ) -> Result<SupervisorEvent, ProcessSupervisorError> {
         self.ensure_process(SupervisedProcessKind::NamespaceClient)?;
+        if channel.issuer.is_some() {
+            return Err(ProcessSupervisorError::ProtectedLaunchRequired);
+        }
         if channel.generation <= self.last_launch_generation {
             return Err(ProcessSupervisorError::StaleLaunchGeneration);
         }
@@ -438,7 +441,7 @@ impl ProcessSupervisor {
             .spec
             .environment
             .iter()
-            .any(|(key, _)| key == LAUNCH_AUTH_FD_ENV)
+            .any(|(key, _)| key == LAUNCH_AUTH_FD_ENV || key == GRANT_ISSUER_FD_ENV)
         {
             return Err(ProcessSupervisorError::SpawnFailed {
                 process: self.process,
@@ -452,6 +455,7 @@ impl ProcessSupervisor {
             .args(&self.spec.args)
             .envs(self.spec.environment.iter().cloned());
         configure_host_options(&mut command, &self.spec);
+        command.env_remove(GRANT_ISSUER_FD_ENV);
         command.env(LAUNCH_AUTH_FD_ENV, channel.child.as_raw_fd().to_string());
         if self.spec.process_group {
             std::os::unix::process::CommandExt::process_group(&mut command, 0);

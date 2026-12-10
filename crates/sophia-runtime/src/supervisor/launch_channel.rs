@@ -2,13 +2,17 @@
 
 use std::{
     io,
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     sync::Arc,
 };
 
 /// Names the inherited descriptor, not an authority claim. Session retains the
 /// registration and generation; neither comes from this environment variable.
 pub const LAUNCH_AUTH_FD_ENV: &str = "SOPHIA_LAUNCH_AUTH_FD";
+pub const GRANT_ISSUER_FD_ENV: &str = "SOPHIA_GRANT_ISSUER_FD";
 
 /// Open a private duplicate of the inherited launch channel. Its descriptor
 /// number is only a locator; the caller must still perform launch authentication.
@@ -27,6 +31,7 @@ pub fn inherited_launch_channel() -> io::Result<UnixStream> {
 pub struct LaunchChannel {
     pub(super) generation: u64,
     pub(super) child: UnixStream,
+    pub(super) issuer: Option<OwnedFd>,
     pub(super) reservation: LaunchReservation,
 }
 
@@ -64,8 +69,8 @@ impl LaunchChannel {
         let (owner, child) = UnixStream::pair()?;
         // A caller may have closed stdio. Neither end may occupy 0..=2: the
         // trusted relay end would otherwise leak as an inherited stdio stream.
-        let owner = above_stdio(owner)?;
-        let child = above_stdio(child)?;
+        let owner = UnixStream::from(above_stdio(owner.into())?);
+        let child = UnixStream::from(above_stdio(child.into())?);
         let reservation = LaunchReservation {
             generation,
             identity: Arc::new(()),
@@ -75,9 +80,27 @@ impl LaunchChannel {
             Self {
                 generation,
                 child,
+                issuer: None,
                 reservation,
             },
         ))
+    }
+
+    /// Reserve a fresh send-only issuer endpoint beside the protected application's
+    /// authentication channel. The owner receives datagrams on the second return value.
+    pub fn reserve_for_issuer(generation: u64) -> io::Result<(UnixStream, OwnedFd, Self)> {
+        use rustix::net::{AddressFamily, Shutdown, SocketFlags, SocketType, shutdown, socketpair};
+        let (auth, mut channel) = Self::reserve(generation)?;
+        let (owner, issuer) = socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC,
+            None,
+        )?;
+        shutdown(&owner, Shutdown::Write)?;
+        shutdown(&issuer, Shutdown::Read)?;
+        channel.issuer = Some(above_stdio(issuer)?);
+        Ok((auth, above_stdio(owner)?, channel))
     }
 
     pub fn reservation(&self) -> LaunchReservation {
@@ -85,11 +108,9 @@ impl LaunchChannel {
     }
 }
 
-fn above_stdio(stream: UnixStream) -> io::Result<UnixStream> {
+fn above_stdio(stream: OwnedFd) -> io::Result<OwnedFd> {
     if stream.as_raw_fd() < 3 {
-        Ok(UnixStream::from(rustix::io::fcntl_dupfd_cloexec(
-            &stream, 3,
-        )?))
+        Ok(rustix::io::fcntl_dupfd_cloexec(&stream, 3)?)
     } else {
         Ok(stream)
     }

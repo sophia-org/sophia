@@ -739,6 +739,20 @@ Implementation starts with qualifying the second descriptor through the
 protected spawn. The working authenticated client, overload and revocation
 controls remain outstanding. This design decision leaves t324 in planning.
 
+### Protected issuer handoff, December 10
+
+A protected namespace-client launch can now reserve a second, send-only Unix
+sequenced-packet endpoint beside its authentication stream. Both descriptors
+belong to one spawn. A real child inventoried its descriptors on Bubblewrap
+0.11.2 and 0.13.1, sent two distinct packets, and set close-on-exec before a
+second exec. The ordinary protected application received only the stream.
+Host and desktop-role launches refused the issuer reservation. These controls
+ran with devices and networking hidden.
+
+The next slice is the issuer-bound provisioning listener and its ticket
+settlement. No profile issues grants. The working client and remaining
+acceptance controls in the decision are still open.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)

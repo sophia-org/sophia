@@ -2,7 +2,7 @@
 //! This does not yet join the child relay, Factotum or role authentication.
 
 use sophia_runtime::{
-    LAUNCH_AUTH_FD_ENV, LaunchChannel, ProcessLaunchSpec, ProcessSupervisor,
+    GRANT_ISSUER_FD_ENV, LAUNCH_AUTH_FD_ENV, LaunchChannel, ProcessLaunchSpec, ProcessSupervisor,
     ProcessSupervisorError, ProtectionDomainRole, ProtectionDomainSpec,
 };
 use sophia_runtime::{SupervisedProcessKind, SupervisorCommand, SupervisorEvent};
@@ -75,6 +75,87 @@ impl Drop for Probe {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+#[test]
+fn protected_issuer_hands_off_only_auth_and_the_send_only_packet_endpoint() {
+    use rustix::net::{SendFlags, send};
+    let probe = Probe::build();
+    let sentinel = std::fs::File::open("/dev/null").unwrap();
+    rustix::io::fcntl_setfd(&sentinel, rustix::io::FdFlags::empty()).unwrap();
+    let spec = ProcessLaunchSpec::new(&probe.0)
+        .arg("--issuer")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+        );
+    let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
+    let (mut auth, packets, handoff) = LaunchChannel::reserve_for_issuer(1).unwrap();
+    auth.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    assert_eq!(
+        supervisor.start_with_launch_channel(handoff).unwrap(),
+        SupervisorEvent::ProcessStarted
+    );
+    let mut ready = [0; 6];
+    auth.read_exact(&mut ready).unwrap();
+    assert_eq!(&ready, b"READY\n");
+    rustix::io::ioctl_fionbio(&packets, true).unwrap();
+    let mut packet = [0; 16];
+    for expected in [b"one".as_slice(), b"four"] {
+        let n = rustix::io::read(&packets, &mut packet).unwrap();
+        assert_eq!(&packet[..n], expected);
+    }
+    assert_eq!(
+        send(&packets, b"reply", SendFlags::NOSIGNAL),
+        Err(rustix::io::Errno::PIPE)
+    );
+    auth.write_all(b"Q").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while supervisor.poll().unwrap() != Some(SupervisorEvent::ProcessExited) {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(supervisor.take_exit_status().unwrap().success());
+    eof(auth);
+    assert_eq!(rustix::io::read(&packets, &mut packet).unwrap(), 0);
+}
+
+#[test]
+fn ordinary_protected_application_gets_only_the_auth_channel() {
+    let probe = Probe::build();
+    let spec = ProcessLaunchSpec::new(&probe.0).protection_domain(
+        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+    );
+    let mut supervisor = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
+    let (mut auth, handoff) = LaunchChannel::reserve(1).unwrap();
+    auth.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    supervisor.start_with_launch_channel(handoff).unwrap();
+    let mut ready = [0; 6];
+    auth.read_exact(&mut ready).unwrap();
+    assert_eq!(&ready, b"READY\n");
+    auth.write_all(b"Q").unwrap();
+    eof(auth);
+}
+
+#[test]
+fn an_issuer_reservation_is_refused_by_host_and_desktop_role_launches() {
+    let program = std::path::Path::new("/usr/bin/true");
+    let (owner, _packets, handoff) = LaunchChannel::reserve_for_issuer(1).unwrap();
+    let mut host = ProcessSupervisor::new(
+        SupervisedProcessKind::NamespaceClient,
+        ProcessLaunchSpec::new(program),
+    );
+    assert!(matches!(
+        host.start_host_namespace_client(handoff),
+        Err(ProcessSupervisorError::ProtectedLaunchRequired)
+    ));
+    eof(owner);
+    let (owner, _packets, handoff) = LaunchChannel::reserve_for_issuer(2).unwrap();
+    let mut shell = ProcessSupervisor::new(SupervisedProcessKind::Shell, launch(program));
+    assert!(matches!(
+        shell.start_with_launch_channel(handoff),
+        Err(ProcessSupervisorError::ProtectionDomainFailed { .. })
+    ));
+    eof(owner);
 }
 
 #[test]
@@ -188,18 +269,18 @@ fn an_unprotected_spawn_or_configured_descriptor_claim_cannot_take_the_channel()
         Err(ProcessSupervisorError::ProtectedLaunchRequired)
     ));
     eof(owner);
-    supervisor
-        .replace_launch_spec(
-            launch(std::path::Path::new("/usr/bin/true")).env(LAUNCH_AUTH_FD_ENV, "999"),
-        )
-        .unwrap();
-    let (owner, channel) = LaunchChannel::reserve(2).unwrap();
-    assert!(matches!(
-        supervisor.start_with_launch_channel(channel),
-        Err(ProcessSupervisorError::ProtectionDomainFailed { .. })
-    ));
-    assert!(supervisor.child_id().is_none());
-    eof(owner);
+    for (generation, name) in [(2, LAUNCH_AUTH_FD_ENV), (3, GRANT_ISSUER_FD_ENV)] {
+        supervisor
+            .replace_launch_spec(launch(std::path::Path::new("/usr/bin/true")).env(name, "999"))
+            .unwrap();
+        let (owner, channel) = LaunchChannel::reserve(generation).unwrap();
+        assert!(matches!(
+            supervisor.start_with_launch_channel(channel),
+            Err(ProcessSupervisorError::ProtectionDomainFailed { .. })
+        ));
+        assert!(supervisor.child_id().is_none());
+        eof(owner);
+    }
 }
 
 fn ready_probe(

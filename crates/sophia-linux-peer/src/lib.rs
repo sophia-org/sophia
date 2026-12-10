@@ -198,8 +198,18 @@ pub fn inherit_one_fd_on_exec(
     command: &mut std::process::Command,
     descriptor: OwnedFd,
 ) -> io::Result<()> {
+    inherit_launch_fds_on_exec(command, descriptor, None)
+}
+
+/// Preserve the launch channel and, for an issuer, its private second channel.
+/// The same ownership and hook-order rules as `inherit_one_fd_on_exec` apply.
+pub fn inherit_launch_fds_on_exec(
+    command: &mut std::process::Command,
+    descriptor: OwnedFd,
+    issuer: Option<OwnedFd>,
+) -> io::Result<()> {
     use std::os::unix::process::CommandExt as _;
-    if descriptor.as_raw_fd() < 3 {
+    if descriptor.as_raw_fd() < 3 || issuer.as_ref().is_some_and(|fd| fd.as_raw_fd() < 3) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "handoff overlaps stdio",
@@ -211,8 +221,10 @@ pub fn inherit_one_fd_on_exec(
     unsafe {
         command.pre_exec(move || {
             mark_non_stdio_cloexec()?;
-            if libc::fcntl(descriptor.as_raw_fd(), libc::F_SETFD, 0) < 0 {
-                return Err(io::Error::last_os_error());
+            for fd in std::iter::once(&descriptor).chain(issuer.as_ref()) {
+                if libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
             }
             Ok(())
         });

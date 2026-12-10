@@ -460,6 +460,13 @@ pub(crate) fn spawn_bubblewrap_with_io(
         });
     }
     let reservation = channel.as_ref().map(LaunchChannel::reservation);
+    if launch
+        .environment
+        .iter()
+        .any(|(key, _)| key == GRANT_ISSUER_FD_ENV)
+    {
+        return Err(ProtectionDomainLaunchError::ReservedEnvironment);
+    }
     let mut command = if let Some(channel) = channel {
         use std::os::fd::AsRawFd as _;
         if launch
@@ -469,12 +476,25 @@ pub(crate) fn spawn_bubblewrap_with_io(
         {
             return Err(ProtectionDomainLaunchError::ReservedEnvironment);
         }
-        let configured = launch
+        let mut configured = launch
             .clone()
             .env(LAUNCH_AUTH_FD_ENV, channel.child.as_raw_fd().to_string());
+        if let Some(issuer) = &channel.issuer {
+            if process != SupervisedProcessKind::NamespaceClient {
+                return Err(ProtectionDomainLaunchError::RoleMismatch {
+                    process,
+                    required: ProtectionDomainRole::NamespaceClient,
+                });
+            }
+            configured = configured.env(GRANT_ISSUER_FD_ENV, issuer.as_raw_fd().to_string());
+        }
         let mut command = bubblewrap_command(&configured, domain, prepare_launch_host)?;
-        sophia_linux_peer::inherit_one_fd_on_exec(&mut command, channel.child.into())
-            .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
+        sophia_linux_peer::inherit_launch_fds_on_exec(
+            &mut command,
+            channel.child.into(),
+            channel.issuer,
+        )
+        .map_err(|error| ProtectionDomainLaunchError::Spawn(error.to_string()))?;
         command
     } else {
         bubblewrap_command(launch, domain, |_| {})?
