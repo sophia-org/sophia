@@ -15,6 +15,48 @@ current contained proof? This investigation starts from accepted `caca7e37`.
 No hardware execution, live session, installation, main-tree operation or task
 closure is authorized by this checkpoint.
 
+## Current resumption, December 9 — what a page flip releases
+
+The proposed single-credit hardware assertion below failed before KMS in two
+independent production-runtime controls. With 32 bytes of accepted pixels
+and no test-held reader, the charge survived revocation. Both removing the
+component and queuing its successor allowed collection to return those 32
+bytes while the old scanout copy was still displayed. This matches the
+[existing reconnect accounting](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md):
+the content cap charges the accepted resource once. Native head buffers
+have their own bounded custody.
+
+In the joined replacement control an additional resource hit the resident
+limit while the original still rendered. The old and new grants reused the
+same resource ID and candidate generation. Once the new copy was submitted,
+a wrong-owner flip left both copies held. The matching flip left only the
+successor; replay of that callback released nothing. Device completions were
+supplied. A separate two-output control used production topology rebind and
+supplied grants. The surviving output advanced during loss and after return,
+and only the fresh grant presented candidate 1 on the returning output.
+
+The installed Session binary also ran in an isolated software KMS guest.
+The two virtual heads settled to one at topology epoch 2 and back to two
+at epoch 3. The guest logged two DRM hotplug events and exited successfully.
+That first run had no component peer. A second run used the installed
+Session, Hagia and an owned-ring CPU panel holding one frame per grant.
+The topology verifier passed loss and return. On surviving output 1,
+candidate 1 presented before loss, after loss and after return under
+connection/grant epochs 1/1, 2/2 and 4/4. The native owner/frame pairs
+were 1/9, 2/4 and 4/7. This covers a fresh grant on the surviving head.
+The deterministic two-output control above also covers the returning head.
+Two earlier full-rate guest attempts hit the 500 ms flip watchdog before
+the hotplug barrier. Full-rate continuity remains open. The controls,
+guest receipts and joined frame identities are under
+`~/.local/state/t331/t097-gates-NAgykU9S/`.
+
+For physical acceptance, record content resource collection and native
+predecessor cleanup independently. Join the accepted replacement flip to
+the predecessor's native identity and actual cleanup result, including any
+deferred cleanup; the flip alone cannot establish buffer destruction. A
+quota covering both native head buffers and content resources would change
+the accounting policy. This follow-up changes test coverage only.
+
 ## Authenticated bar on the selected AMD render node, December 9
 
 The installed proof host isolated the selected render node, then refused
@@ -69,7 +111,7 @@ keep making progress and the successor to start with a fresh grant. The
 existing contained host supplies its own completions, so rerunning it cannot
 supply either hardware exit.
 
-## Current resumption, December 8
+## Live bar observations, December 8
 
 On the active crunch release `niltempus-5eb16ce4039a46465c35`, the bar
 negotiated a direct grant for device 226:129. Its executable digest matched

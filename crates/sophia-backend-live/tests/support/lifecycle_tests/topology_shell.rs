@@ -170,3 +170,110 @@ fn resized_output_cannot_discard_an_unrevoked_shell_claim() {
     assert!(target.queue.pending(outputs[0].id));
     target.teardown();
 }
+
+#[test]
+fn returning_output_accepts_a_fresh_grant_while_its_neighbor_advances() {
+    let outputs = outputs();
+    let [neighbor, panel] = outputs;
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let mut scene = LiveProductionCpuScene::new(neighbor.size);
+    let mut target = MirroredTarget::new(&outputs);
+    let old = grant();
+    let other = ContentGrant {
+        connection_epoch: 8,
+        content_grant_epoch: 10,
+    };
+    let fresh = ContentGrant {
+        connection_epoch: 9,
+        content_grant_epoch: 11,
+    };
+    let pixels = |grant| {
+        let mut store =
+            sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+        upload(
+            &mut store,
+            grant,
+            ContentResourceId {
+                id: 1,
+                generation: 1,
+            },
+        )
+    };
+    let surviving = pixels(other);
+    for (output, source) in [(neighbor, surviving.clone()), (panel, pixels(old))] {
+        runtime
+            .set_shell_content_on_target(shell_frame(output, 1, source), &scene, Some(&mut target))
+            .unwrap();
+        settle(&mut runtime, &mut target, &outputs);
+    }
+    let neighbor_epoch = runtime
+        .shell_content_presentation_epoch(neighbor.id, other, 1)
+        .unwrap();
+    runtime.revoke_shell_content_retirement_claims(old);
+    for active in [&outputs[..1], &outputs[..]] {
+        target.teardown();
+        target = MirroredTarget::new(active);
+        scene.reconfigure_output_descriptors(active).unwrap();
+        let viewports = active
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                (
+                    o.id,
+                    Rect {
+                        x: 64 * i as i32,
+                        y: 0,
+                        width: o.size.width,
+                        height: o.size.height,
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        runtime
+            .rebind_applied_topology_on(&mut target, active, &viewports)
+            .unwrap();
+        assert!(
+            runtime
+                .shell_content_presentation_epoch(panel.id, old, 1)
+                .is_none()
+        );
+        let generation = if active.len() == 1 { 2 } else { 3 };
+        runtime
+            .set_shell_content_on_target(
+                shell_frame(neighbor, generation, surviving.clone()),
+                &scene,
+                Some(&mut target),
+            )
+            .unwrap();
+        settle(&mut runtime, &mut target, active);
+        assert!(
+            runtime
+                .shell_content_presentation_epoch(neighbor.id, other, generation)
+                .unwrap()
+                > neighbor_epoch
+        );
+    }
+    runtime
+        .set_shell_content_on_target(
+            shell_frame(panel, 1, pixels(fresh)),
+            &scene,
+            Some(&mut target),
+        )
+        .unwrap();
+    settle(&mut runtime, &mut target, &outputs);
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(panel.id, fresh, 1)
+            .is_some()
+    );
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(panel.id, old, 1)
+            .is_none()
+    );
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(neighbor.id, other, 3)
+            .is_some()
+    );
+}
