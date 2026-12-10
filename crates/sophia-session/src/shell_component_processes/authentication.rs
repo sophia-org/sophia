@@ -116,7 +116,12 @@ impl ShellComponentProcesses {
                     let _ = launches.revoke(registration, now);
                 }
                 if let Some(pending) = auth.pending.as_mut() {
-                    pending.cancel(launches, now, "component launch cancelled".into());
+                    if let Err(error) = pending.poll_stop(launches, now) {
+                        failures.push(ComponentProcessEvent::Failed(key, error));
+                    }
+                    if pending.finished() {
+                        auth.pending = None;
+                    }
                 }
                 let _ = self.connections.close(key);
                 if let Some(process) = slot.process.as_mut()
@@ -124,6 +129,7 @@ impl ShellComponentProcesses {
                 {
                     failures.push(ComponentProcessEvent::Failed(key, error.to_string()));
                 }
+                continue;
             }
             if let Some(pending) = auth.pending.as_mut() {
                 match pending.poll(launches, wake.clone(), now) {
@@ -155,7 +161,9 @@ impl ShellComponentProcesses {
                         }
                     }
                     Err(error) => {
-                        auth.pending = None;
+                        if pending.finished() {
+                            auth.pending = None;
+                        }
                         auth.stopping = true;
                         let _ = self.connections.close(key);
                         failures.push(ComponentProcessEvent::Failed(key, error));

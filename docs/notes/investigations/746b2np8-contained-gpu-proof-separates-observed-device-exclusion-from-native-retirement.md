@@ -43,7 +43,19 @@ attempt for framebuffer 135, and Sophia released its custody. Session exited
 remained. The physical verifier reproduced the saved result from the raw
 log. The receipt and checksums are under
 `~/.local/state/t331/t097-hold-DNAOLNOz/`. This completes the single-output
-framebuffer check. Shutdown during a pending component launch remains open.
+framebuffer check.
+
+A separate device-hidden control reproduced the pending-launch failure with
+an authenticated shell component. Shutdown now withdraws the registration
+and keeps the outstanding worker, child and lease until cleanup settles.
+A stop that cancels the spawn completes cleanly. A worker that already
+failed still reports its original error. The regression failed on the
+previous code and passed after the repair. A second test exercised both a
+returned protected child and a failed launch. The full workspace gate passed
+with protected checkout permissions. The earlier gate that used group-writable
+fixtures remains a failed attempt. Receipts are under
+`~/.local/state/t331/t100-pending-bFqfvJjd/`. The physical run above
+predates this repair.
 
 ## December 9 — what a page flip releases
 

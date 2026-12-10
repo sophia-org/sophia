@@ -9,9 +9,23 @@ use std::sync::{
 
 pub(crate) struct SpawnResult {
     pub supervisor: ProcessSupervisor,
-    pub result: Result<(), String>,
+    pub result: Result<(), SpawnFailure>,
     pub lease: SpawnLease,
     pub diagnostic: Option<PreparedLaunch>,
+}
+
+pub(crate) enum SpawnFailure {
+    CancelledBeforeSpawn,
+    Failed(String),
+}
+
+impl From<SpawnFailure> for String {
+    fn from(error: SpawnFailure) -> Self {
+        match error {
+            SpawnFailure::CancelledBeforeSpawn => "protected launch cancelled before spawn".into(),
+            SpawnFailure::Failed(reason) => reason,
+        }
+    }
 }
 
 /// Runs on the retained spawn/preparation worker for namespace applications.
@@ -75,7 +89,7 @@ impl ProtectedSpawn {
             .name("sophia-role-spawn".into())
             .spawn(move || {
                 let result = if worker_cancelled.load(Ordering::Acquire) {
-                    Err("protected launch cancelled before spawn".into())
+                    Err(SpawnFailure::CancelledBeforeSpawn)
                 } else {
                     (if host_namespace_client {
                         supervisor.start_host_namespace_client(channel)
@@ -83,7 +97,7 @@ impl ProtectedSpawn {
                         supervisor.start_with_launch_channel(channel)
                     })
                     .map(drop)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| SpawnFailure::Failed(e.to_string()))
                 };
                 if let Some(diagnostic) = diagnostic.as_mut() {
                     match (&result, supervisor.spawned_process_id()) {

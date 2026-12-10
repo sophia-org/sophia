@@ -78,7 +78,7 @@ impl LockProvider {
                             let _ = self.supervisor.as_mut().unwrap().request_termination();
                         }
                     }
-                    Err(error) => self.authentication_failed(&error, now, launches),
+                    Err(error) => self.authentication_failed(&String::from(error), now, launches),
                 }
             }
             Err(error) => {

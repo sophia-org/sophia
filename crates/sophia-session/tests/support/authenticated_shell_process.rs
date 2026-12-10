@@ -92,7 +92,12 @@ fn authenticated_shell_never_spawns_without_factotum_and_cancellation_reclaims_t
         owner.process_retained(key),
         "cancel retains pending launch until owner cleanup"
     );
-    owner.visit_authenticated(65536, &mut launches, wake.notifier(), Instant::now());
+    let stopped = owner.visit_authenticated(65536, &mut launches, wake.notifier(), Instant::now());
+    assert!(
+        stopped.processes.iter().all(Option::is_none),
+        "requested shutdown reported a failure: {:?}",
+        stopped.processes
+    );
     assert!(!owner.process_retained(key));
     assert_eq!(owner.phase(key).unwrap(), ComponentConnectionPhase::Revoked);
     let next = start(&mut owner);

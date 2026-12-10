@@ -138,3 +138,58 @@ fn cancellation_reclaims_the_outstanding_spawn_before_replacement() {
         "cancelled launch must reclaim its spawn before allowing replacement"
     );
 }
+
+#[test]
+fn stop_reaps_a_returned_spawn_and_preserves_its_result() {
+    for protected in [true, false] {
+        let mut auth = factotum::Fixture::new();
+        let wake = sophia_wake::Wake::new().unwrap();
+        let mut startup = startup(&auth.coordinator, Duration::ZERO, Instant::now());
+        if !protected {
+            startup
+                .supervisor
+                .as_mut()
+                .unwrap()
+                .replace_launch_spec(ProcessLaunchSpec::new("/usr/bin/sleep"))
+                .unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while startup.spawning.is_none() {
+            assert!(Instant::now() < deadline);
+            auth.tick();
+            assert!(
+                startup
+                    .poll(&mut auth.coordinator, wake.notifier(), Instant::now())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        // The spawn worker alone rings this wake, after publishing its result.
+        assert!(wake.wait(Some(deadline)).unwrap());
+        let registration = startup.registration.unwrap();
+        let outcome = loop {
+            assert!(Instant::now() < deadline);
+            let result = startup.poll_stop(&mut auth.coordinator, Instant::now());
+            if startup.finished() {
+                break result;
+            }
+            result.unwrap();
+            auth.tick();
+        };
+        if protected {
+            outcome.unwrap();
+        } else {
+            assert_eq!(
+                outcome.unwrap_err(),
+                sophia_runtime::ProcessSupervisorError::ProtectedLaunchRequired.to_string()
+            );
+        }
+        assert!(
+            startup.spawning.is_none() && startup.supervisor.is_none() && startup.lease.is_none()
+        );
+        assert!(!matches!(
+            auth.coordinator.phase(registration),
+            Some(Phase::Active)
+        ));
+    }
+}

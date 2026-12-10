@@ -1,5 +1,5 @@
 //! Nonblocking launch transaction shared by role startup and replacement.
-use super::spawn::{ProtectedSpawn, SpawnLease};
+use super::spawn::{ProtectedSpawn, SpawnFailure, SpawnLease};
 use super::{LaunchCoordinator, LaunchPolicy, Phase, Registration, files::EndpointBudget};
 use sophia_runtime::authenticated_files::FileAuthenticationFactory;
 use sophia_runtime::{ProcessSupervisor, SupervisorCommand};
@@ -166,6 +166,10 @@ impl Startup {
     /// error before starting a replacement: an outstanding worker still counts.
     pub fn cancel(&mut self, launches: &mut LaunchCoordinator, now: Instant, reason: String) {
         self.failure.get_or_insert(reason);
+        self.withdraw(launches, now);
+    }
+
+    fn withdraw(&mut self, launches: &mut LaunchCoordinator, now: Instant) {
         if let Some(registration) = self.registration.take() {
             let _ = launches.revoke(registration, now);
         }
@@ -188,34 +192,54 @@ impl Startup {
         let result = self.advance(launches, wake, now);
         if let Err(reason) = result {
             self.cancel(launches, now, reason);
-            // Cancellation must reclaim the actual spawn result, not leave an
-            // unbounded collection of detached launch workers behind retries.
-            if self.spawning.is_some() {
-                return Ok(None);
-            }
-            if let Some(supervisor) = self.supervisor.as_mut() {
-                supervisor
-                    .request_termination()
-                    .map_err(|e| e.to_string())?;
-                if !supervisor.poll_termination().map_err(|e| e.to_string())? {
-                    return Ok(None);
-                }
-            }
-            if let Some(supervisor) = self.supervisor.take()
-                && let (Some(diagnostic), Some(status)) =
-                    (&self.diagnostic, supervisor.exit_status())
-            {
-                diagnostic.exited(status);
-            }
-            self.diagnostic.take();
-            self.lease.take();
-            self.finished = true;
-            return Err(self.failure.take().expect("failed launch"));
+            self.poll_retirement()?;
+            return Ok(None);
         }
         result
     }
 
-    fn collect_spawn(&mut self) -> Result<(), String> {
+    /// A requested stop may race a real spawn failure. Reap either way,
+    /// preserving the first failure and the spawn lease until settlement.
+    pub(crate) fn poll_stop(
+        &mut self,
+        launches: &mut LaunchCoordinator,
+        now: Instant,
+    ) -> Result<(), String> {
+        self.withdraw(launches, now);
+        if let Err(SpawnFailure::Failed(reason)) = self.collect_spawn() {
+            self.failure.get_or_insert(reason);
+        }
+        self.poll_retirement()
+    }
+
+    pub(crate) fn finished(&self) -> bool {
+        self.finished
+    }
+
+    fn poll_retirement(&mut self) -> Result<(), String> {
+        if self.spawning.is_some() {
+            return Ok(());
+        }
+        if let Some(supervisor) = self.supervisor.as_mut() {
+            supervisor
+                .request_termination()
+                .map_err(|e| e.to_string())?;
+            if !supervisor.poll_termination().map_err(|e| e.to_string())? {
+                return Ok(());
+            }
+        }
+        if let Some(supervisor) = self.supervisor.take()
+            && let (Some(diagnostic), Some(status)) = (&self.diagnostic, supervisor.exit_status())
+        {
+            diagnostic.exited(status);
+        }
+        self.diagnostic.take();
+        self.lease.take();
+        self.finished = true;
+        self.failure.take().map_or(Ok(()), Err)
+    }
+
+    fn collect_spawn(&mut self) -> Result<(), SpawnFailure> {
         if let Some(spawning) = self.spawning.as_ref() {
             match spawning.poll() {
                 Ok(Some(result)) => {
@@ -228,7 +252,7 @@ impl Startup {
                 Ok(None) => {}
                 Err(error) => {
                     self.spawning = None;
-                    return Err(error);
+                    return Err(SpawnFailure::Failed(error));
                 }
             }
         }
@@ -245,7 +269,7 @@ impl Startup {
         now: Instant,
     ) -> Result<Option<ApplicationStartup>, String> {
         if let Err(reason) = self.collect_spawn() {
-            self.failure.get_or_insert(reason);
+            self.failure.get_or_insert_with(|| reason.into());
         }
         if !self.finished
             && self.failure.is_none()
