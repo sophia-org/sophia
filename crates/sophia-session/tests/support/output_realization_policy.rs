@@ -4,6 +4,97 @@ use sophia_backend_live::{
 };
 use sophia_protocol::OutputId;
 
+#[test]
+fn reservation_changes_preserve_realized_output_positions() {
+    use sophia_protocol::{
+        AxisSpan, OutputEdge, OutputReservation, SurfaceOutputReservations, SurfacePresentationRole,
+    };
+
+    let mut fixture = ReloadFixture::new();
+    let large = sophia_engine::HeadlessOutput {
+        size: Size {
+            width: 2560,
+            height: 1440,
+        },
+        ..sophia_engine::HeadlessOutput::deterministic()
+    };
+    let small = sophia_engine::HeadlessOutput {
+        id: OutputId::from_raw(2),
+        size: Size {
+            width: 1920,
+            height: 1080,
+        },
+        ..large
+    };
+    let outputs = [large, small];
+    let mut layout = PersistentLiveLayout::default();
+    let dock = SurfaceId::new(90, 1);
+    layout.output_reservations.observe_presentation(
+        dock,
+        SurfacePresentationRole::ClientPositioned,
+        true,
+    );
+    for (large_x, small_x) in [(1920, 0), (0, 2560)] {
+        let bounds = [(large, large_x), (small, small_x)].map(|(o, x)| {
+            (
+                o.id,
+                Rect {
+                    x,
+                    y: 0,
+                    width: o.size.width,
+                    height: o.size.height,
+                },
+            )
+        });
+        fixture
+            .wm
+            .update_output_work_areas_at(&layout, &outputs, &bounds, small)
+            .unwrap();
+        let active = fixture.wm.public.as_ref().unwrap().active_output;
+        for shell in [true, false] {
+            for depth in [24, 32, 0] {
+                let bands: Vec<_> = (depth > 0)
+                    .then_some(OutputReservation {
+                        edge: OutputEdge::Top,
+                        depth,
+                        span: AxisSpan {
+                            start: large_x,
+                            end: large_x + 2560,
+                        },
+                    })
+                    .into_iter()
+                    .collect();
+                if shell {
+                    fixture.wm.set_shell_reservation_bands(&bands);
+                } else {
+                    layout
+                        .output_reservations
+                        .observe_reservations(SurfaceOutputReservations {
+                            surface: dock,
+                            reservations: bands,
+                        });
+                }
+                fixture
+                    .wm
+                    .refresh_reserved_work_areas(&layout, &outputs, small)
+                    .unwrap();
+                let public = fixture.wm.public.as_ref().unwrap();
+                assert_eq!(public.output_bounds[&large.id], bounds[0].1);
+                assert_eq!(
+                    public.work_areas[&large.id],
+                    Rect {
+                        y: depth,
+                        height: 1440 - depth,
+                        ..bounds[0].1
+                    }
+                );
+                assert_eq!(public.work_areas[&small.id], bounds[1].1);
+                assert_eq!(public.active_output, active);
+            }
+        }
+    }
+}
+
 fn capability(
     output: sophia_engine::HeadlessOutput,
     connector: &str,

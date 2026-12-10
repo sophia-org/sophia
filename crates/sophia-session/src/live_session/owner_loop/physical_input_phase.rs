@@ -352,7 +352,7 @@ macro_rules! drain_physical_input {
                 FloatingPointerOutlineUpdate::Set(outline) => {
                     let outline = clamp_floating_pointer_outline(
                         outline,
-                        &wm_output_bounds(&outputs),
+                        &output_bounds,
                     )
                     .ok_or("floating outline started outside every Engine output")?;
                     if let Some(runtime) = runtime.as_mut()

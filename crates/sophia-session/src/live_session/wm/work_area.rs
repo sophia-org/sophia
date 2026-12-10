@@ -34,13 +34,19 @@ impl LiveWmSession {
         self.shell_reservation_bands.len()
     }
 
-    fn update_output_work_areas(
+    fn refresh_reserved_work_areas(
         &mut self,
         layout: &PersistentLiveLayout,
         outputs: &[sophia_engine::HeadlessOutput],
         primary: sophia_engine::HeadlessOutput,
     ) -> Result<LiveWmRequestAdmission, Box<dyn std::error::Error>> {
-        self.update_output_work_areas_at(layout, outputs, &wm_output_bounds(outputs), primary)
+        let public = self.public.as_ref().ok_or("missing public WM topology")?;
+        let bounds: Vec<_> = public
+            .output_bounds
+            .iter()
+            .map(|(&id, &rect)| (id, rect))
+            .collect();
+        self.update_output_work_areas_at(layout, outputs, &bounds, primary)
     }
 
     fn update_output_work_areas_at(

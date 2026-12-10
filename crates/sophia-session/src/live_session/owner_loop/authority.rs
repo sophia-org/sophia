@@ -530,7 +530,7 @@
                         && let Some(wm_session) = wm_session.as_mut()
                     {
                         require_wm_request_admission(
-                            wm_session.update_output_work_areas(&layout, &outputs, output)?,
+                            wm_session.refresh_reserved_work_areas(&layout, &outputs, output)?,
                             "work_area",
                         )?;
                     }

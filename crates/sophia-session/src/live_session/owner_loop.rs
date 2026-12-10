@@ -667,8 +667,10 @@ fn run_session_loop_inner(
     // the WM phase within one tick.
     let mut shell_work_area_bands: Option<Vec<sophia_protocol::OutputReservation>> = None;
     let mut shell_band_scratch = Vec::new();
-    let mut component_bounds = Vec::new();
-    let mut component_bounds_outputs = Vec::new();
+    let mut output_bounds = runtime.as_ref().map_or_else(
+        || wm_output_bounds(&outputs),
+        |runtime| runtime.logical_viewports(),
+    );
     let mut shell_proof_waiting_for_inert_click = false;
     let mut chrome_captures = sophia_engine::ChromeCaptureState::default();
     let mut reference_capture = sophia_engine::ReferenceSheetCapture::default();
@@ -679,9 +681,9 @@ fn run_session_loop_inner(
     let mut content_captures = sophia_engine::ContentCaptureState::default();
     if native_scanout.is_some() {
         pointer.set_output_bounds(
-            wm_output_bounds(&outputs)
-                .into_iter()
-                .map(|(_, bounds)| bounds)
+            output_bounds
+                .iter()
+                .map(|(_, bounds)| *bounds)
                 .collect(),
         );
         pointer.center_on_primary_output(output.size);

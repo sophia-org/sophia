@@ -145,7 +145,6 @@ macro_rules! dispatch_physical_policy_inputs {
                         );
                         continue;
                     }
-                    let output_bounds = wm_output_bounds(&outputs);
                     let bounds = output_bounds
                         .iter()
                         .find(|(candidate, _)| *candidate == output.id)

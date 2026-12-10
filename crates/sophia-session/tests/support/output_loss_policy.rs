@@ -23,7 +23,7 @@ fn occupied_outputs() -> (
     let mut layout = PersistentLiveLayout::default();
     fixture
         .wm
-        .update_output_work_areas(&layout, &outputs, left)
+        .update_output_work_areas_at(&layout, &outputs, &wm_output_bounds(&outputs), left)
         .unwrap();
     let public = fixture.wm.public.as_mut().unwrap();
     public.queue.clear();
@@ -104,7 +104,7 @@ fn removing_an_occupied_output_keeps_its_window_for_a_fresh_policy_cycle() {
         assert_eq!(
             fixture
                 .wm
-                .update_output_work_areas(&layout, &[left], left)
+                .update_output_work_areas_at(&layout, &[left], &wm_output_bounds(&[left]), left)
                 .expect("output loss must not publish a window bound to a removed output"),
             LiveWmRequestAdmission::Admitted
         );
@@ -247,7 +247,7 @@ fn output_return_does_not_restore_a_stale_placement_or_focus() {
     let staged = public.reducer.stage_proposal(&proposal).unwrap();
     fixture
         .wm
-        .update_output_work_areas(&layout, &[left], left)
+        .update_output_work_areas_at(&layout, &[left], &wm_output_bounds(&[left]), left)
         .unwrap();
     assert_eq!(
         fixture
@@ -261,7 +261,12 @@ fn output_return_does_not_restore_a_stale_placement_or_focus() {
     );
     fixture
         .wm
-        .update_output_work_areas(&layout, &[left, right], left)
+        .update_output_work_areas_at(
+            &layout,
+            &[left, right],
+            &wm_output_bounds(&[left, right]),
+            left,
+        )
         .unwrap();
     let scene = fixture.wm.public.as_ref().unwrap().reducer.scene();
     assert_eq!(scene.active_output, left.id);

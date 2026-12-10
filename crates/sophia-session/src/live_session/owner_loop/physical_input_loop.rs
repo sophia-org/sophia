@@ -445,7 +445,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             if let (Some(runtime),Some(broker))=(runtime.as_mut(),metadata_broker.as_ref()) {
                 let service=(||->Result<(),Box<dyn std::error::Error>> {
                     if let Some((surface,shell_output,activation))=shell.poll_activation(broker)? {
-                        let output_bounds=wm_output_bounds(&outputs);
                         if let Some(output)=outputs.iter().find(|o|o.id==shell_output).copied() {
                             let activation_surfaces=live_shell_activation_surfaces(&layout.layers,&layout.presentation_roles);
                             if let Some(surface)=surface.filter(|s|activation_surfaces.contains(s))
@@ -536,7 +535,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 reference_capture.present(reference_input);
             }
             if let Some(runtime) = runtime.as_mut() {
-                let output_bounds = wm_output_bounds(&outputs);
                 let root = wm_root_bounds(&output_bounds)
                     .ok_or("shell content output topology has no root bounds")?;
                 if let Err(error) = shell.service_content(
@@ -606,10 +604,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             shell_work_area_bands = Some(shell.work_area_bands());
         }
         if let (Some(components), Some(runtime)) = (shell_components.as_mut(), runtime.as_mut()) {
-            if component_bounds_outputs != outputs {
-                component_bounds = wm_output_bounds(&outputs);
-                component_bounds_outputs.clone_from(&outputs);
-            }
             #[cfg(not(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -617,7 +611,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             )))]
             component_service::service_components(components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches,
                 #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                 pointer.position())?;
@@ -629,7 +623,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             ))]
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));
@@ -649,15 +643,11 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             } else { false };
             if changed
             {
-                let primary = outputs
-                    .first()
-                    .copied()
-                    .ok_or("shell reservation change has no primary output")?;
                 crate::session_println!(
                     "sophia_live_metadata_shell schema=1 status=reservation_reduced bands={}",
                     wm.shell_reservation_band_count(),
                 );
-                wm.update_output_work_areas(&layout, &outputs, primary)?;
+                wm.refresh_reserved_work_areas(&layout, &outputs, output)?;
             }
         }
         service_core_config_reload!();
