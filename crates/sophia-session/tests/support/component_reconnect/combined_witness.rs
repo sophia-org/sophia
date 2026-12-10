@@ -60,7 +60,13 @@ fn expectation(line: &str) -> Expectation {
 #[test]
 fn the_witness_stream_of_one_accepted_admission_is_consistent() {
     let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &child_name(), "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            &child_name(),
+            "--ignored",
+            "--nocapture",
+            "--format=terse",
+        ])
         .env(CHILD_ENV, "1")
         .stderr(std::process::Stdio::inherit())
         .output()
