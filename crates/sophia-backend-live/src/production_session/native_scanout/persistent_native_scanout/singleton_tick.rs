@@ -54,8 +54,7 @@ impl LiveProductionNativeScanout {
                 .get_mut(index)
                 .ok_or_else(|| format!("native output {} has no exporter", output.raw()))?;
             #[cfg(feature = "experimental-panel-overlay-flip")]
-            if let Some((card_index, plane)) = &self.panel_overlay.reserved
-                && *card_index == group
+            if let Some(plane) = &groups[group].panel_overlay.reserved
                 && plane.active()
             {
                 exporter.panel_trial.plane = Some(plane.clone());

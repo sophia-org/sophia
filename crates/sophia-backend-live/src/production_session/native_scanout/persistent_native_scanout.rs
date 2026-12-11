@@ -141,8 +141,6 @@ pub use topology_readback::LiveProductionOutputKmsReadback;
 pub struct LiveProductionNativeScanout {
     // Fields drop in declaration order: withdraw retained readers before
     // destroying any native group or head resources.
-    #[cfg(feature = "experimental-panel-overlay-probe")]
-    panel_overlay: panel_overlay::SessionPanelProbe,
     capture_validity: BTreeMap<OutputId, capture_validity::CaptureValidityOwner>,
     /// Submit-to-flip samples; the offer-to-submit half lives per
     /// exporter, and `direct_scanout_cost` merges the two.
@@ -284,6 +282,8 @@ pub struct LiveProductionNativeScanout {
 }
 
 pub struct LiveProductionNativeGroup {
+    #[cfg(feature = "experimental-panel-overlay-probe")]
+    panel_overlay: panel_overlay::CardPanelProbe,
     pub session: crate::RealAtomicScanoutPageFlipSession,
     /// Topology-sized storage reused by the card completion pump.
     /// The owner drains this before any watchdog can inspect a head.
