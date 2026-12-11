@@ -232,13 +232,21 @@ retired and the idle output kept its presented frame. Outstanding global
 work, lock, translation, recovery and competing retirements retain the
 whole-desktop path. The fixture also checks overlapping panel updates.
 
-The hardware decision is six paired runs with both GPUs driving their
-monitors, using the ordinary compositor and the same revision 13 CPU
-producer in both arms. Compare combined Session and producer CPU per
-presented frame and require the paired 95% interval for savings to lie
-above zero with mean paired p99 growth at most 50 µs. Keep the patch
-experimental pending this result. The device-free evidence and build
-hashes are under `~/.local/state/t331/local-projection-2pByAElm/`.
+**December 11, two physical outputs.** All six hardware pairs favored
+`48d3c1d6e`. With a changing 1920×24 panel on the 60 Hz iGPU and the
+120 Hz Radeon idle, combined CPU per presented frame fell from 620.11
+to 596.39 µs. The paired saving was 23.72 µs/frame (3.82%, 95% interval
+8.44 to 38.99). Session accounted for 22.01 µs/frame (7.95 to 36.07).
+The producer saving was 1.70 µs/frame (−3.48 to 6.89). Mean paired
+fill-to-terminal p99 fell 1.83 µs, within the 50 µs allowance.
+
+All twelve captures passed postflight on one boot. Each measured 2,000
+intervals on the iGPU with zero completions on the idle output in the
+counted window. Replaying the checkpoints reproduced every row and the
+paired result. Adopt the change on master for settled panel replacements.
+The single-head overlay and niri require separate comparisons. Hardware
+receipts are in `~/.local/state/t331/lp-bl4s3w95/`, with the replay,
+build hashes and fixture counts in `~/.local/state/t331/local-projection-2pByAElm/`.
 
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free
