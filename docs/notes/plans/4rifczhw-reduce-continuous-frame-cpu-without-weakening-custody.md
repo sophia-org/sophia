@@ -192,6 +192,30 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, reuse of a quiet card's poll result.** Candidate `8540ac98a`
+uses one successful owner poll to skip one empty read on a settled head
+when two independent outputs each have a card. The other card still receives
+ordinary service. While both heads are settled, the earlier displayed
+submission gets preference. The first version preferred card 0 and failed
+the reversed-output check. Readiness of the selected card or a fence, a
+descriptor error, a queued callback or a changed owner or submission
+invalidates the observation. Fences, rollback and a due watchdog retain
+their fresh reads.
+
+In two 1280×24 virtual-GPU comparisons on output 2, shipping made
+8.31 and 8.98 empty reads of the idle
+card per presentation. The candidate made 4.04 and
+4.07. Moving the panel to output 1 gave
+9.67 and 4.03 respectively.
+All six boots presented and released each of 600 generations. Each pair
+matched final logical checksums, retirements and callbacks on both heads.
+The backend and default workspace suites passed. A seat-broker timing assertion
+also failed on unmodified master and is recorded in the receipts.
+Compare combined CPU and fill-to-presentation p99 in the staged six physical
+pairs before promotion. See
+`~/.local/state/t331/dual-card-wait-UJK3CyGp/second/RESULT.md`
+and `~/.local/state/t331/cw-ctjd5rlr/start`.
+
 **December 11, two-card completion reads.** With the shipping benchmark
 binaries at `07dbaeb39`, a two-card virtio guest presented all 600 panel
 generations on output 2 in each boot. In two four-second windows the owner
