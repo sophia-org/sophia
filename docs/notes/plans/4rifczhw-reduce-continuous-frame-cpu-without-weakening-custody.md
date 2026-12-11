@@ -192,6 +192,34 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 10, image-worker completion on the owner thread.** An extra
+readiness check immediately before the owner waits has little opportunity
+on the 60 Hz guest panel. Across 600 traced generations, the worker had
+published the validated result before that boundary five times. In 590 the
+worker had yet to start sending the result. The other five straddled the
+boundary at the trace clock’s resolution. Every generation settled on
+the following owner visit. Keep the current wake and settlement ordering.
+
+Two lightly instrumented boots measured 70.23 and 89.63 µs of scheduled
+owner CPU per presented frame for the entire visit containing settlement,
+including time running inside its poll. Different probe configurations
+timed the exact copy-gate function at 1.60 and 1.53 µs and the subsequent
+presentation bundle submission at 26.28 and 25.68 µs in two boots. The
+bundle follows copy settlement on the same visit. Its work includes
+installing the new content and queuing its presentation.
+In two further boots, constructing the retained head frames took 6.89
+and 7.32 µs within that visit. These are instrumented costs. The amount
+that could be removed remains unknown.
+
+The guest and physical comparison share a Session executable. The guest
+normally takes a fourth owner visit for renderer completion. The physical
+sustained-panel path normally takes three visits and bypasses that render.
+The next owner target is the steady panel-plane update after head-frame
+construction. Separate its actual CPU cost from frame preparation before
+changing either path. Fourteen guest runs, generation-to-KMS joins, trace
+and sampler cross-checks, and probe overhead are recorded in
+`~/.local/state/t331/owner-image-LjV4G9Mp/RESULT.md`.
+
 **December 10, physical buffered-journal decision.** Across twelve paired
 blocks on Crunch’s 60 Hz reference panel, current Sophia used 62.02 µs
 less combined CPU per presented frame than niri (95% paired interval
@@ -214,10 +242,8 @@ spends 15.57 µs/frame more than niri on the producer alone (13.00 to 18.14).
 Both Sophia arms averaged three owner passes per frame. Each saw about
 one wire wake, one image-worker-ready observation and one native wake.
 The saved owner waits are cumulative samples. They count those visits
-without tying each wake to a generation. The next Session question is how
-much owner CPU the image-worker handoff costs on the current panel path.
-Use the existing guest fixture to link the completion and submission for
-one generation before changing where the work runs.
+without tying each wake to a generation. The guest trace above supplies
+that ordering.
 Physical measurements, checkpoints and the reducer are in
 `~/.local/state/t331/local-hw-96iis6ul/`.
 
