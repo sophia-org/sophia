@@ -210,9 +210,24 @@ and mean fill-to-presentation p99 fell 34.33 µs. Keep the candidate
 experimental. The work reduction is verified and the guest CPU gain is
 unproven. The source diff, trace analysis and timing results are
 identified in `~/.local/state/t331/role-output-m7JWuVEu/RESULT.md`.
-The requested comparison on hardware passed all twelve launch
-preflights under `~/.local/state/t331/role-output-hw-d67qfz1f/` and
-awaits an authenticated launch. Count no hardware savings from this run.
+
+On the physical 60 Hz strip, master used 339.81 µs/frame in Session
+and 63.20 in the producer, or 403.01 combined. The candidate used
+340.03 and 62.82, or 402.85 combined. Across six paired blocks the
+combined saving was 0.16 µs/frame (95% interval −11.53 to 11.85).
+Mean fill-to-presentation p99 fell 0.83 µs. Both arms still averaged
+three owner passes per frame. All twelve captures passed postflight on
+the same boot. Replaying the raw receipts reproduced the result with
+zero late sampler slots and clean teardown. Keep `273b572b8` on its
+branch and retain the current Session and Lom pins. The replay and
+paired results are in `~/.local/state/t331/role-output-hw-d67qfz1f/`.
+
+The next device-free check is whether a panel-only update rebuilds a
+frame for an unchanged second output. In the earlier two physical
+owner profiles, queuing the retained projection accounted for 27.04
+and 27.40 µs/frame inclusive. That cost includes work needed to present
+the changed output. Count frames constructed and submitted per output
+in a two-output fixture before changing projection or retirement.
 
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free
