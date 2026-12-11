@@ -192,6 +192,27 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, native queue admission.** On shipping master a single-panel
+submission gathers head, readiness and retirement facts for every configured
+output after preview custody is attached. Candidate `29f4cef53` builds that
+state once per submitted, registered output. The existing validator still
+checks the whole batch before allocating a frame identity.
+
+For 300 updates on each of two outputs, the device-free fixture reduced the
+number of state observations from 600 to 300 per active output. Each of its
+two mirror heads received the expected alternating pixel bytes, the idle
+output kept its frame, and each generation received presentation credit.
+All 16 alternating release-build pairs favored the candidate. Queue admission
+on the calling thread fell from 1.587 to 1.428 µs per update (paired saving
+0.159, 95% interval 0.147–0.171). The fixture uses simulated head readiness
+and completions. The whole-frame saving on hardware remains open.
+
+The six-pair physical comparison is staged at
+`~/.local/state/t331/bq-zk6ubagu/start`. Both arms use card-local scanout,
+the same producer and the existing 60 Hz panel workload. The decision uses
+paired combined CPU and the 50 µs p99 allowance. The fixture, reducer check
+and build receipts are in `~/.local/state/t331/batch-state-pIh96OuY/`.
+
 **December 11, owner service after card-local scanout.** Six physical
 candidate runs at `07dbaeb39` covered 10,800 intervals between owner
 counter snapshots. Per presented frame, the owner made 3.0014 passes,
