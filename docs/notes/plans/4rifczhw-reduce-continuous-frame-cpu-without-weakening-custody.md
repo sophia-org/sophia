@@ -192,6 +192,28 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, empty shell role visits.** On merged master `5ce3e8243`,
+roles still sample the clock and look up the resource store for file
+output after the owner has read input. Candidate `273b572b8` returns
+after retrying pending responses when the FIFO is empty and the wire has
+no publication to flush. In 300 guest frame intervals every one of the
+control's 1,200 action-ack polls sampled the clock there. The candidate
+skipped it on all 4,601 action-ack polls. Probe overhead varied between
+the two runs. Both served 300 journal flushes and completed all 600
+generations with matching source and predecessor release identities.
+
+Across six uninstrumented guest pairs, master used 504.97 µs/frame
+combined and the candidate used 512.36. The paired saving was −7.39
+µs/frame (95% interval −41.61 to 26.83). Both averaged 4.002 owner
+visits per frame, both matched 77 stable virtual KMS pixel samples,
+and mean fill-to-presentation p99 fell 34.33 µs. Keep the candidate
+experimental. The work reduction is verified and the guest CPU gain is
+unproven. The source diff, trace analysis and timing results are
+identified in `~/.local/state/t331/role-output-m7JWuVEu/RESULT.md`.
+The requested comparison on hardware passed all twelve launch
+preflights under `~/.local/state/t331/role-output-hw-d67qfz1f/` and
+awaits an authenticated launch. Count no hardware savings from this run.
+
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free
 strip framebuffer. `OwnedFramebuffer::fill` copies 184,320 bytes per
