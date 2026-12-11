@@ -192,6 +192,46 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 10, physical producer profiles.** On Crunch's iGPU at 60 Hz,
+the shipping Sophia reference peer used 66.80 µs/frame and the Wayland
+peer on niri used 55.77 across generations 400 to 1200. The profiled gap
+was 11.03 µs/frame. The earlier six-block timing comparison remains the
+baseline for the uninstrumented producer gap (18.23 µs/frame).
+
+| Estimated producer CPU in µs/frame | Sophia | niri peer |
+|---|---:|---:|
+| Receive | 31.88 | 19.20 |
+| Benchmark preparation log | 15.08 | 0.00 |
+| Other or unclassified | 10.98 | 1.58 |
+| Submit | 4.76 | 10.52 |
+| Wait and dispatch | 3.44 | 13.02 |
+| Fill | 0.40 | 11.44 |
+| Storage | 0.26 | 0.00 |
+
+Each estimate scales a mutually exclusive stack category by process CPU.
+There was one instrumented run per arm on the same boot, with 505 and
+424 samples. Of Sophia's 241 receive samples, 218 included
+`RingStream::consume_hints`, 179 of those were inside kernel `recvfrom`,
+and 213 reached notification consumption from the frame event loop's direct
+`poll_io` call. All 114 preparation-log samples included the reference
+peer's `prepare_log::write`. Both postflights passed and tty4 was restored.
+
+An earlier guest trace of the same frame-loop instruction counted 2,400
+empty hint reads there across 300 frames, plus 600 inside the wait helper.
+This gives a starting point of eight and two empty reads per frame in the
+guest. The hardware profile measures sampled CPU at those sites.
+
+The next production question is whether consuming an already buffered
+journal record can advance to its successor without a full transport poll.
+The reference peer and Lom both call `poll_io` as they consume journal
+records. Count visits that can complete entirely from buffered work before
+changing the SDK. Keep record ordering, acknowledgement holds, credit,
+bounded service, final-reply delivery and disconnect observation intact.
+The prior empty-hint reuse and consumed-head timing results remain as
+recorded below. These stacks establish no saving for Lom. Full results,
+source pins, terminal receipts and the stack recount are in
+`~/.local/state/t331/pp-k0afks2_/`.
+
 **December 10, receive-side producer work.** The December 9 physical CPU panel
 comparison measured Sophia's producer at 62.15 µs/frame and niri's at 43.92.
 In virgl the exact Wayland peer ran at 88.53 Hz, so the equal-rate diagnostic
@@ -210,8 +250,8 @@ a paired saving of 2.32 (95% interval −2.53 to 7.17). Combined saving
 was 3.64 (−28.10 to 35.39) and mean p99 improved 56.50 µs. Keep the
 shipping SDK. Lom reaches the same dispatch, but has no measurement here.
 The stacks, traces, source recipe, both timing cohorts and decision are in
-`~/.local/state/t331/producer-pair-zb4vZZSH/`. The next physical
-diagnostic should sample the shipping producers at matched cadence.
+`~/.local/state/t331/producer-pair-zb4vZZSH/`. The physical
+follow-up is recorded above.
 
 On December 10 a device-free release fixture priced the transfer of one
 encoded revision 13 record into the Rust SDK outbox at SDK `7760c341`.
