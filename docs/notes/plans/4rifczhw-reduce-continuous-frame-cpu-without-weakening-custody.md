@@ -192,6 +192,38 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, what the two native service calls do.** Across all six
+shipping arms of the two-card comparison, each of 12,720 panel generations
+had one queued head plan, one installation with the same checksum and one
+kernel-confirmed presentation. The overlay consumed the lowered frame's
+strip and retained the same frame for composition if KMS refused it.
+Every predecessor release matched its resource. Two boots with the shipping
+executable and virtual displays also traced work that could have ended
+before a queue receipt. All 393 steady submissions lowered once during
+shell service. Neither native service entry called the probed lowering path.
+
+The physical diagnostic at `8e9f0279d` recorded two native-service calls
+per owner visit across 500 frame intervals. Splitting the previously
+combined clocks gives these owner µs per presented frame.
+
+| Wake | After poll, before shell | After shell |
+| --- | ---: | ---: |
+| Peer offer | 3.49 | 3.23 |
+| Image worker | 3.37 | 55.88 |
+| Display completion | 22.75 | 3.90 |
+
+Keep both service opportunities. On the virtual composition path one entry
+started rendering all 197 frames in the second window and the other
+submitted them. Both observed presentation. On hardware, the largest
+native call occurs **after shell service on image readiness**. Its 55.88
+µs includes the work to put a fresh image on screen. The next target is
+to distinguish head installation and damage accounting, strip staging and
+atomic submission within that call on the shipping dual-output overlay.
+Keep an explicit remainder and preserve fallback and retirement. The guest
+does not exercise that overlay. Earlier single-output stack costs cannot
+price this split. The replay, counts and raw guest traces are in
+`~/.local/state/t331/panel-generation-4XRGghR1/`.
+
 **December 11, reuse of a quiet card's poll result.** Candidate `8540ac98a`
 uses one successful owner poll to skip one empty read on a settled head
 when two independent outputs each have a card. The other card still receives
