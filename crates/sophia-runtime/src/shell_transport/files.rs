@@ -330,6 +330,14 @@ impl ShellFileWire {
         self.server.wake().wake();
     }
 
+    pub(super) fn wake_if_journal_advanced(&mut self, previous_size: u64) {
+        // Successful lean source records can extend the hidden tail. The
+        // terminal that exposes them wakes the reader. Keep earlier wakes.
+        if self.export().journal().size() > previous_size {
+            self.image_publication_pending();
+        }
+    }
+
     pub(super) const fn turn_count(&self) -> u64 {
         self.turns
     }
@@ -365,12 +373,13 @@ impl ShellFileWire {
         if !(2..=4).contains(&status.status) {
             return Err(ShellTransportError::WrongContentRecord);
         }
+        let previous_size = self.export().journal().size();
         match self
             .export_mut()
             .append_resource_settlement(transaction, status, body)
         {
             Ok(Some(_)) => {
-                self.image_publication_pending();
+                self.wake_if_journal_advanced(previous_size);
                 Ok(true)
             }
             Ok(None) => self.append(ShellFileKind::ResourceStatus, body, credited),
