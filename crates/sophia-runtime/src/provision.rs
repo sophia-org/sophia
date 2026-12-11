@@ -1,5 +1,8 @@
 //! Session-owned provisioning transport for one explicitly authorized protected
 //! launch. The namespace publisher owns the private listener pathname.
+use crate::namespace_publication::{
+    NamespacePublisher, NamespaceViewLease, PreparedNamespace, PublishedNamespace,
+};
 use crate::{
     LaunchChannel, LaunchCustody, LaunchReservation, ProcessSupervisor, ProtectionDomainRole,
 };
@@ -41,21 +44,51 @@ impl IssuerReservation {
             child,
         ))
     }
-    /// Adopt only the private listener prepared for this launch's view.
-    pub fn start(
+    pub fn launch_generation(&self) -> u64 {
+        self.launch.generation()
+    }
+
+    /// Commit the socket and its generation directory together. The launch
+    /// owner retains the result until the protected child can prove custody.
+    pub fn publish(
         self,
-        supervisor: &mut ProcessSupervisor,
-        listener: UnixListener,
-        view: NonZeroU64,
-    ) -> io::Result<IssuerListener> {
+        publisher: &mut NamespacePublisher,
+        prepared: PreparedNamespace,
+    ) -> io::Result<(PublishedNamespace, PublishedIssuer)> {
+        let listener = prepared.bind_provision()?;
+        let namespace = publisher.publish(prepared)?;
+        let issuer = PublishedIssuer {
+            reservation: self,
+            listener,
+            lease: namespace.lease.clone(),
+        };
+        Ok((namespace, issuer))
+    }
+}
+
+pub struct PublishedIssuer {
+    reservation: IssuerReservation,
+    listener: UnixListener,
+    lease: NamespaceViewLease,
+}
+
+impl PublishedIssuer {
+    pub fn start(self, supervisor: &mut ProcessSupervisor) -> io::Result<IssuerListener> {
+        let Self {
+            reservation,
+            listener,
+            lease,
+        } = self;
+        let view = NonZeroU64::new(lease.view().revision).ok_or(io::ErrorKind::InvalidData)?;
         let custody = supervisor
-            .launch_custody(&self.launch, ProtectionDomainRole::NamespaceClient)?
+            .launch_custody(&reservation.launch, ProtectionDomainRole::NamespaceClient)?
             .ok_or(io::ErrorKind::PermissionDenied)?;
-        listener.set_nonblocking(true)?;
+
         Ok(IssuerListener {
             live: Some(Live {
                 listener,
-                receiver: self.receiver,
+                receiver: reservation.receiver,
+                _lease: lease,
                 custody,
                 view,
                 peers: Vec::new(),
@@ -70,6 +103,7 @@ pub struct IssuerListener {
     dropped: u64,
 }
 struct Live {
+    _lease: NamespaceViewLease,
     listener: UnixListener,
     receiver: OwnedFd,
     custody: LaunchCustody,

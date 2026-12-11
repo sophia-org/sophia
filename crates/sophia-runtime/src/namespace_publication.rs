@@ -66,6 +66,19 @@ pub struct PreparedNamespace {
     publisher: PathBuf,
 }
 
+impl PreparedNamespace {
+    /// Bind before publication so a path conflict discards this entire candidate.
+    pub(crate) fn bind_provision(&self) -> io::Result<UnixListener> {
+        let directory = fs::File::open(self.lease.directory())?;
+        let path = format!("/proc/self/fd/{}/provision", directory.as_raw_fd());
+        let listener = UnixListener::bind(&path)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        directory.sync_all()?;
+        Ok(listener)
+    }
+}
+
 pub struct PublishedNamespace {
     pub lease: NamespaceViewLease,
     pub listeners: Vec<NamespaceListener>,

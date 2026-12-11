@@ -9,7 +9,10 @@ use sophia_runtime::{
 use std::{
     io::{Read, Write},
     num::NonZeroU64,
-    os::unix::net::{UnixListener, UnixStream},
+    os::unix::{
+        fs::{DirBuilderExt, PermissionsExt},
+        net::UnixStream,
+    },
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
@@ -39,18 +42,55 @@ struct Fixture {
     auth: UnixStream,
     supervisor: ProcessSupervisor,
     path: PathBuf,
+    parent: PathBuf,
 }
 const VIEW: Option<NonZeroU64> = NonZeroU64::new(7);
 impl Fixture {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let path = std::env::temp_dir().join(format!(
+        let parent = std::env::temp_dir().join(format!(
             "provision-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let listener = UnixListener::bind(&path).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&parent)
+            .unwrap();
+        let namespace = sophia_protocol::NamespaceId::from_raw(1);
+        let mut publisher =
+            sophia_runtime::namespace_publication::NamespacePublisher::new(&parent, namespace, 1)
+                .unwrap();
+        let prepare =
+            |publisher: &mut sophia_runtime::namespace_publication::NamespacePublisher,
+             revision| {
+                use sophia_protocol::namespace_view::{CompiledNamespace, NamespaceDiscovery};
+                publisher
+                    .prepare(
+                        CompiledNamespace {
+                            revision,
+                            namespace,
+                            principal: 1,
+                            endpoints: vec![],
+                        },
+                        NamespaceDiscovery {
+                            revision,
+                            endpoints: vec![],
+                        },
+                    )
+                    .unwrap()
+            };
+        let ordinary = prepare(&mut publisher, 1);
+        let ordinary = publisher.publish(ordinary).unwrap();
+        assert!(!ordinary.lease.directory().join("provision").exists());
         let (issuer, mut auth, child) = IssuerReservation::reserve(1).unwrap();
+        let prepared = prepare(&mut publisher, VIEW.unwrap().get());
+        let (published, issuer) = issuer.publish(&mut publisher, prepared).unwrap();
+        let path = published.lease.directory().join("provision");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         auth.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
             .arg("--ignored")
@@ -64,14 +104,13 @@ impl Fixture {
         let mut b = [0];
         auth.read_exact(&mut b).unwrap();
         assert_eq!(b, *b"R");
-        let server = issuer
-            .start(&mut supervisor, listener, VIEW.unwrap())
-            .unwrap();
+        let server = issuer.start(&mut supervisor).unwrap();
         Self {
             server,
             auth,
             supervisor,
             path,
+            parent,
         }
     }
     fn turn(&mut self) {
@@ -146,7 +185,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.supervisor.terminate();
-        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_dir_all(&self.parent);
     }
 }
 

@@ -217,3 +217,35 @@ fn configured_x_recipe_exposes_the_existing_socket_through_sdk_discovery() {
     // The fixture supplies the listener; X setup/cookies and frontend namespace
     // admission remain the existing X authority's job, not a discovery claim.
 }
+
+#[test]
+fn provisioning_listener_is_published_only_with_its_own_launch_reservation() {
+    use sophia_runtime::provision::IssuerReservation;
+    let mut f = Fixture::new();
+    let observer = LoadedNamespaceRecipe::load(&policy("observer", ""), &f.root).unwrap();
+    let services = observer_services();
+    let ordinary = f.owner.publish_selected(1, &observer, &services).unwrap();
+    assert!(ordinary.issuer.is_none());
+    let (foreign, _, _) = IssuerReservation::reserve(2).unwrap();
+    assert!(
+        f.owner
+            .publish_selected_with_issuer(2, &observer, &services, &[], Some(foreign))
+            .is_err()
+    );
+    assert_eq!(f.owner.current().unwrap().view().revision, 1);
+    let (own, _auth, _child) = IssuerReservation::reserve(1).unwrap();
+    let published = f
+        .owner
+        .publish_selected_with_issuer(2, &observer, &services, &[], Some(own))
+        .unwrap();
+    assert!(published.issuer.is_some());
+    assert!(UnixStream::connect(published.namespace.lease.directory().join("provision")).is_ok());
+    assert!(
+        !ordinary
+            .namespace
+            .lease
+            .directory()
+            .join("provision")
+            .exists()
+    );
+}

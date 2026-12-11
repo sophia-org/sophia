@@ -769,11 +769,21 @@ mismatched request, replay, view loss, recipient disconnect, issuer exit,
 a full listener, and reclamation after the five-second deadline. The receipt
 is in `~/.local/state/t331/issuer-queue-WZGUt6RV/`.
 
-No production profile creates an issuer. The next integration must bind the
-listener in the authorized recipe's view, drive it from the provisioning
-worker, implement the grant table and switch a successful Issue to the
-Factotum relay. Until then Issue returns unavailable and the issuer's grant
-list is empty.
+### Issuer socket publication, December 10
+
+The namespace owner can publish `provision` with a selected protected
+recipe when the trusted launch supplies an issuer reservation for the same
+launch generation. The socket is bound in the private candidate directory
+before the view is published. A conflicting name fails the publication and
+preserves the previous view. Ordinary publications omit the issuer socket.
+Starting its listener requires custody of the reserved child. The real
+transport tests now connect through the published generation directory.
+
+No production profile creates an issuer. The launch-policy, worker and
+grant paths are still open. A successful Issue must reserve a bounded grant,
+switch the connection to its Factotum relay, and allow a scoped SDK attach
+that stops working on revocation. Today Issue returns unavailable.
+Evidence is in `~/.local/state/t331/producer-pair-zb4vZZSH/`.
 
 ## Connections
 

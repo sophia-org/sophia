@@ -214,3 +214,24 @@ fn retained_view_capacity_is_reclaimed_without_reusing_generations() {
     assert_ne!(next.lease.directory(), old_path);
     assert!(p.current().is_none());
 }
+
+#[test]
+fn issuer_socket_conflict_leaves_the_published_view_in_place() {
+    let f = Fixture::new();
+    let mut p = f.publisher();
+    let (view, discovery) = candidate(1, 10);
+    let old = p.prepare(view, discovery).unwrap();
+    let old = p.publish(old).unwrap();
+    let (mut view, mut discovery) = candidate(2, 20);
+    view.endpoints[0].path = "provision".into();
+    discovery.endpoints[0].path = "provision".into();
+    let prepared = p.prepare(view, discovery).unwrap();
+    let (reservation, _auth, _channel) = crate::provision::IssuerReservation::reserve(2).unwrap();
+    assert!(matches!(reservation.publish(&mut p, prepared),
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse));
+    assert_eq!(
+        fs::canonicalize(p.directory().join("current")).unwrap(),
+        old.lease.directory()
+    );
+    assert!(!old.lease.directory().join("provision").exists());
+}

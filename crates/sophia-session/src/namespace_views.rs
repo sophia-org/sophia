@@ -6,6 +6,7 @@ use sophia_runtime::namespace_publication::{
     CapturedX11Socket, NamespacePublisher, NamespaceViewLease, PublishedNamespace,
 };
 use sophia_runtime::namespace_recipe::{Input, compile};
+use sophia_runtime::provision::{IssuerReservation, PublishedIssuer};
 use sophia_runtime::{
     EndpointGrantLease, EndpointGrantOwner, EndpointGrantPolicy, NamespaceRegistry,
 };
@@ -28,6 +29,7 @@ pub struct ApprovedEndpoint {
 
 pub struct PublishedRecipe {
     pub namespace: PublishedNamespace,
+    pub issuer: Option<PublishedIssuer>,
     grants: Vec<EndpointGrantLease>,
 }
 impl PublishedRecipe {
@@ -113,7 +115,7 @@ impl NamespaceRecipeOwner {
         recipe: &PinnedNamespaceRecipe,
         approved: &BTreeMap<String, ApprovedEndpoint>,
     ) -> io::Result<PublishedRecipe> {
-        self.publish_input(revision, NamingInput::Pinned(recipe), approved, &[])
+        self.publish_input(revision, NamingInput::Pinned(recipe), approved, &[], None)
     }
 
     /// Publish the naming part of a selected recipe. The launch owner must
@@ -135,8 +137,36 @@ impl NamespaceRecipeOwner {
         approved: &BTreeMap<String, ApprovedEndpoint>,
         x11: &[CapturedX11Socket],
     ) -> io::Result<PublishedRecipe> {
+        self.publish_selected_with_issuer(revision, recipe, approved, x11, None)
+    }
+
+    /// An issuer reservation comes from the trusted launch owner. A selected
+    /// recipe or a caller-supplied descriptor cannot create that reservation.
+    pub fn publish_selected_with_issuer(
+        &mut self,
+        revision: u64,
+        recipe: &sophia_config::namespace_policy::LoadedNamespaceRecipe,
+        approved: &BTreeMap<String, ApprovedEndpoint>,
+        x11: &[CapturedX11Socket],
+        issuer: Option<IssuerReservation>,
+    ) -> io::Result<PublishedRecipe> {
+        if let Some(reservation) = &issuer
+            && (reservation.launch_generation() != self.launch_generation
+                || recipe.policy().profile
+                    == sophia_config::namespace_policy::NamespaceRecipeProfile::SharedX)
+        {
+            return Err(refused(
+                "issuer requires the same protected namespace launch",
+            ));
+        }
         source::validate_catalog(recipe, approved)?;
-        self.publish_input(revision, NamingInput::Selected(recipe), approved, x11)
+        self.publish_input(
+            revision,
+            NamingInput::Selected(recipe),
+            approved,
+            x11,
+            issuer,
+        )
     }
 
     fn publish_input(
@@ -145,6 +175,7 @@ impl NamespaceRecipeOwner {
         recipe: NamingInput<'_>,
         approved: &BTreeMap<String, ApprovedEndpoint>,
         x11: &[CapturedX11Socket],
+        issuer: Option<IssuerReservation>,
     ) -> io::Result<PublishedRecipe> {
         if revision <= self.policy_revision {
             return Err(refused("stale namespace policy revision"));
@@ -184,9 +215,16 @@ impl NamespaceRecipeOwner {
             // Materialization may take time. Never publish bytes from a replaced
             // trusted source, even if authority reduction has already happened.
             recipe.verify()?;
-            let namespace = self.publisher.publish(prepared)?;
+            let (namespace, issuer) = match issuer {
+                Some(reservation) => {
+                    let (view, bound) = reservation.publish(&mut self.publisher, prepared)?;
+                    (view, Some(bound))
+                }
+                None => (self.publisher.publish(prepared)?, None),
+            };
             Ok(PublishedRecipe {
                 namespace,
+                issuer,
                 grants: self
                     .grants
                     .iter()
