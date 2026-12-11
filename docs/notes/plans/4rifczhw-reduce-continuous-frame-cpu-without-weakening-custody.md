@@ -200,22 +200,47 @@ observed the image worker ready 0.9993 times and woke on the peer wire
 counters establish frequency. They do not price each visit or prove
 that one can be removed.
 
-Diagnostic `8e9f0279d` records the owner's thread CPU around its poll,
-shell and native service, and joins a native wake to the kernel flip and
-the corresponding peer terminal. All 300 guest intervals ran in the
-order peer wire, image worker, renderer wake, display completion.
-The renderer adds a visit on this virtual display. The next physical
-trace will price the three visits on the dual-GPU panel and count their
-order before changing scheduling. The reducer, guest receipts and hardware
-launcher are in `~/.local/state/t331/owner-turn-vQqerHKj/` and
-`~/.local/state/t331/ot-flgzq6jo/`.
+Diagnostic `8e9f0279d` records owner-thread CPU around the poll and the
+shell and native service calls. All 500 physical frame intervals followed
+the same order. There were 1,500 owner passes. The 300 guest intervals
+also included a renderer wake between image readiness and display completion.
+
+| Wake starting the visit | Poll | Shell service | Native service | Other | Total owner µs/frame |
+|---|---:|---:|---:|---:|---:|
+| Peer offer | 11.63 | 27.79 | 6.72 | 17.24 | 63.38 |
+| Image worker ready | 10.51 | 43.82 | 59.25 | 22.51 | 136.09 |
+| Display completion | 14.73 | 36.69 | 26.65 | 27.82 | 105.89 |
+
+The physical postflight passed for 2,120 presentations, including 2,048
+confirmed panel-plane flips. The original analyzer failed because the
+reported kernel flip time fell 391–537 µs after the peer observed its
+Presented receipt in the measured window. Replaying the saved events
+matched exactly one native wake inside each of 501 consecutive,
+nonoverlapping peer offer-to-receipt intervals. The replay checked the
+generation, output and epochs against the native samples. The resulting
+305.35 µs/frame includes instrumentation and covers the owner thread.
+The reducer and physical results are in
+`~/.local/state/t331/owner-turn-vQqerHKj/recover.py` and
+`~/.local/state/t331/ot-flgzq6jo/result.json`.
+
+Investigate frame construction and queueing between image readiness and
+scanout submission. Two earlier single-output profiles attributed 27.40
+and 27.04 µs/frame to retained projection outside the panel-specific
+stacks. The same recount put all native output service request builds
+at 0.48 and 0.36 µs/frame. These earlier costs rank the source paths.
+On the current two-output path, use the settled-panel fixture to identify
+which frame data is rebuilt despite unchanged geometry, layers or head
+assignment. Each new image still requires its own source and retirement
+claim. Compare the constructed frame and its retirement with the full
+projection before pricing any reuse on hardware.
 
 Desktop release `niltempus-4aff16dcde130d81c337` packages master
 `5e2cc221d` with the deployed Lom, lock provider and monitor profile.
 Its readback-enabled Session passed the login argument and policy checks
 and completed a 600-frame guest run. The comparison below measured a
-CPU-reference build from the same scanout source. Activation and the
-next desktop login are recorded separately from package checks in
+CPU-reference build from the same scanout source. The release is active
+for the next login and its installed manifest verified. The previous
+release is `niltempus-32445029ea6e3008a443`. Activation evidence is in
 `~/.local/state/t331/card-local-release-VXSAAhOr/`.
 
 **December 11, empty shell role visits.** On merged master `5ce3e8243`,
