@@ -192,6 +192,32 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, owner service after card-local scanout.** Six physical
+candidate runs at `07dbaeb39` covered 10,800 intervals between owner
+counter snapshots. Per presented frame, the owner made 3.0014 passes,
+observed the image worker ready 0.9993 times and woke on the peer wire
+1.0021 times and on native display completion 1.0000 times. These
+counters establish frequency. They do not price each visit or prove
+that one can be removed.
+
+Diagnostic `8e9f0279d` records the owner's thread CPU around its poll,
+shell and native service, and joins a native wake to the kernel flip and
+the corresponding peer terminal. All 300 guest intervals ran in the
+order peer wire, image worker, renderer wake, display completion.
+The renderer adds a visit on this virtual display. The next physical
+trace will price the three visits on the dual-GPU panel and count their
+order before changing scheduling. The reducer, guest receipts and hardware
+launcher are in `~/.local/state/t331/owner-turn-vQqerHKj/` and
+`~/.local/state/t331/ot-flgzq6jo/`.
+
+Desktop release `niltempus-4aff16dcde130d81c337` packages master
+`5e2cc221d` with the deployed Lom, lock provider and monitor profile.
+Its readback-enabled Session passed the login argument and policy checks
+and completed a 600-frame guest run. The comparison below measured a
+CPU-reference build from the same scanout source. Activation and the
+next desktop login are recorded separately from package checks in
+`~/.local/state/t331/card-local-release-VXSAAhOr/`.
+
 **December 11, empty shell role visits.** On merged master `5ce3e8243`,
 roles still sample the clock and look up the resource store for file
 output after the owner has read input. Candidate `273b572b8` returns
