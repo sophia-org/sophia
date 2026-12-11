@@ -233,15 +233,32 @@ the 9P flush. On this path an already-serviced owner skips input and a
 wire without pending publications skips the flush. These costs include
 real settlement, custody checks and output.
 
-The next discriminator is whether resource settlement and the subsequent
-action-ack visit flush distinct publications that were already ready in
-the same owner visit. Join flushes to the visit, publication sequence
-and first dependent reply in a device-free replay. Only try a single
-flush where both publications can keep their FIFO order and deadlines
-with the same custody, backpressure and wake behaviour. Separate visits
-or a reply dependency would rule that pair out. Keep the current plane
-update. Raw profiles and the caller recount are in
+Keep the current plane update. Raw profiles and the caller recount are in
 `~/.local/state/t331/plane-cost-LZ89JFj9/`.
+
+**December 11, shell journal flushes.** On the shipping binaries in a
+guest, resource service flushed the accepted resource status. In a later
+owner visit, action-ack polling flushed the slot release. Resource service
+then flushed the frame outcome and predecessor release together after
+presentation. Each of eight 300-frame windows had exactly 900 flushes.
+No component visit contained both flush callers. Combining the two
+call sites within one visit would save zero flushes in these replays.
+
+The first two flushes occurred while the lean frame still held its source
+records hidden. Probes at the two journal commits confirmed this in all
+300 generations checked. Three boots also matched every journal sequence
+to the producer consuming it. In all 900 generations the producer first
+applied the accepted status at or after entry to the terminal flush.
+These are counts on the virtual renderer. The physical profiles confirm
+both callers run there but do not establish their order or a CPU saving.
+
+The next candidate is to wake the shell file wire when an append makes
+bytes readable. A hidden append must preserve any outstanding publication
+and retain its journal entry, sequence and credit. Check immediate delivery
+of refusals and visible records, blocked replies, custody loss and image
+channel progress before timing this change. A flush services more than
+the journal. Evidence and the sequence joins are in
+`~/.local/state/t331/role-flush-ojN1SesT/RESULT.md`.
 
 **December 10, image-worker completion on the owner thread.** An extra
 readiness check immediately before the owner waits has little opportunity
