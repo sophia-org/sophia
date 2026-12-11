@@ -248,6 +248,24 @@ The single-head overlay and niri require separate comparisons. Hardware
 receipts are in `~/.local/state/t331/lp-bl4s3w95/`, with the replay,
 build hashes and fixture counts in `~/.local/state/t331/local-projection-2pByAElm/`.
 
+**December 11, panel scanout on separate cards.** Each run of the
+two-output reference submitted about 2,130 renderer jobs for 2,120
+panel updates. The single-head overlay bypasses that work on a black
+background. Candidate `07dbaeb39` keeps the plane reservation with the
+DRM card issuing the commit. A non-mirrored output can qualify when it
+owns that card’s sole head. Other cards keep their own reservations.
+
+The prepared hardware check first compares the physical CRCs of 128 held
+shades on ordinary composition and on the candidate. Both desktops use
+Radeon DP-2 on the left and the changing panel on iGPU HDMI-A-2 on the
+right. Timing starts only after both pixel runs pass and the candidate
+records sustained panel flips. Six balanced blocks compare master, the
+candidate and niri on that layout. Retain the combined CPU and p99
+qualification thresholds above. The hardware package is
+`~/.local/state/t331/cp-wz5l5vt5/`, with source, fixture and build
+receipts in `~/.local/state/t331/card-plane-HZgmT3QG/`. The change
+remains experimental pending hardware results.
+
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free
 strip framebuffer. `OwnedFramebuffer::fill` copies 184,320 bytes per
