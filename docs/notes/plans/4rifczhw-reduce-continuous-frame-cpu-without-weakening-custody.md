@@ -192,6 +192,28 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, two-card completion reads.** With the shipping benchmark
+binaries at `07dbaeb39`, a two-card virtio guest presented all 600 panel
+generations on output 2 in each boot. In two four-second windows the owner
+read the quiet card 1,560 and 1,566 times. Every read returned EAGAIN.
+The other card returned a 32-byte event 195 and 196 times, matching the
+presented generation counts. A separate two-output workload produced events
+on both cards. The guest establishes the missed opportunity for selective
+service. Its roughly eight empty reads per presentation do not price the
+physical dual-GPU saving.
+
+In the device-free 1920×24 fixture, keeping an extra reference to the
+previous image across the setter moved the last interval from 29.58 to
+0.71 µs with sealed backing, and from 0.70 to 0.64 µs with the owned
+backing used by the shipping panel. Leave predecessor cleanup alone.
+Next, test reusing one owner wait's per-card readiness for one ordinary
+completion drain. Check independent and late arrivals on both cards,
+exactly-once retirement, replacement, fences and the watchdog. Require
+a repeatable reduction in reads before a paired physical comparison.
+The earlier singleton experiment did not cover two cards. See
+`~/.local/state/t331/panel-phases-mFhm1dl2/RESULT.md` for counts, physical
+stack attribution, fixture timings and limits.
+
 **December 11, native queue admission.** On shipping master a single-panel
 submission gathers head, readiness and retirement facts for every configured
 output after preview custody is attached. Candidate `29f4cef53` builds that
