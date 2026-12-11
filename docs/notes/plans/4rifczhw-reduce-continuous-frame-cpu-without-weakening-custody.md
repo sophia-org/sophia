@@ -274,13 +274,22 @@ between two independently serviced worker fixtures. The cause remains
 unconfirmed. Receipts are in
 `~/.local/state/t331/readable-journal-Gxli40zc/RESULT.md`.
 
-The physical comparison is prepared under
-`~/.local/state/t331/readable-hw-vvtkny2l/`. All twelve argument vectors,
-package pins and idle-tty4 preflights passed. Six balanced pairs use the
-same 60 Hz CPU strip producer and startup helpers. Require the paired
-combined CPU saving to exclude zero and the mean fill-to-presentation
-p99 increase to stay within 50 µs before considering promotion. Physical
-timing and any change to the installed desktop remain pending.
+On the physical 60 Hz CPU strip, shipping used 384.43 µs/frame combined
+and the candidate used 376.52. Five of six pairs favored the candidate.
+The paired mean saving was 7.91 µs/frame (95% interval −9.37 to 25.19),
+so the change missed the combined CPU criterion. Session averaged 8.36
+µs/frame lower (−0.52 to 17.24). Producer CPU averaged 0.45 higher.
+Mean fill-to-presentation p99 fell 1.83 µs, within the 50 µs allowance.
+Both arms still averaged about three owner passes per frame.
+
+All twelve captures completed on the same boot with zero late sampler
+slots and clean VT teardown. Replaying the 2,000 presented intervals per
+arm reproduced the saved CPU and latency results. Retain `c520f08df` for
+a cumulative comparison and keep the shipping Session as the baseline.
+The guest result establishes that the change removes flushes. The physical
+comparison leaves its combined CPU benefit uncertain. Raw captures,
+paired results and the recount are in
+`~/.local/state/t331/readable-hw-vvtkny2l/`.
 
 **December 10, image-worker completion on the owner thread.** An extra
 readiness check immediately before the owner waits has little opportunity
