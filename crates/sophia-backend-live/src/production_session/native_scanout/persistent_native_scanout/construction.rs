@@ -375,6 +375,8 @@ impl LiveProductionNativeScanout {
             }
             let callback_capacity = session.heads().len().max(1);
             groups.push(LiveProductionNativeGroup {
+                #[cfg(feature = "experimental-panel-overlay-probe")]
+                panel_overlay: Default::default(),
                 session,
                 callbacks: Vec::with_capacity(callback_capacity),
                 timestamps: Vec::with_capacity(callback_capacity),
@@ -437,8 +439,6 @@ impl LiveProductionNativeScanout {
             });
         }
         Ok(Self {
-            #[cfg(feature = "experimental-panel-overlay-probe")]
-            panel_overlay: Default::default(),
             groups,
             heads,
             logical_outputs,

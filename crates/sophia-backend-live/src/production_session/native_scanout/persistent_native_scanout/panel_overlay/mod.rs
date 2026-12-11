@@ -10,9 +10,9 @@ use sophia_renderer_live::{
 mod kms;
 
 #[derive(Default)]
-pub(super) struct SessionPanelProbe {
+pub(super) struct CardPanelProbe {
     #[cfg(feature = "experimental-panel-overlay-flip")]
-    pub(super) reserved: Option<(usize, std::sync::Arc<crate::drm::panel_flip::Plane>)>,
+    pub(super) reserved: Option<std::sync::Arc<crate::drm::panel_flip::Plane>>,
     #[cfg(feature = "experimental-sustained-panel")]
     attempted: Option<(u64, u64, u64, Rect)>,
     visits: usize,
@@ -125,6 +125,16 @@ fn admit(layers: &[Layer], output: Size) -> Result<Panel<'_>, &'static str> {
     })
 }
 
+// An overlay belongs to the DRM file submitting it. A card with multiple heads
+// needs plane arbitration, and a logical mirror needs joint retirement.
+fn independent_panel_head(
+    card_heads: &[sophia_engine::RenderHeadId],
+    target: sophia_engine::RenderHeadId,
+    mirrored: bool,
+) -> bool {
+    !mirrored && card_heads == [target]
+}
+
 impl LiveProductionNativeScanout {
     pub(super) fn observe_panel_overlay(
         &mut self,
@@ -132,14 +142,15 @@ impl LiveProductionNativeScanout {
         queued: &LiveProductionQueuedMirrorHeadFrame,
     ) {
         let head = &self.heads[queued.head_index];
-        let stats = &mut self.panel_overlay;
+        let group = &mut self.groups[head.group];
+        let stats = &mut group.panel_overlay;
         #[cfg(feature = "experimental-sustained-panel")]
         {
             self.exporters[queued.head_index].panel_trial.eligible = None;
         }
         stats.visits += 1;
         let result =
-            if installation.mirrored || self.heads.len() != 1 || self.logical_outputs.len() != 1 {
+            if !independent_panel_head(group.session.heads(), head.head, installation.mirrored) {
                 Err("outputs")
             } else if head.selection.size
                 != (Size {
@@ -205,7 +216,7 @@ impl LiveProductionNativeScanout {
                         32
                     };
                 if start {
-                    let card = self.groups[head.group].session.card();
+                    let card = group.session.card();
                     let result = if panel.is_opaque() {
                         kms::validate(card, head.selection, panel.rect)
                     } else {
@@ -237,7 +248,7 @@ impl LiveProductionNativeScanout {
                                             queued.identity.frame()
                                         );
                                         let plane = buffers.plane.clone();
-                                        stats.reserved = Some((head.group, plane.clone()));
+                                        stats.reserved = Some(plane.clone());
                                         self.exporters[queued.head_index].panel_trial =
                                             crate::drm::panel_flip::Trial {
                                                 plane: Some(plane),

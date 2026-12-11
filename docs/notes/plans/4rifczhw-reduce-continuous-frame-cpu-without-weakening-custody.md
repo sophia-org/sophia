@@ -255,16 +255,28 @@ background. Candidate `07dbaeb39` keeps the plane reservation with the
 DRM card issuing the commit. A non-mirrored output can qualify when it
 owns that card’s sole head. Other cards keep their own reservations.
 
-The prepared hardware check first compares the physical CRCs of 128 held
-shades on ordinary composition and on the candidate. Both desktops use
-Radeon DP-2 on the left and the changing panel on iGPU HDMI-A-2 on the
-right. Timing starts only after both pixel runs pass and the candidate
-records sustained panel flips. Six balanced blocks compare master, the
-candidate and niri on that layout. Retain the combined CPU and p99
-qualification thresholds above. The hardware package is
-`~/.local/state/t331/cp-wz5l5vt5/`, with source, fixture and build
-receipts in `~/.local/state/t331/card-plane-HZgmT3QG/`. The change
-remains experimental pending hardware results.
+Ordinary composition and card-local scanout produced identical physical
+CRCs for all 128 held shades on iGPU HDMI-A-2 at 60 Hz. Radeon DP-2
+stayed active at 2560×1440 and 119.998 Hz on the left. Six balanced
+blocks compared the same 2,000 presented intervals per run on that
+layout. Each Sophia control run recorded 2,132 renderer jobs and each
+candidate run recorded 13, with at least 2,048 confirmed plane flips.
+
+| CPU per presented frame (µs) | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Sophia `257201db9` | 540.67 | 59.13 | 599.80 |
+| Sophia `07dbaeb39` | 348.18 | 57.06 | 405.24 |
+| niri | 283.61 | 30.56 | 314.17 |
+
+The change qualified. It saved 194.56 µs/frame combined (paired 95%
+interval 176.09 to 213.03) and reduced mean paired fill-to-terminal p99
+by 0.50 µs. The remaining gap to niri is 91.07 µs/frame combined
+(78.68 to 103.46), including 64.58 in the compositor and 26.49 in the
+producer. This workload exercises an opaque 1920×24 CPU panel on black
+with an idle second output. Receipts are in
+`~/.local/state/t331/cp-jpz_m635/`. The build records and the excluded
+niri run that selected the wrong refresh rate are under
+`~/.local/state/t331/card-plane-HZgmT3QG/`.
 
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free

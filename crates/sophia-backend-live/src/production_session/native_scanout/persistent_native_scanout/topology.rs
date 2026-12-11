@@ -617,8 +617,7 @@ impl LiveProductionNativeScanout {
             .ok_or("topology references unknown card")?;
         let card = group.session.card();
         #[cfg(feature = "experimental-panel-overlay-flip")]
-        if let Some((owner, plane)) = &self.panel_overlay.reserved
-            && *owner == index
+        if let Some(plane) = &group.panel_overlay.reserved
             && plane.active()
         {
             let device = crate::drm::panel_flip::TopologyReplacement { card, plane };
