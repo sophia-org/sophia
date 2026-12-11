@@ -205,13 +205,25 @@ output kept its frame, and each generation received presentation credit.
 All 16 alternating release-build pairs favored the candidate. Queue admission
 on the calling thread fell from 1.587 to 1.428 µs per update (paired saving
 0.159, 95% interval 0.147–0.171). The fixture uses simulated head readiness
-and completions. The whole-frame saving on hardware remains open.
+and completions.
 
-The six-pair physical comparison is staged at
-`~/.local/state/t331/bq-zk6ubagu/start`. Both arms use card-local scanout,
-the same producer and the existing 60 Hz panel workload. The decision uses
-paired combined CPU and the 50 µs p99 allowance. The fixture, reducer check
-and build receipts are in `~/.local/state/t331/batch-state-pIh96OuY/`.
+On hardware, shipping averaged 347.78 µs/frame for the compositor and
+58.55 for the producer (406.33 combined). The candidate averaged 357.20
+and 59.40 respectively (416.59 combined). Only two of six pairs favored
+the candidate. Its paired combined saving was −10.27 µs/frame (95%
+interval −21.41 to +0.88). Mean paired fill-to-presentation p99 fell
+1.67 µs. Keep the shipping queue. The CPU interval spans zero and fails
+the promotion gate. All twelve runs passed postflight with the same
+producer and card-local scanout. Replaying their checkpoints reproduced
+the rows and aggregate. Receipts are in `~/.local/state/t331/bq-zk6ubagu/`
+and `~/.local/state/t331/batch-state-pIh96OuY/`.
+
+The two earlier single-output stack recounts attributed 0.72 and 0.36
+µs/frame to the resolved frame-batch validator across calls. Those samples
+give little reason to spend a separate hardware window on duplicate
+validation. Return to the image-worker visit and identify work shared
+between shell settlement and native submission before scheduling another
+queue experiment.
 
 **December 11, owner service after card-local scanout.** Six physical
 candidate runs at `07dbaeb39` covered 10,800 intervals between owner
