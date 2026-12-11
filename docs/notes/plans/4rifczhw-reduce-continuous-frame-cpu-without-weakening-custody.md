@@ -252,13 +252,35 @@ applied the accepted status at or after entry to the terminal flush.
 These are counts on the virtual renderer. The physical profiles confirm
 both callers run there but do not establish their order or a CPU saving.
 
-The next candidate is to wake the shell file wire when an append makes
-bytes readable. A hidden append must preserve any outstanding publication
-and retain its journal entry, sequence and credit. Check immediate delivery
-of refusals and visible records, blocked replies, custody loss and image
-channel progress before timing this change. A flush services more than
-the journal. Evidence and the sequence joins are in
+Evidence and the sequence joins are in
 `~/.local/state/t331/role-flush-ojN1SesT/RESULT.md`.
+
+**December 11, waking on readable journal bytes.** Candidate `c520f08df`
+on `perf/t344-readable-journal` wakes the shell file wire after resource
+settlement or owned-slot release when the append advances the readable
+end of the journal. A hidden append leaves any pending publication intact.
+Two guest replays measured one flush per frame, down from three. In each
+300-frame window the producer applied all 1,200 journal records in order.
+Both arms matched all 77 stable virtual KMS pixel samples.
+
+Across six cadence-matched guest pairs, combined CPU fell from 486.59 to
+466.04 µs/frame, a saving of 20.55 (paired 95% interval 7.04 to 34.05).
+Session saved 20.05, including 14.91 on the owner. The producer difference
+was 0.50 (−2.82 to 3.82). Mean fill-to-presentation p99 rose 13.67 µs.
+Four pairs that started before other tests ended were repeated in their
+original order. The original series was inconclusive. The full runtime
+suite passed serially after a parallel run failed a readiness comparison
+between two independently serviced worker fixtures. The cause remains
+unconfirmed. Receipts are in
+`~/.local/state/t331/readable-journal-Gxli40zc/RESULT.md`.
+
+The physical comparison is prepared under
+`~/.local/state/t331/readable-hw-vvtkny2l/`. All twelve argument vectors,
+package pins and idle-tty4 preflights passed. Six balanced pairs use the
+same 60 Hz CPU strip producer and startup helpers. Require the paired
+combined CPU saving to exclude zero and the mean fill-to-presentation
+p99 increase to stay within 50 µs before considering promotion. Physical
+timing and any change to the installed desktop remain pending.
 
 **December 10, image-worker completion on the owner thread.** An extra
 readiness check immediately before the owner waits has little opportunity
