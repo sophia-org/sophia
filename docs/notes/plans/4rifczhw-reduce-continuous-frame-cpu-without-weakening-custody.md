@@ -206,16 +206,42 @@ the strip and 8.67–14.67 µs/frame to kernel submission with a panel commit
 on the stack. These are historical per-run estimates across different
 revisions. Incomplete call stacks can undercount a stage.
 
-Two diagnostic captures of the current 60 Hz CPU reference are ready in
-`~/.local/state/t331/plane-cost-LZ89JFj9/`. Each prices the Session main
-thread between presented generations 400 and 1200 using CPU-clock stacks
-and the thread’s scheduled CPU. The package reuses the December 10
-Session and producer executables. Two expired build-cache helpers,
-Factotum and the active-session preflight, are pinned to their installed
-release binaries. The reducer reproduced two earlier hardware rows,
-and the Session accepted both argument vectors with devices hidden.
-Both idle-seat preflights passed. The physical price on this revision
-awaits launch.
+Two physical runs of the current 60 Hz CPU reference measured 279.25 and
+280.07 µs/frame on the Session owner. Each covered 800 presented intervals,
+generations 400 to 1200. Both used the December 10 Session and producer
+executables, with Factotum and the preflight helper from the installed release.
+Both completed with zero late sampler slots and clean VT teardown.
+
+| Owner CPU per presented frame | Run 1 | Run 2 |
+|---|---:|---:|
+| Panel-specific stacks, total | 31.11 µs | 29.07 µs |
+| Kernel atomic submit within panel commit | 14.72 µs | 14.72 µs |
+| Userspace atomic submit | 6.34 µs | 4.67 µs |
+| Scanout buffer fill | 8.02 µs | 7.42 µs |
+
+No sample resolved to the opacity check. The panel total includes staging
+and other panel frames. Incomplete stacks can undercount a stage. A fresh
+decode reproduced all counts and period weights from 2,334 and 2,341 owner
+samples. The two runs price one build and establish no CPU saving.
+
+Outside those panel stacks, shell-component service accounted for 121.08
+and 124.30 µs/frame, including 58.27 and 64.61 in transport polling.
+The observed owner turn accounted for 34.34 and 37.57 of the latter.
+Resource service accounted for another 17.83 and 21.06, and action
+acknowledgement polling for 5.62 in each run. Both role callers reached
+the 9P flush. On this path an already-serviced owner skips input and a
+wire without pending publications skips the flush. These costs include
+real settlement, custody checks and output.
+
+The next discriminator is whether resource settlement and the subsequent
+action-ack visit flush distinct publications that were already ready in
+the same owner visit. Join flushes to the visit, publication sequence
+and first dependent reply in a device-free replay. Only try a single
+flush where both publications can keep their FIFO order and deadlines
+with the same custody, backpressure and wake behaviour. Separate visits
+or a reply dependency would rule that pair out. Keep the current plane
+update. Raw profiles and the caller recount are in
+`~/.local/state/t331/plane-cost-LZ89JFj9/`.
 
 **December 10, image-worker completion on the owner thread.** An extra
 readiness check immediately before the owner waits has little opportunity
