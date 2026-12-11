@@ -192,6 +192,44 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 10, advancing a buffered journal record.** On the shipping
+reference peer, 600 of 900 consumed-head visits already had a complete
+successor and performed no send or reply resolution over 300 presented
+intervals. The installed Lom binary on its CPU-rendered guest clock showed
+the same condition on 54 of 138 visits over 28 presented intervals.
+
+SDK experiment `79d521c` lets an explicit journal consumer expose one
+already buffered successor using the ordinary record and acknowledgement
+logic. A due acknowledgement, partial record, or internal-only successor
+continues through transport service. The first prototype returned on an
+internal-only successor and lost frame settlement in the pixel run. The
+revised reference peer at `978ccb9` cleared that failure. Across 300
+presented intervals it completed 300 visits entirely locally and cut empty
+hint reads from 2,998 to 1,500. Each arm issued 600 sends and resolved 600
+replies. A Lom candidate built from `55fb981` and the SDK completed 27
+visits locally in 28 intervals, with 225 sends and 255 replies in each arm.
+
+| Guest CPU per presented frame | Current | Candidate | Paired saving, 95% interval |
+|---|---:|---:|---:|
+| Reference producer | 58.01 µs | 54.61 µs | 3.39 µs (0.28 to 6.51) |
+| Session and producer | 480.49 µs | 470.10 µs | 10.40 µs (−10.93 to 31.72) |
+
+All six timing pairs met cadence and favored the candidate on producer
+CPU. The separate pixel checks matched all 77 stable control samples and
+75 candidate samples. The Lom trace establishes reach with the CPU
+renderer. The effect on a physical GPU-readback panel remains unmeasured.
+
+Guest receipts and the candidate caller patch are under
+`~/.local/state/t331/buffer-visits-rh2mfVgJ/`. Next run the packaged
+12-block physical comparison in `~/.local/state/t331/local-hw-96iis6ul/`.
+Each block compares current Sophia, the candidate, and niri on the same
+boot. Promotion requires the paired combined CPU saving over current Sophia
+to exclude zero and mean fill-to-presentation p99 to increase by at most
+50 µs. Beating niri requires the upper bound on candidate minus niri
+combined CPU to fall below zero. Before changing the installed SDK or Lom
+pin, confirm a qualifying result with the ordinary 30 Hz GPU-readback
+Lom panel.
+
 **December 10, physical producer profiles.** On Crunch's iGPU at 60 Hz,
 the shipping Sophia reference peer used 66.80 µs/frame and the Wayland
 peer on niri used 55.77 across generations 400 to 1200. The profiled gap
