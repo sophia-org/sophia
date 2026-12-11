@@ -211,10 +211,19 @@ All six boots presented and released each of 600 generations. Each pair
 matched final logical checksums, retirements and callbacks on both heads.
 The backend and default workspace suites passed. A seat-broker timing assertion
 also failed on unmodified master and is recorded in the receipts.
-Compare combined CPU and fill-to-presentation p99 in the staged six physical
-pairs before promotion. See
-`~/.local/state/t331/dual-card-wait-UJK3CyGp/second/RESULT.md`
-and `~/.local/state/t331/cw-ctjd5rlr/start`.
+
+**Physical decision.** Keep the shipping completion pump. In six paired
+runs shipping used 353.53 compositor and 57.93 producer µs/frame
+(411.47 combined). The candidate used 353.72 and 60.17 (413.89 combined).
+Only two pairs favored the candidate on combined CPU. Its paired saving
+was −2.42 µs/frame (95% interval −15.24 to +10.39). Fill-to-presentation
+p99 fell by 3.50 µs on average. All twelve checkpoints and the aggregate
+replayed. Park the signed candidate. The next target is repeated work
+shared by shell settlement and native submission during the image-worker
+visit, measured at 136.09 owner µs/frame below. Trace which state each
+side rebuilds for the same generation before proposing a change.
+See `~/.local/state/t331/dual-card-wait-UJK3CyGp/second/replay-hardware.log`
+and `~/.local/state/t331/cw-ctjd5rlr/result.json`.
 
 **December 11, two-card completion reads.** With the shipping benchmark
 binaries at `07dbaeb39`, a two-card virtio guest presented all 600 panel
