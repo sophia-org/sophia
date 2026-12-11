@@ -192,6 +192,27 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 10, receive-side producer work.** The December 9 physical CPU panel
+comparison measured Sophia's producer at 62.15 µs/frame and niri's at 43.92.
+In virgl the exact Wayland peer ran at 88.53 Hz, so the equal-rate diagnostic
+used the existing deadline-paced Wayland peer. At 60 Hz the guest producer
+profiles averaged 73.89 versus 47.70 µs/frame. Receive accounted for an
+estimated 22.16 versus 7.97, and Sophia journal formatting for another 12.47.
+Each arm has two profiles. These estimates cover the benchmark peers.
+
+Rust SDK candidate `95ec01c` processed a buffered record after applying a
+consumed journal head in the same unbudgeted dispatch. Traced empty reads
+fell from ten to eight per frame, with two successful reads, two sends and
+three wakes in both arms. Pixel and slot-release checks passed. The first
+four timing pairs included a cadence failure. In a separate six-pair run
+all arms met cadence. Producer CPU fell from 59.13 to 56.81 µs/frame,
+a paired saving of 2.32 (95% interval −2.53 to 7.17). Combined saving
+was 3.64 (−28.10 to 35.39) and mean p99 improved 56.50 µs. Keep the
+shipping SDK. Lom reaches the same dispatch, but has no measurement here.
+The stacks, traces, source recipe, both timing cohorts and decision are in
+`~/.local/state/t331/producer-pair-zb4vZZSH/`. The next physical
+diagnostic should sample the shipping producers at matched cadence.
+
 On December 10 a device-free release fixture priced the transfer of one
 encoded revision 13 record into the Rust SDK outbox at SDK `7760c341`.
 The configured panel-sized reference strip had previously cost 18.23 µs
