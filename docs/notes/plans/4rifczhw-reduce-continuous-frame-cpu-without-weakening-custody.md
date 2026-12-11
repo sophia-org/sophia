@@ -192,6 +192,35 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 10, physical buffered-journal decision.** Across twelve paired
+blocks on Crunch’s 60 Hz reference panel, current Sophia used 62.02 µs
+less combined CPU per presented frame than niri (95% paired interval
+38.48 to 85.56). Current Sophia led in eleven blocks. All 36 captures
+finished on the same boot with zero late sampler slots and clean VT
+teardown. This workload measures a CPU-rendered reference strip.
+
+| Physical CPU per presented frame | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Current Sophia | 321.87 µs | 59.36 µs | 381.23 µs |
+| Buffered-journal candidate | 325.32 µs | 56.15 µs | 381.47 µs |
+| niri | 399.46 µs | 43.79 µs | 443.25 µs |
+
+The candidate saved 3.22 µs of producer CPU (95% interval 0.63 to 5.81).
+The combined saving was −0.24 µs (−6.13 to 5.66), and mean paired p99
+rose 3 µs. Retain the candidate for a future combined change. The combined
+CPU result leaves the 30 Hz Lom promotion gate closed. Current Sophia still
+spends 15.57 µs/frame more than niri on the producer alone (13.00 to 18.14).
+
+Both Sophia arms averaged three owner passes per frame. Each saw about
+one wire wake, one image-worker-ready observation and one native wake.
+The saved owner waits are cumulative samples. They count those visits
+without tying each wake to a generation. The next Session question is how
+much owner CPU the image-worker handoff costs on the current panel path.
+Use the existing guest fixture to link the completion and submission for
+one generation before changing where the work runs.
+Physical measurements, checkpoints and the reducer are in
+`~/.local/state/t331/local-hw-96iis6ul/`.
+
 **December 10, advancing a buffered journal record.** On the shipping
 reference peer, 600 of 900 consumed-head visits already had a complete
 successor and performed no send or reply resolution over 300 presented
@@ -220,8 +249,8 @@ CPU. The separate pixel checks matched all 77 stable control samples and
 renderer. The effect on a physical GPU-readback panel remains unmeasured.
 
 Guest receipts and the candidate caller patch are under
-`~/.local/state/t331/buffer-visits-rh2mfVgJ/`. Next run the packaged
-12-block physical comparison in `~/.local/state/t331/local-hw-96iis6ul/`.
+`~/.local/state/t331/buffer-visits-rh2mfVgJ/`. The hardware decision above
+uses the 12-block comparison in `~/.local/state/t331/local-hw-96iis6ul/`.
 Each block compares current Sophia, the candidate, and niri on the same
 boot. Promotion requires the paired combined CPU saving over current Sophia
 to exclude zero and mean fill-to-presentation p99 to increase by at most
