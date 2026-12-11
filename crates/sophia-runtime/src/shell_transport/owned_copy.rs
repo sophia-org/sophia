@@ -317,11 +317,9 @@ impl OwnedCopyOwner {
             let files = transport
                 .files_mut()
                 .ok_or(ShellTransportError::NotConnected)?;
-            let before = files.export().owned_publication_sequence();
+            let previous_size = files.export().journal().size();
             let publication = files.export_mut().owned_release(settlement);
-            if before != files.export().owned_publication_sequence() {
-                files.image_publication_pending();
-            }
+            files.wake_if_journal_advanced(previous_size);
             match publication {
                 Ok(()) => {
                     if *handed_off {

@@ -284,10 +284,12 @@ Both arms still averaged about three owner passes per frame.
 
 All twelve captures completed on the same boot with zero late sampler
 slots and clean VT teardown. Replaying the 2,000 presented intervals per
-arm reproduced the saved CPU and latency results. Retain `c520f08df` for
-a cumulative comparison and keep the shipping Session as the baseline.
-The guest result establishes that the change removes flushes. The physical
-comparison leaves its combined CPU benefit uncertain. Raw captures,
+arm reproduced the saved CPU and latency results. niltempus approved merging
+`c520f08df` into `master` because a hidden append can retain its journal
+entry and credit without waking a reader. A visible publication still wakes
+the reader, and an earlier pending wake survives. Count the flush reduction
+as verified. Keep the 7.91 µs/frame estimate out of the cumulative savings
+total until a paired hardware comparison establishes the gain. Raw captures,
 paired results and the recount are in
 `~/.local/state/t331/readable-hw-vvtkny2l/`.
 
