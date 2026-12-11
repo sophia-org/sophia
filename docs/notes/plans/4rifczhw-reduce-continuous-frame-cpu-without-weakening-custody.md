@@ -192,6 +192,31 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, physical panel-plane update.** On the pinned Session
+`38128a69`, a steady admitted panel uses `Pool::stage` to select a free
+strip framebuffer. `OwnedFramebuffer::fill` copies 184,320 bytes per
+1920×24 frame into its existing mapping. `Flip::commit` adds the plane
+properties to the atomic request and submits it with the primary. The
+December 10 timing receipts confirm at least 2,119 bypassed renders per
+shipping run. They give total process CPU without pricing the copy or commit.
+
+A disjoint recount of four earlier physical Session-owner recordings,
+1,501 presented intervals each, attributed 5.33–8.67 µs/frame to filling
+the strip and 8.67–14.67 µs/frame to kernel submission with a panel commit
+on the stack. These are historical per-run estimates across different
+revisions. Incomplete call stacks can undercount a stage.
+
+Two diagnostic captures of the current 60 Hz CPU reference are ready in
+`~/.local/state/t331/plane-cost-LZ89JFj9/`. Each prices the Session main
+thread between presented generations 400 and 1200 using CPU-clock stacks
+and the thread’s scheduled CPU. The package reuses the December 10
+Session and producer executables. Two expired build-cache helpers,
+Factotum and the active-session preflight, are pinned to their installed
+release binaries. The reducer reproduced two earlier hardware rows,
+and the Session accepted both argument vectors with devices hidden.
+Both idle-seat preflights passed. The physical price on this revision
+awaits launch.
+
 **December 10, image-worker completion on the owner thread.** An extra
 readiness check immediately before the owner waits has little opportunity
 on the 60 Hz guest panel. Across 600 traced generations, the worker had
