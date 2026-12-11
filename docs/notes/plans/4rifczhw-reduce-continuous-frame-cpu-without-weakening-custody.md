@@ -222,12 +222,23 @@ zero late sampler slots and clean teardown. Keep `273b572b8` on its
 branch and retain the current Session and Lom pins. The replay and
 paired results are in `~/.local/state/t331/role-output-hw-d67qfz1f/`.
 
-The next device-free check is whether a panel-only update rebuilds a
-frame for an unchanged second output. In the earlier two physical
-owner profiles, queuing the retained projection accounted for 27.04
-and 27.40 µs/frame inclusive. That cost includes work needed to present
-the changed output. Count frames constructed and submitted per output
-in a two-output fixture before changing projection or retirement.
+A device-free test at `9fc8ff938` updated each of two outputs for 300
+frames with the other output idle. Each logical output had two mirror
+heads. In either direction master built 600 output batches and the
+native queue suppressed all 300 idle-output flips. Limiting source
+collection and frame construction to the updated panel's output reduced
+the count to 300 batches in either direction. Each active generation
+retired and the idle output kept its presented frame. Outstanding global
+work, lock, translation, recovery and competing retirements retain the
+whole-desktop path. The fixture also checks overlapping panel updates.
+
+The hardware decision is six paired runs with both GPUs driving their
+monitors, using the ordinary compositor and the same revision 13 CPU
+producer in both arms. Compare combined Session and producer CPU per
+presented frame and require the paired 95% interval for savings to lie
+above zero with mean paired p99 growth at most 50 µs. Keep the patch
+experimental pending this result. The device-free evidence and build
+hashes are under `~/.local/state/t331/local-projection-2pByAElm/`.
 
 **December 11, physical panel-plane update.** On the pinned Session
 `38128a69`, a steady admitted panel uses `Pool::stage` to select a free

@@ -176,7 +176,8 @@ impl LiveProductionVisualRuntime {
             },
         );
         let previous_retirement = self.retained_projection_retirements.insert(key, grant);
-        if let Err(error) = self.queue_retained_projection(scene, native_scanout) {
+        let panel = (layer == LiveShellContentLayer::Shell && previous.is_some()).then_some(key.0);
+        if let Err(error) = self.queue_projection(scene, native_scanout, panel) {
             match previous_retirement {
                 Some(previous) => {
                     self.retained_projection_retirements.insert(key, previous);

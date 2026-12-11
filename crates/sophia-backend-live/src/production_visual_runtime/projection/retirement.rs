@@ -11,6 +11,16 @@ impl LiveProductionVisualRuntime {
         scene: &LiveProductionCpuScene,
         native: &mut T,
     ) -> Result<bool, Box<dyn std::error::Error>> {
+        self.queue_projection(scene, native, None)
+    }
+
+    pub(in crate::production_visual_runtime) fn queue_projection<T: NativeCompositionTarget>(
+        &mut self,
+        scene: &LiveProductionCpuScene,
+        native: &mut T,
+        panel: Option<OutputId>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let was_pending = self.retained_projection_pending;
         for (output, _) in self.outputs.logical_viewports().collect::<Vec<_>>() {
             if let Some(frame) = native.presented_frame_id(output) {
                 self.settle_shell_retirement_claims(output, frame);
@@ -57,14 +67,32 @@ impl LiveProductionVisualRuntime {
                     && native.required_outputs_ready(&BTreeSet::from([*output]))
             })
             .collect::<BTreeSet<_>>();
-        let frames = self
-            .retained_output_head_composition_frames(scene, native)?
-            .into_iter()
-            .filter(|(output, _)| {
-                !native.output_recovering(*output)
-                    && (!required_outputs.contains(output) || ready.contains(output))
-            })
-            .collect::<Vec<_>>();
+        // Only a settled panel replacement can vouch for an unchanged neighbor.
+        // Recovery, global invalidation and pending retirements keep their full retry.
+        let local = panel.filter(|id| {
+            !was_pending
+                && self.session_lock.is_none()
+                && self.ordinary_repaints_pending.is_empty()
+                && self.queued_shell_retirements.is_empty()
+                && ready.contains(id)
+                && required_outputs.len() == 1
+                && self.outputs.logical_viewports().nth(1).is_some()
+                && !self.translations.active(self.translation_time())
+                && !native.retained_repaint_deferred()
+                && self.outputs.logical_viewports().all(|(output, _)| {
+                    !native.output_recovering(output) && native.presented_frame_id(output).is_some()
+                })
+        });
+        let frames = match local {
+            Some(output) => self.panel_projection_frames(scene, native, output)?,
+            None => self.retained_output_head_composition_frames(scene, native)?,
+        }
+        .into_iter()
+        .filter(|(output, _)| {
+            !native.output_recovering(*output)
+                && (!required_outputs.contains(output) || ready.contains(output))
+        })
+        .collect::<Vec<_>>();
         let mut queued = BTreeMap::new();
         let mut deferred = false;
         for (output, frames) in frames {
@@ -124,7 +152,10 @@ impl LiveProductionVisualRuntime {
         if !self.retained_projection_retirements.is_empty() {
             return Ok(!queued.is_empty());
         }
-        self.retained_projection_pending = deferred || native.retained_repaint_deferred();
+        // A freshly bound panel retirement protects its frame. It does not
+        // itself owe a second repaint when no other output had pending work.
+        self.retained_projection_pending =
+            deferred || (local.is_none() && native.retained_repaint_deferred());
         Ok(!queued.is_empty())
     }
 }
