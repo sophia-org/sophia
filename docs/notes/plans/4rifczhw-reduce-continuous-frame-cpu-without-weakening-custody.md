@@ -226,13 +226,34 @@ All 32 paired blocks favored the smaller request. The 91.35 ns difference
 covers userspace only. The 20.82 µs in the kernel includes work both paths
 must perform. Actual savings there remain open.
 
-The prepared dual-output comparison checks 128 held panel shades on both
-builds, then times six balanced pairs against shipping `07dbaeb39`. Keep
-the candidate on its branch pending matching physical CRCs, qualified
-presentation and cleanup, a positive lower paired 95% confidence bound
-on combined CPU savings and a mean p99 increase of at most 50 µs. The
-fixture and test receipts are in `~/.local/state/t331/panel-fb-Dzg2L0Ig/`;
-the hardware launcher is `~/.local/state/t331/fb-qspqn9qb/start`.
+**Physical decision.** Keep the shipping update and park `a09a5abcf`.
+Both builds produced the same 128 held shades. All 14 runs passed postflight
+and cleanup. Across six timed pairs, shipping used 351.02 compositor and
+62.92 producer µs/frame (413.94 combined). The candidate used 349.38 and
+59.44 (408.82 combined). Four pairs favored the candidate. The mean paired
+combined saving was 5.13 µs/frame (95% interval −10.33 to +20.58).
+Compositor saving was 1.64 (−9.21 to +12.49). Mean paired p99 fell 2.50 µs.
+The combined CPU interval crosses zero. All checkpoints, shade tables and
+timed rows replayed in `~/.local/state/t331/fb-qspqn9qb/review/replay.py`.
+The device-free fixture remains in `~/.local/state/t331/panel-fb-Dzg2L0Ig/`.
+
+**Next target.** Reusing the saved dual-output profile gives 46.28 owner
+µs/frame in shell service on the 496 image-ready visits immediately before
+native service. The phase contained 233 samples across 232 frames, worth
+46.98 µs/frame before normalization. Of these, 131 were inside
+`queue_projection`. Trace dispatch accounted for 54 (10.73 µs/frame);
+the other 77 accounted for 15.30 µs/frame. These are disjoint portions
+of one instrumented run. Each of the six shipping timing arms emitted one
+native binding row per generation. The cost of those rows alone and the
+cost in an ordinary uninstrumented desktop remain unmeasured.
+
+Use a device-free replay to separate projection construction from evidence
+formatting. Count which head plans, source lists and retirement claims are
+rebuilt as only the panel image changes, including a run with a changing
+second output. Compare any reuse against full construction for each head,
+generation and retirement. Keep equivalent evidence in both arms. Price
+the repeatable work before scheduling another hardware comparison. The
+offline attribution is in `~/.local/state/t331/fb-qspqn9qb/review/shell.py`.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
