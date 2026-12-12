@@ -268,12 +268,35 @@ archived managed desktop session also contained 4,956 binding rows and
 32,795 completion rows across its retained event segments. Their cost
 on the desktop remains unmeasured.
 
-Next, price the actual CLI diagnostic path for bindings and completions
-using the deployed filter and recording settings. Check whether the
-formatter and the diagnostic sink repeat work for the same event. Preserve
-the fields, record order, capture bounds and refusal behavior in any
-comparison. The paired results, oracle, release checks and desktop census
-are in `~/.local/state/t331/plan-replay-eoWbDdDF/`.
+**Managed diagnostic cost.** The installed launcher sends ordinary console
+output to `/dev/null`. The structured recorder has its own filter. At the
+packaged default of info, a counted field in each binding and completion
+was formatted twice. With console logging off it was formatted once and
+both records still reached disk. The archive does not identify any
+inherited console-filter override on that particular login.
+
+On `fad0d6973`, a release fixture used the CLI subscribers, a real capture
+directory and the recorder worker. In twelve paired blocks, skipping console
+formatting for a verified null stdout while keeping its filter saved 4.79
+emitting-thread µs per binding/completion pair (95% interval 4.06–5.52).
+The complete process saved 5.54 (4.83–6.24). All twelve pairs favored the
+change. With the console already off, the caller difference was −0.01
+(−0.72 to +0.71). Each capture retained the exact 1,024 timed rows in order
+with zero drops or storage errors. An ordinary output file still got both
+event types, and the CLI pipe and refusal tests passed. These costs apply
+per event pair in the fixture. A timed campaign that writes stdout to a
+file uses a different path. Keep the previous physical totals.
+
+For the managed-launch candidate, select the no-output formatter only
+where the launcher owns a fixed null destination; preserve raw file and
+pipe output and the independent recording policy. The next writer target
+is the segment append. A separate census found 2,053 opens of the active
+event file for 1,026 records and final sync. Price using the same validated
+handle for the size check and write within the existing lock in the
+ordinary case. Rotation must select the new segment. Compare ordered
+rows, refusal, file checks, budgets, suppression and rotation before
+promotion. Fixture, counts and limits are in
+`~/.local/state/t331/record-cost-y8vfKIyZ/`.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
