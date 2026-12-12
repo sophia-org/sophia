@@ -328,11 +328,15 @@ fn append_event(
         )
     };
     let mut entry = format_entry(sequence.saturating_add(1));
-    let file = directory.file(
-        "events.0.log",
-        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-    )?;
-    if file.metadata()?.len() + entry.len() as u64 > SEGMENT_LIMIT {
+    let open_segment = || {
+        directory.file(
+            "events.0.log",
+            OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
+        )
+    };
+    let file = open_segment()?;
+    let rotate = file.metadata()?.len() + entry.len() as u64 > SEGMENT_LIMIT;
+    if rotate {
         let oldest = format!("events.{}.log", SEGMENTS - 1);
         if let Ok(file) = directory.file(&oldest, OFlags::RDONLY) {
             *rotated = rotated.saturating_add(file.metadata()?.len());
@@ -352,10 +356,7 @@ fn append_event(
         // session.
         let suppressed = budget.rotate();
         if !suppressed.is_empty() {
-            let mut file = directory.file(
-                "events.0.log",
-                OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-            )?;
+            let mut file = open_segment()?;
             for (name, count) in suppressed {
                 *sequence = sequence.saturating_add(1);
                 let notice = Stamp::now();
@@ -370,6 +371,12 @@ fn append_event(
             entry = format_entry(sequence.saturating_add(1));
         }
     }
+    // All segment operations hold the directory lock. After a rename, the
+    // size check's descriptor still points at the retired segment.
+    let append = |bytes: &[u8]| {
+        let mut active = if rotate { open_segment()? } else { file };
+        active.write_all(bytes)
+    };
     *sequence = sequence.saturating_add(1);
     let name = budget_name(line);
     match budget.admit(name, entry.len() as u64) {
@@ -381,11 +388,7 @@ fn append_event(
             // health total. The count follows at rotation.
             *sequence = sequence.saturating_add(1);
             let notice = Stamp::now();
-            let mut file = directory.file(
-                "events.0.log",
-                OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-            )?;
-            file.write_all(
+            append(
                 format!(
                     "{sequence}\t{}\t{}\tsophia_session_record_budget schema=1 status=share_spent name={name} share_bytes={NAME_SEGMENT_SHARE}\n",
                     notice.utc_msec, notice.boot_msec,
@@ -395,11 +398,7 @@ fn append_event(
             return Ok(entry);
         }
     }
-    let mut file = directory.file(
-        "events.0.log",
-        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-    )?;
-    file.write_all(entry.as_bytes())?;
+    append(entry.as_bytes())?;
     Ok(entry)
 }
 
