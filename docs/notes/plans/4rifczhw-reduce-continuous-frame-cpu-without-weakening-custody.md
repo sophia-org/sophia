@@ -212,13 +212,27 @@ and the independent replay reproduced the original totals. Postflight
 passed, with 2,048 confirmed overlay flips and zero late sampler slots.
 See `~/.local/state/t331/panel-cost-4ru9AuDI/review/FINDINGS.md`.
 
-The next experiment is a smaller atomic update on an already active panel
-plane. The shipping path resends its CRTC and eight geometry properties
-when only the strip framebuffer changes. Check that an update carrying
-only the overlay framebuffer change gives the same final state, preserves
-the primary, cursor and fence properties, and uses full setup on entry
-and after invalidation. Exercise refusal and retirement before timing.
-The 20.82 µs includes the underlying flip and sets no savings estimate.
+Candidate `a09a5abcf` sends one overlay property (the strip framebuffer)
+on a steady presentation. Entry and re-entry send all ten. The pool owns
+one immutable placement for its output and target generation. Device-free
+tests applied both request shapes to the same initial plane state and
+found the same result, including the caller's primary and cursor changes.
+They exercised a refused commit, removal and a replacement plane with
+reused numeric handles and new geometry.
+
+With a mock submitter, building and dropping the release-mode request took
+220.10 ns for all ten properties and 128.75 ns for the steady request.
+All 32 paired blocks favored the smaller request. The 91.35 ns difference
+covers userspace only. The 20.82 µs in the kernel includes work both paths
+must perform. Actual savings there remain open.
+
+The prepared dual-output comparison checks 128 held panel shades on both
+builds, then times six balanced pairs against shipping `07dbaeb39`. Keep
+the candidate on its branch pending matching physical CRCs, qualified
+presentation and cleanup, a positive lower paired 95% confidence bound
+on combined CPU savings and a mean p99 increase of at most 50 µs. The
+fixture and test receipts are in `~/.local/state/t331/panel-fb-Dzg2L0Ig/`;
+the hardware launcher is `~/.local/state/t331/fb-qspqn9qb/start`.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
