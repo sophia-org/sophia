@@ -287,16 +287,34 @@ event types, and the CLI pipe and refusal tests passed. These costs apply
 per event pair in the fixture. A timed campaign that writes stdout to a
 file uses a different path. Keep the previous physical totals.
 
-For the managed-launch candidate, select the no-output formatter only
-where the launcher owns a fixed null destination; preserve raw file and
-pipe output and the independent recording policy. The next writer target
-is the segment append. A separate census found 2,053 opens of the active
-event file for 1,026 records and final sync. Price using the same validated
-handle for the size check and write within the existing lock in the
-ordinary case. Rotation must select the new segment. Compare ordered
-rows, refusal, file checks, budgets, suppression and rotation before
-promotion. Fixture, counts and limits are in
-`~/.local/state/t331/record-cost-y8vfKIyZ/`.
+The candidate at `8463cac53` on `perf/t344-managed-diagnostic-io` keeps
+the console filter active and skips formatting when the managed launcher
+marks its discarded output and stdout is the null device. The writer
+appends through the file it validated under the directory lock. Rotation
+opens and validates the new segment. For 1,026 records and final sync,
+the active segment opened 1,027 times against 2,053 on shipping. Both arms
+opened the lock 1,028 times.
+
+Across twelve paired release blocks on December 11, measured process CPU
+per binding/completion pair went from 51.41 µs on shipping to 44.65 with
+the writer alone and 39.03 with both changes. The writer saved 6.76 µs
+(paired 95% interval 5.54–7.98). Skipping discarded console formatting
+saved another 5.62 (4.54–6.70). The combined saving was 12.38
+(11.28–13.48), including 5.16 (4.91–5.41) on the emitting thread.
+Every timed capture retained all 1,026 ordered messages with zero
+suppressed events, drops or storage errors. Separate controls covered
+visible output, rotation with suppression and refusal after file replacement.
+The source pins, inputs, receipts and intervals are in
+`~/.local/state/t331/managed-io-FZ6fAhRi/RESULT.md`.
+
+Keep both changes on the candidate branch for a combined managed-session
+comparison. Earlier VKMS runs found a recorder-thread saving of 21.33 µs
+per presented frame using one open, with a whole-Session interval of −27.90
+to +47.90. The earlier null-console candidate's Session interval was −54.04
+to +124.68. The next comparison needs the shipping launcher’s actual null
+destination on both arms and independent presentation and recorder counts.
+Use whole Session and producer CPU per presented frame for the decision.
+The current dual-output hardware baseline remains 413.94 µs/frame combined.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
