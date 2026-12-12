@@ -200,15 +200,25 @@ from perf corrects the kernel/userspace split in the physical panel table
 below. The driver-facing atomic submission accounted for 20.58 and
 18.54 µs/frame in kernel mode. Strip fill accounted for 8.02 and 7.42.
 
-A single dual-output diagnostic now pairs those stack samples and owner
-clocks in the same process and run. Each sample must land inside the
-post-shell native call for its offered generation. The reducer reports
-installation, damage, strip staging, atomic submission and an unassigned
-remainder. The executable and scanout path match the previous two-card
-diagnostic. The offline replay recovered all 500 intervals and the
-original sampling counts in both one-head recordings. Input and idle-seat
-preflight passed. Physical attribution awaits the run in
-`~/.local/state/t331/panel-cost-4ru9AuDI/`.
+The physical dual-output run measured **56.77 owner µs/frame** in this
+call. Of 500 selected generations, 496 had a unique image-worker wake.
+The 300 samples covered 300 different frames. Kernel atomic submission
+accounted for 20.82 µs/frame, strip fill for 7.57, damage accounting for
+1.51 and userspace inside atomic submission for 0.95. The 22.14 µs/frame
+initially unassigned included installation trace output (2.84), presented
+input projection (2.27) and primary atomic request construction (2.08).
+The second partition left 7.95 µs/frame unresolved. A fresh perf decode
+and the independent replay reproduced the original totals. Postflight
+passed, with 2,048 confirmed overlay flips and zero late sampler slots.
+See `~/.local/state/t331/panel-cost-4ru9AuDI/review/FINDINGS.md`.
+
+The next experiment is a smaller atomic update on an already active panel
+plane. The shipping path resends its CRTC and eight geometry properties
+when only the strip framebuffer changes. Check that an update carrying
+only the overlay framebuffer change gives the same final state, preserves
+the primary, cursor and fence properties, and uses full setup on entry
+and after invalidation. Exercise refusal and retirement before timing.
+The 20.82 µs includes the underlying flip and sets no savings estimate.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
