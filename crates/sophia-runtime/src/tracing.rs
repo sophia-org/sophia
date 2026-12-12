@@ -58,8 +58,26 @@ where
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level.filter()));
 
-    tracing_subscriber::registry()
-        .with(layer)
+    let registry = tracing_subscriber::registry().with(layer);
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("SOPHIA_SESSION_CONSOLE_DISCARDED").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+        && rustix::fs::fstat(std::io::stdout()).is_ok_and(|stat| {
+            rustix::fs::FileType::from_raw_mode(stat.st_mode)
+                == rustix::fs::FileType::CharacterDevice
+                && rustix::fs::major(stat.st_rdev) == 1
+                && rustix::fs::minor(stat.st_rdev) == 3
+        })
+    {
+        // The managed launcher fixed stdout to Linux /dev/null. Keep the console
+        // filter's callsite interest and the independent observation layer.
+        return registry
+            .with(tracing_subscriber::layer::Identity::new().with_filter(filter))
+            .try_init()
+            .map_err(|_| TracingInitError::AlreadyInitialized);
+    }
+
+    registry
         .with(tracing_subscriber::fmt::layer().with_filter(filter))
         .try_init()
         .map_err(|_| TracingInitError::AlreadyInitialized)
