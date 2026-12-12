@@ -98,6 +98,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     if capture.is_some() {
+        #[cfg(feature = "native-session-base")]
+        scanout_diagnostics::install_native_panel_capture()?;
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |information| {
             if let Some(location) = information.location() {

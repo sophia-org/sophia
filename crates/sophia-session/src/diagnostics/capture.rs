@@ -69,6 +69,18 @@ pub fn capture_line(line: &str) -> bool {
     true
 }
 
+/// This closed type admits only the numeric fields and flags of the native
+/// binding and completion schemas. Text callers must use capture_line.
+#[cfg(feature = "native-session")]
+pub fn capture_native_panel(record: &sophia_backend_live::NativePanelEvidence) -> bool {
+    let Some(sink) = SINK.get() else {
+        return false;
+    };
+    let line = record.to_string();
+    send(sink, Event::Line(Stamp::now(), line));
+    true
+}
+
 /// Pin the executed inode while the supervised peer is known to be alive.
 /// The PID is host control state; only the role, epoch and digest are persisted.
 pub fn capture_process_identity(role: &'static str, pid: u32, epoch: u64) {

@@ -21,6 +21,8 @@ mod drm;
 mod gpu_admission;
 mod hardware_validation;
 mod input;
+mod native_panel_evidence;
+pub use native_panel_evidence::{NativePanelEvidence, install_native_panel_capture};
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 #[path = "../tests/support/native_validation_fixture.rs"]

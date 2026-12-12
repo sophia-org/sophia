@@ -1,5 +1,14 @@
 use crate::prelude::*;
 
+struct DiscardedConsole;
+
+impl<S: ::tracing::Subscriber> tracing_subscriber::Layer<S> for DiscardedConsole {}
+
+/// Whether this dispatch was installed with a verified discarded console.
+pub fn tracing_console_discarded(dispatch: &::tracing::Dispatch) -> bool {
+    dispatch.downcast_ref::<DiscardedConsole>().is_some()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TraceLevel {
     Info,
@@ -72,7 +81,7 @@ where
         // The managed launcher fixed stdout to Linux /dev/null. Keep the console
         // filter's callsite interest and the independent observation layer.
         return registry
-            .with(tracing_subscriber::layer::Identity::new().with_filter(filter))
+            .with(DiscardedConsole.with_filter(filter))
             .try_init()
             .map_err(|_| TracingInitError::AlreadyInitialized);
     }

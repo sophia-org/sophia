@@ -344,3 +344,110 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
         "the diagnostic layer must not veto ordinary console output"
     );
 }
+
+#[cfg(all(feature = "native-session-base", target_os = "linux"))]
+#[test]
+fn typed_panel_and_text_capture_persist_the_same_fields() {
+    use sophia_backend_live::NativePanelEvidence;
+
+    const TEST: &str = "typed_panel_and_text_capture_persist_the_same_fields";
+    if let Some(mode) = std::env::var_os(CHILD_MODE) {
+        let direct = mode == "managed";
+        init_tracing_with_layer(TraceLevel::Info, scanout_diagnostics::layer()).unwrap();
+        let store = Store::open(
+            &PathBuf::from(std::env::var_os(CHILD_STORE).unwrap()),
+            Retention::default(),
+        )
+        .unwrap();
+        let record = store.begin("panel-test", std::process::id(), "").unwrap();
+        let capture = Capture::start(&record.path).unwrap();
+        scanout_diagnostics::install_native_panel_capture().unwrap();
+        let binding = NativePanelEvidence::Binding {
+            connection_epoch: u64::MAX,
+            content_grant_epoch: 0,
+            output: 3,
+            candidate_generation: 4,
+            native_owner: 5,
+            native_frame: 6,
+            head: 7,
+            target_generation: 8,
+            heads: 2,
+            mode_refresh_millihz: 59940,
+        };
+        let mut expected = Vec::new();
+        let mut emit = |evidence: &NativePanelEvidence| {
+            let line = evidence.to_string();
+            assert_eq!(
+                sophia_session::diagnostics::reduced_record(&line).as_ref(),
+                Some(&line)
+            );
+            expected.push(line);
+            let captured = evidence.captured();
+            assert_eq!(captured, direct);
+            if !captured {
+                tracing::info!(target: EXPORTER_TARGET, "{evidence}");
+            }
+        };
+        emit(&binding);
+        for bits in 0..8 {
+            emit(&NativePanelEvidence::Completion {
+                output: 2,
+                native_owner: 5,
+                native_frame: 6,
+                heads: 2,
+                monotonic_usec: u64::MAX,
+                kernel_timestamp: bits & 1 != 0,
+                missing_kernel_timestamp: bits & 2 != 0,
+                drm_timestamp_monotonic: bits & 4 != 0,
+            });
+        }
+        tracing::subscriber::with_default(tracing_subscriber::registry(), || {
+            assert!(!binding.captured(), "scoped subscriber owns this event");
+        });
+        drop(capture);
+        wait_for_stopped_capture(&record.path);
+        let journal = fs::read_to_string(record.path.join("events.0.log")).unwrap();
+        let messages: Vec<_> = journal
+            .lines()
+            .map(|line| line.splitn(4, '\t').nth(3).unwrap())
+            .collect();
+        assert_eq!(messages, expected);
+        return;
+    }
+    for mode in ["managed", "visible"] {
+        let fixture = Fixture::new();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST, "--nocapture"])
+            .env(CHILD_MODE, mode)
+            .env(CHILD_STORE, &fixture.0)
+            .env("SOPHIA_SESSION_CONSOLE_DISCARDED", "1")
+            .env("RUST_LOG", "info")
+            .stdout(if mode == "managed" {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            })
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if mode == "visible" {
+            let console = String::from_utf8(out.stdout).unwrap();
+            assert_eq!(
+                console
+                    .matches("sophia_shell_native_binding schema=1")
+                    .count(),
+                1
+            );
+            assert_eq!(
+                console
+                    .matches("sophia_shell_native_completion schema=1")
+                    .count(),
+                8
+            );
+        }
+    }
+}
