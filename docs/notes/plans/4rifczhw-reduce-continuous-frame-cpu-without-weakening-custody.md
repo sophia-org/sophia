@@ -192,6 +192,45 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, diagnostic field matching on the Session owner.** Advance
+`5b21df66b` to dual-output hardware qualification. In two profiles of
+the merged PGO executable on VKMS, 41 of 419 and 35 of 395 owner-thread
+samples passed through diagnostic record reduction. Each profile had 28
+owner samples in its substring search. The changing panel emits prepared,
+native binding, native completion and presented records for each
+generation. All twelve prior managed hardware timing runs
+retained one of each for every counted generation.
+
+The candidate searches for the existing 18 private field-name fragments
+in one pass at the same point in validation. Against the shipping reducer,
+156,420 replay inputs yielded byte-identical output. Across twelve paired
+blocks of 2,000 archived generations, reducing the four records cost
+11.29 versus 2.60 µs per generation on the calling thread.
+
+In six fresh paired 60 Hz guest runs with profiling removed, combined CPU
+fell from 536.23 to 514.54 µs/frame. All six pairs favored the candidate.
+The paired saving was 21.69 µs (95% interval 7.42 to 35.97). Owner CPU
+fell by 22.24 (11.36 to 33.12). Producer CPU was 58.57 versus 58.44.
+Mean fill-to-presentation p99 rose 4.83 µs. Each run presented 2,120
+generations and released 2,119 predecessors, with no measured slot
+misses. These ordinary release guest timings and the reducer replay
+measure different scopes. The shipping managed hardware measurement
+remains 513.01 µs/frame combined. Sources, build pins, profile stacks,
+comparisons and qualification receipts are in
+`~/.local/state/t331/merged-stacks-UNEyyCnW/RESULT.md`.
+
+The rebuilt PGO control reproduced the last managed hardware binary
+byte for byte. With the same training input, the compiler found profile
+data for fewer Session functions in the candidate. Two balanced guest
+pairs using the final hardware binaries gave opposing combined CPU
+results. The candidate cost 2.71 µs/frame in the first pair and saved
+3.26 in the second. All four runs passed the presentation and release
+checks with zero missed slots. Use the six paired hardware measurements
+in `~/.local/state/t331/field-hw-fu8p1jri` to decide whether to merge.
+The reference and candidate passed all 14 native argument and descriptor
+checks. The full candidate workspace suite passed 6,373 tests with 112
+ignored.
+
 **December 12, managed diagnostic I/O qualifies on dual-output hardware.**
 Master incorporates the changes qualified at `8463cac53`. Across six paired runs,
 Session plus producer CPU fell from 537.13 to 513.01 µs per presented
