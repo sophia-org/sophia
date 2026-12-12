@@ -215,8 +215,15 @@ records to the recorder, alongside 4,243 native binding and completion
 records. The two-output comparison is staged at
 `~/.local/state/t331/content-hw-yuvpm596`. It checks all 128 held shades
 in both arms and measures eight balanced pairs against shipping. Its
-18 Session argument, diagnostic and idle-seat checks passed. The
-physical saving remains open. Guest receipts are in
+18 Session argument, diagnostic and idle-seat checks passed. Both
+physical shade tables matched across all 128 shades, and seven timing
+pairs passed. The eighth candidate presented all 2,120 frames and
+released all 2,119 predecessors, but its CPU sampler skipped a tick
+inside the scored window (10.0008 ms between samples). The original
+eighth pair is preserved in `attempt8-original-r0acoD80` under the
+campaign directory. Its `resume` launcher repeats the control and
+candidate consecutively on the same boot. The physical saving remains
+open until that pair qualifies. Guest receipts are in
 `~/.local/state/t331/content-records-4F35Q1DT/RESULT.md`.
 
 **December 12, direct capture of native panel records.** Retain
