@@ -329,6 +329,17 @@ fill-to-terminal p99 and predecessor-release checks still run. Join the
 structured recorder's bindings to kernel presentations. The shipping
 dual-output hardware baseline remains 413.94 µs/frame combined.
 
+The physical package is ready in `~/.local/state/t331/mh-cjtwllb0`.
+Both timed arms use the managed Session console. The stock panel writes its
+own journal, and the Session recorder supplies the presentation timestamps.
+The guest produced all 2,120 presentations and 2,119 predecessor releases.
+An offline replay reproduced all 2,120 timestamps in an archived physical
+capture and refused a missing Session binding even when the panel log
+contained a copy. All 14 hardware arms passed launch preflight. The two
+held-shade checks and six paired CPU comparisons await the hardware run.
+Runner revisions and replay receipts are in
+`~/.local/state/t331/mio-hw-0xphDeZZ/RESULT.md`.
+
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
 had one queued head plan, one installation with the same checksum and one
