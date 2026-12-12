@@ -192,7 +192,24 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 12, direct capture of native panel records.** Candidate
+**December 12, direct capture of native panel records.** Retain
+`f4fb22edb` for a cumulative comparison and keep shipping on master.
+On dual-output hardware the candidate used less combined CPU in all six
+pairs. Shipping used 454.42 compositor and 69.47 producer µs/frame
+(523.90 combined). The candidate used 443.95 and 64.36 (508.31 combined).
+The paired combined saving was 15.58 µs/frame, about 3.0%. Individual
+pair savings ranged from 1.93 to 42.53. The 95% interval of −0.54 to
+31.71 crossed zero, so the standalone change missed its qualification
+criterion. Compositor saving was 10.47 (−0.98 to 21.92) and producer
+saving was 5.12 (−0.65 to 10.88). Mean paired p99 fell 0.50 µs.
+Both arms matched on all 128 held shades. All twelve timing runs had
+zero late slots and each released 2,119 predecessors. The archived
+captures reproduced the full result and verified 370 checkpoint hashes.
+See `~/.local/state/t331/typed-hw-31g1cm6v/review/replay.log`.
+When another compatible change is ready, compare the bundle directly
+against shipping and use its measured saving for the decision.
+
+Candidate
 `f4fb22edb` passes the binding and completion fields directly to the
 managed Session recorder. Each of the two binding sites and the completion
 site constructs a record containing only numbers and flags. The managed
@@ -214,14 +231,9 @@ Whole Session saved 14.37 (3.23 to 25.51) and its owner thread saved
 16.13 (4.44 to 27.81). Producer CPU was 58.14 versus 58.00.
 Mean paired fill-to-presentation p99 rose 2.50 µs. All twelve runs
 retained the full sequence of 2,120 presentations and 2,119 predecessor
-releases, with zero missed intervals. The last measured physical control
-is 513.42 combined on two outputs. Keep the candidate on its branch
-until the paired hardware comparison establishes its effect there.
+releases, with zero missed intervals.
 A separate boot counted 4,243 calls to the direct capture function and
-persisted 2,120 bindings plus 2,123 completions. The dual-output launcher
-is `~/.local/state/t331/typed-hw-31g1cm6v/start`. Its two held-shade
-checks and twelve timing runs passed descriptor, argument and seat
-preflight. Guest receipts are in
+persisted 2,120 bindings plus 2,123 completions. Guest receipts are in
 `~/.local/state/t331/typed-panel-1GD96ocj/RESULT.md`.
 
 **December 12, diagnostic field matching on the Session owner.** Keep
