@@ -18,6 +18,29 @@ pub(crate) fn layer() -> impl Layer<Registry> {
 
 struct ScanoutDiagnostics;
 
+/// Only the managed CLI registry has exactly these two consumers: the recorder
+/// and a discarded console. A scoped subscriber still receives the text event.
+#[cfg(feature = "native-session-base")]
+pub(crate) fn install_native_panel_capture() -> Result<(), &'static str> {
+    tracing::dispatcher::get_default(|installed| {
+        if !sophia_runtime::tracing_console_discarded(installed)
+            || installed.downcast_ref::<ScanoutDiagnostics>().is_none()
+        {
+            return Ok(());
+        }
+        let installed = installed.clone();
+        sophia_backend_live::install_native_panel_capture(move |record| {
+            tracing::dispatcher::get_default(|current| {
+                let same = installed
+                    .downcast_ref::<Registry>()
+                    .zip(current.downcast_ref::<Registry>())
+                    .is_some_and(|(left, right)| std::ptr::eq(left, right));
+                same && sophia_session::diagnostics::capture_native_panel(record)
+            })
+        })
+    })
+}
+
 impl<S: Subscriber> Layer<S> for ScanoutDiagnostics {
     fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
         if !recording() {

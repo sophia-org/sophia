@@ -192,9 +192,17 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 12, cumulative panel-record comparison.** Test `82dc55ccb` on
-the two physical outputs before deciding whether it ships. It includes
-`f4fb22edb` and also passes prepared and presented content records directly
+**December 12, cumulative panel records qualified on two monitors.**
+Master incorporates the four-record change at `82dc55ccb`. Across eight
+paired hardware runs, Session plus producer CPU fell from 515.71 to
+495.68 µs per presented frame. The paired saving was **20.03 µs/frame
+(3.9%, 95% interval 0.80 to 39.27)**. Seven pairs favored the change.
+Session CPU fell from 452.83 to 431.20, saving 21.64 µs/frame (8.28 to
+34.99). Producer CPU went from 62.88 to 64.49. Its paired change was
+consistent with either a saving or an increase. Mean fill-to-presentation
+p99 improved by 3.75 µs. This run compared two Sophia builds.
+
+The bundle includes `f4fb22edb` and also passes prepared and presented content records directly
 to the managed recorder. Custom stdout callbacks still receive those
 lines. Reconstructing 25,440 prepared and 25,440 presented records from
 the last physical campaign matched both the archived bytes and the
@@ -212,18 +220,14 @@ presented generations and all 2,119 predecessor releases, with zero
 missed refresh slots. The estimate covers all four record types together.
 In a separate boot the packaged binary sent 4,240 prepared and presented
 records to the recorder, alongside 4,243 native binding and completion
-records. The two-output comparison is staged at
-`~/.local/state/t331/content-hw-yuvpm596`. It checks all 128 held shades
-in both arms and measures eight balanced pairs against shipping. Its
-18 Session argument, diagnostic and idle-seat checks passed. Both
-physical shade tables matched across all 128 shades, and seven timing
-pairs passed. The eighth candidate presented all 2,120 frames and
-released all 2,119 predecessors, but its CPU sampler skipped a tick
-inside the scored window (10.0008 ms between samples). The original
-eighth pair is preserved in `attempt8-original-r0acoD80` under the
-campaign directory. Its `resume` launcher repeats the control and
-candidate consecutively on the same boot. The physical saving remains
-open until that pair qualifies. Guest receipts are in
+records. On hardware, both builds matched across all 128 held shades.
+Each of the 16 scored runs returned all 2,119 predecessor releases and
+had zero late sampler slots. The first attempt at pair eight had a
+10.0008 ms gap in the candidate's CPU sampler. Both arms were preserved
+and repeated consecutively on the same boot. Replaying the scored runs
+reproduced the full result and verified 478 checkpoint hashes. See
+`~/.local/state/t331/content-hw-yuvpm596/review/replay.log`.
+Guest receipts are in
 `~/.local/state/t331/content-records-4F35Q1DT/RESULT.md`.
 
 **December 12, direct capture of native panel records.** Retain

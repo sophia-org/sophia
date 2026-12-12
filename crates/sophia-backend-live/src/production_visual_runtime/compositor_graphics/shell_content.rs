@@ -452,20 +452,21 @@ impl LiveProductionVisualRuntime {
                 target.target_generation,
                 native_frame.raw(),
             );
-            tracing::info!(
-                target: "sophia_scanout_evidence",
-                "sophia_shell_native_binding schema=1 connection_epoch={} content_grant_epoch={} output={} candidate_generation={} native_owner={} native_frame={} head={} target_generation={} heads={} mode_refresh_millihz={}",
-                grant.connection_epoch,
-                grant.content_grant_epoch,
-                key.0.raw(),
+            let record = crate::NativePanelEvidence::Binding {
+                connection_epoch: grant.connection_epoch,
+                content_grant_epoch: grant.content_grant_epoch,
+                output: key.0.raw(),
                 candidate_generation,
-                identity.owner(),
-                identity.frame(),
-                target.head.raw(),
-                target.target_generation,
-                targets.len(),
-                target.refresh_millihz,
-            );
+                native_owner: identity.owner(),
+                native_frame: identity.frame(),
+                head: target.head.raw(),
+                target_generation: target.target_generation,
+                heads: targets.len(),
+                mode_refresh_millihz: target.refresh_millihz,
+            };
+            if !record.captured() {
+                tracing::info!(target: "sophia_scanout_evidence", "{record}");
+            }
         }
         Ok(())
     }

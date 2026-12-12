@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use crate::output::content_frame::{ContentFrame, Phase};
 use sophia_backend_live::LiveShellContentFrame;
 use sophia_engine::{CompositorContentImage, CompositorNodeId, HeadlessOutput};
 use sophia_protocol::{ContentOutputId, OutputId, Rect, Size};
@@ -438,18 +439,15 @@ impl LiveContentSession {
         publication?;
         let pending = self.pending.remove(index);
         let usage = transport.content_usage().unwrap_or_default();
-        crate::session_println!(
-            "sophia_live_shell_content schema=1 status=presented output={} candidate_generation={} presentation_epoch={} staging_bytes={} resident_bytes={} retiring_bytes={} backing_bytes={} connection_epoch={} content_grant_epoch={}",
-            pending.output.id,
-            pending.candidate_generation,
-            epoch,
-            usage.staging,
-            usage.resident,
-            usage.retiring,
-            usage.backing,
-            pending.grant.connection_epoch,
-            pending.grant.content_grant_epoch,
-        );
+        crate::output::content_frame::emit(ContentFrame {
+            output: pending.output.id,
+            generation: pending.candidate_generation,
+            usage,
+            phase: Phase::Presented {
+                epoch,
+                grant: pending.grant,
+            },
+        });
         self.presented.insert(
             pending.output,
             PresentedOutputContent {

@@ -1454,6 +1454,9 @@ mod input_recovery_tests;
 #[path = "live_session/socket_directory_tests.rs"]
 mod socket_directory_tests;
 
+#[path = "live_session/content_frame_output.rs"]
+mod content_frame_output;
+
 #[test]
 fn a_terminal_that_dies_while_the_session_quiesces_is_not_the_session_s_failure() {
     // The QEMU session gate stayed red from 2026-08-28 on exactly this.
