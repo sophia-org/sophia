@@ -364,6 +364,18 @@ fn capture_is_bounded_redacted_and_survives_without_completion_records() {
     // Oversized input is counted instead of being allowed to allocate an unbounded queue entry.
     capture_line(&"x".repeat(5000));
     drop(capture);
+    // The record that triggered rotation belongs to the newly opened segment.
+    assert_eq!(
+        fs::metadata(record.path.join("events.1.log"))
+            .unwrap()
+            .len(),
+        15 * 1024 * 1024
+    );
+    assert!(
+        fs::read(record.path.join("events.0.log"))
+            .unwrap()
+            .starts_with(b"1\t")
+    );
     let inspection = store.inspect(&record.id, None).unwrap();
     assert!(inspection.identities.contains("generation=4"));
     assert!(inspection.identities.contains("generation=5"));
