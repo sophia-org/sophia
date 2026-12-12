@@ -192,8 +192,9 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-**December 12, diagnostic field matching on the Session owner.** Advance
-`5b21df66b` to dual-output hardware qualification. In two profiles of
+**December 12, diagnostic field matching on the Session owner.** Keep
+the shipping implementation. Candidate `5b21df66b` increased compositor
+CPU in every hardware pair. In two profiles of
 the merged PGO executable on VKMS, 41 of 419 and 35 of 395 owner-thread
 samples passed through diagnostic record reduction. Each profile had 28
 owner samples in its substring search. The changing panel emits prepared,
@@ -214,8 +215,8 @@ fell by 22.24 (11.36 to 33.12). Producer CPU was 58.57 versus 58.44.
 Mean fill-to-presentation p99 rose 4.83 µs. Each run presented 2,120
 generations and released 2,119 predecessors, with no measured slot
 misses. These ordinary release guest timings and the reducer replay
-measure different scopes. The shipping managed hardware measurement
-remains 513.01 µs/frame combined. Sources, build pins, profile stacks,
+measure different scopes. The preceding managed hardware campaign
+measured 513.01 µs/frame combined. Sources, build pins, profile stacks,
 comparisons and qualification receipts are in
 `~/.local/state/t331/merged-stacks-UNEyyCnW/RESULT.md`.
 
@@ -225,11 +226,29 @@ data for fewer Session functions in the candidate. Two balanced guest
 pairs using the final hardware binaries gave opposing combined CPU
 results. The candidate cost 2.71 µs/frame in the first pair and saved
 3.26 in the second. All four runs passed the presentation and release
-checks with zero missed slots. Use the six paired hardware measurements
-in `~/.local/state/t331/field-hw-fu8p1jri` to decide whether to merge.
+checks with zero missed slots.
 The reference and candidate passed all 14 native argument and descriptor
 checks. The full candidate workspace suite passed 6,373 tests with 112
 ignored.
+
+On the two physical outputs the shipping compositor used 449.91 µs/frame
+and the candidate used 459.93. The paired **increase was 10.02 µs/frame**
+(95% interval 1.23 to 18.81). Producer CPU was 63.52 versus 62.86.
+Combined CPU went from 513.42 to 522.79, an increase of 9.37
+(−0.15 to 18.88). Five of six pairs favored shipping on combined CPU.
+Mean paired p99 improved by 1.50 µs. Both arms matched on all 128 held
+shades. All twelve timing runs had zero late slots and released 2,119
+predecessors each. Replaying the archived runs reproduced the full result
+and verified 370 checkpoint hashes. The cause of the compositor regression
+is unresolved. See `~/.local/state/t331/field-hw-fu8p1jri/review/replay.log`.
+
+Next, price emitting the native binding and completion records. The
+backend formats each as text, the CLI tracing subscriber collects the
+message, and Session parses it before queueing it for the recorder.
+Compare that path with passing the fixed fields directly from the emitting
+sites, preserving field validation, ordering, timestamps, and the ordinary
+text interface. Use the shipping profile-guided build and check persisted
+output and whole-process CPU in the guest before another physical run.
 
 **December 12, managed diagnostic I/O qualifies on dual-output hardware.**
 Master incorporates the changes qualified at `8463cac53`. Across six paired runs,
