@@ -73,6 +73,16 @@ pub fn capture_line(line: &str) -> bool {
 /// binding and completion schemas. Text callers must use capture_line.
 #[cfg(feature = "native-session")]
 pub fn capture_native_panel(record: &sophia_backend_live::NativePanelEvidence) -> bool {
+    capture_fixed_record(record)
+}
+
+#[cfg(feature = "native-session")]
+pub(crate) fn capture_content_frame(record: &crate::output::content_frame::ContentFrame) -> bool {
+    capture_fixed_record(record)
+}
+
+#[cfg(feature = "native-session")]
+fn capture_fixed_record(record: &impl std::fmt::Display) -> bool {
     let Some(sink) = SINK.get() else {
         return false;
     };

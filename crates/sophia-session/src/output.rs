@@ -3,6 +3,9 @@
 use std::fmt::Arguments;
 use std::sync::OnceLock;
 
+#[cfg(feature = "native-session")]
+pub(crate) mod content_frame;
+
 /// Host callbacks for exact line-oriented session evidence.
 #[derive(Clone, Copy)]
 pub struct SessionOutput {
@@ -11,11 +14,23 @@ pub struct SessionOutput {
     #[cfg_attr(not(feature = "native-session"), allow(dead_code))]
     stdout: fn(&str),
     stderr: fn(&str),
+    capture_content_frames: bool,
 }
 
 impl SessionOutput {
     pub const fn new(stdout: fn(&str), stderr: fn(&str)) -> Self {
-        Self { stdout, stderr }
+        Self {
+            stdout,
+            stderr,
+            capture_content_frames: false,
+        }
+    }
+
+    /// Route fixed content-frame records through the active diagnostic capture.
+    /// Without a capture the stdout callback receives the same line.
+    pub const fn with_content_frame_capture(mut self) -> Self {
+        self.capture_content_frames = true;
+        self
     }
 }
 

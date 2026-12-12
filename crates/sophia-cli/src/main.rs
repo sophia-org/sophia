@@ -28,10 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     init_tracing_with_layer(level, scanout_diagnostics::layer())?;
-    sophia_session::install_session_output(sophia_session::SessionOutput::new(
-        session_stdout,
-        session_stderr,
-    ))
+    sophia_session::install_session_output(
+        sophia_session::SessionOutput::new(session_stdout, session_stderr)
+            .with_content_frame_capture(),
+    )
     .map_err(std::io::Error::other)?;
     let is_run = args.first().map(String::as_str) == Some("session")
         && args.get(1).map(String::as_str) == Some("run")
