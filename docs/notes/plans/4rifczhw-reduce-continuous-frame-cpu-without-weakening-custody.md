@@ -307,14 +307,27 @@ visible output, rotation with suppression and refusal after file replacement.
 The source pins, inputs, receipts and intervals are in
 `~/.local/state/t331/managed-io-FZ6fAhRi/RESULT.md`.
 
-Keep both changes on the candidate branch for a combined managed-session
-comparison. Earlier VKMS runs found a recorder-thread saving of 21.33 µs
-per presented frame using one open, with a whole-Session interval of −27.90
-to +47.90. The earlier null-console candidate's Session interval was −54.04
-to +124.68. The next comparison needs the shipping launcher’s actual null
-destination on both arms and independent presentation and recorder counts.
-Use whole Session and producer CPU per presented frame for the decision.
-The current dual-output hardware baseline remains 413.94 µs/frame combined.
+**Combined managed-session result.** Advance `8463cac53` to dual-output
+hardware qualification. Across six paired 60 Hz VKMS boots per arm, the two
+changes together reduced Session plus producer CPU from 567.42 to 528.83 µs
+per presented frame. The paired saving was 38.58 µs (95% interval 23.04 to
+54.13). All six pairs favored the candidate. Session alone saved 37.44
+(20.72 to 54.17), including 23.02 on its owner thread. Producer CPU went
+from 57.81 to 56.67, with a saving interval of −1.16 to +3.44.
+
+Both ordinary release builds used the December 11 hardware campaign's
+panel peer and transaction settings, one virtual head and their launcher's
+managed null redirection. Each arm presented 12,720 panel images, wrote
+51,882 ordered records and missed zero slots in the counted windows. The
+package checker and an independent replay agreed on the CPU totals. Source
+and binary pins, preflight corrections and all six pairs are in
+`~/.local/state/t331/managed-pair-8UnzxMrJ/RESULT.md`.
+
+The physical comparison needs the managed console destination on both
+arms. Collect the peer journal independently of that console so the
+fill-to-terminal p99 and predecessor-release checks still run. Join the
+structured recorder's bindings to kernel presentations. The shipping
+dual-output hardware baseline remains 413.94 µs/frame combined.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
