@@ -192,6 +192,24 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 11, CPU inside the panel submission.** The saved dual-output
+turn trace reproduces 55.884 owner µs/frame after shell service on each
+of 500 image-ready wakes. It has no samples between the entry and exit
+clocks. The one-head captures do have stacks. Reading the execution mode
+from perf corrects the kernel/userspace split in the physical panel table
+below. The driver-facing atomic submission accounted for 20.58 and
+18.54 µs/frame in kernel mode. Strip fill accounted for 8.02 and 7.42.
+
+A single dual-output diagnostic now pairs those stack samples and owner
+clocks in the same process and run. Each sample must land inside the
+post-shell native call for its offered generation. The reducer reports
+installation, damage, strip staging, atomic submission and an unassigned
+remainder. The executable and scanout path match the previous two-card
+diagnostic. The offline replay recovered all 500 intervals and the
+original sampling counts in both one-head recordings. Input and idle-seat
+preflight passed. Physical attribution awaits the run in
+`~/.local/state/t331/panel-cost-4ru9AuDI/`.
+
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
 had one queued head plan, one installation with the same checksum and one
@@ -472,9 +490,15 @@ Both completed with zero late sampler slots and clean VT teardown.
 | Owner CPU per presented frame | Run 1 | Run 2 |
 |---|---:|---:|
 | Panel-specific stacks, total | 31.11 µs | 29.07 µs |
-| Kernel atomic submit within panel commit | 14.72 µs | 14.72 µs |
-| Userspace atomic submit | 6.34 µs | 4.67 µs |
+| Kernel atomic submit within panel commit | 20.58 µs | 18.54 µs |
+| Userspace atomic submit | 0.48 µs | 0.84 µs |
 | Scanout buffer fill | 8.02 µs | 7.42 µs |
+
+The correction uses perf's recorded execution mode. The earlier decoder
+classified 49 kernel samples in run 1 and 32 in run 2 as userspace
+because their module names fell outside its list. Both profiles reproduced
+the original total panel costs. The mode replay is in
+`~/.local/state/t331/panel-cost-4ru9AuDI/verified.txt`.
 
 No sample resolved to the opacity check. The panel total includes staging
 and other panel frames. Incomplete stacks can undercount a stage. A fresh
