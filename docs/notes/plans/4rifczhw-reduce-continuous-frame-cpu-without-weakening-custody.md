@@ -192,6 +192,33 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, cumulative panel-record comparison.** Test `82dc55ccb` on
+the two physical outputs before deciding whether it ships. It includes
+`f4fb22edb` and also passes prepared and presented content records directly
+to the managed recorder. Custom stdout callbacks still receive those
+lines. Reconstructing 25,440 prepared and 25,440 presented records from
+the last physical campaign matched both the archived bytes and the
+shipping text reducer.
+
+The shipping PGO control rebuilt byte-for-byte at `c1b89e13b`. Across
+six paired single-output VKMS runs, combined CPU fell from 475.01 to
+445.93 µs per presented frame. All six pairs favored the bundle. The
+paired saving was 29.08 µs/frame (95% interval 19.25 to 38.92).
+Whole Session saved 28.55 (18.25 to 38.86), including 27.28 on the
+owner thread. The producer saved 0.53 (−0.88 to 1.94). Mean
+fill-to-presentation p99 increased by 11.33 µs against the 50 µs
+allowance. Every boot retained both content records for all 2,120
+presented generations and all 2,119 predecessor releases, with zero
+missed refresh slots. The estimate covers all four record types together.
+In a separate boot the packaged binary sent 4,240 prepared and presented
+records to the recorder, alongside 4,243 native binding and completion
+records. The two-output comparison is staged at
+`~/.local/state/t331/content-hw-yuvpm596`. It checks all 128 held shades
+in both arms and measures eight balanced pairs against shipping. Its
+18 Session argument, diagnostic and idle-seat checks passed. The
+physical saving remains open. Guest receipts are in
+`~/.local/state/t331/content-records-4F35Q1DT/RESULT.md`.
+
 **December 12, direct capture of native panel records.** Retain
 `f4fb22edb` for a cumulative comparison and keep shipping on master.
 On dual-output hardware the candidate used less combined CPU in all six
