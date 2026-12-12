@@ -192,6 +192,25 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, managed diagnostic I/O qualifies on dual-output hardware.**
+Advance `8463cac53` to integration on master. Across six paired runs,
+Session plus producer CPU fell from 537.13 to 513.01 µs per presented
+frame. All six favored the candidate. The paired saving was 24.12 µs
+(4.49%, 95% interval 9.86 to 38.37). Session CPU fell from 479.64 to
+450.22 µs. Producer CPU rose from 57.49 to 62.79 µs, with a paired
+increase interval of −0.45 to 11.05. Mean paired fill-to-presentation
+p99 rose 1.83 µs against the 50 µs allowance.
+
+Both builds produced matching display CRCs across 128 shades. All twelve
+timed runs presented 2,120 panel images and released 2,119 predecessors
+each, with zero late slots. Each counted window had 79 observations of
+the active panel plane and zero presentations on the idle output.
+Replaying the process-clock bounds and paired intervals from the saved
+runs reproduced the result. The 537.13 control comes from this managed
+console campaign. The earlier 413.94 control used raw console capture.
+This run included no niri arm. Receipts are in
+`~/.local/state/t331/mh-cjtwllb0/result.json`.
+
 **December 11, CPU inside the panel submission.** The saved dual-output
 turn trace reproduces 55.884 owner µs/frame after shell service on each
 of 500 image-ready wakes. It has no samples between the entry and exit
@@ -307,8 +326,7 @@ visible output, rotation with suppression and refusal after file replacement.
 The source pins, inputs, receipts and intervals are in
 `~/.local/state/t331/managed-io-FZ6fAhRi/RESULT.md`.
 
-**Combined managed-session result.** Advance `8463cac53` to dual-output
-hardware qualification. Across six paired 60 Hz VKMS boots per arm, the two
+**Combined managed-session guest result.** Across six paired 60 Hz VKMS boots per arm, the two
 changes together reduced Session plus producer CPU from 567.42 to 528.83 µs
 per presented frame. The paired saving was 38.58 µs (95% interval 23.04 to
 54.13). All six pairs favored the candidate. Session alone saved 37.44
@@ -323,32 +341,18 @@ package checker and an independent replay agreed on the CPU totals. Source
 and binary pins, preflight corrections and all six pairs are in
 `~/.local/state/t331/managed-pair-8UnzxMrJ/RESULT.md`.
 
-The physical comparison needs the managed console destination on both
-arms. Collect the peer journal independently of that console so the
-fill-to-terminal p99 and predecessor-release checks still run. Join the
-structured recorder's bindings to kernel presentations. The shipping
-dual-output hardware baseline remains 413.94 µs/frame combined.
+Both timed arms on physical hardware used the managed Session console.
+The stock panel wrote its own journal and the Session recorder supplied
+the presentation timestamps. An offline replay reproduced all 2,120
+timestamps in an archived capture and refused a missing Session binding
+even when the panel log contained a copy. Runner revisions and replay
+receipts are in `~/.local/state/t331/mio-hw-0xphDeZZ/RESULT.md`.
 
-The physical package is ready in `~/.local/state/t331/mh-cjtwllb0`.
-Both timed arms use the managed Session console. The stock panel writes its
-own journal, and the Session recorder supplies the presentation timestamps.
-The guest produced all 2,120 presentations and 2,119 predecessor releases.
-An offline replay reproduced all 2,120 timestamps in an archived physical
-capture and refused a missing Session binding even when the panel log
-contained a copy. All 14 hardware arms passed launch preflight. The two
-held-shade checks and six paired CPU comparisons await the hardware run.
-Runner revisions and replay receipts are in
-`~/.local/state/t331/mio-hw-0xphDeZZ/RESULT.md`.
-
-On December 12 both physical builds produced identical CRCs for all 128
-steady shades. The first timed control recorded 2,120 presentations and
-2,119 predecessor releases. It lacked a plane sample because its observer
-read debugfs in the host mount namespace, where it was unmounted. Exclude
-that timing from the comparison. The launcher now prepares the reader in
-the same private mount namespace setup used for the shade checks and waits
-for readiness before taking tty4. The two shade checkpoints carry forward.
-All 12 remaining timing arms passed preflight. The original control and
-reader are under `mh-cjtwllb0/attempt-ErBfoKV0-preserved`.
+The first timed control lacked plane samples. Its reader tried to read
+debugfs in the host mount namespace, where it was unmounted. The completed
+comparison excludes that attempt and uses the private mount setup from
+the shade checks. The original control and reader are preserved in
+`~/.local/state/t331/mh-cjtwllb0/attempt-ErBfoKV0-preserved`.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
