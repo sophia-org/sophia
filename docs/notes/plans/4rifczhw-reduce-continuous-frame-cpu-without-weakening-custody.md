@@ -247,13 +247,33 @@ of one instrumented run. Each of the six shipping timing arms emitted one
 native binding row per generation. The cost of those rows alone and the
 cost in an ordinary uninstrumented desktop remain unmeasured.
 
-Use a device-free replay to separate projection construction from evidence
-formatting. Count which head plans, source lists and retirement claims are
-rebuilt as only the panel image changes, including a run with a changing
-second output. Compare any reuse against full construction for each head,
-generation and retirement. Keep equivalent evidence in both arms. Price
-the repeatable work before scheduling another hardware comparison. The
-offline attribution is in `~/.local/state/t331/fb-qspqn9qb/review/shell.py`.
+The device-free replay at `352cc1210` advanced 600 new 1920×24 panel
+images across two logical outputs with two mirror heads each. It ran both
+300 consecutive updates per output and an alternating schedule. Every
+update built one display list, collected zero retained application-surface
+sources, delivered two head plans and bound one retirement claim. The
+list carried the current shell image. Reusing geometry compared equal to
+the full plans on 594 updates. First use and two placement changes on
+each output required six full builds. Both heads got the right pixels,
+the idle frame stayed put and all 600 resources received exact release.
+
+Keep the shipping planner. Across twelve paired release blocks, geometry
+reuse saved 0.21 µs/update with logging disabled on both schedules. With
+identical binding records enabled in both arms the paired savings were
+0.17 µs (95% interval 0.05 to 0.29) on consecutive updates and 0.09 µs
+(−0.03 to 0.22) on alternating updates. Writing the two binding rows
+through the fixture's formatting subscriber cost 4.20 and 4.17 µs/update
+respectively. These figures cover the setter on simulated heads. An
+archived managed desktop session also contained 4,956 binding rows and
+32,795 completion rows across its retained event segments. Their cost
+on the desktop remains unmeasured.
+
+Next, price the actual CLI diagnostic path for bindings and completions
+using the deployed filter and recording settings. Check whether the
+formatter and the diagnostic sink repeat work for the same event. Preserve
+the fields, record order, capture bounds and refusal behavior in any
+comparison. The paired results, oracle, release checks and desktop census
+are in `~/.local/state/t331/plan-replay-eoWbDdDF/`.
 
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
