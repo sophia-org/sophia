@@ -192,6 +192,38 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, direct capture of native panel records.** Candidate
+`f4fb22edb` passes the binding and completion fields directly to the
+managed Session recorder. Each of the two binding sites and the completion
+site constructs a record containing only numbers and flags. The managed
+CLI queues its canonical text once. Arbitrary messages still pass through
+the text reducer. A visible console or a different tracing subscriber
+still receives the original text event.
+
+The candidate reproduced the stored bytes of all 25,440 bindings and
+25,512 completions in the last twelve physical timing runs. A device-free
+test exercised both dispatch paths, maximum-width counters, and the eight
+combinations of completion flags. Both builds used the shipping PGO
+profile and features. The rebuilt control matched the hardware binary
+byte for byte.
+
+In six balanced, single-output VKMS pairs, combined CPU fell from
+477.08 to 462.57 µs per presented frame. All six favored the candidate.
+The paired saving was 14.51 µs/frame (95% interval 1.29 to 27.73).
+Whole Session saved 14.37 (3.23 to 25.51) and its owner thread saved
+16.13 (4.44 to 27.81). Producer CPU was 58.14 versus 58.00.
+Mean paired fill-to-presentation p99 rose 2.50 µs. All twelve runs
+retained the full sequence of 2,120 presentations and 2,119 predecessor
+releases, with zero missed intervals. The last measured physical control
+is 513.42 combined on two outputs. Keep the candidate on its branch
+until the paired hardware comparison establishes its effect there.
+A separate boot counted 4,243 calls to the direct capture function and
+persisted 2,120 bindings plus 2,123 completions. The dual-output launcher
+is `~/.local/state/t331/typed-hw-31g1cm6v/start`. Its two held-shade
+checks and twelve timing runs passed descriptor, argument and seat
+preflight. Guest receipts are in
+`~/.local/state/t331/typed-panel-1GD96ocj/RESULT.md`.
+
 **December 12, diagnostic field matching on the Session owner.** Keep
 the shipping implementation. Candidate `5b21df66b` increased compositor
 CPU in every hardware pair. In two profiles of
