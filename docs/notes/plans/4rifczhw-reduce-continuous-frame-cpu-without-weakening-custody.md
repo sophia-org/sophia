@@ -340,6 +340,16 @@ held-shade checks and six paired CPU comparisons await the hardware run.
 Runner revisions and replay receipts are in
 `~/.local/state/t331/mio-hw-0xphDeZZ/RESULT.md`.
 
+On December 12 both physical builds produced identical CRCs for all 128
+steady shades. The first timed control recorded 2,120 presentations and
+2,119 predecessor releases. It lacked a plane sample because its observer
+read debugfs in the host mount namespace, where it was unmounted. Exclude
+that timing from the comparison. The launcher now prepares the reader in
+the same private mount namespace setup used for the shade checks and waits
+for readiness before taking tty4. The two shade checkpoints carry forward.
+All 12 remaining timing arms passed preflight. The original control and
+reader are under `mh-cjtwllb0/attempt-ErBfoKV0-preserved`.
+
 **December 11, what the two native service calls do.** Across all six
 shipping arms of the two-card comparison, each of 12,720 panel generations
 had one queued head plan, one installation with the same checksum and one
