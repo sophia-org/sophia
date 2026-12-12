@@ -193,7 +193,7 @@ checks and the termination deadline.
 ### Current resumption, shipping mapped-ring hotspots
 
 **December 12, managed diagnostic I/O qualifies on dual-output hardware.**
-Advance `8463cac53` to integration on master. Across six paired runs,
+Master incorporates the changes qualified at `8463cac53`. Across six paired runs,
 Session plus producer CPU fell from 537.13 to 513.01 µs per presented
 frame. All six favored the candidate. The paired saving was 24.12 µs
 (4.49%, 95% interval 9.86 to 38.37). Session CPU fell from 479.64 to

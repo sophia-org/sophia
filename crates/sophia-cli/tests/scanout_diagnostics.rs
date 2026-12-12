@@ -244,6 +244,12 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
             capture_child(&PathBuf::from(std::env::var_os(CHILD_STORE).unwrap()));
             return;
         }
+        Ok("discard") => {
+            init_tracing_with_layer(TraceLevel::Info, scanout_diagnostics::layer()).unwrap();
+            assert!(tracing::enabled!(target: "console_probe", tracing::Level::INFO));
+            tracing::info!(target: "console_probe", field = ?MustNotFormat);
+            return;
+        }
         Ok("formatter") => {
             init_tracing_with_layer(TraceLevel::Info, scanout_diagnostics::layer()).unwrap();
             tracing::info!(target: "unrelated_formatter_target", "{}", FORMATTER_MARKER);
@@ -310,7 +316,24 @@ fn scanout_records_reach_capture_independently_of_console_logging() {
         inspection.health
     );
 
-    let output = child_command("formatter", "info").output().unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        let discarded = child_command("discard", "info")
+            .env("SOPHIA_SESSION_CONSOLE_DISCARDED", "1")
+            .stdout(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            discarded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&discarded.stderr)
+        );
+    }
+
+    let output = child_command("formatter", "info")
+        .env("SOPHIA_SESSION_CONSOLE_DISCARDED", "1")
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "formatter subprocess failed: {}",
