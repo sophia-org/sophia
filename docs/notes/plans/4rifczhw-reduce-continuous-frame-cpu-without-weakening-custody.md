@@ -192,6 +192,37 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 13, matched two-monitor comparison with niri.** Six physical
+blocks exercised all six orders of the historical card-local Sophia host
+(`07dbaeb39`), the shipping CPU-reference host (`82dc55ccb`), and niri.
+Both Sophia timing arms used the same managed launcher and CPU panel peer.
+The changing 1920×24 strip was on the 60 Hz iGPU output, with the Radeon
+output enabled. Each timed arm covered 2,000 presented intervals.
+
+| CPU in µs per presented frame | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Historical card-local Sophia | 483.12 | 63.30 | 546.42 |
+| Shipping Sophia | 425.49 | 64.38 | 489.86 |
+| niri | 281.96 | 34.15 | 316.12 |
+
+Shipping saved 56.56 µs/frame combined against historical Sophia (paired
+95% interval 48.65 to 64.47), with a saving in every block. Mean paired
+Sophia fill-to-terminal p99 fell 6.17 µs. Shipping used 173.75 µs/frame
+more than niri (165.31 to 182.19). The compositor accounts for 143.52
+(134.72 to 152.33) of that difference and the producer for 30.22
+(24.98 to 35.46). Both Sophia shade tables matched across all 128 shades.
+All 20 checkpoints verified, and replay of the 18 timing receipts
+reproduced the result with zero late slots in the counted intervals.
+Evidence is in `~/.local/state/t331/hg-b9wq7cx6/result.json`.
+
+Focus the next attribution on physical compositor CPU. Use the same panel
+and display layout, separate owner, recorder, validation and other thread
+CPU, and compare on-CPU stacks with niri over presented intervals. The
+guest profiles nominate native service after the owner wait and recorder
+work. The matched hardware run establishes the process-level gap but does
+not assign it to either path. This comparison covers the CPU-reference
+panel workload. The live desktop uses the separately built GPU-readback Lom.
+
 **December 13, formatting panel records on the recorder thread.** Candidate
 `4c65f712a` queues a timestamp and the fields of each of the four panel
 records. The recorder formats accepted entries into a reusable string.
