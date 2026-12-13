@@ -192,6 +192,37 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 13, physical compositor profiles.** The same two-monitor CPU
+panel ran in Sophia, niri, niri, Sophia order. All four checkpoint sets
+verified, and replay reproduced the thread accounts over 1,320 or 1,321
+presentations per capture. The uninstrumented compositor gap below remains
+143.52 µs/frame. The profiles locate CPU spent inside each process.
+
+| Thread CPU in µs per presented frame | First capture | Second capture |
+|---|---:|---:|
+| Sophia owner | 294.14 | 295.91 |
+| Sophia diagnostic recorder | 100.06 | 104.33 |
+| Sophia immutable-buffer validation | 33.22 | 31.92 |
+| niri main thread | 273.37 | 279.66 |
+| niri GPU command submission thread (`niri:cs0`) | 29.64 | 38.03 |
+
+The recorder is the first optimization target. In the two captures,
+88 of 251 and 105 of 258 recorder samples passed through the file-open
+and validation helper, and 62 and 53 were writing event data. Both
+compositors also sampled atomic submit on their main thread. Some kernel
+and graphics driver leaves lacked symbols. Thread clocks include that CPU.
+The stacks and thread receipts are in
+`~/.local/state/t331/hp-d3Q57WUU/attribution.json`.
+
+Price a bounded append of **records already queued** against shipping on
+the same filesystem, charging both recorder and emitter CPU. The previous
+ready-segment candidate reused opens but still issued about four writes
+per frame. Compare that candidate as a third arm to isolate the benefit
+of issuing fewer writes. Keep lone records prompt, preserve priority,
+sequence, rotation, quota accounting, file validation and error reporting,
+and check the persisted bytes. Whole-process savings need a separate
+timing comparison.
+
 **December 13, matched two-monitor comparison with niri.** Six physical
 blocks exercised all six orders of the historical card-local Sophia host
 (`07dbaeb39`), the shipping CPU-reference host (`82dc55ccb`), and niri.
