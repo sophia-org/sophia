@@ -192,7 +192,102 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
-#### Implementation plan for all four targets
+#### Five immediate compositor targets
+
+**December 13, paired guest result.** Candidate `724040368` favored
+combined CPU in five of six blocks. Shipping used 445.87 µs/frame and
+the candidate used 437.68, a paired saving of 8.19 (95% interval −6.13
+to 22.51). Session alone saved 7.79 (−7.30 to 22.88). All twelve runs
+replayed the journal exactly, presented 2,120 frames, released 2,119
+predecessors and missed zero measured slots. Mean fill-to-kernel p99
+rose 2.67 µs and fill-to-peer-terminal p99 fell 0.83 µs. The combined
+interval crossed zero. Retain the four commits on
+`perf/t344-five-critical`. The physical gap to niri remains 119.28
+compositor µs/frame and 152.08 combined on this panel workload.
+See `~/.local/state/t331/five-critical-KkxnSvIZ/RESULT.md`.
+
+Resume with the shell owner. Of 2,400 service calls in 600 traced frames,
+600 replied to writes, 600 delivered pending reads, and 1,200 emitted
+neither reply. Match those 1,200 calls to their wake reason and work due
+on entry, including deadlines, revocation and shutdown. Price omitting a
+whole service call only where the owner can prove no work is due and later
+arrivals will wake it. The narrower image-receive shortcut already raised
+combined CPU in both physical pairs. The service-call census is in
+`~/.local/state/t331/shell-pub-2dgL3POf/recount.log`.
+
+The December 13 physical profile covers the merged typed journal. In the
+two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
+33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
+completion and retirement, and 19.07 and 16.02 in the outer wait. The
+journal worker used 68.94 and 63.54 and the validator 32.21 and 33.06.
+Owner rows assign each stack to one category. The timing reference remains
+391.43 compositor µs/frame for Sophia and 272.14 for niri.
+See `~/.local/state/t331/jh-wjnipf7w/`.
+
+1. **Shell transport.** Separate request acceptance and reply publication.
+   Remove redundant work inside the owner visit while preserving fresh
+   custody, immediate replies, FIFO order and backpressure.
+2. **Journal.** Trace records already available at one emitter before
+   grouping handoffs. Preserve individual timestamps, priority, capacity,
+   and the visibility of each accepted record.
+3. **Native scanout.** Use a contiguous copy for tightly packed strips,
+   retain padded-row copying, and remove repeated successful retirement
+   work where the owner sees the same head and generation.
+4. **Owned-ring validation.** Integrate the exact-capacity read from
+   `87b214211` and preserve both generation checks, the exact single read
+   and the private immutable result.
+5. **Owner wait.** Check whether all thirteen stable interests have a
+   backing identity across waits. Group them only when the providers can
+   prove identity across replacement. Transient fences and cards stay on
+   the direct poll. Keep the direct wait if that prerequisite fails.
+
+Screen the qualifying changes together against the shipping journal on
+ext4 using six order-balanced guest pairs, exact releases, byte-for-byte
+journal replay, zero missed measured slots and at most 50 µs mean p99
+growth. A positive lower paired 95% bound on combined CPU savings advances
+the bundle to one two-monitor comparison with the same shipping producer
+and niri. Individual component savings may contribute to that bundle.
+
+**Implementation.** Signed candidate `724040368` combines the exact-size
+ring read, one primary-head lookup at retirement, a contiguous packed
+strip copy and one owner-local pipe wake per drain. External publishers
+still ring independently. All 600 traced completion-reply visits had two
+local writes before the drain. Removing the duplicate saved 0.315 and
+0.333 µs/visit in two component runs. The packed copy saved 0.078 and
+0.031 µs/stage on isolated VKMS dumb mappings; the first interval crossed
+zero and ordinary RAM regressed slightly. Keep it independently revertible.
+
+The writer already grouped 1,999 of 2,000 binding/prepared pairs in a
+traced guest. The completion precedes a separate fallible presentation
+transition; 64 such pairs had an intervening record in 16,960 physical
+generations. Keep both emissions prompt. The full wait group also retains
+its previous disposition: the five missing cross-wait source identities
+have the same provider interfaces as the original census. Keep direct
+polling. The source checks, workload counts and signed candidate details
+are in `~/.local/state/t331/five-critical-KkxnSvIZ/implementation.md`.
+
+**December 13, hotspots after the journal merge.** Two single-head VKMS
+captures of the hardware-qualified executable at `d23ee236c` each covered
+1,268 consecutive presentations. The five largest named costs in µs/frame,
+averaged across the captures, were owner shell transport **76.35**, the
+journal worker **62.76**, owned-ring validation **31.50**, strip staging
+and scanout submission **31.17**, and CPU inside the owner wait **26.63**.
+Another 63.72 of owner work was spread across other or unresolved paths.
+The earlier two-head captures ranked flip completion and retirement ahead
+of the outer wait. The post-merge physical comparison priced Session as
+a whole. The new guest samples locate work and carry no hardware savings claim.
+
+Start inside `ShellFileWire::service`, which accounted for 41.86 and
+42.96 µs/frame of the shell total. Separate request acceptance from later
+reply publication and retain the fresh authority and release checks at
+both boundaries. The next target is the recorder's file operations.
+Locking and file identity checks used an estimated 26.4 and 30.7 µs/frame,
+and writes and flushes used 18.9 and 17.4. Count records already available
+together at the emitter before changing the writer's existing ready batch.
+Both boots completed 2,120 frames and released 2,119 predecessors. The
+first profiled boot missed one measured slot and the second missed none.
+Results and replay are in `~/.local/state/t331/merged-hotspots-R5Sc0mnh/`.
+The completed physical profile is in `~/.local/state/t331/jh-wjnipf7w/`.
 
 **December 13, physical qualification.** Merged the typed journal at
 `cd5ba0bb6` after six balanced hardware blocks on the two-monitor CPU
