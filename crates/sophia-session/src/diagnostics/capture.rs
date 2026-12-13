@@ -13,6 +13,10 @@ use super::storage::Directory;
 use super::{METADATA_LIMIT, SEGMENT_LIMIT, SEGMENTS, Stamp};
 
 mod budget;
+#[cfg(feature = "native-session")]
+mod journal_worker;
+#[cfg(feature = "native-session")]
+mod journal_writer;
 
 use budget::{Admission, NAME_SEGMENT_SHARE, SegmentBudget, budget_name};
 
@@ -31,6 +35,8 @@ struct Sink {
 
 enum Event {
     Line(Stamp, String),
+    #[cfg(feature = "native-session")]
+    Panel(Stamp, super::journal::Panel),
 }
 
 struct IdentityJob(Stamp, &'static str, u64, Option<File>);
@@ -73,21 +79,20 @@ pub fn capture_line(line: &str) -> bool {
 /// binding and completion schemas. Text callers must use capture_line.
 #[cfg(feature = "native-session")]
 pub fn capture_native_panel(record: &sophia_backend_live::NativePanelEvidence) -> bool {
-    capture_fixed_record(record)
+    capture_fixed_record(|| super::journal::Panel::from_native(record))
 }
 
 #[cfg(feature = "native-session")]
 pub(crate) fn capture_content_frame(record: &crate::output::content_frame::ContentFrame) -> bool {
-    capture_fixed_record(record)
+    capture_fixed_record(|| super::journal::Panel::from_content(record))
 }
 
 #[cfg(feature = "native-session")]
-fn capture_fixed_record(record: &impl std::fmt::Display) -> bool {
+fn capture_fixed_record(record: impl FnOnce() -> super::journal::Panel) -> bool {
     let Some(sink) = SINK.get() else {
         return false;
     };
-    let line = record.to_string();
-    send(sink, Event::Line(Stamp::now(), line));
+    send(sink, Event::Panel(Stamp::now(), record()));
     true
 }
 
@@ -145,12 +150,12 @@ fn terminal_record(line: &str) -> bool {
 }
 
 fn send(sink: &Sink, event: Event) {
-    let Event::Line(_, line) = &event;
-    let sender = if identity_record(line) || terminal_record(line) {
-        &sink.priority
-    } else {
-        &sink.sender
+    let urgent = match &event {
+        Event::Line(_, line) => identity_record(line) || terminal_record(line),
+        #[cfg(feature = "native-session")]
+        Event::Panel(_, _) => false,
     };
+    let sender = if urgent { &sink.priority } else { &sink.sender };
     if matches!(
         sender.try_send(event),
         Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
@@ -169,6 +174,10 @@ impl Capture {
         }
         let directory = Directory::open(path, false)?;
         let run = Directory::open(path, false)?;
+        #[cfg(feature = "native-session")]
+        let journal = journal_writer::JournalWriter::start(&directory)?;
+        #[cfg(not(feature = "native-session"))]
+        refuse_binary_run(&directory)?;
         let discarded = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -200,6 +209,19 @@ impl Capture {
         std::thread::Builder::new()
             .name("session-records".into())
             .spawn(move || {
+                #[cfg(feature = "native-session")]
+                if let Some(journal) = journal {
+                    journal_worker::run(
+                        journal,
+                        &directory,
+                        &receiver,
+                        &priority_rx,
+                        &worker_stop,
+                        &discarded,
+                    );
+                    let _ = finished_tx.send(());
+                    return;
+                }
                 let mut sequence = 0u64;
                 let mut rotated = 0u64;
                 let mut errors = 0u64;
@@ -229,6 +251,8 @@ impl Capture {
                                     let identity = identity_record(&line);
                                     (stamp, line, identity)
                                 }
+                                #[cfg(feature = "native-session")]
+                                Event::Panel(stamp, panel) => (stamp, panel.to_string(), false),
                             };
                             let entry = append_event(
                                 &directory,
@@ -301,6 +325,27 @@ impl Capture {
         let _lock = self.run.lock()?;
         self.run.replace(FAILURE_CAUSE, &text)
     }
+}
+
+// Reduced recorders retain their text format and cannot append text to a
+// native recorder's binary run. Inspecting such histories is always supported.
+#[cfg(not(feature = "native-session"))]
+fn refuse_binary_run(directory: &Directory) -> io::Result<()> {
+    use super::journal::{FORMAT_MARKER, segment_name};
+    use rustix::fs::OFlags;
+    let _lock = directory.lock()?;
+    for name in std::iter::once(FORMAT_MARKER.to_owned()).chain((0..SEGMENTS).map(segment_name)) {
+        match directory.file(&name, OFlags::RDONLY) {
+            Ok(_) => return Err(io::Error::other("diagnostic journal already exists")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    directory.file(
+        "events.0.log",
+        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
+    )?;
+    Ok(())
 }
 
 impl Drop for Capture {

@@ -406,7 +406,7 @@ fn typed_panel_and_text_capture_persist_the_same_fields() {
         });
         drop(capture);
         wait_for_stopped_capture(&record.path);
-        let journal = fs::read_to_string(record.path.join("events.0.log")).unwrap();
+        let journal = sophia_session::diagnostics::event_text(&record.path).unwrap();
         let messages: Vec<_> = journal
             .lines()
             .map(|line| line.splitn(4, '\t').nth(3).unwrap())

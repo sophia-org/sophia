@@ -2,6 +2,9 @@
 pub mod application;
 mod capture;
 mod commands;
+mod event_reader;
+mod journal;
+pub use event_reader::event_text;
 mod failure;
 mod input_device;
 mod native_stall;

@@ -70,6 +70,14 @@ pub(super) enum Admission {
 }
 
 impl SegmentBudget {
+    #[cfg(feature = "native-session")]
+    pub(super) fn next_starts_suppression(&self, name: &str) -> bool {
+        self.bytes
+            .get(name)
+            .is_some_and(|spent| *spent >= NAME_SEGMENT_SHARE)
+            && !self.suppressed.contains_key(name)
+    }
+
     /// Whether this entry may be written, charging it when it may.
     pub(super) fn admit(&mut self, name: &str, len: u64) -> Admission {
         if let Some(spent) = self.bytes.get_mut(name) {

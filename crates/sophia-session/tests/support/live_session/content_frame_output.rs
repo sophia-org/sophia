@@ -76,7 +76,7 @@ fn content_frame_records_follow_the_installed_output_owner() {
     let lines = std::mem::take(&mut *LINES.lock().unwrap());
     if direct {
         assert!(lines.is_empty());
-        let journal = fs::read_to_string(record.path.join("events.0.log")).unwrap();
+        let journal = crate::diagnostics::event_text(&record.path).unwrap();
         let rows: Vec<_> = journal
             .lines()
             .map(|s| s.splitn(4, '\t').nth(3).unwrap())
@@ -85,6 +85,11 @@ fn content_frame_records_follow_the_installed_output_owner() {
     } else {
         assert_eq!(lines, [PREPARED, PRESENTED]);
         assert!(!record.path.join("events.0.log").exists());
+        assert!(
+            crate::diagnostics::event_text(&record.path)
+                .unwrap()
+                .is_empty()
+        );
     }
     fs::remove_dir_all(parent).unwrap();
 }

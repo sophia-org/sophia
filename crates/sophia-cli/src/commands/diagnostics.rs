@@ -12,6 +12,18 @@ pub(super) fn try_run(args: &[String]) -> Result<bool, Error> {
     let Some(command) = args.get(1).map(String::as_str) else {
         return Ok(false);
     };
+    if command == "events" {
+        use std::io::Write;
+        let [flag, path] = &args[2..] else {
+            return Err("usage: sophia session events --directory PATH".into());
+        };
+        if flag != "--directory" {
+            return Err("usage: sophia session events --directory PATH".into());
+        }
+        let text = sophia_session::diagnostics::event_text(Path::new(path))?;
+        std::io::stdout().lock().write_all(text.as_bytes())?;
+        return Ok(true);
+    }
     if !matches!(
         command,
         "mark" | "inspect" | "keep" | "list" | "launches" | "stderr" | "cause" | "_supervise"
@@ -97,6 +109,9 @@ pub(super) fn try_run(args: &[String]) -> Result<bool, Error> {
             println!(
                 "Unobserved intervals, discarded records, and rotated history are not proof of inactivity."
             );
+            if result.event_tail_incomplete {
+                println!("event_tail_incomplete=true");
+            }
             for event in result.events {
                 println!("{event}");
             }
