@@ -206,14 +206,21 @@ interval crossed zero. Retain the four commits on
 compositor µs/frame and 152.08 combined on this panel workload.
 See `~/.local/state/t331/five-critical-KkxnSvIZ/RESULT.md`.
 
-Resume with the shell owner. Of 2,400 service calls in 600 traced frames,
-600 replied to writes, 600 delivered pending reads, and 1,200 emitted
-neither reply. Match those 1,200 calls to their wake reason and work due
-on entry, including deadlines, revocation and shutdown. Price omitting a
-whole service call only where the owner can prove no work is due and later
-arrivals will wake it. The narrower image-receive shortcut already raised
-combined CPU in both physical pairs. The service-call census is in
-`~/.local/state/t331/shell-pub-2dgL3POf/recount.log`.
+**December 13, shell visits with no reply.** A ten-second trace of the
+shipping executable on VKMS joined all 2,400 shell service calls to 1,800
+outer waits. Of 1,200 calls with no 9P reply, 600 followed a ready display
+card and fence. The pending read was answered later in the same owner pass.
+Another 589 followed a validator wake, and 11 followed a control-socket
+wake and consumed two notification bytes each. Both groups preceded a
+successful drain of the validator eventfd. All 1,200 calls ran two
+authentication polls and three custody checks apiece. A real-socket test
+revoking the grant after an idle observation confirmed that this visit
+closes the image peer. Keep the regular shell visit on these wakes.
+The narrower image-receive shortcut already raised combined CPU in both
+physical pairs. A possible scheduling change would have to serve pending
+input, revocation and the completion publication in their required order;
+the observed wake reason alone cannot justify it.
+See `~/.local/state/t331/shell-visits-xdTHgLyz/RESULT.md`.
 
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
