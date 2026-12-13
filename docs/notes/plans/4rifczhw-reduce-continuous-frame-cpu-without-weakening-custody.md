@@ -192,6 +192,40 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, keep the owned ring for changing panel images.** Moving a
+new sealed file directly into the production validator removed the
+184,320-byte payload read. It also raised combined producer and validator
+CPU from 22.98 to 139.17 µs per publication in one run and from 23.02 to
+151.38 in the other. Each run had twelve balanced blocks and five
+retained snapshots over two ring slots. The sealed arm filled its backing
+directly and received a free in-process descriptor handoff. Most of its
+extra CPU was on the producer. These component timings cover new images.
+
+In a separate three-thread fixture, returning exclusively owned
+destinations saved 0.73 µs per publication beyond the exact-capacity read
+in one run (95% interval 0.10 to 1.36) and −0.02 in the other (−0.30
+to 0.25). Keep the current allocation and release rules. The
+exact-capacity read saved 0.75 to 1.36 µs per publication across the
+four series. Signed `87b214211` on `perf/t344-exact-payload` carries
+that patch on the current source for a cumulative comparison. Its
+native PGO build completed 2,120 presentations and 2,119 predecessor
+releases in a single-output guest with zero missed measured slots.
+This was a correctness run. The dual-output shipping figure remains
+495.68 µs/frame. Evidence is in
+`~/.local/state/t331/pixel-transfer-hCZU1IqF/RESULT.md`.
+
+**Next owner target.** The shipping owner entered its main wait three
+times per frame over 1,380 guest presentations. It submitted 14, 15 and
+17 descriptors once each per frame. A subsequent one-second trace showed
+three recurring numeric descriptor/event lists, with 13 entries common
+to all three. The 17-entry list also included the DRM card and a sync
+fence. Equal descriptor numbers across frames do not establish object
+identity. Price keeping subscriptions for stable sources across all three
+waits, charging for source replacement and transient fence registration.
+Compare total owner and combined CPU while retaining separate ready events,
+custody checks, deadlines and descriptor lifetimes. There is no measured
+saving from changing the wait yet.
+
 **December 12, keep the shipping recorder.** Two guest profiles of the
 qualified four-record binary put the recorder at 80.3 and 73.1 µs per
 presented frame. In two separate boots, 2,741 and 2,697 of 8,000 records
