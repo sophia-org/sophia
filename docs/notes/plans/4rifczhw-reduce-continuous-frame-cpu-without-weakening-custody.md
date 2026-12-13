@@ -192,6 +192,24 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 13, formatting panel records on the recorder thread.** Candidate
+`4c65f712a` queues a timestamp and the fields of each of the four panel
+records. The recorder formats accepted entries into a reusable string.
+Both versions reproduced all 8,480 archived payloads in sequence and kept
+the timestamps within the emitting calls. Full and disconnected queues
+preserved ordinary and priority admission and the discard counts.
+
+In sixteen paired 60 Hz replays the Session owner saved 6.64 µs/frame
+(95% interval 5.11 to 8.18). The recorder used 2.35 µs/frame more.
+Together they averaged 132.94 µs/frame on shipping and 128.65 on the
+candidate. The combined saving was 4.29 µs/frame (−0.56 to 9.14).
+At 600 Hz the combined saving was 1.84 µs/frame (1.39 to 2.30). These
+replays cover the capture handoff and the recorder's file operations on
+tmpfs. The ordinary-cadence interval crossed zero, so keep the candidate
+on its branch. The shipping two-monitor result remains 495.68 µs/frame
+for the whole Session and producer. Receipts are in
+`~/.local/state/t331/record-handoff-lI4aN8d4/RESULT.md`.
+
 **December 12, the two socket notifications serve different requests.**
 Three traces of the shipping Session each covered 600 single-output VKMS
 presentations. Each contained 600 journal replies and 600 write replies.
