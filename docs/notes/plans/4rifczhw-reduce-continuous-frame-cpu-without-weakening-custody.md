@@ -194,6 +194,24 @@ checks and the termination deadline.
 
 #### Implementation plan for all four targets
 
+**December 13, scanout storage on the panel head.** A private system-memory
+slot exported through udmabuf retained its pixels across 128 shades and
+closed descriptors. A VKMS guest imported the slot and created an XR24
+framebuffer. On the physical iGPU at `0000:16:00.0`, PRIME import succeeded
+and ADDFB2 returned EINVAL. A dumb-buffer control on that same file created
+a 1920×24 XR24 framebuffer with pitch 7,680 and size 184,320. The imported
+slot failed with pitches 7,680 and 8,192, allocations for 24, 32, 64 and
+128 rows, and both implicit and explicit linear layout. Each probe released
+its own resources without changing the displayed framebuffer.
+
+Keep the private immutable snapshot and the existing staging copy on this
+head. The driver-owned dumb mapping has a different lifetime on device loss
+from a retained CPU image. The private host allocation preserves that lifetime
+but cannot reach scanout on the tested head. The probe yields no CPU saving.
+The source and receipts are in
+`~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/{import-layout.c,import-layout.log,slot-vkms.serial}`
+and `~/.local/state/t331/slot-import-J5v4TuFe/`.
+
 Start the recorder comparison first. Build the scanout-report and broker
 fixtures independently against the same pinned control. Design the pixel
 lease alongside them, and integrate it after the scanout result and
