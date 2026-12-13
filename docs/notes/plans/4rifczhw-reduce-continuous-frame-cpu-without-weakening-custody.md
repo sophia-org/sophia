@@ -192,6 +192,90 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+#### Implementation plan for all four targets
+
+Start the recorder comparison first. Build the scanout-report and broker
+fixtures independently against the same pinned control. Design the pixel
+lease alongside them, and integrate it after the scanout result and
+retirement interface settles. Keep each change independently revertible.
+Use the shipping CPU reference of 425.49 compositor and 64.38 producer
+µs/frame (489.86 combined) and the matched niri result of 316.12 combined
+as the baseline for the 1920×24 changing panel on the two-monitor layout.
+
+1. **Qualify recorder segment reuse.** Apply the existing `e3924e635`
+   change alone. Its `Capture` worker handles up to four already-ready
+   records under the directory lock, checks the active segment before
+   reuse, and releases the file and lock before blocking. Run its queue
+   and storage tests, including priority, lone arrival, replacement,
+   rotation, quota, shutdown and concurrent inspection. Compare shipping
+   and candidate in a whole-Session VKMS guest with the diagnostic run
+   directory on ext4. Verify the mount from inside the guest. Use the
+   real panel, WM, recorder and producer with identical managed console
+   settings. Record ready-group sizes in a separate diagnostic boot and
+   remove counters from both timed builds. Check event order, health,
+   CPU and presentation p99. The previous 19.89 µs/frame saving was
+   measured across two fixture threads.
+2. **Reduce Rust moves in native submit and retirement.** Starting at
+   `scanout/rendered_scanout/tracked_submit.rs` and `runtime/reports.rs`,
+   inventory the return fields each caller actually consumes on success,
+   refusal, retry and cleanup. Count the two 2,184-byte copy sites and the
+   545-byte site in the release workload. Prototype a small success outcome
+   carrying the status and identities needed for state transitions. Let
+   callers requiring full detail supply storage for it; preserve existing
+   report-producing entry points. Keep owned framebuffers and fences in
+   their current custody owner. Exercise submit, busy refusal, failed
+   commit, page flip, retirement and teardown with a scripted KMS device.
+   Compare full reports from both paths, exact release counts and release
+   order. Check optimized assembly and CPU of the full submit/retire
+   cycle, including any new allocations, before integrating into Session.
+3. **Drive idle metadata-broker visits from owner readiness.** In
+   `metadata_broker.rs` and `broker_files/service.rs`, expose the broker's
+   current wake/socket interests, registration generation and next
+   deadline to both owner-wait paths. Reuse the existing wrapper pidfd
+   observation. Take the quiet shortcut only when registration is current,
+   there is no staged work or candidate to drain, and the deadline is in
+   the future. Readiness, changed interests, ambiguous waits or missing
+   pidfds go through ordinary service. Keep the fresh process check before
+   servicing work and preserve visit order. Use a protected broker to
+   exercise idle, continuous traffic, simultaneous exit and readable data,
+   expiry without traffic, reconnect with the same fd number, interrupted
+   wait and shutdown. Compare replies and delivery order. Charge the extra
+   outer-wait entries and registration changes as well as the skipped polls.
+4. **Remove the second panel copy with an exclusive scanout lease.** Start
+   with the CPU-reference panel and one supported packed format. Have the
+   DRM owner reserve an offscreen pool slot and hand validation a bounded
+   destination lease. The validation worker copies directly from the ring
+   into that destination, retaining length, extent, generation, format,
+   cancellation and deadline checks. Publish an immutable handle only
+   after validation succeeds. Track immutable consumer leases separately
+   from KMS use; permit another writer only after both have ended. Keep
+   DRM submission and retirement on their existing owner. Use the ordinary
+   owned snapshot and staging path when no eligible slot is free or the CPU
+   mapping, format, pitch or target generation is unsuitable. On late refusal release the
+   reservation and use a still-valid immutable image or perform a fresh
+   validated acquisition; avoid rereading an old ring generation as if
+   its bytes were still current. Test a producer overwriting its slot,
+   retained consumers, two busy destinations, padded rows, cancellation,
+   submit failure, head replacement and unplug during retirement. Check
+   pixels and one release per lease. Price CPU reads from the actual GPU
+   mapping and charge producer, validation and owner together.
+
+**Integration and shipping.** Run the affected crate checks and existing
+workspace gate for each candidate. Compare candidates individually in
+device-free fixtures and whole-Session runs; preserve promising small
+changes for a measured combined build. On hardware, compare shipping and
+the integrated candidate on the pinned two-output layout and producer.
+Use both 128-shade checks, six order-balanced uninstrumented timing pairs,
+2,000 presented intervals per arm, exact releases, zero missed measured
+slots and clean recorder health. Use the existing positive paired 95%
+lower bound for combined CPU savings and at most 50 µs mean paired p99
+growth. If the combined build regresses, remove one change at a time to
+locate the interaction. Include niri in the final matched comparison to
+establish the remaining gap. Merge qualifying changes independently of
+the others; retain the previous installed release for rollback and check
+both heads with the production Lom build before claiming a live-desktop
+benefit.
+
 **December 13, architecture and Rust review of the physical profiles.**
 The first whole-Session comparison remains shipping versus validated
 segment reuse alone (`e3924e635`), with real panel arrivals on ext4.
