@@ -192,6 +192,38 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 13, architecture and Rust review of the physical profiles.**
+The first whole-Session comparison remains shipping versus validated
+segment reuse alone (`e3924e635`), with real panel arrivals on ext4.
+The existing 60 Hz replay saved 19.89 µs/frame across emitter and
+recorder. The incremental interval for grouped writes included zero.
+Measure combined Session and producer CPU, presentation p99 and recorder
+integrity. Keep the producer and the managed console configuration
+identical across arms.
+
+Three follow-ups emerged from independent reviews of the recorder, owner
+and validation paths. The physical samples nominate experiments. They
+also put the smaller Rust changes in perspective.
+
+| Candidate | Evidence | Next discriminator |
+|---|---|---|
+| Smaller return values in native scanout | The shipping executable moved 2,184 bytes at two instructions in tracked submit, one sampled in each run. Both runs also sampled a 545-byte copy at a third instruction. The full set of non-strip owner memcpy/memmove leaves accounts for about 15 µs/frame in each run and includes unrelated sites. | Count calls and identify the fields consumed on successful submit and retirement. Compare a compact outcome plus caller-owned detail with the shipping result in a fake-KMS replay. Preserve framebuffer ownership, error detail and cleanup on every exit. |
+| Idle metadata-broker service driven by readiness | The complete broker poll path accounts for about 10 and 4 µs/frame across the two owner profiles. The outer wait already observes the wrapper's exit. | In a real protected idle-broker fixture, count visits that could be skipped and charge the additional socket and wake interests to the outer wait. Preserve deadlines, subscription replacement, staged work and fresh custody checks. |
+| One fewer panel pixel copy | Of 78 and 77 validator samples, 58 and 56 pass through the 184,320-byte payload read into an owned snapshot. The later framebuffer fill accounts for 24 owner copy samples in each capture, roughly 9 µs/frame. | If pursued, test whether an exclusively leased scanout backing can also serve immutable consumers, charging validation reads from the mapping. Include the previous frame still scanning, two occupied slots, differing pitch and fallback. Generation checks alone do not make producer memory immutable. |
+
+Two smaller Rust ideas were priced directly. The recorder's lock-file
+open and validation accounted for 54 and 68 physical samples. In an
+uncontended ext4 loop, a writer-private lock descriptor with explicit
+unlock and name, inode, ownership, mode and link checks before and after
+each acquisition saved 0.60 µs **per acquisition** on each of two cores.
+An implementation still needs recovery from path replacement and concurrent
+snapshot readers. Preallocating 256 bytes before formatting each fixed
+panel record saved 0.14 and 0.17 µs **per four-record frame** in a local
+format-and-drop replay. Both arms produced the archived bytes for all
+8,480 records. Neither figure is a whole-Session saving. Leave both behind
+the segment-reuse comparison. Recount, disassembly and release probe
+receipts are in `~/.local/state/t331/architecture-review-S3NympGy/`.
+
 **December 13, appending already queued panel records on ext4.** Twelve
 balanced three-arm blocks replayed the same four records per frame at
 60 Hz. The emitter sent two records together twice per frame, using the
