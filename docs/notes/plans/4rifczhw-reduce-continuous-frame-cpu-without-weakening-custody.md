@@ -214,17 +214,43 @@ This was a correctness run. The dual-output shipping figure remains
 495.68 µs/frame. Evidence is in
 `~/.local/state/t331/pixel-transfer-hCZU1IqF/RESULT.md`.
 
-**Next owner target.** The shipping owner entered its main wait three
-times per frame over 1,380 guest presentations. It submitted 14, 15 and
-17 descriptors once each per frame. A subsequent one-second trace showed
-three recurring numeric descriptor/event lists, with 13 entries common
-to all three. The 17-entry list also included the DRM card and a sync
-fence. Equal descriptor numbers across frames do not establish object
-identity. Price keeping subscriptions for stable sources across all three
-waits, charging for source replacement and transient fence registration.
-Compare total owner and combined CPU while retaining separate ready events,
-custody checks, deadlines and descriptor lifetimes. There is no measured
-saving from changing the wait yet.
+**December 12, the cost of the three owner waits.** Over 1,380 guest
+presentations the shipping owner waited on 14, 15 and 17 descriptors once
+each per frame. A second guest boot traced 59, 59 and 60 such waits. All
+13 shared entries stayed quiet during that sample. The DRM card and fresh
+fence appeared only in the longest wait. Two of the five pidfds watched
+the same panel wrapper for separate custody and supervisor observations.
+
+In a device-free replay, updating the whole epoll set cost ten registration
+changes per frame and raised mean owner CPU on both cores. Keeping the
+13 shared entries registered and polling the transient sources directly
+saved 6.80 µs/frame (paired 95% interval 5.14 to 8.45) and 6.51 (4.38
+to 8.65). The direct arm used its existing poll array. A group wake took
+a zero-time sample of the original array to recover simultaneous ready
+and hangup flags. Repeating with separate pidfds for the same live
+wrapper saved 5.98 and 6.55 µs/frame. These are thread CPU costs for
+three simulated waits, including fence replacement. The guest supplied
+the wait sets and the replay used timers for display completion.
+
+The first eight entries with a concrete ownership path were the owner
+eventfd, three server wake pipes, two plain relay sockets and two panel
+custody pidfds. Grouping just these saved 1.61 µs/frame (−0.08 to 3.29)
+and 0.84 (−0.85 to 2.53) in the paced replay. When a relay woke each frame
+and was replaced every eighth frame, rebuilding the group cost 1.01 and
+1.04 µs/frame more than direct polling. Keep the shipping wait. Reopen
+this path if more sources acquire stable identity across waits or a
+workload shows different readiness. The physical baseline remains
+495.68 µs/frame combined. The source census, intervals and guard cases
+are in `~/.local/state/t331/owner-wait-price-n8xPzVcf/RESULT.md`.
+
+The next separable recorder cost is the second metadata lookup on the
+same open event segment. Shipping checks the file's type, ownership, mode
+and link count, then asks the same descriptor for its length to decide
+rotation. The earlier queued-segment candidate also reused metadata but
+changed locking and descriptor lifetime at the same time. Isolate use
+of the length from the checked open for that one append. Test rotation
+at the byte boundary and refusal of invalid files, and count metadata
+calls against shipping before adding it to a cumulative CPU comparison.
 
 **December 12, keep the shipping recorder.** Two guest profiles of the
 qualified four-record binary put the recorder at 80.3 and 73.1 µs per
