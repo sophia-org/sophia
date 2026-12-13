@@ -192,6 +192,42 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, keep the shipping recorder.** Two guest profiles of the
+qualified four-record binary put the recorder at 80.3 and 73.1 µs per
+presented frame. In two separate boots, 2,741 and 2,697 of 8,000 records
+could share an open with an already queued neighbor. The candidate kept
+the directory lock and checked segment for up to four ready records.
+It rechecked the active name, file identity, permissions, links and length
+before appending and released the lock before waiting.
+
+Separate 23-second recorder-thread traces showed opens falling from 8.06
+to 5.12 and lock calls from 4.03 to 2.55 per frame. Both arms still
+issued 4.03 writes per frame. In six uninstrumented guest pairs, combined
+CPU averaged 473.94 µs/frame on shipping and 434.55 on the candidate.
+Five pairs favored reuse. The paired saving of 39.39 had a 95% interval
+of −30.67 to 109.46. The first control cost 612.24 µs/frame and remains
+in the comparison. Mean p99 increased 0.67 µs. All arms completed 2,120
+presentations and 2,119 predecessor releases with zero missed measured
+slots. The change missed its CPU gate. Keep it off the physical and
+deployment paths.
+
+The immutable-buffer validator used 30.0 and 28.0 µs/frame in the two
+guest profiles. Of 26 and 28 stacks in its validation function, 14 and
+25 reached the payload read, and 7 and 2 reached the memset before it.
+The parked `cpu-ring-read` patch `212e2fb15` applies cleanly to master.
+In two device-free repetitions on 184,320-byte panel payloads, its
+exact-capacity read saved 1.15 and 1.13 µs of calling-thread CPU per
+copy, with all 24 pairs favoring it each time. The fixture verified exact
+bytes, excess-capacity bounds and short reads. It omits worker dispatch
+and display. Preserve this candidate for a cumulative comparison. The
+larger remaining cost is the payload read into independently owned memory.
+The shell service also remains visible. Of 58 and 55 owner stacks there,
+18 and 21 ended in a custody check and 10 and 6 in the ring write.
+Prior decisions on caller-fresh checks, image receives and journal flushes
+apply. Timing, traces, exact binary offsets and the patch are under
+`~/.local/state/t331/ready-records-JStoJtlf/`. The previous shipping
+profiles are in `~/.local/state/t331/post-records-stacks-XQpeIEBs/`.
+
 **December 12, cumulative panel records qualified on two monitors.**
 Master incorporates the four-record change at `82dc55ccb`. Across eight
 paired hardware runs, Session plus producer CPU fell from 515.71 to
