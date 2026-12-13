@@ -194,6 +194,78 @@ checks and the termination deadline.
 
 #### Implementation plan for all four targets
 
+**December 13, recorder budget.** The matched two-head gap is 173.75
+µs/presented frame combined, including 143.52 in the compositor. The
+physical profiles attributed 100.06 and 104.33 µs/frame to Session's
+recorder thread. Those totals include work that production must retain.
+Signed diagnostic arm `5b260c894` suppresses only the managed prepared,
+native binding, native completion and presented records. Probe the budget
+on ext4 with the shipping producer, 120 warmup frames and 2,000 measured
+intervals per boot. In calibration, matching each producer submit-to-terminal
+window to its delivered kernel flip reproduced all 2,120 shipping native
+completion timestamps to the microsecond on one CRTC. The peer independently
+reported all 2,119 predecessor releases.
+
+The six paired guest boots per arm measured 488.38 shipping and 371.79
+bypass µs/frame combined. All six favored the bypass, with a paired saving
+of **116.59 µs/frame (95% interval 84.00–149.18)**. The Session accounted
+for 115.78 µs, including 33.91 on its owner. Every boot produced 2,120
+presentations, 2,119 predecessor releases and zero missed measured slots.
+Mean fill-to-kernel p99 rose 10.00 µs; fill-to-peer-terminal p99 fell
+43.33 µs. The two arms each retained 164 other records. Shipping also
+retained 8,483 records in the four families. This exceeded the 40 µs/frame
+investment threshold. The actual production journal must preserve those
+records and earn its own timing result. Pinned inputs and independent replay
+are in `~/.local/state/t331/record-bypass-guest-qldx7Jd6/` and
+`~/.local/state/t331/four-record-ceiling-84CiiaOX/`.
+
+**Production journal, guest qualified.** Signed candidate `d23ee236c`
+carries the four panel records as numbers in the existing bounded queue.
+The recorder persists a single ordered stream of typed panel records and
+reduced text in private versioned segments. It writes records already
+waiting in batches of at most 16. A reader can run
+`sophia session events --directory /absolute/private/run` to export the
+original text and timestamps from either format. Mark, inspect, keep,
+per-name quotas and rotation remain available. Keep produces conventional
+text segments. Strict export refuses damaged records. Inspection can
+report a complete prefix and flag a torn tail after interruption.
+
+Six new order-balanced guest pairs measured **483.24 → 436.23 µs/frame
+combined**, a paired saving of **47.01 (95% interval 18.05–75.98)**, with
+all six pairs favoring the journal. Session fell from **422.55 to 374.33**;
+producer went from **60.70 to 61.90**. The mean paired fill-to-kernel p99
+increased 3.33 µs and fill-to-peer-terminal p99 decreased 4.17 µs.
+Each arm presented 12,720 frames, missed zero measured slots and returned
+12,714 predecessor releases. All 51,882 candidate records round-tripped
+byte for byte from the captured private segments. The initial workspace
+test failed when Codex search indexers exhausted the user's inotify watch
+limit. Releasing a duplicate restored headroom. On the signed candidate
+the default workspace suite passed 6,718 tests and the all-features CLI
+and Session suites passed 1,926. Layout, formatting and targeted Clippy
+passed.
+
+The physical package under `~/.local/state/t331/panel4-hw-740vk2st/`
+compares shipping, this candidate and niri in six balanced blocks after
+the physical shade checks. It uses signed capture reader `c351025` on
+both Sophia arms. The reader materializes typed evidence after shutdown;
+it reproduced the complete joined report from an archived two-head capture
+in both formats. Inputs, CLI arguments and idle-seat preflight passed.
+The physical saving and effect on the niri gap are pending. The desktop
+release continues to use the shipping recorder. Full guest blocks,
+independent decodes and per-arm health are in
+`~/.local/state/t331/record-bypass-guest-qldx7Jd6/PRODUCTION.md`.
+
+**Owner scheduling.** The shipping physical trace counted 3.001 owner
+passes per frame across 10,800 intervals. In 500 detailed cycles the wire
+request, validator and native completion handled separate work. A separate
+guest joined the worker's result publication to the outer wait and to the
+successful dequeue for 599 frames. Only 73 definitely had a result ready
+at entry to the outer receive. Those polls occupied 0.38 µs elapsed per
+frame averaged over all 599. Their entire visit through the next wait
+occupied 16.47 µs/frame and included snapshot settlement and native
+submission. Keep the current scheduling. Blocking-call elapsed time is
+not CPU saved. See `~/.local/state/t331/owner-pass-causality-DY7NFKpb/REPORT.md`.
+
 **December 13, cumulative decision.** Branch `perf/t344-panel-cumulative`
 at signed `964d49d83` combines checked recorder segment reuse, borrowing
 the scanout across validation, and readiness-driven metadata service.
