@@ -194,6 +194,63 @@ checks and the termination deadline.
 
 #### Implementation plan for all four targets
 
+**December 13, cumulative decision.** Branch `perf/t344-panel-cumulative`
+at signed `964d49d83` combines checked recorder segment reuse, borrowing
+the scanout across validation, and readiness-driven metadata service.
+Its device-hidden default workspace gate passed 6,717 tests with 116
+ignored. The fourth proposal failed the physical framebuffer prerequisite
+described below.
+
+In six order-balanced ext4 VKMS pairs the combined build took **535.85**
+µs/presented frame versus **566.78** for its shipping control. The mean
+paired saving was **30.93 µs/frame (95% interval −16.38 to 78.23)**;
+four pairs favored the candidate. Session accounted for 29.15 µs/frame
+of the mean and the producer 1.78. Mean paired p99 grew 5.00 µs. Each
+of the twelve arms produced 2,120 presentations and 2,119 releases with
+zero missed measured intervals and clean recorder health. Builds and guests
+on other cores shared the host during qualification.
+
+Keep the three signed changes on experimental branches. The cumulative
+point estimate favored them, but the interval crossed zero and the
+predeclared timing gate did not qualify a physical campaign. The last
+matched two-head measurement remains **489.86 Sophia / 316.12 niri
+µs/frame combined**. Full paired rows, source and binary pins, checks and
+launch scripts are under `~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/`
+(`combined-result.json`, `combined-source.json`, `combined-gate.log`).
+
+**December 13, individual whole-Session tests.** The recorder test used the
+shipping PGO binary and rebuilt `e3924e635` to its previous binary hash.
+The guest verified ext4 at the recorder directory on every boot. In separate
+diagnostic boots, 32.5% and 40.2% of 8,000 scored events could share a segment
+open. Across six balanced uninstrumented pairs, whole Session plus producer
+changed from 540.18 to 518.88 µs/frame. The paired saving was 21.30 µs/frame
+(95% interval −2.33 to 44.92). Presentation p99 grew 0.50 µs. The recorder
+passed the record-order, storage, cadence and release checks. The interval
+crossed zero. See `~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/RECORDER.md`.
+
+The shipping submit routine executed each of two 2,184-byte copies and one
+545-byte copy 1,200 times in a separate trace. The caller still consumes the
+detailed report. Candidate `a2a86481f` borrows the prepared scanout through
+validation and moves it at submission or refusal. The steady path executed
+one 2,176-byte copy per submit and preserved the scripted full reports.
+Six balanced VKMS pairs measured 512.73 shipping and 523.07 candidate
+µs/frame combined. The paired saving was −10.35 (−40.71 to 20.02); p99
+fell 0.50 µs. Neither standalone candidate met the hardware gate. All 24
+timing boots delivered 2,120 presentations and 2,119 releases and missed
+zero measured slots. The recorder and submit series have separate controls.
+See `~/.local/state/t331/submit-small-ilg1hh0Y/RESULT.md`.
+
+The broker candidate `23da4f0ea` saved 0.53–0.55 µs per quiet owner visit
+in the protected release fixture, including the outer wait entries. Over
+a whole guest boot shipping made 8,668 ordinary broker polls in 8,668 visits.
+The candidate made 1,620 polls in 8,847 visits. These counts came from
+separate instrumented boots. Six uninstrumented paired boots measured
+653.15 shipping and 621.40 candidate µs/frame combined. The paired saving
+was 31.75 (−51.49 to 114.99), with four of six pairs favoring the candidate.
+Mean paired p99 grew 6.00 µs, all releases reconciled and no measured slot
+was missed. Include the candidate in the cumulative guest comparison.
+Receipts are in `~/.local/state/t331/broker-wait-01/broker-result.json`.
+
 **December 13, scanout storage on the panel head.** A private system-memory
 slot exported through udmabuf retained its pixels across 128 shades and
 closed descriptors. A VKMS guest imported the slot and created an XR24
