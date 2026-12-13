@@ -192,6 +192,33 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, use of the recorder's checked segment length.** Shipping
+validates the open event file, then reads metadata from the same
+descriptor again for its length. Candidate `af31f87ab` uses the length
+from validation to decide rotation under the existing directory lock.
+Across 1,380 presentations per recorder trace, metadata calls fell from
+12.10 to 8.07 per frame. Lock and write calls stayed near 4.03 per frame.
+
+Replaying 8,480 real panel records per block on tmpfs, the candidate saved
+1.64 µs of recorder thread CPU per four records (paired 95% interval
+1.49 to 1.79) and 1.67 on another core (1.62 to 1.73). Each of the 24
+pairs per core favored the candidate, with identical output bytes. Both
+arms preserved exact-fit and one-byte-over rotation, and refused files
+with unsafe modes or links. These measurements price the recorder work
+for one panel frame. They exclude producer and display work.
+
+The cumulative candidate `c343e8a73` adds the exact-capacity ring read
+from `87b214211`. In six uninstrumented single-output VKMS pairs, Session
+plus producer averaged 453.61 µs/frame on shipping and 437.73 on the
+candidate. Five pairs favored the candidate. The paired saving was 15.88
+µs/frame (95% interval −3.88 to 35.64). Mean fill-to-presentation p99
+improved by 0.33 µs. Every run completed 2,120 presentations and 2,119
+predecessor releases with zero missed measured slots. The bundle missed
+its whole-workload gate. Preserve both changes on their signed branches
+for a larger cumulative candidate. The last qualified two-monitor result
+remains 495.68 µs/frame combined. Receipts are in
+`~/.local/state/t331/recorder-length-vupajLjd/RESULT.md`.
+
 **December 12, keep the owned ring for changing panel images.** Moving a
 new sealed file directly into the production validator removed the
 184,320-byte payload read. It also raised combined producer and validator
@@ -242,15 +269,6 @@ this path if more sources acquire stable identity across waits or a
 workload shows different readiness. The physical baseline remains
 495.68 µs/frame combined. The source census, intervals and guard cases
 are in `~/.local/state/t331/owner-wait-price-n8xPzVcf/RESULT.md`.
-
-The next separable recorder cost is the second metadata lookup on the
-same open event segment. Shipping checks the file's type, ownership, mode
-and link count, then asks the same descriptor for its length to decide
-rotation. The earlier queued-segment candidate also reused metadata but
-changed locking and descriptor lifetime at the same time. Isolate use
-of the length from the checked open for that one append. Test rotation
-at the byte boundary and refusal of invalid files, and count metadata
-calls against shipping before adding it to a cumulative CPU comparison.
 
 **December 12, keep the shipping recorder.** Two guest profiles of the
 qualified four-record binary put the recorder at 80.3 and 73.1 µs per
