@@ -194,7 +194,24 @@ checks and the termination deadline.
 
 #### Implementation plan for all four targets
 
-**December 13, recorder budget.** The matched two-head gap is 173.75
+**December 13, physical qualification.** Merged the typed journal at
+`cd5ba0bb6` after six balanced hardware blocks on the two-monitor CPU
+panel. Combined CPU fell in all six pairs, from **485.46 to 456.68
+µs/presented frame**, a paired saving of **28.78 µs/frame** (95% interval
+14.52–43.04). Session fell from 423.43 to 391.43. The producer rose from
+62.03 to 65.25, with the paired interval for the increase spanning zero.
+Mean fill-to-terminal p99 fell by 1.83 µs. Both Sophia builds reproduced
+the same 128 distinct steady shades. All twelve Sophia timing runs had
+zero missed measured slots and clean stopped recorder health.
+
+In the same blocks niri used **304.60 µs/frame combined**. The remaining
+paired gap is **152.08 µs/frame** (95% interval 134.19–169.98), down
+from 180.86. Of that gap, 119.28 is compositor CPU and 32.80 is producer
+CPU. Use a profile of the merged compositor to select the next target.
+The physical raw windows, release identities, shade tables and checksummed
+receipts are in `~/.local/state/t331/panel4-hw-740vk2st/`.
+
+**December 13, recorder budget.** The earlier matched two-head gap was 173.75
 µs/presented frame combined, including 143.52 in the compositor. The
 physical profiles attributed 100.06 and 104.33 µs/frame to Session's
 recorder thread. Those totals include work that production must retain.
@@ -244,14 +261,9 @@ the default workspace suite passed 6,718 tests and the all-features CLI
 and Session suites passed 1,926. Layout, formatting and targeted Clippy
 passed.
 
-The physical package under `~/.local/state/t331/panel4-hw-740vk2st/`
-compares shipping, this candidate and niri in six balanced blocks after
-the physical shade checks. It uses signed capture reader `c351025` on
-both Sophia arms. The reader materializes typed evidence after shutdown;
-it reproduced the complete joined report from an archived two-head capture
-in both formats. Inputs, CLI arguments and idle-seat preflight passed.
-The physical saving and effect on the niri gap are pending. The desktop
-release continues to use the shipping recorder. Full guest blocks,
+The physical campaign used signed capture reader `c351025` on both Sophia
+arms. It materialized typed evidence after shutdown and reproduced the
+complete joined report from an archived capture in both formats. Full guest blocks,
 independent decodes and per-arm health are in
 `~/.local/state/t331/record-bypass-guest-qldx7Jd6/PRODUCTION.md`.
 
