@@ -192,6 +192,45 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, the idle Factotum supervisor.** Two guest profiles of the
+shipping panel binary charged the unlock supervision thread 9.82 and 9.49
+µs per presented frame. A separate 23-second trace found 1,146 timed
+waits and 1,146 socket receive calls while the agent was idle. The thread
+also checked its child process 23 times.
+
+Candidate `9bb55281c` lets the owner sleep on the Factotum socket and a
+work notification once the PAM client, protocol pipeline and launch queue
+are quiescent. A new attempt, launch submission, invalidation or sender
+disconnect wakes it. Outstanding reservations, cleanup and PAM work keep
+their bounded progress turns. In the same guest workload, the final
+candidate took 23 scheduled turns and made 23 receive calls across
+1,380 frames. The child checks still ran 23 times. Thread CPU fell from
+8.49 to 0.27 µs/frame in these two instrumented boots.
+
+The WM policy file thread independently took 1,146 turns and made 3,438
+poll calls in each trace. Its idle turn checks custody, revocation and
+staging or authentication progress. Changing that timer requires a wake
+source or deadline for each fact it currently checks.
+
+Across the six paired single-output VKMS comparisons, combined Session and
+producer CPU averaged 444.43 µs/frame on shipping and 442.35 with all
+three changes on `bf984f2ac`, which combines the idle supervisor, checked
+recorder segment length and exact-size ring payload read. The paired saving was 2.08 µs/frame (95%
+interval -10.34 to 14.51), with 3/6 pairs favoring the candidate. Session
+accounted for 3.52 µs/frame of the paired difference and the producer for
+-1.44. Mean fill-to-presentation p99 changed by -1.83 µs. Every boot
+completed 2,120 presentations and 2,119 predecessor releases. All measured
+slots were on time.
+
+Keep the three signed changes available for future comparisons. The
+cumulative candidate missed its guest qualification, so the shipping
+binary remains in place and no two-monitor run was scheduled. Its last
+qualified result is 495.68 µs/frame combined. The shipping profiles point
+back to the Session owner's shell transport. Its poll function appeared in
+58/374 and 55/363 owner samples, with custody liveness in 18 and 21 of
+those and socket messaging in 14 and 10. Receipts are in
+`~/.local/state/t331/idle-workers-21rtrTho/RESULT.md`.
+
 **December 12, use of the recorder's checked segment length.** Shipping
 validates the open event file, then reads metadata from the same
 descriptor again for its length. Candidate `af31f87ab` uses the length
