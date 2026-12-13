@@ -192,6 +192,32 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 12, the two socket notifications serve different requests.**
+Three traces of the shipping Session each covered 600 single-output VKMS
+presentations. Each contained 600 journal replies and 600 write replies.
+No call to shell file service published both. In the trace with 9P tags,
+each 415-byte write received its 11-byte reply in the same call. The
+adjacent 23-byte read waited for a later call to publish its 441-byte
+journal reply. All 599 read replies with a matching request inside the
+window followed this pattern. Keep immediate write acknowledgement.
+
+The local 9P wake pipe received two bytes in separate writes and drained
+both in one read, once per frame. Removing the second write saved 0.33
+and 0.34 µs per sequence in separate thread-CPU replays. SDK candidate
+`f2b5450` saved 0.29 and 0.41 µs per exchange on the same cores when
+replaying the four measured message sizes through the ring. These
+component prices do not change the shipping two-monitor figure of
+495.68 µs/frame combined.
+
+The next target is the handoff from the Session owner to the diagnostic
+recorder. In the two shipping profiles, native completion tracing appeared
+in ten owner samples during retirement in each. Formatting and sending the
+record accounted for eight and nine of those samples. Price the full
+handoff for the four panel records, charging both threads and preserving
+record bytes, priorities and overflow counts. The wire traces, paired
+replays and stack counts are in
+`~/.local/state/t331/owner-wire-oETNAtOD/RESULT.md`.
+
 **December 12, the idle Factotum supervisor.** Two guest profiles of the
 shipping panel binary charged the unlock supervision thread 9.82 and 9.49
 µs per presented frame. A separate 23-second trace found 1,146 timed
