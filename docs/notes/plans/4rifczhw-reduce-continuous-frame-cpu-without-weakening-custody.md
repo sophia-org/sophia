@@ -192,6 +192,37 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+**December 13, appending already queued panel records on ext4.** Twelve
+balanced three-arm blocks replayed the same four records per frame at
+60 Hz. The emitter sent two records together twice per frame, using the
+same queues and two pinned threads in every arm. Each process wrote to a
+fresh directory on the filesystem that holds the physical panel receipts.
+
+| CPU in µs per replayed frame | Emitter | Recorder | Sum |
+|---|---:|---:|---:|
+| Shipping | 31.38 | 119.40 | 150.78 |
+| Reuse validated open segment for ready records (`e3924e635`) | 30.25 | 100.64 | 130.89 |
+| Open reuse and a two-record vectored append | 29.71 | 94.50 | 124.21 |
+
+Open reuse saved 19.89 µs/frame against shipping (paired 95% interval
+11.38 to 28.40) and won all twelve blocks. Grouped writes saved 26.58
+against shipping (15.78 to 37.38). Their incremental saving over reuse
+was 6.69 (−2.19 to 15.56), below the predeclared criterion to advance.
+In a separate 60-frame trace, shipping and reuse each issued 240 writes
+to the segment. The grouped arm issued 120 vectored writes. Every timed
+pair found a partner under the scripted delivery schedule. Real Session
+arrival timing can reduce this opportunity.
+
+All three arms persisted identical bytes for an 8,480-record fixed-stamp
+replay. Thirty fixture tests passed, including short writes crossing a
+record boundary, quota, rotation and file validation. Keep grouped writes
+as a fixture experiment. The remaining question for open reuse alone is
+whether its saving survives real Session arrivals and whole-process CPU
+accounting on ext4. The prior six-pair whole-Session guest interval
+included zero. Keep the shipping recorder pending that evidence. The
+fixture, criteria, results and trace counts are in
+`~/.local/state/t331/append-ext4-IHtCYFva/`.
+
 **December 13, physical compositor profiles.** The same two-monitor CPU
 panel ran in Sophia, niri, niri, Sophia order. All four checkpoint sets
 verified, and replay reproduced the thread accounts over 1,320 or 1,321
