@@ -39,6 +39,27 @@ impl Directory {
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         )?);
+        Self::from_fd(path, fd)
+    }
+
+    /// Open an explicitly selected run without following a link in any component.
+    pub fn open_existing_run(path: &Path) -> io::Result<Self> {
+        use std::path::Component;
+        if !path.is_absolute() || path == Path::new("/") {
+            return Err(invalid("expected an absolute diagnostic run directory"));
+        }
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut fd = open("/", flags, Mode::empty())?;
+        for component in path.components().skip(1) {
+            let Component::Normal(name) = component else {
+                return Err(invalid("invalid diagnostic directory path"));
+            };
+            fd = openat(&fd, name, flags, Mode::empty())?;
+        }
+        Self::from_fd(path, File::from(fd))
+    }
+
+    fn from_fd(path: &Path, fd: File) -> io::Result<Self> {
         let metadata = fd.metadata()?;
         if metadata.uid() != rustix::process::getuid().as_raw() || metadata.mode() & 0o077 != 0 {
             return Err(invalid(
@@ -79,6 +100,25 @@ impl Directory {
             ));
         }
         Ok(file)
+    }
+
+    #[cfg(feature = "native-session")]
+    pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        if !token(from) || !token(to) {
+            return Err(invalid("invalid diagnostic filename"));
+        }
+        Ok(rustix::fs::renameat(&self.fd, from, &self.fd, to)?)
+    }
+
+    pub fn stat(&self, name: &str) -> io::Result<rustix::fs::Stat> {
+        if !token(name) {
+            return Err(invalid("invalid diagnostic filename"));
+        }
+        Ok(rustix::fs::statat(
+            &self.fd,
+            name,
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+        )?)
     }
 
     pub fn lock(&self) -> io::Result<File> {
