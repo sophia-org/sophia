@@ -302,6 +302,26 @@ A trial merge with `724040368` has no source conflicts. A single
 comparison of those changes together would test their cumulative effect.
 See `~/.local/state/t331/journal-append-yt98TH1e/RESULT.md`.
 
+**December 13, cumulative journal and compositor result.** Commit `6f81a614b`
+combines the journal metadata checks from `569a747c3` with the owned-ring
+read, primary-head retirement lookup, packed strip copy and owner-local
+wake changes from `724040368`. The benchmark producer was identical in
+both arms.
+
+Across six ext4 VKMS pairs, shipping and candidate Session CPU were
+374.61 and 374.38 µs/frame. Combined CPU was 433.67 and 435.63.
+The candidate used 1.97 µs/frame more on average (95% interval
+−9.31 to 13.25) and less combined CPU in three of six pairs. Each run
+presented 2,120 generations, retired 2,119 predecessors and replayed its
+journal exactly. Every measured interval occupied one slot.
+On the non-owner Session threads together, the paired saving was
+6.32 (1.24 to 11.39) µs/frame. The owner used 6.09 more on average, with a
+paired interval spanning zero. These process and thread clocks cannot
+assign the difference to a particular worker or source change.
+Retain the candidate on its experimental branch. The result falls short
+of the physical comparison criteria.
+See `~/.local/state/t331/cumulative-panel-IbTB1MT3/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
