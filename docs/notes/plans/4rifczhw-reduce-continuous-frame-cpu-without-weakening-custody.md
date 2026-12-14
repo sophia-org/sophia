@@ -322,6 +322,33 @@ Retain the candidate on its experimental branch. The result falls short
 of the physical comparison criteria.
 See `~/.local/state/t331/cumulative-panel-IbTB1MT3/RESULT.md`.
 
+**December 13, snapshot rollback and shell service.** Keep the exclusive
+lock on ordinary journal appends. On ext4, an unlocked writer appended
+one complete row of a two-row batch before a scripted storage failure.
+The existing live exporter returned that row. The writer then rolled
+back both records and a second export omitted it. With the shipping
+lock, the first reader waited and both exports agreed. A reader also
+waited through rotation and refused a lock replaced while it waited.
+If the recorder exited before rollback, the next export included the
+complete prefix. Three device-free runs reproduced each outcome.
+
+In the two physical profiles, visible `ShellFileWire::service` stacks
+accounted for 41.19 and 36.62 owner µs/frame. Input service accounted for
+11.44 and 13.73, direct authentication for 11.82 and 10.68, and the
+publication flush for 6.86 and 5.34. In a separate VKMS trace, all 600
+second visits in a two-visit pass sent the pending read reply. They
+already skipped the image receive and retained fresh custody checks.
+Keep both service opportunities.
+
+Follow the validated panel image from the worker to the backend's strip
+buffer. The existing generation trace establishes two copies with
+different lifetimes. Determine whether the worker can fill a backend-owned
+buffer while preserving the immutable image for composition fallback and
+other consumers. Account for output changes, row pitch, mapping cost and
+retirement before a native comparison. This study produced no new frame
+timing. See `~/.local/state/t331/journal-snapshot-7xFRJQ13/RESULT.md`
+and `~/.local/state/t331/panel-generation-4XRGghR1/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
