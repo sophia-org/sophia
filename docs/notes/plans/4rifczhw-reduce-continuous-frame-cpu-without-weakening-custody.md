@@ -275,6 +275,33 @@ segment replacement. Any candidate must retain consistent snapshots and
 refuse changed names, permissions, links and unconfirmed tails.
 See `~/.local/state/t331/productive-shell-tkSmzX8u/RESULT.md`.
 
+**December 13, journal append and snapshot.** Changing only the Rust
+filename representation gave inconsistent savings. Requesting the fields
+used by the identity and size checks with Linux statx cut writer CPU by
+0.85 and 0.95 µs per uncontended append on two cores. With a decoded
+snapshot every 128 appends the savings were 0.91 and 0.97. The archive
+of the earlier guest contained 5,892 distinct lock acquisitions covering
+the four panel records across 2,000 measured generations.
+
+Signed candidate `569a747c3` preserves both lock-name checks, the active
+segment checks, no-follow/no-automount lookup and the existing statat
+fallback. While an independent reader held the lock, the writer accepted
+the unchanged files and refused replacements, added links, changed
+permissions and a changed segment length. The production fixture passed
+both normally and with statx returning ENOSYS.
+
+Six balanced VKMS pairs measured 383.83 versus 372.77 Session
+µs/frame and 443.51 versus 432.93 combined. The paired
+combined saving was 10.58 µs/frame (95% interval -8.00 to
+29.16). All twelve runs replayed their journals exactly, with
+2,120 presentations and 2,119 predecessor releases per run. There were
+0 missed measured slots across all runs.
+Keep the candidate on its experimental branch. The guest comparison
+fell short of the physical qualification criteria.
+A trial merge with `724040368` has no source conflicts. A single
+comparison of those changes together would test their cumulative effect.
+See `~/.local/state/t331/journal-append-yt98TH1e/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
