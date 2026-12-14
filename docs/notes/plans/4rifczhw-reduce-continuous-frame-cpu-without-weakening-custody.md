@@ -232,12 +232,25 @@ compiled to the same memcpy call. Streaming stores cost 4.10–4.41 µs
 extra per packed strip in two VKMS boots. The physical profile already
 shows vectorized libc moves directly below the panel fill. Precomputing
 journal schema lengths saved 11 ns per corpus frame across four records.
-Native batch admission deserves a closer allocation count. Borrowing its
-existing output map saved 31–32 ns per modeled two-output membership
-query. The full path also constructs facts for every logical output.
-Measure that whole operation, including mirrors and refused batches,
-before assigning it a frame saving.
+Borrowing the existing output map saved 31–32 ns per modeled two-output
+membership query.
 See `~/.local/state/t331/completion-visit-PdAHT9AN/RESULT.md`.
+
+**December 13, native admission in the shipping executable.** In two
+two-output guest boots, all 191 observed admissions for a retained panel
+frame made 36 allocator calls requesting 10,136 bytes. Eight calls per
+visit returned directly to the frame-batch validator. Both boots presented
+all 600 generations on output 2. Across the two physical profiles, the
+entire admission function appeared in 16/796 and 20/745 owner samples,
+about 6.10 and 7.63 µs per presented frame including its callees.
+
+The December 11 candidate `29f4cef53` already limited state collection
+to submitted outputs. Replaying all twelve hardware checkpoints reproduced
+its paired combined saving of −10.27 µs/frame (95% interval −21.41 to
++0.88). Keep the shipping implementation. The next owner investigation
+is CPU inside productive shell request and reply service, preserving
+cancellation, fresh custody checks and the post-publication flush.
+See `~/.local/state/t331/admission-count-vMKAJB3S/RESULT.md`.
 
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
