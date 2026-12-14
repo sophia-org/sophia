@@ -222,6 +222,23 @@ input, revocation and the completion publication in their required order;
 the observed wake reason alone cannot justify it.
 See `~/.local/state/t331/shell-visits-xdTHgLyz/RESULT.md`.
 
+**December 13, shell order and Rust specialization.** A real 9P socket
+fixture showed that moving publication ahead of an already queued flush
+consumed an event the shipping order retained. A saved quiet observation
+also needed the post-publication flush. Keep both ordering points.
+
+On the pinned Rust compiler, a fixed strip size and an ordinary AVX2 loop
+compiled to the same memcpy call. Streaming stores cost 4.10–4.41 µs
+extra per packed strip in two VKMS boots. The physical profile already
+shows vectorized libc moves directly below the panel fill. Precomputing
+journal schema lengths saved 11 ns per corpus frame across four records.
+Native batch admission deserves a closer allocation count. Borrowing its
+existing output map saved 31–32 ns per modeled two-output membership
+query. The full path also constructs facts for every logical output.
+Measure that whole operation, including mirrors and refused batches,
+before assigning it a frame saving.
+See `~/.local/state/t331/completion-visit-PdAHT9AN/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
