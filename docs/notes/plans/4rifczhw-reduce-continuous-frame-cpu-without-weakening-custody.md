@@ -349,6 +349,31 @@ retirement before a native comparison. This study produced no new frame
 timing. See `~/.local/state/t331/journal-snapshot-7xFRJQ13/RESULT.md`
 and `~/.local/state/t331/panel-generation-4XRGghR1/RESULT.md`.
 
+**December 13, validated panel storage on both physical cards.** The
+two-copy path validates in private RAM and writes the strip to a dumb
+framebuffer. Direct validation in the existing dumb mapping took
+18,624 µs/strip on the Radeon and 1,127 on the iGPU. Aligned AVX2
+streaming reads brought those costs down to 297 and 32 µs. Both still
+exceeded the paired two-copy controls. The same ordinary mapped scan had
+saved about 4 µs in VKMS.
+
+Both AMD cards registered a private XR24 framebuffer in GPU-accessible
+system memory (GTT). Reading the panel into this buffer and validating
+it there saved **11.62 and 12.13 µs/strip on the Radeon**, and **7.79
+and 8.10 on the iGPU**, across two offscreen comparisons. Each compared
+the same 184,320-byte input against RAM validation plus a dumb-buffer
+copy on that card. The shipping panel benchmark updates one head.
+These component timings establish a candidate for a display trial.
+
+The first display trial should test whether the retired GTT buffer
+remains cheap to validate after actual scanout. Verify the held shades
+on each target and retain a CPU reader through the next flip. If both
+pool slots are held, the next frame must be able to compose without
+waiting for a slot. A separate guest fixture exercised that ownership
+case, row padding and target replacement. Physical flip, refusal and
+whole-Session CPU remain open. See
+`~/.local/state/t331/validated-stage-mk56s6r1/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
