@@ -252,6 +252,29 @@ is CPU inside productive shell request and reply service, preserving
 cancellation, fresh custody checks and the post-publication flush.
 See `~/.local/state/t331/admission-count-vMKAJB3S/RESULT.md`.
 
+**December 13, productive shell exchange.** Signed candidate
+`eec38009c` reused the checked submit record and encoded the submission
+receipt only when publishing it. In a real revision 13 shell export the
+commit and pending read required three allocations, down from five. For
+the accepting visit and the later reply together, the paired CPU savings
+on two cores were 0.030 and 0.009 µs/exchange. Only the first interval
+excluded zero. The fixture supplied the completion records between visits.
+
+Six balanced VKMS pairs priced Session at 385.94 µs/frame on shipping and
+396.97 on the candidate. Combined CPU went from 446.61 to
+458.57. The candidate used 11.96 µs/frame more on average
+(95% interval -19.91 to 43.83). Every run replayed its journal exactly,
+presented 2,120 frames and retired 2,119 predecessors.
+The guest result falls short of physical qualification. Keep the candidate
+on its experimental branch.
+The next target is the journal worker. On the two shipping hardware
+profiles, file locking and identity checks accounted for 40.93 and
+32.63 µs/frame, and writing or flushing the segment for 17.67 and 21.04.
+Price the uncontended append alongside a concurrent snapshot and lock or
+segment replacement. Any candidate must retain consistent snapshots and
+refuse changed names, permissions, links and unconfirmed tails.
+See `~/.local/state/t331/productive-shell-tkSmzX8u/RESULT.md`.
+
 The December 13 physical profile covers the merged typed journal. In the
 two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
 33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
