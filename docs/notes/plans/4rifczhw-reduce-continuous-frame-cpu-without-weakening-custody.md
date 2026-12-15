@@ -194,6 +194,59 @@ checks and the termination deadline.
 
 #### Five immediate compositor targets
 
+**December 14, flight recorder experiment.** The prior guest control
+omitted four records. This trial retained the same four numeric schemas
+in a separate 4 MiB memory file. Six order-balanced pairs compared two
+modes of one release build on VKMS with an ext4 journal. Each boot had
+120 warmup frames and 2,000 measured intervals. Values are CPU µs per
+presented frame except for the two p99 durations in µs. The paired
+intervals use Student's t with five degrees of freedom.
+
+| Metric | Full | Flight | Paired saving | 95% interval |
+|---|---:|---:|---:|---:|
+| Compositor with witness | 410.16 | 337.86 | +72.30 | 55.03 to 89.58 |
+| Owner | 302.54 | 279.36 | +23.18 | 7.37 to 38.99 |
+| Producer | 60.61 | 57.81 | +2.80 | -2.29 to 7.89 |
+| Combined | 470.78 | 395.67 | +75.10 | 53.50 to 96.70 |
+| Fill to kernel p99 | 16561.33 | 16571.33 | -10.00 | -14.04 to -5.96 |
+| Fill to terminal p99 | 16755.00 | 16718.33 | +36.67 | -35.05 to 108.38 |
+
+The flight totals include 2.69 µs/frame from the witness. We charged its
+entire process CPU through the durable snapshot, including startup. This
+excludes its final health write and exit. Full and flight independently
+replayed every journal row and every frame row against the CLI. The
+producer and kernel event stream accounted for 2,120 presentations and
+2,119 predecessor releases per boot, with no measured misses. This
+screen used the earlier partial PGO training input. The final branch
+also restricts the witness fallback wait, handles a damaged marker,
+hardens live descriptor opens and allows validation without recording.
+The timed guest binary predates these follow-ups.
+
+Keep full as the default. A managed native run can select
+`--frame-history=flight` with a discarded console. The separate sequence
+covers the latest 32,000 frame records. An owner crash closes a socket,
+allowing the read-only witness to save the published suffix. It cannot
+survive machine loss or simultaneous loss of both processes. A later
+mark replaces the previous frozen suffix. Ordinary records, including
+incident labels, retain their original journal and retention rules.
+Use `sophia session events --directory /absolute/private/run --frames`
+for the frame stream. Inspection orders the streams by boot clock.
+A kept incident exports canonical rows with checksums and omits the
+live process reference. Minimal mode omits these four records and is
+only a bounded diagnostic control.
+
+The next decision needs the dual-output hardware comparison. Use all
+six orders of full, flight and niri with an additional minimal control
+in each block. Compare the external refresh sequence against every
+counted kernel timestamp on full and flight. Minimal can associate
+producer terminals with nearby refreshes but cannot establish the native
+frame binding. Exclude it from qualification. Require both 128-shade
+checks, all releases, no missed measured slots, a positive lower bound
+for combined CPU savings, lower mean compositor CPU and at most 50 µs
+mean growth for either p99. The 119.28 µs/frame physical compositor
+gap remains the reference pending those results. Evidence is under
+`~/.local/state/t331/flight-91SWW8Py/`.
+
 **December 13, paired guest result.** Candidate `724040368` favored
 combined CPU in five of six blocks. Shipping used 445.87 µs/frame and
 the candidate used 437.68, a paired saving of 8.19 (95% interval −6.13

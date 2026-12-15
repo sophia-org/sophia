@@ -26,7 +26,12 @@ pub const DIAGNOSTIC_RECORD_MAX_BYTES: usize = 4096;
 static SINK: OnceLock<Sink> = OnceLock::new();
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
+use super::flight::FrameHistory;
 struct Sink {
+    #[cfg(feature = "native-session")]
+    history: FrameHistory,
+    #[cfg(feature = "native-session")]
+    recorder: Option<super::flight::Recorder>,
     sender: SyncSender<Event>,
     priority: SyncSender<Event>,
     identities: SyncSender<IdentityJob>,
@@ -42,6 +47,8 @@ enum Event {
 struct IdentityJob(Stamp, &'static str, u64, Option<File>);
 
 pub struct Capture {
+    #[cfg(feature = "native-session")]
+    _witness: Option<super::flight::Witness>,
     stop: Arc<AtomicBool>,
     finished: mpsc::Receiver<()>,
     /// The run's directory, for its failure cause.
@@ -92,7 +99,15 @@ fn capture_fixed_record(record: impl FnOnce() -> super::journal::Panel) -> bool 
     let Some(sink) = SINK.get() else {
         return false;
     };
-    send(sink, Event::Panel(Stamp::now(), record()));
+    match sink.history {
+        FrameHistory::Full => send(sink, Event::Panel(Stamp::now(), record())),
+        FrameHistory::Minimal => (),
+        FrameHistory::Flight => {
+            if !sink.recorder.as_ref().is_some_and(|r| r.publish(record())) {
+                sink.discarded.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
     true
 }
 
@@ -166,6 +181,16 @@ fn send(sink: &Sink, event: Event) {
 
 impl Capture {
     pub fn start(path: &Path) -> io::Result<Self> {
+        Self::start_with_history(path, FrameHistory::Full, Path::new("/proc/self/exe"))
+    }
+
+    pub fn start_with_history(
+        path: &Path,
+        history: FrameHistory,
+        witness_exe: &Path,
+    ) -> io::Result<Self> {
+        #[cfg(not(feature = "native-session"))]
+        let _ = (history, witness_exe);
         let _install = INSTALL_LOCK
             .lock()
             .map_err(|_| io::Error::other("capture installation lock poisoned"))?;
@@ -178,6 +203,28 @@ impl Capture {
         let journal = journal_writer::JournalWriter::start(&directory)?;
         #[cfg(not(feature = "native-session"))]
         refuse_binary_run(&directory)?;
+        #[cfg(feature = "native-session")]
+        let (recorder, witness) = {
+            if history != FrameHistory::Full && journal.is_none() {
+                return Err(io::Error::other(
+                    "frame history requires a fresh native journal",
+                ));
+            }
+            if history == FrameHistory::Flight {
+                let recorder = super::flight::Recorder::new()?;
+                let witness = super::flight::Witness::start(path, &recorder, witness_exe)?;
+                (Some(recorder), Some(witness))
+            } else {
+                if history == FrameHistory::Minimal {
+                    let _lock = run.lock()?;
+                    run.replace(
+                        "flight.health",
+                        "schema=1 status=minimal published=0 retained=0\n",
+                    )?;
+                }
+                (None, None)
+            }
+        };
         let discarded = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -199,6 +246,10 @@ impl Capture {
         })?;
         let (finished_tx, finished) = mpsc::channel();
         SINK.set(Sink {
+            #[cfg(feature = "native-session")]
+            history,
+            #[cfg(feature = "native-session")]
+            recorder,
             sender,
             priority: priority_tx,
             identities: identity_tx,
@@ -304,6 +355,8 @@ impl Capture {
                 let _ = finished_tx.send(());
             })?;
         Ok(Self {
+            #[cfg(feature = "native-session")]
+            _witness: witness,
             stop,
             finished,
             run,

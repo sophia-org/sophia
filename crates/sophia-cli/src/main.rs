@@ -19,7 +19,38 @@ fn session_stderr(line: &str) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    use sophia_session::diagnostics::FrameHistory;
+    #[cfg(feature = "native-session-base")]
+    if args == ["_frame-witness"] {
+        return Ok(sophia_session::diagnostics::witness_main()?);
+    }
+    let mut history = FrameHistory::Full;
+    if args.first().is_some_and(|s| s == "session")
+        && args.get(1).is_some_and(|s| s == "run")
+        && let Some(index) = args.iter().position(|s| s.starts_with("--frame-history="))
+    {
+        history = match args.remove(index).as_str() {
+            "--frame-history=full" => FrameHistory::Full,
+            #[cfg(feature = "native-session-base")]
+            "--frame-history=flight" => FrameHistory::Flight,
+            #[cfg(feature = "native-session-base")]
+            "--frame-history=minimal"
+                if args.iter().any(|s| s.starts_with("--max-runtime-ms=")) =>
+            {
+                FrameHistory::Minimal
+            }
+            _ => return Err("unsupported frame history mode for this run".into()),
+        };
+        if args.iter().any(|a| {
+            a.starts_with("--frame-history=")
+                || a.split('=').next().is_some_and(|k| k.contains("-proof"))
+        }) || !args.iter().any(|a| a == "--session-mode=normal")
+            || !args.iter().any(|a| a == "--native-scanout")
+        {
+            return Err("frame history requires a single mode and a normal native run".into());
+        }
+    }
     let verbose = args.iter().any(|arg| arg == "-v" || arg == "--verbose");
     let level = if verbose {
         TraceLevel::Debug
@@ -71,18 +102,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         capture_path
     };
-    let capture =
-        capture_path
+    let capture = if is_run && history != FrameHistory::Full {
+        if !tracing::dispatcher::get_default(sophia_runtime::tracing_console_discarded) {
+            return Err("frame history requires managed discarded console".into());
+        }
+        let path = capture_path
             .as_deref()
-            .and_then(
-                |path| match sophia_session::diagnostics::Capture::start(path) {
-                    Ok(capture) => Some(capture),
-                    Err(error) => {
-                        eprintln!("session diagnostics unavailable: {error}");
-                        None
-                    }
-                },
-            );
+            .ok_or("frame history requires a managed diagnostic directory")?;
+        Some(sophia_session::diagnostics::Capture::start_with_history(
+            path,
+            history,
+            std::path::Path::new("/proc/self/exe"),
+        )?)
+    } else {
+        capture_path.as_deref().and_then(|path| {
+            match sophia_session::diagnostics::Capture::start(path) {
+                Ok(capture) => Some(capture),
+                Err(error) => {
+                    eprintln!("session diagnostics unavailable: {error}");
+                    None
+                }
+            }
+        })
+    };
     let application_capture = if ordinary && capture.is_some() {
         capture_path.as_deref().and_then(|path| {
             match sophia_session::diagnostics::application::ApplicationCapture::start(path)
