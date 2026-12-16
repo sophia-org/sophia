@@ -87,6 +87,7 @@ FILE_TESTS += portal_requester_transfer_test
 FILE_TESTS += portal_requester_upload_test
 ifeq ($(shell uname -s),Linux)
 FILE_TESTS += descriptor_kernel_test descriptor_lifecycle_test descriptor_custody_test
+FILE_TESTS += local_transport_test
 $(BUILD)/desktop_connection_test: WRAPS = -Wl,--wrap=getsockopt
 endif
 $(BUILD)/shell_image_test: LDLIBS += -pthread
@@ -130,6 +131,9 @@ check-generator:
 	python3 -B tools/generate_wm_rows.py --check
 	cd tools && python3 -B test_generate_wm_rows.py
 check: check-spec check-files
+
+$(BUILD)/local_peer: src/tests/local_peer.c $(BUILD)/libsophia-9p.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ -o $@
 
 install: all
 	install -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)

@@ -1,14 +1,14 @@
-tree ba09a132be951c5b672b0df66bfa10c21e86eca8
-parent 606d31fc140d23d8275f039e319da41fd7189865
-author Mason Green <mason@greenm01.net> 1797428586 -0500
-committer Mason Green <mason@greenm01.net> 1797428586 -0500
+tree 821e215e64f430ca20cd1f06148a1c9fadeb7dc1
+parent 28a622b7ee3fb994f2089e5c35676c444b904133
+author Mason Green <mason@greenm01.net> 1797434219 -0500
+committer Mason Green <mason@greenm01.net> 1797434219 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKVahsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJiUwD/azfemynTDN1NYE40j6bH
- T++vEIXgc/UkMy+/eCG/KTMA/09Nra0N2mftl+wq2qqsjJCWTxAVXI03A6Nx46En
- bbwA
- =hJaP
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKraxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJwwgEAr8+KjNRsnIzCdmZKSySC
+ flMEQhWHVJpdoR9O32RUbScA/iF1DGa3B9VqBA5dkd2iTS+F2UvowS9uXOhrVL89
+ mmAI
+ =jfM8
  -----END PGP SIGNATURE-----
 
-Provision scoped observer grants on the private issuer channel
+Drive the isolated local 9P switch with the standalone C client

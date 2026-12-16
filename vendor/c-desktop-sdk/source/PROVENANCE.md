@@ -1,5 +1,13 @@
 # Extraction and contract provenance
 
+## Local observer transport trial, 2026-12-16
+
+Sophia commit `6d96cdd53937945134850713a530457d9ab48ff4` supplies
+`spec/local-9p-transport-trial.md`, `spec/sophia-local-transport-v1.kdl`
+and `spec/transport-v1.txt`. SHA256SUMS covers all three. The trial
+reuses the existing queue layout and conditional wake. Panel v1 keeps
+its own 48-byte records. See API-PARITY.md for the two SDK entry points.
+
 ## Complete-write SFT transport, 2026-11-06
 
 The optional `frame-submit` contract is copied verbatim from signed Sophia

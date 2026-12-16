@@ -4,6 +4,8 @@
 mod git_tree;
 #[path = "../src/rust_desktop_sdk.rs"]
 mod rust_desktop_sdk;
+#[path = "../src/sdk_import.rs"]
+mod sdk_import;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +52,7 @@ fn scratch() -> (Scratch, PathBuf) {
         .unwrap();
     }
     for (_, authoritative) in rust_desktop_sdk::CONTRACTS {
+        std::fs::create_dir_all(root.0.join(authoritative).parent().unwrap()).unwrap();
         std::fs::copy(repo().join(authoritative), root.0.join(authoritative)).unwrap();
     }
     (root, snapshot)
@@ -73,7 +76,7 @@ fn the_committed_snapshot_verifies() {
     // `run` also builds and tests the snapshot, and `vendor` needs a signed
     // SDK checkout; the gate and the operator run those, not this test.
     let _ = rust_desktop_sdk::run;
-    let _ = rust_desktop_sdk::vendor;
+    let _ = sdk_import::Sdk::vendor;
     assert!(rust_desktop_sdk::verify(&repo().join("vendor/rust-desktop-sdk"), &repo()).is_ok());
     let (root, snapshot) = scratch();
     assert!(rust_desktop_sdk::verify(&snapshot, &root.0).is_ok());
@@ -144,7 +147,7 @@ fn bad_identities_and_entries_are_refused() {
 #[test]
 fn drift_in_every_contract_pair_and_an_unrecorded_digest_are_refused() {
     // Every pair, including owned-ring's contract, schema and corpus, gets a drift control.
-    assert_eq!(rust_desktop_sdk::CONTRACTS.len(), 23);
+    assert_eq!(rust_desktop_sdk::CONTRACTS.len(), 26);
     for (_, authoritative) in rust_desktop_sdk::CONTRACTS {
         let (root, snapshot) = scratch();
         std::fs::write(root.0.join(authoritative), b"changed contract").unwrap();
@@ -221,7 +224,9 @@ fn installing_the_pinned_revision_reproduces_the_committed_snapshot() {
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(snapshot.join("manifest.json")).unwrap()).unwrap();
     let revision = manifest["revision"].as_str().unwrap().to_owned();
-    rust_desktop_sdk::install(&root.0, &stage, &raw, &revision).unwrap();
+    rust_desktop_sdk::SDK
+        .install(&root.0, &stage, &raw, &revision)
+        .unwrap();
     for name in ["manifest.json", "upstream.commit"] {
         assert_eq!(
             std::fs::read(snapshot.join(name)).unwrap(),
@@ -241,7 +246,11 @@ fn a_stage_that_fails_verification_leaves_the_pin_untouched() {
     std::fs::write(stage.join("source/README.md"), b"not the SDK").unwrap();
     let raw = std::fs::read(snapshot.join("upstream.commit")).unwrap();
     let revision = "0".repeat(40);
-    assert!(rust_desktop_sdk::install(&root.0, &stage, &raw, &revision).is_err());
+    assert!(
+        rust_desktop_sdk::SDK
+            .install(&root.0, &stage, &raw, &revision)
+            .is_err()
+    );
     assert_eq!(
         std::fs::read(snapshot.join("manifest.json")).unwrap(),
         before
@@ -253,15 +262,12 @@ fn a_stage_that_fails_verification_leaves_the_pin_untouched() {
 fn nested_sdk_work_uses_the_selected_cargo_target() {
     let source = Path::new("/readonly/source");
     assert_eq!(
-        rust_desktop_sdk::target_root(source, Some(std::ffi::OsStr::new("/private/build"))),
+        sdk_import::target_root(source, Some(std::ffi::OsStr::new("/private/build"))),
         Path::new("/private/build")
     );
     assert_eq!(
-        rust_desktop_sdk::target_root(source, Some(std::ffi::OsStr::new("relative-build"))),
+        sdk_import::target_root(source, Some(std::ffi::OsStr::new("relative-build"))),
         source.join("relative-build")
     );
-    assert_eq!(
-        rust_desktop_sdk::target_root(source, None),
-        source.join("target")
-    );
+    assert_eq!(sdk_import::target_root(source, None), source.join("target"));
 }

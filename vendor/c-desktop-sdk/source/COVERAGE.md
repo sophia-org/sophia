@@ -1,5 +1,12 @@
 # Desktop SDK coverage
 
+## Local observer transport trial, 2026-12-16
+
+`make check` exercises the fixed Ready vector, truncations, mutations,
+descriptor count and alias rejection. Build `build/local_peer` to run
+against the inspection fixture in Sophia. The peer needs an admitted
+stream, bound side channel and event offset. The trial adds no listener.
+
 The [ISB-only update](API-PARITY.md#isb-only-resource-apis-2026-10-18)
 supersedes historical shell/lock byte-upload coverage below. Current coverage
 includes local refusal without ticket spending, sealed-image adapters, native

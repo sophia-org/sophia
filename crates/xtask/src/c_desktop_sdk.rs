@@ -1,17 +1,11 @@
 //! Verify the immutable C SDK snapshot before compiling its source.
-use std::collections::BTreeMap;
+use crate::sdk_import::{Manifest, Sdk};
 use std::path::{Component, Path};
-
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    schema: u32,
-    repository: String,
-    revision: String,
-    files: BTreeMap<String, String>,
-}
+pub const SDK: Sdk = Sdk {
+    repository: "https://github.com/sophia-org/sophia-desktop-sdk-c",
+    directory: "c-desktop-sdk",
+    verify,
+};
 
 pub fn run(repo: &Path) -> Result<Vec<String>, String> {
     let revision = verify(&repo.join("vendor/c-desktop-sdk"), repo)?;
@@ -24,7 +18,7 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
     let bytes = read(&snapshot.join("manifest.json"))?;
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if manifest.schema != 1
-        || manifest.repository != "https://github.com/sophia-org/sophia-desktop-sdk-c"
+        || manifest.repository != SDK.repository
         || !hex(&manifest.revision, 40)
         || manifest.files.is_empty()
     {
@@ -80,6 +74,18 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
             "docs/sophia-image-channel.md",
         ),
         ("spec/sophia-control-ring.md", "docs/sophia-control-ring.md"),
+        (
+            "spec/local-9p-transport-trial.md",
+            "docs/local-9p-transport-trial.md",
+        ),
+        (
+            "spec/sophia-local-transport-v1.kdl",
+            "protocol/sophia-local-transport-v1.kdl",
+        ),
+        (
+            "spec/transport-v1.txt",
+            "crates/sophia-9p/tests/support/transport-v1.txt",
+        ),
         (
             "spec/sophia-control-ring-v1.kdl",
             "protocol/sophia-control-ring-v1.kdl",

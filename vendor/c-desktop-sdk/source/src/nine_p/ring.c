@@ -65,6 +65,59 @@ int p9_ring_connect(struct sophia_9p_ring *r, int fd)
     r->reader = map;
     return 0;
 }
+/* The kernel installs each right before the packet can be validated. */
+int p9_ring_ready(int sock, const uint8_t *expected, size_t size, int own,
+                  struct sophia_9p_ring *queues)
+{
+    uint8_t payload[72] = { 0 };
+    volatile unsigned mismatch = 0;
+    size_t index;
+    struct stat a, b;
+    struct iovec iov = { payload, size };
+    union { struct cmsghdr align; char bytes[256]; } control;
+    struct msghdr msg = { 0 };
+    struct cmsghdr *h;
+    ssize_t n;
+    int fd = -1, valid;
+    if (size > sizeof payload) return -1;
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control.bytes;
+    msg.msg_controllen = sizeof control.bytes;
+    n = recvmsg(sock, &msg, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+    if (n < 0)
+        return errno == EAGAIN || errno == EINTR ? 0 : -1;
+    for (index = 0; index < size; index++)
+        mismatch |= payload[index] ^ expected[index];
+    valid = n == (ssize_t)size && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) && !mismatch;
+    for (h = CMSG_FIRSTHDR(&msg); h; h = CMSG_NXTHDR(&msg, h)) {
+        size_t length = h->cmsg_len - CMSG_LEN(0), at;
+        int rights = h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS;
+        /* SCM_PIDFD also installs a descriptor, even though we refuse the packet. */
+        if (!rights || length != sizeof(int))
+            valid = 0;
+        if (rights || (h->cmsg_level == SOL_SOCKET && h->cmsg_type == 4)) {
+            for (at = 0; at + sizeof(int) <= length; at += sizeof(int)) {
+                int next;
+                memcpy(&next, CMSG_DATA(h) + at, sizeof next);
+                if (fd < 0)
+                    fd = next;
+                else {
+                    valid = 0;
+                    close(next);
+                }
+            }
+        }
+    }
+    if (fd < 0)
+        return -1;
+    if (own >= 0 && (fstat(own, &a) < 0 || fstat(fd, &b) < 0 ||
+                     (a.st_dev == b.st_dev && a.st_ino == b.st_ino)))
+        valid = 0;
+    valid = valid && p9_ring_connect(queues, fd) == 0;
+    close(fd);
+    return valid ? 1 : -1;
+}
 void p9_ring_close(struct sophia_9p_ring *r)
 {
     if (r->reader)

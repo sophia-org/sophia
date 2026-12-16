@@ -3,6 +3,8 @@
 mod c_desktop_sdk;
 #[path = "../src/git_tree.rs"]
 mod git_tree;
+#[path = "../src/sdk_import.rs"]
+mod sdk_import;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -18,6 +20,7 @@ impl Drop for Scratch {
 
 #[test]
 fn pinned_source_and_contract_are_both_required() {
+    let _ = sdk_import::Sdk::vendor;
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(c_desktop_sdk::run(&repo).is_ok());
     let root = Scratch(std::env::temp_dir().join(format!(
@@ -136,6 +139,9 @@ fn pinned_source_and_contract_are_both_required() {
         "protocol/golden/sophia-frame-transactions-v1.tsv".to_owned(),
         "docs/sophia-image-channel.md".to_owned(),
         "docs/sophia-control-ring.md".to_owned(),
+        "docs/local-9p-transport-trial.md".to_owned(),
+        "protocol/sophia-local-transport-v1.kdl".to_owned(),
+        "crates/sophia-9p/tests/support/transport-v1.txt".to_owned(),
         "protocol/sophia-control-ring-v1.kdl".to_owned(),
         "docs/sophia-owned-ring.md".to_owned(),
         "protocol/sophia-owned-ring-v1.kdl".to_owned(),

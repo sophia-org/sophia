@@ -3,6 +3,15 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+// Only the non-image trial has a per-visit cap. Unused private bytes
+// already removed from a queue consume no further fragment credit.
+const VISIT: u8 = 4;
+struct Credit {
+    input: AtomicU8,
+    output: AtomicU8,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Notification {
@@ -19,6 +28,7 @@ pub struct RingStream {
     ready: std::os::fd::OwnedFd,
     fragment: Box<[u8; SLOT_BYTES]>,
     remaining: std::ops::Range<usize>,
+    credit: Option<Credit>,
 }
 
 impl RingStream {
@@ -34,7 +44,17 @@ impl RingStream {
             )?,
             fragment: Box::new([0; SLOT_BYTES]),
             remaining: 0..0,
+            credit: None,
         })
+    }
+
+    pub fn local(endpoint: Endpoint, bell: UnixStream) -> io::Result<Self> {
+        let mut stream = Self::new(endpoint, bell, Notification::WaitingPeer)?;
+        stream.credit = Some(Credit {
+            input: AtomicU8::new(VISIT),
+            output: AtomicU8::new(VISIT),
+        });
+        Ok(stream)
     }
 
     /// When true, service the connection immediately. Otherwise the reactor
@@ -88,6 +108,10 @@ impl RingStream {
 
     pub fn begin_service(&self) {
         self.endpoint.disarm();
+        if let Some(c) = &self.credit {
+            c.input.store(VISIT, Ordering::Relaxed);
+            c.output.store(VISIT, Ordering::Relaxed);
+        }
     }
 
     fn notify(&mut self, waiting: bool) -> io::Result<()> {
@@ -115,8 +139,20 @@ impl AsFd for RingStream {
 
 impl Write for RingStream {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let bytes = if let Some(c) = &mut self.credit {
+            let limit = usize::from(*c.output.get_mut()) * SLOT_BYTES;
+            if limit == 0 && !bytes.is_empty() {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            &bytes[..bytes.len().min(limit)]
+        } else {
+            bytes
+        };
         let (written, waiting) = self.endpoint.push_bytes(bytes)?;
         if written != 0 {
+            if let Some(c) = &mut self.credit {
+                *c.output.get_mut() -= written.div_ceil(SLOT_BYTES) as u8;
+            }
             self.notify(waiting)?;
         }
         Ok(written)
@@ -136,12 +172,23 @@ impl Read for RingStream {
                 if popped == super::SLOTS {
                     break;
                 }
+                if let Some(c) = &mut self.credit
+                    && *c.input.get_mut() == 0
+                {
+                    if count == 0 {
+                        return Err(io::ErrorKind::WouldBlock.into());
+                    }
+                    break;
+                }
                 let n = match self.endpoint.next_len() {
                     Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock && count != 0 => break,
                     Err(e) => return Err(e),
                 };
                 popped += 1;
+                if let Some(c) = &mut self.credit {
+                    *c.input.get_mut() -= 1;
+                }
                 if n <= bytes.len() - count {
                     waiting |= self.endpoint.take_slot(&mut bytes[count..count + n]);
                     count += n;

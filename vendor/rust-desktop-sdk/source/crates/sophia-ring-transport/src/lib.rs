@@ -241,6 +241,7 @@ impl Endpoint {
 mod stream;
 pub use stream::{Notification, RingStream};
 
+pub mod local;
 pub mod packet;
 mod rights;
 #[path = "../tests/support/validation.rs"]

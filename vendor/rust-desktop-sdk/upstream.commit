@@ -1,14 +1,14 @@
-tree 2785c0b066b1c10968eb995e347586c4534ba1c3
-parent dc7c3b5b88f5dbd417baae9b53974833ea634c27
-author Mason Green <mason@greenm01.net> 1797428585 -0500
-committer Mason Green <mason@greenm01.net> 1797428585 -0500
+tree af3adc7c4987eb344390966e2c54a22d7fd8ef6c
+parent fb8cae4b1123b6c80c315eb4e983c3d12c9cc3e5
+author Mason Green <mason@greenm01.net> 1797434213 -0500
+committer Mason Green <mason@greenm01.net> 1797434213 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKVaRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLfbgD/VE9rplKGfmK2/IYLyO5p
- XX6vwyZ7y4gV0rVvrPBghwMBAJAEB3lGQtpWz8PDz/qede2HZCitfvw0taJCdSkO
- Af0E
- =QpEA
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKrZRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJ2bgD+Kykr/Rx7OjYIosO01tWy
+ 1hRubewEgci0Z0Hm7XCLbbIBAIRjTnjJf5mWdl9UpCuz/JTByOLtu2uhxCoX6dD3
+ O4IP
+ =+s2B
  -----END PGP SIGNATURE-----
 
-Provision scoped observer grants on the private issuer channel
+Exercise a bounded non-image 9P cutover on the shared Rust transport

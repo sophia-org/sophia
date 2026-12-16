@@ -46,50 +46,6 @@ static void packet(uint8_t b[48], const char *magic, const struct sophia_or_iden
     sf_put(b + 32, i->ring, 8);
     sf_put(b + 40, i->ring_generation, 8);
 }
-/* The kernel installs each right before the packet can be validated. */
-static int receive_ready(int sock, const uint8_t expected[48], struct sophia_9p_ring *queues)
-{
-    uint8_t payload[48];
-    struct iovec iov = { payload, sizeof payload };
-    union { struct cmsghdr align; char bytes[256]; } control;
-    struct msghdr msg = { 0 };
-    struct cmsghdr *h;
-    ssize_t n;
-    int fd = -1, valid;
-    msg.msg_iov = &iov;
-    msg.msg_iovlen = 1;
-    msg.msg_control = control.bytes;
-    msg.msg_controllen = sizeof control.bytes;
-    n = recvmsg(sock, &msg, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
-    if (n < 0)
-        return errno == EAGAIN || errno == EINTR ? 0 : -1;
-    valid = n == sizeof payload && !(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) &&
-            !memcmp(payload, expected, sizeof payload);
-    for (h = CMSG_FIRSTHDR(&msg); h; h = CMSG_NXTHDR(&msg, h)) {
-        size_t length = h->cmsg_len - CMSG_LEN(0), at;
-        int rights = h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS;
-        /* SCM_PIDFD also installs a descriptor, even though we refuse the packet. */
-        if (!rights || length != sizeof(int))
-            valid = 0;
-        if (rights || (h->cmsg_level == SOL_SOCKET && h->cmsg_type == 4)) {
-            for (at = 0; at + sizeof(int) <= length; at += sizeof(int)) {
-                int next;
-                memcpy(&next, CMSG_DATA(h) + at, sizeof next);
-                if (fd < 0)
-                    fd = next;
-                else {
-                    valid = 0;
-                    close(next);
-                }
-            }
-        }
-    }
-    if (fd < 0)
-        return -1;
-    valid = valid && p9_ring_connect(queues, fd) == 0;
-    close(fd);
-    return valid ? 1 : -1;
-}
 static int current(const struct sophia_ss_image *img, uint64_t now)
 {
     const struct sophia_or_identity *a = &img->control.identity, *b = &img->ring.registration.identity;
@@ -122,7 +78,7 @@ int ss_control_side(struct sophia_ss_image *img, short *events, uint64_t now)
     }
     if (c->phase == RECEIVE && (*events & POLLIN)) {
         packet(b, "Q1RD", &c->identity);
-        r = receive_ready(sock, b, &c->queues);
+        r = p9_ring_ready(sock, b, sizeof b, -1, &c->queues);
         if (r < 0)
             return SOPHIA_9P_INVALID;
         *events &= (short)~POLLIN;

@@ -26,6 +26,7 @@ mod output_file_native_proof;
 mod output_file_performance;
 mod output_unplug;
 mod rust_desktop_sdk;
+mod sdk_import;
 mod xterm_pointer_oracle;
 mod xtest_selection;
 
@@ -55,9 +56,12 @@ fn run(arguments: &[String]) -> Result<(), String> {
         }
         Some("context") => context::run(&workspace_root()?, &arguments[1..]).map(print_lines),
         Some("check") => check::run(&workspace_root()?, &arguments[1..]).map(print_lines),
-        Some("vendor-rust-desktop-sdk") => {
-            rust_desktop_sdk::vendor(&workspace_root()?, &arguments[1..]).map(print_lines)
-        }
+        Some("vendor-rust-desktop-sdk") => rust_desktop_sdk::SDK
+            .vendor(&workspace_root()?, &arguments[1..])
+            .map(print_lines),
+        Some("vendor-c-desktop-sdk") => c_desktop_sdk::SDK
+            .vendor(&workspace_root()?, &arguments[1..])
+            .map(print_lines),
         Some("profile") => run_profile(&arguments[1..]),
         Some("conformance") => run_conformance(&arguments[1..]),
         // Compatibility aliases for callers introduced before grouping.
@@ -294,8 +298,9 @@ usage: cargo xtask <command>
       candidate once. Builds must finish before measurement starts.
 
   vendor-rust-desktop-sdk SDK_CHECKOUT REVISION
-      Replace the vendored Rust desktop SDK with a signed revision, offline; the
-      new snapshot must verify before the old one is replaced.
+  vendor-c-desktop-sdk SDK_CHECKOUT REVISION
+      Verify the signed revision and its contracts offline before replacing
+      the corresponding desktop SDK snapshot.
 
   check native-protocol-family --output=/NEW/DIR --target-dir=/OWNED/TARGET
         [--timeout=3600]

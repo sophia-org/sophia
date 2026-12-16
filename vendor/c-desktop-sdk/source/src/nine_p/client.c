@@ -157,9 +157,12 @@ static int sendable(const struct sophia_9p_client *c, const struct sophia_9p_slo
     return s->state == P9_QUEUED && (!c->barrier_serial || s->serial <= c->barrier_serial ||
                                      s->serial == c->confirm_serial);
 }
-static int output(struct sophia_9p_client *c, size_t budget)
+static int output(struct sophia_9p_client *c, size_t budget, int limited)
 {
     unsigned calls;
+    unsigned remaining = 4;
+    (void)limited;
+    (void)remaining;
     for (calls = 0; calls < 32 && budget; calls++) {
         size_t i, best = 2 * c->capacity, amount;
         uint64_t serial = UINT64_MAX;
@@ -177,9 +180,15 @@ static int output(struct sophia_9p_client *c, size_t budget)
         if (amount > budget)
             amount = budget;
 #if SOPHIA_CONTROL_RING
-        if (c->ring)
+        if (c->ring) {
+            if (limited && !remaining)
+                break;
+            if (limited && amount > remaining * 4096u)
+                amount = remaining * 4096u;
             n = p9_ring_send(c->ring, c->fd, p9_data(c, best) + s->sent, amount);
-        else
+            if (limited && n > 0)
+                remaining -= ((unsigned)n + 4095) / 4096;
+        } else
 #endif
             n = send(c->fd, p9_data(c, best) + s->sent, amount, MSG_DONTWAIT | MSG_NOSIGNAL);
         if (n < 0) {
@@ -215,13 +224,19 @@ static int closed_status(const struct sophia_9p_client *c)
 }
 int sophia_9p_service(struct sophia_9p_client *c, size_t budget)
 {
+    return p9_service_visit(c, budget, 0);
+}
+int p9_service_visit(struct sophia_9p_client *c, size_t budget, int limited)
+{
     unsigned calls;
+    unsigned remaining = 4;
+    (void)remaining;
     int r;
     if (!c)
         return SOPHIA_9P_ARGUMENT;
     if (c->terminal)
         return closed_status(c);
-    r = output(c, budget);
+    r = output(c, budget, limited);
     if (r)
         return r;
     for (calls = 0; calls < 32 && budget; calls++) {
@@ -234,9 +249,14 @@ int sophia_9p_service(struct sophia_9p_client *c, size_t budget)
         if (c->barrier_serial && !c->ring && c->slots[c->barrier_slot].state == P9_DONE)
             break;
 #if SOPHIA_CONTROL_RING
-        if (c->ring)
+        if (c->ring) {
+            uint64_t head = c->ring->head;
+            if (limited && !remaining && c->ring->start == c->ring->end)
+                break;
             n = p9_ring_recv(c->ring, c->fd, c->rx + c->rx_used, amount);
-        else
+            if (limited && head != c->ring->head)
+                remaining--;
+        } else
 #endif
             n = recv(c->fd, c->rx + c->rx_used, amount, MSG_DONTWAIT);
         if (n < 0) {

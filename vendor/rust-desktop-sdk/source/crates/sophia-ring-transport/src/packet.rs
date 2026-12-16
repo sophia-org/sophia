@@ -32,22 +32,25 @@ impl Direction {
         Ok(bytes)
     }
     pub fn send(self, socket: BorrowedFd<'_>, identity: [u64; 5], file: &File) -> io::Result<()> {
-        let data = self.packet(identity)?;
-        let rights = [file.as_fd()];
-        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        if !control.push(SendAncillaryMessage::ScmRights(&rights)) {
-            return Err(super::invalid());
-        }
-        match sendmsg(
-            socket,
-            &[IoSlice::new(&data)],
-            &mut control,
-            SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
-        )? {
-            BYTES => Ok(()),
-            _ => Err(io::ErrorKind::WriteZero.into()),
-        }
+        send_file(socket, &self.packet(identity)?, file)
+    }
+}
+
+pub(crate) fn send_file(socket: BorrowedFd<'_>, data: &[u8], file: &File) -> io::Result<()> {
+    let rights = [file.as_fd()];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if !control.push(SendAncillaryMessage::ScmRights(&rights)) {
+        return Err(super::invalid());
+    }
+    match sendmsg(
+        socket,
+        &[IoSlice::new(data)],
+        &mut control,
+        SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
+    )? {
+        n if n == data.len() => Ok(()),
+        _ => Err(io::ErrorKind::WriteZero.into()),
     }
 }
 

@@ -1,0 +1,19 @@
+// Isolated observer trial. Existing panel v1 uses its own binding and packets.
+protocol "sophia_local_transport_v1" api-version=1 byte-order="little" {
+    discovery "transport-ring-v1" offset=0 count=72 deadline-ms=2000
+    packet "Prepare" magic="T1PR" bytes=72 rights=0
+    packet "Offer" magic="T1OF" bytes=72 rights=1
+    packet "Ready" magic="T1RD" bytes=72 rights=1
+    header {
+        field "total_bytes" type="u32" offset=0 value=72
+        field "magic" type="ascii" offset=4 bytes=4
+        field "connection_generation" type="u64" offset=8 nonzero=#true
+        field "grant_generation" type="u64" offset=16 nonzero=#true
+        field "channel_generation" type="u64" offset=24 nonzero=#true
+        field "switch_generation" type="u64" offset=32 nonzero=#true
+        field "challenge" type="opaque" offset=40 bytes=32
+    }
+    mapping layout="sophia_control_ring_v1" bytes=66048
+    cutover barrier-offset=1 barrier-byte="R" first-request="Tclunk" first-fid="discovery"
+    limits pairs-per-connection=1 pairs-per-grant=8 pairs-per-session=32 fragments-per-turn-per-direction=4
+}

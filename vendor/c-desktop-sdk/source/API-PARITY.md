@@ -1,5 +1,31 @@
 # C and Rust SDK API parity
 
+## Local observer transport trial, 2026-12-16
+
+The Rust and C peers start from fb8cae4 and 28a622b. On Linux with
+compatible atomics the caller supplies one authorized role stream and
+a dedicated, prebound descriptor channel. No discovery runs at login.
+Each SDK checks the live process and socket types. The role owner must
+establish that the channel belongs to this admission before handoff.
+
+Rust takes an OwnedFd in `Pipeline::discover_local_transport`. Poll the
+pipeline and `local_transport_source` with `control_interest` until
+`control_deadline` clears. C takes ownership of the side fd in
+`sophia_9p_local_begin`. Keep the zeroed local state at a stable address,
+drive `sophia_9p_local_service` with monotonic milliseconds and poll
+both interests until the absolute deadline or readiness. Keep servicing
+the local state after selection. End it before closing the borrowed
+stream. Drain ordinary completions in both loops. Use the active query
+only after confirmation. No role acquires image access through this API.
+
+A missing discovery file and a clean preparation refusal preserve
+the same socket. A failed exchange after sending a descriptor ends the
+connection. Never replay a request automatically. The Linux conformance
+peer exercises a pending event read, flush, repeated snapshot reads,
+foreign names, clean refusals and revocation. These tests use inherited
+fixture channels. Real admission, performance and release parity remain
+separate gates.
+
 ## Optional complete-write SFT transport, 2026-11-06
 
 Paired bases: Rust `fd9330b64fb415dab8daacb769bcca835b546661`,

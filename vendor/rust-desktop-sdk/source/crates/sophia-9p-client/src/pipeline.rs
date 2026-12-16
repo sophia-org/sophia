@@ -784,12 +784,23 @@ impl Pipeline {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
+        if let Some(end) = self.control_deadline()
+            && _now.unwrap_or_else(Instant::now) >= end
+        {
+            return Err(self.poison(PipelineError::Timeout));
+        }
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
         if let Some(ring) = &self.ring {
             if budget.read_calls > 0
                 && budget.read_bytes > 0
-                && !ring
-                    .prepare_wait(true, self.control_writable())
-                    .map_err(io_err)?
+                && !match ring.prepare_wait(true, self.control_writable()) {
+                    Ok(ready) => ready,
+                    Err(error) => return Err(self.poison(io_err(error))),
+                }
             {
                 budget.read_calls -= 1;
                 match ring.consume_hints(budget.read_bytes) {
@@ -896,14 +907,48 @@ impl Pipeline {
                 return Err(PipelineError::Poisoned);
             }
             let left = remaining(deadline)?;
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let left = self.control_deadline().map_or(left, |end| {
+                left.min(end.saturating_duration_since(Instant::now()))
+            });
             let timeout =
                 Timespec::try_from(left).map_err(|_| PipelineError::Limit("deadline overflow"))?;
             let mut flags = PollFlags::IN;
-            if self.io_interest()?.writable {
+            if self.control_writable() {
                 flags |= PollFlags::OUT;
             }
-            let mut fds = [PollFd::new(self, flags)];
-            match poll(&mut fds, Some(&timeout)) {
+            // A role offer or ready datagram can be the only progress
+            // possible while an ordinary tag is outstanding.
+            let source = PollFd::new(self, flags);
+            #[cfg(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            let result = if let Some(side) = self.local_transport_source()
+                && !self.control_interest().is_empty()
+            {
+                poll(
+                    &mut [
+                        source,
+                        PollFd::from_borrowed_fd(side, self.control_interest()),
+                    ],
+                    Some(&timeout),
+                )
+            } else {
+                poll(&mut [source], Some(&timeout))
+            };
+            #[cfg(not(all(
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            )))]
+            let result = poll(&mut [source], Some(&timeout));
+            match result {
                 Ok(_) => {}
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(errno) => return Err(self.poison(io_err(io::Error::from(errno)))),

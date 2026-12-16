@@ -1,5 +1,12 @@
 # Transport and namespace parity
 
+## Local observer transport trial, 2026-12-16
+
+The [local transport contract](spec/local-9p-transport-trial.md)
+uses a 72-byte binding and four fragments per direction per visit.
+[API parity](API-PARITY.md) describes descriptor custody and selection.
+The existing shell image path retains its original limits.
+
 Operation map revision 1, 2026-10-17. The shared pins are
 `spec/sophia-9p-profile.md` (SHA-256
 `0f30cb51d6b9e3327948997b6c4cf046277d874324d454047623a0d4dafcefc1`)

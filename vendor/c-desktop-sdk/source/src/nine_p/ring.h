@@ -9,6 +9,7 @@
 #endif
 int p9_ring_create(struct sophia_9p_ring *);
 int p9_ring_connect(struct sophia_9p_ring *, int fd);
+int p9_ring_ready(int, const uint8_t *, size_t, int, struct sophia_9p_ring *);
 void p9_ring_close(struct sophia_9p_ring *);
 int p9_ring_wait(const struct sophia_9p_ring *, int writing);
 int p9_ring_hint(struct sophia_9p_ring *, int bell);

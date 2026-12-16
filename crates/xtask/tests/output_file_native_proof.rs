@@ -9,6 +9,9 @@ mod native;
 #[allow(dead_code)]
 #[path = "../src/output_file_performance/mod.rs"]
 mod output_file_performance;
+#[allow(dead_code)]
+#[path = "../src/sdk_import.rs"]
+mod sdk_import;
 
 #[test]
 fn preparation_requires_every_named_export_case_once() {

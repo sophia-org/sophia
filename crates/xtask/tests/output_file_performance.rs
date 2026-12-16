@@ -6,6 +6,9 @@ mod git_tree;
 #[allow(dead_code)]
 #[path = "../src/output_file_performance/mod.rs"]
 mod performance;
+#[allow(dead_code)]
+#[path = "../src/sdk_import.rs"]
+mod sdk_import;
 
 use std::path::PathBuf;
 use std::process::Command;
