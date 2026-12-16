@@ -1139,6 +1139,10 @@ eight host tests before import. `pins.log` records ten import tests and layout.
 `host-final.log` repeats the eight tests after import and runs all-feature
 9P and runtime tests. Its summaries total 1,212 passes and 46 ignored,
 including the isolated subprocess and repeated tests.
+The first workspace log stops at slot selection and supplies no result.
+`workspace-2.log` records format, locked offline metadata and the full
+default workspace run with 6,739 passes, 117 ignored and zero failures.
+`SHA256SUMS` verifies the six gate logs.
 
 **Remaining boundary.** The supervisor supplied both sockets. No installed
 issuer was enabled. Exact arm/sleep interleavings still rely on the queue
