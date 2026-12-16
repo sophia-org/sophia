@@ -1769,3 +1769,38 @@ for both clients with identical peer workloads, arm order, inclusion
 rules and bounds. Retain every attempt and report the burst gate as
 measured. Require transport and protected issuer tests, including
 reconnection rollback. Keep the default and pins until both pass.
+
+## C output results and SDK import, December 16
+
+The C split-write test failed before the change. With four bytes of
+credit it now sends the Lopen prefix after Walk, spends the next 11
+finishing it and leaves Prepare queued. The C suite, 36 transport
+cases per SDK and five protected issuer tests per host passed. Fresh
+connections selected the expected path on both hosts.
+
+Both SDKs passed every bound across 40 untrimmed arms. The separate
+C ring setup trace had 30 getsockopt calls and 16 polls, down from
+42 and 21. All five visits checked both sockets. The burst path did
+not change. Its result below describes this sample only.
+
+| SDK | Added setup CPU µs (95% interval) | Burst µs/read, socket → ring | Upper bound vs 105% control µs/read | Continuous reads/s, socket → ring |
+| --- | ---: | ---: | ---: | ---: |
+| Rust | 429.21 (387.05 to 471.36) | 15.545 → 15.489 | −0.699 | 71,028 → 78,582 |
+| C | 434.30 (399.71 to 468.89) | 16.077 → 15.960 | −0.266 | 69,240 → 76,702 |
+
+On crunch see `~/.local/state/sophia/development-evidence/` under
+`t351-phases-2MCcGqFO` for diagnostics and `t351-burst-yixVjeH5`
+for tests, hashes, raw pairs, separate traces and checks. An initial
+diagnostic launch lacked its source path. The first rollback manifest
+had inconsistent spacing and failed verification before testing.
+Both attempts are retained.
+
+### Pinned comparison registration
+
+Sophia `b190e9e99` imports both signed revisions through xtask.
+Both source tree IDs match upstream. Repeat the [same comparison](#observer-comparison-registration-december-16)
+on rebuilt hosts with these pins, ten new alternating pairs per SDK,
+all prior limits and inclusion rules unchanged. Keep results separate.
+Repeat the owner checks with both feature settings and check the
+qualified producer and the updated producer in the guest. Keep
+automatic selection experimental pending all gates.
