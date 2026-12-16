@@ -198,19 +198,118 @@ checks and the termination deadline.
 panel records. Keep full history available for investigations and flight
 for recent history. This supersedes the December 14 proposal to delay
 journal writes. Flight saved 49.36 compositor µs/frame against full
-history. The cost of the new default remains unmeasured on hardware.
+history. The six-block comparison below estimates the cost of the new
+default on the feedback candidate. Timing qualification remains open.
 
-1. Verify the packaged desktop with the normal launch arguments and no
-   history option. Check startup, logout and retained ordinary events.
-2. Compare off, full and niri in paired blocks on the same two outputs.
-   Select `--frame-history=off` explicitly in the bounded harness because
-   timed captures default to full. Establish physical presentation and
-   predecessor retirement independently of the omitted records. Require
-   both shade checks, continuous measured refreshes, correct releases
-   and the latency and CPU bounds below. Keep B6 responsiveness intact.
-3. Compare combined CPU with the 350 µs/frame target. Profile the winning
-   configuration separately and rank the next changes by remaining cost.
-   Keep the owner, validator and producer measurements separate.
+1. Locate the delay between the controller timestamp and Session recording
+   completion. Trace wakeup, scheduling, native service and publication
+   separately. Keep the strict timing check in force after the feedback
+   fix lands on master.
+2. Prioritize the panel producer. It accounts for 28.17 of the remaining
+   41.24 µs/frame. Separate CPU spent filling and publishing from handling
+   replies, retiring buffers and recording benchmark evidence. Preserve
+   the serial feedback path, predecessor checks and latency. Measure
+   Session alongside the producer to detect work shifting between them.
+3. Reprice the remaining compositor gap with panel history off. Keep
+   owner and validator attribution separate. Before promotion require
+   a fresh strict comparison, both shade checks, correct releases,
+   continuous measured refreshes and B6 responsiveness. Bounded timed
+   runs need explicit `--frame-history=off` because they default to full.
+
+**Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
+ran the packaged executable from `8c62e2d09` with both outputs ready and
+no history option or runtime limit. The live journal had no panel frame
+rows or flight files. Logout reached quiescence in 45 ms with no pending
+native work. Cleanup ran and recording stopped with zero storage errors.
+X11 Present evidence is separate. The first 5,434
+retained records included 464 retirements, 464 scanout records, 465
+submissions and 3,712 delivery records. The delivery series exhausted
+its 3,932,160-byte share. At one live snapshot the recorder reported
+32,323 suppressed records, 159 discarded and zero storage errors.
+Keep X11 success reporting as a separate profiling target. These counts
+cannot price CPU or establish the cause of the discards.
+
+**Physical check, December 15.** In `~/.local/state/t331/off-hw-k3quthc2/`,
+full and off matched on all 128 held shades. The first full timing failed.
+The observer captured every kernel completion. At generations 1933 and
+2089 the peer observed presentation 24,741 and 24,868 µs after completion.
+The following frames each skipped a refresh. Both journal pairs put 20 ms
+between recording completion and reporting presentation. A wait after
+late native service could explain this. The cause remains open.
+
+The second attempt in `~/.local/state/t331/off-hw-ohs16img/` used the
+installed executable. Full missed a refresh after generation 1050. The
+peer received the result 19,762 µs after completion. The journal again
+showed a 20 ms gap. Off sustained 2,001 consecutive ticks and measured
+283.65 Session and 50.62 producer µs/frame, 334.27 combined. This single
+run cannot qualify the target or price the change. Niri did not run.
+
+**Shell feedback fix f6810822d.** Native service can settle a shell claim after
+its publisher has run, leaving no readable completion to wake Session.
+The owner now checks for claims settled between that visit and the wait.
+New feedback gets one immediate turn. A blocked publisher keeps its
+normal retry budget. The original logs cannot identify the exact wait
+that expired. Both history modes use the same candidate in
+`~/.local/state/t331/feedback-hw-secim762/`. See
+`~/.local/state/t331/feedback-kxGMwpcw/RESULT.md`.
+
+Both shade checks and the first two complete blocks passed. In block 3
+the peer observed generation 2091 in full history 5,026 µs after its
+kernel timestamp, outside the 4,166 µs association window. All 2,001
+kernel completions matched consecutive controller ticks. Session logged
+completion and presentation in the same millisecond at 2091. The earlier
+20 ms delay did not recur in the three measured full-history windows.
+The source of the 5 ms delay remains unknown.
+
+Keep both original block 3 captures for investigation only. The second
+attempt in `~/.local/state/t331/fs-hw-mxdvqwdz/` passed full history.
+Off failed the 4,166 µs time limit at generations 1085, 1478 and 1489.
+Each result followed its expected controller tick by 6,372–6,471 µs.
+Both attempts restored tty4. The original timing qualification failed.
+The first two complete blocks averaged 345.26 combined µs/frame for off
+and 301.31 for niri. Two blocks cannot establish the six-block result.
+
+**Completed secondary comparison, December 15.** The second block 3
+pair stayed in the analysis, including its late results. Niri ran
+after a break. The post-hoc rule required strict endpoints and, for
+each isolated late terminal, two strict neighbors, one intervening
+observed tick, causal ordering and a unique nearer tick. Full history
+also matched all 12,006 kernel completions. Both Sophia modes used
+`f6810822d`. This comparison cannot price the feedback fix against
+the installed release.
+
+| CPU per presented frame, µs | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Sophia full | 343.82 | 61.72 | 405.54 |
+| Sophia off | 282.60 | 60.59 | 343.20 |
+| niri | 269.53 | 32.43 | 301.96 |
+| Off minus niri | 13.07 | 28.17 | 41.24 |
+
+Off saved 62.34 combined µs/frame against full (paired 95% interval
+37.86–86.83). The combined gap to niri was 24.31–58.16 at 95%.
+Excluding block 3 gives 402.98 full, 348.81 off and 302.08 niri.
+The six-run interval for off spans 325.44–360.95. The 350 target
+remains unproven. The workload uses dedicated producers on a 1920×24
+strip with both outputs active. Recorded median fill-to-refresh time
+was 17.16 ms for off and 33.70 ms for niri. The producers differ in
+pacing. These elapsed times cannot attribute CPU or predict desktop
+input latency.
+
+Seven terminals exceeded 4,166 µs, six in off and one in full. No
+controller sequence gaps appeared. The full journal showed 0–3 ms
+from recording completion to publication. At b6 generation 1672 the
+terminal lag was 6,411 µs and both entries shared a millisecond.
+Off has no equivalent internal timestamps. Keep the strict rejection.
+See `~/.local/state/t331/sequence-hw-yy83dz13/result.json` and
+`~/.local/state/t331/frame-sequence-dh87ZyYC/completed/RESULT.md`.
+
+External refresh observations
+matched all 260 archived held-generation timestamps during rehearsal.
+Continuous timing requires 2,001 consecutive controller ticks, a unique
+match per terminal in the measured window and the correct predecessor
+resource and generation on every release. Full also checks exact kernel
+timestamps. Off lacks a direct frame-to-scanout binding. See
+`~/.local/state/t331/default-off-Log7IpcH/RESULT.md` for the limits.
 
 **Earlier baseline.** The six-block dual-output CPU-panel comparison measured 391.43 compositor
 µs per presented frame for Sophia and 272.14 for niri. The paired gap was
