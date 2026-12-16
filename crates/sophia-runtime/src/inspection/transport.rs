@@ -55,7 +55,7 @@ impl InspectionConnection {
             side,
             grant_generation,
         )? {
-            self.server.export_mut().files_mut().transport = Some((context, switch));
+            self.server.export_mut().files_mut().transport = Some((context, Box::new(switch)));
         }
         Ok(())
     }

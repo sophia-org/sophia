@@ -64,7 +64,7 @@ pub(super) struct InspectionExport {
     ))]
     pub(super) transport: Option<(
         sophia_protocol::ClientAdmissionContext,
-        crate::local_transport::Switch,
+        Box<crate::local_transport::Switch>,
     )>,
     pinned: bool,
     /// Opening a fresh snapshot is the explicit resynchronization boundary.
