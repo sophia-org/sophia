@@ -100,26 +100,37 @@ authority when its launch generation is revoked. Wire reset invalidates afids
 while preserving the connection's pinned identity; a fresh authentication must
 prove that same identity.
 
-The approved initial observer/operator bootstrap requires an authorized Session
-launch from trusted configuration or an admitted administrative path. A socket
-path or same UID is not an unlaunched-client fallback. Independent credential
-provisioning for ad-hoc or remote clients remains a later authentication design;
-the first capture CLI must retain this bootstrap requirement. X admission and
-role-specific operations retain their separate contracts.
-Independent components remain standalone programs using the protocol and SDK.
-[t318](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t318) provides
-an [authorized developer launch command](developer-launch-files.md);
-requesting a role cannot grant it. Local authentication for independently
-launched tools and applications is an explicit
-[t324 follow-on](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t324),
-not a permanent requirement that Sophia launch every application. This staging
-was approved by niltempus on 2026-10-10.
+An observer can use an authorized Session launch, the
+[developer launch command](developer-launch-files.md) or an independent
+local grant issued under trusted policy. X admission, capture permission
+and operator roles retain their separate contracts. Remote authentication
+remains outside this interface.
+
+### Independent local tools
+
+The [provisioning protocol](sophia-provision.md) binds a relay to the
+issuer launch, accepted connection and live opener. Trusted policy alone
+can give a launch the issuer descriptor. Keep it out of the executed tool.
+A path, ticket, matching UID or grant number alone cannot authorize a
+request. The tool uses the existing Factotum exchange on each new role
+transport. It acquires no supervisor custody.
+
+Session shares the generation allocator with supervised launches and
+reserves the independent share at policy load. Independent challenges
+can occupy at most eight of the 32 pending authentication slots. Cancellation
+retains credit through remote settlement. Expiry or withdrawal invalidates
+even a verified afid before attach and ends retained access. Policy reduction
+requires a Session restart. No installed profile enables issuance by default.
+
+The grant journal reports the issuer generation, grant generation and
+recipe on issue, renewal and end. End also records the explicit decision
+or observed loss. It contains no ticket, challenge or credential bytes.
+See the [admission controls and their limits](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t324).
 
 ## Namespace recipe contract (target)
 
 The recipe and supervised launch contract below is implemented; the heading is
-retained for existing links. Renderer capture and independently provisioned
-local clients remain the explicit t319 and t324 follow-ons.
+retained for existing links. Renderer capture has separate t319 criteria.
 
 The [endpoint discovery contract](namespace-discovery.md) specifies the t318
 discovery file and SDK lookup. Its implementation status is separate from the
@@ -247,8 +258,8 @@ Here `status` is an endpoint alias, not a new status-file implementation. One
 allowed capture creates a grant-bound object in the granting role's tree; it
 does not edit the base naming recipe. t315/t319 own execution and capture bytes.
 The t318 authorized developer launcher selects an approved recipe for an
-independent executable; a requested role cannot grant itself. Directly launched
-local client provisioning remains t324, and no remote authentication is implied.
+independent executable. A requested role cannot grant itself. Directly launched
+local clients require [independent provisioning](#independent-local-tools).
 
 ### Trusted launch policy configuration
 

@@ -56,6 +56,7 @@ impl Provision {
                 pid,
                 transport,
                 custody,
+                end: Arc::default(),
             }),
             relay: None,
             switched: false,

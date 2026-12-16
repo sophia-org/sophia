@@ -31,6 +31,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 sophia-renderer-image = { path = "../sophia-renderer-image" }
 sophia-linux-peer = { path = "../sophia-linux-peer" }
 stats_alloc = "=0.1.10"

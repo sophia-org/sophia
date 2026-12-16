@@ -31,6 +31,22 @@ fn issuer_child() {
         if auth.read_exact(&mut size).is_err() {
             break;
         }
+        if u16::from_le_bytes(size) == u16::MAX {
+            let mut queued = 0u32;
+            loop {
+                match rustix::net::send(
+                    &sender,
+                    &[0; 48],
+                    rustix::net::SendFlags::NOSIGNAL | rustix::net::SendFlags::DONTWAIT,
+                ) {
+                    Ok(48) if queued < 65536 => queued += 1,
+                    Err(rustix::io::Errno::AGAIN) => break,
+                    res => panic!("issuer socket did not apply backpressure: {res:?}"),
+                }
+            }
+            auth.write_all(&queued.to_le_bytes()).unwrap();
+            continue;
+        }
         let mut data = vec![0; u16::from_le_bytes(size) as usize];
         auth.read_exact(&mut data).unwrap();
         rustix::net::send(&sender, &data, rustix::net::SendFlags::NOSIGNAL).unwrap();
@@ -265,7 +281,14 @@ fn renegotiation_preserves_the_request_and_a_closed_recipient_cannot_settle() {
         )),
         16
     );
+    // Dropping a descriptor alone does not close the socket if a concurrent
+    // fork still has a copy. Hold one deliberately and require RDHUP to
+    // invalidate the ticket while that copy is still open.
+    let retained = s.try_clone().unwrap();
     drop(s);
+    f.turn();
+    assert_eq!(f.server.connections(), 1);
+    retained.shutdown(std::net::Shutdown::Write).unwrap();
     f.packet(&packet);
     assert_eq!(f.server.dropped_datagrams(), 1);
     assert_eq!(f.server.connections(), 0);
@@ -273,6 +296,46 @@ fn renegotiation_preserves_the_request_and_a_closed_recipient_cannot_settle() {
     f.supervisor.terminate().unwrap();
     assert!(!f.server.service(VIEW).unwrap());
     assert_eq!(f.server.connections(), 0);
+}
+
+#[test]
+fn full_datagram_queue_does_not_consume_an_unsettled_ticket() {
+    let mut f = Fixture::new();
+    let (mut peer, packet) = f.list();
+    f.auth.write_all(&u16::MAX.to_le_bytes()).unwrap();
+    let mut bytes = [0; 4];
+    f.auth.read_exact(&mut bytes).unwrap();
+    let queued = u64::from(u32::from_le_bytes(bytes));
+    assert!(queued > 0);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while f.server.dropped_datagrams() < queued {
+        assert!(std::time::Instant::now() < deadline);
+        f.turn();
+    }
+    assert_eq!(errno(&f.rpc(&mut peer, &read(6, 3, 0, 512))), 11);
+    f.packet(&packet);
+    assert_eq!(f.rpc(&mut peer, &read(7, 3, 0, 512))[4], 117);
+}
+
+#[test]
+fn malformed_requests_never_take_the_only_request_slot() {
+    let mut f = Fixture::new();
+    let mut peer = f.connect();
+    for data in [
+        r#"{"version":1,"operation":"list","recipe":null,"grant":null,"extra":0}"#,
+        r#"{"version":1,"operation":"list","operation":"list","recipe":null,"grant":null}"#,
+        r#"{"version":1,"operation":"issue","recipe":"../inspect","grant":null}"#,
+        r#"{"version":1,"operation":"renew","recipe":null,"grant":0}"#,
+        r#"{"version":1,"operation":"issue","recipe":"inspect","grant":1}"#,
+        r#"{"version":2,"operation":"list","recipe":null,"grant":null}"#,
+    ] {
+        assert_eq!(errno(&f.request(&mut peer, data.as_bytes())), 22);
+        assert_eq!(errno(&f.rpc(&mut peer, &read(5, 2, 0, 32))), 11);
+    }
+    let valid = br#"{"version":1,"operation":"list","recipe":null,"grant":null}"#;
+    assert_eq!(f.request(&mut peer, valid)[4], 119);
+    assert_eq!(errno(&f.request(&mut peer, valid)), 16);
+    assert_eq!(body(&f.rpc(&mut peer, &read(5, 2, 0, 32))).len(), 32);
 }
 
 #[test]

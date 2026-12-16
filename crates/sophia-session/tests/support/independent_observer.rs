@@ -377,3 +377,6 @@ mod isolation;
 
 #[path = "grant_delegation.rs"]
 mod delegation;
+
+#[path = "grant_checks.rs"]
+mod checks;

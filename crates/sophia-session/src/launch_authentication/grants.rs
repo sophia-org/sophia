@@ -160,13 +160,38 @@ impl Life {
     pub fn live(&self) -> bool {
         self.remaining().is_some()
     }
-    pub fn remaining(&self) -> Option<Duration> {
-        if !self.issuer.load(Ordering::Acquire) || !self.ingress.is_open() || !self.peer.live() {
-            return None;
+    pub fn end_reason(&self) -> Option<&'static str> {
+        self.status().err()
+    }
+    fn status(&self) -> Result<Duration, &'static str> {
+        use sophia_runtime::provision::RecipientEnd;
+        if !self.issuer.load(Ordering::Acquire) {
+            return Err("issuer stopped");
         }
-        let end = (*self.deadline.lock().ok()?)?;
+        if !self.ingress.is_open() {
+            return Err("factotum closed");
+        }
+        if let Some(end) = self.peer.end() {
+            return Err(match end {
+                RecipientEnd::Issuer => "issuer stopped",
+                RecipientEnd::Channel => "channel closed",
+                RecipientEnd::Opener => "opener exited",
+                RecipientEnd::ObservationFailed => "observation failed",
+            });
+        }
+        let end = self
+            .deadline
+            .lock()
+            .map_err(|_| "observation failed")?
+            .ok_or("channel closed")?;
         let now = Instant::now();
-        (now < end).then(|| end.duration_since(now))
+        if now >= end {
+            return Err("expired");
+        }
+        Ok(end.duration_since(now))
+    }
+    pub fn remaining(&self) -> Option<Duration> {
+        self.status().ok()
     }
     pub fn renew(&self, lifetime: Duration) -> bool {
         if !self.live() {
@@ -183,7 +208,9 @@ impl Life {
         deadline.is_some()
     }
     pub fn revoke(&self) {
-        if let Ok(mut end) = self.deadline.lock() {
+        if let Ok(mut end) = self.deadline.lock()
+            && end.is_some_and(|t| t > Instant::now())
+        {
             *end = None;
         }
     }

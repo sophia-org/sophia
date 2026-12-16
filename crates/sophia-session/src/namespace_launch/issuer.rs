@@ -30,7 +30,7 @@ pub(super) struct Grant {
     workers: Vec<dispatch::DispatchWorker>,
     registration: Reservation,
     issuer: u64,
-    reason: &'static str,
+    reason: Option<&'static str>,
 }
 impl Drop for Grant {
     fn drop(&mut self) {
@@ -38,18 +38,19 @@ impl Drop for Grant {
         for worker in &self.workers {
             worker.stop();
         }
-        tracing::info!(issuer=self.issuer, grant=self.registration.id.get(), recipe=%self.name,reason=self.reason,"independent grant ended");
+        tracing::info!(issuer=self.issuer, grant=self.registration.id.get(), recipe=%self.name,reason=self.reason.unwrap_or("issuer stopped"),"independent grant ended");
     }
 }
 impl Office {
     pub fn expire(&mut self) {
         self.issued.retain_mut(|item| {
-            if !item.life.live() || item.workers.iter().any(dispatch::DispatchWorker::failed) {
-                item.reason = "liveness";
-                false
-            } else {
-                true
-            }
+            item.reason = item.reason.or_else(|| item.life.end_reason()).or_else(|| {
+                item.workers
+                    .iter()
+                    .any(dispatch::DispatchWorker::failed)
+                    .then_some("worker failed")
+            });
+            item.reason.is_none()
         });
     }
 
@@ -152,12 +153,12 @@ impl Office {
             workers,
             registration: registered,
             issuer: self.launch,
-            reason: "issuer stopped",
+            reason: None,
         });
         tracing::info!(
             issuer = self.launch,
             grant = grant.get(),
-            recipe = name,
+            recipe = %name,
             "independent grant issued"
         );
         Some(Settlement::Granted {
@@ -211,13 +212,13 @@ impl Issuer for Office {
                 let Some(i) = self.index(*id) else {
                     return Settlement::Unknown;
                 };
-                self.issued[i].reason = "revoke";
+                self.issued[i].reason = Some("revoke");
                 self.issued[i].life.revoke();
                 Settlement::Done
             }
             Request::RevokeAll => {
                 for g in &mut self.issued {
-                    g.reason = "reset";
+                    g.reason = Some("reset");
                     g.life.revoke();
                 }
                 Settlement::Done

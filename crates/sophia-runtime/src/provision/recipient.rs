@@ -4,28 +4,54 @@ use super::*;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use sophia_9p::{Errno, ReadOutcome};
 use sophia_protocol::provision::ListedGrant;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecipientEnd {
+    Issuer,
+    Opener,
+    Channel,
+    ObservationFailed,
+}
 
 pub(super) struct Peer {
     pub pid: OwnedFd,
     pub transport: UnixStream,
     pub custody: LaunchCustody,
+    pub end: Arc<OnceLock<RecipientEnd>>,
 }
 impl Peer {
     pub fn live(&self) -> bool {
+        if self.end.get().is_some() {
+            return false;
+        }
         let mut fds = [
             PollFd::new(&self.pid, PollFlags::IN),
             PollFd::new(&self.transport, PollFlags::RDHUP),
         ];
-        self.custody.is_live().unwrap_or(false)
-            && poll(&mut fds, Some(&Timespec::default())) == Ok(0)
+        let reason = match self.custody.is_live() {
+            Ok(false) => RecipientEnd::Issuer,
+            Err(_) => RecipientEnd::ObservationFailed,
+            Ok(true) => match poll(&mut fds, Some(&Timespec::default())) {
+                Ok(0) => return self.end.get().is_none(),
+                Ok(_) if fds[0].revents().contains(PollFlags::IN) => RecipientEnd::Opener,
+                Ok(_) if !fds[1].revents().is_empty() => RecipientEnd::Channel,
+                _ => RecipientEnd::ObservationFailed,
+            },
+        };
+        let _ = self.end.set(reason);
+        false
     }
 }
 #[derive(Clone)]
-pub struct Recipient(Weak<Peer>, sophia_9p::unix::Wake);
+pub struct Recipient(
+    Weak<Peer>,
+    sophia_9p::unix::Wake,
+    Arc<OnceLock<RecipientEnd>>,
+);
 impl Recipient {
     pub(super) fn new(peer: &Arc<Peer>, wake: sophia_9p::unix::Wake) -> Self {
-        Self(Arc::downgrade(peer), wake)
+        Self(Arc::downgrade(peer), wake, peer.end.clone())
     }
     pub fn wake(&self) -> sophia_9p::unix::Wake {
         self.1.clone()
@@ -34,7 +60,16 @@ impl Recipient {
         Some(self.0.upgrade()?.custody.clone())
     }
     pub fn live(&self) -> bool {
-        self.0.upgrade().is_some_and(|peer| peer.live())
+        self.end().is_none()
+    }
+    /// Keep the observation for audit after the transport drops its last
+    /// reference. This retains neither the socket nor the process handle.
+    pub fn end(&self) -> Option<RecipientEnd> {
+        if self.0.upgrade().is_some_and(|peer| peer.live()) {
+            None
+        } else {
+            Some(self.2.get().copied().unwrap_or(RecipientEnd::Channel))
+        }
     }
 }
 

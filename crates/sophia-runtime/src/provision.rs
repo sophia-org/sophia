@@ -22,7 +22,7 @@ use std::{
 mod files;
 mod recipient;
 use files::Provision;
-pub use recipient::{GrantRelay, Issuer, Recipient, Settlement};
+pub use recipient::{GrantRelay, Issuer, Recipient, RecipientEnd, Settlement};
 
 const SLOTS: usize = 8;
 // A transport guard independent of the tighter Session and issuer budgets.

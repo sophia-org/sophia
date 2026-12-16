@@ -3,6 +3,15 @@ use super::*;
 
 #[test]
 fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
+    run_issuers(false);
+}
+
+#[test]
+fn pending_grants_leave_twenty_four_supervised_attempts_and_lose_verified_access_on_issuer_stop() {
+    run_issuers(true);
+}
+
+fn run_issuers(pressure: bool) {
     let mut f = Fixture::new();
     f.auth.coordinator.configure_issuers(3).unwrap();
     let (_service, base) = observer(&f);
@@ -19,7 +28,11 @@ fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
             maximum: 3,
             lifetimes: BTreeMap::from([(
                 "inspect".into(),
-                Duration::from_secs(if participant == "second" { 3 } else { 30 }),
+                Duration::from_secs(if !pressure && participant == "second" {
+                    3
+                } else {
+                    30
+                }),
             )]),
         };
         let assignment = issuer::Assignment {
@@ -32,6 +45,7 @@ fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
             .arg("independent_observer_isolation_child")
             .env("SOPHIA_TEST_REPORTS", &reports)
             .env("SOPHIA_TEST_PARTICIPANT", participant)
+            .env("SOPHIA_TEST_PRESSURE", if pressure { "yes" } else { "no" })
             .protection_domain(
                 ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
                     .unwrap()
@@ -64,8 +78,12 @@ fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
         assert!(Instant::now() < deadline);
         f.auth.tick();
     }
+    while pressure && !reports.join("pressure").exists() {
+        assert!(Instant::now() < deadline);
+        f.auth.tick();
+    }
     let mut supervised = f.start();
-    let active = loop {
+    let mut active = loop {
         assert!(Instant::now() < deadline);
         f.auth.tick();
         if let Some(child) = supervised
@@ -75,7 +93,16 @@ fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
             break child;
         }
     };
-    std::fs::write(reports.join("supervised"), "ready").unwrap();
+    if pressure {
+        checks::supervised_share(&mut f, &mut active, &reports);
+        std::fs::write(reports.join("credit"), "ready").unwrap();
+        while !reports.join("verified").exists() {
+            assert!(Instant::now() < deadline);
+            f.auth.tick();
+        }
+        running[1].revoke_protocol();
+        std::fs::write(reports.join("stopped"), "ready").unwrap();
+    }
     for child in &mut running {
         let supervisor = child.supervisor.as_mut().unwrap();
         loop {
@@ -102,6 +129,7 @@ fn a_second_issuer_cannot_revoke_the_first_or_take_supervised_capacity() {
 #[test]
 #[ignore = "protected child for the cross-issuer test"]
 fn independent_observer_isolation_child() {
+    let pressure = std::env::var("SOPHIA_TEST_PRESSURE").unwrap() == "yes";
     let root = PathBuf::from(std::env::var_os("SOPHIA_TEST_REPORTS").unwrap());
     let publish = |label: &str, n: u64| {
         let stage = root.join(format!("{label}.tmp"));
@@ -135,6 +163,18 @@ fn independent_observer_isolation_child() {
                 wrong_relay(names.connect("roles/status").unwrap(), wrong);
             }
             publish("a", id);
+            wait("full");
+            if pressure {
+                let started = Instant::now();
+                let held = checks::grant_pressure(dir, second["directory"].as_str().unwrap());
+                publish("pressure", 1);
+                wait("supervised");
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "attempts expired before saturation"
+                );
+                drop(held);
+            }
             wait("expired");
             assert_eq!(settle("renew", Some(id)).1["status"], "done");
             assert_eq!(
@@ -155,12 +195,20 @@ fn independent_observer_isolation_child() {
             let (relay, result) = settle("issue", None);
             let id = result["grant"].as_u64().unwrap();
             let dir = result["directory"].as_str().unwrap();
-            let (mut auth, offset) = status(dir, relay);
+            publish("b", id);
+            if pressure {
+                wait("credit");
+                assert_eq!(settle("renew", Some(id)).1["status"], "done");
+            }
+            let (mut auth, offset) = status(dir, relay.try_clone().unwrap());
+            let mut verified = verified_role(dir, relay);
             let events = open(&mut auth.role, auth.root, b"events");
             let tag = auth.role.read(events, offset, 4096).unwrap();
             auth.role.poll().unwrap();
-            publish("b", id);
-            wait("supervised");
+            if pressure {
+                publish("verified", id);
+                wait("stopped");
+            }
             // A timeout would mean expiry never woke the retained read.
             match auth.role.wait(tag, Instant::now() + Duration::from_secs(5)) {
                 Ok(Reply::Error(e)) => assert_eq!(e.0, 116),
@@ -171,7 +219,10 @@ fn independent_observer_isolation_child() {
                 )) => (),
                 r => panic!("read across expiry: {r:?}"),
             }
-            assert_eq!(settle("renew", Some(id)).1["status"], "unknown");
+            if !pressure {
+                assert_eq!(settle("renew", Some(id)).1["status"], "unknown");
+            }
+            verified.refused();
             publish("expired", id);
         }
         "third" => {
@@ -188,10 +239,40 @@ fn independent_observer_isolation_child() {
 // Drive the two conversations directly so the refusal itself is observable
 // while the other grant and the terminal keep their relays.
 fn wrong_relay(role: UnixStream, wrong: UnixStream) {
+    assert!(challenge(role, wrong, false).is_none());
+}
+pub(super) struct Verified {
+    role: Pipeline,
+    fid: Fid,
+    _relay: Pipeline,
+}
+impl Verified {
+    pub(super) fn refused(&mut self) {
+        let (t, _) = self
+            .role
+            .attach_with_afid(self.fid, NAMESPACE_CLIENT_UNAME, b"inspection")
+            .unwrap();
+        match self.role.wait(t, Instant::now() + Duration::from_secs(2)) {
+            Ok(Reply::Error(e)) if matches!(e.0, 13 | 116) => (),
+            Err(sophia_9p_client::pipeline::PipelineError::Io(
+                std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::BrokenPipe,
+            )) => (),
+            result => panic!("late attach was not refused: {result:?}"),
+        }
+    }
+}
+pub(super) fn verified_role(dir: &str, relay: UnixStream) -> Verified {
+    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(dir)).unwrap();
+    challenge(names.connect("roles/status").unwrap(), relay, true).unwrap()
+}
+
+fn challenge(role: UnixStream, relay: UnixStream, valid: bool) -> Option<Verified> {
     use sophia_9p_client::pipeline::PipelineLimits;
     let end = Instant::now() + Duration::from_secs(3);
     let wire = |s| Pipeline::over(s, PipelineLimits::default(), Duration::from_secs(2)).unwrap();
-    let mut grant = wire(wrong);
+    let mut grant = wire(relay);
     let mut target = wire(role);
     let (t, root) = grant.attach(b"", b"sophia-launch-relay-v1").unwrap();
     assert!(matches!(grant.wait(t, end), Ok(Reply::Attach(_))));
@@ -213,6 +294,19 @@ fn wrong_relay(role: UnixStream, wrong: UnixStream) {
         panic!("missing relay status")
     };
     assert_eq!(status.len(), 8);
+    if valid {
+        assert_eq!(status[4..], [0; 4]);
+        let t = target.read(fid, 40, 8).unwrap();
+        assert_eq!(
+            target.wait(t, end).unwrap(),
+            Reply::Read(vec![1, 0, 0, 0, 0, 0, 0, 0])
+        );
+        return Some(Verified {
+            role: target,
+            fid,
+            _relay: grant,
+        });
+    }
     if status[4..] == [0; 4] {
         let t = target.read(fid, 40, 8).unwrap();
         assert!(matches!(target.wait(t,end),Ok(Reply::Error(e)) if matches!(e.0,13|116)));
@@ -225,4 +319,5 @@ fn wrong_relay(role: UnixStream, wrong: UnixStream) {
         assert_eq!(replayed.len(), 8);
         assert_ne!(replayed[4..], [0; 4]);
     }
+    None
 }
