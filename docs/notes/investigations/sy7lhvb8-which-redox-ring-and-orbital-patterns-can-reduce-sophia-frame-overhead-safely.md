@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[pinned observer results](#pinned-observer-results-december-16).
+[physical comparison results](#physical-comparison-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -21,9 +21,10 @@ the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. The [two-display campaign](#two-display-campaign-december-16)
-on crunch is staged with the current libinput on both arms. No
-physical launch has run. Use the operator launcher below. Preserve the
+passed. The first physical campaign failed the CPU bounds. Pointer
+activity broke the idle condition in three measured windows. Retain
+all 28 launches. Use the [fresh campaign](#idle-input-repeat-december-16)
+on crunch and keep the samples separate. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -1919,12 +1920,8 @@ physical CRC, input or physical frame timing was exercised.
 
 ## Two-display campaign, December 16
 
-From an interactive SSH terminal on crunch, leave both monitors
-connected, the local seat at the greeter and input idle. Run
-
-```sh
-~/.local/state/t331/t351-ya2bl5cs/start
-```
+The first campaign in `~/.local/state/t331/t351-ya2bl5cs/` is complete.
+Retain it for review. See the [results](#physical-comparison-results-december-16).
 
 The launcher rechecks the inputs and idle seat before requesting
 sudo for tty4. It uses the existing VT, PAM, display and cleanup
@@ -1954,7 +1951,8 @@ this test. Each run uses history off, 120 warmup presentations and
 
 Read `summary.txt`, `result.json`, per-arm checkpoints and attempt
 logs under the campaign directory. Apply the [registered limits](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351).
-Exit 42 records a cadence rejection and 43 a failed comparison.
+Exit 42 records a cadence rejection. The first launcher masked
+comparison exit 43 as exit 1.
 Keep every attempt. Review custody, idle input, responsiveness,
 both display readbacks, releases and cleanup before any rollout.
 
@@ -1976,3 +1974,83 @@ each release test host passed two protected custody tests and six
 observer and WM tests. Both logs show the child connection reset in
 the deliberately failed replacement case. The parent verified reap
 and lease release. See `custody2.log`.
+
+## Physical comparison results, December 16
+
+Hold rollout. On crunch `attempt-vxsKAos3.log` reached the final
+comparison after four shade proofs and twelve alternating pairs.
+All 788 checkpoint hashes verified. Offline replay reproduced all
+four shade tables, 24 timing rows and the final report. Both output
+modes matched throughout the campaign. All four proofs matched 128
+distinct shades on HDMI-A-2. Every timing arm had 2,001 consecutive
+refreshes and 2,119 predecessor releases. No late samples, missed
+joins or cleanup failures appeared. All 28 VT sessions closed.
+
+Values are µs per frame for CPU and µs for latency. The paired 95%
+interval is for candidate minus control. The last column uses the
+registered comparison against 101% of control for CPU (must be ≤0)
+and unscaled control for latency (must be ≤50).
+
+| Measure | Control | Candidate | Change (95% interval) | Test upper bound |
+| --- | ---: | ---: | ---: | ---: |
+| Compositor | 282.083 | 282.972 | +0.889 (−6.026 to +7.803) | +5.031 |
+| Producer | 46.517 | 47.106 | +0.589 (−2.194 to +3.372) | +2.922 |
+| Combined | 328.601 | 330.078 | +1.477 (−6.250 to +9.204) | +5.970 |
+| Fill to terminal p99 | 16,686.75 | 16,684.83 | −1.92 (−4.78 to +0.94) | +0.94 |
+| Fill to refresh p99 | 17,202.75 | 17,199.50 | −3.25 (−8.82 to +2.32) | +2.32 |
+
+All three CPU intervals cross the permitted margin. The data also
+leave the sign of each difference unresolved. Control `b5` alone
+exceeded 350 µs/frame at 353.19. Its process-clock bounds were
+353.05 to 353.34. Candidate `d9` peaked at 347.36. Six pairs rose
+and six fell. The original 324.80 reference remains qualified.
+
+### Input and variability
+
+The input guard was armed in every run. The Session journal recorded
+motion at 28.92 s and a button at 30.94 s in the 33.33 s measured
+window of `b5`. Motion also appeared at 26.22 s in `d6` and 2.59 s
+in `d10`. The first motion in `d5` came at 44.27 s, after measurement.
+These markers establish activity without identifying its source.
+
+For diagnosis only, split each window into eight consecutive groups
+of 250 intervals and interpolate the process clocks at the observed
+refreshes. In `b5` compositor cost was 273 to 307 µs/frame in the
+first seven groups and 451 in the last. One five-second window had
+448 native wakes and 138 deadlines. Quiet windows typically had 300
+and zero. This coincidence cannot explain all the variance. Pairs
+nine and eleven had no recorded motion and combined deltas of +26.28
+and +22.56 µs/frame. Do not drop pairs or infer a transport regression.
+
+## Idle input repeat, December 16
+
+The first physical trial violated the registered idle condition.
+Use one new, independent campaign with the same binaries, workload,
+four proofs, twelve pairs, order, confidence rule and bounds. No
+selective replacements or pooling. The new launcher checks the
+materialized journal after cleanup and checkpointing each arm. Since
+motion and axis markers record first use, require idle input for the
+whole launch. Exit 44 stops on input. The old Python wrapper raised
+on comparison exit 43. The replacement propagates 43 directly.
+
+From interactive SSH on crunch, leave the local seat at the greeter,
+both monitors connected and local input untouched through cleanup.
+Run
+
+```sh
+~/.local/state/t331/t351-4una9fd_/start
+```
+
+The [same detached checkouts](#two-display-campaign-december-16)
+remain required. All 501 pins and 28 read-only preflights passed.
+The new manifest digest is
+`cc946b61a7a4140227d74391e2efd92dcc64df129694d75eb5ec2f3379b58cc7`.
+No new physical launch has run. The current SSH session cannot
+authorize sudo noninteractively.
+
+Review evidence is in `~/.local/state/t331/t351-review-sISqHMGl/`.
+See `verify.log`, `profile.log`, `receipts.sha256`, `freshAudit.log`,
+`readiness.log` and `exit.log`. Replaying the input check flagged
+all four affected launches. Synthetic key, button, motion, scroll and
+missing-evidence controls passed. The new comparison returned 43 on
+the saved measurements and zero on a synthetic within-bounds case.
