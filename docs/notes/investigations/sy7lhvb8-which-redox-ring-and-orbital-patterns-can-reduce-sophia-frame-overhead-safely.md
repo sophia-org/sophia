@@ -9,12 +9,12 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 ## Current resumption
 
-The [inspection trial](#inspection-transport-trial-december-16) now exercises
-the [approved records](../../local-9p-transport-trial.md) in both SDKs.
-It uses a supervisor-bound socketpair. The installed service does not
-advertise the trial. Carry the remaining controls into the
-[qualification plan](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t350).
-Keep the
+Resume [t350](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t350)
+on `feature/t350-local-transport` at the [paired observer checkpoint](#paired-observer-checkpoint-december-16).
+Both SDKs passed the same 25 cases per peer. Check the remaining wait
+and cancellation cases against the exit table before advancing to t351.
+The next integration is the provisioned inspection observer. The installed
+service still uses its original path. Keep the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 intact while comparing alternatives.
 
@@ -1087,7 +1087,7 @@ lane tests, followed by the all-feature 9P and runtime suites with
 1,202 passes, 46 ignored and no failures, then the layout check.
 Counts sum test summaries and may include subprocess helpers.
 
-**Evidence boundary.** The two complete SDK paths exercised a real
+**Initial evidence boundary.** The two complete SDK paths exercised a real
 socket, mapped traffic, flush, revocation and recovery on a fresh
 socket. The malformed packet, maximum length, simultaneous slow reader,
 wait ordering and interrupted confirmation controls run at separate
@@ -1099,3 +1099,53 @@ bind the channel to the same live view, connection and grant checked by
 from the same process cannot be paired by PID or arrival order. Exercise
 concurrent attempts and rejection of swapped channels before enabling
 discovery. The hardware panel has no new CPU or latency result.
+
+## Paired observer checkpoint, December 16
+
+Sophia `0931943e5` imports signed Rust `e9fded31924b7146ef57b1165cfbe61806c9fb4f`
+and C `abf9222e33e7bfa416cd3295598d1ee18b8aa309`. Both staged source trees
+matched the upstream trees. The SDK worktrees are `~/dev/sdk-rs-t350` and
+`~/dev/sdk-c-t350`, both on `feature/t350-transport`. The branches are local.
+These changes extend fixtures only. They leave the wire contract, login
+profile and panel unchanged.
+
+The [reproduction steps](#inspection-transport-trial-december-16) still apply.
+The isolated host ran 50 cases across the two independent executables.
+After every case it counted four open descriptors, zero control mappings
+and no outstanding reservation. The counts include nested peer runs within
+the pressure and crash cases as part of the enclosing case.
+
+- Each SDK received a pending event before the queued flush acknowledgement.
+  Other runs let the flush win. A maximum-size write to an open read-only
+  snapshot returned EBADF. The next operations succeeded.
+- Test-only snapshot offsets supplied deterministic bytes for replies of
+  4,096, 4,097 and 65,536 bytes including framing. With two maximum replies
+  outstanding, the host stopped seeing readiness with output still queued.
+  It filled the hint socket to WouldBlock. A second observer using the
+  same pool finished its reads. The first then verified every byte or, in
+  the crash control, exited under SIGKILL while still blocked.
+- Both peers failed closed on a changed generation, grant, challenge or
+  direction, an aliased, unsealed, wrong-size or nonempty mapping, a short
+  packet, channel loss, silence, a lost or partial confirmation, wrong tag
+  and an oversized frame. The fixture checked for extra traffic before
+  reconnecting. The host separately refused swapped offers between
+  simultaneous connections from one process.
+
+Evidence is under `~/.local/state/sophia/development-evidence/t350-peer-G1873Zcb/`.
+Rust 1.96.1 and GCC 14.2.1 ran with devices and network isolated.
+`rs-gate.log` records 1,039 passes, fixture digests, format and targeted
+Clippy. `c-gate-final.log` covers the standalone suite. `prepin.log` records
+eight host tests before import. `pins.log` records ten import tests and layout.
+`host-final.log` repeats the eight tests after import and runs all-feature
+9P and runtime tests. Its summaries total 1,212 passes and 46 ignored,
+including the isolated subprocess and repeated tests.
+
+**Remaining boundary.** The supervisor supplied both sockets. No installed
+issuer was enabled. Exact arm/sleep interleavings still rely on the queue
+controls. Check failed waits and cancellation against the t350 table.
+For t351 start at `AuthenticatedFiles::check_side_channel`. Bind the
+descriptor channel to the specific admitted stream, view and grant.
+Exercise two actual admissions from one process with exchanged channels
+before measuring. Preserve the socket fallback for a clean refusal.
+Use the [rollout gates](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+before pushing or installing a candidate for live testing.

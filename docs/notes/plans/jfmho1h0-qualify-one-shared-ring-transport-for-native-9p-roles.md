@@ -119,6 +119,10 @@ This distinction matters for interpreting the failure rows. A core
 test alone cannot establish how a role client reports a failed transfer.
 Keep the public role endpoints unchanged during these checks.
 
+The [paired observer checkpoint](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#paired-observer-checkpoint-december-16)
+records 50 client cases on signed pins at `0931943e5`, the process and
+queue evidence boundaries, and the remaining work before admission testing.
+
 ## t351
 
 **Qualify the automatic local default.** Depends on t324 and t350.
