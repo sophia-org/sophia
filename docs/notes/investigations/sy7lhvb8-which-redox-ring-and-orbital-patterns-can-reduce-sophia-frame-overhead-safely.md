@@ -809,3 +809,30 @@ shows measurable allocation or copying cost. Compare the pool against the
 existing path for that payload. Require a per-peer byte limit, explicit
 ownership through release, safe reuse across generations and complete
 reclamation after disconnect before proposing adoption.
+
+### December 16, ring transport scope
+
+Upstream heads remained [redox-rings ca86de0](https://gitlab.redox-os.org/redox-os/redox-rings/-/tree/ca86de024e2d1eec3e2777653949125f50408cce)
+and [redox-buffer-pool 717f6a7](https://gitlab.redox-os.org/redox-os/redox-buffer-pool/-/tree/717f6a7d1fa3b6db27c8924b6e5237f1f505d9f1).
+The caller review covered base through ae903c85, kernel through 158bc616
+and relibc through 87ff18fa. Two changes suggest lifecycle tests.
+The [disk worker](https://gitlab.redox-os.org/redox-os/base/-/commit/49be4ce9194700089c28d8ade1bb1d68a6a93bf6)
+releases the completion queue lock before yielding on a full queue.
+The [event scheme](https://gitlab.redox-os.org/redox-os/kernel/-/commit/85743b656f69ced98f0236d08f284ef12f2620ab)
+reaches poll cleanup even when a read fails. Exercise saturation while
+another peer makes progress and check that failed waits lose their
+registrations. These source changes establish no Sophia CPU saving.
+
+The [panel contract](../../sophia-control-ring.md) has a general 9P byte
+stream inside a panel-specific handshake. Arbitrary fragments carry
+ordinary 9P records. The setup binds connection, grant, descriptor channel
+and owned-image generations. A status reader has no image to name.
+Leaving those IDs zero or manufacturing a panel identity would defeat
+the binding. Keep ordinary provisioning on its 9P socket.
+
+If a second role demonstrates a sustained need, reuse the queue, wake,
+ordered cutover and private decoding code. Specify a separate negotiated
+binding to that role's authenticated transport, authority generation and
+memory budget. Require independent C and Rust peers to preserve outstanding
+requests, revocation and disconnect semantics. Test fallback before
+commit and close on failure after commit. Keep version 1 compatible.
