@@ -21,9 +21,9 @@ the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. Recheck the [physical comparison inputs](#physical-comparison-inputs-december-16)
-and prepare a new two-display campaign with the current libinput on
-both arms. The old campaign refuses its changed inputs. Preserve the
+passed. The [two-display campaign](#two-display-campaign-december-16)
+on crunch is staged with the current libinput on both arms. No
+physical launch has run. Use the operator launcher below. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -1916,3 +1916,63 @@ revision 13, receipts, presentation and release counts, zero misses,
 traces passed the external guard and the old negative control failed
 as expected. The 269-file evidence manifest verified. No live seat,
 physical CRC, input or physical frame timing was exercised.
+
+## Two-display campaign, December 16
+
+From an interactive SSH terminal on crunch, leave both monitors
+connected, the local seat at the greeter and input idle. Run
+
+```sh
+~/.local/state/t331/t351-ya2bl5cs/start
+```
+
+The launcher rechecks the inputs and idle seat before requesting
+sudo for tty4. It uses the existing VT, PAM, display and cleanup
+checks. The noninteractive SSH session required a password and did
+not launch the campaign. Keep the two detached source checkouts
+`~/dev/sophia-t351-control-EBff9bRT` and
+`~/dev/sophia-t351-trial-EBff9bRT` clean until the run and review
+finish. The capture tool verifies each signed commit and launcher.
+Do not rebuild into the pinned slots before the run.
+
+The [comparison inputs](#physical-comparison-inputs-december-16)
+and 269-file evidence manifest verified. The control checkout is
+`1c0dd2060`. The candidate checkout is `520f37adb`, which differs
+from `b190e9e99` only in notes. Both use the same libinput and the
+same launcher contents. There are 500 pinned files. The SHA-256 of
+`ssh/campaign-pins.json` is
+`4f669d0788b91af7362392b0b0069ff6e07ff3768ab3008e52b4100803017880`.
+
+The four held-shade runs use the same CRC peer. Control full and off
+are `qb` and `qd`, candidate full and off are `qx` and `qy`. Require
+all 128 distinct shades to match across the four. Only HDMI-A-2 is
+sampled for pixels. The next 24 runs alternate which arm starts each
+pair. Both timed producers defer preparation receipts. Both must
+drain after the measured window. The old streaming control fails
+this test. Each run uses history off, 120 warmup presentations and
+2,000 intervals on mapped revision 13 with no observer workload.
+
+Read `summary.txt`, `result.json`, per-arm checkpoints and attempt
+logs under the campaign directory. Apply the [registered limits](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351).
+Exit 42 records a cadence rejection and 43 a failed comparison.
+Keep every attempt. Review custody, idle input, responsiveness,
+both display readbacks, releases and cleanup before any rollout.
+
+Preparation evidence is in `~/.local/state/t331/t351-prep-EBff9bRT/`.
+The first namespace mapped the root-owned PAM helper to UID 65534.
+The second preparation used Landlock to restrict device access while
+preserving real ownership. All 28 native plans passed preparation
+and the read-only launch checks. The verifier refused a modified peer
+configuration mounted privately over one arm. Six prior hardware
+rows reproduced exactly. Replaying the two archived shade fixtures
+through all four paths matched their receipts and rejected a changed
+shade. These are analysis checks only.
+
+See `stage2.log`, `readiness.log`, `mismatch.log`, `audit2.log` and
+`proofReplay.log`. The first synthetic test expected the wrong order
+in pair four. Correcting the expected order left the analysis unchanged.
+The initial WM test lacked Cargo's target directory. Under cargo-slot
+each release test host passed two protected custody tests and six
+observer and WM tests. Both logs show the child connection reset in
+the deliberately failed replacement case. The parent verified reap
+and lease release. See `custody2.log`.
