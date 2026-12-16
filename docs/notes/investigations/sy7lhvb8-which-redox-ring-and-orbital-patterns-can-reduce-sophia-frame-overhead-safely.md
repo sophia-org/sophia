@@ -1265,3 +1265,54 @@ all-feature Clippy passed for Session and runtime. The protected issuer
 tests, both SDK ring selections and 20 runtime inspection tests passed
 again. `SHA256SUMS` covers the logs. These device-hidden checks leave
 observer cost and physical panel performance unmeasured.
+
+## Observer comparison registration, December 16
+
+Use crunch with devices and network hidden, the protected issuer at
+`c8db396da`, release builds with native Session and panel control in
+both arms. Add only `experimental-observer-transport` to the candidate.
+Run disposable extensions of the two pinned provision peers. Keep the
+same executable per SDK, grant policy, snapshot, role and request size.
+Require explicit selection, nonempty replies, revocation, fresh issue,
+reset and supervisor reclamation every run. Keep failed attempts.
+
+Run ten fresh pairs per SDK. Alternate socket first and ring first
+and alternate which SDK starts each round. No trimming or replacement
+of slow runs. Measure each arm in this order.
+
+1. Observe a provisioned view without a role for 250 ms. Authenticate,
+   then time channel discovery, walking and opening the snapshot and
+   any switch separately from the first full read of up to 65,000 bytes.
+2. Hold the open role quiet for 500 ms. Read 32 groups of 16 with
+   1 ms between groups, then 2,048 consecutive reads, then 128 reads
+   with a 1 ms pause after submission before consuming the reply.
+3. Leave another reply unread while a second authenticated socket
+   connection to that export reads a snapshot. Then drain and revoke.
+
+Record monotonic elapsed time, client CPU, both recipe workers' scheduled
+CPU and voluntary switches as a wakeup proxy. Exclude the busy test
+supervisor. Allow a short fixed pause before each window to sample
+the workers externally. Count that pause against worker CPU only.
+Record process memory and mapping extent, descriptors and setup bytes.
+Use separate short syscall traces for call counts and idle cadence.
+No tracing in the timed arms. No diagnostic code in installed paths.
+
+For each SDK use paired differences (ring minus socket) with two-sided
+95% Student intervals across the ten pairs (9 degrees of freedom).
+Require the upper bound on combined CPU per read to stay within 5%
+of control in each repeated workload, and lower throughput bounds
+within 5% of control. Use paired differences against the scaled
+control for these tests. Allow 50 µs added to the mean per-run
+nearest-rank p99 in each repeated workload and to the first read,
+using the upper bound. Allow 1 ms extra setup wall time and 500 µs
+extra combined setup CPU after authentication by the same rule.
+Require second-client completion within one second every time.
+
+Apply the [trial resource limits](../../local-9p-transport-trial.md)
+including 139,264 shared bytes per pair on 4 KiB pages. Allow 512 KiB
+additional combined proportional resident growth from before admission
+to the end of continuous reads (upper bound). Require no client polling
+or extra periodic host wake source while idle. Compare with the existing
+20 ms checks and allow two extra voluntary switches across both workers
+per half second on the upper bound. Any failure or inconclusive bound
+holds rollout. No physical claim follows from this comparison.
