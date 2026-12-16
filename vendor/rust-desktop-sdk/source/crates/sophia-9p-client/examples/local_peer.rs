@@ -64,15 +64,27 @@ fn main() {
             if !i.immediate {
                 poll(&mut fds, Some(&left)).unwrap();
             }
-            p.poll().unwrap();
+            if let Err(error) = p.poll() {
+                assert_eq!(mode, "bad-ready", "{error:?}");
+                assert!(p.poll().is_err());
+                assert!(!p.uses_control_ring() && p.take_reply().is_none());
+                return;
+            }
         }
     }
+    assert_ne!(mode, "bad-ready");
     assert_eq!(
         p.uses_control_ring(),
-        matches!(mode.as_str(), "ring" | "revoke")
+        matches!(mode.as_str(), "ring" | "revoke" | "pressure")
     );
     let t = p.flush(pending).unwrap();
+    if mode == "pressure" {
+        p.poll().unwrap();
+        assert_eq!(rustix::io::write(io::stderr(), b"F").unwrap(), 1);
+        assert!(matches!(p.wait(pending, stop).unwrap(), Reply::Read(bytes) if !bytes.is_empty()));
+    }
     assert!(matches!(p.wait(t, stop).unwrap(), Reply::Flush));
+    assert!(p.take_reply().is_none());
     for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
         if mode == "legacy" && name == b"transport-ring-v1" {
             continue;
@@ -87,6 +99,33 @@ fn main() {
         let t = p.read(snapshot, 0, 4096).unwrap();
         assert!(p.wait(t, stop).is_err() && Instant::now() < stop);
         return;
+    }
+    if mode == "pressure" {
+        let write = p.write(snapshot, 0, &vec![0x58; 65536 - 23]).unwrap();
+        assert!(matches!(
+            p.wait(write, stop).unwrap(),
+            Reply::Error(Errno::EBADF)
+        ));
+        // The test harness uses stderr as a private rendezvous socket.
+        // Submit both reads before allowing the host to fill the ring.
+        for (left, right) in [(65525, 65525), (4085, 4086)] {
+            let a = p.read(snapshot, 41, left).unwrap();
+            let b = p.read(snapshot, 42, right).unwrap();
+            if left == 65525 {
+                p.poll().unwrap();
+                assert_eq!(rustix::io::write(io::stderr(), b"P").unwrap(), 1);
+                let mut go = [0];
+                assert_eq!(rustix::io::read(io::stderr(), &mut go[..]).unwrap(), 1);
+                assert_eq!(go, *b"G");
+            }
+            for (tag, byte, size) in [(a, 41, left), (b, 42, right)] {
+                let Reply::Read(data) = p.wait(tag, stop).unwrap() else {
+                    panic!()
+                };
+                assert_eq!(data.len(), size as usize);
+                assert!(data.iter().all(|b| *b == byte));
+            }
+        }
     }
     for _ in 0..64 {
         let t = p.read(snapshot, 0, 4096).unwrap();

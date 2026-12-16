@@ -8,6 +8,10 @@ and `spec/transport-v1.txt`. SHA256SUMS covers all three. The trial
 reuses the existing queue layout and conditional wake. Panel v1 keeps
 its own 48-byte records. See API-PARITY.md for the two SDK entry points.
 
+The follow-up pressure and failed-switch fixtures extend the independent
+peers from Rust `b7acae3` and C `c4293ec`. The role contract, mapping
+layout and pinned fixtures are unchanged.
+
 ## Complete-write SFT transport, 2026-11-06
 
 The optional `frame-submit` contract is copied verbatim from signed Sophia

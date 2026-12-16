@@ -19,20 +19,48 @@ static uint64_t now(void)
     return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-static void drive(void)
+static int step(void)
 {
     struct pollfd fds[2] = {{0, POLLIN, 0}, {-1, 0, 0}};
     int immediate = 0;
     uint64_t at = now(), end = local.deadline ? local.deadline : stop;
-    assert(at < end);
+    assert(at < stop);
     if (local.wire) {
         immediate = sophia_9p_local_interest(&local, &fds[0].events, &fds[1].events);
         assert(immediate >= 0);
         if (fds[1].events) fds[1].fd = local.side;
     } else if (sophia_9p_wants_write(&wire)) fds[0].events |= POLLOUT;
-    if (!immediate) assert(poll(fds, 2, (int)(end - at)) > 0);
-    if (local.wire) assert(!sophia_9p_local_service(&local, 65536, now()));
-    else assert(!sophia_9p_service(&wire, 65536));
+    if (!immediate && at < end) assert(poll(fds, 2, (int)(end - at)) >= 0);
+    if (local.wire) return sophia_9p_local_service(&local, 65536, now());
+    return sophia_9p_service(&wire, 65536);
+}
+
+static void drive(void)
+{
+    assert(!step());
+}
+
+static void pressure(uint32_t fid, uint32_t left, uint32_t right)
+{
+    struct sophia_9p_handle tags[2];
+    struct sophia_9p_reply r;
+    char go;
+    int rc;
+    assert(!sophia_9p_read(&wire, fid, 41, left, &tags[0]));
+    assert(!sophia_9p_read(&wire, fid, 42, right, &tags[1]));
+    if (left == 65525) {
+        /* Private test rendezvous on stderr. Let the reply ring fill. */
+        assert(!sophia_9p_local_service(&local, 65536, now()));
+        assert(write(2, "P", 1) == 1);
+        assert(read(2, &go, 1) == 1 && go == 'G');
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        while ((rc = sophia_9p_peek(&wire, &r)) == SOPHIA_9P_AGAIN) drive();
+        assert(!rc && r.type == 117 && r.handle.serial == tags[i].serial);
+        assert(r.count == (i ? right : left));
+        for (uint32_t j = 0; j < r.count; j++) assert(r.data[j] == 41 + i);
+        assert(!sophia_9p_consume(&wire, tags[i]));
+    }
 }
 
 static void expect(struct sophia_9p_handle tag, int type)
@@ -88,11 +116,29 @@ int main(int argc, char **argv)
     assert(!sophia_9p_read(&wire, events, strtoull(argv[2], NULL, 10), 4096, &pending));
     if (!legacy) {
         assert(!sophia_9p_local_begin(&local, &wire, root, 1, now()));
-        while (local.deadline) drive();
+        while (local.deadline) {
+            if (step() < 0) {
+                assert(!strcmp(argv[1], "bad-ready"));
+                assert(!local.wire && !sophia_9p_local_active(&local));
+                free(memory);
+                return 0;
+            }
+        }
     }
+    assert(strcmp(argv[1], "bad-ready"));
     assert(sophia_9p_local_active(&local) ==
-           (!strcmp(argv[1], "ring") || !strcmp(argv[1], "revoke")));
+           (!strcmp(argv[1], "ring") || !strcmp(argv[1], "revoke") ||
+            !strcmp(argv[1], "pressure")));
     assert(!sophia_9p_flush(&wire, pending, &tag));
+    if (!strcmp(argv[1], "pressure")) {
+        struct sophia_9p_reply event;
+        int rc;
+        assert(!sophia_9p_local_service(&local, 65536, now()));
+        assert(write(2, "F", 1) == 1);
+        while ((rc = sophia_9p_peek(&wire, &event)) == SOPHIA_9P_AGAIN) drive();
+        assert(!rc && event.type == 117 && event.count && event.handle.serial == pending.serial);
+        assert(!sophia_9p_consume(&wire, pending));
+    }
     expect(tag, 109);
     for (i = 0; i < (legacy ? 2 : 3); i++) {
         assert(!sophia_9p_walk(&wire, root, &denied[i], 1, &tag, &unused));
@@ -102,7 +148,8 @@ int main(int argc, char **argv)
         struct sophia_9p_reply r;
         struct pollfd watch = {0, POLLIN, 0};
         assert(!sophia_9p_read(&wire, snapshot, 0, 4096, &tag));
-        assert(!sophia_9p_local_service(&local, 65536, now()));
+        /* The grant can close in the same service call as the read. */
+        if (sophia_9p_local_service(&local, 65536, now()) < 0) assert(!local.wire);
         while (local.wire) {
             short side;
             int ready = sophia_9p_local_interest(&local, &watch.events, &side);
@@ -114,6 +161,18 @@ int main(int argc, char **argv)
         assert(!local.wire);
         free(memory);
         return 0;
+    }
+    if (!strcmp(argv[1], "pressure")) {
+        static const uint8_t payload[65536 - 23] = {0x58};
+        struct sophia_9p_reply denied_write;
+        int rc;
+        assert(!sophia_9p_write(&wire, snapshot, 0, payload, sizeof payload, &tag));
+        while ((rc = sophia_9p_peek(&wire, &denied_write)) == SOPHIA_9P_AGAIN) drive();
+        assert(!rc && denied_write.type == 7 && denied_write.error == EBADF &&
+               denied_write.handle.serial == tag.serial);
+        assert(!sophia_9p_consume(&wire, tag));
+        pressure(snapshot, 65525, 65525);
+        pressure(snapshot, 4085, 4086);
     }
     for (i = 0; i < 64; i++) {
         assert(!sophia_9p_read(&wire, snapshot, 0, 4096, &tag));

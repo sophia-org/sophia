@@ -1,14 +1,14 @@
-tree af3adc7c4987eb344390966e2c54a22d7fd8ef6c
-parent fb8cae4b1123b6c80c315eb4e983c3d12c9cc3e5
-author Mason Green <mason@greenm01.net> 1797434213 -0500
-committer Mason Green <mason@greenm01.net> 1797434213 -0500
+tree 14c888d84a052c9733ac0609d3e305e4c03e3282
+parent b7acae34e057138ee17c5a49e58867ea080d2278
+author Mason Green <mason@greenm01.net> 1797436079 -0500
+committer Mason Green <mason@greenm01.net> 1797436079 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKrZRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJ2bgD+Kykr/Rx7OjYIosO01tWy
- 1hRubewEgci0Z0Hm7XCLbbIBAIRjTnjJf5mWdl9UpCuz/JTByOLtu2uhxCoX6dD3
- O4IP
- =+s2B
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKyrxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLVnQD+MMhLWLy5TpthMLjShcqH
+ OW/w37ik6LMNIr7O6oP7shQBAKKRbP9AvmojbJTMzEEGFw2M1c6AoGMV70xUugbn
+ isAM
+ =nUrF
  -----END PGP SIGNATURE-----
 
-Exercise a bounded non-image 9P cutover on the shared Rust transport
+Check failed cutover, event flush and full-size transfers in the observer peer

@@ -1,14 +1,14 @@
-tree 821e215e64f430ca20cd1f06148a1c9fadeb7dc1
-parent 28a622b7ee3fb994f2089e5c35676c444b904133
-author Mason Green <mason@greenm01.net> 1797434219 -0500
-committer Mason Green <mason@greenm01.net> 1797434219 -0500
+tree 586ec7db1b3c3e38ca3cc9788c2d319daae43a09
+parent c4293ec55fd42ff09920d0b39609167733dc79f6
+author Mason Green <mason@greenm01.net> 1797436079 -0500
+committer Mason Green <mason@greenm01.net> 1797436079 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKraxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJwwgEAr8+KjNRsnIzCdmZKSySC
- flMEQhWHVJpdoR9O32RUbScA/iF1DGa3B9VqBA5dkd2iTS+F2UvowS9uXOhrVL89
- mmAI
- =jfM8
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKyrxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJtPwD/byUd6oA7MS2HQpx9wRxc
+ k1HIkSIHa9vh3G+sgrf8RlwA/iZVLdkEiz0kOM30gCuLV779pXdl4ofuXc8jV0bO
+ gO0K
+ =QcLr
  -----END PGP SIGNATURE-----
 
-Drive the isolated local 9P switch with the standalone C client
+Check failed cutover, event flush and full-size transfers in the observer peer

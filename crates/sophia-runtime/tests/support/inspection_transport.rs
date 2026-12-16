@@ -19,12 +19,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "inspection_transport_faults.rs"]
+mod faults;
+
 struct Trial {
     role: InspectionExport,
     switch: Option<Switch>,
     live: bool,
     refuse: bool,
     revoke: bool,
+    probe: faults::Probe,
 }
 impl TransportOwner for Trial {
     fn authorized_switch(&mut self) -> io::Result<Option<&mut Switch>> {
@@ -96,6 +100,11 @@ impl Export for Trial {
         c: u32,
     ) -> Result<ReadOutcome, Errno> {
         if let Some(n) = n {
+            if self.probe.pressure && *n == Node::Snapshot && matches!(o, 41 | 42) {
+                assert!(self.switch.as_ref().is_some_and(Switch::active));
+                self.probe.reads += 1;
+                return Ok(ReadOutcome::Ready(vec![o as u8; c as usize]));
+            }
             let reply = self.role.read(n, h.as_mut().ok_or(Errno::ESTALE)?, o, c)?;
             if self.revoke
                 && *n == Node::Snapshot
@@ -110,7 +119,14 @@ impl Export for Trial {
         if self.refuse {
             return Err(Errno::EAGAIN);
         }
-        self.switch.as_mut().ok_or(Errno::ESTALE)?.read(o, c)
+        let reply = self.switch.as_mut().ok_or(Errno::ESTALE)?.read(o, c)?;
+        if self.probe.intercept
+            && o == 0
+            && let ReadOutcome::Ready(bytes) = &reply
+        {
+            self.probe.binding = Some(Binding::parse(bytes).unwrap());
+        }
+        Ok(reply)
     }
     fn write(
         &mut self,
@@ -178,6 +194,7 @@ impl Attempt {
                 live: true,
                 refuse: false,
                 revoke: false,
+                probe: Default::default(),
             },
             Limits::default(),
         )
@@ -318,6 +335,33 @@ fn only_the_current_binding_can_admit_a_fresh_descriptor() {
 }
 
 #[test]
+fn simultaneous_connections_of_one_peer_cannot_exchange_offers() {
+    let pool = Pool::default();
+    let mut a = Attempt::new(&pool);
+    let mut b = Attempt::new(&pool);
+    let first = a.prepare();
+    let second = b.prepare();
+    let (_first_map, first_file) = Local::create().unwrap();
+    let (_second_map, second_file) = Local::create().unwrap();
+    first
+        .send(b.side.as_fd(), Packet::Offer, &first_file)
+        .unwrap();
+    second
+        .send(a.side.as_fd(), Packet::Offer, &second_file)
+        .unwrap();
+    assert!(a.visit().is_err());
+    assert!(b.visit().is_err());
+    let mut fds = [&a.side, &b.side]
+        .map(|side| rustix::event::PollFd::new(side, rustix::event::PollFlags::IN));
+    assert_eq!(
+        rustix::event::poll(&mut fds, Some(&Default::default())).unwrap(),
+        0
+    );
+    drop((a, b));
+    assert_eq!(pool.reservations(), 0);
+}
+
+#[test]
 fn a_queued_offer_precludes_fallback_and_a_revoked_offer_cannot_get_ready() {
     let pool = Pool::default();
     let (_map, file) = Local::create().unwrap();
@@ -391,12 +435,16 @@ fn exhaustion_is_local_and_charges_follow_the_last_owner() {
     assert_eq!(pool.reservations(), 0);
 }
 
-fn exercise(var: &str, mode: &str) {
-    let pool = Pool::default();
-    let (shared, _publisher, _wake) = super::setup();
+fn exercise(var: &str, mode: &str, pool: &Pool) {
+    let initial = pool.reservations();
+    let intercept = faults::CASES.contains(&mode);
+    let pressure = matches!(mode, "pressure" | "crash");
+    let (shared, publisher, _wake) = super::setup();
     let (stream, peer) = UnixStream::pair().unwrap();
     let (side, other) = channel();
     let tail = shared.view().unwrap().tail;
+    let tap = intercept.then(|| rustix::io::dup(&side).unwrap());
+    let mut blocked = pressure.then(|| faults::Blocked::new(&stream));
     let role = super::export(shared, &stream);
     let mut occupied = Vec::new();
     if mode == "full" {
@@ -418,21 +466,38 @@ fn exercise(var: &str, mode: &str) {
             live: true,
             refuse: mode == "decline",
             revoke: mode == "revoke",
+            probe: faults::Probe {
+                pressure,
+                intercept,
+                ..Default::default()
+            },
         },
         Limits::default(),
     )
     .unwrap();
     let id = server.adopt(stream).map_err(|e| e.error).unwrap();
     let child = Command::new(std::env::var_os(var).expect("set fixture executable path"))
-        .arg(mode)
+        .arg(if intercept {
+            "bad-ready"
+        } else if pressure {
+            "pressure"
+        } else {
+            mode
+        })
         .arg(tail.to_string())
         .stdin(Stdio::from(OwnedFd::from(peer)))
         .stdout(Stdio::from(other))
+        .stderr(
+            blocked
+                .as_mut()
+                .map_or_else(Stdio::inherit, |b| b.child_fd()),
+        )
         .spawn()
         .unwrap();
     let mut child = Fixture(child);
     let stop = Instant::now() + Duration::from_secs(6);
     let mut switched = false;
+    let mut injected = false;
     while server.connection_count() != 0 {
         let deadline = server
             .export()
@@ -468,30 +533,78 @@ fn exercise(var: &str, mode: &str) {
             break;
         }
         turn.unwrap();
+        if let Some(binding) = server.export_mut().probe.binding.take() {
+            let stream = server.barrier_socket(id).unwrap().try_clone().unwrap();
+            faults::intercept(mode, tap.as_ref().unwrap(), binding, stream, &mut child);
+            injected = true;
+            break;
+        }
         if server.connection_count() != 0 {
             local_transport::progress(&mut server, id).unwrap();
-            switched |= server.export().switch.as_ref().is_some_and(Switch::active);
+            if !switched && server.export().switch.as_ref().is_some_and(Switch::active) {
+                switched = true;
+                if let Some(b) = blocked.as_mut() {
+                    // Resolve the already pending read with Tflush in flight.
+                    // flush() retries pending reads without consuming Tflush.
+                    b.wait_for_flush();
+                    publisher
+                        .publish(
+                            super::value(),
+                            Some(super::InspectionEvent::ConfigurationChanged),
+                        )
+                        .unwrap();
+                    assert!(server.flush().unwrap());
+                }
+            }
+            if server.export().probe.reads >= 2
+                && let Some(b) = blocked.take()
+            {
+                let b = b.fill(&mut server, id, var, pool);
+                if mode == "crash" {
+                    use std::os::unix::process::ExitStatusExt;
+                    child.0.kill().unwrap();
+                    assert_eq!(child.0.wait().unwrap().signal(), Some(9));
+                } else {
+                    b.resume();
+                }
+            }
         }
         if Instant::now() >= stop {
             panic!("{var} {mode} stalled");
         }
     }
     assert_eq!(!server.export().live, mode == "revoke");
+    assert_eq!(injected, intercept);
+    assert_eq!(
+        server.export().probe.reads,
+        match mode {
+            "crash" => 2,
+            "pressure" => 4,
+            _ => 0,
+        }
+    );
     drop(server);
     drop(occupied);
-    loop {
-        if let Some(status) = child.0.try_wait().unwrap() {
-            assert!(status.success(), "{var} {mode}");
-            break;
-        }
-        assert!(Instant::now() < stop, "{var} {mode} failed to exit");
-        std::thread::sleep(Duration::from_millis(1));
+    if mode != "crash" {
+        child.wait(stop);
     }
-    assert_eq!(switched, matches!(mode, "ring" | "revoke"));
-    assert_eq!(pool.reservations(), 0);
+    assert_eq!(switched, pressure || matches!(mode, "ring" | "revoke"));
+    assert_eq!(pool.reservations(), initial);
 }
 
 struct Fixture(std::process::Child);
+impl Fixture {
+    fn wait(&mut self, stop: Instant) {
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                assert!(status.success(), "peer failed: {status}");
+                return;
+            }
+            assert!(Instant::now() < stop, "peer failed to exit");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
 impl Drop for Fixture {
     fn drop(&mut self) {
         if !matches!(self.0.try_wait(), Ok(Some(_))) {
@@ -532,17 +645,24 @@ fn sdk_peers() {
         return;
     }
     let baseline = resources();
+    let pool = Pool::default();
+    let mut cases = 0;
     for var in ["T350_RS", "T350_C"] {
         for mode in [
-            "socket", "legacy", "full", "decline", "ring", "revoke", "socket",
-        ] {
+            "socket", "legacy", "full", "decline", "ring", "revoke", "pressure", "crash",
+        ]
+        .into_iter()
+        .chain(faults::CASES.iter().copied())
+        .chain(["ring", "socket"])
+        {
             eprintln!("checking {var} {mode}");
-            exercise(var, mode);
+            exercise(var, mode, &pool);
+            cases += 1;
             assert_eq!(resources(), baseline, "{var} {mode}");
         }
     }
     eprintln!(
-        "14 peer exits, baseline restored after each, fds {} mappings {}",
+        "{cases} cases, baseline restored after each, fds {} mappings {}",
         baseline.0, baseline.1
     );
 }

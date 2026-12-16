@@ -26,6 +26,16 @@ foreign names, clean refusals and revocation. These tests use inherited
 fixture channels. Real admission, performance and release parity remain
 separate gates.
 
+The two standalone `local_peer` programs also accept `pressure` and
+`bad-ready` from the host test harness. In pressure mode the harness
+uses a third socket on stderr for two test barriers. It resolves a
+pending event before serving the queued flush, then holds the reader
+while another observer runs. Both peers check the read-only refusal of
+a maximum write, two full 65,536-byte replies and the 4,096 and 4,097
+byte fragment boundaries. In bad-ready mode the peer requires terminal
+failure. The harness supplies the failed exchange, checks for retries
+and bounds exit separately for missing and malformed responses.
+
 ## Optional complete-write SFT transport, 2026-11-06
 
 Paired bases: Rust `fd9330b64fb415dab8daacb769bcca835b546661`,
