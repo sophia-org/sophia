@@ -1,0 +1,143 @@
+---
+id: jfmho1h0
+date: 2026-12-16
+kind: plan
+tags: [plan, architecture, 9p]
+---
+# Qualify one shared ring transport for native 9P roles
+
+## Scope and exit
+
+
+
+Deliver the [approved local transport architecture](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
+before the broader native 9P application rollout. Use the Linux panel
+as the compatibility control and a scoped, read-only observer as the first
+non-image client. Prove that an ordinary application can use the same SDK
+calls with either transport. Keep image permission independent of queue
+permission. No profile, protocol number or host capability changes with
+this plan.
+
+## t349
+
+**Choose the reusable upstream boundary and specify the transport.**
+This can proceed alongside [t324](jsschoen-converge-public-roles-on-one-9p-core.md#t324).
+Use the [December 16 probe](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#stable-rust-and-ownership-probe-december-16)
+as the starting observation. Recheck the upstream head and Sophia
+toolchain before deciding. Do not change the shipping panel.
+
+1. Compare the pinned upstream raw core, an isolated portability patch
+   and the existing Sophia queue. Show which side can write each cursor,
+   wait bit and byte. Account for alignment, atomic width and ordering,
+   counter rollover, peer mutation, copy boundaries, host dependencies,
+   license, code duplication and the independent C path. Test a full
+   queue, a credit return during arming and closure while waiting.
+2. Demonstrate a real request and reply across a process boundary with
+   a read-only peer mapping. Include a malformed distance and a fragment
+   crossing wrap. If upstream cannot meet the invariants, show the exact
+   mismatch against the working control and retain the control. A clean
+   compile alone cannot decide this.
+3. Record a selection with the exact revisions and portability patch
+   count. For any downstream edits record the rationale, owner, regression
+   test, upstream disposition and retirement condition. Rehearse updating
+   a pin, reproducing the build offline and restoring the previous pin.
+   Preserve provenance and license notices. Keep SDK pins reproducible.
+4. Publish a versioned, language-independent proposal with wire fixtures.
+   Specify discovery and downgrade conditions, descriptor exchange,
+   authentication binding, memory and connection ceilings, setup
+   deadline, barrier, fragmentation, flush ordering, wake and credit
+   rules, revocation and disconnect outcomes. Include a transition table
+   and executable state checks for lost wakes, bounded ownership, no
+   replay and progress with a stalled peer. Include negative mutations
+   that the checks reject. Keep the [panel contract](../../sophia-control-ring.md)
+   and socket behavior intact.
+
+Exit with a reviewed choice, reproducible probe and agreement on the
+wire vectors and state checks before assigning a new capability. The
+choice must say what can be maintained upstream, which behavior Sophia
+retains and what would trigger another review.
+
+## t350
+
+**Implement the shared host path and both independent SDKs.** Depends
+on t349. Use generic conformance peers. Keep the trial isolated from the
+installed desktop. The observer can use a test grant until t324 closes.
+
+Extract one transport per implementation with a common event-loop
+contract. Use the existing 9P connection state and delivery guards.
+Bound queued bytes, work per visit and active upgrades at connection,
+grant and Session scope. Refuse unaffordable setup before exposure.
+Keep the legacy panel identity binding. No global queue, shared role
+rights, polling thread per connection or unconditional per-message wake.
+
+Require independent Rust and standalone C peers to run the following
+against the same host and published vectors. Record server, toolchain,
+SDK and fixture revisions. Update each SDK's coverage and contract gates
+before adopting pins. Never hand-edit the vendored sources.
+
+| Case | Required observation |
+| --- | --- |
+| Old peer or host, clean setup refusal, exhausted budget | Same authorized socket remains usable, no leaked mapping, FD or charge |
+| Valid switch with open fids, pending read, split write and racing flush | Every accepted byte has one owner, matching tags and reply order, no duplicate operation |
+| Wrong grant, replayed descriptor, foreign generation or substitution | No upgrade or leaked data. Invalid identity closes the affected connection |
+| Maximum message, fragment boundary, wrap, corrupt length, distance or peer writes | Correct private decode or bounded refusal. No use of unchecked shared payloads |
+| Full reply queue, blocked consumer and second client | Second client progresses, no lock held across a wait, bounded CPU and memory |
+| Data or credit at each arm and sleep boundary, stale and saturated hints | No lost work, spin or repeated notification to an awake peer |
+| Revocation before and after commit, timeout, crash or partial reply | No further unauthorized delivery, no replay, fresh admission on reconnect |
+| Failed wait, channel loss, cancellation and repeated reopen | Registrations, descriptors, mappings, pending work and charges return to baseline exactly once |
+| Observer without image capability | Read-only access succeeds, all image and foreign-role operations remain denied |
+
+Exit with passing device-hidden gates, old/new host and peer combinations,
+independent contract checks, receipt counts, a tested rollback and an
+explicit record of the selected path. Keep frame history off by default.
+Do not add steady-state diagnostic I/O to prove negotiation.
+
+## t351
+
+**Qualify the automatic local default.** Depends on t324 and t350.
+Use a real provisioned observer for the non-image path. A transport
+upgrade cannot issue, renew or widen its grant.
+
+First compare old and new paths device-free under idle, one-shot,
+bursty, continuous and slow-reader traffic. Count setup and resident
+bytes, CPU per operation, wakeups, calls, throughput, latency tails,
+cleanup and unrelated-client progress. Verify that an idle connection
+causes no recurring work of its own. Compare like-for-like socket and
+ring sessions with unchanged workload and grants. Predeclare per-role
+cost limits, sample sizes, confidence rules and allowed tail changes
+before collecting results. Distinguish startup cost from steady state.
+
+Run the existing owner and guest checks before any physical comparison.
+Keep the [t344 regression contract](4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap).
+The qualified reference was 276.51 compositor plus 48.29 producer, or
+324.80 µs per presented frame. The 350 µs combined target alone would
+allow a substantial regression. Use a contemporaneous control.
+
+- Check the control and candidate with the actual SDK pins. Confirm
+  which path each used. Keep input idle, both displays active, the same
+  1920×24 changing panel on HDMI-A-2, ordinary history off and the
+  diagnostic checks separate. Preserve the 128-shade proof.
+- For a claimed gain use all six orders of control, candidate and niri
+  with 2,000 measured intervals each. Report both processes and their
+  sum, paired intervals and both p99 deltas. Require strict refresh,
+  predecessor release, B6, responsiveness and cleanup checks. Keep the
+  target, at most 50 µs added to either mean p99, a positive lower 95%
+  bound on combined savings and lower producer CPU for producer changes.
+- For compatibility-only changes register a non-regression margin and
+  uncertainty rule in advance. A confidence interval crossing zero does
+  not establish equivalence. Keep the qualified panel path if evidence
+  falls short. Report unchanged paths and unmeasured hosts explicitly.
+
+Exit with an enabled-by-default, qualified non-image pairing, documented
+eligibility and rollback to a known-good release. Demonstrate automatic
+selection from both SDKs without a client flag. Rehearse rollback with
+new connections and fresh authority. A failed or ambiguous live switch
+must close. Record unsuccessful arms and hold rollout on a failing gate.
+
+## Connections
+
+The [one-core decision](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)
+keeps role policy in the exports. The [first panel decision](../decisions/nimr6g0p-negotiate-the-linux-panel-control-ring-over-the-authenticated-descriptor-channel.md)
+continues to govern v1. The [portable interface direction](../concepts/fp9o6pdb-portable-plan-9-interfaces-with-native-frame-mechanisms.md)
+informs later host work under t256. The [general buffer pool](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#general-shared-buffer-pool)
+requires its own measured payload and t348 review.
