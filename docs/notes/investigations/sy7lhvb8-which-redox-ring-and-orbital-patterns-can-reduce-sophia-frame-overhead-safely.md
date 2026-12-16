@@ -11,33 +11,22 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[observer host results](#observer-host-results-december-16).
+[pinned observer results](#pinned-observer-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
-Sophia `40fb29b47` uses Rust `8593eb5` and C `56eb89e`.
+Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
+Both passed the separate pre-import and post-import comparisons.
 Only the experimental Session build offers the independent inspection
 channel. Both provision peers selected the ring with that feature and
 the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
-Keep the socket default and pins. Signed Rust `7de7dd0` passed the
-device-free comparison. C `3c5cb10` missed only setup and burst CPU
-at the upper confidence bounds. Neither candidate is imported.
-
-Measure where the setup cost falls across identity checks, mapping,
-descriptor exchange and confirmation for the C pairing. On bursts,
-separate worker costs for the first read after each pause from the
-other 15. Keep the [registered comparison](#observer-comparison-registration-december-16)
-intact. Do not pool samples across revisions. Preserve every fresh
-custody, delivery and post-visit check and the 20 ms cadence. Require
-both SDKs to pass before adopting pins and repeating the comparison.
-
-Use the [owner fixture fix](#panel-owner-lifetime-december-16) and
-require fresh guest work counts before physical testing. Preserve the
+Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
+passed. Prepare a fresh physical comparison with the current libinput
+on both arms. The old campaign refuses its changed inputs. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
-(324.80 µs combined).
-Use a contemporaneous control and the registered non-regression rule
-before any rollout.
+(324.80 µs combined). Require all twelve pairs, the 128-shade proofs
+and the registered 1% non-regression test before changing the default.
 
 ## Question
 
@@ -1804,3 +1793,89 @@ all prior limits and inclusion rules unchanged. Keep results separate.
 Repeat the owner checks with both feature settings and check the
 qualified producer and the updated producer in the guest. Keep
 automatic selection experimental pending all gates.
+
+## Pinned observer results, December 16
+
+Both SDKs passed the [registered repeat](#pinned-comparison-registration)
+on crunch. The release hosts rebuilt against the imported trees.
+All four executables matched the pre-import hashes. Ten alternating
+pairs per SDK completed with no exclusions. The table gives socket
+and ring means and the upper bound on ring CPU minus 105% of socket
+CPU, in µs per read. A value above zero fails that test.
+
+| SDK and workload | Socket | Ring | Upper bound | Reads/s, socket → ring | Added p99 upper bound µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rust burst | 15.683 | 15.566 | −0.650 | 12,799 → 12,847 | 9.85 |
+| Rust continuous | 15.375 | 14.832 | −1.044 | 70,884 → 78,481 | 1.05 |
+| Rust delayed | 16.746 | 15.284 | −1.454 | 946 → 947 | 2.22 |
+| C burst | 15.882 | 15.839 | −0.584 | 12,746 → 12,785 | 11.65 |
+| C continuous | 15.734 | 15.209 | −0.711 | 69,372 → 76,625 | 1.15 |
+| C delayed | 17.045 | 15.193 | −2.067 | 946 → 947 | −1.75 |
+
+The switch still costs CPU. Rust added 430.94 µs at setup (95%
+interval 384.73 to 477.15), C 447.45 (423.59 to 471.30). The upper
+bounds for added wall time were 358.06 and 387.53 µs. For the first
+read they were 33.28 and 24.66 µs. All throughput lower bounds cleared
+95% of control. The other connection always completed within 411 ms.
+
+Each endpoint mapped 139,264 bytes. Descriptor counts were stable.
+The upper bounds for additional proportional resident growth were
+358.10 and 334.20 KiB. Each idle peer slept once without polling.
+Workers switched voluntarily about 52 times per half second in both
+arms. Separate traces showed the existing 20 ms checks. During 2,048
+continuous reads both peers halved their poll count to 2,048. Worker
+polls rose from 8,215 to 10,256 for Rust and 8,217 to 10,259 for C.
+The host made 66 socket option queries at ring setup. Rust made 42
+and C made 30.
+
+In `t351-adopt-jVMlwWmG` see `pin.log` for signatures, ten import
+tests and layout. See `postcheck.log` for formatting, locked metadata,
+strict all-feature Clippy, 72 transport cases, protected issuer tests
+and the all-feature 9P and runtime suites (1,205 passed, 46 ignored).
+The default workspace passed 6,398 tests with 113 ignored. Both
+unmodified provision peers selected the ring on the feature build
+and the socket with a fresh grant on rollback. Each host passed five
+issuer tests. See `default.log`, `rollback.log`, `binaries.sha256`,
+`repeat.log`, `report.log`, `audit.log`, `calls.log` and `verify.log`.
+All measured arms passed selection, revocation, reissue and cleanup.
+
+## Panel checks on the imported SDKs, December 16
+
+The [reference owner](#panel-owner-lifetime-december-16) at `07b5fc3`
+passed five pairs with the observer feature off and on. Both revisions
+10 and 13 preserved pixel bytes and the streaming and deferred receipt
+boundaries. The guest producer used that same checkout with Sophia's
+vendored Rust sources. No panel protocol change was required.
+
+Each of four new boots selected mapped revision 13 with history off,
+matched all 2,120 offers to deferred preparation receipts, presented
+2,120 frames and settled 2,119 predecessor releases. Each had 2,000
+consecutive measured refresh intervals, three empty reads per interval
+and zero write or writev calls in the window. All four traces had
+coverage before and after the window and zero overruns. The Session
+and sampler exited cleanly.
+
+| Guest | Session SHA-256 prefix | Producer SHA-256 prefix | One-byte hints |
+| --- | --- | --- | ---: |
+| Pinned control | `76fc2a58` | `7142c909` | 3,951 |
+| Updated producer | `76fc2a58` | `6708dee0` | 3,941 |
+| Prior hardware binaries | `36177039` | `8c67dd27` | 3,970 |
+| Integrated candidate | `85e0580b` | `6708dee0` | 3,998 |
+
+The first pair held guest Session `f6810822d` fixed. The prior
+hardware producer's original release path now names the Git-pinned
+control. Its dependency artifact still matches the hardware receipt
+by hash. The integrated Session used `b190e9e99` with native Session,
+experimental native frame readback and the experimental observer
+feature. The first native build lacked the guest's required frame
+feature and was never booted. The integrated build used ordinary
+release optimization. These are single-output, traced work checks.
+Some boots overlapped builds. Do not compare their CPU figures or
+substitute them for the trained two-display physical comparison.
+
+On crunch see `~/.local/state/sophia/development-evidence/t351-adopt-jVMlwWmG/`.
+See `finalOwner.log`, `oldpaths.log`, `hwPeer.sha256`, `hwSession.sha256`,
+`frameHost.log`, the four guest directories and `confirm.log`.
+The external work test in `budget.log` accepted every fresh trace and
+rejected the historical stock trace with 20,000 empty reads and 2,000
+timed writes. Guest overlays were temporary. No installed file changed.
