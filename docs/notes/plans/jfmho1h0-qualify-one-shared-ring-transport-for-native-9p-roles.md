@@ -113,6 +113,12 @@ independent contract checks, receipt counts, a tested rollback and an
 explicit record of the selected path. Keep frame history off by default.
 Do not add steady-state diagnostic I/O to prove negotiation.
 
+The [December 16 fixture and receipts](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#inspection-transport-trial-december-16)
+separate the SDK process cases from the queue and server controls.
+This distinction matters for interpreting the failure rows. A core
+test alone cannot establish how a role client reports a failed transfer.
+Keep the public role endpoints unchanged during these checks.
+
 ## t351
 
 **Qualify the automatic local default.** Depends on t324 and t350.

@@ -9,11 +9,12 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 ## Current resumption
 
-The [December 16 selection](#transport-selection-and-pin-rehearsal-december-16)
-keeps the existing endpoint-owned mappings. niltempus approved the
-[trial records and transitions](../../local-9p-transport-trial.md) for
-isolated implementation. Use the [accepted architecture](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
-for the common host and SDK work. Keep the
+The [inspection trial](#inspection-transport-trial-december-16) now exercises
+the [approved records](../../local-9p-transport-trial.md) in both SDKs.
+It uses a supervisor-bound socketpair. The installed service does not
+advertise the trial. Carry the remaining controls into the
+[qualification plan](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t350).
+Keep the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 intact while comparing alternatives.
 
@@ -998,3 +999,103 @@ Formatting, layout, offline metadata, crate Clippy with warnings denied
 and the strict crate documentation build passed. The first documentation
 build in `merged.log` reported 21 unresolved links from wire field widths.
 Formatting those widths as code resolved them without changing the codec.
+
+### Inspection transport trial, December 16
+
+Sophia `6d96cdd53937945134850713a530457d9ab48ff4` pins the trial
+records. The SDKs were built separately with rustc 1.96.1 and GCC
+14.2.1 on Linux. The paired source commits are
+
+| Implementation | Signed commit |
+| --- | --- |
+| Rust | `b7acae34e057138ee17c5a49e58867ea080d2278` |
+| C | `c4293ec55fd42ff09920d0b39609167733dc79f6` |
+| Shared import and contract checks | `92cc29d9e6a81fe1a91a533d04548355da325412` |
+| Host and inspection fixture | `0a2bbad4bb942173a7a290632566be137c8025b9` |
+
+The [common host](../../../crates/sophia-runtime/src/local_transport.rs)
+reserves capacity before exposing a binding. The eight-per-grant and
+32-per-Session ceilings include pending attempts. The owner checks
+admission at each step. A dedicated descriptor socket carries only the
+Offer and Ready packets. The last socket Rread and first mapped Tclunk
+delimit the switch. Keeping one 9P connection preserves fids, pending
+tags, flush ordering and delivery guards. An old peer that never
+requests discovery loses only its unused reservation at the deadline.
+The 48-byte panel exchange still uses its original image binding.
+
+The [fixture](../../../crates/sophia-runtime/tests/support/inspection_transport.rs)
+wraps the read-only inspection export. The parent creates both pairs
+before spawning either peer. The kernel credentials on these pairs
+identify their creator. This arrangement proves a supervisor handoff,
+not the identity of an independently connecting tool. The trial owner
+serializes revocation and delivery on one thread. A production owner
+must check its real admission and hold the grant through delivery.
+
+| Peer scenario | Observed result in each SDK |
+| --- | --- |
+| Discovery absent, legacy caller, grant at capacity, Prepare refused | Existing socket remains usable |
+| Upgrade accepted | Same open snapshot read 64 times after the switch. An outstanding event read was flushed and foreign names stayed unavailable |
+| Revoke after assembling the first mapped snapshot reply | Connection closed without delivering those bytes |
+| Fresh connection with discovery absent | Socket works again without replay |
+
+Each execution selects its path explicitly in the test log. Across
+14 child exits the isolated host returned to four open descriptors,
+zero ring mappings and zero reservations after every case. These are
+process counts from the fixture. No recurring production logging was
+added. The SDKs check lengths, single-byte mutations, descriptor counts
+and aliases against literal packets. Host controls cover substituted
+generations, challenge mutation, replay, duplicate live files, queued
+offers racing a clunk, withdrawal before Ready and absolute expiry.
+
+For reproduction under device and network isolation, build the Rust
+`sophia-9p-client` example `local_peer` through the SDK's cargo slot
+and run `make build/local_peer` in the C checkout. Set `T350_RS` and
+`T350_C` to those executables inside the isolated host. Run
+`cargo-slot sophia cargo test --locked --offline -p sophia-runtime --features panel-control-ring --lib inspection::tests::transport -- --include-ignored --nocapture`.
+The ignored test runs a separate host process to count its own resources.
+
+Receipts live in `~/.local/state/sophia/development-evidence/t350-BZekX7RO/`.
+`rs-gate.log` records 1,039 passes plus targeted Clippy. `c-gate.log`
+records the standalone checks. `before-pin.log` exercises the export
+with the candidate transport before import. `pins.log` covers the
+signed imports and ten pin tests. The staged Git trees matched both
+SDK commits. `reopen.log` covers the paired process runs and the
+separate 9P core tests. The first workspace build in `workspace.log`
+found a missing module in an output test. Both output harnesses now
+include the common SDK importer. Their targeted rerun is in `repair.log`.
+
+`c66066c23` adds channel loss and refusal of a partial confirmation,
+an unrelated clunk and an ordinary request before confirmation.
+`worker-gate.log` records all seven transport tests with the peer
+executables supplied. `workspace-2.log` records the default workspace
+run while the feature-specific tests were being extended. Its summaries
+total 6,739 passes, 117 ignored and no failures.
+
+The earlier all-feature run in `host-gate.log` passed. The subsequent
+`final-host.log` includes the pinned Rust SDK gate and one failure in
+the panel copy control at `shell_frame_copy_combined_lane.rs:24`.
+The hooked worker had a ready commit while the plain worker did not.
+Both owners had admitted the same number of jobs. The service proposes
+work before collecting completions, then reconciles in the same visit.
+Comparing independent workers immediately therefore admits a race.
+`51e574491` keeps the first-visit result, pending count and no-reservation
+checks, waits on each admitted worker's existing readiness descriptor
+and compares readiness and resource charges before journal publication.
+The two refusal cases still compare immediately. No runtime code changed
+in this correction. `full-rerun.log` records 12 passes through all five
+lane tests, followed by the all-feature 9P and runtime suites with
+1,202 passes, 46 ignored and no failures, then the layout check.
+Counts sum test summaries and may include subprocess helpers.
+
+**Evidence boundary.** The two complete SDK paths exercised a real
+socket, mapped traffic, flush, revocation and recovery on a fresh
+socket. The malformed packet, maximum length, simultaneous slow reader,
+wait ordering and interrupted confirmation controls run at separate
+layers. Before closing the [paired trial](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t350),
+drive those failure cases through both peer event loops and show that
+neither retries an ambiguous operation. For an independent observer,
+bind the channel to the same live view, connection and grant checked by
+`AuthenticatedFiles::check_side_channel`. In particular two connections
+from the same process cannot be paired by PID or arrival order. Exercise
+concurrent attempts and rejection of swapped channels before enabling
+discovery. The hardware panel has no new CPU or latency result.
