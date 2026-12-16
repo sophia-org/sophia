@@ -9,12 +9,12 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 ## Current resumption
 
-Resume [t350](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t350)
-on `feature/t350-local-transport` at the [paired observer checkpoint](#paired-observer-checkpoint-december-16).
-Both SDKs passed the same 25 cases per peer. Check the remaining wait
-and cancellation cases against the exit table before advancing to t351.
-The next integration is the provisioned inspection observer. The installed
-service still uses its original path. Keep the
+Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+on `feature/t350-local-transport`. The [isolated exit](#transport-teardown-december-16)
+at `43c766fb6` covers 36 cases per SDK. Bind the provisioned observer to
+its authenticated stream, then test swapped channels before measurement.
+The protected client sees a zero host PID. Require live kernel process
+identity across the namespace boundary. Keep the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 intact while comparing alternatives.
 
@@ -1153,3 +1153,37 @@ Exercise two actual admissions from one process with exchanged channels
 before measuring. Preserve the socket fallback for a clean refusal.
 Use the [rollout gates](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 before pushing or installing a candidate for live testing.
+
+## Transport teardown, December 16
+
+Sophia `43c766fb6111bd3ff07ab8733325921d2081c0d6` imports signed Rust
+`55e6cd527396dd84166705e5ca6f269d8175c881` and C
+`5793987680697585598c7cfd0d4ed83552f03e96`. Both imported trees matched
+their sources. Only fixtures and coverage changed. Use the
+[same isolated commands](#inspection-transport-trial-december-16).
+
+Both clients cancelled after Offer while waiting for Ready. The host
+received the Offer and saw no replay. On a confirmed ring, each client
+armed for the outstanding event read and forced EINVAL from the kernel
+wait with an invalid nanosecond field. These are caller-owned poll sets.
+Dropping the Rust pipeline or ending the C owner twice restored each
+peer's original descriptor count and removed its one or two mappings
+before process exit. Four cycles per SDK each ended with a fresh working
+ring. Both peers then used a fresh socket against a host without discovery.
+All 72 cases returned the host to four descriptors, zero mappings and
+zero reservations. The [earlier cases](#paired-observer-checkpoint-december-16)
+still cover flush order, channel loss, saturation and unrelated progress.
+The ten arm, recheck and sleep schedules and the missed-wake mutation
+are model evidence. The peer runs do not force scheduler interleavings.
+
+The receipts are in `~/.local/state/sophia/development-evidence/t350-wait-gTcp7LIN/`.
+Rust 1.96.1 and GCC 14.2.1 ran with network and devices isolated.
+`prepin.log` exposed an extra inherited descriptor against a hard-coded
+count. `prepin2.log` and `host.log` compare the same process before and
+after teardown. `sdk-final.log` records 1,039 Rust passes, targeted
+Clippy, fixture verification and the standalone C suite. `pins.log`
+records ten import tests and layout. `host.log` includes the eight
+transport tests and all-feature runtime and 9P suites, 1,212 passes
+and 46 ignored including repeated subprocesses. `SHA256SUMS` covers
+the logs. This qualifies the isolated handoff only. No installed path,
+panel negotiation, history setting or physical measurement changed.

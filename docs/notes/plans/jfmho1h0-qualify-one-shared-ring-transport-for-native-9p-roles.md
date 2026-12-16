@@ -123,6 +123,11 @@ The [paired observer checkpoint](../investigations/sy7lhvb8-which-redox-ring-and
 records 50 client cases on signed pins at `0931943e5`, the process and
 queue evidence boundaries, and the remaining work before admission testing.
 
+The [teardown run](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#transport-teardown-december-16)
+at `43c766fb6` completes the isolated trial with 72 cases including
+failed waits, cancellation, repeated reopen and socket rollback. The
+provisioned observer and physical qualification remain separate.
+
 ## t351
 
 **Qualify the automatic local default.** Depends on t324 and t350.
