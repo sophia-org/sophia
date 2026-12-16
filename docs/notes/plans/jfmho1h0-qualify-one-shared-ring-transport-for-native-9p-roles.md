@@ -144,10 +144,12 @@ at `191385576` removed the extra delayed-reader visits. Both SDKs
 still missed qualification. The [client comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-client-results-december-16)
 also missed the registered limits on those hosts. With the
 [host changes](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-host-results-december-16)
-at `40fb29b47`, Rust cleared the device-free limits. C setup and
-burst CPU remain unproved. Keep the socket default and existing pins.
+at `40fb29b47`, Rust cleared the device-free limits. C still missed
+setup and burst CPU. The [C output change](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#c-output-results-and-sdk-import-december-16)
+cleared both in the next comparison. Sophia `b190e9e99` imports Rust
+`7de7dd0` and C `6083023` for a separate repeat on the actual pins.
 The [corrected owner fixture](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-owner-lifetime-december-16)
-passed with both builds.
+passed five pairs on those pins. Keep the socket default pending qualification.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
@@ -178,6 +180,23 @@ allow a substantial regression. Use a contemporaneous control.
   uncertainty rule in advance. A confidence interval crossing zero does
   not establish equivalence. Keep the qualified panel path if evidence
   falls short. Report unchanged paths and unmeasured hosts explicitly.
+
+For this compatibility comparison use twelve fresh pairs on crunch.
+Alternate control first and candidate first. Each arm measures 2,000
+intervals after warmup. Use the qualified panel control and the candidate
+with observer support enabled. Match release optimization, profile
+training workload, history, mapped revision 13, serial feedback and
+output modes. Record both binary hashes and SDK sources per arm. Keep
+observer traffic out of this panel test. Run the full and off held-shade
+proofs separately. Require every timing arm to pass strict refresh,
+release, B6, responsiveness, cleanup and the combined target.
+
+For compositor, producer and their sum require the upper end of each
+two-sided paired 95% Student interval on candidate minus 1.01 times
+control to be at most zero (11 degrees of freedom). This caps allowed
+combined growth at about 3.25 µs/frame at the qualified baseline.
+For each p99 use candidate minus control and an upper limit of 50 µs.
+Retain every attempt. A failed or inconclusive comparison holds rollout.
 
 Exit with an enabled-by-default, qualified non-image pairing, documented
 eligibility and rollback to a known-good release. Demonstrate automatic
