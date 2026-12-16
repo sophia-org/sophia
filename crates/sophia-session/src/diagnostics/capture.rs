@@ -101,7 +101,7 @@ fn capture_fixed_record(record: impl FnOnce() -> super::journal::Panel) -> bool 
     };
     match sink.history {
         FrameHistory::Full => send(sink, Event::Panel(Stamp::now(), record())),
-        FrameHistory::Minimal => (),
+        FrameHistory::Off | FrameHistory::Minimal => (),
         FrameHistory::Flight => {
             if !sink.recorder.as_ref().is_some_and(|r| r.publish(record())) {
                 sink.discarded.fetch_add(1, Ordering::Relaxed);
@@ -205,7 +205,8 @@ impl Capture {
         refuse_binary_run(&directory)?;
         #[cfg(feature = "native-session")]
         let (recorder, witness) = {
-            if history != FrameHistory::Full && journal.is_none() {
+            if matches!(history, FrameHistory::Flight | FrameHistory::Minimal) && journal.is_none()
+            {
                 return Err(io::Error::other(
                     "frame history requires a fresh native journal",
                 ));

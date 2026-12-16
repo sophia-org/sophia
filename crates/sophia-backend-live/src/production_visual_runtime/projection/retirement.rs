@@ -113,38 +113,40 @@ impl LiveProductionVisualRuntime {
                 }
             }
         }
-        for (output, native_frame) in &queued {
-            if !ready.contains(output) {
-                continue;
-            }
-            for (_, content) in self
-                .shell_content
-                .iter()
-                .filter(|((id, _), _)| id == output)
-            {
-                let content = &content.frame;
-                let targets = native.head_targets(*output);
-                for target in &targets {
-                    let identity = native.frame_owner().frame(
-                        *output,
-                        target.head,
-                        target.target_generation,
-                        native_frame.raw(),
-                    );
-                    let record = crate::NativePanelEvidence::Binding {
-                        connection_epoch: content.grant.connection_epoch,
-                        content_grant_epoch: content.grant.content_grant_epoch,
-                        output: output.raw(),
-                        candidate_generation: content.candidate_generation,
-                        native_owner: identity.owner(),
-                        native_frame: identity.frame(),
-                        head: target.head.raw(),
-                        target_generation: target.target_generation,
-                        heads: targets.len(),
-                        mode_refresh_millihz: target.refresh_millihz,
-                    };
-                    if !record.captured() {
-                        tracing::info!(target: "sophia_scanout_evidence", "{record}");
+        if crate::NativePanelEvidence::enabled() {
+            for (output, native_frame) in &queued {
+                if !ready.contains(output) {
+                    continue;
+                }
+                for (_, content) in self
+                    .shell_content
+                    .iter()
+                    .filter(|((id, _), _)| id == output)
+                {
+                    let content = &content.frame;
+                    let targets = native.head_targets(*output);
+                    for target in &targets {
+                        let identity = native.frame_owner().frame(
+                            *output,
+                            target.head,
+                            target.target_generation,
+                            native_frame.raw(),
+                        );
+                        let record = crate::NativePanelEvidence::Binding {
+                            connection_epoch: content.grant.connection_epoch,
+                            content_grant_epoch: content.grant.content_grant_epoch,
+                            output: output.raw(),
+                            candidate_generation: content.candidate_generation,
+                            native_owner: identity.owner(),
+                            native_frame: identity.frame(),
+                            head: target.head.raw(),
+                            target_generation: target.target_generation,
+                            heads: targets.len(),
+                            mode_refresh_millihz: target.refresh_millihz,
+                        };
+                        if !record.captured() {
+                            tracing::info!(target: "sophia_scanout_evidence", "{record}");
+                        }
                     }
                 }
             }

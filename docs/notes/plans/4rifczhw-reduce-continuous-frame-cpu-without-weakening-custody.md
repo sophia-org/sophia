@@ -194,6 +194,74 @@ checks and the termination deadline.
 
 #### Five immediate compositor targets
 
+**December 15, ordinary native sessions leave frame history off.**
+On `perf/t344-flight`, a normal desktop launch needs no additional
+argument. Session skips the prepared and presented records before looking
+up usage. The backend skips the binding and completion records before
+enumerating heads for evidence. Submission, retirement, access checks,
+resource accounting and ordinary diagnostic reporting continue. A missing
+diagnostic store cannot turn these four records back on through tracing.
+
+Use `--frame-history=flight` for bounded recent history with a witness or
+`--frame-history=full` for the regular journal. Explicit `off` also works.
+Runs with a tick or runtime limit still default to full for capture tools.
+Proof runs reject overrides. See the
+[launch guide](../../live-session-bootstrap.md#native-frame-history).
+
+Four KVM boots exercised the normal native path without a runtime limit.
+Two default launches each kept 165 ordinary rows, zero frame rows and
+no witness. Full and flight each recovered 8,483 frame rows. All four
+completed 2,120 presentations, retired 2,119 predecessors and missed
+zero of 2,000 measured intervals. Each Session logged completed logout
+and exited successfully. The first default run's logout client reported
+a broken pipe and unknown outcome. It succeeded on the identical repeat
+and both opt-in launches. The cause remains open.
+
+Evidence is in `~/.local/state/t331/frame-off-JjUjCiiV/`. These boots
+check behavior. The physical comparison below predates the early skips.
+Keep the cost of off open until a paired hardware comparison independently
+checks presentation and retirement with those four records absent.
+
+**December 15, flight qualified on the dual-output CPU panel.**
+Six blocks compared three modes of Sophia `827cc9333` and niri. Each run
+measured 2,000 intervals after warmup on the changing 1920×24 panel.
+The table reports CPU µs per presented frame. The compositor column
+charges flight for its witness through durable save (mean 2.07 µs/frame,
+excluding the final health write and exit).
+
+| Mode | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Full history | 399.92 | 61.14 | 461.06 |
+| Flight | 350.56 | 62.57 | 413.12 |
+| Minimal control | 343.85 | 60.63 | 404.48 |
+| niri | 277.31 | 35.23 | 312.54 |
+
+Flight saved compositor CPU in all six pairs, averaging 49.36 µs/frame
+(paired 95% interval 31.90–66.82). Combined savings were 47.94
+(31.50–64.38). Mean paired fill-to-kernel and fill-to-terminal p99
+fell 3.67 and 2.33 µs. The compositor gap to niri narrowed from 122.61
+to 73.25 µs/frame on this run. The producer gap with flight was 27.34
+and the combined gap was 100.59. Use these paired gaps for this decision.
+
+Full and flight produced the same 128 distinct held shades. All 18 Sophia
+timings had 2,001 consecutive measured refreshes. The observer recorded
+controller refusals outside the window. Full and flight matched native
+completion times exactly. Minimal matched producer terminals to nearby
+refreshes and lacks the native binding needed for qualification.
+
+Flight recovered 88% of the full-to-minimal compositor difference.
+Omitting the four records saved a further 6.71 µs/frame over flight
+(2.76–10.65). That difference covers the measured modes only. Minimal
+still calls the capture path and retains ordinary diagnostics. Full was
+the default at the measured revision.
+
+The timing package is `~/.local/state/t331/flight-hw-vcslbpr6/` with
+runner `72a2c57`. The full shade checkpoint came from the same boot in
+`flight-hw-xp6qd95p/qb`. The repeat after the process discovery failure
+used the same measured binaries. See `flight-proc-b7YSGMLM/RESULT.md`
+and `replay-hw.log` under the same evidence root for the runner change
+and replay of 649 checkpoint files.
+
 **December 14, flight recorder experiment.** The prior guest control
 omitted four records. This trial retained the same four numeric schemas
 in a separate 4 MiB memory file. Six order-balanced pairs compared two
@@ -222,7 +290,7 @@ also restricts the witness fallback wait, handles a damaged marker,
 hardens live descriptor opens and allows validation without recording.
 The timed guest binary predates these follow-ups.
 
-Keep full as the default. A managed native run can select
+The guest experiment kept full as the default. A managed native run can select
 `--frame-history=flight` with a discarded console. The separate sequence
 covers the latest 32,000 frame records. An owner crash closes a socket,
 allowing the read-only witness to save the published suffix. It cannot
@@ -235,17 +303,7 @@ A kept incident exports canonical rows with checksums and omits the
 live process reference. Minimal mode omits these four records and is
 only a bounded diagnostic control.
 
-The next decision needs the dual-output hardware comparison. Use all
-six orders of full, flight and niri with an additional minimal control
-in each block. Compare the external refresh sequence against every
-counted kernel timestamp on full and flight. Minimal can associate
-producer terminals with nearby refreshes but cannot establish the native
-frame binding. Exclude it from qualification. Require both 128-shade
-checks, all releases, no missed measured slots, a positive lower bound
-for combined CPU savings, lower mean compositor CPU and at most 50 µs
-mean growth for either p99. The 119.28 µs/frame physical compositor
-gap remains the reference pending those results. Evidence is under
-`~/.local/state/t331/flight-91SWW8Py/`.
+The guest evidence is under `~/.local/state/t331/flight-91SWW8Py/`.
 
 **December 13, paired guest result.** Candidate `724040368` favored
 combined CPU in five of six blocks. Shipping used 445.87 µs/frame and

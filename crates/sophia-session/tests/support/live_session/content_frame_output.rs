@@ -21,7 +21,7 @@ fn emit_pair() {
             },
         },
     ] {
-        emit(ContentFrame {
+        emit(|| ContentFrame {
             output: 2,
             generation: u64::MAX,
             usage: ContentMemoryUsage {
@@ -40,7 +40,7 @@ fn emit_pair() {
 fn content_frame_records_follow_the_installed_output_owner() {
     let Some(mode) = std::env::var_os(MODE) else {
         let name = std::thread::current().name().unwrap().to_owned();
-        for mode in ["capture", "callback"] {
+        for mode in ["capture", "callback", "off"] {
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", &name, "--nocapture"])
                 .env(MODE, mode)
@@ -50,6 +50,15 @@ fn content_frame_records_follow_the_installed_output_owner() {
         }
         return;
     };
+    if mode == "off" {
+        install_session_output(
+            SessionOutput::new(|_| panic!(), |_| panic!()).with_content_frame_capture(),
+        )
+        .unwrap();
+        sophia_backend_live::NativePanelEvidence::disable().unwrap();
+        emit(|| panic!("off mode must skip content memory snapshots"));
+        return;
+    }
     let direct = mode == "capture";
     let output = SessionOutput::new(|s| LINES.lock().unwrap().push(s.to_owned()), |_| panic!());
     install_session_output(if direct {

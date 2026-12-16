@@ -20,6 +20,8 @@ pub use witness::witness_main;
 /// Recording policy for closed native panel events only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameHistory {
+    /// Do not produce frame records. Ordinary diagnostic events remain active.
+    Off,
     /// The original v1 journal, including all four frame records.
     Full,
     /// Keep the recent suffix in memory and persist it on exit.

@@ -95,6 +95,9 @@ impl LiveProductionNativeScanout {
         frame: LiveProductionNativeFrameId,
         singleton_runtime: Option<&crate::LiveBackendRuntimeAssembly>,
     ) {
+        if !crate::NativePanelEvidence::enabled() {
+            return;
+        }
         let indices = self.head_indices(output);
         let Some((completed, all_kernel, missing_kernel)) = completed_timing(
             self.native_frame_owner,

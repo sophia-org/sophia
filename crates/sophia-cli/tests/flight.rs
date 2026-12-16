@@ -10,6 +10,63 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+#[path = "../src/frame_history.rs"]
+mod frame_history;
+
+#[test]
+fn ordinary_native_history_is_opt_in_and_capture_runs_remain_compatible() {
+    let normal = [
+        "session",
+        "run",
+        "--session-mode=normal",
+        "--native-scanout",
+    ]
+    .map(String::from);
+    for (extra, expected) in [
+        (&[][..], FrameHistory::Off),
+        (&["--validate-session-args"], FrameHistory::Off),
+        (&["--frame-history=off"], FrameHistory::Off),
+        (&["--frame-history=flight"], FrameHistory::Flight),
+        (&["--frame-history=full"], FrameHistory::Full),
+        (&["--max-runtime-ms=40000"], FrameHistory::Full),
+        (&["--max-ticks=10"], FrameHistory::Full),
+        (
+            &["--max-runtime-ms=40000", "--frame-history=off"],
+            FrameHistory::Off,
+        ),
+        (
+            &["--max-runtime-ms=40000", "--frame-history=minimal"],
+            FrameHistory::Minimal,
+        ),
+        (&["--proof"], FrameHistory::Full),
+    ] {
+        let mut args = normal.to_vec();
+        args.extend(extra.iter().map(|s| s.to_string()));
+        let mut remaining = args.clone();
+        remaining.retain(|s| !s.starts_with("--frame-history="));
+        assert_eq!(frame_history::select(&mut args).unwrap(), expected);
+        assert_eq!(args, remaining);
+    }
+    for invalid in [
+        &["--frame-history=off", "--frame-history=off"][..],
+        &["--frame-history=unknown"],
+        &["--frame-history=off", "--proof"],
+        &["--frame-history=off", "--scanout-proof=1"],
+        &["--frame-history=minimal"],
+    ] {
+        let mut args = normal.to_vec();
+        args.extend(invalid.iter().map(|s| s.to_string()));
+        assert!(frame_history::select(&mut args).is_err());
+    }
+    let mut headless = normal[..3].to_vec();
+    assert_eq!(
+        frame_history::select(&mut headless).unwrap(),
+        FrameHistory::Full
+    );
+    headless.push("--frame-history=off".into());
+    assert!(frame_history::select(&mut headless).is_err());
+}
+
 fn until(mut check: impl FnMut() -> bool) {
     let limit = Instant::now() + Duration::from_secs(12);
     while !check() {
@@ -78,10 +135,10 @@ fn owner() {
     };
     let path = PathBuf::from(root);
     let mode = std::env::var("TEST_FLIGHT_MODE").unwrap();
-    let history = if mode == "minimal" {
-        FrameHistory::Minimal
-    } else {
-        FrameHistory::Flight
+    let history = match mode.as_str() {
+        "minimal" => FrameHistory::Minimal,
+        "off" => FrameHistory::Off,
+        _ => FrameHistory::Flight,
     };
     let capture =
         Capture::start_with_history(&path, history, Path::new(env!("CARGO_BIN_EXE_sophia")))
@@ -113,7 +170,7 @@ fn owner() {
 
 #[test]
 fn live_wrap_marker_sigkill_and_preservation() {
-    for mode in ["kill", "normal", "lost", "minimal"] {
+    for mode in ["kill", "normal", "lost", "minimal", "off"] {
         let uuid = fs::read_to_string("/proc/sys/kernel/random/uuid").unwrap();
         let root = std::env::temp_dir().join(uuid.trim());
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
@@ -173,6 +230,14 @@ fn live_wrap_marker_sigkill_and_preservation() {
                     && !text.contains("excluded")
                     && !text.contains("native_frame=")
             );
+            if mode == "off" {
+                for name in ["flight.health", "flight.live", "flight.v1"] {
+                    assert!(!dir.join(name).exists());
+                }
+                assert!(frame_text(dir).is_err());
+                fs::remove_dir_all(root).unwrap();
+                continue;
+            }
             let health = fs::read_to_string(dir.join("flight.health")).unwrap();
             match mode {
                 "minimal" => assert!(health.contains("status=minimal") && frame_text(dir).is_err()),

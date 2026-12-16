@@ -438,11 +438,10 @@ impl LiveContentSession {
         }
         publication?;
         let pending = self.pending.remove(index);
-        let usage = transport.content_usage().unwrap_or_default();
-        crate::output::content_frame::emit(ContentFrame {
+        crate::output::content_frame::emit(|| ContentFrame {
             output: pending.output.id,
             generation: pending.candidate_generation,
-            usage,
+            usage: transport.content_usage().unwrap_or_default(),
             phase: Phase::Presented {
                 epoch,
                 grant: pending.grant,
