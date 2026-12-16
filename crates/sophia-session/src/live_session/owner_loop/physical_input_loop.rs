@@ -630,6 +630,9 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));
         }
+        // Native service below can consume the last readable flip after the
+        // shell has checked for presentation and before the next owner wait.
+        let shell_retirement_at_visit = runtime.as_ref().map(|r| r.shell_retirement_serial());
         // A skipped component pass must not carry a wait into a later pass.
         if let Some(components) = shell_components.as_ref() {
             components.discard_readiness();

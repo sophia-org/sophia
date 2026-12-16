@@ -38,7 +38,7 @@
                     }
                     // A due completion service turn runs immediately; fd-less
                     // work keeps its bounded short retry, interrupted by rings.
-                    if native_wait_only && native_service_due {
+                    if (native_wait_only && native_service_due) || shell_feedback_due {
                         wait = Duration::ZERO;
                     }
                     if !wait.is_zero() {

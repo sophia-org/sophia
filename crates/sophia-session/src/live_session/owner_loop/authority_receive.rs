@@ -57,10 +57,7 @@
         shell_output_pending |= components.output_pending();
         plan.cap(components.authentication_wait(now), R::ShellAuthentication);
     }
-    if shell_output_pending {
-        plan.pending(R::ShellOutput);
-        plan.cap(Duration::from_millis(1), R::ShellOutput);
-    }
+    cap_shell_output_wait(&mut plan, shell_feedback_due, shell_output_pending);
     let mut relay_waits = smallvec::SmallVec::<[_; sophia_factotum::launch::MAX_DELEGATIONS]>::new();
     authenticated_launches.visit_relay_waits(shell_wires.len(), |fd| shell_wires.push(fd), |wait| relay_waits.push(wait));
     shell_wires.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));
