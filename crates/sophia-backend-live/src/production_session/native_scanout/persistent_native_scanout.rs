@@ -23,6 +23,7 @@ pub use discovery::{
 };
 
 mod completion_wait;
+mod cursor_fence;
 mod head_completion;
 mod head_selection;
 mod native_facts;
@@ -251,12 +252,13 @@ pub struct LiveProductionNativeScanout {
     pub cursor_updates_ridden: usize,
     /// Atomic cursor-only commits made while primary content was idle.
     pub cursor_only_commits: usize,
-    /// Longest one of those blocking commits, and their total. They wait
-    /// for the kernel to apply them at a vblank, so this is owner-loop
-    /// time a frame could not use. The quiet gate exists to keep both
-    /// near zero while a client is drawing.
+    /// Longest cursor-only submission and total time spent submitting.
+    /// Blocking commits include the wait for vblank. Fenced commits
+    /// return to the owner loop before the fence signals.
     pub max_cursor_only_commit: Duration,
     pub cursor_only_commit_total: Duration,
+    deferred_cursor_asset: Option<sophia_engine::CursorAsset>,
+    cursor_fallback_pending: bool,
     /// Combined primary/cursor requests retried as cursor-only commits.
     pub cursor_combined_drops: usize,
     /// Runtime atomic cursor rejection transitions to the legacy ioctl.
@@ -390,6 +392,8 @@ pub struct LiveProductionNativeHead {
     /// the plane went without reaching an accepted desired state, not how
     /// recently the newest mouse packet arrived.
     pub pending_cursor_since: Option<Instant>,
+    cursor_flight: Option<cursor_fence::CursorFlight>,
+    cursor_fence_property: Option<::drm::control::property::Handle>,
     /// What this head is currently showing, so a redundant commit can be
     /// skipped and a ghost can be noticed.
     pub committed_cursor: Option<crate::LibdrmNativeCursorPlacement>,

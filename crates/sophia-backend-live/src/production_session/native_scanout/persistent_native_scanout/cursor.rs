@@ -62,6 +62,13 @@ impl LiveProductionNativeScanout {
                 self.groups[group].session.cursor_commit_device(),
                 plane,
             );
+            use crate::LibdrmNativePropertyLookupDevice as _;
+            self.heads[index].cursor_fence_property = self.groups[group]
+                .session
+                .cursor_commit_device()
+                .crtc_property_handles(self.heads[index].selection.crtc_handle())
+                .ok()
+                .and_then(|p| p.get("OUT_FENCE_PTR"));
             self.heads[index].cursor_properties = properties;
             heads_usable &= properties.is_some();
         }
@@ -183,7 +190,12 @@ impl LiveProductionNativeScanout {
         let (hotspot_x, hotspot_y) = self
             .groups
             .first()
-            .map(|group| group.session.hardware_cursor_hotspot())
+            .map(|group| {
+                self.deferred_cursor_asset.as_ref().map_or_else(
+                    || group.session.hardware_cursor_hotspot(),
+                    |asset| asset.hotspot(),
+                )
+            })
             .ok_or("hardware cursor has no card group")?;
         let hotspot_x = i32::try_from(hotspot_x).map_err(|_| "cursor hotspot exceeds i32")?;
         let hotspot_y = i32::try_from(hotspot_y).map_err(|_| "cursor hotspot exceeds i32")?;
@@ -272,6 +284,12 @@ impl LiveProductionNativeScanout {
         if self.cursor_path != crate::HardwareCursorPath::AtomicPlane {
             return None;
         }
+        if self.deferred_cursor_asset.is_some()
+            || self.cursor_fallback_pending
+            || self.heads[index].cursor_flight.is_some()
+        {
+            return None;
+        }
         let placement = self.heads[index].pending_cursor?;
         let admission = crate::hardware_cursor_admission(
             crate::HardwareCursorPath::AtomicPlane,
@@ -324,7 +342,9 @@ impl LiveProductionNativeScanout {
         index: usize,
         placement: Option<crate::LibdrmNativeCursorPlacement>,
     ) {
-        if placement == self.heads[index].committed_cursor {
+        if self.heads[index].cursor_flight.is_none()
+            && placement == self.heads[index].committed_cursor
+        {
             self.heads[index].pending_cursor = None;
             self.heads[index].pending_cursor_since = None;
             return;
@@ -387,7 +407,8 @@ impl LiveProductionNativeScanout {
             let Some(placement) = self.heads[index].pending_cursor else {
                 continue;
             };
-            if self.heads[index].prepared_scanout.is_some()
+            if self.heads[index].cursor_flight.is_some()
+                || self.heads[index].prepared_scanout.is_some()
                 || self.exporters[index].pending_frame()
                 || self.exporters[index].worker_in_flight()
             {
@@ -441,26 +462,38 @@ impl LiveProductionNativeScanout {
                 placement,
             );
             let group = self.heads[index].group;
-            // This blocks until the kernel applies it. Measured rather than
-            // argued: the gate above is only worth its complexity if what it
-            // still admits costs approximately nothing.
+            // Measure time spent on the owner thread. Fence completion
+            // is observed separately by the native completion pump.
             let commit_started = Instant::now();
-            let status = crate::submit_native_cursor_only_commit(
-                self.groups[group].session.cursor_commit_device(),
-                request,
-            );
+            let device = self.groups[group].session.cursor_commit_device();
+            // Mirrored outputs retain cohort ordering. Only independent
+            // displays need protection from an idle sibling's vblank.
+            let property = self.heads[index]
+                .cursor_fence_property
+                .filter(|_| self.groups.len() > 1 && !self.is_mirror_output(output));
+            let status = if let Some(property) = property {
+                cursor_fence::submit(device, &mut self.heads[index], request, property, placement)?
+            } else {
+                crate::submit_native_cursor_only_commit(device, request)
+            };
             let commit_elapsed = commit_started.elapsed();
             self.max_cursor_only_commit = self.max_cursor_only_commit.max(commit_elapsed);
             self.cursor_only_commit_total =
                 self.cursor_only_commit_total.saturating_add(commit_elapsed);
             match status {
                 crate::LibdrmNativeAtomicCommitSubmitStatus::Submitted => {
-                    self.settle_atomic_cursor(index, placement, false);
+                    if property.is_none() {
+                        self.settle_atomic_cursor(index, placement, false);
+                    }
                 }
                 crate::LibdrmNativeAtomicCommitSubmitStatus::WouldBlock => {}
                 crate::LibdrmNativeAtomicCommitSubmitStatus::Rejected => {
                     self.cursor_update_failures = self.cursor_update_failures.saturating_add(1);
-                    self.fallback_pending_atomic_cursor_to_legacy()?;
+                    if self.heads.iter().any(|h| h.cursor_flight.is_some()) {
+                        self.cursor_fallback_pending = true;
+                    } else {
+                        self.fallback_pending_atomic_cursor_to_legacy()?;
+                    }
                     break;
                 }
             }
@@ -475,6 +508,9 @@ impl LiveProductionNativeScanout {
     /// side effect here keeps pointer traffic from entering a blocking atomic
     /// ioctl ahead of ready Present completions or primary submissions.
     pub(crate) fn service_idle_atomic_cursors(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.deferred_cursor_asset.is_some() || self.cursor_fallback_pending {
+            return Ok(());
+        }
         // With no pending atomic cursor, every per-output service would be a
         // no-op. Avoid building output and head collections on that owner turn.
         if self.cursor_path != crate::HardwareCursorPath::AtomicPlane
@@ -489,11 +525,14 @@ impl LiveProductionNativeScanout {
             .collect::<BTreeSet<_>>();
         for output in outputs {
             self.service_pending_atomic_cursors(output)?;
+            if self.cursor_fallback_pending {
+                break;
+            }
         }
         Ok(())
     }
 
-    fn fallback_pending_atomic_cursor_to_legacy(
+    pub(super) fn fallback_pending_atomic_cursor_to_legacy(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let fallback_started = Instant::now();

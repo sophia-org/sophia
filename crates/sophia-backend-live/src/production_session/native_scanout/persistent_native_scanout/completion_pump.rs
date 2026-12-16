@@ -123,6 +123,7 @@ impl LiveProductionNativeScanout {
 
         /// Poll every DRM card before any output retirement or watchdog check.
         pub fn pump_native_completions(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+            self.poll_cursor_fences()?;
             for group in 0..self.groups.len() {
                 self.poll_group_callbacks(group)?;
             }

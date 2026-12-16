@@ -17,7 +17,7 @@ EXTENDS Naturals, FiniteSets
  * one commit per pointer event.                                            *
  *                                                                          *
  * A cursor-only commit is taken only while the client is quiet. The real   *
- * commit blocks until the kernel applies it at a vblank, so one issued      *
+ * commit holds its CRTC until proof of application at vblank. A move       *
  * between a frame retiring and the next arriving spends the vblank that     *
  * frame needed; a measured run paid 234 of them for a fifth of its frame    *
  * rate. A drawing client has a frame along within a refresh and that frame  *
@@ -97,17 +97,18 @@ CoveredBy(position) ==
  *                commit may take a vblank without taking one a frame       *
  *                needed. Drawing clears it; `Quiesce` sets it.             *
  *************************************************************************)
-VARIABLES outstanding, pendingCursor, committed, pendingFrame, scanned,
+VARIABLES cursorFlight, outstanding, pendingCursor, committed, pendingFrame, scanned,
           doubleCommit, lostFrame, disturbed, moves, frames, commits, freed,
           quiet
 
-vars == <<outstanding, pendingCursor, committed, pendingFrame, scanned,
+vars == <<cursorFlight, outstanding, pendingCursor, committed, pendingFrame, scanned,
           doubleCommit, lostFrame, disturbed, moves, frames, commits, freed,
           quiet>>
 
 Kinds == {"none", "primary", "cursorOnly"}
 
 Init ==
+    /\ cursorFlight = 0
     /\ outstanding = "none"
     /\ pendingCursor = 0
     /\ committed = [h \in Heads |-> 0]
@@ -128,6 +129,7 @@ Init ==
  * in place, which is the latest-wins cell the implementation needs.        *
  *************************************************************************)
 PointerMoves ==
+    /\ UNCHANGED cursorFlight
     /\ moves < MaxMoves
     /\ moves' = moves + 1
     /\ pendingCursor' = moves + 1
@@ -140,6 +142,7 @@ PointerMoves ==
  * why a cursor cannot be made to wait for the next frame.                  *
  *************************************************************************)
 ClientDraws ==
+    /\ UNCHANGED cursorFlight
     /\ frames < MaxFrames
     /\ pendingFrame = 0
     /\ frames' = frames + 1
@@ -155,6 +158,7 @@ ClientDraws ==
  * again, which is what lets a pending cursor eventually find its commit.   *
  *************************************************************************)
 Quiesce ==
+    /\ UNCHANGED cursorFlight
     /\ pendingFrame = 0
     /\ quiet = FALSE
     /\ quiet' = TRUE
@@ -168,6 +172,7 @@ Quiesce ==
  * anyway.                                                                  *
  *************************************************************************)
 CommitPrimary ==
+    /\ UNCHANGED cursorFlight
     /\ outstanding = "none"
     /\ pendingFrame # 0
     /\ outstanding' = "primary"
@@ -198,8 +203,8 @@ CommitCursorOnly ==
     /\ pendingFrame = 0
     /\ quiet
     /\ outstanding' = "cursorOnly"
-    /\ committed' = [h \in Heads |->
-                        IF h \in CoveredBy(pendingCursor) THEN pendingCursor ELSE 0]
+    /\ cursorFlight' = pendingCursor
+    /\ UNCHANGED committed
     /\ pendingCursor' = 0
     /\ commits' = commits + 1
     /\ scanned' = scanned
@@ -216,7 +221,11 @@ CommitCompletes ==
     /\ outstanding # "none"
     /\ outstanding' = "none"
     /\ freed' = freed + 1
-    /\ UNCHANGED <<pendingCursor, committed, pendingFrame, scanned,
+    /\ cursorFlight' = 0
+    /\ committed' = IF cursorFlight = 0 THEN committed
+                     ELSE [h \in Heads |-> IF h \in CoveredBy(cursorFlight)
+                                           THEN cursorFlight ELSE 0]
+    /\ UNCHANGED <<pendingCursor, pendingFrame, scanned,
          doubleCommit, lostFrame, disturbed, moves, frames, commits, quiet>>
 
 (***************************************************************************
@@ -229,6 +238,7 @@ CommitCompletes ==
  * that dropped the primary instead would be a recorded violation.          *
  *************************************************************************)
 CombinedCommitRefused ==
+    /\ UNCHANGED cursorFlight
     /\ outstanding = "none"
     /\ pendingFrame # 0
     /\ pendingCursor # 0
@@ -263,7 +273,10 @@ Spec == Init /\ [][Next]_vars
  *************************************************************************)
 FairSpec == Spec /\ WF_vars(Owner) /\ WF_vars(Quiesce)
 
+FenceOwnsCursor == (cursorFlight # 0) <=> (outstanding = "cursorOnly")
+
 TypeOK ==
+    /\ cursorFlight \in 0..MaxMoves
     /\ outstanding \in Kinds
     /\ pendingCursor \in 0..MaxMoves
     /\ committed \in [Heads -> 0..MaxMoves]
@@ -341,6 +354,6 @@ CursorWorkBoundedByAvailability == commits <= freed + 1
  * freeze on an idle desktop.                                               *
  *************************************************************************)
 PendingCursorEventuallyCommits ==
-    (pendingCursor # 0) ~> (pendingCursor = 0)
+    (pendingCursor # 0 \/ cursorFlight # 0) ~> (pendingCursor = 0 /\ cursorFlight = 0)
 
 =============================================================================
