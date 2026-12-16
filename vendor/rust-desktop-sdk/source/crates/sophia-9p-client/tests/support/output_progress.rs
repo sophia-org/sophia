@@ -20,7 +20,7 @@ fn pipeline() -> Pipeline {
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
-        discovery_done: false,
+        discovery: control::Discovery::New,
         #[cfg(all(
             target_os = "linux",
             target_pointer_width = "64",
@@ -70,6 +70,41 @@ fn ordinary_partial_sends_preserve_storage_and_exact_unsent_bytes() {
         address,
         "retain storage for the next frame"
     );
+}
+
+#[cfg(all(
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn local_wait_drains_a_real_bell_without_losing_an_unrelated_reply() {
+    use sophia_ring_transport::{Local, RingStream};
+    let (stream, other) = UnixStream::pair().unwrap();
+    let (a, first) = Local::create().unwrap();
+    let (b, second) = Local::create().unwrap();
+    let mut peer = RingStream::local(b.connect(&first).unwrap(), other).unwrap();
+    let mut p = Pipeline::negotiated(stream, PipelineLimits::default(), 65536);
+    p.discovery = control::Discovery::Role;
+    p.ring = Some(
+        RingStream::local(a.connect(&second).unwrap(), p.stream.try_clone().unwrap()).unwrap(),
+    );
+    let left = p.read(Fid(1), 0, 1).unwrap();
+    let right = p.read(Fid(1), 0, 1).unwrap();
+    p.poll().unwrap();
+    let mut requests = [0; 46];
+    peer.read_exact(&mut requests).unwrap();
+    assert!(!p.io_interest().unwrap().immediate);
+    for at in [0, 23] {
+        let mut reply = [12, 0, 0, 0, 117, 0, 0, 1, 0, 0, 0, 42];
+        reply[5..7].copy_from_slice(&requests[at + 5..at + 7]);
+        peer.write_all(&reply).unwrap();
+    }
+    let end = Instant::now() + Duration::from_secs(2);
+    assert_eq!(p.wait(right, end).unwrap(), Reply::Read(vec![42]));
+    assert_eq!(p.take_reply(), Some((left, Reply::Read(vec![42]))));
+    let mut fds = [PollFd::new(&p, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
 }
 
 #[test]

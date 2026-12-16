@@ -1,14 +1,14 @@
-tree 06ba8a27468258d542f2a7cbbb9b550a40376778
-parent 5793987680697585598c7cfd0d4ed83552f03e96
-author Mason Green <mason@greenm01.net> 1797442191 -0500
-committer Mason Green <mason@greenm01.net> 1797442191 -0500
+tree 97b0866403fabfb54e0ae8e806991b1e28de150a
+parent 3c5cb109cc267d0d2e126dd17e941f79bf0ba719
+author Mason Green <mason@greenm01.net> 1797446640 -0500
+committer Mason Green <mason@greenm01.net> 1797446640 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLKjxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJqzwEAvt1AWPPhXmoCaBuesi3M
- rvJFPHrOG3DHiZlDfB8gF30A/3EyF9aN+0DkGJJ7Hh/b52XIvk5geSh7tcrbq9vG
- QRwF
- =1onD
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLb8BsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJrYwEA0ozkxMvznPN9SVyK2OFV
+ kJ4vLHLfP8n4HdYkiST2BWcBAMKj4Ibwk0SD1CYG62soZtlQM4GDNNoee9ky+0G3
+ wpoB
+ =e1eP
  -----END PGP SIGNATURE-----
 
-Pair provisioned inspection sockets and verify live pidfs identity across namespaces
+Use an idle output pass for the next local 9P setup request

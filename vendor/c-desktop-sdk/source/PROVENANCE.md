@@ -2,6 +2,12 @@
 
 ## Local observer transport trial, 2026-12-16
 
+The C setup scheduling change extends `3c5cb10` alongside Rust
+`7de7dd0` on Sophia `40fb29b47`. The wire fixtures and public layout are unchanged.
+
+The observer wait and setup changes extend Rust `8593eb5` and C
+`56eb89e` against Sophia `191385576`. The pinned fixtures are unchanged.
+
 The protected observer fixtures extend Rust `55e6cd5` and C `5793987`
 against Sophia `43c766fb6`. The transport endpoint uses the existing
 72-byte records and an independently issued inspection grant.

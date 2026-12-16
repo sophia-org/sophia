@@ -157,7 +157,7 @@ static int sendable(const struct sophia_9p_client *c, const struct sophia_9p_slo
     return s->state == P9_QUEUED && (!c->barrier_serial || s->serial <= c->barrier_serial ||
                                      s->serial == c->confirm_serial);
 }
-static int output(struct sophia_9p_client *c, size_t budget, int limited)
+int p9_output(struct sophia_9p_client *c, size_t budget, int limited)
 {
     unsigned calls;
     unsigned remaining = 4;
@@ -236,7 +236,7 @@ int p9_service_visit(struct sophia_9p_client *c, size_t budget, int limited)
         return SOPHIA_9P_ARGUMENT;
     if (c->terminal)
         return closed_status(c);
-    r = output(c, budget, limited);
+    r = p9_output(c, budget, limited);
     if (r)
         return r;
     for (calls = 0; calls < 32 && budget; calls++) {

@@ -1,14 +1,14 @@
-tree b5be0f7f12dd78f5f0deaea45ff8598d41aca9ff
-parent 55e6cd527396dd84166705e5ca6f269d8175c881
-author Mason Green <mason@greenm01.net> 1797442190 -0500
-committer Mason Green <mason@greenm01.net> 1797442190 -0500
+tree a91a412e4fc2bf85d1af3cbcc71a7056230c9794
+parent 8593eb5b78f7c3e2a5f4705ced36dc10873e163e
+author Mason Green <mason@greenm01.net> 1797444622 -0500
+committer Mason Green <mason@greenm01.net> 1797444622 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLKjhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJuCAEA+Oku4dYXPj2MUXbEtQyt
- +DIn8k/IO2txkueXtF/4YEwBAIrlsiPbvpleu2wyqc3W4+oHXwtDi92VvgFP95tH
- +lAF
- =/T/e
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLUDhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI0IwEA3cLrMPivv3/3MseA9KGw
+ fXJ9N7b1QBndGU7vtmZb0/oA/230/5c0ZjwePfwFYsXi2kcqFDMjZBS18yCv/uFb
+ 75sI
+ =FaPN
  -----END PGP SIGNATURE-----
 
-Pair provisioned inspection sockets and verify live pidfs identity across namespaces
+Wait on the local observer bell only when the mapped queues need it

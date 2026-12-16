@@ -37,7 +37,7 @@
 //! never starved: every non-flush request reserves one flush's worth of tag
 //! space, output bytes and reply-byte budget for it, so a flush can always
 //! be queued even at the ordinary budget's limit (see
-//! [`PipelineLimits::validate`]).
+//! `PipelineLimits::validate`).
 //!
 //! WHAT IT DOES NOT. It never resynchronises a stream it cannot trust: a
 //! reply with an unmatched tag, a type that does not fit the request it
@@ -327,7 +327,7 @@ pub struct Pipeline {
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    discovery_done: bool,
+    discovery: control::Discovery,
     #[cfg(all(
         target_os = "linux",
         target_pointer_width = "64",
@@ -422,7 +422,7 @@ impl Pipeline {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
-            discovery_done: false,
+            discovery: control::Discovery::New,
             #[cfg(all(
                 target_os = "linux",
                 target_pointer_width = "64",
@@ -751,8 +751,8 @@ impl Pipeline {
     }
 
     /// Bounded nonblocking progress: writes queued request bytes and reads
-    /// replies, at most [`IO_BYTE_BUDGET`] bytes in at most
-    /// [`IO_SYSCALL_BUDGET`] syscalls per direction.
+    /// replies, at most `IO_BYTE_BUDGET` bytes in at most
+    /// `IO_SYSCALL_BUDGET` syscalls per direction.
     pub fn poll(&mut self) -> Result<(), PipelineError> {
         let mut budget = IoBudget {
             read_bytes: IO_BYTE_BUDGET,
@@ -795,10 +795,14 @@ impl Pipeline {
             target_has_atomic = "64"
         ))]
         if let Some(ring) = &self.ring {
+            let writing = self.control_writable();
+            // A local reply can arrive between arming and sleeping. Drain
+            // the bell on receive even if the queue is already readable.
+            let receiving = self.discovery == control::Discovery::Role && !writing;
             if budget.read_calls > 0
                 && budget.read_bytes > 0
-                && !match ring.prepare_wait(true, self.control_writable()) {
-                    Ok(ready) => ready,
+                && match ring.prepare_wait(true, writing) {
+                    Ok(ready) => receiving || !ready,
                     Err(error) => return Err(self.poison(io_err(error))),
                 }
             {
@@ -929,7 +933,19 @@ impl Pipeline {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
-            let result = if let Some(side) = self.local_transport_source()
+            let result = if self.discovery == control::Discovery::Role
+                && self.upgrade.is_none()
+                && let Some(ring) = &self.ring
+            {
+                // The local eventfd is permanently readable. Ring credit
+                // arrives on the bell, never through socket writability.
+                use std::os::fd::AsRawFd;
+                if source.as_fd().as_raw_fd() != ring.as_fd().as_raw_fd() {
+                    Ok(0)
+                } else {
+                    poll(&mut [PollFd::new(ring, PollFlags::IN)], Some(&timeout))
+                }
+            } else if let Some(side) = self.local_transport_source()
                 && !self.control_interest().is_empty()
             {
                 poll(

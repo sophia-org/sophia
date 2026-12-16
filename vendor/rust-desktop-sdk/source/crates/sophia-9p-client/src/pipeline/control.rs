@@ -22,6 +22,13 @@ enum Identity {
     Role(Option<Binding>),
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) enum Discovery {
+    New,
+    Panel,
+    Role,
+}
+
 pub(super) struct Upgrade {
     side: OwnedFd,
     identity: Identity,
@@ -38,7 +45,7 @@ impl Pipeline {
         side: OwnedFd,
         now: Instant,
     ) -> Result<(), PipelineError> {
-        if self.discovery_done {
+        if self.discovery != Discovery::New {
             return Ok(());
         }
         if let Err(e) = local::same_peer(self.stream.as_fd(), side.as_fd()) {
@@ -60,7 +67,7 @@ impl Pipeline {
             deadline,
             step: Step::Walk(tag),
         });
-        self.discovery_done = true;
+        self.discovery = Discovery::Role;
         Ok(())
     }
 
@@ -77,7 +84,7 @@ impl Pipeline {
         identity: [u64; 5],
         now: Instant,
     ) -> Result<(), PipelineError> {
-        if self.discovery_done {
+        if self.discovery != Discovery::New {
             return Ok(());
         }
         let deadline = now
@@ -89,7 +96,7 @@ impl Pipeline {
             return Ok(());
         }
         let Ok(side) = side.try_clone_to_owned() else {
-            self.discovery_done = true;
+            self.discovery = Discovery::Panel;
             return Ok(());
         };
         let (tag, fid) = self.walk(root, &[b"control-ring-v1"])?;
@@ -100,7 +107,7 @@ impl Pipeline {
             deadline,
             step: Step::Walk(tag),
         });
-        self.discovery_done = true;
+        self.discovery = Discovery::Panel;
         Ok(())
     }
     pub fn control_deadline(&self) -> Option<Instant> {

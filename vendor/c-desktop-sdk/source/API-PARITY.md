@@ -2,6 +2,20 @@
 
 ## Local observer transport trial, 2026-12-16
 
+The C setup driver can send the next discovery, barrier or confirmation
+request in the visit that queued it if no output was eligible on entry.
+It uses the ordinary bounded writer. An earlier write attempt, even one
+that blocked, leaves the new request for a later visit. Both SDKs retain
+the same wire order, peer checks, absolute deadline and retry rules.
+
+On an active observer ring, Rust's blocking wait services ready work
+directly and sleeps only on the notification socket. The C event loop
+already reports immediate work and waits for input for returned credit.
+Both clients check the two live peers before discovery and again before
+descriptor transfer. C uses only the admitted stream for the initial
+walk and open, then repeats the check before creating the mapping and
+through confirmation. No panel wait or control record changed.
+
 For an independently granted inspection role on Linux, call
 `Namespace::inspection_channel` or `sophia_ns_inspection_channel` once
 after attach. Both borrow the pinned directory and role stream. Absence
