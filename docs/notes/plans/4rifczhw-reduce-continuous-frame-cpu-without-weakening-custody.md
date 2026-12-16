@@ -203,18 +203,57 @@ default on the feedback candidate. Timing qualification remains open.
 
 1. Locate the delay between the controller timestamp and Session recording
    completion. Trace wakeup, scheduling, native service and publication
-   separately. Keep the strict timing check in force after the feedback
-   fix lands on master.
+   separately on hardware. The feedback fix landed in `1b2f3a743`.
+   Keep the strict timing check in force.
 2. Prioritize the panel producer. It accounts for 28.17 of the remaining
-   41.24 µs/frame. Separate CPU spent filling and publishing from handling
-   replies, retiring buffers and recording benchmark evidence. Preserve
-   the serial feedback path, predecessor checks and latency. Measure
-   Session alongside the producer to detect work shifting between them.
+   41.24 µs/frame. Trace the two notification exchanges per update.
+   Determine which require separate wakeups for progress or credit.
+   Preserve disconnect detection, serial feedback, predecessor checks
+   and latency. Measure both endpoints to catch cost shifting.
 3. Reprice the remaining compositor gap with panel history off. Keep
    owner and validator attribution separate. Before promotion require
    a fresh strict comparison, both shade checks, correct releases,
    continuous measured refreshes and B6 responsiveness. Bounded timed
    runs need explicit `--frame-history=off` because they default to full.
+
+**December 15, dispatch and pacing.** Across all seven late hardware
+terminals, the peer logged resource acceptance only 5–7 µs before the
+terminal. The producer clock showed no advance at the samples inside
+the delay. Five-millisecond samples cannot identify what blocked the
+owner. A single-output VKMS guest joined all 2,000 measured flips to
+wake, dispatch, read, send and receipt. The worst lag was 334 µs.
+The physical 5.45–8.19 ms tail remains unexplained.
+
+The same reference peer made ten empty notification reads, two
+successful reads, two sends and one absolute sleep per guest frame.
+All 24,000 measured Sophia deadlines in the physical comparison had
+already passed by at least 2.70 ms. Benchmark branch
+`bench/t344-due-pacing` at `9272d69` skips only expired sleeps. A native
+replay removed 2,000 such calls and preserved the future wait. Two
+guest pairs saved 7.68 and 2.12 combined µs/frame, with p99 up 1 and
+5 µs. All four boots met cadence and release checks. Keep this benchmark
+change separate from production. It has no physical frame price and
+does not explain a late terminal on the preceding frame. See
+`~/.local/state/t331/feedback-dispatch-sZKiB7jA/RESULT.md`.
+
+**December 15, mapped requests.** The Rust SDK experiment at
+`d86bf24` appended the events read to the frame commit in all 2,119
+steady exchanges. Each reply kept its tag and order. Notifications
+fell from 4,243 to 2,124 across the probe runs. The experiment also
+reused an empty notification check within each dispatch and exposed
+an already buffered journal successor. Six paired guest runs saved
+6.29 producer µs/frame (95% interval 1.18 to 11.39). Combined CPU
+fell by 9.72 µs/frame (−2.58 to 22.02). All 12 boots met cadence and
+release checks. Keep the experiment on its branch. The combined result
+is inconclusive and C equivalence for the new helpers remains open.
+
+With history off, 1,985 of 2,507 guest samples were on the owner,
+290 on validation and 22 on the record thread. The immediate gate is
+the two-monitor dispatch trace with the original peer and matched full
+and off runs. Preserve ambiguous joins and keep trace boots out of CPU
+rankings. The guest rehearsal resolved 1,997 of 2,001 timelines and
+left four ambiguous reads open. See
+`~/.local/state/t331/turn-H4O2r9rR/RESULT.md`.
 
 **Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
 ran the packaged executable from `8c62e2d09` with both outputs ready and
