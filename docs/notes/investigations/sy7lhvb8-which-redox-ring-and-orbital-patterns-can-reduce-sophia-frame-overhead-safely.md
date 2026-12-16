@@ -1496,3 +1496,16 @@ passed. The all-feature 9P and runtime suites reported 1,204 passes
 and 46 ignored. The default workspace in `default.log` reported
 6,397 passes and 113 ignored. Both evidence directories have verified
 `SHA256SUMS` manifests.
+
+## Observer client registration, December 16
+
+Test signed Rust `7de7dd07791fa0b99ce159aa23fc8d6b3176c624` and
+C `3c5cb109cc267d0d2e126dd17e941f79bf0ba719` against both unchanged
+release hosts from [the repeat](#observer-cost-repeat-december-16).
+Keep their hashes fixed to isolate client changes before considering
+new host pins. Repeat the [registered ten pairs per SDK](#observer-comparison-registration-december-16)
+without changing the workload, order, inclusion rule or limits.
+In separate traces count Rust waits during continuous reads and C
+peer identity queries during setup. Require the existing 72 transport
+cases and authenticated path checks. No change to the socket default
+or the physical gate follows from an isolated client result.
