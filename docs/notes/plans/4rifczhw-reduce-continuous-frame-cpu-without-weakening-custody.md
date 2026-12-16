@@ -269,6 +269,31 @@ blocking stack. Preserve timely idle cursor motion and exact completion
 before allowing resource reuse. Evidence is in
 `~/.local/state/t331/dispatch-hw-y118d9wn/review/RESULT.md`.
 
+**December 15, cursor and producer candidates.** Sophia `1c0dd2060`
+lets an independent cursor-only commit on a multi-card desktop return
+with a CRTC fence. The head holds its placement and storage until the
+fence signals. The other card can continue serving panel feedback.
+The bounded model checked 295 states. The guest has only one card.
+The two-monitor cause and the effect of the fence remain open.
+
+Eight four-way guest blocks compared the original CPU peer, skipping
+expired sleeps (`9272d69`), batching the submission and events read
+(Rust SDK `d3fb24f`), and both. Combined CPU savings in µs/frame were
+5.70 (95% interval 0.82 to 10.58), 3.34 (−2.36 to 9.04) and 9.53
+(3.99 to 15.07), respectively. With both changes, mean paired
+fill-to-terminal p99 rose 9.62 µs. All 32 boots met cadence and release
+checks. A separate probe found both requests in one write in all 2,119
+steady exchanges. Each retained its own tagged reply.
+
+The physical gate in `~/.local/state/t331/cursor-hw-zlrwl4fq` starts
+with two controlled motion traces using the same producer. Require
+evidence of movement, shorter Radeon calls and clean candidate timing
+before the two held-shade checks and six blocks against niri. Both
+timed Sophia builds use history off. The comparison prices the combined
+candidate. Keep the independent responsiveness and promotion checks.
+No physical saving or SDK adoption follows from the guest results.
+See `~/.local/state/t331/cursor-turn-y2BVPLHz/RESULT.md`.
+
 **Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
 ran the packaged executable from `8c62e2d09` with both outputs ready and
 no history option or runtime limit. The live journal had no panel frame
