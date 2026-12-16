@@ -8,6 +8,8 @@ mod producer_ring;
 mod rights;
 mod sealed_mapping;
 pub use exec_gate::{ExecGate, ExecGateChild};
+#[cfg(target_has_atomic = "64")]
+pub use producer_ring::AtomicRing;
 pub use producer_ring::ProducerRing;
 pub use rights::{ReceivedRights, receive_rights};
 pub use sealed_mapping::SealedMapping;

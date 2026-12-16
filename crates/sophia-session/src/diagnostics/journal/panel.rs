@@ -80,7 +80,7 @@ impl Panel {
         }
     }
 
-    pub(super) fn unpack(
+    pub(in crate::diagnostics) fn unpack(
         tag: u8,
         mut number: impl FnMut() -> std::io::Result<u64>,
     ) -> std::io::Result<Self> {
@@ -191,7 +191,7 @@ impl Panel {
     }
 
     #[cfg(feature = "native-session")]
-    pub(super) fn tag(&self) -> u8 {
+    pub(in crate::diagnostics) fn tag(&self) -> u8 {
         match self {
             Self::Binding(_) => 0x11,
             Self::Completion(_) => 0x12,
@@ -218,7 +218,7 @@ impl Panel {
         }
     }
 
-    pub(super) fn values(&self) -> &[u64] {
+    pub(in crate::diagnostics) fn values(&self) -> &[u64] {
         match self {
             Self::Binding(v) => v,
             Self::Completion(v) => v,

@@ -3,6 +3,10 @@ pub mod application;
 mod capture;
 mod commands;
 mod event_reader;
+mod flight;
+#[cfg(feature = "native-session")]
+pub use flight::witness_main;
+pub use flight::{FrameHistory, frame_text};
 mod journal;
 pub use event_reader::event_text;
 mod failure;

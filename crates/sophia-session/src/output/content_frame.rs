@@ -45,8 +45,12 @@ impl fmt::Display for ContentFrame {
     }
 }
 
-pub(crate) fn emit(record: ContentFrame) {
+pub(crate) fn emit(build: impl FnOnce() -> ContentFrame) {
+    if !sophia_backend_live::NativePanelEvidence::enabled() {
+        return;
+    }
     if let Some(output) = super::OUTPUT.get() {
+        let record = build();
         if output.capture_content_frames && crate::diagnostics::capture_content_frame(&record) {
             return;
         }

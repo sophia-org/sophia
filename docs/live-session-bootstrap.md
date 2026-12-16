@@ -18,6 +18,29 @@ Recommended operator layout:
 This keeps the development agent available if scanout, input, or session
 supervision fails.
 
+## Native frame history
+
+An ordinary desktop launch with `--session-mode=normal --native-scanout`
+leaves frame history off. No extra argument is needed. This skips the
+prepared, presented, native binding and native completion records. Session
+still handles errors, lifecycle events, authorization and resource accounting.
+
+To change this for one launch, add one option to the existing
+`sophia session run` arguments.
+
+| Option | Effect |
+|---|---|
+| `--frame-history=off` | Explicitly skip those four frame records. |
+| `--frame-history=flight` | Keep the latest 32,000 records in a 4 MiB buffer. A witness saves them when the owner exits. Requires a managed diagnostic directory and a discarded console. |
+| `--frame-history=full` | Send the four records through the ordinary reporting path. |
+
+Flight uses an independent sequence. Read it with
+`sophia session events --directory /absolute/path/to/run --frames`.
+The witness cannot save live history if both processes die or power fails.
+Runs bounded by `--max-runtime-ms` or `--max-ticks` retain full history by
+default for existing capture tools. Proof runs retain their own reporting
+and refuse frame-history overrides.
+
 ## Target Shape
 
 The first bootstrap live session launcher is now a single command:

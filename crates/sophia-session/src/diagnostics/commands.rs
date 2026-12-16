@@ -337,6 +337,7 @@ impl Store {
             METADATA_LIMIT,
         )?;
         run.sync("markers.log")?;
+        super::flight::mark(&run, &id)?;
         Ok(Marker {
             id,
             session: record.id,
@@ -376,7 +377,34 @@ impl Store {
         let mut first = None;
         let mut last = None;
         let snapshot = Snapshot::read(&run, may_recover_events(&record), false)?;
-        for (_, content) in snapshot.segments {
+        let frames = super::flight::read(&run);
+        let marked = marker.map(|_| super::flight::marked(&run)).transpose();
+        let missing_frames = frames.is_err() || marked.is_err();
+        let mut segments = snapshot.segments;
+        let frames = frames.unwrap_or_default().unwrap_or_default();
+        if let Some(marker) = marker
+            && let Ok(Some(Some((id, marked)))) = marked
+            && id == marker
+        {
+            let next = frames
+                .lines()
+                .next()
+                .and_then(|row| row.split_once('\t')?.0.parse::<u64>().ok());
+            let earlier = marked
+                .lines()
+                .take_while(|row| {
+                    next.is_none_or(|seq| {
+                        row.split_once('\t')
+                            .and_then(|(n, _)| n.parse::<u64>().ok())
+                            .is_some_and(|n| n < seq)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            segments.push((0, earlier));
+        }
+        segments.push((0, frames));
+        for (_, content) in segments {
             for line in content.lines() {
                 let time = line
                     .split('\t')
@@ -443,7 +471,7 @@ impl Store {
             window_end_msec: window.map(|t| t.saturating_add(60_000)),
             retained_first_msec: first,
             retained_last_msec: last,
-            event_tail_incomplete: snapshot.incomplete_tail,
+            event_tail_incomplete: snapshot.incomplete_tail || missing_frames,
         })
     }
 
@@ -488,7 +516,11 @@ impl Store {
         let events = Snapshot::is_typed(&run)?
             .then(|| Snapshot::read(&run, may_recover_events(&record), false))
             .transpose()?;
-        let event_tail_incomplete = events.as_ref().is_some_and(|e| e.incomplete_tail);
+        let frames = super::flight::read(&run);
+        let marked = super::flight::marked(&run);
+        let event_tail_incomplete = frames.is_err()
+            || marked.is_err()
+            || events.as_ref().is_some_and(|e| e.incomplete_tail);
         let preserved = Directory::open(&self.preserved, true)?;
         let nonce = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
         let snapshot = preserved.child(&format!("{}-{}", record.id, nonce.trim()), true)?;
@@ -505,11 +537,18 @@ impl Store {
                 save(&format!("events.{index}.log"), text.as_bytes())?;
             }
         }
+        if let Ok(Some(text)) = frames {
+            save("frames.log", text.as_bytes())?;
+        }
+        if let Ok(Some((marker, text))) = marked {
+            save(&format!("frames-{marker}.log"), text.as_bytes())?;
+        }
         for entry in fs::read_dir(&run.path)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             // Application output and the failure cause are free text:
             // private unless the caller asks for them.
-            if name == super::journal::FORMAT_MARKER
+            if matches!(name.as_str(), "flight.live" | "flight.mark" | "flight.v1")
+                || name == super::journal::FORMAT_MARKER
                 || (events.is_some()
                     && (0..SEGMENTS).any(|index| name == super::journal::segment_name(index)))
                 || name == "lock"

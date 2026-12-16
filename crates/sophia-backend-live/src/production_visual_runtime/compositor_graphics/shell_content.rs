@@ -438,6 +438,9 @@ impl LiveProductionVisualRuntime {
             .or_default()
             .insert(key, grant);
         native.commit_combined_accept(head, plan);
+        if !crate::NativePanelEvidence::enabled() {
+            return Ok(());
+        }
         // The record the timing runner joins a native completion to. The
         // ordinary emitter (projection/retirement.rs) writes it when it
         // queues a retained projection, which an accepted combined frame

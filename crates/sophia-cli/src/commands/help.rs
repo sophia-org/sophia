@@ -63,6 +63,10 @@ pub(crate) fn print(verbose: bool) {
     println!(
         "diagnostics: session mark [--session=ID|latest] [LABEL] | session inspect ID|latest [--marker=ID] | session events --directory PATH | session keep ID|latest [--include-application-stderr] | session launches ID|latest | session stderr ID|latest --launch=ID [--raw] | session list"
     );
+    #[cfg(feature = "native-session-base")]
+    println!(
+        "session run --session-mode=normal --native-scanout [--frame-history=off|flight|full] (default off for desktop sessions, full for bounded runs, flight requires managed console capture)"
+    );
     println!(
         "session prepare-environment --tty=PATH: prepare NUL-delimited bus mode and environment entries without starting a session or bus"
     );

@@ -28,19 +28,37 @@ pub enum NativePanelEvidence {
 }
 
 type Capture = Box<dyn Fn(&NativePanelEvidence) -> bool + Send + Sync>;
-static CAPTURE: OnceLock<Capture> = OnceLock::new();
+// Unset preserves the tracing path for library users. An explicit None
+// disables evidence at its source, even without a diagnostic sink.
+static CAPTURE: OnceLock<Option<Capture>> = OnceLock::new();
 
 pub fn install_native_panel_capture(
     capture: impl Fn(&NativePanelEvidence) -> bool + Send + Sync + 'static,
 ) -> Result<(), &'static str> {
     CAPTURE
-        .set(Box::new(capture))
+        .set(Some(Box::new(capture)))
         .map_err(|_| "native panel capture already installed")
 }
 
 impl NativePanelEvidence {
+    /// Select once at startup, before any native output is serviced.
+    pub fn disable() -> Result<(), &'static str> {
+        CAPTURE
+            .set(None)
+            .map_err(|_| "native panel capture already installed")
+    }
+
+    #[inline]
+    pub fn enabled() -> bool {
+        !matches!(CAPTURE.get(), Some(None))
+    }
+
     pub fn captured(&self) -> bool {
-        CAPTURE.get().is_some_and(|capture| capture(self))
+        match CAPTURE.get() {
+            Some(Some(capture)) => capture(self),
+            Some(None) => true,
+            None => false,
+        }
     }
 }
 

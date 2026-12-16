@@ -14,13 +14,18 @@ pub(super) fn try_run(args: &[String]) -> Result<bool, Error> {
     };
     if command == "events" {
         use std::io::Write;
-        let [flag, path] = &args[2..] else {
-            return Err("usage: sophia session events --directory PATH".into());
+        let frames = args.last().is_some_and(|s| s == "--frames");
+        let [flag, path] = &args[2..args.len() - usize::from(frames)] else {
+            return Err("usage: sophia session events --directory PATH [--frames]".into());
         };
         if flag != "--directory" {
-            return Err("usage: sophia session events --directory PATH".into());
+            return Err("usage: sophia session events --directory PATH [--frames]".into());
         }
-        let text = sophia_session::diagnostics::event_text(Path::new(path))?;
+        let text = if frames {
+            sophia_session::diagnostics::frame_text(Path::new(path))?
+        } else {
+            sophia_session::diagnostics::event_text(Path::new(path))?
+        };
         std::io::stdout().lock().write_all(text.as_bytes())?;
         return Ok(true);
     }
