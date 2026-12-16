@@ -8,6 +8,9 @@
 #include <unistd.h>
 
 #if SOPHIA_CONTROL_RING && defined(SO_PEERPIDFD)
+#include <linux/magic.h>
+#include <sys/stat.h>
+#include <sys/vfs.h>
 enum { CLOSED, WALK, OPEN, PREPARE, SEND, RECEIVE, BARRIER, CONFIRM, DECLINE, SOCKET, ACTIVE };
 
 static int same_peer(int stream, int side)
@@ -25,12 +28,26 @@ static int same_peer(int stream, int side)
             goto done;
         size = sizeof who[i];
         if (getsockopt(fd[i], SOL_SOCKET, SO_PEERCRED, &who[i], &size) ||
-            size != sizeof who[i] || who[i].pid <= 0)
+            size != sizeof who[i] || who[i].pid < 0)
             goto done;
         size = sizeof(int);
         if (getsockopt(fd[i], SOL_SOCKET, SO_PEERPIDFD, &pins[i].fd, &size) ||
             size != sizeof(int) || pins[i].fd < 0)
             goto done;
+    }
+    /* Outside the PID namespace zero is not an identity. Anonymous
+     * pidfds share an inode, so only compare handles backed by pidfs. */
+    if (!who[0].pid) {
+#ifdef PID_FS_MAGIC
+        struct stat st[2];
+        struct statfs fs;
+        for (i = 0; i < 2; i++)
+            if (fstatfs(pins[i].fd, &fs) || fs.f_type != PID_FS_MAGIC ||
+                fstat(pins[i].fd, &st[i])) goto done;
+        if (st[0].st_dev != st[1].st_dev || st[0].st_ino != st[1].st_ino) goto done;
+#else
+        goto done;
+#endif
     }
     ok = who[0].pid == who[1].pid && who[0].uid == who[1].uid &&
          who[0].gid == who[1].gid && poll(pins, 2, 0) == 0;

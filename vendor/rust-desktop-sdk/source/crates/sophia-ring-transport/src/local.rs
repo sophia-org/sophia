@@ -117,14 +117,55 @@ fn pin(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     Ok(owned)
 }
 
-/// Require simultaneous live kernel references. A numeric PID can be
-/// recycled, but two live processes cannot share it in the caller's view.
+// A protected client sees PID zero for a host outside its PID namespace.
+// rustix UCred requires a nonzero PID, so read the kernel record directly.
+fn credentials(socket: BorrowedFd<'_>) -> io::Result<(i32, u32, u32)> {
+    let mut who = libc::ucred {
+        pid: -1,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = size_of_val(&who) as libc::socklen_t;
+    // SAFETY: who and len are writable and sized for SO_PEERCRED.
+    if unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut who).cast(),
+            &mut len,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if len as usize != size_of_val(&who) || who.pid < 0 {
+        return Err(invalid());
+    }
+    Ok((who.pid, who.uid, who.gid))
+}
+
+/// Require simultaneous live kernel references. Hidden PIDs require
+/// matching pidfs identities. Older anonymous pidfds share an inode.
 pub fn same_peer(stream: BorrowedFd<'_>, side: BorrowedFd<'_>) -> io::Result<()> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let a = pin(stream)?;
     let b = pin(side)?;
-    let x = sockopt::socket_peercred(stream)?;
-    let y = sockopt::socket_peercred(side)?;
+    let x = credentials(stream)?;
+    let y = credentials(side)?;
+    if x.0 == 0 {
+        const PID_FS_MAGIC: u64 = 0x50494446;
+        let identity = |fd: &OwnedFd| -> io::Result<_> {
+            if rustix::fs::fstatfs(fd)?.f_type as u64 != PID_FS_MAGIC {
+                return Err(invalid());
+            }
+            let stat = rustix::fs::fstat(fd)?;
+            Ok((stat.st_dev, stat.st_ino))
+        };
+        if identity(&a)? != identity(&b)? {
+            return Err(invalid());
+        }
+    }
     let mut fds = [
         PollFd::new(&a, PollFlags::IN),
         PollFd::new(&b, PollFlags::IN),

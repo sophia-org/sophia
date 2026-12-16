@@ -1,14 +1,14 @@
-tree ba4f9c240371cff3468bdda91ddda373324f3ac4
-parent abf9222e33e7bfa416cd3295598d1ee18b8aa309
-author Mason Green <mason@greenm01.net> 1797441620 -0500
-committer Mason Green <mason@greenm01.net> 1797441620 -0500
+tree 06ba8a27468258d542f2a7cbbb9b550a40376778
+parent 5793987680697585598c7cfd0d4ed83552f03e96
+author Mason Green <mason@greenm01.net> 1797442191 -0500
+committer Mason Green <mason@greenm01.net> 1797442191 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLIVBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLDjQEA/UJUMJA884KhPHq6NCbz
- N4H3T8SPdWbPZoZWN/Iq/CwA/RiBpKDvRBDjU3pJf8b+NCAkbD06XZmsIdAcgkSj
- N1QB
- =GsIu
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLKjxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJqzwEAvt1AWPPhXmoCaBuesi3M
+ rvJFPHrOG3DHiZlDfB8gF30A/3EyF9aN+0DkGJJ7Hh/b52XIvk5geSh7tcrbq9vG
+ QRwF
+ =1onD
  -----END PGP SIGNATURE-----
 
-Exercise observer cancellation and failed waits before peer exit
+Pair provisioned inspection sockets and verify live pidfs identity across namespaces

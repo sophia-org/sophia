@@ -97,6 +97,10 @@ static void directories(void) {
     fresh = openat(parent, "view", O_RDONLY | O_DIRECTORY | O_CLOEXEC); assert(fresh >= 0);
     assert(!mkdirat(fresh, first, 0700)); b = listener(fresh, name); discovery(fresh, name, 32);
     stream = sophia_ns_connect(pinned, v, name); assert(stream >= 0);
+    assert(sophia_ns_inspection_channel(pinned, stream) < 0 && errno == ENOENT);
+    assert(!symlinkat(name, old, "transport"));
+    assert(sophia_ns_inspection_channel(pinned, stream) < 0 && errno == EINVAL);
+    assert(!unlinkat(old, "transport", 0));
     assert((fcntl(stream, F_GETFD) & FD_CLOEXEC) && (fcntl(stream, F_GETFL) & O_NONBLOCK));
     peer = accept(a, NULL, NULL); assert(peer >= 0); close(peer);
     assert(accept(b, NULL, NULL) < 0 && errno == EAGAIN);

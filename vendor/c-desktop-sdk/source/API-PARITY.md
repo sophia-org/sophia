@@ -2,6 +2,22 @@
 
 ## Local observer transport trial, 2026-12-16
 
+For an independently granted inspection role on Linux, call
+`Namespace::inspection_channel` or `sophia_ns_inspection_channel` once
+after attach. Both borrow the pinned directory and role stream. Absence
+returns None or ENOENT. Keep using that socket. On success the caller
+owns the nonblocking descriptor. Complete one ordinary role round trip
+before passing it to the discovery entry point below. Retire the stream
+on identity or ambiguous setup failure. There is no image channel.
+
+Both clients bind one random 32-byte abstract name to the two socket
+types. This routes the attempt within the view. Require matching live
+kernel credentials on both connections. When a PID namespace hides the
+host PID, require two live pidfds with matching pidfs device and inode.
+Anonymous inode identity cannot qualify. Both provision peers select
+from the supplied directory without a transport flag. Rollout remains
+subject to Sophia's qualification.
+
 The Rust and C peers start from fb8cae4 and 28a622b. On Linux with
 compatible atomics the caller supplies one authorized role stream and
 a dedicated, prebound descriptor channel. No discovery runs at login.

@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 use sophia_namespace_client::Namespace;
 use std::fs;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::{fs::symlink, net::UnixListener};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,7 +48,10 @@ fn old_directory_handle_cannot_be_retargeted_by_a_new_path() {
     let next = Namespace::open(&old).unwrap();
     assert_eq!(pinned.discovery().endpoints[0].service, 31);
     assert_eq!(next.discovery().endpoints[0].service, 32);
-    let _stream = pinned.connect("roles/status").unwrap();
+    let stream = pinned.connect("roles/status").unwrap();
+    assert!(pinned.inspection_channel(stream.as_fd()).unwrap().is_none());
+    symlink(old.join("roles/status"), f.0.join("retained/transport")).unwrap();
+    assert!(pinned.inspection_channel(stream.as_fd()).is_err());
     assert!(a.accept().is_ok());
     assert_eq!(
         b.accept().unwrap_err().kind(),

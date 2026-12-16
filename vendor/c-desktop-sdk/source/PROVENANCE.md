@@ -2,6 +2,10 @@
 
 ## Local observer transport trial, 2026-12-16
 
+The protected observer fixtures extend Rust `55e6cd5` and C `5793987`
+against Sophia `43c766fb6`. The transport endpoint uses the existing
+72-byte records and an independently issued inspection grant.
+
 Sophia commit `6d96cdd53937945134850713a530457d9ab48ff4` supplies
 `spec/local-9p-transport-trial.md`, `spec/sophia-local-transport-v1.kdl`
 and `spec/transport-v1.txt`. SHA256SUMS covers all three. The trial

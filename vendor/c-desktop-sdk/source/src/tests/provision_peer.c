@@ -1,5 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "sophia_launch_auth.h"
+#include "sophia_9p_local.h"
+#include <stdio.h>
 #include "sophia_namespace.h"
 #include <assert.h>
 #include <errno.h>
@@ -14,13 +16,27 @@ static uint64_t now(void) {
   assert(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
   return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
+static struct sophia_9p_local local;
+static int step(struct sophia_9p_client *p, uint64_t end) {
+  struct pollfd f[2] = {{p->fd, POLLIN, 0}, {-1, 0, 0}};
+  int immediate = 0;
+  if (local.wire) {
+    immediate = sophia_9p_local_interest(&local, &f[0].events, &f[1].events);
+    if (immediate < 0) return -1;
+    if (f[1].events) f[1].fd = local.side;
+    if (local.deadline && local.deadline < end) end = local.deadline;
+  } else if (sophia_9p_wants_write(p)) f[0].events |= POLLOUT;
+  uint64_t at = now();
+  if (!immediate && at < end) assert(poll(f, 2, (int)(end - at)) >= 0);
+  return local.wire ? sophia_9p_local_service(&local, 65536, now())
+                    : sophia_9p_service(p, 65536);
+}
 static int answer(struct sophia_9p_client *p, unsigned type) {
   struct sophia_9p_reply r;
   uint64_t end = now() + 3000;
   while (now() < end) {
-    struct pollfd f = {p->fd, POLLIN, 0};
     int rc;
-    if (sophia_9p_service(p, 65536))
+    if (step(p, end))
       return 0;
     rc = sophia_9p_peek(p, &r);
     if (!rc) {
@@ -29,9 +45,6 @@ static int answer(struct sophia_9p_client *p, unsigned type) {
       return ok;
     }
     assert(rc == SOPHIA_9P_AGAIN);
-    if (sophia_9p_wants_write(p))
-      f.events |= POLLOUT;
-    assert(poll(&f, 1, 10) >= 0);
   }
   assert(0 && "response deadline");
   return 0;
@@ -80,9 +93,17 @@ int main(void) {
     assert(now() < deadline && poll(f, 2, 10) >= 0);
     assert(!sophia_la_service(&auth, now(), 65536));
   }
+  int side = sophia_ns_inspection_channel(directory, fd);
+  assert(side >= 0 || errno == ENOENT);
   assert(!sophia_9p_walk(&role, sophia_la_root(&auth), &file, 1, &tag, &fid) &&
          answer(&role, 111));
   assert(!sophia_9p_lopen(&role, fid, 0, &tag) && answer(&role, 13));
+  if (side >= 0) {
+    assert(!sophia_9p_local_begin(&local, &role, sophia_la_root(&auth), side, now()));
+    while (local.deadline) assert(!step(&role, local.deadline));
+    assert(sophia_9p_local_active(&local));
+    fprintf(stderr, "C provisioned observer selected ring\n");
+  } else fprintf(stderr, "C provisioned observer selected socket\n");
   assert(!sophia_9p_read(&role, fid, 0, 65000, &tag) && answer(&role, 117));
   assert(!sophia_ns_provision_borrowed(root, 0, SOPHIA_NS_REVOKE, NULL, grant,
                                        &r));
@@ -90,6 +111,7 @@ int main(void) {
                                       &r) < 0 &&
          errno == ENOENT);
   assert(sophia_9p_read(&role, fid, 0, 65000, &tag) || !answer(&role, 117));
+  sophia_9p_local_end(&local);
   copy = dup(0);
   assert(copy >= 0 &&
          !sophia_ns_provision(root, copy, SOPHIA_NS_ISSUE, "inspect", 0, &r));

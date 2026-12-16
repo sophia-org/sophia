@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -73,7 +74,7 @@ int sophia_ns_connect(int directory, const struct sophia_ns_discovery *view, con
     if (!endpoint || !sophia_ns_path_valid((const unsigned char *)endpoint->path, strlen(endpoint->path))) { errno = EINVAL; return -1; }
     return sophia_ns_connect_path(directory, endpoint->path);
 }
-int sophia_ns_connect_path(int directory, const char *path) {
+static int connect_socket(int directory, const char *path, int role) {
     struct stat st;
     struct sockaddr_un address;
     int node, stream, n, result, saved;
@@ -83,14 +84,33 @@ int sophia_ns_connect_path(int directory, const char *path) {
     memset(&address, 0, sizeof address); address.sun_family = AF_UNIX;
     n = snprintf(address.sun_path, sizeof address.sun_path, "/proc/self/fd/%d", node);
     if (n < 0 || (size_t)n >= sizeof address.sun_path) { close(node); errno = EINVAL; return -1; }
-    stream = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    stream = socket(AF_UNIX, (role < 0 ? SOCK_STREAM : SOCK_SEQPACKET) | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (stream < 0) { saved = errno; close(node); errno = saved; return -1; }
+    if (role >= 0) {
+        struct sockaddr_un pair = {0};
+        socklen_t length = offsetof(struct sockaddr_un, sun_path) + 33;
+        pair.sun_family = AF_UNIX;
+        result = (int)getrandom(pair.sun_path + 1, 32, GRND_NONBLOCK);
+        if (result != 32 || bind(stream, (struct sockaddr *)&pair, length) ||
+            bind(role, (struct sockaddr *)&pair, length)) {
+            saved = result >= 0 && result != 32 ? EIO : errno;
+            close(node); close(stream); errno = saved; return -1;
+        }
+    }
     result = connect(stream, (const struct sockaddr *)&address, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + (size_t)n + 1));
     saved = errno; close(node); errno = saved;
     if (result) { saved = errno; close(stream); errno = saved; return -1; }
     return stream;
 }
+int sophia_ns_connect_path(int directory, const char *path) {
+    return connect_socket(directory, path, -1);
+}
+int sophia_ns_inspection_channel(int directory, int role) {
+    if (role < 0) { errno = EINVAL; return -1; }
+    return connect_socket(directory, "transport", role);
+}
 #else
+int sophia_ns_inspection_channel(int fd, int role) { (void)fd; (void)role; errno = ENOTSUP; return -1; }
 int sophia_ns_open(const char *p, struct sophia_ns_discovery *v) { (void)p; (void)v; errno = ENOTSUP; return -1; }
 int sophia_ns_connect(int fd, const struct sophia_ns_discovery *v, const char *p) { (void)fd; (void)v; (void)p; errno = ENOTSUP; return -1; }
 #endif

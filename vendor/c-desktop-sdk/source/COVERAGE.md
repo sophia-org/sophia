@@ -2,6 +2,10 @@
 
 ## Local observer transport trial, 2026-12-16
 
+The namespace suite refuses substituted transport symlinks and detects
+an absent listener. The separate provision peer checks an authenticated
+snapshot read and grant revocation on both trial and socket hosts.
+
 `make check` exercises the fixed Ready vector, truncations, mutations,
 descriptor count and alias rejection. Build `build/local_peer` to run
 against the inspection fixture in Sophia. The peer needs an admitted

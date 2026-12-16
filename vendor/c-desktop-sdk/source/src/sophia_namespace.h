@@ -39,6 +39,10 @@ int sophia_ns_open(const char *directory, struct sophia_ns_discovery *);
  * its authentication. Neither availability nor a successful connect grants
  * permission. Other platforms refuse ENOTSUP. */
 int sophia_ns_connect(int directory_fd, const struct sophia_ns_discovery *, const char *path);
+/* Once after inspection attach, before the first file operation. Returns
+ * an owned side fd for sophia_9p_local_begin after that round trip.
+ * ENOENT keeps the admitted socket. Both arguments are borrowed. */
+int sophia_ns_inspection_channel(int directory_fd, int stream);
 
 #define SOPHIA_NS_ISSUER_ENV "SOPHIA_GRANT_ISSUER_FD"
 enum sophia_ns_operation { SOPHIA_NS_ISSUE=1, SOPHIA_NS_RENEW, SOPHIA_NS_REVOKE,
