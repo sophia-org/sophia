@@ -9,13 +9,11 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 ## Current resumption
 
-On December 16 niltempus accepted [automatic ring selection for eligible
-local roles](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md). Use the
-[pinned comparison](#stable-rust-and-ownership-probe-december-16) to
-start the [process-level reuse test](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t349).
-The compiler experiment removed a toolchain obstacle. Its output says
-nothing about ownership or CPU savings. First demonstrate separate
-writable mappings and safe private reads with a real peer. Keep the
+The [December 16 selection](#transport-selection-and-pin-rehearsal-december-16)
+keeps the existing endpoint-owned mappings. Review the
+[trial records and transitions](../../local-9p-transport-trial.md) before
+assigning a capability. Use the [accepted architecture](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
+for the common host and SDK work. Keep the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 intact while comparing alternatives.
 
@@ -854,8 +852,8 @@ commit and close on failure after commit. Keep version 1 compatible.
 
 The [accepted direction](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md) now calls for a
 common local default with performance qualification per pairing. The
-decision about code reuse remains open. We checked the upstream Git
-HEAD and clean local source at
+initial compiler experiment left the ownership question open. We checked
+the upstream Git HEAD and clean local source at
 [`ca86de024e2d1eec3e2777653949125f50408cce`](https://gitlab.redox-os.org/redox-os/redox-rings/-/tree/ca86de024e2d1eec3e2777653949125f50408cce).
 The package identifies itself as `redox-rings` 0.2.1. Its `LICENCE`
 contains the Redox OS MIT notice. Preserve that notice in any copy.
@@ -896,3 +894,107 @@ queue arithmetic and wake protocol can operate over endpoint-owned
 storage without weakening local protections. The alternative is a
 Sophia implementation with shared behavioral tests. The [selection
 gate](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t349) requires a process-level proof.
+
+### Transport selection and pin rehearsal, December 16
+
+Keep the existing Sophia queue behind one transport per language.
+The Rust host and SDK can use the same crate. The standalone C SDK
+keeps its own implementation and must pass the same vectors. Import
+no Redox source or dependency in this change. Review upstream fixes
+before each transport release and immediately for correctness issues.
+Reopen direct use when a stable core can operate on split, endpoint-owned
+cursor storage and privately copied atomic words without imposing a Redox
+wait backend. No operation on untrusted storage may depend on the writer
+cooperating with Rust's borrowing rules.
+
+| Property | Redox raw 0.2.1 on this host | Sophia Linux control |
+| --- | --- | --- |
+| Ownership | One 256-byte header aligned to 128. Consumer stores head at 0, producer stores tail at 128. Both locations share a page | Each side owns a 66,048-byte file with its own outgoing tail at 0, consumed head at 128, interests at 256 and slots at 384. The peer maps it read-only |
+| Waiting | Bit 31 of each AtomicU32, set with a relaxed read-modify-write. The sync layer supplies host coordination | Separate read and credit interests. Sequentially consistent arm, recheck, publication and interest observation. Socket hints only |
+| Counters | Acquire/release publication with 31 index bits. The raw producer treats entering the waiter bit as unreachable. The probe exercised slot wrap only | Unsigned wrapping u64 subtraction with distance at most 16. SDK tests cover word rollover and excessive distance |
+| Payload | The producer borrows mutable typed slots. Typed pop reads through a pointer | Aligned relaxed atomic u64 copies into private storage before parsing. Peer mutation cannot change a private snapshot |
+
+Padding prevents cache-line sharing here. It cannot assign separate
+write rights within one page. Reimplementing the cursor accessors, slot
+ownership, copying and waiter protocol around the upstream header would
+leave two queue implementations to audit. The algorithms and conformance
+cases are the useful shared boundary today.
+
+#### Update record
+
+Upstream [redox-rings](https://gitlab.redox-os.org/redox-os/redox-rings)
+still advertised the new pin on December 16. A review of the two trees
+found dependency bumps, import ordering and one unused import removal.
+Neither cursor access nor typed slot semantics changed. The caller on
+the probe side was identical. No Redox kernel or userspace integration
+was run. The Redox MIT notice in `LICENCE` was identical in both archives
+and remains in the SDK's `LICENSE.redox`.
+
+| Input | Old and restored | New |
+| --- | --- | --- |
+| Git commit | `d787c28c2dba79b9325d2a5a3e8c96dce4ebb2eb` | `ca86de024e2d1eec3e2777653949125f50408cce` |
+| Git archive SHA-256 | `cce9d51e04819f098077c2c6b74a2024eb7fc7d93b8183f2ae196c9b628b1ab5` | `c063c0f56043f1a14d1b52696c85d7eed987be537dc4739f2b5ffef801b39781` |
+| Probe lock SHA-256 | `f79243c8ee3c288105909fd6b6030b2523c2e6ebc45b8688ec3a9a75167a24e9` | `e4ca90836c329eb2496fe65a331d24107fce3c67416b64281bff957aeeafe37f` |
+| Resolved redox_syscall | 0.9.5 | 0.10.0 |
+| Optional libredox minimum, disabled here | 0.2.0 | 0.2.2 |
+
+Use the [trusted-memory probe](../../../tools/probes/redox_ring_fit.rs)
+as `src/main.rs` in a disposable Cargo package named `sophia-redox-fit`,
+version 0.0.0, edition 2024. Its only dependency is
+`redox-rings = { path="upstream", default-features=false }`. Extract
+`git archive` of the selected pin under `upstream`. Preserve the clean
+archive. Against a separate copy apply one probe-only edit series.
+Remove the feature line from `src/lib.rs`, the two `use core::hint::unlikely`
+imports and the four `unlikely` wrappers around the distance comparisons
+in `src/raw.rs` and `src/ffi.rs`. Leave the comparisons intact.
+The transport maintainer owns this diagnostic change. The full/empty
+assertions cover the exercise. No patch was submitted or shipped.
+Retire it when upstream supports these builds on stable without the hints.
+
+Use the archived lock for each pin. The first offline attempt lacked
+redox_syscall 0.9.5. Fetching the locked dependency filled the cache
+before the offline trials. In a device-hidden environment run
+`cargo-slot redox-rings cargo +1.96.1 run --offline --locked` on old,
+new and a fresh extraction of old with its original lock. Each processed
+256 ordered values in 16 full/empty cycles. The restored file hashes
+matched the original. This rehearses reference updates only.
+
+#### Process control and limits
+
+The Rust SDK at `fb8cae4b1123b6c80c315eb4e983c3d12c9cc3e5`
+passed its independent `sophia-ring-transport` suite, including real
+exec, full queues, credit at arming, hangup and corrupt distance.
+The new [9P process check](../../../crates/sophia-9p/tests/ring_process.rs)
+exchanges sealed files over an inherited socketpair. Both processes
+refuse a write to the peer file. The real server decoder and independent
+test framer complete version, attach and 30 attribute calls. Request and
+reply 16 each split their length across slots 15 and 0. This fixture
+uses an explicit test signal on each turn. The SDK suite exercises
+conditional wakes. The malformed-distance injection is in-process.
+
+The [server tests](../../../crates/sophia-9p/tests/pending_read_retries.rs)
+also exercise a pending socket read, split mapped confirmation, flush,
+a full 16-slot reply ring, progress by another client and delivery of
+the blocked reply when credit returns. The
+[state checks](../../../crates/sophia-9p/tests/transport_contract.rs)
+exercise trial binding, delivery order, single release, replay, bounded
+visits and ten wait schedules per matching interest pair. Skipping the
+recheck loses a wake. These controls do not establish a live descriptor
+broker, C interoperability for the proposal, performance or rollout.
+Run `cargo-slot sophia cargo test --offline --locked -p sophia-9p --all-features`
+under device isolation.
+
+Evidence is in `~/.local/state/sophia/development-evidence/redox-rings-fit-r4JZ6h7X/`.
+See `oldpin`, `newpin` and `rollback` for locks, source hashes and
+`checked.log`, plus `check.log`, `hints.diff`, `fetch-old.log`,
+`control.log`, `process.log`, `flush.log` and `contract.log`.
+
+The final device-hidden run in `final.log` tested the sources committed
+as `516dc9154c9fd245d3fded2faac6e382e6950719` on top of `326c73047`.
+The sophia-9p summaries total 178 passes with all features and 172 with
+default features, including helper summaries. The all-feature parent
+explicitly ran the ignored process helper. Neither run reported failures.
+Formatting, layout, offline metadata, crate Clippy with warnings denied
+and the strict crate documentation build passed. The first documentation
+build in `merged.log` reported 21 unresolved links from wire field widths.
+Formatting those widths as code resolved them without changing the codec.
