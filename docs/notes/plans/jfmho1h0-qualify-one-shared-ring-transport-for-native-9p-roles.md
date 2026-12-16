@@ -149,7 +149,8 @@ setup and burst CPU. The [C output change](../investigations/sy7lhvb8-which-redo
 cleared both in the next comparison. Sophia `b190e9e99` imports Rust
 `7de7dd0` and C `6083023`. Both passed the [separate repeat](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#pinned-observer-results-december-16)
 on the actual pins. The [owner and guest checks](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-checks-on-the-imported-sdks-december-16)
-passed. Keep the socket default pending physical qualification.
+passed. Verify the [trained candidate and control](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#physical-comparison-inputs-december-16)
+before the physical run. Keep the socket default pending qualification.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

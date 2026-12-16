@@ -21,8 +21,9 @@ the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. Prepare a fresh physical comparison with the current libinput
-on both arms. The old campaign refuses its changed inputs. Preserve the
+passed. Recheck the [physical comparison inputs](#physical-comparison-inputs-december-16)
+and prepare a new two-display campaign with the current libinput on
+both arms. The old campaign refuses its changed inputs. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -1879,3 +1880,39 @@ See `finalOwner.log`, `oldpaths.log`, `hwPeer.sha256`, `hwSession.sha256`,
 The external work test in `budget.log` accepted every fresh trace and
 rejected the historical stock trace with 20,000 empty reads and 2,000
 timed writes. Guest overlays were temporary. No installed file changed.
+
+## Physical comparison inputs, December 16
+
+The old campaign's offline verifier stopped at libinput. A read-only
+audit of all 403 recorded inputs found three differences. The retired
+checkout's launcher matches the current checkout by hash. The original
+producer is available at the dependency path recorded above.
+`libinput.so.10` changed from `09ad6e83` to `fcc2d6a8`
+(`libinput-1.33.0_1`). Both Sessions link it. Keep the old receipts
+intact. Use a new campaign and check the library on both arms.
+
+The candidate used the same three isolated training workloads as
+the qualified control. X, panel and lean guests completed. The merged
+profile covered 43,694 functions. The first optimization build used
+a different wrapper path and reported missing profile data. Reject
+`07fdfdf9`. Rebuilding with the training wrapper path and forcing
+recompilation produced `50b63667` with no warnings. Only the latter
+is eligible. Neither comparison executable contains the LLVM profile
+writer.
+
+In `t351-adopt-jVMlwWmG`, see `history.log`, `drift.log`,
+`production/training-stats.log`, `production/use.log` (rejected),
+`production/matched.log`, `pairInputs.log` and `pair.sha256`.
+Verify the six hashes again before packaging. The first two entries
+are the exact prior hardware control (Session `1c0dd2060`, producer
+`b804481` with Rust `dc7c3b5`). The next two are the trained candidate
+and its producer. The last two are the common launcher and library.
+Cargo slots are mutable. No executable is archived in the evidence.
+
+The trained candidate passed a fifth guest boot with the same mapped
+revision 13, receipts, presentation and release counts, zero misses,
+6,000 empty reads, 3,999 hints and no timed writes. See
+`guestTrained.log`, `confirmAll.log` and `finalBudget.log`. All five
+traces passed the external guard and the old negative control failed
+as expected. The 269-file evidence manifest verified. No live seat,
+physical CRC, input or physical frame timing was exercised.
