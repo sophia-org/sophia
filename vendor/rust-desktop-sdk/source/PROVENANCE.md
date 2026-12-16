@@ -1,5 +1,21 @@
 # Provenance
 
+## Mapped producer dispatch, 2026-12-16
+
+Rust SDK base `7760c34`. Every shell dispatch polls the transport once
+to observe notifications and peer exit. On subsequent internal rounds
+a settled mapped connection can skip the poll when arming its queues
+finds no reply, remaining fragment or writable pending request. Local
+event processing and acknowledgement work still run. Socket transport
+and negotiation keep polling. A close racing an idle check remains
+observable at the next socket wait and dispatch.
+
+This is internal to the Rust shell drive loop. The C implementation has
+no dependency on this loop. No change to public operations, wire records,
+capabilities, verified pins or parity status. The control-ring test checks
+interest before a read, after queueing it, after publication and after a
+complete or truncated final reply with hangup.
+
 ## Already-ready request batching, 2026-11-06
 
 Internal scheduling change on signed `564be8c7`: apply one buffered journal

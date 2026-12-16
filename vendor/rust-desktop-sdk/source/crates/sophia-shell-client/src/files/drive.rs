@@ -189,6 +189,29 @@ impl FileWire {
         self.pipeline.wait_for_io(maximum).map_err(Into::into)
     }
 
+    fn poll_round(
+        &mut self,
+        _round: usize,
+        budget: Option<&mut IoBudget>,
+    ) -> Result<(), PipelineError> {
+        // Every dispatch starts with a real poll, including the peer-close
+        // check. On later rounds the mapped queues tell us whether a read
+        // or write can progress. Arming before checking also covers a peer
+        // publishing between this observation and the caller's next wait.
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if _round != 0 && self.uses_control_ring() && !self.pipeline.io_interest()?.immediate {
+            return Ok(());
+        }
+        match budget {
+            Some(budget) => self.pipeline.poll_with_clock(budget, self.dispatch_time),
+            None => self.pipeline.poll(),
+        }
+    }
+
     fn drive(
         &mut self,
         output: &mut ClientOutbox,
@@ -198,11 +221,7 @@ impl FileWire {
         self.service_pending = true;
         for round in 0..MAX_ROUNDS {
             let mut eof = false;
-            let result = match &mut budget {
-                Some(budget) => self.pipeline.poll_with_clock(budget, self.dispatch_time),
-                None => self.pipeline.poll(),
-            };
-            match result {
+            match self.poll_round(round, budget.as_mut()) {
                 Ok(()) => {}
                 Err(PipelineError::Io(kind)) if is_disconnect(kind) => {
                     eof = true;

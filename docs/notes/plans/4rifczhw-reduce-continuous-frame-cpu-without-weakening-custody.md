@@ -194,11 +194,67 @@ checks and the termination deadline.
 
 #### Immediate critical path for the compositor gap
 
-**December 16, producer round awaiting hardware.** Finish the producer
-comparison, record a ship or park decision, then return to the
-[native 9P plan](jsschoen-converge-public-roles-on-one-9p-core.md) at t324.
-The last paired hardware comparison with niri below isolated a producer
-gap of 24.88 µs/frame. The compositor interval included zero.
+**December 16, producer decision.** Adopt Rust SDK `dc7c3b5` and
+reference peer `b804481` with the explicit dependency pin in `c6e44e5`.
+Return to the [native 9P plan](jsschoen-converge-public-roles-on-one-9p-core.md)
+at t324. Use this table as the regression baseline for the changing
+1920×24 CPU panel, in µs per presented frame.
+
+| Six hardware blocks | Compositor | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Original producer | 280.72 | 61.22 | 341.94 |
+| Revised producer | 276.51 | 48.29 | 324.80 |
+| niri | 266.36 | 33.00 | 299.35 |
+
+The revised producer used less CPU in all six pairs. The mean saving
+was 12.93 µs/frame (paired 95% interval 10.87 to 14.99). Combined CPU
+fell in all six pairs by a mean 17.13 µs/frame (4.99 to 29.28).
+The compositor difference of 4.20 µs/frame (−7.24 to 15.65) remains
+unresolved. Mean fill-to-terminal p99 rose 1.00 µs and fill-to-refresh
+p99 rose 4.50 µs. All six revised runs stayed below 350 µs/frame
+combined. The remaining paired gap to niri was 25.45 (11.93 to 38.97)
+combined, including 15.30 (11.91 to 18.68) on the producer.
+
+Both outputs were active throughout, DP-2 at 2560×1440 near 120 Hz and
+HDMI-A-2 at 1920×1080 at 60 Hz. Only HDMI-A-2 carried the changing
+strip. The same fenced PGO Session `1c0dd2060` served both Sophia arms
+with frame history off. The two held-shade checks used the CRC peer
+and matched all 128 shades across full and off. The owner test covered
+the actual producer's pixel bytes. Every Sophia timing run matched
+2,001 consecutive refreshes and settled all 2,119 predecessor releases.
+All 20 launches cleaned up. The December 15 installed-session check
+below covers the ordinary history default separately. These costs
+do not measure installed Lom, X11 or a changing strip on DP-2.
+
+Only the Rust drive loop needed the scheduling change. The first poll
+still checks socket closure. Subsequent rounds arm before checking the
+mapped queues. Local replies, credit, retry and custody processing stay
+in the loop. C SDK `606d31f` remains unchanged. The hardware build used
+local SDK sources. The Git-pinned producer repeated the guest work-count,
+receipt and release checks. Its binary differs from the hardware build.
+The hardware pairs measure both changes together. Only the guest
+experiment below isolates their contributions.
+
+For changes to mapped dispatch, the journal, producer or pins, keep
+the owner receipt test and guest work check below. Check the control
+binary too. Compare any proposed gain with a same-host control using
+all six orders, 2,000 measured intervals each and idle input. Require
+strict refresh and release checks, a positive lower 95% bound on combined
+CPU savings, lower producer CPU for producer changes and at most 50 µs
+added to either mean p99. Keep the 350 µs/frame combined target and
+caller-fresh B6 checks. Preserve full and flight for diagnosis.
+Hardware receipts are in `~/.local/state/t331/pg-hw-usok_4p8/`.
+The independent arithmetic, checkpoint replay and test results are in
+`~/.local/state/t331/producer-guard-EkQ95owq/HARDWARE.md`.
+
+The pinned SDK and vendored snapshot each passed 1,036 tests.
+The final unchanged Sophia workspace run passed 6,722 tests with
+116 ignored. Two earlier runs failed at the authenticated-open
+timeout assertion and temporary directory creation respectively.
+Each test passed three isolated reruns. The evidence retains both
+failures and the final run. Neither cause was established.
+
+**December 16, guest isolation before hardware.**
 
 | Single-output guest, eight blocks | Session | Producer | Combined |
 | --- | ---: | ---: | ---: |
@@ -218,8 +274,8 @@ Rust SDK candidate `dc7c3b5` polls on dispatch entry, then arms and
 checks the mapped queues before polling again. The reference peer
 `b804481` derives the preparation receipt from the retained offer.
 In matched mode an interruption before the drain can lose both.
-Neither candidate changes pacing, Session custody checks or verified
-pins. Keep the two effects separate when reporting gains.
+The guest experiment left pacing, Session custody checks and verified
+pins unchanged. Keep the two effects separate when reporting gains.
 
 For SDK or journal changes, run the mapped owner receipt test for
 revisions 10 and 13 and the guest work check in
@@ -229,15 +285,8 @@ timed preparation writes from one to zero. The check rejected both
 partial changes and a control. A trace also caught a misbuilt control
 during packaging. Verify both release binaries by hash and work counts.
 
-The hardware package uses the same fenced Session on both Sophia arms,
-history off, two held-shade checks and six balanced blocks with niri.
-Require strict refresh and release checks, positive paired combined
-savings at 95% confidence, lower mean producer CPU and no more than
-50 µs added to either mean p99. Track the 350 µs/frame combined target
-separately. Preserve full and flight for diagnosis. Review SDK parity
-and pin changes before adoption. Keep the existing builds on a failed
-screen. See `~/.local/state/t331/producer-guard-EkQ95owq/RESULT.md`
-and `~/.local/state/t331/pg-hw-usok_4p8/`.
+See `~/.local/state/t331/producer-guard-EkQ95owq/RESULT.md` for
+the prequalification evidence.
 
 **December 16, separate hardware comparisons.** Keep the control
 producer. The cursor fence merged for responsiveness in `351054b24`.
