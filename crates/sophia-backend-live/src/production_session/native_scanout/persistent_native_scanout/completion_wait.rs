@@ -74,6 +74,17 @@ impl<'a> LiveNativeCompletionWait<'a> {
         }
     }
 
+    pub(super) fn observe_cursor(&mut self, flight: &'a cursor_fence::CursorFlight) {
+        self.submissions = true;
+        let deadline = flight.started + LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL;
+        self.deadline = Some(self.deadline.map_or(deadline, |old| old.min(deadline)));
+        if let Some(fd) = flight.descriptor() {
+            self.descriptors.push(fd);
+        } else {
+            self.short_if(true, reason::SUBMISSION_WITHOUT_DESCRIPTOR);
+        }
+    }
+
     pub(crate) fn observe_fence(
         &mut self,
         fence: BorrowedFd<'a>,
@@ -236,6 +247,9 @@ impl LiveProductionNativeScanout {
             );
         }
         for head in &self.heads {
+            if let Some(flight) = &head.cursor_flight {
+                wait.observe_cursor(flight);
+            }
             if let Some(fence) = head
                 .scanout_custody
                 .submitted()

@@ -56,7 +56,8 @@ impl LiveProductionNativeScanout {
         if self.output_topology_preparation.is_some()
             || self.any_head_cleanup_pending()
             || self.heads.iter().any(|head| {
-                head.submitted_sequence.is_some()
+                head.cursor_flight.is_some()
+                    || head.submitted_sequence.is_some()
                     || head.prepared_scanout.is_some()
                     || head.scanout_custody.submitted().is_some()
                     || head.scanout_custody.displayed().is_some()

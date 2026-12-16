@@ -87,6 +87,8 @@ pub(super) fn head_for(
         last_submit_report: None,
         pending_cursor: None,
         pending_cursor_since: None,
+        cursor_flight: None,
+        cursor_fence_property: None,
         committed_cursor: None,
         cursor_properties: None,
         primary_properties: Default::default(),

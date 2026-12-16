@@ -256,3 +256,129 @@ fn a_flip_after_the_quiet_poll_wakes_the_next_wait_and_keeps_its_kernel_timestam
     );
     assert!(subscribe(&poller).unwrap().observe(&fds).is_none());
 }
+
+struct CursorCard(std::cell::RefCell<Option<std::io::Result<Option<std::os::fd::OwnedFd>>>>);
+impl LibdrmNativeAtomicCommitDevice for CursorCard {
+    fn submit_atomic_commit(
+        &self,
+        _: ::drm::control::AtomicCommitFlags,
+        _: ::drm::control::atomic::AtomicModeReq,
+    ) -> std::io::Result<()> {
+        panic!("a fenced cursor must request an out fence")
+    }
+    fn submit_atomic_commit_with_out_fence(
+        &self,
+        flags: ::drm::control::AtomicCommitFlags,
+        _: ::drm::control::atomic::AtomicModeReq,
+        crtc: ::drm::control::crtc::Handle,
+        property: ::drm::control::property::Handle,
+    ) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+        assert_eq!(flags, ::drm::control::AtomicCommitFlags::NONBLOCK);
+        assert_eq!(u32::from(crtc), 101);
+        assert_eq!(u32::from(property), 42);
+        self.0
+            .borrow_mut()
+            .take()
+            .expect("second cursor submission")
+    }
+}
+fn submit_cursor(
+    card: &CursorCard,
+    head: &mut LiveProductionNativeHead,
+) -> std::io::Result<LibdrmNativeAtomicCommitSubmitStatus> {
+    let request =
+        LibdrmNativeAtomicCommitRequest::new(::drm::control::atomic::AtomicModeReq::new())
+            .without_page_flip_event()
+            .blocking();
+    cursor_fence::submit(
+        card,
+        head,
+        request,
+        ::drm::control::from_u32(42).unwrap(),
+        None,
+    )
+}
+
+#[test]
+fn cursor_fence_coalesces_and_keeps_primary_and_sibling_independent() {
+    use LibdrmNativeAtomicCommitSubmitStatus as Status;
+    use std::io::Write;
+    let mut head = native_head_fixture::head(
+        1,
+        1,
+        LibdrmNativePlaneFormatCapabilities::parse(201, 0, &[]),
+    );
+    let other = submitted_head(2);
+    let (fd, mut kernel) = UnixStream::pair().unwrap();
+    let card = CursorCard(Some(Ok(Some(fd.into()))).into());
+    assert_eq!(submit_cursor(&card, &mut head).unwrap(), Status::Submitted);
+    assert!(head.submitted_at.is_none());
+    assert!(other.cursor_flight.is_none());
+    for _ in 0..32 {
+        assert_eq!(submit_cursor(&card, &mut head).unwrap(), Status::WouldBlock);
+    }
+    let mut wait = LiveNativeCompletionWait::default();
+    let flight = head.cursor_flight.as_ref().unwrap();
+    wait.observe_cursor(flight);
+    assert_eq!(wait.descriptors.len(), 1);
+    assert!(wait.submissions && !wait.short_service);
+    assert_eq!(
+        wait.deadline,
+        Some(flight.started + LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL)
+    );
+    assert!(!flight.ready().unwrap());
+    kernel.write_all(&[1]).unwrap();
+    assert!(flight.ready().unwrap());
+    let newer = LibdrmNativeCursorPlacement {
+        framebuffer: ::drm::control::from_u32(4).unwrap(),
+        width: 16,
+        height: 16,
+        x: 10,
+        y: 20,
+    };
+    assert_eq!(
+        settle_pending_cursor(Some(Some(newer)), flight.placement),
+        Some(Some(newer))
+    );
+    assert_eq!(settle_pending_cursor(Some(None), flight.placement), None);
+    assert_eq!(head.retirements, 0);
+}
+
+#[test]
+fn cursor_fence_refusals_missing_descriptor_and_timeout_do_not_grant_completion() {
+    use LibdrmNativeAtomicCommitSubmitStatus as Status;
+    let mut head = native_head_fixture::head(
+        1,
+        1,
+        LibdrmNativePlaneFormatCapabilities::parse(201, 0, &[]),
+    );
+    for (kind, result) in [
+        (std::io::ErrorKind::WouldBlock, Status::WouldBlock),
+        (std::io::ErrorKind::Unsupported, Status::Rejected),
+    ] {
+        let card = CursorCard(Some(Err(kind.into())).into());
+        assert_eq!(submit_cursor(&card, &mut head).unwrap(), result);
+        assert!(head.cursor_flight.is_none());
+    }
+    let missing = CursorCard(Some(Ok(None)).into());
+    assert!(submit_cursor(&missing, &mut head).is_err());
+    assert!(head.cursor_flight.as_ref().unwrap().ready().is_err());
+    assert_eq!(
+        submit_cursor(&missing, &mut head).unwrap(),
+        Status::WouldBlock
+    );
+    let mut next = native_head_fixture::head(
+        1,
+        1,
+        LibdrmNativePlaneFormatCapabilities::parse(201, 0, &[]),
+    );
+    let (fd, kernel) = UnixStream::pair().unwrap();
+    let card = CursorCard(Some(Ok(Some(fd.into()))).into());
+    submit_cursor(&card, &mut next).unwrap();
+    let flight = next.cursor_flight.as_mut().unwrap();
+    flight.started -= LIVE_PRODUCTION_PAGE_FLIP_HARD_STALL;
+    assert!(flight.ready().is_err());
+    flight.started = Instant::now();
+    drop(kernel);
+    assert!(flight.ready().is_err());
+}
