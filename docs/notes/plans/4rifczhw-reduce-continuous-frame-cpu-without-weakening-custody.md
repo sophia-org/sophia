@@ -248,12 +248,26 @@ release checks. Keep the experiment on its branch. The combined result
 is inconclusive and C equivalence for the new helpers remains open.
 
 With history off, 1,985 of 2,507 guest samples were on the owner,
-290 on validation and 22 on the record thread. The immediate gate is
-the two-monitor dispatch trace with the original peer and matched full
-and off runs. Preserve ambiguous joins and keep trace boots out of CPU
-rankings. The guest rehearsal resolved 1,997 of 2,001 timelines and
-left four ambiguous reads open. See
+290 on validation and 22 on the record thread. The guest trace rehearsal
+resolved 1,997 of 2,001 timelines. See
 `~/.local/state/t331/turn-H4O2r9rR/RESULT.md`.
+
+**December 15, two-monitor dispatch trace.** All eight late terminals
+followed a 120 Hz display delivery by 92–146 µs. Within a fixed 250 µs
+lookback the same pattern appeared on 49 of the other 7,996 terminals.
+Session began waking within 1 µs of that delivery and ran 5–18 µs later.
+Five exceptions stalled mainly before the panel read. Three spent
+7.37–8.41 ms between the read and the final notification. The six
+history-off associations remain diagnostic inferences. All eight
+strict failures stand. No CPU comparison follows from these traces.
+
+Investigate [blocking cursor-only commits](../investigations/0lamaqyi-a-blocking-cursor-only-commit-spends-the-vblank-the-next-frame-needed.md)
+first. A quiet Radeon head can block the owner that serves the iGPU.
+Measure entry and return around the cursor ioctl with controlled
+motion on one output while the other presents. The trace lacks the
+blocking stack. Preserve timely idle cursor motion and exact completion
+before allowing resource reuse. Evidence is in
+`~/.local/state/t331/dispatch-hw-y118d9wn/review/RESULT.md`.
 
 **Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
 ran the packaged executable from `8c62e2d09` with both outputs ready and
