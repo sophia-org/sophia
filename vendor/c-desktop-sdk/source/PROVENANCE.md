@@ -12,6 +12,9 @@ The follow-up pressure and failed-switch fixtures extend the independent
 peers from Rust `b7acae3` and C `c4293ec`. The role contract, mapping
 layout and pinned fixtures are unchanged.
 
+The cancellation and wait failure controls extend Rust `e9fded3` and
+C `abf9222` without changing the client libraries.
+
 ## Complete-write SFT transport, 2026-11-06
 
 The optional `frame-submit` contract is copied verbatim from signed Sophia

@@ -1,14 +1,14 @@
-tree 14c888d84a052c9733ac0609d3e305e4c03e3282
-parent b7acae34e057138ee17c5a49e58867ea080d2278
-author Mason Green <mason@greenm01.net> 1797436079 -0500
-committer Mason Green <mason@greenm01.net> 1797436079 -0500
+tree 7abd9c25e57b0c8f1675fbabc47d0488463cdc51
+parent e9fded31924b7146ef57b1165cfbe61806c9fb4f
+author Mason Green <mason@greenm01.net> 1797441619 -0500
+committer Mason Green <mason@greenm01.net> 1797441619 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKyrxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLVnQD+MMhLWLy5TpthMLjShcqH
- OW/w37ik6LMNIr7O6oP7shQBAKKRbP9AvmojbJTMzEEGFw2M1c6AoGMV70xUugbn
- isAM
- =nUrF
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLIUxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIBywEAv1bB2K28L2CGasMHXdPY
+ qjX1v3pRFf5eQa4N0ywv/pwBAIQLidKtkq1wzukIq3ErZnvboTWfbLLKTS9nJJ7b
+ H0YC
+ =sse1
  -----END PGP SIGNATURE-----
 
-Check failed cutover, event flush and full-size transfers in the observer peer
+Exercise observer cancellation and failed waits before peer exit

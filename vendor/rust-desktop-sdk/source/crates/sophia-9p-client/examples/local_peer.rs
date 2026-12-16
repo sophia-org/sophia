@@ -16,7 +16,16 @@ fn main() {
         time::{Duration, Instant},
     };
     let mode = std::env::args().nth(1).unwrap();
+    let checkpoint = |marker: u8| {
+        assert_eq!(rustix::io::write(io::stderr(), &[marker]).unwrap(), 1);
+        let mut go = [0];
+        assert_eq!(rustix::io::read(io::stderr(), &mut go[..]).unwrap(), 1);
+        assert_eq!(go, *b"G");
+    };
     let tail = std::env::args().nth(2).unwrap().parse().unwrap();
+    if matches!(mode.as_str(), "cancel" | "wait-fail") {
+        checkpoint(b'B');
+    }
     let mut p = Pipeline::over(
         rustix::io::dup(io::stdin()).unwrap().into(),
         PipelineLimits::default(),
@@ -45,6 +54,12 @@ fn main() {
         p.discover_local_transport(root, rustix::io::dup(io::stdout()).unwrap(), Instant::now())
             .unwrap();
         while let Some(deadline) = p.control_deadline() {
+            if mode == "cancel" && p.control_interest() == PollFlags::IN {
+                checkpoint(b'A');
+                drop(p);
+                checkpoint(b'D');
+                return;
+            }
             let i = p.io_interest().unwrap();
             let mut flags = PollFlags::IN;
             if i.writable {
@@ -75,8 +90,24 @@ fn main() {
     assert_ne!(mode, "bad-ready");
     assert_eq!(
         p.uses_control_ring(),
-        matches!(mode.as_str(), "ring" | "revoke" | "pressure")
+        matches!(mode.as_str(), "ring" | "revoke" | "pressure" | "wait-fail")
     );
+    if mode == "wait-fail" {
+        assert_eq!(p.outstanding(), 1);
+        assert!(!p.io_interest().unwrap().immediate);
+        let invalid = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 1_000_000_000,
+        };
+        assert_eq!(
+            poll(&mut [PollFd::new(&p, PollFlags::IN)], Some(&invalid)),
+            Err(rustix::io::Errno::INVAL)
+        );
+        checkpoint(b'A');
+        drop(p);
+        checkpoint(b'D');
+        return;
+    }
     let t = p.flush(pending).unwrap();
     if mode == "pressure" {
         p.poll().unwrap();

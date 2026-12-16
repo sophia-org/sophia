@@ -437,14 +437,15 @@ fn exhaustion_is_local_and_charges_follow_the_last_owner() {
 
 fn exercise(var: &str, mode: &str, pool: &Pool) {
     let initial = pool.reservations();
-    let intercept = faults::CASES.contains(&mode);
+    let intercept = faults::CASES.contains(&mode) || mode == "cancel";
+    let teardown = matches!(mode, "cancel" | "wait-fail");
     let pressure = matches!(mode, "pressure" | "crash");
     let (shared, publisher, _wake) = super::setup();
     let (stream, peer) = UnixStream::pair().unwrap();
     let (side, other) = channel();
     let tail = shared.view().unwrap().tail;
     let tap = intercept.then(|| rustix::io::dup(&side).unwrap());
-    let mut blocked = pressure.then(|| faults::Blocked::new(&stream));
+    let mut blocked = (pressure || teardown).then(|| faults::Blocked::new(&stream));
     let role = super::export(shared, &stream);
     let mut occupied = Vec::new();
     if mode == "full" {
@@ -477,7 +478,7 @@ fn exercise(var: &str, mode: &str, pool: &Pool) {
     .unwrap();
     let id = server.adopt(stream).map_err(|e| e.error).unwrap();
     let child = Command::new(std::env::var_os(var).expect("set fixture executable path"))
-        .arg(if intercept {
+        .arg(if intercept && !teardown {
             "bad-ready"
         } else if pressure {
             "pressure"
@@ -495,6 +496,7 @@ fn exercise(var: &str, mode: &str, pool: &Pool) {
         .spawn()
         .unwrap();
     let mut child = Fixture(child);
+    let baseline = teardown.then(|| blocked.as_mut().unwrap().checkpoint(&child, b'B'));
     let stop = Instant::now() + Duration::from_secs(6);
     let mut switched = false;
     let mut injected = false;
@@ -535,6 +537,9 @@ fn exercise(var: &str, mode: &str, pool: &Pool) {
         turn.unwrap();
         if let Some(binding) = server.export_mut().probe.binding.take() {
             let stream = server.barrier_socket(id).unwrap().try_clone().unwrap();
+            if let Some(before) = baseline {
+                blocked.take().unwrap().check_retirement(&child, before, 1);
+            }
             faults::intercept(mode, tap.as_ref().unwrap(), binding, stream, &mut child);
             injected = true;
             break;
@@ -543,6 +548,9 @@ fn exercise(var: &str, mode: &str, pool: &Pool) {
             local_transport::progress(&mut server, id).unwrap();
             if !switched && server.export().switch.as_ref().is_some_and(Switch::active) {
                 switched = true;
+                if let Some(before) = baseline {
+                    blocked.take().unwrap().check_retirement(&child, before, 2);
+                }
                 if let Some(b) = blocked.as_mut() {
                     // Resolve the already pending read with Tflush in flight.
                     // flush() retries pending reads without consuming Tflush.
@@ -588,7 +596,10 @@ fn exercise(var: &str, mode: &str, pool: &Pool) {
     if mode != "crash" {
         child.wait(stop);
     }
-    assert_eq!(switched, pressure || matches!(mode, "ring" | "revoke"));
+    assert_eq!(
+        switched,
+        pressure || matches!(mode, "ring" | "revoke" | "wait-fail")
+    );
     assert_eq!(pool.reservations(), initial);
 }
 
@@ -614,9 +625,11 @@ impl Drop for Fixture {
     }
 }
 
-fn resources() -> (usize, usize) {
-    let fds = std::fs::read_dir("/proc/self/fd").unwrap().count();
-    let maps = std::fs::read_to_string("/proc/self/maps")
+fn resources(pid: u32) -> (usize, usize) {
+    let fds = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .unwrap()
+        .count();
+    let maps = std::fs::read_to_string(format!("/proc/{pid}/maps"))
         .unwrap()
         .lines()
         .filter(|line| line.contains("memfd:sophia-control-ring"))
@@ -644,7 +657,7 @@ fn sdk_peers() {
         );
         return;
     }
-    let baseline = resources();
+    let baseline = resources(std::process::id());
     let pool = Pool::default();
     let mut cases = 0;
     for var in ["T350_RS", "T350_C"] {
@@ -653,12 +666,13 @@ fn sdk_peers() {
         ]
         .into_iter()
         .chain(faults::CASES.iter().copied())
-        .chain(["ring", "socket"])
+        .chain((0..4).flat_map(|_| ["cancel", "wait-fail", "ring"]))
+        .chain(["socket"])
         {
             eprintln!("checking {var} {mode}");
             exercise(var, mode, &pool);
             cases += 1;
-            assert_eq!(resources(), baseline, "{var} {mode}");
+            assert_eq!(resources(std::process::id()), baseline, "{var} {mode}");
         }
     }
     eprintln!(

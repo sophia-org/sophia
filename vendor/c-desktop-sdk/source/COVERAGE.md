@@ -7,8 +7,8 @@ descriptor count and alias rejection. Build `build/local_peer` to run
 against the inspection fixture in Sophia. The peer needs an admitted
 stream, bound side channel and event offset. The trial adds no listener.
 The host drives both peers through the same failure and backpressure
-cases listed in API-PARITY.md. The pressure fixture reserves stderr for
-its synchronization socket. No production entry point uses that socket.
+cases listed in API-PARITY.md. The pressure and teardown fixtures reserve stderr for
+their synchronization socket. No production entry point uses that socket.
 
 The [ISB-only update](API-PARITY.md#isb-only-resource-apis-2026-10-18)
 supersedes historical shell/lock byte-upload coverage below. Current coverage

@@ -103,7 +103,7 @@ pub(super) fn intercept(
             );
         }
         "side-close" => rustix::net::shutdown(side, rustix::net::Shutdown::Both).unwrap(),
-        "timeout" => {}
+        "timeout" | "cancel" => {}
         "confirm-loss" | "bad-frame" | "wrong-tag" | "partial" => {
             let endpoint = local.connect(&remote).unwrap();
             binding.send(side.as_fd(), Packet::Ready, &own).unwrap();
@@ -187,6 +187,23 @@ impl Blocked {
         let mut sent = [0];
         self.gate.read_exact(&mut sent).unwrap();
         assert_eq!(sent, *b"F");
+    }
+    pub(super) fn checkpoint(&mut self, child: &Fixture, expected: u8) -> (usize, usize) {
+        let mut marker = [0];
+        self.gate.read_exact(&mut marker).unwrap();
+        assert_eq!(marker[0], expected);
+        let counts = resources(child.0.id());
+        self.gate.write_all(b"G").unwrap();
+        counts
+    }
+    pub(super) fn check_retirement(
+        mut self,
+        child: &Fixture,
+        baseline: (usize, usize),
+        mappings: usize,
+    ) {
+        assert_eq!(self.checkpoint(child, b'A').1, mappings);
+        assert_eq!(self.checkpoint(child, b'D'), baseline);
     }
     pub(super) fn fill(
         mut self,

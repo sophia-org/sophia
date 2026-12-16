@@ -1,5 +1,5 @@
 /* Conformance peer. Stdin and stdout are the prebound role and side sockets. */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "sophia_9p_local.h"
 #include <assert.h>
 #include <errno.h>
@@ -38,6 +38,24 @@ static int step(void)
 static void drive(void)
 {
     assert(!step());
+}
+
+static void checkpoint(char marker)
+{
+    char go;
+    assert(write(2, &marker, 1) == 1);
+    assert(read(2, &go, 1) == 1 && go == 'G');
+}
+
+static int retire(void *memory)
+{
+    checkpoint('A');
+    sophia_9p_local_end(&local);
+    sophia_9p_local_end(&local);
+    assert(!local.wire && !local.deadline && !wire.ring);
+    free(memory);
+    checkpoint('D');
+    return 0;
 }
 
 static void pressure(uint32_t fid, uint32_t left, uint32_t right)
@@ -103,6 +121,8 @@ int main(int argc, char **argv)
     void *memory = malloc(size);
     assert(argc == 3 && memory);
     legacy = !strcmp(argv[1], "legacy");
+    int teardown = !strcmp(argv[1], "cancel") || !strcmp(argv[1], "wait-fail");
+    if (teardown) checkpoint('B');
     stop = now() + 4000;
     assert(!sophia_9p_init(&wire, 0, 65536, 8, 16, memory, size));
     assert(!sophia_9p_version(&wire, &tag));
@@ -115,8 +135,13 @@ int main(int argc, char **argv)
     expect(tag, 117);
     assert(!sophia_9p_read(&wire, events, strtoull(argv[2], NULL, 10), 4096, &pending));
     if (!legacy) {
-        assert(!sophia_9p_local_begin(&local, &wire, root, 1, now()));
+        assert(!sophia_9p_local_begin(&local, &wire, root, teardown ? dup(1) : 1, now()));
         while (local.deadline) {
+            if (!strcmp(argv[1], "cancel")) {
+                short stream, side;
+                assert(sophia_9p_local_interest(&local, &stream, &side) >= 0);
+                if (side == POLLIN) return retire(memory);
+            }
             if (step() < 0) {
                 assert(!strcmp(argv[1], "bad-ready"));
                 assert(!local.wire && !sophia_9p_local_active(&local));
@@ -126,6 +151,15 @@ int main(int argc, char **argv)
         }
     }
     assert(strcmp(argv[1], "bad-ready"));
+    if (!strcmp(argv[1], "wait-fail")) {
+        struct pollfd watch = {0, 0, 0};
+        struct timespec invalid = {0, 1000000000};
+        short side;
+        assert(sophia_9p_local_active(&local));
+        assert(!sophia_9p_local_interest(&local, &watch.events, &side));
+        assert(ppoll(&watch, 1, &invalid, NULL) < 0 && errno == EINVAL);
+        return retire(memory);
+    }
     assert(sophia_9p_local_active(&local) ==
            (!strcmp(argv[1], "ring") || !strcmp(argv[1], "revoke") ||
             !strcmp(argv[1], "pressure")));

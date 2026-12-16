@@ -36,6 +36,12 @@ byte fragment boundaries. In bad-ready mode the peer requires terminal
 failure. The harness supplies the failed exchange, checks for retries
 and bounds exit separately for missing and malformed responses.
 
+The host also cancels while awaiting Ready and checks a failed wait
+after confirmation with a pending event read. Both peers use an invalid
+nanosecond field to force EINVAL after arming. On either exit the caller
+drops the Rust pipeline or ends the C owner and retires the borrowed
+stream. The harness counts descriptors and mappings before process exit.
+
 ## Already-ready request batching, 2026-11-06
 
 On Rust base `564be8c7a6c20b3100fd6345b2df7aa0b542737a`, each drive round
