@@ -27,6 +27,15 @@ chosen by the sandbox, and no unprivileged v9fs mount.
 
 ## Agreed direction
 
+On December 16, 2026 niltempus approved [Redox-aligned rings as the
+standard eligible local transport](notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md).
+The SDK starts on a socket. A successful upgrade preserves the same
+authenticated 9P conversation. Compatible socket clients retain the same
+file semantics. The [existing panel handshake](sophia-control-ring.md)
+still requires a live image grant. The [new transport work](notes/plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md)
+must prove the non-image binding, independent C and Rust operation and
+performance before activation. No generic ring operation is assigned here.
+
 9P2000.L is the target common public protocol for Sophia's replaceable desktop
 components: window management, shells and administration, with separately
 authorized portal interfaces. A 9P application frontend will sit alongside the

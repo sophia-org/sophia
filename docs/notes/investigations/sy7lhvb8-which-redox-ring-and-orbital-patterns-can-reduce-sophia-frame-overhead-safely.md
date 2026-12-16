@@ -7,14 +7,26 @@ tags: [investigation, architecture, performance, sft, ipc]
 ---
 # Which Redox ring and Orbital patterns can reduce Sophia frame overhead safely
 
+## Current resumption
+
+On December 16 niltempus accepted [automatic ring selection for eligible
+local roles](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md). Use the
+[pinned comparison](#stable-rust-and-ownership-probe-december-16) to
+start the [process-level reuse test](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t349).
+The compiler experiment removed a toolchain obstacle. Its output says
+nothing about ownership or CPU savings. First demonstrate separate
+writable mappings and safe private reads with a real peer. Keep the
+[qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
+intact while comparing alternatives.
+
 ## Question
 
 Which ideas from Redox's ring-buffer work, Orbital, and related projects could
 reduce Sophia native CPU/frame while preserving admission, custody, immutable
 accepted pixels, and atomic tear-free presentation?
 
-This is source research requested by niltempus, not an implementation decision.
-No runtime source, build, benchmark, or external agent workspace was changed.
+The initial review was source research requested by niltempus.
+It changed no runtime source, build, benchmark or external agent workspace.
 Orbital was inspected read-only over SSH on x13; related upstream sources were
 read through Redox's website and GitLab. No remote agents were contacted.
 
@@ -830,9 +842,57 @@ and owned-image generations. A status reader has no image to name.
 Leaving those IDs zero or manufacturing a panel identity would defeat
 the binding. Keep ordinary provisioning on its 9P socket.
 
-If a second role demonstrates a sustained need, reuse the queue, wake,
+The initial recommendation, before the [local transport decision](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md),
+was to wait for another sustained workload. Reuse the queue, wake,
 ordered cutover and private decoding code. Specify a separate negotiated
 binding to that role's authenticated transport, authority generation and
 memory budget. Require independent C and Rust peers to preserve outstanding
 requests, revocation and disconnect semantics. Test fallback before
 commit and close on failure after commit. Keep version 1 compatible.
+
+### Stable Rust and ownership probe, December 16
+
+The [accepted direction](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md) now calls for a
+common local default with performance qualification per pairing. The
+decision about code reuse remains open. We checked the upstream Git
+HEAD and clean local source at
+[`ca86de024e2d1eec3e2777653949125f50408cce`](https://gitlab.redox-os.org/redox-os/redox-rings/-/tree/ca86de024e2d1eec3e2777653949125f50408cce).
+The package identifies itself as `redox-rings` 0.2.1. Its `LICENCE`
+contains the Redox OS MIT notice. Preserve that notice in any copy.
+
+The disposable Linux consumer re-exported `redox_rings::raw::RingHeader`.
+It used Sophia's stable Rust 1.96.1, edition 2024 and an offline path
+dependency with default features disabled. A device-hidden Cargo check
+produced the following results.
+
+| Source and features | Result |
+| --- | --- |
+| Clean upstream, no defaults | E0554 at `src/lib.rs:3` on the unconditional `likely_unlikely` feature |
+| Disposable archive, no defaults | Passed after removing the feature, two imports and four `unlikely` wrappers in `raw.rs` and `ffi.rs` |
+| Same archive with `redox-rings/sync` | Passed with two public async trait warnings |
+
+The edits leave each bounds comparison in place. They may change code
+generation. The [manifest](https://gitlab.redox-os.org/redox-os/redox-rings/-/blob/ca86de024e2d1eec3e2777653949125f50408cce/Cargo.toml)
+still depends on `redox_syscall` with defaults disabled. We did not test
+the default userspace features, execute an upstream queue, measure speed
+or alter either production tree. See the consumer manifests, locks,
+`rustc.log`, `check.log`, `hints.diff`, `raw.log` and `sync.log` in
+`~/.local/state/sophia/development-evidence/redox-rings-fit-r4JZ6h7X/`.
+
+The [upstream raw implementation](https://gitlab.redox-os.org/redox-os/redox-rings/-/blob/ca86de024e2d1eec3e2777653949125f50408cce/src/raw.rs)
+stores both padded 32-bit atomic cursors in one header. Each index uses
+its high bit for a waiter. The producer advances tail and the consumer
+advances head. The ordinary typed pop reads a slot through a pointer.
+The [Sophia panel contract](../../sophia-control-ring.md) assigns write
+access per endpoint across two mappings. It uses 64-bit cursors, separate
+wait flags and atomic words copied into private storage. Each of the 16
+slots carries up to 4,096 fragment bytes. That limit applies to a fragment,
+not the negotiated message size. An unchanged upstream header and typed
+pop do not implement these ownership and access rules.
+
+The [wait traits](https://gitlab.redox-os.org/redox-os/redox-rings/-/blob/ca86de024e2d1eec3e2777653949125f50408cce/src/sync/mod.rs)
+are a useful separation point for host notifications. Test whether the
+queue arithmetic and wake protocol can operate over endpoint-owned
+storage without weakening local protections. The alternative is a
+Sophia implementation with shared behavioral tests. The [selection
+gate](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t349) requires a process-level proof.

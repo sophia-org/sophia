@@ -25,6 +25,14 @@ mediate deliberate namespace crossings. Engine boundaries remain
 protocol-neutral so future translators can be evaluated without redesigning
 visual authority.
 
+The [local 9P transport decision](notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
+sets the target for eligible native clients. The SDK negotiates a private
+pair of shared queues per admitted connection. Both queues and ordinary
+sockets feed the same 9P core and role checks. The [current ring](sophia-control-ring.md)
+is panel-specific. The [qualification plan](notes/plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md)
+governs expansion beyond that path. Transport eligibility grants no
+image access and changes no Engine authority.
+
 These roles are defined by their contracts. Sophia must accept interchangeable
 WM and shell implementations without client-specific startup rules or policy
 expectations. Sophia owns server behavior and generic conformance peers;
