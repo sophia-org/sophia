@@ -151,9 +151,9 @@ cleared both in the next comparison. Sophia `b190e9e99` imports Rust
 on the actual pins. The [owner and guest checks](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-checks-on-the-imported-sdks-december-16)
 passed. The [physical comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#physical-comparison-results-december-16)
 passed both latency limits and failed all three CPU bounds. Input
-activity violated the idle requirement. The [fresh campaign](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-input-repeat-december-16)
-retains the same limits and stops on observed input. Keep both
-campaigns separate and preserve every attempt.
+activity violated the idle requirement. The repeat stopped during
+the [control shade proof](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-shade-stop-december-16)
+before timing. Keep the same limits and preserve each attempt separately.
 Keep the socket default pending physical qualification.
 
 First compare old and new paths device-free under idle, one-shot,

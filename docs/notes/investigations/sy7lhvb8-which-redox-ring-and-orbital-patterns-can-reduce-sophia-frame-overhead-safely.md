@@ -23,8 +23,9 @@ PID requires live pidfs identity on both sockets.
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
 passed. The first physical campaign failed the CPU bounds. Pointer
 activity broke the idle condition in three measured windows. Retain
-all 28 launches. Use the [fresh campaign](#idle-input-repeat-december-16)
-on crunch and keep the samples separate. Preserve the
+all 28 launches. The next attempt stopped on pointer motion during
+the control shade proof. Use the [new launcher](#control-shade-stop-december-16)
+on crunch and keep all attempts separate. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2033,20 +2034,11 @@ motion and axis markers record first use, require idle input for the
 whole launch. Exit 44 stops on input. The old Python wrapper raised
 on comparison exit 43. The replacement propagates 43 directly.
 
-From interactive SSH on crunch, leave the local seat at the greeter,
-both monitors connected and local input untouched through cleanup.
-Run
-
-```sh
-~/.local/state/t331/t351-4una9fd_/start
-```
-
 The [same detached checkouts](#two-display-campaign-december-16)
 remain required. All 501 pins and 28 read-only preflights passed.
 The new manifest digest is
 `cc946b61a7a4140227d74391e2efd92dcc64df129694d75eb5ec2f3379b58cc7`.
-No new physical launch has run. The current SSH session cannot
-authorize sudo noninteractively.
+The operator launched this campaign in `~/.local/state/t331/t351-4una9fd_/`.
 
 Review evidence is in `~/.local/state/t331/t351-review-sISqHMGl/`.
 See `verify.log`, `profile.log`, `receipts.sha256`, `freshAudit.log`,
@@ -2054,3 +2046,32 @@ See `verify.log`, `profile.log`, `receipts.sha256`, `freshAudit.log`,
 all four affected launches. Synthetic key, button, motion, scroll and
 missing-evidence controls passed. The new comparison returned 43 on
 the saved measurements and zero on a synthetic within-bounds case.
+
+## Control shade stop, December 16
+
+Attempt `attempt-I7wbjFJm.log` exited 44 after `qd`. Both control
+shade tables matched across full and off. All 58 checkpoint entries
+verified, the two proofs replayed exactly and both sessions restored
+tty4. No candidate proof or CPU timing arm started.
+
+The first pointer motion marker in `qd` came 31.49 s after the first
+journal row, 12.36 s after the last shade proof tick. The guard covers
+the entire launch. The journal does not identify the source of the
+motion. Keep both partial results separate from the next run.
+
+The replacement uses the same binaries, schedule, idle policy and
+limits. Stops now report the phase, event type and elapsed time.
+Replaying the new check over the 28 prior launches and the two new
+proofs reproduced the same classifications. All 501 pins and 28
+read-only preflights passed. The manifest digest is
+`d047c927212d8a499d449cfa83bd4be0a81900be9af79e71d739902048d54854`.
+See `~/.local/state/t331/t351-idle-3pRomGSN/` for `inspect.log`,
+`validate.log`, `readiness.log` and `receipts.sha256`.
+
+From interactive SSH on crunch, leave the local seat at the greeter,
+both monitors connected and local input untouched through cleanup.
+Allow about 32 minutes. Run
+
+```sh
+~/.local/state/t331/t351-59fr7dd9/start
+```
