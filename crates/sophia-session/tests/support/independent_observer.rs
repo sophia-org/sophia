@@ -8,86 +8,95 @@ mod wire;
 
 #[test]
 fn independent_observer_reads_status_and_loses_a_pending_read_on_revoke() {
+    run(None, None);
+}
+
+#[test]
+#[ignore = "requires SOPHIA_PROVISION_PEER built by an independent SDK"]
+fn independent_observer_external_sdk() {
+    let path = PathBuf::from(std::env::var_os("SOPHIA_PROVISION_PEER").unwrap());
+    assert!(path.is_absolute() && path.is_file());
+    run(Some(path), None);
+}
+
+#[test]
+#[ignore = "requires SOPHIA_PROVISION_CLI naming the real Sophia binary"]
+fn independent_observer_cli() {
+    let cli = PathBuf::from(std::env::var_os("SOPHIA_PROVISION_CLI").unwrap());
+    assert!(cli.is_absolute() && cli.is_file());
+    run(None, Some(cli));
+}
+
+fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
     let mut f = Fixture::new();
     f.auth.coordinator.configure_issuers(1).unwrap();
-    let context = f.service.registry.lock().unwrap().create_namespace(
-        NamespaceProfile::Confined,
-        NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture),
-    );
+    let (_service, assignment) = observer(&f);
     let mut request = f.request();
-    let mut service = InspectionService::private().unwrap();
-    service.fence(9, None).unwrap();
-    service
-        .publisher()
-        .publish(
-            InspectionSnapshot {
-                session_generation: 31,
-                wm_epoch: 9,
-                scene_generation: 4,
-                selected_capabilities: 0,
-                wire: InspectionWire::Files,
-                state: InspectionState::Ready,
-                outputs: vec![],
-                surfaces: vec![],
-            },
-            None,
-        )
-        .unwrap();
-
-    let mut inspection = request.approved["inspection"].clone();
-    inspection.service.generation = service.generation().unwrap();
-    inspection.audience = 5;
-    let mut portal = inspection.clone();
-    portal.service.identity += 1;
-    portal.service.interface = "portal-client".into();
-    portal.audience = 4;
-    let target = RecipeLaunchTarget {
-        context,
-        principal: 1 << 31,
-        x11: None,
-        inspection: Some((
-            inspection,
-            service
-                .authenticated_acceptor(service.generation().unwrap())
-                .unwrap(),
-        )),
-        portal: (
-            portal,
-            Arc::new(sophia_portal::recipient_object::PortalObjectRecipient::new(
-                context.id,
-            )),
-        ),
-        bubblewrap: "/usr/bin/bwrap".into(),
-        host_control: None,
-        host_inspection: None,
-    };
-    let recipe = LoadedNamespaceRecipe::load(
-        &NamespaceRecipeConfig {
-            name: "inspect".into(),
-            profile: NamespaceRecipeProfile::Observer,
-            source: None,
-            request: vec![RecipePortalCapability::ScreenCapture],
-            publish: vec![],
-            developer_launch: false,
-            capture_outputs: vec![],
-        },
-        &f.root,
-    )
-    .unwrap();
-    let assignment = issuer::Assignment {
-        policy: IssuerPolicy {
-            maximum: 1,
-            lifetimes: BTreeMap::from([("inspect".into(), Duration::from_secs(60))]),
-        },
-        recipes: BTreeMap::from([("inspect".into(), (Arc::new(recipe), target))]),
-    };
-    request.launch = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
-        .arg("--ignored")
-        .arg("--nocapture")
-        .arg("independent_observer_child")
-        .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+    let bootstrap;
+    let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+    request.launch = if let Some(cli) = cli {
+        let child = std::env::current_exe().unwrap();
+        // The terminal must remain the issuer. Replacing the terminal
+        // itself drops its last launch channel and correctly retires it.
+        ProcessLaunchSpec::new("/usr/bin/dash")
+            .arg("-ec")
+            .arg(
+                r#""$1" grants
+"$1" run --recipe inspect -- "$2" --ignored --nocapture independent_observer_wrapped_child
+"$1" grants reset
+exit 0"#,
+            )
+            .arg("issuer")
+            .arg(&cli)
+            .arg(&child)
+            .protection_domain(
+                domain
+                    .path(ProtectionPath::read_only(cli))
+                    .unwrap()
+                    .path(ProtectionPath::read_only(child))
+                    .unwrap(),
+            )
+    } else if let Some(peer) = peer {
+        bootstrap = Bootstrap(
+            std::env::current_exe()
+                .unwrap()
+                .with_file_name(format!("grant-bootstrap-{}", std::process::id())),
         );
+        assert!(
+            std::process::Command::new("/usr/bin/cc")
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .args([
+                    "-std=c11",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-O2",
+                    "-DSOPHIA_TEST_EXTERNAL_PEER",
+                    "-DSOPHIA_TEST_GRANT_ISSUER"
+                ])
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/support/lock_rust_bootstrap.c"
+                ))
+                .arg("-o")
+                .arg(&bootstrap.0)
+                .status()
+                .unwrap()
+                .success()
+        );
+        ProcessLaunchSpec::new(&bootstrap.0)
+            .arg(&peer)
+            .arg("unused")
+            .arg("unused")
+            .protection_domain(domain.path(ProtectionPath::read_only(peer)).unwrap())
+    } else {
+        ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+            .arg("--ignored")
+            .arg("--nocapture")
+            .arg("independent_observer_child")
+            .protection_domain(domain)
+    };
     let mut pending = f
         .service
         .start_with(
@@ -197,35 +206,9 @@ fn independent_observer_child() {
     assert_eq!(settle("issue", None).1["status"], "denied");
     assert_eq!(settle("renew", id).1["status"], "done");
     let directory = result["directory"].as_str().unwrap();
-    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
-    let mut client = sophia_launch_client::Client::over(
-        names.connect("roles/status").unwrap(),
-        relay,
-        NAMESPACE_CLIENT_UNAME,
-        b"inspection",
-    )
-    .unwrap();
-    while !client.ready() {
-        client.poll().unwrap();
-        client.wait_for_io(Duration::from_millis(20)).unwrap();
-    }
-    let mut admitted = client.into_authenticated().unwrap();
-    let snapshot = open(&mut admitted.role, admitted.root, b"snapshot");
-    let tag = admitted.role.read(snapshot, 0, 65_000).unwrap();
-    let Reply::Read(bytes) = admitted
-        .role
-        .wait(tag, Instant::now() + Duration::from_secs(3))
-        .unwrap()
-    else {
-        panic!("inspection snapshot");
-    };
-    let snapshot = sophia_protocol::inspection::decode_inspection_snapshot(&bytes).unwrap();
-    assert_eq!(snapshot.snapshot.scene_generation, 4);
+    let (mut admitted, event_offset) = status(directory, relay);
     let events = open(&mut admitted.role, admitted.root, b"events");
-    let pending = admitted
-        .role
-        .read(events, snapshot.event_offset, 4096)
-        .unwrap();
+    let pending = admitted.role.read(events, event_offset, 4096).unwrap();
     admitted.role.poll().unwrap();
 
     assert_eq!(settle("revoke", id).1["status"], "done");
@@ -258,4 +241,139 @@ fn independent_observer_child() {
     assert!(third_id > next);
     drop(third);
     assert_eq!(settle("renew", Some(third_id)).1["status"], "unknown");
+    delegation::passed_channel();
 }
+
+fn status(directory: &str, relay: UnixStream) -> (sophia_launch_client::Authenticated, u64) {
+    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
+    let mut client = sophia_launch_client::Client::over(
+        names.connect("roles/status").unwrap(),
+        relay,
+        NAMESPACE_CLIENT_UNAME,
+        b"inspection",
+    )
+    .unwrap();
+    while !client.ready() {
+        client.poll().unwrap();
+        client.wait_for_io(Duration::from_millis(20)).unwrap();
+    }
+    let mut admitted = client.into_authenticated().unwrap();
+    let snapshot = open(&mut admitted.role, admitted.root, b"snapshot");
+    let tag = admitted.role.read(snapshot, 0, 65_000).unwrap();
+    let Reply::Read(bytes) = admitted
+        .role
+        .wait(tag, Instant::now() + Duration::from_secs(3))
+        .unwrap()
+    else {
+        panic!("inspection snapshot");
+    };
+    let snapshot = sophia_protocol::inspection::decode_inspection_snapshot(&bytes).unwrap();
+    assert_eq!(snapshot.snapshot.scene_generation, 4);
+
+    (admitted, snapshot.event_offset)
+}
+
+#[test]
+#[ignore = "the real CLI execs this client in the issuer domain"]
+fn independent_observer_wrapped_child() {
+    assert!(std::env::var_os(sophia_runtime::GRANT_ISSUER_FD_ENV).is_none());
+    let relay_fd = std::env::var(sophia_runtime::LAUNCH_AUTH_FD_ENV)
+        .unwrap()
+        .parse::<i32>()
+        .unwrap();
+    assert!(relay_fd >= 3);
+    let sockets: Vec<_> = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .flatten()
+        .filter_map(|entry| {
+            let fd = entry.file_name().to_str()?.parse::<i32>().ok()?;
+            let link = std::fs::read_link(entry.path()).ok()?;
+            (fd >= 3 && link.to_string_lossy().starts_with("socket:")).then_some(fd)
+        })
+        .collect();
+    assert_eq!(sockets, [relay_fd]);
+    let directory = std::env::var(NAMESPACE_DIRECTORY_ENV).unwrap();
+    let relay = sophia_runtime::inherited_launch_channel().unwrap();
+    let _authenticated = status(&directory, relay);
+}
+
+fn observer(f: &Fixture) -> (InspectionService, issuer::Assignment) {
+    let context = f.service.registry.lock().unwrap().create_namespace(
+        NamespaceProfile::Confined,
+        NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture),
+    );
+    let request = f.request();
+    let mut service = InspectionService::private().unwrap();
+    service.fence(9, None).unwrap();
+    service
+        .publisher()
+        .publish(
+            InspectionSnapshot {
+                session_generation: 31,
+                wm_epoch: 9,
+                scene_generation: 4,
+                selected_capabilities: 0,
+                wire: InspectionWire::Files,
+                state: InspectionState::Ready,
+                outputs: vec![],
+                surfaces: vec![],
+            },
+            None,
+        )
+        .unwrap();
+
+    let mut inspection = request.approved["inspection"].clone();
+    inspection.service.generation = service.generation().unwrap();
+    inspection.audience = 5;
+    let mut portal = inspection.clone();
+    portal.service.identity += 1;
+    portal.service.interface = "portal-client".into();
+    portal.audience = 4;
+    let target = RecipeLaunchTarget {
+        context,
+        principal: 1 << 31,
+        x11: None,
+        inspection: Some((
+            inspection,
+            service
+                .authenticated_acceptor(service.generation().unwrap())
+                .unwrap(),
+        )),
+        portal: (
+            portal,
+            Arc::new(sophia_portal::recipient_object::PortalObjectRecipient::new(
+                context.id,
+            )),
+        ),
+        bubblewrap: "/usr/bin/bwrap".into(),
+        host_control: None,
+        host_inspection: None,
+    };
+    let recipe = LoadedNamespaceRecipe::load(
+        &NamespaceRecipeConfig {
+            name: "inspect".into(),
+            profile: NamespaceRecipeProfile::Observer,
+            source: None,
+            request: vec![RecipePortalCapability::ScreenCapture],
+            publish: vec![],
+            developer_launch: false,
+            capture_outputs: vec![],
+        },
+        &f.root,
+    )
+    .unwrap();
+    let assignment = issuer::Assignment {
+        policy: IssuerPolicy {
+            maximum: 1,
+            lifetimes: BTreeMap::from([("inspect".into(), Duration::from_secs(60))]),
+        },
+        recipes: BTreeMap::from([("inspect".into(), (Arc::new(recipe), target))]),
+    };
+
+    (service, assignment)
+}
+#[path = "grant_isolation.rs"]
+mod isolation;
+
+#[path = "grant_delegation.rs"]
+mod delegation;

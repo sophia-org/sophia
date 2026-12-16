@@ -142,6 +142,8 @@ fn pinned_source_and_contract_are_both_required() {
         "protocol/golden/sophia-owned-ring-v1.tsv".to_owned(),
         "protocol/golden/sophia-image-channel-v1.tsv".to_owned(),
         "docs/namespace-discovery.md".to_owned(),
+        "docs/sophia-provision.md".to_owned(),
+        "protocol/sophia-provision-v1.kdl".to_owned(),
         "docs/sophia-shell-descriptors.md".to_owned(),
         "protocol/sophia-shell-files-v1.kdl".to_owned(),
         "docs/sophia-9p-profile.md".to_owned(),

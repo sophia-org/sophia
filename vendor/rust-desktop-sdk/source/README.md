@@ -395,3 +395,7 @@ Sophia pin update follows from this record alone.
 ## Provenance
 
 `PROVENANCE.md` records the Sophia commit each crate was extracted from.
+
+The [local provisioning extension](LAUNCH-PARITY.md#independent-grants-december-16)
+adds a Linux worker call for a protected issuer and keeps role authentication
+on the existing launch client.

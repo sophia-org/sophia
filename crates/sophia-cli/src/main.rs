@@ -1,5 +1,7 @@
 mod commands;
 mod frame_history;
+#[cfg(target_os = "linux")]
+mod grants;
 mod scanout_diagnostics;
 mod session_output;
 
@@ -20,6 +22,10 @@ fn session_stderr(line: &str) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    if grants::dispatch()? {
+        return Ok(());
+    }
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     use sophia_session::diagnostics::FrameHistory;
     #[cfg(feature = "native-session-base")]

@@ -39,4 +39,27 @@ int sophia_ns_open(const char *directory, struct sophia_ns_discovery *);
  * its authentication. Neither availability nor a successful connect grants
  * permission. Other platforms refuse ENOTSUP. */
 int sophia_ns_connect(int directory_fd, const struct sophia_ns_discovery *, const char *path);
+
+#define SOPHIA_NS_ISSUER_ENV "SOPHIA_GRANT_ISSUER_FD"
+enum sophia_ns_operation { SOPHIA_NS_ISSUE=1, SOPHIA_NS_RENEW, SOPHIA_NS_REVOKE,
+                           SOPHIA_NS_RESET, SOPHIA_NS_LIST };
+struct sophia_ns_entry { uint64_t grant, lifetime; char recipe[65]; };
+struct sophia_ns_result {
+    int relay;
+    uint64_t grant, lifetime;
+    char directory[4096];
+    size_t count;
+    struct sophia_ns_entry grants[16];
+};
+/* Blocking worker calls, five seconds total. directory is borrowed from
+ * sophia_ns_open. Issue takes a recipe, Renew/Revoke an ID. Supply NULL
+ * and zero for unused arguments. Success returns 0. On Issue the caller
+ * owns a nonblocking CLOEXEC relay for sophia_la_init. All other operations
+ * return relay -1. Failure returns -1, leaves out untouched, never replays.
+ * EACCES denied, ENOENT unknown, EAGAIN unavailable, EPROTO invalid result.
+ * The first call consumes issuer on all exits. The second borrows it. */
+int sophia_ns_provision(int directory, int issuer, enum sophia_ns_operation,
+                        const char *recipe, uint64_t grant, struct sophia_ns_result *out);
+int sophia_ns_provision_borrowed(int directory, int issuer, enum sophia_ns_operation,
+                                 const char *recipe, uint64_t grant, struct sophia_ns_result *out);
 #endif

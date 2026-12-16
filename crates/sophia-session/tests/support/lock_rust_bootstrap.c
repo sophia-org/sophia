@@ -13,12 +13,17 @@
 
 int main(int argc, char **argv) {
     assert(argc == 4);
-    const char *value = getenv("SOPHIA_LAUNCH_AUTH_FD"); assert(value);
+#ifdef SOPHIA_TEST_GRANT_ISSUER
+    const char *key = "SOPHIA_GRANT_ISSUER_FD";
+#else
+    const char *key = "SOPHIA_LAUNCH_AUTH_FD";
+#endif
+    const char *value = getenv(key); assert(value);
     char *end; errno = 0; long fd = strtol(value, &end, 10);
     assert(!errno && *end == 0 && fd > 2 && fd <= INT_MAX);
     assert(dup2((int)fd, STDIN_FILENO) == STDIN_FILENO);
     assert(close((int)fd) == 0);
-    assert(unsetenv("SOPHIA_LAUNCH_AUTH_FD") == 0);
+    assert(unsetenv(key) == 0);
     assert(setenv("SOPHIA_TEST_LOCK_SOCKET", argv[2], 1) == 0);
     assert(setenv("SOPHIA_TEST_LOCK_REPORT", argv[3], 1) == 0);
 #ifdef SOPHIA_TEST_EXTERNAL_PEER

@@ -1,6 +1,10 @@
 pub(crate) fn print(verbose: bool) {
     println!("sophia {}", env!("CARGO_PKG_VERSION"));
     println!("components: engine, x-authority, protocol");
+    #[cfg(target_os = "linux")]
+    println!(
+        "commands: run --recipe NAME -- PROGRAM ARG...\ncommands: grants [renew ID|revoke ID|reset]"
+    );
     println!("commands: launch --socket ABSOLUTE_PATH --recipe NAME -- /absolute/program ARG...");
     println!("commands: inspect wm [--socket PATH] [--json] ls|stat PATH|status|snapshot|watch");
     println!(

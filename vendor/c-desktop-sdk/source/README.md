@@ -305,3 +305,7 @@ service, and honor its timeout. `sophia_lc_image_begin` takes the sealed source
 only on success. Observe ResourceStatus and SourceReleased before forgetting a
 settled offer; Accepted alone does not end source custody. The metadata's
 admission epoch is the lock epoch. Byte-upload helpers have been removed.
+
+The [local provisioning extension](LAUNCH-PARITY.md#independent-grants-december-16)
+adds a Linux worker call for a protected issuer and keeps role authentication
+on the existing launch client.

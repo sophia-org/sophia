@@ -1,0 +1,25 @@
+// Local launch-bound provisioning. The issuer socket never carries a reply.
+protocol "sophia_provision_v1" api-version=1 transport="9P2000.L" {
+    discovery "provision" directory="SOPHIA_NAMESPACE_DIR" attach="sophia-provision-v1"
+    file "api" access="read" value="sophia_provision_v1\ntransport=9P2000.L\nticket_bytes=32\nrequest=issue,renew,revoke,revoke-all,list\n"
+    file "request" access="write" format="json" offset=0 writes=1
+    file "ticket" access="read" bytes=32 before-request="EAGAIN"
+    file "result" access="read" format="json" before-settlement="EAGAIN"
+    issuer "SOPHIA_GRANT_ISSUER_FD" socket="SOCK_SEQPACKET" sends=1 byte-order="little" {
+        field "version" offset=0 type="u32" value=1
+        field "operation" offset=4 type="u32"
+        field "ticket" offset=8 bytes=32
+        field "grant" offset=40 type="u64" absent=0
+        field "recipe" offset=48 encoding="ascii" max-bytes=64 terminated=#false
+    }
+    operation "issue" code=1 argument="recipe" success="granted"
+    operation "renew" code=2 argument="grant" success="done"
+    operation "revoke" code=3 argument="grant" success="done"
+    operation "revoke-all" code=4 argument="none" success="done"
+    operation "list" code=5 argument="none" success="done"
+    result "version" "status" "grant" "directory" "lifetime" "grants"
+    entry "grant" "recipe" "lifetime"
+    refusal "denied" "unknown" "unavailable"
+    relay "sophia-launch-relay-v1" reset="Tversion" file="rpc"
+    bounds slots=8 grants=16 request-timeout-ms=5000 result-timeout-ms=5000
+}

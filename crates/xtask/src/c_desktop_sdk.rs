@@ -98,6 +98,11 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
             "protocol/golden/sophia-image-channel-v1.tsv",
         ),
         ("spec/namespace-discovery.md", "docs/namespace-discovery.md"),
+        ("spec/sophia-provision.md", "docs/sophia-provision.md"),
+        (
+            "spec/sophia-provision-v1.kdl",
+            "protocol/sophia-provision-v1.kdl",
+        ),
         (
             "spec/sophia-shell-descriptors.md",
             "docs/sophia-shell-descriptors.md",

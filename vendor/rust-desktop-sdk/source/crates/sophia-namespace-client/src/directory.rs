@@ -76,8 +76,12 @@ impl Namespace {
         let endpoint = self.discovery.endpoint(name).ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "endpoint absent from this view")
         })?;
+        self.connect_path(&endpoint.path)
+    }
+
+    pub(super) fn connect_path(&self, path: &str) -> io::Result<UnixStream> {
         let mut directory = self.directory.try_clone()?;
-        let mut parts = endpoint.path.split('/').peekable();
+        let mut parts = path.split('/').peekable();
         while let Some(part) = parts.next() {
             if parts.peek().is_some() {
                 directory = File::from(rustix::fs::openat(

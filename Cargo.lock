@@ -1395,6 +1395,7 @@ dependencies = [
  "sophia-config",
  "sophia-engine",
  "sophia-launch-client",
+ "sophia-linux-peer",
  "sophia-namespace-client",
  "sophia-portal",
  "sophia-protocol",
@@ -1555,6 +1556,9 @@ name = "sophia-namespace-client"
 version = "0.4.0"
 dependencies = [
  "rustix",
+ "serde",
+ "serde_json",
+ "sophia-9p-client",
 ]
 
 [[package]]

@@ -70,11 +70,14 @@ fail:
 }
 int sophia_ns_connect(int directory, const struct sophia_ns_discovery *view, const char *path) {
     const struct sophia_ns_endpoint *endpoint = sophia_ns_find(view, path);
+    if (!endpoint || !sophia_ns_path_valid((const unsigned char *)endpoint->path, strlen(endpoint->path))) { errno = EINVAL; return -1; }
+    return sophia_ns_connect_path(directory, endpoint->path);
+}
+int sophia_ns_connect_path(int directory, const char *path) {
     struct stat st;
     struct sockaddr_un address;
     int node, stream, n, result, saved;
-    if (!endpoint || !sophia_ns_path_valid((const unsigned char *)endpoint->path, strlen(endpoint->path))) { errno = EINVAL; return -1; }
-    node = traverse(directory, endpoint->path, 1);
+    node = traverse(directory, path, 1);
     if (node < 0) return -1;
     if (fstat(node, &st) || !S_ISSOCK(st.st_mode)) { close(node); errno = EINVAL; return -1; }
     memset(&address, 0, sizeof address); address.sun_family = AF_UNIX;

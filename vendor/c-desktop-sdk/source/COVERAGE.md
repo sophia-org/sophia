@@ -193,3 +193,6 @@ r13/D4 registration, whole-frame source/queue/credit admission, exact refusal,
 Prepared/status contradiction, two busy slots, slot release, wire refusal and
 unknown disconnect. Existing r9/r10 image and DMA tests remain in the same binary.
 No native or performance qualification is inferred.
+
+Independent observer provisioning is covered in [launch parity](LAUNCH-PARITY.md#independent-grants-december-16).
+The protected peer runs separately under Sophia.

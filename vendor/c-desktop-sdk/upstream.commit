@@ -1,14 +1,14 @@
-tree 16d64bf8e95400daec9f3cb0ba2de2d9fe4db40b
-parent c51743ae6883acc2697170061658c919d418af13
-author Mason Green <mason@greenm01.net> 1796504211 -0500
-committer Mason Green <mason@greenm01.net> 1796590312 -0500
+tree ba09a132be951c5b672b0df66bfa10c21e86eca8
+parent 606d31fc140d23d8275f039e319da41fd7189865
+author Mason Green <mason@greenm01.net> 1797428586 -0500
+committer Mason Green <mason@greenm01.net> 1797428586 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaxXK6BsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKDgwD+Kgmd/xm906NDhzE+FB2B
- bdmhB+VJR/UD3cbw7XKUeGMA/j8s7LmFfPJhK3KrG0+lfh75k+ZQsGUEI18ZzSVm
- kHcF
- =fObi
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKVahsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJiUwD/azfemynTDN1NYE40j6bH
+ T++vEIXgc/UkMy+/eCG/KTMA/09Nra0N2mftl+wq2qqsjJCWTxAVXI03A6Nx46En
+ bbwA
+ =hJaP
  -----END PGP SIGNATURE-----
 
-Exercise mapped control discovery on revision 13 bars
+Provision scoped observer grants on the private issuer channel

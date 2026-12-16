@@ -8,7 +8,7 @@ static int equal(struct span s, const char *text) {
     size_t n = strlen(text);
     return s.n == n && !memcmp(s.p, text, n);
 }
-static int utf8(const unsigned char *p, size_t n, int controls) {
+int sophia_ns_utf8(const unsigned char *p, size_t n, int controls) {
     size_t i = 0, j, count;
     uint32_t value, minimum;
     while (i < n) {
@@ -31,7 +31,7 @@ static int utf8(const unsigned char *p, size_t n, int controls) {
 }
 int sophia_ns_path_valid(const unsigned char *p, size_t n) {
     size_t start = 0, i;
-    if (!n || n > 1023 || !utf8(p, n, 1)) return 0;
+    if (!n || n > 1023 || !sophia_ns_utf8(p, n, 1)) return 0;
     for (i = 0; i <= n; ++i) {
         if (i == n || p[i] == '/') {
             struct span part = {p + start, i - start};
@@ -85,7 +85,7 @@ int sophia_ns_parse(struct sophia_ns_discovery *out, const void *bytes, size_t l
     uint64_t count, version;
     size_t offset = 0, i;
     if (!out || !p || !length || length > SOPHIA_NS_MAX_BYTES ||
-        p[length - 1] != '\n' || !utf8(p, length, 0)) return invalid();
+        p[length - 1] != '\n' || !sophia_ns_utf8(p, length, 0)) return invalid();
     memset(&next, 0, sizeof next);
     end = memchr(p, '\n', length);
     if (!end) return invalid();

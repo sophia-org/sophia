@@ -805,10 +805,67 @@ The six affected suites, formatting, layout and scoped Clippy passed under
 the device-hidden wrapper. See
 `~/.local/state/t331/grant-owner-4g9Ceyok/check.8QnJp1mq/`.
 
-Keep t324 open. The two independent SDKs, command handoff and remaining
-admission controls need separate evidence before release. In particular,
-the protected fixture alone cannot establish cross-issuer isolation of
-live grants or the supervised share under concurrent saturation.
+### Client interoperability, December 16
+
+Signed Rust SDK `fb8cae4b1123b6c80c315eb4e983c3d12c9cc3e5` and C SDK
+`28a622b7ee3fb994f2089e5c35676c444b904133` implement the v1 exchange.
+Both verifiers compare the packet layout and the prose with Sophia's copies.
+The worker call consumes the issuer descriptor by default. The borrowing
+variant serves a persistent issuer. Neither client retries a lost write.
+A caller must retain the granted stream for as long as the role needs it.
+
+In a private Bubblewrap launch, each SDK independently claimed a grant,
+authenticated an inspection transport, read a nonempty snapshot, lost the
+read on revoke, refused the old grant and reset a fresh one. Both refused an
+unlisted recipe and a second request at the issuer limit. The tests use a
+real Session launch coordinator, Factotum export, 9P endpoints and workers.
+The harness supplies Session's own trusted connection class and inspection
+snapshot. Neither worker API runs on the panel path.
+
+The CLI check launches a shell that retains the launch channel and issuer.
+Its child runs `sophia run --recipe inspect -- PROGRAM`. The replacement
+counts one inherited socket above stdio, sees no issuer environment binding,
+authenticates again and decodes scene generation 4. The shell can still
+run `sophia grants reset`. Replacing the issuer itself closed its last
+launch channel in the initial fixture and the role connection reset.
+The CLI uses a duplicate for its consuming SDK call. Closing the inherited
+originals happens at exec or process exit. Policy changes require a Session
+restart. No production profile enables an issuer.
+
+The standalone and protected checks are recorded in
+`~/.local/state/t331/grant-owner-4g9Ceyok/` under `rs-all.log`, `c-all.log`,
+`rs-run.log`, `c-run.log`, `cli-test.log`, `cli-replacing-issuer.log`,
+`rs-verify.log`, `verify.log` and `cli-clippy.log`.
+
+The three-issuer control uses two concurrent grants on the first launch,
+one expiring grant on the second, and a third launch that encounters the
+Session maximum. The first launch cannot use its other grant or its own
+supervised relay for the selected role. The second cannot renew or revoke
+the first launch's ID. The third receives `unavailable` and its reset leaves
+the others live. A supervised launch still starts. Expiry terminates a
+blocked event read while the first launch can renew and authenticate fresh
+transports. See `multi.log`. The initial negative test used a high-level
+client on duplicate descriptors. Failure shuts down both underlying sockets
+and freed a slot. The corrected test drives the two wire conversations
+separately and checks the live grants after refusal.
+
+The first workspace run found that the C drift fixture copied the old
+contract list. Its scratch tree now includes the provisioning files.
+The Rust drift test expects 23 contract pairs. The failed run remains in
+`default-before-sdk-fixture.log`. The workspace rerun is `default2.log`.
+
+The device-hidden default workspace run passed 6,733 tests with 117
+ignored. Two test extensions followed. One resubmits a spent challenge
+and checks refusal. The other passes the granted socket to a different
+process, then checks that the opener's exit ends the grant despite the
+remaining descriptor. Both protected tests passed with these extensions.
+
+Keep t324 open before release. Check the eight independent pending
+authentications against the shared limit of 32 under load, a verified
+afid crossing expiry, issuer loss during attachment, policy reduction
+on Session restart, malformed request variants and exact audit records.
+The SDK revisions and Sophia changes remain on development branches.
+No desktop profile opts in and this round measured no frame timings.
 
 ## Connections
 

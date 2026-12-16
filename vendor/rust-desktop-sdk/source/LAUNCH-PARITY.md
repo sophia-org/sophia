@@ -57,3 +57,19 @@ need not match. Neither SDK discovers an ambient credential or opens a role
 endpoint on the caller's behalf. This map does not establish full t333 parity
 or physical desktop acceptance.
 
+
+## Independent grants, December 16
+
+The Linux worker calls in the [local provisioning contract](spec/sophia-provision.md)
+take one request and a pinned issuer directory. Rust exposes
+`Namespace::provision` and `provision_borrowed`. C exposes
+`sophia_ns_provision` and `sophia_ns_provision_borrowed`. Both use a five-second
+deadline. The consuming entry point closes the issuer after sending and on
+every error. The borrowing call leaves it with the caller. A successful Issue
+returns an owned relay for ordinary launch authentication. Keep that stream
+alive. No replay or fallback occurs on failure.
+
+The protected peers exercise unlisted and over-limit refusals, issue, list,
+renew, authenticated status, revoke, refusal of the old ID, reissue and reset.
+The result tests reject malformed or mismatched grants. These checks cover
+local interoperability only. No desktop profile enables the feature.

@@ -1,16 +1,14 @@
-tree e72112f6e43d91b12b0d5fc4bd46ca49f4bc6013
-parent 7760c34130d4cc9903808dbb032232c81bf17e6a
-author Mason Green <mason@greenm01.net> 1797422645 -0500
-committer Mason Green <mason@greenm01.net> 1797422645 -0500
+tree 2785c0b066b1c10968eb995e347586c4534ba1c3
+parent dc7c3b5b88f5dbd417baae9b53974833ea634c27
+author Mason Green <mason@greenm01.net> 1797428585 -0500
+committer Mason Green <mason@greenm01.net> 1797428585 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayJ+NRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJS1AD/cuGW+KtSceeFg5KNi5/m
- 1A5PL2eXBiNruJm/pf0ZWMMBAN5mSKCssN+xrgxyZ6vtJ/3eIlez9OrnvOsJKbso
- LacA
- =mLiA
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayKVaRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLfbgD/VE9rplKGfmK2/IYLyO5p
+ XX6vwyZ7y4gV0rVvrPBghwMBAJAEB3lGQtpWz8PDz/qede2HZCitfvw0taJCdSkO
+ Af0E
+ =QpEA
  -----END PGP SIGNATURE-----
 
-Skip idle mapped polls inside a Rust shell dispatch
-
-Poll on entry for socket closure. Arm before checking for mapped work on later rounds and keep processing local work even when the pipeline can wait. Exercise the readiness transitions through a final or truncated reply.
+Provision scoped observer grants on the private issuer channel

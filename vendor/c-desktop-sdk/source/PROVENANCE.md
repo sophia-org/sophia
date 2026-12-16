@@ -1167,3 +1167,10 @@ The existing ordinary Offer path can establish retained images before an output
 stream opens. The paired explicit initial-upload APIs preserve its source and
 host-admission contracts and leave every negotiation default unchanged. See
 API-PARITY.md; no new record, capability, renderer path or wire value is added.
+
+## Independent observer grants, December 16
+
+The provisioning contract and packet layout come from signed Sophia
+`09eb4df70cbdd688af00d5888f62b6090cbf06ab`. The protected Session fixture supplies the
+issuer on stdin. Only explicit test launches opt in. No change to the panel
+wire, wake protocol or producer schedule.
