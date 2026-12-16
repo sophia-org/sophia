@@ -1,7 +1,8 @@
 # Local 9P transport trial, version 1
 
-**Proposal for review, December 16.** The names and example bytes below
-are reserved for tests within this proposal. No host advertises them.
+**Accepted for isolated implementation on December 16, 2026.** niltempus
+approved the 72-byte handshake and transition rules. The trial does
+not enable discovery on installed hosts.
 The [existing panel](sophia-control-ring.md) continues to negotiate on
 its authenticated image channel with its original five identities.
 See the [transport decision](notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)

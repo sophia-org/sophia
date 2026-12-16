@@ -57,7 +57,11 @@ wire vectors and state checks before assigning a new capability. The
 choice must say what can be maintained upstream, which behavior Sophia
 retains and what would trigger another review.
 
-### December 16 review material
+### December 16 selection
+
+niltempus accepted the t349 selection, wire examples and state checks
+at `df43d6e2d` for the isolated t350 implementation. Keep the live
+default and rollout subject to the separate t351 gate.
 
 The [update and rollback record](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#transport-selection-and-pin-rehearsal-december-16)
 explains the split ownership requirement and includes the repeatable
@@ -65,7 +69,7 @@ probe. The proposed selection reuses the Rust transport already shared
 by Session and the SDK, keeps the standalone C implementation and
 checks Redox updates against the same behavioral cases.
 
-Review the [proposed wire records, limits and switch](../../local-9p-transport-trial.md)
+Use the [wire records, limits and switch](../../local-9p-transport-trial.md)
 alongside the [literal examples](../../../crates/sophia-9p/tests/support/transport-v1.txt)
 and [executable model](../../../crates/sophia-9p/tests/transport_contract.rs).
 The example requires a separate descriptor channel bound to the same

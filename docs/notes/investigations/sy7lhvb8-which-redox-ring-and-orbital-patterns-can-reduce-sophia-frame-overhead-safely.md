@@ -10,9 +10,9 @@ tags: [investigation, architecture, performance, sft, ipc]
 ## Current resumption
 
 The [December 16 selection](#transport-selection-and-pin-rehearsal-december-16)
-keeps the existing endpoint-owned mappings. Review the
-[trial records and transitions](../../local-9p-transport-trial.md) before
-assigning a capability. Use the [accepted architecture](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
+keeps the existing endpoint-owned mappings. niltempus approved the
+[trial records and transitions](../../local-9p-transport-trial.md) for
+isolated implementation. Use the [accepted architecture](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
 for the common host and SDK work. Keep the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 intact while comparing alternatives.
