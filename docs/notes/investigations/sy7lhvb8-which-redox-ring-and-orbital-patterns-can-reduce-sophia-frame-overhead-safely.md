@@ -11,26 +11,25 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[observer client results](#observer-client-results-december-16).
+[observer host results](#observer-host-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
-Sophia `191385576` uses Rust `8593eb5` and C `56eb89e`.
+Sophia `40fb29b47` uses Rust `8593eb5` and C `56eb89e`.
 Only the experimental Session build offers the independent inspection
 channel. Both provision peers selected the ring with that feature and
 the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
-Keep the socket default and pins. Signed Rust `7de7dd0` and C `3c5cb10`
-reduced client calls on the same hosts. Both passed the transport and
-protected checks. Rust continuous throughput fell 13.5% against sockets.
-Both missed delayed CPU bounds. C setup CPU also remains unproved.
+Keep the socket default and pins. Signed Rust `7de7dd0` passed the
+device-free comparison. C `3c5cb10` missed only setup and burst CPU
+at the upper confidence bounds. Neither candidate is imported.
 
-Profile the host before another [registered comparison](#observer-comparison-registration-december-16).
-Separate worker time spent before reply publication from the work
-between publication and the next visit. The [call stacks](#observer-call-stacks-and-panel-controls)
-locate extra polls in guarded delivery and post-visit admission.
-Keep each check fresh, including revocation, live identity and custody.
-Keep the 20 ms cadence and all samples. Require both SDKs to pass
-before proposing a default.
+Measure where the setup cost falls across identity checks, mapping,
+descriptor exchange and confirmation for the C pairing. On bursts,
+separate worker costs for the first read after each pause from the
+other 15. Keep the [registered comparison](#observer-comparison-registration-december-16)
+intact. Do not pool samples across revisions. Preserve every fresh
+custody, delivery and post-visit check and the 20 ms cadence. Require
+both SDKs to pass before adopting pins and repeating the comparison.
 
 Use the [owner fixture fix](#panel-owner-lifetime-december-16) and
 require fresh guest work counts before physical testing. Preserve the
@@ -1643,3 +1642,86 @@ Check listener accepts and worker poll counts separately under tracing.
 Require the provisioning, protected observer and 72 transport cases,
 then repeat the external owner controls. Keep the socket default and
 current SDK pins unless both clients clear the cost limits.
+
+## Observer host results, December 16
+
+At signed Sophia `40fb29b47dbb79cdcbc6f5693da22012faf30237`, the
+[grant worker](../../../crates/sophia-session/src/launch_authentication/custody.rs)
+derives its custody from the grant's own recipient. Each grant check
+uses a fresh [four-descriptor poll](../../../crates/sophia-runtime/src/supervisor/launch_custody.rs)
+for the issuer wrapper, issuer peer, opener and channel. Withdrawal is
+checked on both sides of the poll. A failed observation ends access.
+Ordinary supervised clients still use their own two process handles.
+After the first visit the role worker attempts new accepts only when
+a listener signals. Both release hosts include these changes.
+
+The [registered comparison](#host-comparison-registration) passed for
+Rust and missed two C limits. The client hashes matched the
+[previous trial](#observer-client-results-december-16). Each SDK used
+ten new alternating pairs. The table gives means and the paired 95%
+interval for ring minus socket. All 40 samples are included.
+
+| SDK and workload | Socket | Ring | Difference interval |
+| --- | ---: | ---: | ---: |
+| Rust setup CPU, µs | 107.01 | 564.22 | 423.95 to 490.46 |
+| C setup CPU, µs | 108.57 | 575.50 | 428.38 to 505.48 |
+| Rust burst CPU, µs/read | 15.82 | 15.64 | −0.50 to 0.14 |
+| C burst CPU, µs/read | 15.93 | 16.23 | −0.49 to 1.08 |
+| Rust continuous CPU, µs/read | 15.47 | 14.99 | −0.90 to −0.07 |
+| C continuous CPU, µs/read | 15.65 | 15.30 | −0.78 to 0.08 |
+| Rust continuous reads/s | 70,597 | 78,050 | 5,869 to 9,037 |
+| C continuous reads/s | 69,108 | 76,269 | 5,588 to 8,734 |
+| Rust delayed CPU, µs/read | 17.00 | 14.53 | −3.30 to −1.64 |
+| C delayed CPU, µs/read | 16.78 | 15.55 | −2.05 to −0.42 |
+
+The C setup CPU upper bound exceeded the 500 µs allowance by 5.48 µs.
+The client accounted for 230.00 µs of the mean increase and the workers
+for 236.94 µs. In bursts the C client saved 1.04 µs/read while the
+workers spent 1.33 µs/read more. The paired upper bound against 105%
+of socket CPU was +0.286 µs/read. Both means were within the allowances.
+Neither interval established compliance. The other timing gates passed,
+including first read and all repeated p99 comparisons.
+
+Both clients slept once during each idle period. The workers averaged
+52 voluntary switches per half second in each arm. No new periodic wake
+source appeared. Shared mappings were 139,264 bytes per process with
+stable descriptor counts. The upper bounds for additional proportional
+resident growth were 404.39 KiB for Rust and 339.82 KiB for C. Every
+second connection finished within 412 ms. All runs passed selection,
+revocation, reissue, reset and supervisor cleanup.
+
+On 2,048 continuous reads the separate traces counted 10,255 worker
+polls on the Rust ring against 8,214 on sockets. C had 10,257 against
+8,217. The previous ring hosts used about 26,655 polls. No worker
+attempted an accept during continuous reads. Setup still made 66 socket
+option queries on the host and 42 on each ring client. Review where
+time goes before changing identity or wait handling.
+
+### Host validation and evidence
+
+See `~/.local/state/sophia/development-evidence/t351-phases-2MCcGqFO/`
+on crunch. The first diagnostic patch stopped at an ambiguous insertion
+point. `profile2.log` and `phases.log` cover the corrected build and
+diagnostic runs. The first subsequent socket build reused an instrumented
+9P library. `rejected-symbols.log` records the detection before timing.
+After rebuilding from the checkout, `artifacts.py` checked both executables
+for diagnostic symbols and matched the SDK hashes. `binaries.sha256`
+verified before and after the comparison. See `repeat.log`, `report.log`,
+`audit.log`, `verify.log`, `split.log`, `calls.log` and `counts.log`.
+The 132-file evidence manifest verified.
+
+The [recipient test](../../../crates/sophia-runtime/tests/provision.rs)
+observed channel loss and issuer withdrawal without another service
+turn and preserved the first end reason. Formatting, locked metadata,
+provisioning tests and strict all-feature Clippy for runtime and Session
+passed. The 72 transport cases, five protected issuer tests per host and
+both unmodified examples on ring and socket passed. The all-feature 9P
+and runtime suites passed 1,205 tests with 46 ignored. The default
+workspace passed 6,398 with 113 ignored. See `unit.log`, `candidate.log`,
+`rollback.log` and `default.log`.
+
+The [corrected external owner](#panel-owner-lifetime-december-16)
+passed five pairs with observer support off and on using the existing
+Sophia pins. See `finalOwner.log`. The socket default and installed
+panel remain unchanged. No new guest work counts or physical frame
+measurements were taken.

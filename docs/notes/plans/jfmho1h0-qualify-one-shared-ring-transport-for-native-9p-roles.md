@@ -142,10 +142,12 @@ measuring the eligible path and its socket control.
 The [paired cost repeat](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-cost-repeat-december-16)
 at `191385576` removed the extra delayed-reader visits. Both SDKs
 still missed qualification. The [client comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-client-results-december-16)
-also missed the registered limits on those hosts. Keep the socket
-default and existing pins. Repeat the owner check with the
-[fixture fix](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-owner-lifetime-december-16)
-when testing another candidate.
+also missed the registered limits on those hosts. With the
+[host changes](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-host-results-december-16)
+at `40fb29b47`, Rust cleared the device-free limits. C setup and
+burst CPU remain unproved. Keep the socket default and existing pins.
+The [corrected owner fixture](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-owner-lifetime-december-16)
+passed with both builds.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
