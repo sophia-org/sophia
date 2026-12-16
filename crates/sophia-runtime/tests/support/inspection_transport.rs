@@ -161,7 +161,7 @@ struct Attempt {
     server: Server<Trial>,
     id: sophia_9p::ConnectionId,
     side: OwnedFd,
-    _peer: UnixStream,
+    peer: UnixStream,
 }
 impl Attempt {
     fn new(pool: &Pool) -> Self {
@@ -187,7 +187,7 @@ impl Attempt {
             server,
             id,
             side: b,
-            _peer: peer,
+            peer,
         }
     }
     fn prepare(&mut self) -> Binding {
@@ -201,6 +201,78 @@ impl Attempt {
     fn visit(&mut self) -> io::Result<()> {
         local_transport::progress(&mut self.server, self.id)
     }
+    fn call(&mut self, request: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        self.peer
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        self.peer.write_all(request).unwrap();
+        self.server.turn(Some(Duration::ZERO)).unwrap();
+        self.visit().unwrap();
+        let reply = super::wire::receive(&mut self.peer).unwrap();
+        assert_eq!(&reply[5..7], &request[5..7]);
+        reply
+    }
+    fn ready(&mut self) -> sophia_ring_transport::Endpoint {
+        use super::wire::*;
+        assert_eq!(self.call(&version())[4], 101);
+        assert_eq!(self.call(&attach())[4], 105);
+        assert_eq!(self.call(&walk(2, 1, b"transport-ring-v1"))[4], 111);
+        assert_eq!(self.call(&open(3, 1, 0))[4], 13);
+        let binding = Binding::parse(body(&self.call(&read(4, 1, 0, 72)))).unwrap();
+        let (local, file) = Local::create().unwrap();
+        binding
+            .send(self.side.as_fd(), Packet::Offer, &file)
+            .unwrap();
+        self.visit().unwrap();
+        let peer = binding
+            .receive(self.side.as_fd(), Packet::Ready, &file)
+            .unwrap();
+        local.connect(&peer).unwrap()
+    }
+}
+
+#[test]
+fn a_truncated_confirmation_a_foreign_clunk_and_a_regular_request_never_activate() {
+    use super::wire::*;
+    use std::io::Write;
+    let pool = Pool::default();
+    for first in [clunk(6, 1)[..3].to_vec(), clunk(6, 0), walk(6, 2, b"api")] {
+        let mut trial = Attempt::new(&pool);
+        let endpoint = trial.ready();
+        assert_eq!(body(&trial.call(&read(5, 1, 1, 1))), b"R");
+        let mut mapped =
+            sophia_ring_transport::RingStream::local(endpoint, trial.peer.try_clone().unwrap())
+                .unwrap();
+        mapped.write_all(&first).unwrap();
+        trial.server.turn(Some(Duration::ZERO)).unwrap();
+        if first.len() == 3 {
+            assert_eq!(trial.server.connection_count(), 1);
+            trial.peer.shutdown(std::net::Shutdown::Both).unwrap();
+            trial.server.turn(Some(Duration::ZERO)).unwrap();
+        }
+        assert_eq!(trial.server.connection_count(), 0);
+        assert!(!trial.server.export().switch.as_ref().unwrap().active());
+    }
+    assert_eq!(pool.reservations(), 0);
+}
+
+#[test]
+fn loss_of_the_dedicated_channel_is_terminal_after_prepare() {
+    let pool = Pool::default();
+    for sent in [false, true] {
+        let mut trial = Attempt::new(&pool);
+        let binding = trial.prepare();
+        let (_map, file) = Local::create().unwrap();
+        if sent {
+            binding
+                .send(trial.side.as_fd(), Packet::Offer, &file)
+                .unwrap();
+        }
+        rustix::net::shutdown(&trial.side, rustix::net::Shutdown::Both).unwrap();
+        assert!(trial.visit().is_err());
+    }
+    assert_eq!(pool.reservations(), 0);
 }
 
 #[test]
