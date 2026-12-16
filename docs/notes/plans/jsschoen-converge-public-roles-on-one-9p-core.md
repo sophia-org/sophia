@@ -860,12 +860,55 @@ and checks refusal. The other passes the granted socket to a different
 process, then checks that the opener's exit ends the grant despite the
 remaining descriptor. Both protected tests passed with these extensions.
 
-Keep t324 open before release. Check the eight independent pending
-authentications against the shared limit of 32 under load, a verified
-afid crossing expiry, issuer loss during attachment, policy reduction
-on Session restart, malformed request variants and exact audit records.
-The SDK revisions and Sophia changes remain on development branches.
+### December 16 grant controls
+
+The protected pressure test held eight independent and 24 supervised
+challenges on the same coordinator. The ninth independent request and
+the 33rd overall failed. After cancellation the test reacquired all 32
+transport slots together and observed refusal at 33 again. A verified
+afid could not attach after expiry or withdrawal of its issuer. An
+unrelated issuer stayed usable. Recreating Session's launch owners with
+reduced policy closed the retained provisioning stream and exposed no
+issuer on the replacement launch. This exercised the owners in isolation.
 No desktop profile opts in and this round measured no frame timings.
+
+The first audit check exposed a loss of information. A sweep replaced
+the reasons for revoke and reset with a generic liveness failure. The
+office now preserves the explicit decision and the recipient records
+the first observed end without retaining a live descriptor. An isolated
+subscriber checks the exact issue, renew and end rows for four grants,
+including peer close and opener exit. The wire controls reject malformed
+requests without consuming the one request slot. Filling the issuer
+datagram queue leaves a valid ticket unsettled and usable.
+
+The same evidence directory holds `audit-before.log`, the audit and
+pressure iterations, `pressure6.log` and `admission-gates.log`. The early
+pressure fixtures coupled cleanup to short grant lifetimes and tested
+credit before cancellation had settled. Separate expiry and saturation
+fixtures now drive remote cancellation to completion under a deadline.
+
+Sophia `0479cd33b32ae396bf4bcc7b2c657135a4f4f07a` includes the final
+controls. The Rust SDK at `fb8cae4b1123b6c80c315eb4e983c3d12c9cc3e5`,
+standalone C SDK at `28a622b7ee3fb994f2089e5c35676c444b904133` and
+rebuilt CLI each passed the protected exchange on the final Session
+sources. See `rs-final-run.log`, `c-final-run.log` and `cli-final-test.log`.
+
+Both SDK checks caught an extra explanatory section in the shared
+Factotum document in `default3.log`. The shared bytes are restored.
+The [namespace guide](../../namespaces-and-portals.md#independent-local-tools)
+now describes the policy. In `default4.log` the closed-recipient test
+observed zero discarded datagrams after dropping a descriptor. Dropping
+one reference cannot guarantee closure when another copy exists.
+The fixture now retains a second reference, proves the connection stays
+live and shuts down the write side before the datagram. This tests
+rejection on the first service pass even with a live descriptor.
+The original scheduling cause is unconfirmed. The runtime suite passed
+three times in `half-close.log`.
+
+The device-hidden workspace run on that commit passed. The summaries
+in `default5.log` total 6,735 passed, zero failed and 117 ignored,
+including child test summaries. The protected SDK and CLI runs above
+are separate. No live-session or remote authentication claim follows.
 
 ## Connections
 

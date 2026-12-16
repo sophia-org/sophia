@@ -202,6 +202,17 @@ The [final t317 record](../milestones/k4f1hsl4-authenticated-launch-admission-me
 adds SDK snapshot alignment, candidate-wide validation and integration to this
 source review. It preserves the limits above and claims no live installation.
 
+## Independent local grants, December 16
+
+The [protected grant checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t324)
+extend the earlier launch-only boundary to explicitly provisioned
+observers. The tool needs a live issuer, the original opener and the
+granted channel. A same-user connection alone cannot obtain a grant.
+The [provisioning contract](../../sophia-provision.md) describes how
+deliberate descriptor transfer shares access while the opener lives.
+The issuer's tree remains trusted. The mechanism does not establish
+which executable holds a transferred file descriptor.
+
 ## Connections
 
 - Links to [Namespaces and Portals](../../namespaces-and-portals.md)
