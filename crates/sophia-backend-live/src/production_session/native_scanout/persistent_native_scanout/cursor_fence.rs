@@ -103,6 +103,7 @@ impl LiveProductionNativeScanout {
             self.settle_atomic_cursor(index, placement, false);
         }
         if !self.heads.iter().any(|h| h.cursor_flight.is_some()) {
+            #[cfg(feature = "seat-control")]
             if let Some(asset) = self.deferred_cursor_asset.take() {
                 self.replace_hardware_cursor_asset(asset)?;
             }
