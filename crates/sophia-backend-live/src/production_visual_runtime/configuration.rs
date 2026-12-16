@@ -66,6 +66,7 @@ impl LiveProductionVisualRuntime {
             content_layout_generation: 1,
             retained_projection_retirements: BTreeMap::new(),
             queued_shell_retirements: BTreeMap::new(),
+            shell_retirement_serial: 0,
             translations: TranslationTimeline::default(),
             translation_origin: Instant::now(),
             translation_deadlines: BTreeMap::new(),

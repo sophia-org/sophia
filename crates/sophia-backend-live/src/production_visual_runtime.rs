@@ -465,6 +465,7 @@ pub struct LiveProductionVisualRuntime {
         (OutputId, LiveProductionNativeFrameId),
         BTreeMap<ShellContentKey, sophia_protocol::ContentGrant>,
     >,
+    shell_retirement_serial: u64,
     translations: TranslationTimeline,
     translation_origin: Instant,
     translation_deadlines: BTreeMap<OutputId, Instant>,

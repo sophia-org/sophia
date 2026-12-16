@@ -1,3 +1,18 @@
+fn shell_feedback_after_visit(at_visit: Option<u64>, before_wait: Option<u64>) -> bool {
+    matches!((at_visit, before_wait), (Some(a), Some(b)) if a != b)
+}
+
+fn cap_shell_output_wait(plan: &mut owner_wake::WaitPlan, retired: bool, queued: bool) {
+    use owner_wake::WaitReason::ShellOutput;
+    // New feedback gets one immediate visit. A blocked publication still
+    // needs its usual retry budget on subsequent turns.
+    if retired || queued {
+        plan.pending(ShellOutput);
+        let budget = if retired { Duration::ZERO } else { Duration::from_millis(1) };
+        plan.cap(budget, ShellOutput);
+    }
+}
+
 // Deadline attribution preserves the existing short and maintenance budgets.
 fn authority_wait_plan(
     physical_input: bool,

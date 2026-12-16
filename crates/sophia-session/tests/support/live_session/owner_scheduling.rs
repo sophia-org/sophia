@@ -1,4 +1,36 @@
 #[test]
+fn shell_feedback_after_the_component_visit_ends_only_this_wait() {
+    use crate::live_session::owner_wake::{WaitPlan, WaitReason};
+    use crate::live_session::{cap_shell_output_wait, shell_feedback_after_visit};
+
+    let plan = |before, after, queued| {
+        let mut plan = WaitPlan::new(Duration::from_millis(20), WaitReason::ShellAuthentication);
+        cap_shell_output_wait(&mut plan, shell_feedback_after_visit(before, after), queued);
+        plan
+    };
+    let first = plan(Some(7), Some(8), false);
+    assert_eq!(first.timeout, Duration::ZERO);
+    assert_eq!(first.reason, WaitReason::ShellOutput);
+    assert_eq!(plan(Some(7), Some(8), true).timeout, Duration::ZERO);
+    assert_eq!(plan(Some(u64::MAX), Some(0), false).timeout, Duration::ZERO);
+
+    let owner = crate::live_session::OwnerWake::new().unwrap();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    owner.begin_pass().unwrap();
+    owner.plan_wait(first);
+    assert_eq!(
+        owner.receive(&receiver, first.timeout),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    );
+    sender.try_send(19).unwrap();
+    assert_eq!(owner.receive(&receiver, first.timeout), Ok(19));
+    assert_eq!(plan(Some(8), Some(8), true).timeout, Duration::from_millis(1));
+    for (before, after) in [(Some(8), Some(8)), (Some(8), None), (None, Some(1)), (None, None)] {
+        assert_eq!(plan(before, after, false).timeout, Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn wait_attribution_preserves_all_existing_owner_budgets() {
     for bits in 0u16..2048 {
         let flag = |i: u32| bits & (1u16 << i) != 0u16;

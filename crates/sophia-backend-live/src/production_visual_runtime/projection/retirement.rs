@@ -181,12 +181,24 @@ impl LiveProductionVisualRuntime {
         }
     }
 
+    /// Compare across one owner turn to detect a shell claim settled after
+    /// its publisher ran. The publisher still checks the exact presentation.
+    pub fn shell_retirement_serial(&self) -> u64 {
+        self.shell_retirement_serial
+    }
+
     pub(in crate::production_visual_runtime) fn settle_shell_retirement_claims(
         &mut self,
         output: OutputId,
         frame: LiveProductionNativeFrameId,
     ) {
-        self.queued_shell_retirements.remove(&(output, frame));
+        if self
+            .queued_shell_retirements
+            .remove(&(output, frame))
+            .is_some()
+        {
+            self.shell_retirement_serial = self.shell_retirement_serial.wrapping_add(1);
+        }
     }
 
     pub(in crate::production_visual_runtime) fn rearm_all_shell_retirement_claims(
