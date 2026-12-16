@@ -1725,3 +1725,47 @@ passed five pairs with observer support off and on using the existing
 Sophia pins. See `finalOwner.log`. The socket default and installed
 panel remain unchanged. No new guest work counts or physical frame
 measurements were taken.
+
+## C setup and burst diagnostics, December 16
+
+Five alternating diagnostic pairs used C `3c5cb10` and the host at
+`44e609210`. The test executables sampled thread CPU around each
+operation. Clock calls and logging affect this work. Keep these figures
+separate from qualification.
+
+| Work in ring setup | Mean client µs | Mean worker µs |
+| --- | ---: | ---: |
+| Verify both sockets | 78.60 (7 checks) | 90.47 (11 checks) |
+| Create mapping | 13.21 | 16.54 |
+| Send or receive Offer | 4.44 | 6.57 |
+| Connect peer mapping | 15.14 including Ready | 12.43 |
+
+The client spent 64.22 µs connecting the side channel. The host sent
+Ready in 6.12 µs. From Ready through the barrier reply the client spent
+33.35 µs, then 32.62 µs through confirmation. These two spans include
+their own identity checks. Do not add them to the first row.
+
+Per transport the probe captured five initial reads, 155 immediately
+after a 1 ms pause and 2,400 others. The ring worker averaged 11.83 µs
+after pauses and 11.30 µs otherwise, measured from wait return to the
+next poll. The socket worker used 10.42 and 10.48 µs respectively.
+The ring client used 6.20 and 6.06 µs against 7.59 and 7.39 µs on
+sockets. The larger first read after the idle phase occurred only
+once in each group of 512. There is little evidence for treating
+pause boundaries as the main burst cost.
+
+### C output registration
+
+Use signed C `60830238b1da057c2365d0719a0d4c044fdff5f6` with Rust
+`7de7dd0` and the two [previous host executables](#observer-host-results-december-16)
+unchanged by hash. The C client may send the next setup request during
+the current service visit only if no output was eligible on entry.
+Keep all deadlines, peer checks per visit, reply order, retry rules
+and per-direction budgets. Expect five client identity checks instead
+of seven on an uncontended ring switch. Count calls separately.
+
+Repeat the [registered ten pairs](#observer-comparison-registration-december-16)
+for both clients with identical peer workloads, arm order, inclusion
+rules and bounds. Retain every attempt and report the burst gate as
+measured. Require transport and protected issuer tests, including
+reconnection rollback. Keep the default and pins until both pass.
