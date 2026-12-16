@@ -20,9 +20,13 @@ use std::{
 };
 
 mod files;
+mod recipient;
 use files::Provision;
+pub use recipient::{GrantRelay, Issuer, Recipient, Settlement};
 
 const SLOTS: usize = 8;
+// A transport guard independent of the tighter Session and issuer budgets.
+const MAX_GRANTS: usize = 16;
 const LIFETIME: Duration = Duration::from_secs(5);
 
 /// Kept by Session until the exact launch has entered its protection domain.
@@ -74,6 +78,14 @@ pub struct PublishedIssuer {
 
 impl PublishedIssuer {
     pub fn start(self, supervisor: &mut ProcessSupervisor) -> io::Result<IssuerListener> {
+        self.start_with(supervisor, Box::new(Disabled))
+    }
+
+    pub fn start_with(
+        self,
+        supervisor: &mut ProcessSupervisor,
+        issuer: Box<dyn Issuer>,
+    ) -> io::Result<IssuerListener> {
         let Self {
             reservation,
             listener,
@@ -91,6 +103,7 @@ impl PublishedIssuer {
                 _lease: lease,
                 custody,
                 view,
+                issuer,
                 peers: Vec::new(),
                 next_qid: 1,
             }),
@@ -108,6 +121,7 @@ struct Live {
     receiver: OwnedFd,
     custody: LaunchCustody,
     view: NonZeroU64,
+    issuer: Box<dyn Issuer>,
     peers: Vec<Server<Provision>>,
     next_qid: u64,
 }
@@ -154,7 +168,9 @@ impl Live {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
             };
-            if self.peers.len() == SLOTS {
+            if self.peers.len() >= MAX_GRANTS + SLOTS
+                || self.peers.iter().filter(|p| !p.export().granted()).count() >= SLOTS
+            {
                 continue;
             }
             let Ok(pid) = sophia_linux_peer::socket_peer_pidfd(stream.as_fd()) else {
@@ -162,7 +178,7 @@ impl Live {
             };
             let base = self.next_qid;
             self.next_qid = base
-                .checked_add(5)
+                .checked_add(7)
                 .ok_or_else(|| io::Error::other("provisioning qid exhaustion"))?;
             let export = Provision::new(base, pid, stream.try_clone()?, self.custody.clone());
             let limits = Limits::new(64 * 1024, 512, 8, 16, 128 * 1024, 1)
@@ -194,15 +210,28 @@ impl Live {
                 }
             }
             if let Some((ticket, request)) = Request::from_packet(&buf[..n])
-                && self
-                    .peers
-                    .iter_mut()
-                    .any(|p| p.export_mut().settle(ticket, &request))
+                && self.peers.iter_mut().any(|p| {
+                    p.export_mut()
+                        .settle(ticket, &request, self.issuer.as_mut())
+                })
             {
                 continue;
             }
             *dropped = dropped.saturating_add(1);
         }
         Ok(true)
+    }
+}
+
+// An owner without a grant allocator can only report an empty set.
+struct Disabled;
+impl Issuer for Disabled {
+    fn settle(&mut self, request: &Request, _: Recipient, _: Instant) -> Settlement {
+        match request {
+            Request::Issue(_) => Settlement::Unavailable,
+            Request::Renew(_) | Request::Revoke(_) => Settlement::Unknown,
+            Request::List => Settlement::List(Vec::new()),
+            Request::RevokeAll => Settlement::Done,
+        }
     }
 }

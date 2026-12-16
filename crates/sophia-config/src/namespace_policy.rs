@@ -52,6 +52,7 @@ pub struct NamespaceRecipeConfig {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct NamespacePolicyConfig {
+    pub grants: GrantPolicy,
     pub recipes: BTreeMap<String, NamespaceRecipeConfig>,
     /// Exact catalog identities: registered:<id> or desktop:<desktop-file-id>.
     pub applications: BTreeMap<String, String>,
@@ -128,4 +129,69 @@ pub fn valid_application_identity(identity: &str) -> bool {
                 .chars()
                 .any(|c| c.is_control() || c == '/' || c == '\\')
     })
+}
+
+/// Issuer authority comes only from trusted policy. A recipe name or
+/// executable path supplied by a client can never select an issuer.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct GrantPolicy {
+    pub independent: std::collections::BTreeSet<String>,
+    pub maximum: usize,
+    pub issuers: BTreeMap<String, IssuerPolicy>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IssuerPolicy {
+    pub maximum: usize,
+    pub lifetimes: BTreeMap<String, std::time::Duration>,
+}
+
+impl NamespacePolicyConfig {
+    pub fn validate_grants(&self) -> Result<(), &'static str> {
+        let grants = &self.grants;
+        if grants.maximum > 16 || grants.issuers.is_empty() != (grants.maximum == 0) {
+            return Err("independent grant capacity requires issuers and a limit of 1-16");
+        }
+        for name in &grants.independent {
+            let Some(recipe) = self.recipes.get(name) else {
+                return Err("missing independent recipe");
+            };
+            // Only the built-in observer has a closed endpoint set. Its
+            // screen-capture request bit confers no output transfer rights.
+            if recipe.profile != NamespaceRecipeProfile::Observer
+                || recipe.source.is_some()
+                || recipe.developer_launch
+                || !recipe.capture_outputs.is_empty()
+                || !recipe.publish.is_empty()
+                || recipe.request != [RecipePortalCapability::ScreenCapture]
+                || self.applications.values().any(|assigned| assigned == name)
+            {
+                return Err(
+                    "independent recipes require a dedicated built-in observer without transfer approval",
+                );
+            }
+        }
+        for (app, issuer) in &grants.issuers {
+            if self
+                .applications
+                .get(app)
+                .and_then(|name| self.recipes.get(name))
+                .is_none_or(|recipe| recipe.profile == NamespaceRecipeProfile::SharedX)
+                || issuer.maximum == 0
+                || issuer.maximum > grants.maximum
+                || issuer.lifetimes.is_empty()
+                || issuer.lifetimes.iter().any(|(name, lifetime)| {
+                    !grants.independent.contains(name)
+                        || lifetime.is_zero()
+                        || lifetime.as_secs() > u64::from(u32::MAX)
+                        || lifetime.subsec_nanos() != 0
+                })
+            {
+                return Err(
+                    "issuer requires an assigned application, explicit limits and independent recipes",
+                );
+            }
+        }
+        Ok(())
+    }
 }

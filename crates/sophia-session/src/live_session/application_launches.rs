@@ -39,6 +39,10 @@ pub(super) fn validate_configuration(
     factotum: bool,
     wm: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    policy.validate_grants()?;
+    if !policy.grants.issuers.is_empty() {
+        return Err("independent grant issuer requires the Session grant owner".into());
+    }
     if policy.recipes.is_empty() {
         return Ok(());
     }

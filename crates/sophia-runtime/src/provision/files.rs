@@ -1,11 +1,13 @@
+use super::{GrantRelay, Issuer, Recipient, Settlement, recipient::Peer};
 use super::{Instant, LIFETIME, LaunchCustody, OwnedFd, Request, UnixStream};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use sophia_9p::{
     ConnectionId,
     export::*,
     records::{Errno, OpenAccess, OpenFlags},
 };
+use sophia_protocol::provision::Outcome;
 use sophia_protocol::provision::{API, ATTACH};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Node {
@@ -14,6 +16,8 @@ pub(super) enum Node {
     Request,
     Ticket,
     Result,
+    Relay,
+    Rpc,
 }
 const FILES: [(&[u8], Node); 4] = [
     (b"api", Node::Api),
@@ -24,14 +28,16 @@ const FILES: [(&[u8], Node); 4] = [
 enum State {
     Empty,
     Requested { ticket: [u8; 32], request: Request },
-    Settled(&'static [u8]),
+    Settled(Vec<u8>),
 }
 
 pub(super) struct Provision {
     base: u64,
-    custody: LaunchCustody,
-    pid: OwnedFd,
-    transport: UnixStream,
+    peer: Arc<Peer>,
+    relay: Option<Box<dyn GrantRelay>>,
+    switched: bool,
+    attached: bool,
+    rpc_open: bool,
     deadline: Instant,
     state: State,
     result_read: bool,
@@ -46,40 +52,69 @@ impl Provision {
     ) -> Self {
         Self {
             base,
-            pid,
-            transport,
-            custody,
+            peer: Arc::new(Peer {
+                pid,
+                transport,
+                custody,
+            }),
+            relay: None,
+            switched: false,
+            attached: false,
+            rpc_open: false,
             deadline: Instant::now() + LIFETIME,
             state: State::Empty,
             result_read: false,
             ended: false,
         }
     }
-    pub(super) fn live(&self) -> bool {
-        if self.ended || Instant::now() >= self.deadline || !self.custody.is_live().unwrap_or(false)
-        {
-            return false;
-        }
-        let mut fds = [
-            PollFd::new(&self.pid, PollFlags::IN),
-            PollFd::new(&self.transport, PollFlags::RDHUP),
-        ];
-        poll(&mut fds, Some(&Timespec::default())) == Ok(0)
+    pub(super) fn granted(&self) -> bool {
+        self.relay.is_some()
     }
-    pub(super) fn settle(&mut self, which: &[u8; 32], operation: &Request) -> bool {
+    pub(super) fn live(&self) -> bool {
+        !self.ended
+            && self.peer.live()
+            && match self.relay.as_ref() {
+                Some(relay) => relay.live(),
+                None => Instant::now() < self.deadline,
+            }
+    }
+    pub(super) fn settle(
+        &mut self,
+        which: &[u8; 32],
+        operation: &Request,
+        issuer: &mut dyn Issuer,
+    ) -> bool {
         if !matches!(&self.state,State::Requested{ticket,request} if ticket==which && request==operation)
             || !self.live()
         {
             return false;
         }
-        // This slice has no grant allocator or live grant entries.
-        let result:&[u8]=match operation {
-            Request::Issue(_)=>br#"{"version":1,"status":"unavailable","grant":null,"directory":null,"lifetime":null,"grants":null}"#,
-            Request::Renew(_)|Request::Revoke(_)=>br#"{"version":1,"status":"unknown","grant":null,"directory":null,"lifetime":null,"grants":null}"#,
-            Request::List=>br#"{"version":1,"status":"done","grant":null,"directory":null,"lifetime":null,"grants":[]}"#,
-            Request::RevokeAll=>br#"{"version":1,"status":"done","grant":null,"directory":null,"lifetime":null,"grants":null}"#,
+        let result = issuer.settle(operation, Recipient::new(&self.peer), self.deadline);
+        if !self.live() {
+            self.ended = true;
+            return true;
+        }
+        let outcome = match result {
+            Settlement::Granted {
+                grant,
+                directory,
+                lifetime,
+                relay,
+            } if matches!(operation, Request::Issue(_)) && relay.live() => {
+                self.relay = Some(relay);
+                Outcome::Granted {
+                    grant,
+                    directory,
+                    lifetime,
+                }
+            }
+            Settlement::Granted { .. } | Settlement::Unavailable => Outcome::Unavailable,
+            Settlement::Denied => Outcome::Denied,
+            Settlement::Unknown => Outcome::Unknown,
+            Settlement::Done => Outcome::Done,
+            Settlement::List(entries) => Outcome::List(entries),
         };
-        self.state = State::Settled(result);
+        self.state = State::Settled(outcome.encode());
         self.deadline = Instant::now() + LIFETIME;
         true
     }
@@ -87,7 +122,7 @@ impl Provision {
         match (node, &self.state) {
             (Node::Api, _) => Ok(API),
             (Node::Ticket, State::Requested { ticket, .. }) => Ok(ticket),
-            (Node::Result, State::Settled(result)) => Ok(result),
+            (Node::Result, State::Settled(result)) => Ok(result.as_slice()),
             (Node::Ticket | Node::Result, _) => Err(Errno::EAGAIN),
             _ => Err(Errno::EACCES),
         }
@@ -97,13 +132,30 @@ impl Export for Provision {
     type Node = Node;
     type Handle = ();
     fn attach(&mut self, ctx: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
-        if ctx.aname != ATTACH || !self.live() {
-            return Err(Errno::EACCES);
+        if !self.live() {
+            return Err(Errno::ESTALE);
         }
+        let root = match ctx.aname {
+            ATTACH if !self.switched => Node::Root,
+            b"sophia-launch-relay-v1"
+                if self.granted() && ctx.uname.is_empty() && ctx.n_uname == u32::MAX =>
+            {
+                if self.attached && !self.switched {
+                    return Err(Errno(16));
+                }
+                self.switched = true;
+                Node::Relay
+            }
+            _ => return Err(Errno::EACCES),
+        };
+        self.attached = true;
         Ok(Attachment {
-            root: Node::Root,
+            root,
             epoch: Epoch(self.base),
         })
+    }
+    fn wire_reset(&mut self, _: ConnectionId) {
+        self.attached = false;
     }
     fn check(&mut self, a: &Access<'_, Node>) -> Result<(), Errno> {
         if a.epoch != Epoch(self.base) || !self.live() {
@@ -112,12 +164,20 @@ impl Export for Provision {
         Ok(())
     }
     fn last_fid_clunked(&mut self, _: ConnectionId) {
-        self.ended |= self.result_read;
+        self.attached = false;
+        self.ended |= self.result_read && !self.granted();
     }
     fn guard_read_delivery(&self, _: &Node) -> bool {
         true
     }
     fn lookup(&mut self, dir: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
+        if *dir == Node::Relay {
+            return match name {
+                WalkName::Child(b"rpc") => Ok(Node::Rpc),
+                WalkName::Parent => Ok(Node::Relay),
+                _ => Err(Errno::ENOENT),
+            };
+        }
         if *dir != Node::Root {
             return Err(Errno::ENOTDIR);
         }
@@ -132,7 +192,7 @@ impl Export for Provision {
     }
     fn describe(&self, node: &Node, _: Option<&()>) -> Entry {
         Entry {
-            kind: if *node == Node::Root {
+            kind: if matches!(node, Node::Root | Node::Relay) {
                 NodeKind::Directory
             } else {
                 NodeKind::File
@@ -140,7 +200,8 @@ impl Export for Provision {
             qid_path: self.base + *node as u64,
             qid_version: 0,
             permissions: match node {
-                Node::Root => 0o500,
+                Node::Root | Node::Relay => 0o500,
+                Node::Rpc => 0o600,
                 Node::Request => 0o200,
                 _ => 0o400,
             },
@@ -148,6 +209,19 @@ impl Export for Provision {
         }
     }
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<(), Errno> {
+        if *node == Node::Rpc {
+            if flags != OpenFlags(2) {
+                return Err(Errno::EACCES);
+            }
+            if self.rpc_open {
+                return Err(Errno(16));
+            }
+            self.rpc_open = true;
+            return Ok(());
+        }
+        if *node == Node::Relay {
+            return Err(Errno::EACCES);
+        }
         let access = if *node == Node::Request {
             OpenAccess::Write
         } else {
@@ -165,6 +239,13 @@ impl Export for Provision {
         offset: u64,
         count: u32,
     ) -> Result<ReadOutcome, Errno> {
+        if *node == Node::Rpc {
+            return self
+                .relay
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .read(offset, count);
+        }
         let bytes = self.bytes(*node)?;
         let i = usize::try_from(offset)
             .unwrap_or(usize::MAX)
@@ -176,6 +257,13 @@ impl Export for Provision {
         Ok(ReadOutcome::Ready(chunk))
     }
     fn write(&mut self, node: &Node, _: &mut (), offset: u64, data: &[u8]) -> Result<u32, Errno> {
+        if *node == Node::Rpc {
+            return self
+                .relay
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .write(offset, data);
+        }
         if *node != Node::Request {
             return Err(Errno::EACCES);
         }
@@ -214,5 +302,12 @@ impl Export for Provision {
             })
             .collect())
     }
-    fn release(&mut self, _: Node, _: Option<()>) {}
+    fn release(&mut self, node: Node, handle: Option<()>) {
+        if node == Node::Rpc && handle.is_some() {
+            self.rpc_open = false;
+            if let Some(relay) = &mut self.relay {
+                relay.release();
+            }
+        }
+    }
 }

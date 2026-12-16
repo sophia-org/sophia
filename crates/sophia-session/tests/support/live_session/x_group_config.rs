@@ -15,6 +15,7 @@ fn recipes_prepare_their_groups_and_only_selected_portal_participation() {
         capture_outputs: vec![],
     };
     let mut policy = NamespacePolicyConfig {
+        grants: Default::default(),
         recipes: BTreeMap::from([("browser".into(), recipe)]),
         applications: BTreeMap::from([("registered:browser".into(), "browser".into())]),
     };

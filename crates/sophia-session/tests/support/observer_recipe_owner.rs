@@ -10,6 +10,7 @@ fn observer_recipe_uses_private_inspection_and_refreshes_after_fencing() {
     config.inspection_access = sophia_config::DesktopInspectionAccess::Disabled;
     let mut snapshot = config.core_config_state.active().clone();
     snapshot.session.namespace_policy = NamespacePolicyConfig {
+        grants: Default::default(),
         recipes: BTreeMap::from([("observer".into(), NamespaceRecipeConfig {
             name: "observer".into(), profile: NamespaceRecipeProfile::Observer,
             source: None, request: vec![RecipePortalCapability::ScreenCapture], publish: vec![], developer_launch: false, capture_outputs: vec![],

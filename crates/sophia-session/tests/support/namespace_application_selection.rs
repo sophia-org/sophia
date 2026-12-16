@@ -19,6 +19,7 @@ mod protocol_lifetime;
 
 fn policy(profile: NamespaceRecipeProfile) -> NamespacePolicyConfig {
     NamespacePolicyConfig {
+        grants: Default::default(),
         recipes: BTreeMap::from([(
             "app".into(),
             NamespaceRecipeConfig {

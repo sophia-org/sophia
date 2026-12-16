@@ -329,6 +329,7 @@ fn native_catalog_cannot_discard_a_recipe_request_and_spawn_on_the_host() {
 
 fn private_policy() -> sophia_config::namespace_policy::NamespacePolicyConfig {
     sophia_config::namespace_policy::NamespacePolicyConfig {
+        grants: Default::default(),
         recipes: std::collections::BTreeMap::from([(
             "private".into(),
             sophia_config::namespace_policy::NamespaceRecipeConfig {

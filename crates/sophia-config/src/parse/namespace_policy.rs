@@ -2,18 +2,62 @@ use super::*;
 use crate::namespace_policy::*;
 
 pub(super) fn parse(node: &KdlNode) -> Result<NamespacePolicyConfig, ConfigParseError> {
-    exact_shape(node, 0, &[], true)?;
+    exact_shape(node, 0, &["grant-limit"], true)?;
     let body = children(node)?;
-    validate_root_names(body, &["recipe", "application"])?;
+    validate_root_names(body, &["recipe", "application", "issuer"])?;
     let mut policy = NamespacePolicyConfig::default();
+    policy.grants.maximum =
+        optional_integer_property_u64(node, "grant-limit", 1, 16)?.unwrap_or(0) as usize;
     for child in body.nodes() {
         match child.name().value() {
             "recipe" => {
                 let recipe = recipe(child)?;
+                if optional_bool_property(child, "independent", false)? {
+                    policy.grants.independent.insert(recipe.name.clone());
+                }
                 if policy.recipes.len() >= MAX_NAMESPACE_RECIPES
                     || policy.recipes.insert(recipe.name.clone(), recipe).is_some()
                 {
                     return schema_error("duplicate or excessive namespace recipes");
+                }
+            }
+            "issuer" => {
+                exact_shape(child, 1, &["maximum"], true)?;
+                let app = string_argument(child, 0, 1, 1032)?;
+                let Some(maximum) = optional_integer_property_u64(child, "maximum", 1, 16)? else {
+                    return schema_error("missing issuer maximum");
+                };
+                let permissions = children(child)?;
+                validate_root_names(permissions, &["issue"])?;
+                let mut lifetimes = std::collections::BTreeMap::new();
+                for rule in permissions.nodes() {
+                    exact_shape(rule, 1, &["seconds"], false)?;
+                    let name = string_argument(rule, 0, 1, 64)?;
+                    let Some(seconds) =
+                        optional_integer_property_u64(rule, "seconds", 1, u32::MAX.into())?
+                    else {
+                        return schema_error("missing grant lifetime");
+                    };
+                    if lifetimes.len() >= MAX_NAMESPACE_RECIPES
+                        || lifetimes
+                            .insert(name.into(), std::time::Duration::from_secs(seconds))
+                            .is_some()
+                    {
+                        return schema_error("duplicate or excessive issuer permissions");
+                    }
+                }
+                let issuer = IssuerPolicy {
+                    maximum: maximum as usize,
+                    lifetimes,
+                };
+                if policy.grants.issuers.len() >= MAX_NAMESPACE_APPLICATIONS
+                    || policy
+                        .grants
+                        .issuers
+                        .insert(app.to_owned(), issuer)
+                        .is_some()
+                {
+                    return schema_error("duplicate or excessive issuer assignments");
                 }
             }
             "application" => {
@@ -42,6 +86,9 @@ pub(super) fn parse(node: &KdlNode) -> Result<NamespacePolicyConfig, ConfigParse
     {
         return schema_error("namespace application names an unknown recipe");
     }
+    if let Err(reason) = policy.validate_grants() {
+        return schema_error(reason);
+    }
     Ok(policy)
 }
 
@@ -49,7 +96,13 @@ fn recipe(node: &KdlNode) -> Result<NamespaceRecipeConfig, ConfigParseError> {
     exact_shape(
         node,
         1,
-        &["profile", "group", "source", "developer-launch"],
+        &[
+            "profile",
+            "group",
+            "source",
+            "developer-launch",
+            "independent",
+        ],
         true,
     )?;
     let name = string_argument(node, 0, 1, 64)?.to_owned();

@@ -70,3 +70,64 @@ impl Request {
         Some((data[8..40].try_into().ok()?, request))
     }
 }
+
+/// Only issuer-scoped, live entries may be included in a list response.
+#[derive(serde::Serialize)]
+pub struct ListedGrant {
+    pub grant: NonZeroU64,
+    pub recipe: String,
+    pub lifetime: u64,
+}
+
+pub enum Outcome {
+    Denied,
+    Unknown,
+    Unavailable,
+    Done,
+    List(Vec<ListedGrant>),
+    Granted {
+        grant: NonZeroU64,
+        directory: String,
+        lifetime: u64,
+    },
+}
+
+impl Outcome {
+    pub fn encode(self) -> Vec<u8> {
+        #[derive(serde::Serialize)]
+        struct ResultRecord {
+            version: u32,
+            status: &'static str,
+            grant: Option<NonZeroU64>,
+            directory: Option<String>,
+            lifetime: Option<u64>,
+            grants: Option<Vec<ListedGrant>>,
+        }
+        let mut record = ResultRecord {
+            version: 1,
+            status: "done",
+            grant: None,
+            directory: None,
+            lifetime: None,
+            grants: None,
+        };
+        match self {
+            Self::Denied => record.status = "denied",
+            Self::Unknown => record.status = "unknown",
+            Self::Unavailable => record.status = "unavailable",
+            Self::Done => (),
+            Self::List(entries) => record.grants = Some(entries),
+            Self::Granted {
+                grant,
+                directory,
+                lifetime,
+            } => {
+                record.status = "granted";
+                record.grant = Some(grant);
+                record.directory = Some(directory);
+                record.lifetime = Some(lifetime);
+            }
+        }
+        serde_json::to_vec(&record).expect("provisioning result contains only strings and integers")
+    }
+}

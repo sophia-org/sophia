@@ -37,6 +37,7 @@ fn session_selects_recipe_owners_for_registered_and_desktop_launches() {
             capture_outputs: vec![],
         };
         let policy = NamespacePolicyConfig {
+            grants: Default::default(),
             recipes: BTreeMap::from([("app".into(), recipe)]),
             applications: BTreeMap::from([
                 ("registered:sample".into(), "app".into()),

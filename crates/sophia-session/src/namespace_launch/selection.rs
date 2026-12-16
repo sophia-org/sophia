@@ -15,6 +15,7 @@ pub struct ApplicationRecipeSet {
 }
 impl ApplicationRecipeSet {
     pub fn load(policy: &NamespacePolicyConfig, root: &Path) -> io::Result<Self> {
+        policy.validate_grants().map_err(io::Error::other)?;
         let recipes = policy
             .recipes
             .iter()

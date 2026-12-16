@@ -47,6 +47,9 @@ struct Fixture {
 const VIEW: Option<NonZeroU64> = NonZeroU64::new(7);
 impl Fixture {
     fn new() -> Self {
+        Self::with_issuer(None)
+    }
+    fn with_issuer(issuer_owner: Option<Box<dyn sophia_runtime::provision::Issuer>>) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let parent = std::env::temp_dir().join(format!(
             "provision-{}-{}",
@@ -104,7 +107,11 @@ impl Fixture {
         let mut b = [0];
         auth.read_exact(&mut b).unwrap();
         assert_eq!(b, *b"R");
-        let server = issuer.start(&mut supervisor).unwrap();
+        let server = match issuer_owner {
+            None => issuer.start(&mut supervisor),
+            Some(owner) => issuer.start_with(&mut supervisor, owner),
+        }
+        .unwrap();
         Self {
             server,
             auth,
@@ -294,4 +301,89 @@ fn file_and_issuer_requests_agree_on_each_operation() {
             assert!(Request::from_json(&serde_json::to_vec(&missing).unwrap()).is_none());
         }
     }
+}
+
+// Wire state only. The Session integration exercises the real Factotum relay.
+#[test]
+fn a_granted_transport_switches_once_and_never_reopens_provisioning() {
+    use sophia_9p::{Errno, ReadOutcome};
+    use sophia_protocol::provision::Request;
+    use sophia_runtime::provision::{GrantRelay, Issuer, Recipient, Settlement};
+    use std::sync::{Arc, atomic::AtomicBool};
+    struct Owner(Arc<AtomicBool>);
+    impl Issuer for Owner {
+        fn settle(&mut self, r: &Request, peer: Recipient, _: std::time::Instant) -> Settlement {
+            assert!(peer.live());
+            match r {
+                Request::Issue(name) if name == "inspect" => Settlement::Granted {
+                    grant: NonZeroU64::new(55).unwrap(),
+                    directory: "/view".into(),
+                    lifetime: 30,
+                    relay: Box::new(Owner(self.0.clone())),
+                },
+                Request::List => Settlement::List(Vec::new()),
+                _ => Settlement::Denied,
+            }
+        }
+    }
+    impl GrantRelay for Owner {
+        fn live(&self) -> bool {
+            self.0.load(Ordering::Acquire)
+        }
+        fn write(&mut self, _: u64, _: &[u8]) -> Result<u32, Errno> {
+            Err(Errno::EINVAL)
+        }
+        fn read(&mut self, _: u64, _: u32) -> Result<ReadOutcome, Errno> {
+            Ok(ReadOutcome::Ready(b"reply".to_vec()))
+        }
+        fn release(&mut self) {}
+    }
+    fn root(id: u32, name: &[u8]) -> Vec<u8> {
+        let mut b = id.to_le_bytes().to_vec();
+        b.extend(u32::MAX.to_le_bytes());
+        string(&mut b, b"");
+        string(&mut b, name);
+        b.extend(u32::MAX.to_le_bytes());
+        frame(104, 1, &b)
+    }
+    let live = Arc::new(AtomicBool::new(true));
+    let mut f = Fixture::with_issuer(Some(Box::new(Owner(live.clone()))));
+    let mut s = f.connect();
+    let relay = b"sophia-launch-relay-v1";
+    assert_eq!(errno(&f.rpc(&mut s, &root(4, relay))), 13);
+    assert_eq!(
+        f.request(
+            &mut s,
+            br#"{"version":1,"operation":"issue","recipe":"inspect","grant":null}"#
+        )[4],
+        119
+    );
+    let t = f.rpc(&mut s, &read(5, 2, 0, 32));
+    let mut p = 1u32.to_le_bytes().to_vec();
+    p.extend(1u32.to_le_bytes());
+    p.extend(&t[11..]);
+    p.extend(0u64.to_le_bytes());
+    p.extend(b"inspect");
+    f.packet(&p);
+    let result = f.rpc(&mut s, &read(6, 3, 0, 512));
+    let r: serde_json::Value = serde_json::from_slice(&result[11..]).unwrap();
+    assert_eq!(r["grant"], 55);
+    assert_eq!(errno(&f.rpc(&mut s, &root(4, relay))), 16);
+    let _other: Vec<_> = (0..8).map(|_| f.list()).collect();
+    assert_eq!(f.server.connections(), 9);
+    for id in [1, 2, 3, 0] {
+        assert_eq!(f.rpc(&mut s, &clunk(2, id))[4], 121);
+    }
+    for _ in 0..2 {
+        assert_eq!(f.rpc(&mut s, &root(0, relay))[4], 105);
+        assert_eq!(f.rpc(&mut s, &walk(3, 1, b"rpc"))[4], 111);
+        assert_eq!(f.rpc(&mut s, &open(4, 1, 2))[4], 13);
+        assert_eq!(&f.rpc(&mut s, &read(5, 1, 0, 8))[11..], b"reply");
+        assert_eq!(f.rpc(&mut s, &version())[4], 101);
+        assert_eq!(errno(&f.rpc(&mut s, &root(0, b"sophia-provision-v1"))), 13);
+    }
+    live.store(false, Ordering::Release);
+    f.turn();
+    assert_eq!(s.read(&mut [0]).unwrap(), 0);
+    assert_eq!(f.server.connections(), 8);
 }

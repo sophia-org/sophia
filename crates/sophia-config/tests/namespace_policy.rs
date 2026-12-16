@@ -179,3 +179,64 @@ fn recipe_and_identity_counts_are_bounded_and_reload_requires_restart() {
     assert!(CoreConfigDelta::between(&default, &config).restart_required);
     assert!(!CoreConfigDelta::between(&config, &config).restart_required);
 }
+
+#[test]
+fn independent_observers_require_explicit_bounded_issuer_policy() {
+    let source = r#"schema 2
+session {
+    namespace-policy grant-limit=8 {
+        application "registered:terminal" recipe="terminal"
+        issuer "registered:terminal" maximum=3 {
+            issue "inspect" seconds=120
+        }
+        recipe "terminal" profile="confined-x" group=7
+        recipe "inspect" profile="observer" independent=#true
+    }
+}
+"#;
+    let read = |s: &str| parse_core_config(s.as_bytes(), ConfigGeneration::INITIAL);
+    let configured = read(source).unwrap();
+    let policy = &configured.session.namespace_policy;
+    assert_eq!(policy.grants.maximum, 8);
+    let issuer = &policy.grants.issuers["registered:terminal"];
+    assert_eq!(issuer.maximum, 3);
+    assert_eq!(issuer.lifetimes["inspect"].as_secs(), 120);
+    let ordinary = parse(r#"recipe "terminal" profile="confined-x" group=7"#).unwrap();
+    assert_eq!(
+        ordinary.session.namespace_policy.grants,
+        GrantPolicy::default()
+    );
+    assert!(
+        CoreConfigDelta::between(&configured, &read(&source.replace("120", "90")).unwrap())
+            .restart_required
+    );
+    for (from, to) in [
+        (r#"profile="confined-x" group=7"#, r#"profile="shared-x""#),
+        ("grant-limit=8", ""),
+        ("grant-limit=8", "grant-limit=17"),
+        ("maximum=3", ""),
+        ("maximum=3", "maximum=9"),
+        ("seconds=120", ""),
+        ("seconds=120", "seconds=0"),
+        ("seconds=120", "seconds=120; issue \"inspect\" seconds=5"),
+        ("independent=#true", ""),
+        ("profile=\"observer\"", "profile=\"shared-x\""),
+        (
+            "independent=#true",
+            "independent=#true developer-launch=#true",
+        ),
+        ("independent=#true", "independent=#true source=\"foreign\""),
+        (
+            "independent=#true",
+            "independent=#true { capture-output \"DP-1\"; }",
+        ),
+        ("recipe=\"terminal\"", "recipe=\"inspect\""),
+        (
+            "issuer \"registered:terminal\"",
+            "issuer \"registered:other\"",
+        ),
+        ("issue \"inspect\"", "issue \"unknown\""),
+    ] {
+        assert!(read(&source.replace(from, to)).is_err(), "{from} -> {to}");
+    }
+}

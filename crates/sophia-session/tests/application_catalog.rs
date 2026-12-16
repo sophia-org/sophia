@@ -297,6 +297,7 @@ fn stable_identity_is_not_label_slot_or_locale_and_publication_is_atomic() {
 fn recipient_policy(identities: &[&str]) -> sophia_config::namespace_policy::NamespacePolicyConfig {
     use sophia_config::namespace_policy::*;
     NamespacePolicyConfig {
+        grants: Default::default(),
         recipes: std::collections::BTreeMap::from([(
             "private".into(),
             NamespaceRecipeConfig {
