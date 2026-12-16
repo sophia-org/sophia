@@ -462,9 +462,8 @@ impl LiveProductionNativeScanout {
                 placement,
             );
             let group = self.heads[index].group;
-            // This blocks until the kernel applies it. Measured rather than
-            // argued: the gate above is only worth its complexity if what it
-            // still admits costs approximately nothing.
+            // Measure time spent on the owner thread. Fence completion
+            // is observed separately by the native completion pump.
             let commit_started = Instant::now();
             let device = self.groups[group].session.cursor_commit_device();
             // Mirrored outputs retain cohort ordering. Only independent

@@ -345,6 +345,32 @@ fn cursor_fence_coalesces_and_keeps_primary_and_sibling_independent() {
 }
 
 #[test]
+fn topology_waits_for_the_owner_to_settle_a_signaled_cursor_fence() {
+    use std::io::Write;
+    let mut head = native_head_fixture::head(
+        1,
+        1,
+        LibdrmNativePlaneFormatCapabilities::parse(201, 0, &[]),
+    );
+    let blocker = |head: &LiveProductionNativeHead| {
+        topology::heads_quiescence_blocker::<crate::RealAtomicScanoutRenderDeviceDiscovery>(
+            std::slice::from_ref(head),
+            &[],
+        )
+    };
+    assert_eq!(blocker(&head), None);
+    let (fd, mut kernel) = UnixStream::pair().unwrap();
+    let card = CursorCard(Some(Ok(Some(fd.into()))).into());
+    submit_cursor(&card, &mut head).unwrap();
+    assert_eq!(blocker(&head), Some("cursor_fence"));
+    kernel.write_all(&[1]).unwrap();
+    assert!(head.cursor_flight.as_ref().unwrap().ready().unwrap());
+    assert_eq!(blocker(&head), Some("cursor_fence"));
+    head.cursor_flight = None;
+    assert_eq!(blocker(&head), None);
+}
+
+#[test]
 fn cursor_fence_refusals_missing_descriptor_and_timeout_do_not_grant_completion() {
     use LibdrmNativeAtomicCommitSubmitStatus as Status;
     let mut head = native_head_fixture::head(
