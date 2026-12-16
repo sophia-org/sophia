@@ -231,6 +231,23 @@ cannot isolate the cost of any one change. See
    explicit `--frame-history=off`. Ordinary desktop sessions already
    skip the four panel records. Keep full and flight available.
 
+**December 15, separate comparisons ready.** Run
+`~/.local/state/t331/split-hw-ws5ezoex/start` from SSH on the same boot
+with the desktop logged out. The six blocks rotate all orders of the
+matched control, cursor fence alone and producer pacing alone. Only
+the cursor arm changes Session to `1c0dd2060`. Only the pacing arm
+changes the reference peer from `9a5981b` to `9272d69`. Both peers use
+SDK `7760c34` and the same build recipe. Compare within these blocks.
+The earlier hardware control used a different dependency build.
+
+In the previous six control runs all 12,000 measured sleep deadlines
+had passed by at least 1,934 µs before the next pacing call. CPU savings
+remain unmeasured on hardware. Two virtual dual-output runs with the
+cursor build passed lock, unlock and subsequent output loss and return.
+One included scripted motion. Both used legacy cursor updates. The
+Radeon fence still needs separate lifetime and B6 review before
+promotion. See `~/.local/state/t331/t344-split-iljdw2x5/RESULT.md`.
+
 **December 15, dispatch and pacing.** Across all seven late hardware
 terminals, the peer logged resource acceptance only 5–7 µs before the
 terminal. The producer clock showed no advance at the samples inside
@@ -288,8 +305,8 @@ before allowing resource reuse. Evidence is in
 lets an independent cursor-only commit on a multi-card desktop return
 with a CRTC fence. The head holds its placement and storage until the
 fence signals. The other card can continue serving panel feedback.
-The bounded model checked 295 states. The guest has only one card.
-The two-monitor cause and the effect of the fence remain open.
+The bounded model checked 295 states. The original CPU guest had one
+card. The physical motion result below measures the two-card effect.
 
 Eight four-way guest blocks compared the original CPU peer, skipping
 expired sleeps (`9272d69`), batching the submission and events read
@@ -319,9 +336,9 @@ measures elapsed call time under motion. CPU per frame remains open.
 
 The first timing block lost the candidate producer journal because
 its wrapper still matched the control executable. Preserve that block
-outside the comparison. The repaired package verifies the prior motion
-and shade checkpoints, then runs all six timing blocks on the same boot.
-Use `~/.local/state/t331/cursor-time-e34bxozh/start`. See
+outside the comparison. The repaired package verified the prior motion
+and shade checkpoints and completed six fresh timing blocks on the same
+boot. See the comparison above and
 `~/.local/state/t331/cursor-repair-9GzxjKik/RESULT.md`.
 
 **Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
