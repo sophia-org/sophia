@@ -194,6 +194,51 @@ checks and the termination deadline.
 
 #### Immediate critical path for the compositor gap
 
+**December 16, producer round awaiting hardware.** Finish the producer
+comparison, record a ship or park decision, then return to the
+[native 9P plan](jsschoen-converge-public-roles-on-one-9p-core.md) at t324.
+The last paired hardware comparison with niri below isolated a producer
+gap of 24.88 µs/frame. The compositor interval included zero.
+
+| Single-output guest, eight blocks | Session | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Original | 269.90 | 61.23 | 331.13 |
+| Deferred preparation receipts | 268.81 | 58.98 | 327.79 |
+| Fewer empty SDK polls | 267.39 | 55.93 | 323.32 |
+| Both | 267.08 | 52.21 | 319.30 |
+
+The two changes saved 9.01 producer µs/frame (paired 95% interval
+6.73 to 11.29) and 11.83 combined (3.08 to 20.59). Mean terminal
+p99 rose 0.88 µs. All 32 runs completed 2,120 presentations and
+2,119 predecessor releases each with no missed refreshes. These are
+virtual measurements of the CPU reference workload. They cannot
+price the installed Lom panel or predict the remaining hardware gap.
+
+Rust SDK candidate `dc7c3b5` polls on dispatch entry, then arms and
+checks the mapped queues before polling again. The reference peer
+`b804481` derives the preparation receipt from the retained offer.
+In matched mode an interruption before the drain can lose both.
+Neither candidate changes pacing, Session custody checks or verified
+pins. Keep the two effects separate when reporting gains.
+
+For SDK or journal changes, run the mapped owner receipt test for
+revisions 10 and 13 and the guest work check in
+`tools/sft-bar/tests/producer_budget.rs` in the reference repository.
+In separate traces empty reads fell from ten to three per frame and
+timed preparation writes from one to zero. The check rejected both
+partial changes and a control. A trace also caught a misbuilt control
+during packaging. Verify both release binaries by hash and work counts.
+
+The hardware package uses the same fenced Session on both Sophia arms,
+history off, two held-shade checks and six balanced blocks with niri.
+Require strict refresh and release checks, positive paired combined
+savings at 95% confidence, lower mean producer CPU and no more than
+50 µs added to either mean p99. Track the 350 µs/frame combined target
+separately. Preserve full and flight for diagnosis. Review SDK parity
+and pin changes before adoption. Keep the existing builds on a failed
+screen. See `~/.local/state/t331/producer-guard-EkQ95owq/RESULT.md`
+and `~/.local/state/t331/pg-hw-usok_4p8/`.
+
 **December 16, separate hardware comparisons.** Keep the control
 producer. The cursor fence merged for responsiveness in `351054b24`.
 All 18 history-off runs passed the strict refresh and release checks.
@@ -235,10 +280,8 @@ rose 16.33 µs. The median terminal interval remained 16,667 µs in
 every run. See `~/.local/state/t331/split-hw-ws5ezoex/review/RESULT.md`
 and `~/.local/state/t331/t344-split-iljdw2x5/RESULT.md`.
 
-Next isolate empty SDK notification reads from producer journal writes
-in the guest. Preserve serial feedback, disconnect detection, credit
-and predecessor releases. Keep the held shades, strict refresh checks
-and paired CPU and latency gates. Bounded timings still require
+Preserve serial feedback, disconnect detection, credit and predecessor
+releases. Bounded timings still require
 explicit `--frame-history=off`. Ordinary desktop sessions already
 skip the four panel records. Keep full and flight available.
 
