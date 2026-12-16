@@ -255,3 +255,74 @@ fn a_pending_socket_read_and_its_fid_survive_ring_cutover() {
         assert_eq!(server.connection_count(), 0);
     }
 }
+
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[test]
+fn mapped_flush_cancels_a_socket_read_and_full_output_does_not_block_a_second_client() {
+    use sophia_ring_transport::{Local, Notification, RingStream};
+    let (mut server, mut client, socket) = opened();
+    let id = sophia_9p::ConnectionId(1);
+    for request in [twalk(5, 0, 2, &[b"info"]), tlopen(6, 2, 0)] {
+        client.write_all(&request).unwrap();
+        turn(&mut server);
+        reply(&mut client);
+    }
+    client.write_all(&tread(7, 1, 0, 64)).unwrap();
+    turn(&mut server);
+    server.export_mut().barrier_next_info = true;
+    client.write_all(&tread(8, 2, 0, 1)).unwrap();
+    turn(&mut server);
+    assert_eq!(reply(&mut client).tag, 8);
+    assert!(server.barrier_output_drained(id).unwrap());
+    let (a, af) = Local::create().unwrap();
+    let (b, bf) = Local::create().unwrap();
+    let mode = Notification::WaitingPeer;
+    let host = RingStream::new(a.connect(&bf).unwrap(), socket, mode).unwrap();
+    let mut peer = RingStream::new(b.connect(&af).unwrap(), client, mode).unwrap();
+    server.install_ring_after_barrier(id, host).unwrap();
+    server.export_mut().barrier_draining = false;
+    let clunk = tclunk(9, 2);
+    peer.write_all(&clunk[..3]).unwrap();
+    turn(&mut server);
+    assert!(!peer.prepare_wait(true, false).unwrap());
+    peer.write_all(&clunk[3..]).unwrap();
+    turn(&mut server);
+    assert_eq!(reply(&mut peer).tag, 9);
+    peer.write_all(&tflush(10, 7)).unwrap();
+    turn(&mut server);
+    assert_eq!(reply(&mut peer).kind, 109);
+    server.export().push_event(b"after flush");
+    server.wake().wake();
+    turn(&mut server);
+    assert!(!peer.prepare_wait(true, false).unwrap());
+    assert_eq!(server.export().state().events.len(), 1);
+
+    // Separate turns force one fragment per reply. The seventeenth reply
+    // cannot fit until the slow peer returns credit.
+    for tag in 11..28 {
+        peer.write_all(&tgetattr(tag, 0)).unwrap();
+        turn(&mut server);
+    }
+    let (mut other, host) = UnixStream::pair().unwrap();
+    other
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    server.adopt(host).map_err(|err| err.error).unwrap();
+    other
+        .write_all(&tversion(NOTAG, 8192, b"9P2000.L"))
+        .unwrap();
+    turn(&mut server);
+    assert_eq!(reply(&mut other).version().0, 8192);
+    for tag in 11..27 {
+        assert_eq!(reply(&mut peer).tag, tag);
+    }
+    assert!(!peer.prepare_wait(true, false).unwrap());
+    turn(&mut server);
+    assert_eq!(reply(&mut peer).tag, 27);
+    assert!(!peer.prepare_wait(true, false).unwrap());
+}

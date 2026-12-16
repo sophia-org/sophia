@@ -4,16 +4,15 @@
 
 use crate::records::{Attr, Errno, Fid, OpenFlags, Qid, QidKind, Reply, Request, Tag};
 
-/// size[4] type[1] tag[2].
+/// Each frame begins with `size[4] type[1] tag[2]`.
 pub const HEADER: usize = 7;
-/// What an `Rread` or `Rreaddir` adds to its data: size[4] type[1] tag[2]
-/// count[4].
+/// An `Rread` or `Rreaddir` prefixes the data with `size[4] type[1] tag[2] count[4]`.
 pub const READ_OVERHEAD: u32 = 11;
-/// The I/O header Linux reserves in an `iounit`: size[4] type[1] tag[2]
-/// fid[4] offset[8] count[4], plus one.
+/// Linux reserves space in an `iounit` for the I/O header
+/// `size[4] type[1] tag[2] fid[4] offset[8] count[4]` plus one byte.
 pub const IO_HEADER: u32 = 24;
-/// An `Rreaddir` entry without its name: qid[13] offset[8] type[1] and the
-/// name's length[2].
+/// Each `Rreaddir` entry starts with `qid[13] offset[8] type[1]` and the
+/// name's `length[2]`.
 pub const DIRENT_FIXED: usize = 24;
 /// Linux `d_type` values for a directory and a regular file.
 const DT_DIR: u8 = 4;
@@ -202,9 +201,9 @@ fn put_string(out: &mut Vec<u8>, value: &[u8]) -> Result<(), Unframeable> {
     Ok(())
 }
 
-/// One `Rreaddir` entry: qid[13] offset[8] type[1] name[s]. `offset` is the
-/// cookie that resumes after this entry; `type` is the Linux `d_type` the
-/// v9fs client hands to `getdents`.
+/// Write one `Rreaddir` entry as `qid[13] offset[8] type[1] name[s]`.
+/// The `offset` cookie resumes after this entry. The `type` field carries
+/// the Linux `d_type` the v9fs client hands to `getdents`.
 pub fn put_dirent(
     out: &mut Vec<u8>,
     qid: &Qid,
@@ -235,9 +234,9 @@ fn put_qid(out: &mut Vec<u8>, qid: &Qid) {
     out.extend_from_slice(&qid.path.to_le_bytes());
 }
 
-/// valid[8] qid[13] mode[4] uid[4] gid[4] nlink[8] rdev[8] size[8]
-/// blksize[8] blocks[8], four timestamps of sec[8] nsec[8], gen[8] and
-/// data_version[8]. Only the fields `valid` names are meaningful.
+/// `valid[8] qid[13] mode[4] uid[4] gid[4] nlink[8] rdev[8] size[8]`,
+/// `blksize[8] blocks[8]`, four timestamps of `sec[8] nsec[8]`, `gen[8]` and
+/// `data_version[8]`. Only the fields `valid` names are meaningful.
 fn put_attr(out: &mut Vec<u8>, attr: &Attr) {
     out.extend_from_slice(&attr.valid.to_le_bytes());
     put_qid(out, &attr.qid);
