@@ -1316,3 +1316,70 @@ or extra periodic host wake source while idle. Compare with the existing
 20 ms checks and allow two extra voluntary switches across both workers
 per half second on the upper bound. Any failure or inconclusive bound
 holds rollout. No physical claim follows from this comparison.
+
+## First observer costs, December 16
+
+The [registered comparison](#observer-comparison-registration-december-16)
+at `b12d92920` failed. The same provision peers used the expected path
+on every run, and both clients used less CPU on continuous reads.
+The role workers spent more than the clients saved. Values below are
+means across ten pairs with the paired 95% interval for ring minus
+socket. CPU includes the client and the inspection and portal workers.
+
+| SDK and workload | Socket | Ring | Difference interval |
+| --- | ---: | ---: | ---: |
+| Rust setup CPU, µs | 109.71 | 631.78 | 473.99 to 570.15 |
+| C setup CPU, µs | 106.96 | 720.06 | 553.09 to 673.10 |
+| Rust burst CPU, µs/read | 20.17 | 24.79 | 4.11 to 5.12 |
+| C burst CPU, µs/read | 22.12 | 23.93 | 0.04 to 3.58 |
+| Rust continuous CPU, µs/read | 19.70 | 22.67 | 2.51 to 3.45 |
+| C continuous CPU, µs/read | 21.33 | 21.78 | −0.33 to 1.22 |
+| Rust continuous reads/s | 73,296 | 56,646 | −18,196 to −15,104 |
+| C continuous reads/s | 64,263 | 56,174 | −10,588 to −5,590 |
+| Rust delayed CPU, µs/read | 21.91 | 37.71 | 14.83 to 16.78 |
+| C delayed CPU, µs/read | 21.92 | 38.40 | 15.45 to 17.50 |
+
+Neither SDK established the 5% CPU limit on any repeated workload.
+Both missed continuous throughput. Rust burst throughput was inconclusive.
+Both met the wall, latency, progress, idle switch and memory limits.
+The two workers made 52 voluntary switches in each quiet sample,
+including the sampling pause. Each client slept once. Idle worker
+CPU still rose by 225 µs for Rust and 278 µs for C per sample.
+
+Separate traces show 256 wake-pipe writes for 128 delayed Rust reads
+and 254 for C, against 128 each on the socket. After the outer wait
+on the socket bell, the inner wait could see the ready queue, select
+the local eventfd and leave the bell readable. A second visit then
+repeated custody checks. The listener also attempted to accept a side
+channel on every visit, including idle deadlines.
+
+Receipts live on crunch in
+`~/.local/state/sophia/development-evidence/t351-cost-AA1aDsyk/`.
+`build.py` extends each pinned SDK fixture outside the source trees.
+`build3.log` identifies the four binaries. The builds used Rust 1.96.1
+in both checkouts and GCC 14.2.1. The nightly version in `env.log`
+is the default outside those checkouts. Each `timed-*.json` records
+the selected path, client timings and counters, worker samples and
+memory. `report.py timed` gives the means, intervals and scaled tests
+in `report.log`. Times in the raw files are nanoseconds. The 15 ms
+pause before each phase lets the parent sample the two role workers
+before client timing starts. Worker costs include that pause and may
+include other activity in those workers. Voluntary switches approximate
+wakeups. There was no kernel scheduler trace. `calls.log` counts calls
+by start time from separate raw-argument strace runs.
+
+The first sampler stopped on a third thread with a similar name.
+The validation run exposed a three-second wait when the disposable C
+peer polled before checking a buffered reply. The corrected peer
+checks the completion queue first. Neither validation attempt entered
+the ten pairs. The first trace exceeded the sampler's start margin.
+The diagnostic rerun uses only the client's timestamp boundaries.
+No timed pair was removed. `SHA256SUMS` covers these files.
+
+### Repeat rule
+
+Repeat the complete comparison with a nonblocking visit on the active
+observer ring and accept the side channel only on readiness. Use the
+same clients, fresh socket controls, ordering, sample sizes, workloads
+and limits. Check whether the extra delayed-reader visits disappear
+in the separate traces. Keep all authority checks and the 20 ms wait.
