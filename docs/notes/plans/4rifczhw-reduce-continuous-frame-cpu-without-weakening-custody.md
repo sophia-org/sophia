@@ -194,6 +194,44 @@ checks and the termination deadline.
 
 #### Immediate critical path for the compositor gap
 
+**December 16, separate hardware comparisons.** Keep the control.
+All 18 history-off runs passed the strict refresh and release checks.
+Each change met both 50 µs latency guards. Neither established a CPU
+saving. These are means in µs per presented frame across six blocks.
+
+| Build | Compositor | Reference producer | Combined |
+| --- | ---: | ---: | ---: |
+| Matched control | 282.30 | 62.41 | 344.70 |
+| Cursor fence alone | 283.18 | 62.58 | 345.75 |
+| Skip expired sleeps alone | 282.86 | 57.37 | 340.23 |
+
+Only the cursor arm changed Session from `f6810822d` to `1c0dd2060`.
+Only the pacing arm changed the reference peer from `9a5981b` to
+`9272d69`. Both peers used SDK `7760c34` and the same build recipe.
+The previous comparison with niri used a different producer build.
+
+Keep the fence under review for responsiveness. Its combined CPU
+change was +1.05 µs/frame (paired 95% interval −22.71 to +24.81).
+The earlier motion check cut Radeon ioctl p99 from 9,109 to 20 µs and
+strict failures from 241 to zero. Both virtual lock and output-cycle
+tests used legacy cursor updates. Check asset replacement, last use,
+teardown and B6 on the fence path before promotion.
+
+Park the standalone sleep change. Estimated savings were 5.04 producer
+µs/frame (−4.55 to +14.62) and 4.47 combined (−20.11 to +29.06).
+All 36,000 measured deadlines had expired. Pacing moved mean fill start
+from 21.43 to 5.65 µs after the previous terminal. Fill-to-terminal p99
+rose 16.33 µs. The median terminal interval remained 16,667 µs in
+every run. See `~/.local/state/t331/split-hw-ws5ezoex/review/RESULT.md`
+and `~/.local/state/t331/t344-split-iljdw2x5/RESULT.md`.
+
+Next isolate empty SDK notification reads from producer journal writes
+in the guest. Preserve serial feedback, disconnect detection, credit
+and predecessor releases. Keep the held shades, strict refresh checks
+and paired CPU and latency gates. Bounded timings still require
+explicit `--frame-history=off`. Ordinary desktop sessions already
+skip the four panel records. Keep full and flight available.
+
 **December 15, six fresh hardware blocks.** The history-off control
 `f6810822d` has the same crate sources as master at `3e9039740`.
 It met the 350 µs/frame combined target on this two-monitor CPU panel.
@@ -219,35 +257,6 @@ wire readiness per refresh between interior snapshots. The comparison
 cannot isolate the cost of any one change. See
 `~/.local/state/t331/cursor-time-e34bxozh/review/RESULT.md`.
 
-1. Evaluate the cursor fix separately for responsiveness with the
-   control producer. Check idle cost, movement during presentation,
-   lock, asset replacement, teardown and B6 before promotion.
-2. Focus CPU work on the reference producer. Isolate skipping expired
-   sleeps, keeping the host, SDK and build recipe fixed. Account for
-   wake and journal costs separately. Preserve serial feedback,
-   disconnect detection, credit and predecessor releases.
-3. Keep both shade checks, strict refresh association and paired
-   combined CPU and latency gates. Bounded timings still require
-   explicit `--frame-history=off`. Ordinary desktop sessions already
-   skip the four panel records. Keep full and flight available.
-
-**December 15, separate comparisons ready.** Run
-`~/.local/state/t331/split-hw-ws5ezoex/start` from SSH on the same boot
-with the desktop logged out. The six blocks rotate all orders of the
-matched control, cursor fence alone and producer pacing alone. Only
-the cursor arm changes Session to `1c0dd2060`. Only the pacing arm
-changes the reference peer from `9a5981b` to `9272d69`. Both peers use
-SDK `7760c34` and the same build recipe. Compare within these blocks.
-The earlier hardware control used a different dependency build.
-
-In the previous six control runs all 12,000 measured sleep deadlines
-had passed by at least 1,934 µs before the next pacing call. CPU savings
-remain unmeasured on hardware. Two virtual dual-output runs with the
-cursor build passed lock, unlock and subsequent output loss and return.
-One included scripted motion. Both used legacy cursor updates. The
-Radeon fence still needs separate lifetime and B6 review before
-promotion. See `~/.local/state/t331/t344-split-iljdw2x5/RESULT.md`.
-
 **December 15, dispatch and pacing.** Across all seven late hardware
 terminals, the peer logged resource acceptance only 5–7 µs before the
 terminal. The producer clock showed no advance at the samples inside
@@ -264,8 +273,8 @@ already passed by at least 2.70 ms. Benchmark branch
 replay removed 2,000 such calls and preserved the future wait. Two
 guest pairs saved 7.68 and 2.12 combined µs/frame, with p99 up 1 and
 5 µs. All four boots met cadence and release checks. Keep this benchmark
-change separate from production. It has no physical frame price and
-does not explain a late terminal on the preceding frame. See
+change separate from production. It does not explain a late terminal
+on the preceding frame. See
 `~/.local/state/t331/feedback-dispatch-sZKiB7jA/RESULT.md`.
 
 **December 15, mapped requests.** The Rust SDK experiment at
