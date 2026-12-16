@@ -133,10 +133,12 @@ impl Subscription {
 }
 
 pub struct Server<E: Export> {
-    export: E,
     limits: Limits,
     listener: Option<UnixListener>,
     slots: Vec<Slot<E>>,
+    // Drop every mapped endpoint before the export releases its admission
+    // charge, including when a caller drops the server on an I/O error.
+    export: E,
     reader: OwnedFd,
     wake: Wake,
     next_id: u64,

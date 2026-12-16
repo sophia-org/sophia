@@ -17,6 +17,14 @@ mod authenticated;
 #[path = "inspection_output_status.rs"]
 mod output_status;
 
+#[cfg(all(
+    feature = "panel-control-ring",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "inspection_transport.rs"]
+mod transport;
+
 fn value() -> InspectionSnapshot {
     InspectionSnapshot {
         session_generation: 2,
