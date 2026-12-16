@@ -194,7 +194,8 @@ checks and the termination deadline.
 
 #### Immediate critical path for the compositor gap
 
-**December 16, separate hardware comparisons.** Keep the control.
+**December 16, separate hardware comparisons.** Keep the control
+producer. The cursor fence merged for responsiveness in `351054b24`.
 All 18 history-off runs passed the strict refresh and release checks.
 Each change met both 50 µs latency guards. Neither established a CPU
 saving. These are means in µs per presented frame across six blocks.
@@ -210,12 +211,21 @@ Only the pacing arm changed the reference peer from `9a5981b` to
 `9272d69`. Both peers used SDK `7760c34` and the same build recipe.
 The previous comparison with niri used a different producer build.
 
-Keep the fence under review for responsiveness. Its combined CPU
-change was +1.05 µs/frame (paired 95% interval −22.71 to +24.81).
+The fence changed combined CPU by +1.05 µs/frame (paired 95% interval
+−22.71 to +24.81).
 The earlier motion check cut Radeon ioctl p99 from 9,109 to 20 µs and
-strict failures from 241 to zero. Both virtual lock and output-cycle
-tests used legacy cursor updates. Check asset replacement, last use,
-teardown and B6 on the fence path before promotion.
+strict failures from 241 to zero. Asset replacement and fallback wait
+for all cursor fences. Topology and retirement still refuse a pending
+flight. Session retains its caller-fresh launch custody checks (B6).
+The virtual lock and output-cycle tests used legacy cursor updates.
+Physical disconnect and seat loss during a pending fence remain untested.
+
+The new topology test at `6c73b457f` covers a signaled fence that the
+owner has yet to process. The backend and Session suites passed 3,088
+tests. The first workspace run failed an unchanged 9P split-write path
+count. All eight isolated reruns passed, then the full workspace passed
+6,722 tests. The cause remains unconfirmed. See
+`~/.local/state/t331/cursor-merge-75KUZNOs/REVIEW.md`.
 
 Park the standalone sleep change. Estimated savings were 5.04 producer
 µs/frame (−4.55 to +14.62) and 4.47 combined (−20.11 to +29.06).
