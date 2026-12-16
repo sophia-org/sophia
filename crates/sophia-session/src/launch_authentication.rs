@@ -17,6 +17,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod custody;
+pub(crate) mod grants;
 pub use custody::{Authority, WorkerAuthority};
 mod coordinator;
 mod readiness;
@@ -97,6 +98,7 @@ pub struct LaunchBook {
     initializing: Option<Ticket>,
     initialized: bool,
     next: u64,
+    pool: Option<grants::Pool>,
     records: Vec<Record>,
 }
 
@@ -127,6 +129,7 @@ impl LaunchBook {
             initializing,
             initialized: false,
             next,
+            pool: None,
             records: Vec::with_capacity(MAX_DELEGATIONS),
         })
     }
@@ -160,6 +163,24 @@ impl LaunchBook {
         now: Instant,
         deadline: Instant,
     ) -> Result<LaunchId, Error> {
+        Ok(self
+            .reserve_kind(policy, audiences, now, deadline, false)?
+            .0)
+    }
+    fn reserve_kind(
+        &mut self,
+        policy: LaunchPolicy,
+        audiences: Audiences,
+        now: Instant,
+        deadline: Instant,
+        issuer: bool,
+    ) -> Result<
+        (
+            LaunchId,
+            Option<sophia_runtime::provision::IssuerReservation>,
+        ),
+        Error,
+    > {
         if !self.ready() {
             return Err(Error::NotReady);
         }
@@ -171,11 +192,18 @@ impl LaunchBook {
         {
             return Err(Error::Invalid);
         }
-        if self.records.len() >= MAX_DELEGATIONS {
+        if self.records.len() >= MAX_DELEGATIONS - self.pool.as_ref().map_or(0, |pool| pool.maximum)
+        {
             return Err(Error::Capacity);
         }
-        let generation = self.next;
-        self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        let mut guard = self
+            .pool
+            .as_ref()
+            .map(|p| p.next.try_lock().map_err(|_| Error::Capacity))
+            .transpose()?;
+        let next = guard.as_deref_mut().unwrap_or(&mut self.next);
+        let generation = *next;
+        *next = next.checked_add(1).ok_or(Error::Capacity)?;
         // Burn before any fallible setup. No failed handoff can reuse this ID.
         let delegation = Delegation {
             identity: Identity {
@@ -185,7 +213,14 @@ impl LaunchBook {
             },
             audience: policy.audience,
         };
-        let (stream, channel) = LaunchChannel::reserve(generation)?;
+        let (issuance, stream, channel) = if issuer {
+            let (owner, stream, channel) =
+                sophia_runtime::provision::IssuerReservation::reserve(generation)?;
+            (Some(owner), stream, channel)
+        } else {
+            let (stream, channel) = LaunchChannel::reserve(generation)?;
+            (None, stream, channel)
+        };
         let reservation = channel.reservation();
         let relay = Relay::over(stream, generation, self.ingress.clone())?;
         let command = if audiences.as_slice().len() == 1 {
@@ -210,7 +245,7 @@ impl LaunchBook {
             relay: Some(relay),
             readiness: std::cell::Cell::new(None),
         });
-        Ok(LaunchId(generation))
+        Ok((LaunchId(generation), issuance))
     }
 
     /// Only the registered reservation yields a child endpoint, exactly once.

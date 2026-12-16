@@ -136,6 +136,24 @@ impl RelayServer {
 }
 
 impl Relay {
+    /// Session has already admitted this transport through the provisioning
+    /// export. Its owner enforces connection and fid identity across cutover.
+    pub fn for_provisioned_channel(launch: u64, ingress: Ingress) -> Result<Self, Errno> {
+        if launch == 0 || !ingress.is_open() {
+            return Err(Errno::ESTALE);
+        }
+        Ok(Self {
+            connection: None,
+            launch,
+            ingress,
+            active: true,
+            revoked: false,
+            opened: false,
+            wake: None,
+            deadline: None,
+        })
+    }
+
     /// Bind before handing the child its endpoint. The connection is the one
     /// adopted from this socketpair, not a connection named by a wire request.
     pub fn over(stream: UnixStream, launch: u64, ingress: Ingress) -> io::Result<RelayServer> {

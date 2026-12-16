@@ -56,6 +56,7 @@ pub struct LaunchCoordinator {
     seen: u64,
     // Supervisors outlive Factotum replacement and refuse reused generations.
     // Preserve burned numbers even if setup failed before inserting a record.
+    pool: Option<super::grants::Pool>,
     next_launch: u64,
     transports: TransportBudget,
     owned: Vec<(Registration, Weak<()>)>,
@@ -96,6 +97,7 @@ impl LaunchCoordinator {
             service,
             current: None,
             seen: 0,
+            pool: None,
             next_launch: 1,
             transports: TransportBudget::new(namespaces),
             owned: Vec::new(),
@@ -139,6 +141,8 @@ impl LaunchCoordinator {
                     return Err(error);
                 }
             };
+            let mut book = book;
+            book.pool = self.pool.clone();
             self.current = Some(Connection {
                 generation: connection.generation,
                 ingress: connection.ingress,
@@ -154,6 +158,63 @@ impl LaunchCoordinator {
         Ok(())
     }
 
+    pub(crate) fn configure_issuers(&mut self, maximum: usize) -> Result<(), Error> {
+        if maximum == 0 || maximum > 16 {
+            return Err(Error::Invalid);
+        }
+        if let Some(pool) = &self.pool {
+            return if pool.maximum == maximum {
+                Ok(())
+            } else {
+                Err(Error::Invalid)
+            };
+        }
+        let pool = super::grants::Pool::new(maximum, self.next_launch);
+        if let Some(c) = &mut self.current {
+            if c.book.records.len() > sophia_factotum::launch::MAX_DELEGATIONS - maximum {
+                return Err(Error::Capacity);
+            }
+            c.book.pool = Some(pool.clone());
+        }
+        self.pool = Some(pool);
+        Ok(())
+    }
+    pub(crate) fn reserve_issuer(
+        &mut self,
+        policy: LaunchPolicy,
+        audiences: Audiences,
+        now: Instant,
+    ) -> Result<
+        (
+            RegistrationOwner,
+            sophia_runtime::provision::IssuerReservation,
+            super::grants::Context,
+        ),
+        Error,
+    > {
+        self.retire_dropped(now);
+        let pool = self.pool.clone().ok_or(Error::Invalid)?;
+        let c = self.current.as_mut().ok_or(Error::NotReady)?;
+        let (launch, issuer) =
+            c.book
+                .reserve_kind(policy, audiences, now, now + Duration::from_secs(10), true)?;
+        let registration = Registration {
+            connection: c.generation,
+            launch,
+        };
+        let context = super::grants::Context {
+            pool,
+            session: c.generation,
+            ingress: c.ingress.clone(),
+            transports: self.transports.clone(),
+            active: c.book.record(launch)?.worker_active.clone(),
+        };
+        Ok((
+            self.own(registration)?,
+            issuer.ok_or(Error::Invalid)?,
+            context,
+        ))
+    }
     pub fn ready(&self) -> bool {
         self.current.as_ref().is_some_and(|c| c.book.ready())
     }
@@ -195,6 +256,9 @@ impl LaunchCoordinator {
     ) -> Result<RegistrationOwner, Error> {
         self.retire_dropped(now);
         let registration = self.reserve_with_audiences(policy, audiences, now)?;
+        self.own(registration)
+    }
+    fn own(&mut self, registration: Registration) -> Result<RegistrationOwner, Error> {
         let active = self
             .book(registration)?
             .record(registration.launch)?

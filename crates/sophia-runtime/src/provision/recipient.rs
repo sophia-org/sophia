@@ -22,10 +22,16 @@ impl Peer {
     }
 }
 #[derive(Clone)]
-pub struct Recipient(Weak<Peer>);
+pub struct Recipient(Weak<Peer>, sophia_9p::unix::Wake);
 impl Recipient {
-    pub(super) fn new(peer: &Arc<Peer>) -> Self {
-        Self(Arc::downgrade(peer))
+    pub(super) fn new(peer: &Arc<Peer>, wake: sophia_9p::unix::Wake) -> Self {
+        Self(Arc::downgrade(peer), wake)
+    }
+    pub fn wake(&self) -> sophia_9p::unix::Wake {
+        self.1.clone()
+    }
+    pub fn issuer_custody(&self) -> Option<LaunchCustody> {
+        Some(self.0.upgrade()?.custody.clone())
     }
     pub fn live(&self) -> bool {
         self.0.upgrade().is_some_and(|peer| peer.live())
@@ -57,5 +63,8 @@ pub enum Settlement {
 /// Installed once by the owner of this protected issuer, on its worker.
 /// No operation is delivered here until every ticket binding has matched.
 pub trait Issuer: Send {
+    fn refresh(&mut self) -> bool {
+        true
+    }
     fn settle(&mut self, request: &Request, recipient: Recipient, deadline: Instant) -> Settlement;
 }

@@ -785,6 +785,31 @@ switch the connection to its Factotum relay, and allow a scoped SDK attach
 that stops working on revocation. Today Issue returns unavailable.
 Evidence is in `~/.local/state/t331/producer-pair-zb4vZZSH/`.
 
+### Independent observer, December 16
+
+The [provisioning exchange](../../sophia-provision.md) and
+[packet layout](../../../protocol/sophia-provision-v1.kdl) describe the
+local v1 protocol. The protected test issuer requests a separate observer
+grant. A new generation shares the launch allocator and has its own
+Factotum registration, scope, relay and bounded view. No desktop profile
+enables an issuer. Grant work stays on the issuer worker and the ordinary
+panel keeps its measured transport.
+
+The first real relay timed out while waiting for the Factotum result.
+Registering the connection's wake on the relay ingress let the pending
+read complete. The protected child now reads a status snapshot, renews,
+hits its limit, and loses a pending event read on revoke. It reissues,
+refuses the old generation, resets, then tests channel loss. The test
+encodes provisioning itself before using the existing Rust launch client.
+The six affected suites, formatting, layout and scoped Clippy passed under
+the device-hidden wrapper. See
+`~/.local/state/t331/grant-owner-4g9Ceyok/check.8QnJp1mq/`.
+
+Keep t324 open. The two independent SDKs, command handoff and remaining
+admission controls need separate evidence before release. In particular,
+the protected fixture alone cannot establish cross-issuer isolation of
+live grants or the supervised share under concurrent saturation.
+
 ## Connections
 
 - [Serve every public role from one 9P core](../decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md)

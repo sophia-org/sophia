@@ -1,0 +1,261 @@
+//! A real issuer in a protected launch and a grant with its own Factotum identity.
+use super::*;
+use sophia_config::namespace_policy::{IssuerPolicy, RecipePortalCapability};
+use sophia_protocol::{NamespaceCapabilities, NamespacePortalCapability, NamespaceProfile};
+use std::os::unix::net::UnixStream;
+#[path = "../../../sophia-runtime/tests/support/inspection_wire.rs"]
+mod wire;
+
+#[test]
+fn independent_observer_reads_status_and_loses_a_pending_read_on_revoke() {
+    let mut f = Fixture::new();
+    f.auth.coordinator.configure_issuers(1).unwrap();
+    let context = f.service.registry.lock().unwrap().create_namespace(
+        NamespaceProfile::Confined,
+        NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture),
+    );
+    let mut request = f.request();
+    let mut service = InspectionService::private().unwrap();
+    service.fence(9, None).unwrap();
+    service
+        .publisher()
+        .publish(
+            InspectionSnapshot {
+                session_generation: 31,
+                wm_epoch: 9,
+                scene_generation: 4,
+                selected_capabilities: 0,
+                wire: InspectionWire::Files,
+                state: InspectionState::Ready,
+                outputs: vec![],
+                surfaces: vec![],
+            },
+            None,
+        )
+        .unwrap();
+
+    let mut inspection = request.approved["inspection"].clone();
+    inspection.service.generation = service.generation().unwrap();
+    inspection.audience = 5;
+    let mut portal = inspection.clone();
+    portal.service.identity += 1;
+    portal.service.interface = "portal-client".into();
+    portal.audience = 4;
+    let target = RecipeLaunchTarget {
+        context,
+        principal: 1 << 31,
+        x11: None,
+        inspection: Some((
+            inspection,
+            service
+                .authenticated_acceptor(service.generation().unwrap())
+                .unwrap(),
+        )),
+        portal: (
+            portal,
+            Arc::new(sophia_portal::recipient_object::PortalObjectRecipient::new(
+                context.id,
+            )),
+        ),
+        bubblewrap: "/usr/bin/bwrap".into(),
+        host_control: None,
+        host_inspection: None,
+    };
+    let recipe = LoadedNamespaceRecipe::load(
+        &NamespaceRecipeConfig {
+            name: "inspect".into(),
+            profile: NamespaceRecipeProfile::Observer,
+            source: None,
+            request: vec![RecipePortalCapability::ScreenCapture],
+            publish: vec![],
+            developer_launch: false,
+            capture_outputs: vec![],
+        },
+        &f.root,
+    )
+    .unwrap();
+    let assignment = issuer::Assignment {
+        policy: IssuerPolicy {
+            maximum: 1,
+            lifetimes: BTreeMap::from([("inspect".into(), Duration::from_secs(60))]),
+        },
+        recipes: BTreeMap::from([("inspect".into(), (Arc::new(recipe), target))]),
+    };
+    request.launch = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+        .arg("--ignored")
+        .arg("--nocapture")
+        .arg("independent_observer_child")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+        );
+    let mut pending = f
+        .service
+        .start_with(
+            request,
+            &mut f.auth.coordinator,
+            f.wake.notifier(),
+            Instant::now(),
+            Some(assignment),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut running = loop {
+        assert!(Instant::now() < deadline, "SDK client startup deadline");
+        f.auth.tick();
+        if let Some(running) = pending
+            .poll(&mut f.auth.coordinator, f.wake.notifier(), Instant::now())
+            .unwrap()
+        {
+            break running;
+        }
+    };
+
+    loop {
+        assert!(Instant::now() < deadline, "independent observer timeout");
+        f.auth.tick();
+        let supervisor = running.supervisor.as_mut().unwrap();
+        supervisor.poll().unwrap();
+        if let Some(status) = supervisor.take_exit_status() {
+            assert!(status.success(), "{status}");
+            break;
+        }
+    }
+    drop(running);
+    f.reclaimed();
+}
+
+fn settle(op: &str, id: Option<u64>) -> (UnixStream, serde_json::Value) {
+    use wire::*;
+    let path = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap()).join("provision");
+    let mut s = UnixStream::connect(path).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    assert_eq!(call(&mut s, &version())[4], 101);
+    let mut b = 0u32.to_le_bytes().to_vec();
+    b.extend(u32::MAX.to_le_bytes());
+    string(&mut b, b"");
+    string(&mut b, b"sophia-provision-v1");
+    b.extend(u32::MAX.to_le_bytes());
+    assert_eq!(call(&mut s, &frame(104, 1, &b))[4], 105);
+    for (fid, name, mode) in [
+        (1, b"request".as_slice(), 1),
+        (2, b"ticket", 0),
+        (3, b"result", 0),
+    ] {
+        assert_eq!(call(&mut s, &walk(2, fid, name))[4], 111);
+        assert_eq!(call(&mut s, &open(3, fid, mode))[4], 13);
+    }
+    let recipe = (op == "issue").then_some("inspect");
+    let data = serde_json::to_vec(
+        &serde_json::json!({"version":1,"operation":op,"recipe":recipe,"grant":id}),
+    )
+    .unwrap();
+    let mut b = 1u32.to_le_bytes().to_vec();
+    b.extend(0u64.to_le_bytes());
+    b.extend((data.len() as u32).to_le_bytes());
+    b.extend(data);
+    assert_eq!(call(&mut s, &frame(118, 4, &b))[4], 119);
+    let ticket = call(&mut s, &read(5, 2, 0, 32));
+    let opcode: u32 = match op {
+        "issue" => 1,
+        "renew" => 2,
+        "revoke" => 3,
+        "revoke-all" => 4,
+        "list" => 5,
+        _ => unreachable!(),
+    };
+    let mut packet = 1u32.to_le_bytes().to_vec();
+    packet.extend(opcode.to_le_bytes());
+    packet.extend(body(&ticket));
+    packet.extend(id.unwrap_or_default().to_le_bytes());
+    packet.extend(recipe.unwrap_or_default().as_bytes());
+    let fd = std::env::var(sophia_runtime::GRANT_ISSUER_FD_ENV)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let sender = sophia_linux_peer::duplicate_inherited_fd(fd).unwrap();
+    rustix::net::send(&sender, &packet, rustix::net::SendFlags::NOSIGNAL).unwrap();
+    let end = Instant::now() + Duration::from_secs(4);
+    loop {
+        let r = call(&mut s, &read(6, 3, 0, 4096));
+        if r[4] == 117 {
+            return (s, serde_json::from_slice(body(&r)).unwrap());
+        }
+        assert_eq!(errno(&r), 11);
+        assert!(Instant::now() < end, "issuer timed out");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+#[ignore = "protected issuer launched by the parent fixture"]
+fn independent_observer_child() {
+    let (relay, result) = settle("issue", None);
+    assert_eq!(result["status"], "granted", "{result}");
+    let generation = result["grant"].as_u64().unwrap();
+    let id = Some(generation);
+    assert_eq!(settle("list", None).1["grants"][0]["grant"], generation);
+    assert_eq!(settle("issue", None).1["status"], "denied");
+    assert_eq!(settle("renew", id).1["status"], "done");
+    let directory = result["directory"].as_str().unwrap();
+    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
+    let mut client = sophia_launch_client::Client::over(
+        names.connect("roles/status").unwrap(),
+        relay,
+        NAMESPACE_CLIENT_UNAME,
+        b"inspection",
+    )
+    .unwrap();
+    while !client.ready() {
+        client.poll().unwrap();
+        client.wait_for_io(Duration::from_millis(20)).unwrap();
+    }
+    let mut admitted = client.into_authenticated().unwrap();
+    let snapshot = open(&mut admitted.role, admitted.root, b"snapshot");
+    let tag = admitted.role.read(snapshot, 0, 65_000).unwrap();
+    let Reply::Read(bytes) = admitted
+        .role
+        .wait(tag, Instant::now() + Duration::from_secs(3))
+        .unwrap()
+    else {
+        panic!("inspection snapshot");
+    };
+    let snapshot = sophia_protocol::inspection::decode_inspection_snapshot(&bytes).unwrap();
+    assert_eq!(snapshot.snapshot.scene_generation, 4);
+    let events = open(&mut admitted.role, admitted.root, b"events");
+    let pending = admitted
+        .role
+        .read(events, snapshot.event_offset, 4096)
+        .unwrap();
+    admitted.role.poll().unwrap();
+
+    assert_eq!(settle("revoke", id).1["status"], "done");
+    assert_eq!(settle("renew", id).1["status"], "unknown");
+    match admitted
+        .role
+        .wait(pending, Instant::now() + Duration::from_secs(5))
+    {
+        Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
+        Err(sophia_9p_client::pipeline::PipelineError::Io(
+            std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe,
+        )) => {}
+        other => panic!("revoked inspection read returned {other:?}"),
+    }
+
+    let (second, result) = settle("issue", None);
+    assert_eq!(result["status"], "granted", "{result}");
+    let next = result["grant"].as_u64().unwrap();
+    assert!(next > generation);
+    assert_eq!(settle("revoke", id).1["status"], "unknown");
+    assert_eq!(settle("renew", Some(next)).1["status"], "done");
+    assert_eq!(settle("revoke-all", None).1["status"], "done");
+    assert_eq!(settle("renew", Some(next)).1["status"], "unknown");
+    assert_eq!(settle("list", None).1["grants"], serde_json::json!([]));
+    drop(second);
+    let (third, result) = settle("issue", None);
+    let third_id = result["grant"].as_u64().unwrap();
+    assert!(third_id > next);
+    drop(third);
+    assert_eq!(settle("renew", Some(third_id)).1["status"], "unknown");
+}

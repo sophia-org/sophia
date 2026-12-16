@@ -40,9 +40,6 @@ pub(super) fn validate_configuration(
     wm: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     policy.validate_grants()?;
-    if !policy.grants.issuers.is_empty() {
-        return Err("independent grant issuer requires the Session grant owner".into());
-    }
     if policy.recipes.is_empty() {
         return Ok(());
     }
@@ -116,7 +113,7 @@ impl LiveApplicationLaunches {
         let mut targets = BTreeMap::new();
         let mut portals = BTreeMap::new();
         let mut x_targets = BTreeMap::new();
-        for (name, recipe) in &policy.recipes {
+        for (index, (name, recipe)) in policy.recipes.iter().enumerate() {
             let (context, x11, inspection) = match recipe.profile {
                 NamespaceRecipeProfile::SharedX | NamespaceRecipeProfile::ConfinedX { .. } => {
                     let group = match recipe.profile {
@@ -218,7 +215,13 @@ impl LiveApplicationLaunches {
                 name.clone(),
                 RecipeLaunchTarget {
                     context,
-                    principal: 0,
+                    // Independent identities use one dedicated principal
+                    // per policy recipe below the application range.
+                    principal: if policy.grants.independent.contains(name) {
+                        (1u64 << 31) + index as u64
+                    } else {
+                        0
+                    },
                     x11,
                     inspection,
                     portal: (
@@ -304,6 +307,7 @@ impl ApplicationLaunchTurn<'_> {
             .developer(&request.recipe)
             .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))?;
         prepared.start(
+            None,
             recipe,
             &ApplicationLaunchCommand {
                 executable: request.executable.clone().into(),
@@ -361,6 +365,7 @@ impl ApplicationLaunchTurn<'_> {
                 .map_err(io::Error::other)?
             {
                 return prepared.start(
+                    Some(identity),
                     recipe,
                     command,
                     self.authentication,
@@ -390,12 +395,31 @@ impl ApplicationLaunchTurn<'_> {
 impl Prepared {
     fn start(
         &mut self,
+        identity: Option<&str>,
         recipe: Arc<sophia_config::namespace_policy::LoadedNamespaceRecipe>,
         command: &ApplicationLaunchCommand,
         authentication: &mut crate::launch_authentication::LaunchCoordinator,
         wake: sophia_wake::Notifier,
         context: LaunchContext,
     ) -> io::Result<ApplicationProcess> {
+        let assignment = identity
+            .and_then(|key| self.policy.grants.issuers.get(key))
+            .map(|policy| {
+                let mut recipes = BTreeMap::new();
+                for name in policy.lifetimes.keys() {
+                    let recipe = self.recipes.loaded(name).map_err(io::Error::other)?;
+                    let target = self
+                        .targets
+                        .get(name)
+                        .ok_or_else(|| io::Error::other("independent target absent"))?;
+                    recipes.insert(name.clone(), (recipe, target.clone()));
+                }
+                Ok::<_, io::Error>(crate::namespace_launch::issuer::Assignment {
+                    policy: policy.clone(),
+                    recipes,
+                })
+            })
+            .transpose()?;
         let principal = self.next_principal;
         self.next_principal = principal
             .checked_add(1)
@@ -408,7 +432,14 @@ impl Prepared {
         target
             .resolve(recipe, command)
             .map_err(io::Error::other)?
-            .start(&self.service, authentication, wake, Instant::now(), context)
+            .start_with(
+                &self.service,
+                authentication,
+                wake,
+                Instant::now(),
+                context,
+                assignment,
+            )
             .map_err(io::Error::other)
     }
 }

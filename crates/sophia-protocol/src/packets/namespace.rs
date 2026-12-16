@@ -131,6 +131,11 @@ pub enum ClientAuthenticationMethod {
         principal: u64,
         launch_generation: u64,
     },
+    /// Independent channel, never evidence of a supervised launch.
+    FactotumGrant {
+        principal: u64,
+        grant_generation: u64,
+    },
 }
 
 impl ClientAuthenticationMethod {
@@ -140,6 +145,10 @@ impl ClientAuthenticationMethod {
                 principal,
                 launch_generation,
             } => principal != 0 && launch_generation != 0,
+            Self::FactotumGrant {
+                principal,
+                grant_generation,
+            } => principal != 0 && grant_generation != 0,
             _ => true,
         }
     }

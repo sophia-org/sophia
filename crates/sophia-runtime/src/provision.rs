@@ -104,6 +104,7 @@ impl PublishedIssuer {
                 custody,
                 view,
                 issuer,
+                issuer_closed: false,
                 peers: Vec::new(),
                 next_qid: 1,
             }),
@@ -122,12 +123,34 @@ struct Live {
     custody: LaunchCustody,
     view: NonZeroU64,
     issuer: Box<dyn Issuer>,
+    issuer_closed: bool,
     peers: Vec<Server<Provision>>,
     next_qid: u64,
 }
 impl IssuerListener {
     pub fn dropped_datagrams(&self) -> u64 {
         self.dropped
+    }
+    /// Bounded worker wait. A closed issuer descriptor isn't a grant
+    /// cancellation and must not keep the worker spinning on hangup.
+    pub fn wait(&self, limit: Duration) -> io::Result<()> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let Some(live) = &self.live else {
+            return Ok(());
+        };
+        let mut fds = vec![PollFd::new(&live.listener, PollFlags::IN)];
+        if !live.issuer_closed {
+            fds.push(PollFd::new(&live.receiver, PollFlags::IN));
+        }
+        live.custody.visit_poll_fds(&mut |fd| fds.push(fd));
+        for peer in &live.peers {
+            peer.visit_poll_fds(|fd| fds.push(fd));
+        }
+        let interval = Timespec::try_from(limit).map_err(io::Error::other)?;
+        match poll(&mut fds, Some(&interval)) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
     pub fn connections(&self) -> usize {
         self.live.as_ref().map_or(0, |live| live.peers.len())
@@ -152,7 +175,7 @@ impl IssuerListener {
 }
 impl Live {
     fn turn(&mut self, dropped: &mut u64) -> io::Result<bool> {
-        if !self.custody.is_live()? {
+        if !self.custody.is_live()? || !self.issuer.refresh() {
             return Ok(false);
         }
         self.peers.retain_mut(|peer| {
@@ -189,6 +212,9 @@ impl Live {
             }
         }
         // One extra byte rejects an oversized packet even if recv truncated it.
+        if self.issuer_closed {
+            return Ok(true);
+        }
         let mut buf = [0; MAX_PACKET + 1];
         for _ in 0..SLOTS {
             let n = match recv(&self.receiver, &mut buf[..], RecvFlags::DONTWAIT) {
@@ -205,14 +231,16 @@ impl Live {
                 )];
                 rustix::event::poll(&mut fds, Some(&rustix::event::Timespec::default()))?;
                 if !fds[0].revents().is_empty() {
+                    self.issuer_closed = true;
                     // Closing the issuer descriptor after sending does not cancel the result.
                     break;
                 }
             }
             if let Some((ticket, request)) = Request::from_packet(&buf[..n])
                 && self.peers.iter_mut().any(|p| {
+                    let wake = p.wake();
                     p.export_mut()
-                        .settle(ticket, &request, self.issuer.as_mut())
+                        .settle(ticket, &request, self.issuer.as_mut(), wake)
                 })
             {
                 continue;

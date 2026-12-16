@@ -50,6 +50,7 @@ pub struct NamespaceRecipeOwner {
     namespace: NamespaceId,
     principal: u64,
     launch_generation: u64,
+    independent: bool,
     policy_revision: u64,
     grants: Vec<Arc<EndpointGrantOwner>>,
 }
@@ -78,9 +79,19 @@ impl NamespaceRecipeOwner {
             namespace,
             principal,
             launch_generation,
+            independent: false,
             policy_revision: 0,
             grants: Vec::new(),
         })
+    }
+    #[cfg(feature = "native-session")]
+    pub(crate) fn registry_ref(&self) -> Arc<Mutex<NamespaceRegistry>> {
+        self.registry.clone()
+    }
+    #[cfg(feature = "native-session")]
+    pub(crate) fn independent(mut self) -> Self {
+        self.independent = true;
+        self
     }
     pub fn current(&self) -> Option<NamespaceViewLease> {
         self.publisher.current()
@@ -274,9 +285,16 @@ impl NamespaceRecipeOwner {
                 return Err(refused("conflicting service availability"));
             }
         }
-        let method = ClientAuthenticationMethod::FactotumLaunch {
-            principal: self.principal,
-            launch_generation: self.launch_generation,
+        let method = if self.independent {
+            ClientAuthenticationMethod::FactotumGrant {
+                principal: self.principal,
+                grant_generation: self.launch_generation,
+            }
+        } else {
+            ClientAuthenticationMethod::FactotumLaunch {
+                principal: self.principal,
+                launch_generation: self.launch_generation,
+            }
         };
         let mut registry = self.registry.try_lock().map_err(registry_unavailable)?;
         let mut selected: Vec<Arc<EndpointGrantOwner>> = Vec::new();
@@ -295,13 +313,20 @@ impl NamespaceRecipeOwner {
                 .cloned();
             let grant = match existing {
                 Some(grant) => grant,
-                None => match registry.own_endpoint_grant(EndpointGrantPolicy {
-                    namespace: self.namespace,
-                    principal: self.principal,
-                    launch_generation: self.launch_generation,
-                    audience: endpoint.audience,
-                    service: endpoint.service.clone(),
-                }) {
+                None => match (if self.independent {
+                    NamespaceRegistry::own_independent_endpoint
+                } else {
+                    NamespaceRegistry::own_endpoint_grant
+                })(
+                    &mut registry,
+                    EndpointGrantPolicy {
+                        namespace: self.namespace,
+                        principal: self.principal,
+                        launch_generation: self.launch_generation,
+                        audience: endpoint.audience,
+                        service: endpoint.service.clone(),
+                    },
+                ) {
                     Ok(owner) => {
                         created.push(owner.lease().endpoint().scope.grant);
                         Arc::new(owner)

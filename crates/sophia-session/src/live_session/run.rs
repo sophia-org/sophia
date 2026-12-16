@@ -46,6 +46,10 @@ pub(crate) fn run_persistent_xterm_session(
         lock_authenticator::start_session_authenticator(config.factotum.as_ref(), owner_wake.notifier());
     let mut authenticated_launches = crate::launch_authentication::LaunchCoordinator::new(
         launch_service, namespace_registry.clone());
+    let independent = config.core_config_state.active().session.namespace_policy.grants.maximum;
+    if independent > 0 {
+        authenticated_launches.configure_issuers(independent).map_err(|e|format!("independent grant budget: {e:?}"))?;
+    }
     let mut scripting = LiveControlState::start(&mut config);
     scripting.set_owner_wake(&owner_wake.notifier());
     let gpu_admission = sophia_backend_live::LiveGpuAdmission::new(

@@ -294,3 +294,6 @@ fn recipe_observer_child() {
     }
     std::fs::write(report, "revoked\n").unwrap();
 }
+
+#[path = "independent_observer.rs"]
+mod independent_observer;

@@ -1,0 +1,268 @@
+//! One Session capacity and generation allocator, shared with the launch
+//! coordinator. Only a protected issuer's worker may materialize a view.
+use super::*;
+use sophia_9p::{Errno, ReadOutcome, export::Export};
+use sophia_factotum::launch::relay;
+use sophia_runtime::provision::{GrantRelay, Recipient};
+use std::num::NonZeroU64;
+use std::sync::{Mutex, atomic::AtomicUsize};
+
+#[derive(Clone)]
+pub(crate) struct Pool {
+    pub maximum: usize,
+    count: Arc<AtomicUsize>,
+    pub next: Arc<Mutex<u64>>,
+}
+impl Pool {
+    pub fn new(maximum: usize, next: u64) -> Self {
+        Self {
+            maximum,
+            count: Arc::new(AtomicUsize::new(0)),
+            next: Arc::new(Mutex::new(next)),
+        }
+    }
+    pub fn reserve(
+        &self,
+        ingress: &Ingress,
+        principal: u64,
+        namespace: u64,
+        deadline: Instant,
+    ) -> Option<Reservation> {
+        self.count
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < self.maximum).then_some(n + 1)
+            })
+            .ok()?;
+        let charge = Charge(self.count.clone());
+        // Factotum consumes strictly increasing generations. Allocation and
+        // nonblocking enqueue are one critical section shared with launches.
+        let (id, ticket) = {
+            let mut next = self.next.try_lock().ok()?;
+            let id = NonZeroU64::new(*next)?;
+            *next = next.checked_add(1)?;
+            let delegation = Delegation {
+                identity: Identity {
+                    principal,
+                    namespace,
+                    launch: id.get(),
+                },
+                audience: 5,
+            };
+            let ticket = ingress
+                .submit(
+                    Command::ReserveAudiences {
+                        delegation,
+                        audiences: Audiences::new(&[4, 5]).ok()?,
+                    },
+                    Instant::now(),
+                    deadline,
+                )
+                .ok()?;
+            (id, ticket)
+        };
+        let reservation = Reservation {
+            id,
+            ingress: ingress.clone(),
+            _charge: charge,
+        };
+        wait(ticket, deadline).then_some(reservation)
+    }
+}
+
+struct Charge(Arc<AtomicUsize>);
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+// Only the provisioning worker waits. Never hold the registry, queue or
+// generation lock across the remote exchange.
+fn wait(mut ticket: Ticket, deadline: Instant) -> bool {
+    while Instant::now() < deadline {
+        match ticket.take(Instant::now()) {
+            Ok(Some(Response::Done)) => return true,
+            Ok(None) => std::thread::park_timeout(Duration::from_millis(1)),
+            _ => return false,
+        }
+    }
+    false
+}
+pub(crate) struct Reservation {
+    pub id: NonZeroU64,
+    ingress: Ingress,
+    _charge: Charge,
+}
+impl Reservation {
+    pub fn activate(&self, deadline: Instant) -> bool {
+        self.ingress
+            .submit(
+                Command::Activate {
+                    launch: self.id.get(),
+                },
+                Instant::now(),
+                deadline,
+            )
+            .is_ok_and(|ticket| wait(ticket, deadline))
+    }
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        // Keep the charge until retirement completes or this Factotum
+        // generation has been invalidated.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.ingress.is_open() {
+            match self.ingress.submit(
+                Command::Retire {
+                    launch: self.id.get(),
+                },
+                Instant::now(),
+                deadline,
+            ) {
+                Ok(ticket) => {
+                    if !wait(ticket, deadline) {
+                        self.ingress.invalidate();
+                    }
+                    break;
+                }
+                Err(QueueError::Capacity) if Instant::now() < deadline => {
+                    std::thread::park_timeout(Duration::from_millis(1))
+                }
+                Err(_) => {
+                    self.ingress.invalidate();
+                    break;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) struct Life {
+    peer: Recipient,
+    issuer: Arc<AtomicBool>,
+    deadline: Mutex<Option<Instant>>,
+    ingress: Ingress,
+}
+impl Life {
+    pub fn new(
+        peer: Recipient,
+        issuer: Arc<AtomicBool>,
+        ingress: Ingress,
+        deadline: Instant,
+    ) -> Self {
+        Self {
+            peer,
+            issuer,
+            deadline: Mutex::new(Some(deadline)),
+            ingress,
+        }
+    }
+    pub fn live(&self) -> bool {
+        self.remaining().is_some()
+    }
+    pub fn remaining(&self) -> Option<Duration> {
+        if !self.issuer.load(Ordering::Acquire) || !self.ingress.is_open() || !self.peer.live() {
+            return None;
+        }
+        let end = (*self.deadline.lock().ok()?)?;
+        let now = Instant::now();
+        (now < end).then(|| end.duration_since(now))
+    }
+    pub fn renew(&self, lifetime: Duration) -> bool {
+        if !self.live() {
+            return false;
+        }
+        let Ok(mut deadline) = self.deadline.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        if !deadline.is_some_and(|end| now < end) {
+            return false;
+        }
+        *deadline = now.checked_add(lifetime);
+        deadline.is_some()
+    }
+    pub fn revoke(&self) {
+        if let Ok(mut end) = self.deadline.lock() {
+            *end = None;
+        }
+    }
+}
+
+pub(crate) struct Conversation {
+    pub life: Arc<Life>,
+    pub relay: Relay,
+    pub handle: Option<relay::Handle>,
+}
+impl GrantRelay for Conversation {
+    fn live(&self) -> bool {
+        self.life.live()
+    }
+    fn write(&mut self, offset: u64, data: &[u8]) -> Result<u32, Errno> {
+        if !self.live() {
+            return Err(Errno::ESTALE);
+        }
+        if self.handle.is_none() {
+            self.handle = Some(
+                self.relay
+                    .open(&relay::Node::Rpc, sophia_9p::OpenFlags(2))?,
+            );
+        }
+        self.relay.write(
+            &relay::Node::Rpc,
+            self.handle.as_mut().ok_or(Errno::EIO)?,
+            offset,
+            data,
+        )
+    }
+    fn read(&mut self, offset: u64, count: u32) -> Result<ReadOutcome, Errno> {
+        if !self.live() {
+            return Err(Errno::ESTALE);
+        }
+        self.relay.read(
+            &relay::Node::Rpc,
+            self.handle.as_mut().ok_or(Errno::EAGAIN)?,
+            offset,
+            count,
+        )
+    }
+    fn release(&mut self) {
+        self.relay.release(relay::Node::Rpc, self.handle.take());
+    }
+}
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        self.life.revoke();
+        self.relay.revoke();
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Context {
+    pub session: u64,
+    pub ingress: Ingress,
+    pub pool: Pool,
+    pub transports: files::TransportBudget,
+    pub active: Arc<AtomicBool>,
+}
+impl Context {
+    pub fn worker(
+        &self,
+        identity: Identity,
+        audience: u64,
+        custody: sophia_runtime::LaunchCustody,
+        life: Arc<Life>,
+    ) -> WorkerAuthority {
+        WorkerAuthority::for_grant(
+            self.session,
+            Delegation {
+                identity,
+                audience: 5,
+            },
+            audience,
+            self.ingress.clone(),
+            custody,
+            life,
+        )
+    }
+}

@@ -176,51 +176,120 @@ impl RunningNamespaceClient {
         owner: Owner,
         wake: sophia_wake::Notifier,
     ) -> Result<(), String> {
-        if !self
-            .endpoints
-            .iter()
-            .any(|e| e.listener.endpoint.endpoint.service == *service)
-        {
-            return Err("service absent from client view".into());
-        }
-        let mut listeners = Vec::new();
-        let mut index = 0;
-        while index < self.endpoints.len() {
-            if self.endpoints[index].listener.endpoint.endpoint.service != *service {
-                index += 1;
-                continue;
-            }
-            self.endpoints[index]
-                .listener
-                .listener
-                .set_nonblocking(true)
-                .map_err(|e| e.to_string())?;
-            let endpoint = self.endpoints.remove(index);
-            listeners.push(Listener {
-                endpoint: endpoint.listener,
-                _view: endpoint.view,
-                grant: endpoint.grant,
-                factory: SharedFactory(Arc::new(Mutex::new(endpoint.factory))),
-            });
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
-        let normal_exit = Arc::new(AtomicBool::new(false));
-        let completion = normal_exit.clone();
-        let thread = std::thread::Builder::new()
-            .name("sophia-recipe-role".into())
-            .spawn(move || {
-                completion.store(run(listeners, owner, stopping).is_ok(), Ordering::Release);
-                wake.notify();
-            })
-            .map_err(|e| e.to_string())?;
-        self.services.push(DispatchWorker {
-            stop,
-            normal_exit,
-            thread: Some(thread),
-        });
+        self.services
+            .push(start_role(&mut self.endpoints, service, owner, wake)?);
         Ok(())
     }
+}
+pub(super) fn serve_grant(
+    mut endpoints: Vec<ClientEndpoint>,
+    inspection: &ApprovedEndpoint,
+    acceptor: &InspectionAcceptor,
+    portal: &ApprovedEndpoint,
+    objects: &Arc<PortalObjectRecipient>,
+    wake: &sophia_wake::Notifier,
+) -> Result<Vec<DispatchWorker>, String> {
+    let workers = vec![
+        start_role(
+            &mut endpoints,
+            &inspection.service,
+            Owner::Inspection(acceptor.clone()),
+            wake.clone(),
+        )?,
+        start_role(
+            &mut endpoints,
+            &portal.service,
+            Owner::Portal {
+                objects: objects.clone(),
+                epoch: portal.service.generation,
+            },
+            wake.clone(),
+        )?,
+    ];
+    if !endpoints.is_empty() {
+        return Err("unclaimed grant endpoint".into());
+    }
+    Ok(workers)
+}
+pub(super) fn serve_issuer(
+    mut listener: sophia_runtime::provision::IssuerListener,
+    revision: u64,
+    wake: sophia_wake::Notifier,
+) -> Result<DispatchWorker, String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = stop.clone();
+    let normal_exit = Arc::new(AtomicBool::new(false));
+    let completion = normal_exit.clone();
+    let view = std::num::NonZeroU64::new(revision).ok_or("missing issuer generation")?;
+    let thread = std::thread::Builder::new()
+        .name("sophia-issuer".into())
+        .spawn(move || {
+            let result = (|| -> std::io::Result<()> {
+                while !stopping.load(Ordering::Acquire) && listener.service(Some(view))? {
+                    listener.wait(std::time::Duration::from_millis(20))?;
+                }
+                Ok(())
+            })();
+            drop(listener);
+            completion.store(result.is_ok(), Ordering::Release);
+            wake.notify();
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(DispatchWorker {
+        stop,
+        normal_exit,
+        thread: Some(thread),
+    })
+}
+
+fn start_role(
+    endpoints: &mut Vec<ClientEndpoint>,
+    service: &ServiceReference,
+    owner: Owner,
+    wake: sophia_wake::Notifier,
+) -> Result<DispatchWorker, String> {
+    if !endpoints
+        .iter()
+        .any(|e| e.listener.endpoint.endpoint.service == *service)
+    {
+        return Err("service absent from client view".into());
+    }
+    let mut listeners = Vec::new();
+    let mut index = 0;
+    while index < endpoints.len() {
+        if endpoints[index].listener.endpoint.endpoint.service != *service {
+            index += 1;
+            continue;
+        }
+        endpoints[index]
+            .listener
+            .listener
+            .set_nonblocking(true)
+            .map_err(|e| e.to_string())?;
+        let endpoint = endpoints.remove(index);
+        listeners.push(Listener {
+            endpoint: endpoint.listener,
+            _view: endpoint.view,
+            grant: endpoint.grant,
+            factory: SharedFactory(Arc::new(Mutex::new(endpoint.factory))),
+        });
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = stop.clone();
+    let normal_exit = Arc::new(AtomicBool::new(false));
+    let completion = normal_exit.clone();
+    let thread = std::thread::Builder::new()
+        .name("sophia-recipe-role".into())
+        .spawn(move || {
+            completion.store(run(listeners, owner, stopping).is_ok(), Ordering::Release);
+            wake.notify();
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(DispatchWorker {
+        stop,
+        normal_exit,
+        thread: Some(thread),
+    })
 }
 
 fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std::io::Result<()> {

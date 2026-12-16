@@ -55,7 +55,7 @@ impl ApplicationRecipeSet {
             .map_err(|e| e.to_string())?;
         self.loaded(&recipe.name)
     }
-    fn loaded(&self, name: &str) -> Result<Arc<LoadedNamespaceRecipe>, String> {
+    pub(crate) fn loaded(&self, name: &str) -> Result<Arc<LoadedNamespaceRecipe>, String> {
         self.recipes
             .get(name)
             .cloned()
@@ -134,6 +134,7 @@ impl RecipeXTarget {
 
 /// Service identities and owners come from Session, never application metadata.
 /// Namespace capability checks do not approve an individual portal transfer.
+#[derive(Clone)]
 pub struct RecipeLaunchTarget {
     pub context: NamespaceContext,
     pub principal: u64,
@@ -154,17 +155,28 @@ pub struct ResolvedApplicationLaunch {
 }
 impl ResolvedApplicationLaunch {
     pub fn start(
-        mut self,
+        self,
         service: &NamespaceLaunchService,
         launches: &mut LaunchCoordinator,
         wake: sophia_wake::Notifier,
         now: Instant,
         diagnostic: crate::diagnostics::application::LaunchContext,
     ) -> Result<ApplicationProcess, String> {
+        self.start_with(service, launches, wake, now, diagnostic, None)
+    }
+    pub(crate) fn start_with(
+        mut self,
+        service: &NamespaceLaunchService,
+        launches: &mut LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+        now: Instant,
+        diagnostic: crate::diagnostics::application::LaunchContext,
+        issuer: Option<issuer::Assignment>,
+    ) -> Result<ApplicationProcess, String> {
         self.request.diagnostic =
             crate::diagnostics::application::prepare(&self.request.launch.program, diagnostic);
         Ok(ApplicationProcess::namespace(
-            service.start(self.request, launches, wake, now)?,
+            service.start_with(self.request, launches, wake, now, issuer)?,
             self.services,
         ))
     }

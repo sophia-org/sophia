@@ -21,6 +21,7 @@ pub(super) struct EndpointGrantRecord {
     endpoint: GrantedEndpoint,
     launch_generation: u64,
     audience: u64,
+    independent: bool,
     active: AtomicBool,
     namespace: Arc<AtomicBool>,
     registry: Arc<AtomicBool>,
@@ -70,9 +71,16 @@ impl EndpointGrantLease {
             && namespace == self.0.endpoint.scope.namespace
             && audience == self.0.audience
             && method
-                == ClientAuthenticationMethod::FactotumLaunch {
-                    principal: self.0.endpoint.scope.principal,
-                    launch_generation: self.0.launch_generation,
+                == if self.0.independent {
+                    ClientAuthenticationMethod::FactotumGrant {
+                        principal: self.0.endpoint.scope.principal,
+                        grant_generation: self.0.launch_generation,
+                    }
+                } else {
+                    ClientAuthenticationMethod::FactotumLaunch {
+                        principal: self.0.endpoint.scope.principal,
+                        launch_generation: self.0.launch_generation,
+                    }
                 }
     }
 }
@@ -89,6 +97,26 @@ impl NamespaceRegistry {
     pub fn grant_endpoint(
         &mut self,
         policy: EndpointGrantPolicy,
+    ) -> Result<EndpointGrantLease, NamespaceRegistryError> {
+        self.grant_endpoint_kind(policy, false)
+    }
+    pub fn own_independent_endpoint(
+        &mut self,
+        policy: EndpointGrantPolicy,
+    ) -> Result<EndpointGrantOwner, NamespaceRegistryError> {
+        if !matches!(
+            (policy.service.interface.as_str(), policy.audience),
+            ("inspection", 5) | ("portal-client", 4)
+        ) {
+            return Err(NamespaceRegistryError::InvalidEndpointGrant);
+        }
+        self.grant_endpoint_kind(policy, true)
+            .map(EndpointGrantOwner)
+    }
+    fn grant_endpoint_kind(
+        &mut self,
+        policy: EndpointGrantPolicy,
+        independent: bool,
     ) -> Result<EndpointGrantLease, NamespaceRegistryError> {
         if policy.principal == 0
             || policy.launch_generation == 0
@@ -122,6 +150,7 @@ impl NamespaceRegistry {
             },
             launch_generation: policy.launch_generation,
             audience: policy.audience,
+            independent,
             active: AtomicBool::new(true),
             namespace: namespace.active.clone(),
             registry: self.live.clone(),

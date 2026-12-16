@@ -7,7 +7,7 @@ use sophia_9p::{
     ConnectionId, Errno, Fid, ReadOutcome, authentication::Attempt, export::AttachContext,
 };
 use sophia_factotum::launch::queue::Ingress;
-use sophia_protocol::{ClientAdmissionContext, ClientAuthenticationMethod, NamespaceId};
+use sophia_protocol::{ClientAdmissionContext, NamespaceId};
 use sophia_runtime::authenticated_files::{FileAuthentication, FileAuthenticationFactory};
 use sophia_runtime::{AdmissionLease, EndpointGrantLease, NamespaceRegistry};
 use std::{
@@ -20,9 +20,11 @@ use std::{
 };
 
 const GLOBAL_TRANSPORTS: usize = 32;
+const INDEPENDENT_TRANSPORTS: usize = 8;
 const ENDPOINT_TRANSPORTS: usize = 8;
 
 struct Global {
+    independent: AtomicUsize,
     used: AtomicUsize,
     next: AtomicU64,
     namespaces: Arc<Mutex<NamespaceRegistry>>,
@@ -40,7 +42,14 @@ pub struct EndpointBudget {
     global: Arc<Global>,
     used: Arc<AtomicUsize>,
 }
+struct IndependentSlot(Arc<Global>);
+impl Drop for IndependentSlot {
+    fn drop(&mut self) {
+        self.0.independent.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 struct Permit {
+    _independent: Option<IndependentSlot>,
     endpoint: EndpointBudget,
 }
 impl Drop for Permit {
@@ -57,6 +66,7 @@ impl TransportBudget {
         let (retiring, incoming) = sync_channel(GLOBAL_TRANSPORTS);
         Self(
             Arc::new(Global {
+                independent: AtomicUsize::new(0),
                 used: AtomicUsize::new(0),
                 next: AtomicU64::new(0),
                 namespaces,
@@ -95,7 +105,20 @@ impl TransportBudget {
     }
 }
 impl EndpointBudget {
-    fn reserve(&self) -> Result<(u64, Permit), Errno> {
+    fn reserve(&self, independent: bool) -> Result<(u64, Permit), Errno> {
+        // Reserve the smaller share first. Even concurrent refused grants
+        // must never borrow any of the remaining supervised capacity.
+        let slot = if independent {
+            self.global
+                .independent
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                    (n < INDEPENDENT_TRANSPORTS).then_some(n + 1)
+                })
+                .map_err(|_| Errno::EAGAIN)?;
+            Some(IndependentSlot(self.global.clone()))
+        } else {
+            None
+        };
         self.global
             .used
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
@@ -113,6 +136,7 @@ impl EndpointBudget {
             return Err(Errno::EAGAIN);
         }
         let permit = Permit {
+            _independent: slot,
             endpoint: self.clone(),
         };
         let id = self
@@ -155,10 +179,7 @@ impl EndpointBudget {
         aname: Vec<u8>,
     ) -> Result<RoleFileFactory, Errno> {
         let identity = worker.identity();
-        let method = ClientAuthenticationMethod::FactotumLaunch {
-            principal: identity.principal,
-            launch_generation: identity.launch,
-        };
+        let method = worker.method();
         if grant.endpoint() != endpoint
             || !grant.permits(
                 NamespaceId::from_raw(identity.namespace),
@@ -221,7 +242,7 @@ impl FileAuthenticationFactory for RoleFileFactory {
         {
             return Err(Errno::ESTALE);
         }
-        let (server, permit) = self.endpoint.reserve()?;
+        let (server, permit) = self.endpoint.reserve(self.worker.independent())?;
         let ingress = self.worker.ingress().with_wake(move || wake.wake());
         let auth = RoleAuthentication::new(
             RoleScope {
@@ -327,10 +348,7 @@ impl FileAuthentication for RoleFileAuthentication {
     fn commit(&mut self, attempt: Attempt, now: Instant) -> Result<(), Errno> {
         let mut authority = Authority::Worker(&self.worker);
         let identity = self.auth.prepare_identity(attempt, now, &mut authority)?;
-        let method = ClientAuthenticationMethod::FactotumLaunch {
-            principal: identity.principal,
-            launch_generation: identity.launch,
-        };
+        let method = self.worker.method();
         if let Some(admission) = &self.admission {
             let context = admission.context();
             if !admission.is_live() {

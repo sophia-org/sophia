@@ -83,13 +83,14 @@ impl Provision {
         which: &[u8; 32],
         operation: &Request,
         issuer: &mut dyn Issuer,
+        wake: sophia_9p::unix::Wake,
     ) -> bool {
         if !matches!(&self.state,State::Requested{ticket,request} if ticket==which && request==operation)
             || !self.live()
         {
             return false;
         }
-        let result = issuer.settle(operation, Recipient::new(&self.peer), self.deadline);
+        let result = issuer.settle(operation, Recipient::new(&self.peer, wake), self.deadline);
         if !self.live() {
             self.ended = true;
             return true;

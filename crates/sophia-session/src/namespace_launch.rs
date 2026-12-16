@@ -32,6 +32,7 @@ use std::{
 const MAX_CLIENTS: usize = 64;
 mod application;
 mod dispatch;
+pub(crate) mod issuer;
 mod selection;
 pub use application::{ApplicationProcess, ApplicationProcessEvent, NamespaceApplicationServices};
 pub use selection::*;
@@ -81,6 +82,16 @@ impl NamespaceLaunchService {
         launches: &mut LaunchCoordinator,
         wake: sophia_wake::Notifier,
         now: Instant,
+    ) -> Result<PendingNamespaceClient, String> {
+        self.start_with(request, launches, wake, now, None)
+    }
+    pub(crate) fn start_with(
+        &self,
+        request: ClientLaunchRequest,
+        launches: &mut LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+        now: Instant,
+        assignment: Option<issuer::Assignment>,
     ) -> Result<PendingNamespaceClient, String> {
         if !launches.uses_namespaces(&self.registry) {
             return Err("namespace launch and authentication owners differ".into());
@@ -149,9 +160,19 @@ impl NamespaceLaunchService {
             audience: primary,
             role: ProtectionDomainRole::NamespaceClient,
         };
-        let registration = launches
-            .reserve_owned(policy, audiences, now)
-            .map_err(|e| format!("recipe registration: {e:?}"))?;
+        let (registration, issuance) = if let Some(assignment) = assignment {
+            let (registration, reservation, context) = launches
+                .reserve_issuer(policy, audiences, now)
+                .map_err(|e| format!("issuer registration: {e:?}"))?;
+            (registration, Some((assignment, reservation, context)))
+        } else {
+            (
+                launches
+                    .reserve_owned(policy, audiences, now)
+                    .map_err(|e| format!("recipe registration: {e:?}"))?,
+                None,
+            )
+        };
         let generation = registration.registration().launch_generation();
         let registry = self.registry.clone();
         let parent = self.parent.clone();
@@ -165,7 +186,9 @@ impl NamespaceLaunchService {
         std::thread::Builder::new()
             .name("sophia-recipe-prepare".into())
             .spawn(move || {
-                let result = prepare(request, registry, parent, generation, slot, child_gate);
+                let result = prepare(
+                    request, registry, parent, generation, slot, child_gate, issuance,
+                );
                 let _ = sender.send(result);
                 wake.notify();
                 if let Ok(resources) = lifetime.recv() {
@@ -188,7 +211,17 @@ impl NamespaceLaunchService {
     }
 }
 
+type IssuerContext = (
+    issuer::Assignment,
+    crate::launch_authentication::grants::Context,
+);
+type Issuance = (
+    issuer::Assignment,
+    sophia_runtime::provision::IssuerReservation,
+    crate::launch_authentication::grants::Context,
+);
 struct Prepared {
+    issuance: Option<IssuerContext>,
     x_application: bool,
     diagnostic: Option<crate::diagnostics::application::PreparedLaunch>,
     supervisor: Option<ProcessSupervisor>,
@@ -204,6 +237,7 @@ fn prepare(
     generation: u64,
     slot: Slot,
     child_gate: sophia_runtime::ExecGateChild,
+    issuance: Option<Issuance>,
 ) -> Result<Prepared, String> {
     if let Some(target) = &request.x11_target {
         target.verify()?;
@@ -216,8 +250,18 @@ fn prepare(
         generation,
     )
     .map_err(|e| e.to_string())?;
+    let (issuance, reservation) = match issuance {
+        Some((a, r, c)) => (Some((a, c)), Some(r)),
+        None => (None, None),
+    };
     let published = names
-        .publish_selected_with_x11(1, &request.recipe, &request.approved, &request.x11)
+        .publish_selected_with_issuer(
+            1,
+            &request.recipe,
+            &request.approved,
+            &request.x11,
+            reservation,
+        )
         .map_err(|e| e.to_string())?;
     let directory = published.namespace.lease.directory();
     request.launch = request
@@ -240,6 +284,7 @@ fn prepare(
         None => ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, request.launch),
     };
     Ok(Prepared {
+        issuance,
         x_application: request.x11_target.is_some(),
         supervisor: Some(supervisor.with_exec_gate(child_gate)),
         diagnostic: request.diagnostic,
@@ -404,10 +449,10 @@ impl PendingNamespaceClient {
         }
         let startup = self.startup.as_mut().expect("namespace startup");
         let started = if resources.x_application && self.gate.is_none() {
-            startup.poll_x_application(launches, wake, now)?
+            startup.poll_x_application(launches, wake.clone(), now)?
         } else {
             startup
-                .poll(launches, wake, now)?
+                .poll(launches, wake.clone(), now)?
                 .map(ApplicationStartup::Authenticated)
         };
         let Some(started) = started else {
@@ -442,6 +487,37 @@ impl PendingNamespaceClient {
             running.revoke_protocol();
             self.finished = true;
             return Ok(Some(running));
+        }
+        if let Some((assignment, context)) = resources.issuance.take() {
+            let published = resources
+                .published
+                .issuer
+                .take()
+                .ok_or("missing issuer listener")?;
+            let parent = resources.published.namespace.lease.clone();
+            let revision = parent.view().revision;
+            let office = issuer::Office {
+                assignment,
+                registry: running
+                    .names
+                    .as_ref()
+                    .expect("live namespace")
+                    .registry_ref(),
+                context,
+                parent,
+                wake: wake.clone(),
+                issued: Vec::new(),
+                launch: registration.launch_generation(),
+            };
+            let listener = published
+                .start_with(
+                    running.supervisor.as_mut().expect("activated supervisor"),
+                    Box::new(office),
+                )
+                .map_err(|e| e.to_string())?;
+            running
+                .services
+                .push(dispatch::serve_issuer(listener, revision, wake)?);
         }
         let mut primary_factory = factory;
         for listener in std::mem::take(&mut resources.published.namespace.listeners) {

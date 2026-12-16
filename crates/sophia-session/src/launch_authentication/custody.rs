@@ -18,9 +18,46 @@ pub struct WorkerAuthority {
     active: Arc<AtomicBool>,
     ingress: Ingress,
     custody: LaunchCustody,
+    grant: Option<Arc<super::grants::Life>>,
 }
 
 impl WorkerAuthority {
+    pub(super) fn for_grant(
+        session: u64,
+        delegation: Delegation,
+        audience: u64,
+        ingress: Ingress,
+        custody: LaunchCustody,
+        life: Arc<super::grants::Life>,
+    ) -> Self {
+        Self {
+            session,
+            delegation,
+            audience,
+            ingress,
+            custody,
+            grant: Some(life),
+            active: Arc::new(AtomicBool::new(true)),
+        }
+    }
+    pub(super) fn independent(&self) -> bool {
+        self.grant.is_some()
+    }
+    pub(super) fn method(&self) -> sophia_protocol::ClientAuthenticationMethod {
+        use sophia_protocol::ClientAuthenticationMethod as Method;
+        let id = self.identity();
+        if self.independent() {
+            Method::FactotumGrant {
+                principal: id.principal,
+                grant_generation: id.launch,
+            }
+        } else {
+            Method::FactotumLaunch {
+                principal: id.principal,
+                launch_generation: id.launch,
+            }
+        }
+    }
     pub(super) fn identity(&self) -> Identity {
         self.delegation.identity
     }
@@ -42,6 +79,7 @@ impl WorkerAuthority {
         Ok(self.active.load(Ordering::Acquire)
             && self.ingress.is_open()
             && self.custody.is_live()?
+            && self.grant.as_ref().is_none_or(|g| g.live())
             && self.active.load(Ordering::Acquire)
             && self.ingress.is_open())
     }
@@ -64,6 +102,9 @@ impl WorkerAuthority {
     ) -> Result<bool, Error> {
         if !self.active.load(Ordering::Acquire) || !self.ingress.is_open() {
             return Ok(false);
+        }
+        if self.independent() {
+            return self.live();
         }
         let live = match dispatch.check(&self.custody) {
             Ok(live) => live,
@@ -169,6 +210,7 @@ impl LaunchBook {
             active: record.worker_active.clone(),
             ingress,
             custody,
+            grant: None,
         })
     }
 }
