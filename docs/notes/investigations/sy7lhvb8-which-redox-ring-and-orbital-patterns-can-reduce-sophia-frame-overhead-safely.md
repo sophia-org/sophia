@@ -11,21 +11,34 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[authenticated observer trial](#authenticated-observer-december-16).
+[observer cost repeat](#observer-cost-repeat-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
-Sophia `c8db396da` uses Rust `8593eb5` and C `56eb89e`.
+Sophia `191385576` uses Rust `8593eb5` and C `56eb89e`.
 Only the experimental Session build offers the independent inspection
 channel. Both provision peers selected the ring with that feature and
 the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
-Before timing, register the observer workload, resource and tail
-limits, sample sizes and confidence rule. Compare matched fresh grants
-with the same SDK builds under idle, one-shot, burst, continuous and
-slow-reader traffic. Separate setup from steady state. Include unrelated
-progress, teardown and the existing 20 ms custody cadence. No observer
-cost or idle result is established yet. Keep discovery off in installed
-builds. Run owner and guest gates before physical testing. Preserve the
+Hold rollout. The active ring now drains the socket notification in
+the same visit as the queued data. The extra slow-reader visits are
+gone. Rust continuous throughput still fell 8.5%. Its burst and delayed
+CPU limits remain unproved. C passed all three repeated CPU limits,
+but setup CPU, continuous throughput and continuous p99 did not clear
+the [registered limits](#observer-comparison-registration-december-16).
+
+The [call stacks](#observer-call-stacks-and-panel-controls) place
+the extra host polls in guarded delivery and the post-visit admission
+check. Start with the Rust client's extra poll in `Pipeline::wait` and
+the C client's repeated identity lookups during setup. Check whether
+the clients can avoid redundant service visits without changing
+identity validation, deadlines, disconnects or reply ordering. Keep
+admission, live peer, revocation and guarded delivery checks caller-fresh.
+Do not remove the slow samples from pair eight. Keep the socket default
+and the 20 ms custody cadence. Repeat the full comparison on a revised
+candidate before proposing a default.
+
+Resolve the intermittent revision 13 owner disconnect and require fresh
+guest work counts before physical testing. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined).
@@ -1383,3 +1396,103 @@ observer ring and accept the side channel only on readiness. Use the
 same clients, fresh socket controls, ordering, sample sizes, workloads
 and limits. Check whether the extra delayed-reader visits disappear
 in the separate traces. Keep all authority checks and the 20 ms wait.
+
+## Observer cost repeat, December 16
+
+At `19138557632d9694a053794a3c826ef2f9fb6a68`, the
+[active inspection owner](../../../crates/sophia-runtime/src/inspection/authenticated.rs)
+uses one [nonblocking visit](../../../crates/sophia-9p/src/unix.rs)
+after the external wait. It still services pending reads and checks
+the connection, revocation and delivery. The listener accepts channels
+only on readiness. The [regression test](../../../crates/sophia-9p/tests/support/observed_readiness.rs)
+checks a real wake, a quiet visit, hangup and the absence of a nested
+poll. The panel keeps its existing service path.
+
+All 40 fresh grants selected the intended transport and passed the
+second-client, revoke, fresh issue, reset and supervisor cleanup checks.
+Both SDK executables matched the [first comparison](#first-observer-costs-december-16)
+by hash. The table reports means and two-sided 95% intervals for paired
+differences. The percentage gates use the scaled controls in the
+[registration](#observer-comparison-registration-december-16).
+
+| SDK and workload | Socket | Ring | Difference interval |
+| --- | ---: | ---: | ---: |
+| Rust setup CPU, µs | 117.01 | 552.47 | 392.43 to 478.48 |
+| C setup CPU, µs | 105.02 | 658.81 | 496.77 to 610.80 |
+| Rust burst CPU, µs/read | 20.21 | 21.24 | 0.74 to 1.31 |
+| C burst CPU, µs/read | 21.73 | 20.71 | −1.99 to −0.07 |
+| Rust continuous CPU, µs/read | 19.72 | 20.20 | 0.30 to 0.67 |
+| C continuous CPU, µs/read | 21.97 | 19.39 | −3.26 to −1.91 |
+| Rust continuous reads/s | 72,825 | 66,618 | −7,071 to −5,343 |
+| C continuous reads/s | 62,326 | 63,946 | −3,154 to 6,393 |
+| Rust delayed CPU, µs/read | 22.14 | 22.98 | −1.61 to 3.30 |
+| C delayed CPU, µs/read | 22.57 | 22.07 | −0.93 to −0.08 |
+
+The upper bound for extra C setup CPU was 611 µs against 500 µs.
+Continuous throughput fell below 95% of control in Rust. The lower
+bound for C against the scaled control was −38 reads/s. Its mean
+continuous p99 rose 24.45 µs with an upper bound of 79.86 µs against
+50 µs. Pair eight includes a 266.04 µs C ring p99 and 32.09 µs per
+delayed Rust read. Both stay in the results. Their cause is unknown.
+The upper bounds for Rust burst and delayed CPU exceeded 105% of
+control by 0.30 and 2.20 µs/read respectively. All other registered
+timing limits passed. The second client always finished within 408 ms.
+
+The 500 ms idle phase showed only one client sleep, no client poll
+and no new wake source. Both workers together averaged 52 voluntary
+switches on the ring including the sampling pause. Each process mapped
+139,264 shared bytes. Combined proportional resident growth above
+control had upper bounds of 160.42 KiB for Rust and 194.85 KiB for C.
+Descriptor counts stayed stable from setup through the delayed reads.
+
+In separate traces the host drained 128 notifications on 128 delayed
+reads with each SDK. The worker wake pipe had 128 reads with no
+self-writes. On 2,048 continuous reads the workers made 26,655 polls
+against 16,414 for Rust sockets and 16,416 for C sockets. The Rust
+peer made 6,144 polls against 4,096. The C peer made 2,048 against
+4,096. Setup used 72 getsockopt calls in C and 42 in Rust. Both
+sent a 72-byte Offer and received a 72-byte Ready. These counts
+locate extra work. They do not establish which checks can be combined.
+
+The repeat receipts are in
+`~/.local/state/sophia/development-evidence/t351-visit-Qv90WVBL/`
+on crunch. `repeat.log` records hashes and order, `report.log` gives
+each cost and uncertainty bound, and `calls.log` covers the separate
+traces. `audit.py` independently checked both sets of samples, including
+their order, counts, memory, stable descriptors and scaled comparisons.
+
+### Observer call stacks and panel controls
+
+Separate short runs used eight continuous reads and captured poll
+stacks. In `stacks2.log`, both arms check liveness and grant status
+on the normal inspection path. The ring also checks before delivery
+and in `authorized_switch` after service. Each check visits launch
+custody once and the grant recipient twice. The ring avoids the
+inner server poll. That accounts for the net five additional host
+polls per read in the longer traces. On the Rust peer, all 24 polls
+on the ring and 16 on the socket were inside `Pipeline::wait`. On
+the C peer, six socket option checks came from local begin and 66
+from service. The first whole-process stack trace timed out. The
+first focused pass duplicated a thread selection and misinterpreted
+file offsets. Use only the corrected `frames.py` results for call
+sites. None of these traced runs measures cost.
+
+The reference source was `c6e44e5`. A temporary manifest used the
+current Sophia checkout and its pinned SDK with observer transport off
+and on. The first archive omitted the shared producer journal. With
+that source included the socket build passed, but the observer build
+reported `NotConnected` in the revision 13 deferred case while servicing
+content resources after all four preparation receipts. See `owner2.log`.
+Five alternating pairs then passed all revision 10 and 13 streaming and
+deferred receipt checks in `owner3.log`. The disconnect remains unexplained.
+The same run verified the archived guest input hashes, accepted
+`bothRelease` and rejected `stockRelease` with 20,000 empty reads and
+2,000 writes. This checks the budget test against prior captures.
+There is no guest or physical qualification of the new binaries.
+
+In `vtests.log`, formatting, locked metadata and strict all-feature
+Clippy passed for the affected crates. The protected issuer tests
+passed. The all-feature 9P and runtime suites reported 1,204 passes
+and 46 ignored. The default workspace in `default.log` reported
+6,397 passes and 113 ignored. Both evidence directories have verified
+`SHA256SUMS` manifests.
