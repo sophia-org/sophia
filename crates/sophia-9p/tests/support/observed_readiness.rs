@@ -36,6 +36,28 @@ mod ring_arrival {
     }
 
     #[test]
+    fn external_ring_visit_consumes_the_bell_and_checks_for_hangup_without_repolling() {
+        let (mut server, mut peer) = connected();
+        let id = server.slots[0].connection.id();
+        let mut fds = server.poll_fds();
+        let request = support::tversion(support::NOTAG, 65536, b"9P2000.L");
+        peer.write_all(&request).unwrap();
+        assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+        drop(fds);
+        assert!(server.visit_ring(id).unwrap());
+        let mut reply = vec![0; request.len()];
+        peer.read_exact(&mut reply).unwrap();
+        assert_eq!(reply[4], 101);
+        assert!(!observe(&server).is_ready());
+        assert!(server.visit_ring(id).unwrap());
+        assert_eq!(server.connection_count(), 1);
+        drop(peer);
+        assert!(server.visit_ring(id).unwrap());
+        assert_eq!(server.connection_count(), 0);
+        assert_eq!(server.polls.get(), 0);
+    }
+
+    #[test]
     fn an_armed_ring_request_consumes_its_notification_in_the_same_owner_turn() {
         let (mut server, mut peer) = connected();
         let subscription = server.subscription().unwrap();

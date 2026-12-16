@@ -334,6 +334,33 @@ impl<E: Export> Server<E> {
         self.serve(readiness)
     }
 
+    /// One nonblocking visit for a sole mapped connection whose owner waits
+    /// externally. Retry pending reads and drain the bell even when the queue
+    /// is already readable. A second poll could select the local eventfd
+    /// instead and leave the original notification for another visit.
+    #[cfg(all(
+        feature = "panel-control-ring",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub fn visit_ring(&mut self, id: ConnectionId) -> io::Result<bool> {
+        let [slot] = self.slots.as_slice() else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        if self.listener.is_some() || slot.connection.id() != id {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let ring = slot.ring.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+        let bell = ring.as_fd().as_raw_fd();
+        self.invalidate();
+        self.serve(Readiness {
+            wake: PollFlags::IN,
+            listener: PollFlags::empty(),
+            slots: SlotReadiness::Single([(bell, PollFlags::IN)]),
+        })
+    }
+
     /// Use the owner's wait when it still describes this exact service state.
     /// All other cases retain the ordinary nonblocking poll.
     pub fn turn_observed(&mut self, observation: Observation) -> io::Result<bool> {

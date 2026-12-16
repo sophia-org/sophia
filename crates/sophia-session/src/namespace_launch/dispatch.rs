@@ -334,6 +334,12 @@ fn start_role(
 
 fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std::io::Result<()> {
     let mut connections: Vec<Connection> = Vec::new();
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let mut channel_ready = false;
     while !stop.load(Ordering::Acquire) && owner.is_live() {
         #[cfg(all(
             feature = "experimental-observer-transport",
@@ -346,7 +352,9 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
                 .delivery
                 .try_lock()
                 .map_err(|_| std::io::Error::other("observer retired"))?;
-            listener.accept(&mut connections)?;
+            if channel_ready {
+                listener.accept(&mut connections)?;
+            }
             Some(guard)
         } else {
             None
@@ -379,6 +387,9 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
         // Wake promptly for bytes and authentication progress. The idle bound
         // remains the deadline for checking quiet admission and revocation.
         let mut fds: Vec<_> = connections.iter().flat_map(Connection::poll_fds).collect();
+        fds.extend(listeners.iter().map(|listener| {
+            rustix::event::PollFd::new(&listener.endpoint.listener, rustix::event::PollFlags::IN)
+        }));
         #[cfg(all(
             feature = "experimental-observer-transport",
             target_pointer_width = "64",
@@ -390,14 +401,20 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
                 rustix::event::PollFlags::IN,
             ));
         }
-        fds.extend(listeners.iter().map(|listener| {
-            rustix::event::PollFd::new(&listener.endpoint.listener, rustix::event::PollFlags::IN)
-        }));
         let timeout = rustix::event::Timespec::try_from(INSPECTION_IDLE_CHECK)
             .map_err(std::io::Error::other)?;
         match rustix::event::poll(&mut fds, Some(&timeout)) {
-            Ok(_) | Err(rustix::io::Errno::INTR) => {}
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
             Err(error) => return Err(error.into()),
+        }
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if matches!(owner, Owner::Provisioned(..)) {
+            channel_ready = fds.last().is_some_and(|fd| !fd.revents().is_empty());
         }
     }
     Ok(())

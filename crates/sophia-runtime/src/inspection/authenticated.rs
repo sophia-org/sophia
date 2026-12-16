@@ -145,8 +145,7 @@ impl InspectionConnection {
             self.close();
             return Ok(false);
         }
-        self.server.wake().wake();
-        let live = self.server.turn(Some(Duration::ZERO));
+        let live = self.visit();
         if !matches!(live, Ok(true)) || self.server.connection_count() == 0 {
             self.close();
             return live.map(|_| false);
@@ -163,6 +162,25 @@ impl InspectionConnection {
             return Err(error);
         }
         Ok(true)
+    }
+    fn visit(&mut self) -> io::Result<bool> {
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self
+            .server
+            .export()
+            .files()
+            .transport
+            .as_ref()
+            .is_some_and(|(_, switch)| switch.active())
+        {
+            return self.server.visit_ring(self.connection);
+        }
+        self.server.wake().wake();
+        self.server.turn(Some(Duration::ZERO))
     }
     pub fn admitted(&self) -> bool {
         !self.closed && self.server.export().admitted()
