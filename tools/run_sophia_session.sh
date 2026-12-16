@@ -412,7 +412,7 @@ if [[ -n "$UNTRUSTED_OUTPUT_LOG" ]]; then
 elif [[ -n "${SOPHIA_DIAGNOSTIC_DIR:-}" || "${SOPHIA_DIAGNOSTICS_DISABLED:-false}" == true ]]; then
     # Only Sophia's approved evidence callback enters daily history. Arbitrary
     # application stdout/stderr must not become a metadata-disclosure channel.
-    setsid "${session_launch[@]}" >/dev/null 2>&1 &
+    SOPHIA_SESSION_CONSOLE_DISCARDED=1 setsid "${session_launch[@]}" >/dev/null 2>&1 &
 else
     setsid "${session_launch[@]}" > >(tee -a "$SESSION_LOG") 2>&1 &
 fi

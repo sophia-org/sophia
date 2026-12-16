@@ -92,6 +92,9 @@
                     runtime.released_surface_content_transaction()
                 })
             });
+        let shell_feedback_due = shell_feedback_after_visit(
+            shell_retirement_at_visit, runtime.as_ref().map(|r| r.shell_retirement_serial()),
+        );
         let authority_batch = match take_authority_work(
             &mut initial_authority_batch,
             &mut pending_authority_batches,
@@ -530,7 +533,7 @@
                         && let Some(wm_session) = wm_session.as_mut()
                     {
                         require_wm_request_admission(
-                            wm_session.update_output_work_areas(&layout, &outputs, output)?,
+                            wm_session.refresh_reserved_work_areas(&layout, &outputs, output)?,
                             "work_area",
                         )?;
                     }

@@ -337,7 +337,6 @@
                             .iter()
                             .find(|committed| committed.surface == surface)
                             .map(|committed| committed.geometry);
-                        let output_bounds = wm_output_bounds(&outputs);
                         startup_required_submissions = native_scanout.as_ref().map(|native| {
                             native
                                 .heads

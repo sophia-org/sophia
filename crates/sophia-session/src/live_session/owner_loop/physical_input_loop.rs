@@ -444,19 +444,20 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             if shell_operational {
             if let (Some(runtime),Some(broker))=(runtime.as_mut(),metadata_broker.as_ref()) {
                 let service=(||->Result<(),Box<dyn std::error::Error>> {
-                    if let Some((surface,shell_output,activation))=shell.poll_activation(broker)? {
-                        let output_bounds=wm_output_bounds(&outputs);
-                        if let Some(output)=outputs.iter().find(|o|o.id==shell_output).copied() {
-                            let activation_surfaces=live_shell_activation_surfaces(&layout.layers,&layout.presentation_roles);
-                            if let Some(surface)=surface.filter(|s|activation_surfaces.contains(s))
-                                && let Some(wm)=wm_session.as_mut(){
-                                    let admitted=wm.enqueue_focus(surface,&layout,output)?;
-                                    crate::session_println!("sophia_live_metadata_shell schema=1 status=activation_admitted activation={activation} outcome={admitted:?} target=redacted");
-                                }
-                            let bounds=output_bounds.iter().find(|(o,_)|*o==shell_output).map(|(_,b)|*b).ok_or("shell output bounds missing")?;
-                            let root=wm_root_bounds(&output_bounds).ok_or("shell root bounds missing")?;
-                            shell.request_candidate(broker,output,bounds,root,&output_bounds,&activation_surfaces)?;
+                    if let Some((surface, shell_output, activation)) = shell.poll_activation(broker)?
+                        && let Some(output) = outputs.iter().find(|o| o.id == shell_output).copied()
+                    {
+                        let activation_surfaces = live_shell_activation_surfaces(&layout.layers, &layout.presentation_roles);
+                        if let Some(surface) = surface.filter(|s| activation_surfaces.contains(s))
+                            && let Some(wm) = wm_session.as_mut()
+                        {
+                            let admitted = wm.enqueue_focus(surface, &layout, output)?;
+                            crate::session_println!("sophia_live_metadata_shell schema=1 status=activation_admitted activation={activation} outcome={admitted:?} target=redacted");
                         }
+                        let bounds = output_bounds.iter().find(|(id, _)| *id == shell_output)
+                            .map(|(_, bounds)| *bounds).ok_or("shell output bounds missing")?;
+                        let root = wm_root_bounds(&output_bounds).ok_or("shell root bounds missing")?;
+                        shell.request_candidate(broker, output, bounds, root, &output_bounds, &activation_surfaces)?;
                     }
                     if let Some(overlay)=shell.poll_candidate(broker)?
                         && let Err(error)=runtime.set_descriptor_overlay(overlay,scene,native_scanout.as_mut()) {
@@ -536,7 +537,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 reference_capture.present(reference_input);
             }
             if let Some(runtime) = runtime.as_mut() {
-                let output_bounds = wm_output_bounds(&outputs);
                 let root = wm_root_bounds(&output_bounds)
                     .ok_or("shell content output topology has no root bounds")?;
                 if let Err(error) = shell.service_content(
@@ -606,10 +606,6 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             shell_work_area_bands = Some(shell.work_area_bands());
         }
         if let (Some(components), Some(runtime)) = (shell_components.as_mut(), runtime.as_mut()) {
-            if component_bounds_outputs != outputs {
-                component_bounds = wm_output_bounds(&outputs);
-                component_bounds_outputs.clone_from(&outputs);
-            }
             #[cfg(not(all(
                 feature = "experimental-combined-frame-job",
                 feature = "experimental-native-frame-transaction",
@@ -617,7 +613,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             )))]
             component_service::service_components(components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches,
                 #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                 pointer.position())?;
@@ -629,11 +625,14 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             ))]
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &component_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));
         }
+        // Native service below can consume the last readable flip after the
+        // shell has checked for presentation and before the next owner wait.
+        let shell_retirement_at_visit = runtime.as_ref().map(|r| r.shell_retirement_serial());
         // A skipped component pass must not carry a wait into a later pass.
         if let Some(components) = shell_components.as_ref() {
             components.discard_readiness();
@@ -649,15 +648,11 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             } else { false };
             if changed
             {
-                let primary = outputs
-                    .first()
-                    .copied()
-                    .ok_or("shell reservation change has no primary output")?;
                 crate::session_println!(
                     "sophia_live_metadata_shell schema=1 status=reservation_reduced bands={}",
                     wm.shell_reservation_band_count(),
                 );
-                wm.update_output_work_areas(&layout, &outputs, primary)?;
+                wm.refresh_reserved_work_areas(&layout, &outputs, output)?;
             }
         }
         service_core_config_reload!();

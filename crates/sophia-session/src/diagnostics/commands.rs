@@ -3,6 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::event_reader::Snapshot;
 use super::storage::{Directory, bytes, field, invalid, names, token};
 use super::{METADATA_LIMIT, SEGMENT_LIMIT, SEGMENTS, Stamp, boot_id, start_ticks};
 
@@ -56,6 +57,7 @@ pub struct Inspection {
     pub window_end_msec: Option<u64>,
     pub retained_first_msec: Option<u64>,
     pub retained_last_msec: Option<u64>,
+    pub event_tail_incomplete: bool,
 }
 
 impl Store {
@@ -335,6 +337,7 @@ impl Store {
             METADATA_LIMIT,
         )?;
         run.sync("markers.log")?;
+        super::flight::mark(&run, &id)?;
         Ok(Marker {
             id,
             session: record.id,
@@ -373,12 +376,35 @@ impl Store {
         let mut events = Vec::new();
         let mut first = None;
         let mut last = None;
-        for index in (0..SEGMENTS).rev() {
-            let content = match run.read(&format!("events.{index}.log"), SEGMENT_LIMIT) {
-                Ok(value) => value,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
+        let snapshot = Snapshot::read(&run, may_recover_events(&record), false)?;
+        let frames = super::flight::read(&run);
+        let marked = marker.map(|_| super::flight::marked(&run)).transpose();
+        let missing_frames = frames.is_err() || marked.is_err();
+        let mut segments = snapshot.segments;
+        let frames = frames.unwrap_or_default().unwrap_or_default();
+        if let Some(marker) = marker
+            && let Ok(Some(Some((id, marked)))) = marked
+            && id == marker
+        {
+            let next = frames
+                .lines()
+                .next()
+                .and_then(|row| row.split_once('\t')?.0.parse::<u64>().ok());
+            let earlier = marked
+                .lines()
+                .take_while(|row| {
+                    next.is_none_or(|seq| {
+                        row.split_once('\t')
+                            .and_then(|(n, _)| n.parse::<u64>().ok())
+                            .is_some_and(|n| n < seq)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            segments.push((0, earlier));
+        }
+        segments.push((0, frames));
+        for (_, content) in segments {
             for line in content.lines() {
                 let time = line
                     .split('\t')
@@ -445,6 +471,7 @@ impl Store {
             window_end_msec: window.map(|t| t.saturating_add(60_000)),
             retained_first_msec: first,
             retained_last_msec: last,
+            event_tail_incomplete: snapshot.incomplete_tail || missing_frames,
         })
     }
 
@@ -486,27 +513,54 @@ impl Store {
         let record = self.select_unlocked(Some(selector))?;
         let run = self.root.child(&record.id, false)?;
         let _run_lock = run.lock()?;
+        let events = Snapshot::is_typed(&run)?
+            .then(|| Snapshot::read(&run, may_recover_events(&record), false))
+            .transpose()?;
+        let frames = super::flight::read(&run);
+        let marked = super::flight::marked(&run);
+        let event_tail_incomplete = frames.is_err()
+            || marked.is_err()
+            || events.as_ref().is_some_and(|e| e.incomplete_tail);
         let preserved = Directory::open(&self.preserved, true)?;
         let nonce = fs::read_to_string("/proc/sys/kernel/random/uuid")?;
         let snapshot = preserved.child(&format!("{}-{}", record.id, nonce.trim()), true)?;
         let _snapshot_lock = snapshot.lock()?;
         let mut checksums = String::new();
+        let mut save = |name: &str, bytes: &[u8]| -> io::Result<()> {
+            use sha2::Digest;
+            snapshot.replace_bytes(name, bytes)?;
+            checksums.push_str(&format!("{:x}  {name}\n", sha2::Sha256::digest(bytes)));
+            Ok(())
+        };
+        if let Some(events) = &events {
+            for (index, text) in &events.segments {
+                save(&format!("events.{index}.log"), text.as_bytes())?;
+            }
+        }
+        if let Ok(Some(text)) = frames {
+            save("frames.log", text.as_bytes())?;
+        }
+        if let Ok(Some((marker, text))) = marked {
+            save(&format!("frames-{marker}.log"), text.as_bytes())?;
+        }
         for entry in fs::read_dir(&run.path)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
             // Application output and the failure cause are free text:
             // private unless the caller asks for them.
-            if name == "lock"
+            if matches!(name.as_str(), "flight.live" | "flight.mark" | "flight.v1")
+                || name == super::journal::FORMAT_MARKER
+                || (events.is_some()
+                    && (0..SEGMENTS).any(|index| name == super::journal::segment_name(index)))
+                || name == "lock"
                 || name.ends_with(".new")
                 || (!include && (name.starts_with("application-") || name == super::FAILURE_CAUSE))
             {
                 continue;
             }
             let value = run.read_bytes(&name, SEGMENT_LIMIT)?;
-            snapshot.replace_bytes(&name, &value)?;
-            use sha2::Digest;
-            checksums.push_str(&format!("{:x}  {name}\n", sha2::Sha256::digest(&value)));
+            save(&name, &value)?;
         }
-        snapshot.replace("snapshot", &format!("schema=1\nsource_session={}\nsource_status={}\ncutoff_utc_msec={}\ncutoff_boot_msec={}\ncomplete={}\n", record.id, record.status, Stamp::now().utc_msec, Stamp::now().boot_msec, record.status == "exited" || record.status == "failed"))?;
+        snapshot.replace("snapshot", &format!("schema=1\nsource_session={}\nsource_status={}\ncutoff_utc_msec={}\ncutoff_boot_msec={}\ncomplete={}\nevent_tail_incomplete={}\n", record.id, record.status, Stamp::now().utc_msec, Stamp::now().boot_msec, (record.status == "exited" || record.status == "failed") && !event_tail_incomplete, event_tail_incomplete))?;
         snapshot.replace("SHA256SUMS", &checksums)?;
         Ok(snapshot.path.clone())
     }
@@ -520,6 +574,10 @@ impl Store {
             Ok(total.saturating_add(bytes(&preserved.child(name, false)?)?))
         })
     }
+}
+
+fn may_recover_events(record: &SessionRecord) -> bool {
+    matches!(record.status.as_str(), "failed" | "interrupted") && record.recording != "stopped"
 }
 
 fn owner_alive(manifest: &str) -> bool {

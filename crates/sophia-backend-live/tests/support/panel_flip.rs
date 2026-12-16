@@ -180,3 +180,45 @@ fn retiring_a_borrowed_primary_leaves_the_pool_framebuffer_owned() {
     bundle.borrowed = true;
     assert_eq!(Cleanup::from_bundle(bundle), empty);
 }
+
+#[test]
+fn equal_plane_numbers_on_two_cards_do_not_share_retirement_or_refusal() {
+    let left = plane();
+    let right = plane();
+    for (target, idle) in [(&left, &right), (&right, &left)] {
+        let attach = show(target);
+        attach
+            .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+            .unwrap();
+        assert!(target.active());
+        assert!(!idle.active());
+
+        show(idle)
+            .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+            .unwrap();
+        let remove = Flip::Remove {
+            plane: target.clone(),
+            frame: Some(37),
+        };
+        assert!(
+            remove
+                .commit(AtomicModeReq::new(), handle(4), |_| Err::<(), _>(
+                    io::ErrorKind::WouldBlock.into()
+                ))
+                .is_err()
+        );
+        assert!(target.active());
+        assert!(idle.active());
+        remove
+            .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+            .unwrap();
+        assert!(!target.active());
+        assert!(idle.active());
+        Flip::Remove {
+            plane: idle.clone(),
+            frame: Some(38),
+        }
+        .commit(AtomicModeReq::new(), handle(4), |_| Ok(()))
+        .unwrap();
+    }
+}

@@ -95,6 +95,9 @@ impl LiveProductionNativeScanout {
         frame: LiveProductionNativeFrameId,
         singleton_runtime: Option<&crate::LiveBackendRuntimeAssembly>,
     ) {
+        if !crate::NativePanelEvidence::enabled() {
+            return;
+        }
         let indices = self.head_indices(output);
         let Some((completed, all_kernel, missing_kernel)) = completed_timing(
             self.native_frame_owner,
@@ -139,17 +142,18 @@ impl LiveProductionNativeScanout {
         let monotonic = indices.iter().all(|index| {
             self.present_clock_monotonic.get(&self.heads[*index].group) == Some(&true)
         });
-        tracing::info!(
-                    target: "sophia_scanout_evidence",
-            "sophia_shell_native_completion schema=1 output={} native_owner={} native_frame={} heads={} monotonic_usec={} timestamp_source={} missing_kernel_timestamp={} drm_timestamp_monotonic={}",
-            output.raw(),
-            identity.owner(),
-            frame.raw(),
-            indices.len(),
-            completed,
-            if all_kernel { "kernel" } else { "observation_fallback" },
-            u8::from(missing_kernel),
-            u8::from(monotonic),
-        );
+        let record = crate::NativePanelEvidence::Completion {
+            output: output.raw(),
+            native_owner: identity.owner(),
+            native_frame: frame.raw(),
+            heads: indices.len(),
+            monotonic_usec: completed,
+            kernel_timestamp: all_kernel,
+            missing_kernel_timestamp: missing_kernel,
+            drm_timestamp_monotonic: monotonic,
+        };
+        if !record.captured() {
+            tracing::info!(target: "sophia_scanout_evidence", "{record}");
+        }
     }
 }

@@ -615,6 +615,72 @@ fn store_status(
 }
 
 #[test]
+fn settlement_wakes_follow_visible_bytes_and_keep_outstanding_publications() {
+    use crate::shell_transport::files::ShellFileWire;
+    use std::os::unix::net::UnixStream;
+
+    for (lean, pending, cancelled) in [
+        (true, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, false, false),
+    ] {
+        let mut files = fixture();
+        let _ring = ready(&mut files, &mut epochs());
+        let offered = offer(1, 0, 2);
+        files.write_owned_ring(&offered.encode()).unwrap();
+        if lean {
+            files.capabilities |= sophia_protocol::shell_files::SHELL_FRAME_LEAN_CAPABILITY;
+            files.lean_frames_in_flight = 1;
+        }
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let mut wire = ShellFileWire::adopt(socket, files, None, false).unwrap();
+        if pending {
+            wire.image_publication_pending();
+        }
+        let status = sophia_protocol::ContentResourceStatus {
+            grant: identity().grant,
+            resource: offered.request.resource,
+            status: if cancelled { 4 } else { 2 },
+            reason: if cancelled {
+                ContentReason::Cancelled as u16
+            } else {
+                0
+            },
+            next_ordinal: 0,
+            admitted_bytes: if cancelled { 0 } else { PIXELS as u64 },
+        };
+        let (tx, body) = store_status(1, &status);
+        let before = wire.export().journal().records();
+        let offset = wire.export().journal().size();
+        assert!(
+            wire.append_resource_settlement(tx, &status, &body, true)
+                .unwrap()
+        );
+        assert_eq!(wire.export().journal().records(), before + 1);
+        assert_eq!(wire.publication_pending(), pending || cancelled || !lean);
+        if lean && !cancelled {
+            assert!(matches!(
+                wire.export().journal().read(offset, 65536),
+                Ok(sophia_9p::ReadOutcome::Pending)
+            ));
+            let mut submitted = [0; 16];
+            submitted[..8].copy_from_slice(&1u64.to_le_bytes());
+            submitted[8..10].copy_from_slice(&(ShellFileKind::Negotiate as u16).to_le_bytes());
+            assert!(
+                wire.append(ShellFileKind::Submitted, &submitted, true)
+                    .unwrap()
+            );
+            assert!(wire.publication_pending());
+        }
+        assert_eq!(
+            statuses_in(&journal_bytes_from(wire.export(), offset)),
+            [status]
+        );
+    }
+}
+
+#[test]
 fn cancel_transaction_status_consumes_held_credit_then_releases_slot() {
     let mut files = fixture();
     let mut epochs = epochs();

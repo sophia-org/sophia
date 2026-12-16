@@ -2,6 +2,13 @@
 pub mod application;
 mod capture;
 mod commands;
+mod event_reader;
+mod flight;
+#[cfg(feature = "native-session")]
+pub use flight::witness_main;
+pub use flight::{FrameHistory, frame_text};
+mod journal;
+pub use event_reader::event_text;
 mod failure;
 mod input_device;
 mod native_stall;
@@ -25,6 +32,10 @@ mod supervise;
 mod x_lifecycle;
 pub use supervise::supervise;
 
+#[cfg(feature = "native-session")]
+pub(crate) use capture::capture_content_frame;
+#[cfg(feature = "native-session")]
+pub use capture::capture_native_panel;
 pub use capture::{
     Capture, DIAGNOSTIC_RECORD_MAX_BYTES, FAILURE_CAUSE, capture_line, capture_process_identity,
     recording, reduced_record,

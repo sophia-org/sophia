@@ -176,7 +176,8 @@ impl LiveProductionVisualRuntime {
             },
         );
         let previous_retirement = self.retained_projection_retirements.insert(key, grant);
-        if let Err(error) = self.queue_retained_projection(scene, native_scanout) {
+        let panel = (layer == LiveShellContentLayer::Shell && previous.is_some()).then_some(key.0);
+        if let Err(error) = self.queue_projection(scene, native_scanout, panel) {
             match previous_retirement {
                 Some(previous) => {
                     self.retained_projection_retirements.insert(key, previous);
@@ -437,6 +438,9 @@ impl LiveProductionVisualRuntime {
             .or_default()
             .insert(key, grant);
         native.commit_combined_accept(head, plan);
+        if !crate::NativePanelEvidence::enabled() {
+            return Ok(());
+        }
         // The record the timing runner joins a native completion to. The
         // ordinary emitter (projection/retirement.rs) writes it when it
         // queues a retained projection, which an accepted combined frame
@@ -451,20 +455,21 @@ impl LiveProductionVisualRuntime {
                 target.target_generation,
                 native_frame.raw(),
             );
-            tracing::info!(
-                target: "sophia_scanout_evidence",
-                "sophia_shell_native_binding schema=1 connection_epoch={} content_grant_epoch={} output={} candidate_generation={} native_owner={} native_frame={} head={} target_generation={} heads={} mode_refresh_millihz={}",
-                grant.connection_epoch,
-                grant.content_grant_epoch,
-                key.0.raw(),
+            let record = crate::NativePanelEvidence::Binding {
+                connection_epoch: grant.connection_epoch,
+                content_grant_epoch: grant.content_grant_epoch,
+                output: key.0.raw(),
                 candidate_generation,
-                identity.owner(),
-                identity.frame(),
-                target.head.raw(),
-                target.target_generation,
-                targets.len(),
-                target.refresh_millihz,
-            );
+                native_owner: identity.owner(),
+                native_frame: identity.frame(),
+                head: target.head.raw(),
+                target_generation: target.target_generation,
+                heads: targets.len(),
+                mode_refresh_millihz: target.refresh_millihz,
+            };
+            if !record.captured() {
+                tracing::info!(target: "sophia_scanout_evidence", "{record}");
+            }
         }
         Ok(())
     }

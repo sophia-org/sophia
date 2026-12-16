@@ -192,6 +192,2321 @@ checks and the termination deadline.
 
 ### Current resumption, shipping mapped-ring hotspots
 
+#### Immediate critical path for the compositor gap
+
+**December 16, producer decision.** Adopt Rust SDK `dc7c3b5` and
+reference peer `b804481` with the explicit dependency pin in `c6e44e5`.
+Return to the [native 9P plan](jsschoen-converge-public-roles-on-one-9p-core.md)
+at t324. Use this table as the regression baseline for the changing
+1920×24 CPU panel, in µs per presented frame.
+
+| Six hardware blocks | Compositor | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Original producer | 280.72 | 61.22 | 341.94 |
+| Revised producer | 276.51 | 48.29 | 324.80 |
+| niri | 266.36 | 33.00 | 299.35 |
+
+The revised producer used less CPU in all six pairs. The mean saving
+was 12.93 µs/frame (paired 95% interval 10.87 to 14.99). Combined CPU
+fell in all six pairs by a mean 17.13 µs/frame (4.99 to 29.28).
+The compositor difference of 4.20 µs/frame (−7.24 to 15.65) remains
+unresolved. Mean fill-to-terminal p99 rose 1.00 µs and fill-to-refresh
+p99 rose 4.50 µs. All six revised runs stayed below 350 µs/frame
+combined. The remaining paired gap to niri was 25.45 (11.93 to 38.97)
+combined, including 15.30 (11.91 to 18.68) on the producer.
+
+Both outputs were active throughout, DP-2 at 2560×1440 near 120 Hz and
+HDMI-A-2 at 1920×1080 at 60 Hz. Only HDMI-A-2 carried the changing
+strip. The same fenced PGO Session `1c0dd2060` served both Sophia arms
+with frame history off. The two held-shade checks used the CRC peer
+and matched all 128 shades across full and off. The owner test covered
+the actual producer's pixel bytes. Every Sophia timing run matched
+2,001 consecutive refreshes and settled all 2,119 predecessor releases.
+All 20 launches cleaned up. The December 15 installed-session check
+below covers the ordinary history default separately. These costs
+do not measure installed Lom, X11 or a changing strip on DP-2.
+
+Only the Rust drive loop needed the scheduling change. The first poll
+still checks socket closure. Subsequent rounds arm before checking the
+mapped queues. Local replies, credit, retry and custody processing stay
+in the loop. C SDK `606d31f` remains unchanged. The hardware build used
+local SDK sources. The Git-pinned producer repeated the guest work-count,
+receipt and release checks. Its binary differs from the hardware build.
+The hardware pairs measure both changes together. Only the guest
+experiment below isolates their contributions.
+
+For changes to mapped dispatch, the journal, producer or pins, keep
+the owner receipt test and guest work check below. Check the control
+binary too. Compare any proposed gain with a same-host control using
+all six orders, 2,000 measured intervals each and idle input. Require
+strict refresh and release checks, a positive lower 95% bound on combined
+CPU savings, lower producer CPU for producer changes and at most 50 µs
+added to either mean p99. Keep the 350 µs/frame combined target and
+caller-fresh B6 checks. Preserve full and flight for diagnosis.
+Hardware receipts are in `~/.local/state/t331/pg-hw-usok_4p8/`.
+The independent arithmetic, checkpoint replay and test results are in
+`~/.local/state/t331/producer-guard-EkQ95owq/HARDWARE.md`.
+
+The pinned SDK and vendored snapshot each passed 1,036 tests.
+The final unchanged Sophia workspace run passed 6,722 tests with
+116 ignored. Two earlier runs failed at the authenticated-open
+timeout assertion and temporary directory creation respectively.
+Each test passed three isolated reruns. The evidence retains both
+failures and the final run. Neither cause was established.
+
+**December 16, guest isolation before hardware.**
+
+| Single-output guest, eight blocks | Session | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Original | 269.90 | 61.23 | 331.13 |
+| Deferred preparation receipts | 268.81 | 58.98 | 327.79 |
+| Fewer empty SDK polls | 267.39 | 55.93 | 323.32 |
+| Both | 267.08 | 52.21 | 319.30 |
+
+The two changes saved 9.01 producer µs/frame (paired 95% interval
+6.73 to 11.29) and 11.83 combined (3.08 to 20.59). Mean terminal
+p99 rose 0.88 µs. All 32 runs completed 2,120 presentations and
+2,119 predecessor releases each with no missed refreshes. These are
+virtual measurements of the CPU reference workload. They cannot
+price the installed Lom panel or predict the remaining hardware gap.
+
+Rust SDK candidate `dc7c3b5` polls on dispatch entry, then arms and
+checks the mapped queues before polling again. The reference peer
+`b804481` derives the preparation receipt from the retained offer.
+In matched mode an interruption before the drain can lose both.
+The guest experiment left pacing, Session custody checks and verified
+pins unchanged. Keep the two effects separate when reporting gains.
+
+For SDK or journal changes, run the mapped owner receipt test for
+revisions 10 and 13 and the guest work check in
+`tools/sft-bar/tests/producer_budget.rs` in the reference repository.
+In separate traces empty reads fell from ten to three per frame and
+timed preparation writes from one to zero. The check rejected both
+partial changes and a control. A trace also caught a misbuilt control
+during packaging. Verify both release binaries by hash and work counts.
+
+See `~/.local/state/t331/producer-guard-EkQ95owq/RESULT.md` for
+the prequalification evidence.
+
+**December 16, separate hardware comparisons.** Keep the control
+producer. The cursor fence merged for responsiveness in `351054b24`.
+All 18 history-off runs passed the strict refresh and release checks.
+Each change met both 50 µs latency guards. Neither established a CPU
+saving. These are means in µs per presented frame across six blocks.
+
+| Build | Compositor | Reference producer | Combined |
+| --- | ---: | ---: | ---: |
+| Matched control | 282.30 | 62.41 | 344.70 |
+| Cursor fence alone | 283.18 | 62.58 | 345.75 |
+| Skip expired sleeps alone | 282.86 | 57.37 | 340.23 |
+
+Only the cursor arm changed Session from `f6810822d` to `1c0dd2060`.
+Only the pacing arm changed the reference peer from `9a5981b` to
+`9272d69`. Both peers used SDK `7760c34` and the same build recipe.
+The previous comparison with niri used a different producer build.
+
+The fence changed combined CPU by +1.05 µs/frame (paired 95% interval
+−22.71 to +24.81).
+The earlier motion check cut Radeon ioctl p99 from 9,109 to 20 µs and
+strict failures from 241 to zero. Asset replacement and fallback wait
+for all cursor fences. Topology and retirement still refuse a pending
+flight. Session retains its caller-fresh launch custody checks (B6).
+The virtual lock and output-cycle tests used legacy cursor updates.
+Physical disconnect and seat loss during a pending fence remain untested.
+
+The new topology test at `6c73b457f` covers a signaled fence that the
+owner has yet to process. The backend and Session suites passed 3,088
+tests. The first workspace run failed an unchanged 9P split-write path
+count. All eight isolated reruns passed, then the full workspace passed
+6,722 tests. The cause remains unconfirmed. See
+`~/.local/state/t331/cursor-merge-75KUZNOs/REVIEW.md`.
+
+Park the standalone sleep change. Estimated savings were 5.04 producer
+µs/frame (−4.55 to +14.62) and 4.47 combined (−20.11 to +29.06).
+All 36,000 measured deadlines had expired. Pacing moved mean fill start
+from 21.43 to 5.65 µs after the previous terminal. Fill-to-terminal p99
+rose 16.33 µs. The median terminal interval remained 16,667 µs in
+every run. See `~/.local/state/t331/split-hw-ws5ezoex/review/RESULT.md`
+and `~/.local/state/t331/t344-split-iljdw2x5/RESULT.md`.
+
+Preserve serial feedback, disconnect detection, credit and predecessor
+releases. Bounded timings still require
+explicit `--frame-history=off`. Ordinary desktop sessions already
+skip the four panel records. Keep full and flight available.
+
+**December 15, six fresh hardware blocks.** The history-off control
+`f6810822d` has the same crate sources as master at `3e9039740`.
+It met the 350 µs/frame combined target on this two-monitor CPU panel.
+All 12 Sophia timing runs passed the strict refresh and release checks.
+Use these means in µs per presented frame in place of the earlier
+secondary estimate.
+
+| Build | Compositor | Reference producer | Combined |
+| --- | ---: | ---: | ---: |
+| Control | 277.24 | 59.13 | 336.36 |
+| Cursor fence, pacing and batching | 286.04 | 55.10 | 341.15 |
+| niri | 279.63 | 34.25 | 313.87 |
+
+Control minus niri was −2.39 compositor µs/frame (paired 95% interval
+−15.22 to 10.44), +24.88 producer (18.81 to 30.95) and +22.49
+combined (9.26 to 35.72). The compositor comparison remains unresolved.
+The producer gap held in all six blocks.
+
+Reject the bundle for CPU promotion. The candidate spent 8.81 more
+compositor µs/frame (2.44 to 15.17) and 4.78 more combined (−5.02 to
+14.59). Both averaged about three observed component turns and one
+wire readiness per refresh between interior snapshots. The comparison
+cannot isolate the cost of any one change. See
+`~/.local/state/t331/cursor-time-e34bxozh/review/RESULT.md`.
+
+**December 15, dispatch and pacing.** Across all seven late hardware
+terminals, the peer logged resource acceptance only 5–7 µs before the
+terminal. The producer clock showed no advance at the samples inside
+the delay. Five-millisecond samples cannot identify what blocked the
+owner. A single-output VKMS guest joined all 2,000 measured flips to
+wake, dispatch, read, send and receipt. The worst lag was 334 µs.
+The physical 5.45–8.19 ms tail remains unexplained.
+
+The same reference peer made ten empty notification reads, two
+successful reads, two sends and one absolute sleep per guest frame.
+All 24,000 measured Sophia deadlines in the physical comparison had
+already passed by at least 2.70 ms. Benchmark branch
+`bench/t344-due-pacing` at `9272d69` skips only expired sleeps. A native
+replay removed 2,000 such calls and preserved the future wait. Two
+guest pairs saved 7.68 and 2.12 combined µs/frame, with p99 up 1 and
+5 µs. All four boots met cadence and release checks. Keep this benchmark
+change separate from production. It does not explain a late terminal
+on the preceding frame. See
+`~/.local/state/t331/feedback-dispatch-sZKiB7jA/RESULT.md`.
+
+**December 15, mapped requests.** The Rust SDK experiment at
+`d86bf24` appended the events read to the frame commit in all 2,119
+steady exchanges. Each reply kept its tag and order. Notifications
+fell from 4,243 to 2,124 across the probe runs. The experiment also
+reused an empty notification check within each dispatch and exposed
+an already buffered journal successor. Six paired guest runs saved
+6.29 producer µs/frame (95% interval 1.18 to 11.39). Combined CPU
+fell by 9.72 µs/frame (−2.58 to 22.02). All 12 boots met cadence and
+release checks. Keep the experiment on its branch. The combined result
+is inconclusive and C equivalence for the new helpers remains open.
+
+With history off, 1,985 of 2,507 guest samples were on the owner,
+290 on validation and 22 on the record thread. The guest trace rehearsal
+resolved 1,997 of 2,001 timelines. See
+`~/.local/state/t331/turn-H4O2r9rR/RESULT.md`.
+
+**December 15, two-monitor dispatch trace.** All eight late terminals
+followed a 120 Hz display delivery by 92–146 µs. Within a fixed 250 µs
+lookback the same pattern appeared on 49 of the other 7,996 terminals.
+Session began waking within 1 µs of that delivery and ran 5–18 µs later.
+Five exceptions stalled mainly before the panel read. Three spent
+7.37–8.41 ms between the read and the final notification. The six
+history-off associations remain diagnostic inferences. All eight
+strict failures stand. No CPU comparison follows from these traces.
+
+Investigate [blocking cursor-only commits](../investigations/0lamaqyi-a-blocking-cursor-only-commit-spends-the-vblank-the-next-frame-needed.md)
+first. A quiet Radeon head can block the owner that serves the iGPU.
+Measure entry and return around the cursor ioctl with controlled
+motion on one output while the other presents. The trace lacks the
+blocking stack. Preserve timely idle cursor motion and exact completion
+before allowing resource reuse. Evidence is in
+`~/.local/state/t331/dispatch-hw-y118d9wn/review/RESULT.md`.
+
+**December 15, cursor and producer candidates.** Sophia `1c0dd2060`
+lets an independent cursor-only commit on a multi-card desktop return
+with a CRTC fence. The head holds its placement and storage until the
+fence signals. The other card can continue serving panel feedback.
+The bounded model checked 295 states. The original CPU guest had one
+card. The physical motion result below measures the two-card effect.
+
+Eight four-way guest blocks compared the original CPU peer, skipping
+expired sleeps (`9272d69`), batching the submission and events read
+(Rust SDK `d3fb24f`), and both. Combined CPU savings in µs/frame were
+5.70 (95% interval 0.82 to 10.58), 3.34 (−2.36 to 9.04) and 9.53
+(3.99 to 15.07), respectively. With both changes, mean paired
+fill-to-terminal p99 rose 9.62 µs. All 32 boots met cadence and release
+checks. A separate probe found both requests in one write in all 2,119
+steady exchanges. Each retained its own tagged reply.
+
+The physical gate in `~/.local/state/t331/cursor-hw-zlrwl4fq` starts
+with two controlled motion traces using the same producer. Require
+evidence of movement, shorter Radeon calls and clean candidate timing
+before the two held-shade checks and six blocks against niri. Both
+timed Sophia builds use history off. The comparison prices the combined
+candidate. Keep the independent responsiveness and promotion checks.
+No physical saving or SDK adoption follows from the guest results.
+See `~/.local/state/t331/cursor-turn-y2BVPLHz/RESULT.md`.
+
+**December 15, physical cursor check.** With scripted motion on DP-2
+and the same producer on HDMI-A-2, Radeon atomic call p99 fell from
+9,109 to 20 µs. The control failed 241 of 2,001 strict associations.
+234 failures overlapped a Radeon call. The candidate failed none in
+2,001. Each run observed movement and matched every panel delivery.
+The two held-shade checks agreed on all 128 shades. This single pair
+measures elapsed call time under motion. CPU per frame remains open.
+
+The first timing block lost the candidate producer journal because
+its wrapper still matched the control executable. Preserve that block
+outside the comparison. The repaired package verified the prior motion
+and shade checkpoints and completed six fresh timing blocks on the same
+boot. See the comparison above and
+`~/.local/state/t331/cursor-repair-9GzxjKik/RESULT.md`.
+
+**Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
+ran the packaged executable from `8c62e2d09` with both outputs ready and
+no history option or runtime limit. The live journal had no panel frame
+rows or flight files. Logout reached quiescence in 45 ms with no pending
+native work. Cleanup ran and recording stopped with zero storage errors.
+X11 Present evidence is separate. The first 5,434
+retained records included 464 retirements, 464 scanout records, 465
+submissions and 3,712 delivery records. The delivery series exhausted
+its 3,932,160-byte share. At one live snapshot the recorder reported
+32,323 suppressed records, 159 discarded and zero storage errors.
+Keep X11 success reporting as a separate profiling target. These counts
+cannot price CPU or establish the cause of the discards.
+
+**Physical check, December 15.** In `~/.local/state/t331/off-hw-k3quthc2/`,
+full and off matched on all 128 held shades. The first full timing failed.
+The observer captured every kernel completion. At generations 1933 and
+2089 the peer observed presentation 24,741 and 24,868 µs after completion.
+The following frames each skipped a refresh. Both journal pairs put 20 ms
+between recording completion and reporting presentation. A wait after
+late native service could explain this. The cause remains open.
+
+The second attempt in `~/.local/state/t331/off-hw-ohs16img/` used the
+installed executable. Full missed a refresh after generation 1050. The
+peer received the result 19,762 µs after completion. The journal again
+showed a 20 ms gap. Off sustained 2,001 consecutive ticks and measured
+283.65 Session and 50.62 producer µs/frame, 334.27 combined. This single
+run cannot qualify the target or price the change. Niri did not run.
+
+**Shell feedback fix f6810822d.** Native service can settle a shell claim after
+its publisher has run, leaving no readable completion to wake Session.
+The owner now checks for claims settled between that visit and the wait.
+New feedback gets one immediate turn. A blocked publisher keeps its
+normal retry budget. The original logs cannot identify the exact wait
+that expired. Both history modes use the same candidate in
+`~/.local/state/t331/feedback-hw-secim762/`. See
+`~/.local/state/t331/feedback-kxGMwpcw/RESULT.md`.
+
+Both shade checks and the first two complete blocks passed. In block 3
+the peer observed generation 2091 in full history 5,026 µs after its
+kernel timestamp, outside the 4,166 µs association window. All 2,001
+kernel completions matched consecutive controller ticks. Session logged
+completion and presentation in the same millisecond at 2091. The earlier
+20 ms delay did not recur in the three measured full-history windows.
+The source of the 5 ms delay remains unknown.
+
+Keep both original block 3 captures for investigation only. The second
+attempt in `~/.local/state/t331/fs-hw-mxdvqwdz/` passed full history.
+Off failed the 4,166 µs time limit at generations 1085, 1478 and 1489.
+Each result followed its expected controller tick by 6,372–6,471 µs.
+Both attempts restored tty4. The original timing qualification failed.
+The first two complete blocks averaged 345.26 combined µs/frame for off
+and 301.31 for niri. Two blocks cannot establish the six-block result.
+
+**Completed secondary comparison, December 15.** The second block 3
+pair stayed in the analysis, including its late results. Niri ran
+after a break. The post-hoc rule required strict endpoints and, for
+each isolated late terminal, two strict neighbors, one intervening
+observed tick, causal ordering and a unique nearer tick. Full history
+also matched all 12,006 kernel completions. Both Sophia modes used
+`f6810822d`. This comparison cannot price the feedback fix against
+the installed release.
+
+| CPU per presented frame, µs | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Sophia full | 343.82 | 61.72 | 405.54 |
+| Sophia off | 282.60 | 60.59 | 343.20 |
+| niri | 269.53 | 32.43 | 301.96 |
+| Off minus niri | 13.07 | 28.17 | 41.24 |
+
+Off saved 62.34 combined µs/frame against full (paired 95% interval
+37.86–86.83). The combined gap to niri was 24.31–58.16 at 95%.
+Excluding block 3 gives 402.98 full, 348.81 off and 302.08 niri.
+The six-run interval for off spans 325.44–360.95. The 350 target
+remains unproven. The workload uses dedicated producers on a 1920×24
+strip with both outputs active. Recorded median fill-to-refresh time
+was 17.16 ms for off and 33.70 ms for niri. The producers differ in
+pacing. These elapsed times cannot attribute CPU or predict desktop
+input latency.
+
+Seven terminals exceeded 4,166 µs, six in off and one in full. No
+controller sequence gaps appeared. The full journal showed 0–3 ms
+from recording completion to publication. At b6 generation 1672 the
+terminal lag was 6,411 µs and both entries shared a millisecond.
+Off has no equivalent internal timestamps. Keep the strict rejection.
+See `~/.local/state/t331/sequence-hw-yy83dz13/result.json` and
+`~/.local/state/t331/frame-sequence-dh87ZyYC/completed/RESULT.md`.
+
+External refresh observations
+matched all 260 archived held-generation timestamps during rehearsal.
+Continuous timing requires 2,001 consecutive controller ticks, a unique
+match per terminal in the measured window and the correct predecessor
+resource and generation on every release. Full also checks exact kernel
+timestamps. Off lacks a direct frame-to-scanout binding. See
+`~/.local/state/t331/default-off-Log7IpcH/RESULT.md` for the limits.
+
+**Earlier baseline.** The six-block dual-output CPU-panel comparison measured 391.43 compositor
+µs per presented frame for Sophia and 272.14 for niri. The paired gap was
+119.28 µs/frame (95% interval 102.00–136.56). With the producer included,
+Sophia used 456.68 and niri 304.60 µs/frame. Reaching 350 would require
+a further 106.68 µs/frame. The uninstrumented reference is
+`~/.local/state/t331/panel4-hw-740vk2st/summary.txt`.
+
+**December 14 proposal, superseded.** Keep the four panel events. Test whether
+the writer can publish them with fewer file operations. An intentional
+wait would change when a live snapshot can see an event. Decide that
+bound before changing production. Start with an isolated replay of a
+500 µs maximum grouping window from the oldest record. Never extend it
+with a new arrival or hold the file lock while waiting. Check priority,
+the last frame before idle, concurrent export, process death, rollback,
+rotation and shutdown. Price the timer, owner and writer together.
+Stop if the complete design loses evidence, fails a visibility or
+custody check, or cannot demonstrate a positive combined CPU saving in
+the guest. Only a passing implementation merits hardware time.
+
+In six balanced VKMS pairs, omitting just the four panel events from
+the managed v1 journal cut combined CPU from 449.58 to 373.87 µs/frame.
+All six pairs favored omission. The mean difference was **75.71 µs/frame
+(paired 95% interval 57.62–93.80)**, above the 40 µs investment threshold.
+Session accounted for 75.77 µs, including 21.88 on the owner. Each arm
+completed 12,720 presentations and 12,714 predecessor releases with
+zero missed measured slots. Fill-to-kernel p99 rose 5.33 µs on average
+and fill-to-terminal p99 fell 6.33. All retained rows matched independent
+decoding. The experimental build discarded 50,898 events by design.
+It is ineligible for deployment. This guest estimate cannot be deducted
+from the hardware gap.
+
+The first attempted pair failed at startup with a group-writable guest
+overlay. Rebuilding the overlay with mode 0755 on its directories left
+the executable unchanged. The comparison restarted from the first pair.
+Host indexing overlapped the third journal boot. Excluding that whole
+pair still gave 72.50 µs/frame (51.21–93.78). See
+`~/.local/state/t331/remaining-cost-D1XrnPJd/RESULT.md` for all pairs,
+the failed attempt, partial benchmark profile coverage and sensitivity.
+
+**December 14, the remaining cost of recording.** In the two physical
+profiles, checking file identities, locking and flushing accounted for
+136 of 160 and 125 of 148 recorder samples, about 85% in each run.
+Encoding and accounting had seven and eight samples. Keep the typed
+format. [Daily incident diagnosis](../investigations/e84g9ivq-durable-daily-session-diagnostics-and-incident-markers.md)
+depends on recovering evidence after failure. Live export also has
+readers. Recording only on request would lose the events leading up to
+an incident.
+
+The useful grouping crosses frames. In the six uninstrumented hardware
+runs, 11,952 of 11,994 measured transitions had four consecutive records.
+The previous frame completed and was reported presented, then the next
+frame was bound and prepared. The first and last records fell within
+the same boot-clock millisecond in 8,941 groups and adjacent milliseconds
+in 3,011. The clocks cannot establish a submillisecond deadline.
+
+An independent virtual KMS trace has microsecond write timestamps.
+Replaying its observed write times with a fixed 500 µs grouping window,
+a 16-row limit and a barrier at unrelated records reduced the modeled
+write count from 5,930 to 2,058. A 1 ms window reduced it to 2,054.
+The model omits wakeup cost and scheduling changes. Introducing a wait
+would change live visibility and the amount of queued history at risk
+if the process dies. The shipping writer still takes only ready events.
+
+**Shell transaction service.** Of the 78.56 and 72.09 owner µs/frame
+attributed to shell transport, 41.19 and 36.62 were inside visible wire
+service. Those figures include 12.59 µs/frame in live custody checks
+in each profile. Image ownership outside wire service accounted for
+another 14.87 and 16.40. These are sampled shares of work.
+
+The 600-cycle virtual trace alternated incoming requests, validation
+and display completion. The display turn received input before later
+publishing the pending reply. Eleven no-reply visits consumed control
+notifications. Reordering input and publication changes the result of
+a pending flush. Preserve both opportunities and the
+[fresh checks](../decisions/g5madpss-defer-the-custody-observation-questions-m1-and-m2-and-keep-caller-fresh-checks-per-pass.md).
+See `~/.local/state/t331/remaining-cost-D1XrnPJd/ARCHITECTURE.md`
+for disjoint sample counts, transaction order and the grouping model.
+
+**Earlier December 14 screens.** None of the following three approaches
+earned a physical timing run. The source, paired
+receipts and limits for this screen are in
+`~/.local/state/t331/boundary-v2-iNKHlotB/RESULT.md`.
+
+1. **Journal publication.** The v2 prototype publishes the pinned
+   segment identity and committed length as a single ext4 extended
+   attribute. A reader sees a complete prefix during a failed short
+   batch, after recorder exit and across rotation. Both experimental
+   revisions passed the rollback proof. The final revision
+   `0f6fc0219` reused the pinned inode identity and validated the lock
+   name after a successful nonblocking acquisition. Against v1 it still
+   added 0.94 µs per append without a concurrent reader (paired 95%
+   interval 0.89–1.00) and 0.92 with one (0.61–1.23). These are total
+   writer and exporter thread costs for the fixture. Keep v1. Any future
+   boundary design should account for publication and preserve exclusion
+   for administrative operations before desktop timing.
+2. **Immutable image handoff.** Two fresh release-mode comparisons on
+   opposite core assignments charged producer fill through steady-state
+   release. The owned ring cost 24.42 and 22.66 µs/publication. A fresh
+   sealed file cost 146.42 and 152.28, even with descriptor transfer
+   in-process. It lost all 24 paired blocks. Keep the owned ring on
+   changing CPU panels. A general shared pool still requires a way to
+   prevent writes to an accepted generation through any producer alias.
+3. **Validator to display.** Replaying the historical physical capture
+   joined 496 validator-ready owner visits. The saved stacks placed 110
+   kernel atomic-submit samples in those visits after shell service.
+   The direct call already reaches submission in the visit a queue would
+   aim to save. Keep the existing completion path on this workload.
+   The older executable had been reclaimed; the archived stacks, bounded
+   joins and input receipts remain verifiable. The more recent six-arm
+   hardware counters reproduce 32,400 waits across 10,800 frame intervals.
+
+For each candidate that passes its device-free checks, use the paired
+dual-output hardware gate. Report compositor, producer and combined CPU,
+both panels’ pixel checks, and fill-to-terminal p99. Apply the existing
+positive lower bound on combined CPU savings and the 50 µs p99 allowance.
+Compare the qualifying build with niri to update the compositor gap.
+
+#### Five immediate compositor targets
+
+**December 15, ordinary native sessions leave frame history off.**
+With `8d3f29691`, a normal desktop launch needs no additional
+argument. Session skips the prepared and presented records before looking
+up usage. The backend skips the binding and completion records before
+enumerating heads for evidence. Submission, retirement, access checks,
+resource accounting and ordinary diagnostic reporting continue. A missing
+diagnostic store cannot turn these four records back on through tracing.
+
+Use `--frame-history=flight` for bounded recent history with a witness or
+`--frame-history=full` for the regular journal. Explicit `off` also works.
+Runs with a tick or runtime limit still default to full for capture tools.
+Proof runs reject overrides. See the
+[launch guide](../../live-session-bootstrap.md#native-frame-history).
+
+Four KVM boots exercised the normal native path without a runtime limit.
+Two default launches each kept 165 ordinary rows, zero frame rows and
+no witness. Full and flight each recovered 8,483 frame rows. All four
+completed 2,120 presentations, retired 2,119 predecessors and missed
+zero of 2,000 measured intervals. Each Session logged completed logout
+and exited successfully. The first default run's logout client reported
+a broken pipe and unknown outcome. It succeeded on the identical repeat
+and both opt-in launches. The cause remains open.
+
+Evidence is in `~/.local/state/t331/frame-off-JjUjCiiV/`. These boots
+check behavior. The physical comparison below predates the early skips.
+Keep the cost of off open until a paired hardware comparison independently
+checks presentation and retirement with those four records absent.
+
+**December 15, flight qualified on the dual-output CPU panel.**
+Six blocks compared three modes of Sophia `827cc9333` and niri. Each run
+measured 2,000 intervals after warmup on the changing 1920×24 panel.
+The table reports CPU µs per presented frame. The compositor column
+charges flight for its witness through durable save (mean 2.07 µs/frame,
+excluding the final health write and exit).
+
+| Mode | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Full history | 399.92 | 61.14 | 461.06 |
+| Flight | 350.56 | 62.57 | 413.12 |
+| Minimal control | 343.85 | 60.63 | 404.48 |
+| niri | 277.31 | 35.23 | 312.54 |
+
+Flight saved compositor CPU in all six pairs, averaging 49.36 µs/frame
+(paired 95% interval 31.90–66.82). Combined savings were 47.94
+(31.50–64.38). Mean paired fill-to-kernel and fill-to-terminal p99
+fell 3.67 and 2.33 µs. The compositor gap to niri narrowed from 122.61
+to 73.25 µs/frame on this run. The producer gap with flight was 27.34
+and the combined gap was 100.59. Use these paired gaps for this decision.
+
+Full and flight produced the same 128 distinct held shades. All 18 Sophia
+timings had 2,001 consecutive measured refreshes. The observer recorded
+controller refusals outside the window. Full and flight matched native
+completion times exactly. Minimal matched producer terminals to nearby
+refreshes and lacks the native binding needed for qualification.
+
+Flight recovered 88% of the full-to-minimal compositor difference.
+Omitting the four records saved a further 6.71 µs/frame over flight
+(2.76–10.65). That difference covers the measured modes only. Minimal
+still calls the capture path and retains ordinary diagnostics. Full was
+the default at the measured revision.
+
+The timing package is `~/.local/state/t331/flight-hw-vcslbpr6/` with
+runner `72a2c57`. The full shade checkpoint came from the same boot in
+`flight-hw-xp6qd95p/qb`. The repeat after the process discovery failure
+used the same measured binaries. See `flight-proc-b7YSGMLM/RESULT.md`
+and `replay-hw.log` under the same evidence root for the runner change
+and replay of 649 checkpoint files.
+
+**December 14, flight recorder experiment.** The prior guest control
+omitted four records. This trial retained the same four numeric schemas
+in a separate 4 MiB memory file. Six order-balanced pairs compared two
+modes of one release build on VKMS with an ext4 journal. Each boot had
+120 warmup frames and 2,000 measured intervals. Values are CPU µs per
+presented frame except for the two p99 durations in µs. The paired
+intervals use Student's t with five degrees of freedom.
+
+| Metric | Full | Flight | Paired saving | 95% interval |
+|---|---:|---:|---:|---:|
+| Compositor with witness | 410.16 | 337.86 | +72.30 | 55.03 to 89.58 |
+| Owner | 302.54 | 279.36 | +23.18 | 7.37 to 38.99 |
+| Producer | 60.61 | 57.81 | +2.80 | -2.29 to 7.89 |
+| Combined | 470.78 | 395.67 | +75.10 | 53.50 to 96.70 |
+| Fill to kernel p99 | 16561.33 | 16571.33 | -10.00 | -14.04 to -5.96 |
+| Fill to terminal p99 | 16755.00 | 16718.33 | +36.67 | -35.05 to 108.38 |
+
+The flight totals include 2.69 µs/frame from the witness. We charged its
+entire process CPU through the durable snapshot, including startup. This
+excludes its final health write and exit. Full and flight independently
+replayed every journal row and every frame row against the CLI. The
+producer and kernel event stream accounted for 2,120 presentations and
+2,119 predecessor releases per boot, with no measured misses. This
+screen used the earlier partial PGO training input. The final branch
+also restricts the witness fallback wait, handles a damaged marker,
+hardens live descriptor opens and allows validation without recording.
+The timed guest binary predates these follow-ups.
+
+The guest experiment kept full as the default. A managed native run can select
+`--frame-history=flight` with a discarded console. The separate sequence
+covers the latest 32,000 frame records. An owner crash closes a socket,
+allowing the read-only witness to save the published suffix. It cannot
+survive machine loss or simultaneous loss of both processes. A later
+mark replaces the previous frozen suffix. Ordinary records, including
+incident labels, retain their original journal and retention rules.
+Use `sophia session events --directory /absolute/private/run --frames`
+for the frame stream. Inspection orders the streams by boot clock.
+A kept incident exports canonical rows with checksums and omits the
+live process reference. Minimal mode omits these four records and is
+only a bounded diagnostic control.
+
+The guest evidence is under `~/.local/state/t331/flight-91SWW8Py/`.
+
+**December 14, producer placement and buffer ownership.** The shipping
+panel capture in `~/.local/state/t331/llc-hw-hSUwI5LZ` joins
+the producer's fill bracket and the validator's successful payload read
+for each generation under the ordinary scheduler. The virtual rehearsal
+joined 149 frames. On hardware all 959 joined frames shared L3 under the ordinary scheduler.
+Zero crossed L3 and zero were mixed or unresolved. Keep ordinary CPU
+placement on this workload. The measurement does not price the payload read.
+
+Redox separates submission and completion descriptors from its shared
+data pool. Sophia already passes bounded descriptors. A reusable panel
+pool would need to prevent further writes to an accepted generation and
+hold it until the last reader releases it. A free-list entry alone
+cannot enforce either condition. Compare the complete publish-to-release
+cost against the owned ring: in the earlier setter fixture an unheld
+sealed predecessor cost 29.59 µs versus 0.70 for owned backing. The
+physical bulk read currently costs about 24–26 µs/frame. An immutable
+handoff is worth prototyping only with a concrete way to pay less over
+that whole lifetime. See [Redox's ring-buffer summary](https://www.redox-os.org/news/nlnet-rb-summary/)
+and `~/.local/state/t331/panel-phases-mFhm1dl2/RESULT.md`.
+
+**December 14, validated-image handoff.** On the two shipping physical
+profiles the kernel portion of identified atomic commits accounted for
+17.16 and 18.31 owner µs/frame on Sophia, alongside 14.50 and 17.27 on
+niri's main thread. Sophia's separate validator spent an estimated 23.74
+and 26.19 µs/frame in the single 184,320-byte payload read. That read
+precedes the pixel scan and the owner's framebuffer fill.
+
+Keep the private snapshot allocation. In four device-free comparisons,
+reusing two private buffers gave inconsistent worker savings and made
+the payload read slower each time. In a separate experiment using fresh
+buffers, placing the producer across the L3 boundary from the worker
+added 7.27 and 6.72 µs per read on two core assignments. The physical
+profiles lack CPU placement. Check how often this separation occurs on a
+real panel before changing scheduling or claiming savings. See
+`~/.local/state/t331/validated-handoff-jh3SN40d/RESULT.md`.
+
+**December 14, native service by wake.** Six uninstrumented physical
+arms of the shipping binary recorded 32,400 owner waits over 10,800
+presentations. Wire, validator readiness and display completion each
+accounted for about one wait per frame. No wait expired. An earlier
+call-level hardware trace showed both native service sites in each of
+these turns. The costly calls were submission after validator readiness
+and retirement after display readiness.
+
+Two new virtual two-card traces counted about eight native calls per
+frame. The extra guest turn followed a timeout and still produced a
+shell reply. Both native sites advanced frames. In one case retirement
+needed a later card wake after the first two attempts. Keep both entry
+points. The next optimization must remove work from a productive handoff
+or eliminate a handoff on the physical path. See
+`~/.local/state/t331/visit-cause-QpIvs217/RESULT.md`.
+
+**December 14, flip completion and predecessor release.** In two virtual
+two-card runs the panel used output 2 exclusively. The owner entered
+retirement 307 and 399 times on that output and zero times on output 1
+during the traced windows. It completed 150 and 197 frames. In the second
+window the owner polled the idle card 1,574 times. All reads returned
+EAGAIN. One active-card read also returned EAGAIN just before the fence
+signaled. The immediate recheck collected the flip and retired it once.
+Both physical peer journals independently confirmed 2,120 presentations
+and 2,119 releases of the correct predecessor.
+
+Keep the fence recheck and the shipping retirement path. Per-card wait
+selection already cut idle reads in the guest and saved −0.18 compositor
+µs/frame across six hardware pairs (95% interval −13.99 to 13.63).
+Investigate the reasons for repeated entry into native service before
+changing the card reader again. See
+`~/.local/state/t331/flip-visits-dSbdu4vr/RESULT.md`.
+
+**December 14, direct GTT staging rejected after physical scanout.**
+Both cards matched all 128 held shades and passed scanout and VT cleanup.
+On the Radeon, staging a strip averaged 30.43 µs through private RAM
+and 16,947.49 µs directly in GTT. On the iGPU the same comparison was
+28.35 versus 1,149.21 µs. The first scan of a retired GTT buffer alone
+averaged 16,922.39 µs on the Radeon and 1,149.44 µs on the iGPU.
+Both cards exceeded the post-retirement budget. Keep private RAM
+validation and the copy to scanout in shipping Sophia. The campaign
+stopped before whole-compositor timing. Per-card measurements are in
+`~/.local/state/t331/panel-gtt-RqIS3XjS/physical-proof/card0.json` and
+`card1.json` in the same directory.
+
+**December 13, paired guest result.** Candidate `724040368` favored
+combined CPU in five of six blocks. Shipping used 445.87 µs/frame and
+the candidate used 437.68, a paired saving of 8.19 (95% interval −6.13
+to 22.51). Session alone saved 7.79 (−7.30 to 22.88). All twelve runs
+replayed the journal exactly, presented 2,120 frames, released 2,119
+predecessors and missed zero measured slots. Mean fill-to-kernel p99
+rose 2.67 µs and fill-to-peer-terminal p99 fell 0.83 µs. The combined
+interval crossed zero. Retain the four commits on
+`perf/t344-five-critical`. The physical gap to niri remains 119.28
+compositor µs/frame and 152.08 combined on this panel workload.
+See `~/.local/state/t331/five-critical-KkxnSvIZ/RESULT.md`.
+
+**December 13, shell visits with no reply.** A ten-second trace of the
+shipping executable on VKMS joined all 2,400 shell service calls to 1,800
+outer waits. Of 1,200 calls with no 9P reply, 600 followed a ready display
+card and fence. The pending read was answered later in the same owner pass.
+Another 589 followed a validator wake, and 11 followed a control-socket
+wake and consumed two notification bytes each. Both groups preceded a
+successful drain of the validator eventfd. All 1,200 calls ran two
+authentication polls and three custody checks apiece. A real-socket test
+revoking the grant after an idle observation confirmed that this visit
+closes the image peer. Keep the regular shell visit on these wakes.
+The narrower image-receive shortcut already raised combined CPU in both
+physical pairs. A possible scheduling change would have to serve pending
+input, revocation and the completion publication in their required order;
+the observed wake reason alone cannot justify it.
+See `~/.local/state/t331/shell-visits-xdTHgLyz/RESULT.md`.
+
+**December 13, shell order and Rust specialization.** A real 9P socket
+fixture showed that moving publication ahead of an already queued flush
+consumed an event the shipping order retained. A saved quiet observation
+also needed the post-publication flush. Keep both ordering points.
+
+On the pinned Rust compiler, a fixed strip size and an ordinary AVX2 loop
+compiled to the same memcpy call. Streaming stores cost 4.10–4.41 µs
+extra per packed strip in two VKMS boots. The physical profile already
+shows vectorized libc moves directly below the panel fill. Precomputing
+journal schema lengths saved 11 ns per corpus frame across four records.
+Borrowing the existing output map saved 31–32 ns per modeled two-output
+membership query.
+See `~/.local/state/t331/completion-visit-PdAHT9AN/RESULT.md`.
+
+**December 13, native admission in the shipping executable.** In two
+two-output guest boots, all 191 observed admissions for a retained panel
+frame made 36 allocator calls requesting 10,136 bytes. Eight calls per
+visit returned directly to the frame-batch validator. Both boots presented
+all 600 generations on output 2. Across the two physical profiles, the
+entire admission function appeared in 16/796 and 20/745 owner samples,
+about 6.10 and 7.63 µs per presented frame including its callees.
+
+The December 11 candidate `29f4cef53` already limited state collection
+to submitted outputs. Replaying all twelve hardware checkpoints reproduced
+its paired combined saving of −10.27 µs/frame (95% interval −21.41 to
++0.88). Keep the shipping implementation. The next owner investigation
+is CPU inside productive shell request and reply service, preserving
+cancellation, fresh custody checks and the post-publication flush.
+See `~/.local/state/t331/admission-count-vMKAJB3S/RESULT.md`.
+
+**December 13, productive shell exchange.** Signed candidate
+`eec38009c` reused the checked submit record and encoded the submission
+receipt only when publishing it. In a real revision 13 shell export the
+commit and pending read required three allocations, down from five. For
+the accepting visit and the later reply together, the paired CPU savings
+on two cores were 0.030 and 0.009 µs/exchange. Only the first interval
+excluded zero. The fixture supplied the completion records between visits.
+
+Six balanced VKMS pairs priced Session at 385.94 µs/frame on shipping and
+396.97 on the candidate. Combined CPU went from 446.61 to
+458.57. The candidate used 11.96 µs/frame more on average
+(95% interval -19.91 to 43.83). Every run replayed its journal exactly,
+presented 2,120 frames and retired 2,119 predecessors.
+The guest result falls short of physical qualification. Keep the candidate
+on its experimental branch.
+The next target is the journal worker. On the two shipping hardware
+profiles, file locking and identity checks accounted for 40.93 and
+32.63 µs/frame, and writing or flushing the segment for 17.67 and 21.04.
+Price the uncontended append alongside a concurrent snapshot and lock or
+segment replacement. Any candidate must retain consistent snapshots and
+refuse changed names, permissions, links and unconfirmed tails.
+See `~/.local/state/t331/productive-shell-tkSmzX8u/RESULT.md`.
+
+**December 13, journal append and snapshot.** Changing only the Rust
+filename representation gave inconsistent savings. Requesting the fields
+used by the identity and size checks with Linux statx cut writer CPU by
+0.85 and 0.95 µs per uncontended append on two cores. With a decoded
+snapshot every 128 appends the savings were 0.91 and 0.97. The archive
+of the earlier guest contained 5,892 distinct lock acquisitions covering
+the four panel records across 2,000 measured generations.
+
+Signed candidate `569a747c3` preserves both lock-name checks, the active
+segment checks, no-follow/no-automount lookup and the existing statat
+fallback. While an independent reader held the lock, the writer accepted
+the unchanged files and refused replacements, added links, changed
+permissions and a changed segment length. The production fixture passed
+both normally and with statx returning ENOSYS.
+
+Six balanced VKMS pairs measured 383.83 versus 372.77 Session
+µs/frame and 443.51 versus 432.93 combined. The paired
+combined saving was 10.58 µs/frame (95% interval -8.00 to
+29.16). All twelve runs replayed their journals exactly, with
+2,120 presentations and 2,119 predecessor releases per run. There were
+0 missed measured slots across all runs.
+Keep the candidate on its experimental branch. The guest comparison
+fell short of the physical qualification criteria.
+A trial merge with `724040368` has no source conflicts. A single
+comparison of those changes together would test their cumulative effect.
+See `~/.local/state/t331/journal-append-yt98TH1e/RESULT.md`.
+
+**December 13, cumulative journal and compositor result.** Commit `6f81a614b`
+combines the journal metadata checks from `569a747c3` with the owned-ring
+read, primary-head retirement lookup, packed strip copy and owner-local
+wake changes from `724040368`. The benchmark producer was identical in
+both arms.
+
+Across six ext4 VKMS pairs, shipping and candidate Session CPU were
+374.61 and 374.38 µs/frame. Combined CPU was 433.67 and 435.63.
+The candidate used 1.97 µs/frame more on average (95% interval
+−9.31 to 13.25) and less combined CPU in three of six pairs. Each run
+presented 2,120 generations, retired 2,119 predecessors and replayed its
+journal exactly. Every measured interval occupied one slot.
+On the non-owner Session threads together, the paired saving was
+6.32 (1.24 to 11.39) µs/frame. The owner used 6.09 more on average, with a
+paired interval spanning zero. These process and thread clocks cannot
+assign the difference to a particular worker or source change.
+Retain the candidate on its experimental branch. The result falls short
+of the physical comparison criteria.
+See `~/.local/state/t331/cumulative-panel-IbTB1MT3/RESULT.md`.
+
+**December 13, snapshot rollback and shell service.** Keep the exclusive
+lock on ordinary journal appends. On ext4, an unlocked writer appended
+one complete row of a two-row batch before a scripted storage failure.
+The existing live exporter returned that row. The writer then rolled
+back both records and a second export omitted it. With the shipping
+lock, the first reader waited and both exports agreed. A reader also
+waited through rotation and refused a lock replaced while it waited.
+If the recorder exited before rollback, the next export included the
+complete prefix. Three device-free runs reproduced each outcome.
+
+In the two physical profiles, visible `ShellFileWire::service` stacks
+accounted for 41.19 and 36.62 owner µs/frame. Input service accounted for
+11.44 and 13.73, direct authentication for 11.82 and 10.68, and the
+publication flush for 6.86 and 5.34. In a separate VKMS trace, all 600
+second visits in a two-visit pass sent the pending read reply. They
+already skipped the image receive and retained fresh custody checks.
+Keep both service opportunities.
+
+Follow the validated panel image from the worker to the backend's strip
+buffer. The existing generation trace establishes two copies with
+different lifetimes. Determine whether the worker can fill a backend-owned
+buffer while preserving the immutable image for composition fallback and
+other consumers. Account for output changes, row pitch, mapping cost and
+retirement before a native comparison. This study produced no new frame
+timing. See `~/.local/state/t331/journal-snapshot-7xFRJQ13/RESULT.md`
+and `~/.local/state/t331/panel-generation-4XRGghR1/RESULT.md`.
+
+**December 13, validated panel storage on both physical cards.** The
+two-copy path validates in private RAM and writes the strip to a dumb
+framebuffer. Direct validation in the existing dumb mapping took
+18,624 µs/strip on the Radeon and 1,127 on the iGPU. Aligned AVX2
+streaming reads brought those costs down to 297 and 32 µs. Both still
+exceeded the paired two-copy controls. The same ordinary mapped scan had
+saved about 4 µs in VKMS.
+
+Both AMD cards registered a private XR24 framebuffer in GPU-accessible
+system memory (GTT). Reading the panel into this buffer and validating
+it there saved **11.62 and 12.13 µs/strip on the Radeon**, and **7.79
+and 8.10 on the iGPU**, across two offscreen comparisons. Each compared
+the same 184,320-byte input against RAM validation plus a dumb-buffer
+copy on that card. The shipping panel benchmark updates one head.
+These component timings establish a candidate for a display trial.
+
+The first display trial should test whether the retired GTT buffer
+remains cheap to validate after actual scanout. Verify the held shades
+on each target and retain a CPU reader through the next flip. If both
+pool slots are held, the next frame must be able to compose without
+waiting for a slot. A separate guest fixture exercised that ownership
+case, row padding and target replacement. Physical flip, refusal and
+whole-Session CPU remain open. See
+`~/.local/state/t331/validated-stage-mk56s6r1/RESULT.md`.
+
+The December 13 physical profile covers the merged typed journal. In the
+two captures the owner spent 78.56 and 72.09 µs/frame in shell transport,
+33.18 and 33.18 staging and submitting scanout, 32.42 and 30.89 on flip
+completion and retirement, and 19.07 and 16.02 in the outer wait. The
+journal worker used 68.94 and 63.54 and the validator 32.21 and 33.06.
+Owner rows assign each stack to one category. The timing reference remains
+391.43 compositor µs/frame for Sophia and 272.14 for niri.
+See `~/.local/state/t331/jh-wjnipf7w/`.
+
+1. **Shell transport.** Separate request acceptance and reply publication.
+   Remove redundant work inside the owner visit while preserving fresh
+   custody, immediate replies, FIFO order and backpressure.
+2. **Journal.** Trace records already available at one emitter before
+   grouping handoffs. Preserve individual timestamps, priority, capacity,
+   and the visibility of each accepted record.
+3. **Native scanout.** Use a contiguous copy for tightly packed strips,
+   retain padded-row copying, and remove repeated successful retirement
+   work where the owner sees the same head and generation.
+4. **Owned-ring validation.** Integrate the exact-capacity read from
+   `87b214211` and preserve both generation checks, the exact single read
+   and the private immutable result.
+5. **Owner wait.** Check whether all thirteen stable interests have a
+   backing identity across waits. Group them only when the providers can
+   prove identity across replacement. Transient fences and cards stay on
+   the direct poll. Keep the direct wait if that prerequisite fails.
+
+Screen the qualifying changes together against the shipping journal on
+ext4 using six order-balanced guest pairs, exact releases, byte-for-byte
+journal replay, zero missed measured slots and at most 50 µs mean p99
+growth. A positive lower paired 95% bound on combined CPU savings advances
+the bundle to one two-monitor comparison with the same shipping producer
+and niri. Individual component savings may contribute to that bundle.
+
+**Implementation.** Signed candidate `724040368` combines the exact-size
+ring read, one primary-head lookup at retirement, a contiguous packed
+strip copy and one owner-local pipe wake per drain. External publishers
+still ring independently. All 600 traced completion-reply visits had two
+local writes before the drain. Removing the duplicate saved 0.315 and
+0.333 µs/visit in two component runs. The packed copy saved 0.078 and
+0.031 µs/stage on isolated VKMS dumb mappings; the first interval crossed
+zero and ordinary RAM regressed slightly. Keep it independently revertible.
+
+The writer already grouped 1,999 of 2,000 binding/prepared pairs in a
+traced guest. The completion precedes a separate fallible presentation
+transition; 64 such pairs had an intervening record in 16,960 physical
+generations. Keep both emissions prompt. The full wait group also retains
+its previous disposition: the five missing cross-wait source identities
+have the same provider interfaces as the original census. Keep direct
+polling. The source checks, workload counts and signed candidate details
+are in `~/.local/state/t331/five-critical-KkxnSvIZ/implementation.md`.
+
+**December 13, hotspots after the journal merge.** Two single-head VKMS
+captures of the hardware-qualified executable at `d23ee236c` each covered
+1,268 consecutive presentations. The five largest named costs in µs/frame,
+averaged across the captures, were owner shell transport **76.35**, the
+journal worker **62.76**, owned-ring validation **31.50**, strip staging
+and scanout submission **31.17**, and CPU inside the owner wait **26.63**.
+Another 63.72 of owner work was spread across other or unresolved paths.
+The earlier two-head captures ranked flip completion and retirement ahead
+of the outer wait. The post-merge physical comparison priced Session as
+a whole. The new guest samples locate work and carry no hardware savings claim.
+
+Start inside `ShellFileWire::service`, which accounted for 41.86 and
+42.96 µs/frame of the shell total. Separate request acceptance from later
+reply publication and retain the fresh authority and release checks at
+both boundaries. The next target is the recorder's file operations.
+Locking and file identity checks used an estimated 26.4 and 30.7 µs/frame,
+and writes and flushes used 18.9 and 17.4. Count records already available
+together at the emitter before changing the writer's existing ready batch.
+Both boots completed 2,120 frames and released 2,119 predecessors. The
+first profiled boot missed one measured slot and the second missed none.
+Results and replay are in `~/.local/state/t331/merged-hotspots-R5Sc0mnh/`.
+The completed physical profile is in `~/.local/state/t331/jh-wjnipf7w/`.
+
+**December 13, physical qualification.** Merged the typed journal at
+`cd5ba0bb6` after six balanced hardware blocks on the two-monitor CPU
+panel. Combined CPU fell in all six pairs, from **485.46 to 456.68
+µs/presented frame**, a paired saving of **28.78 µs/frame** (95% interval
+14.52–43.04). Session fell from 423.43 to 391.43. The producer rose from
+62.03 to 65.25, with the paired interval for the increase spanning zero.
+Mean fill-to-terminal p99 fell by 1.83 µs. Both Sophia builds reproduced
+the same 128 distinct steady shades. All twelve Sophia timing runs had
+zero missed measured slots and clean stopped recorder health.
+
+In the same blocks niri used **304.60 µs/frame combined**. The remaining
+paired gap is **152.08 µs/frame** (95% interval 134.19–169.98), down
+from 180.86. Of that gap, 119.28 is compositor CPU and 32.80 is producer
+CPU. Use a profile of the merged compositor to select the next target.
+The physical raw windows, release identities, shade tables and checksummed
+receipts are in `~/.local/state/t331/panel4-hw-740vk2st/`.
+
+**December 13, recorder budget.** The earlier matched two-head gap was 173.75
+µs/presented frame combined, including 143.52 in the compositor. The
+physical profiles attributed 100.06 and 104.33 µs/frame to Session's
+recorder thread. Those totals include work that production must retain.
+Signed diagnostic arm `5b260c894` suppresses only the managed prepared,
+native binding, native completion and presented records. Probe the budget
+on ext4 with the shipping producer, 120 warmup frames and 2,000 measured
+intervals per boot. In calibration, matching each producer submit-to-terminal
+window to its delivered kernel flip reproduced all 2,120 shipping native
+completion timestamps to the microsecond on one CRTC. The peer independently
+reported all 2,119 predecessor releases.
+
+The six paired guest boots per arm measured 488.38 shipping and 371.79
+bypass µs/frame combined. All six favored the bypass, with a paired saving
+of **116.59 µs/frame (95% interval 84.00–149.18)**. The Session accounted
+for 115.78 µs, including 33.91 on its owner. Every boot produced 2,120
+presentations, 2,119 predecessor releases and zero missed measured slots.
+Mean fill-to-kernel p99 rose 10.00 µs; fill-to-peer-terminal p99 fell
+43.33 µs. The two arms each retained 164 other records. Shipping also
+retained 8,483 records in the four families. This exceeded the 40 µs/frame
+investment threshold. The actual production journal must preserve those
+records and earn its own timing result. Pinned inputs and independent replay
+are in `~/.local/state/t331/record-bypass-guest-qldx7Jd6/` and
+`~/.local/state/t331/four-record-ceiling-84CiiaOX/`.
+
+**Production journal, guest qualified.** Signed candidate `d23ee236c`
+carries the four panel records as numbers in the existing bounded queue.
+The recorder persists a single ordered stream of typed panel records and
+reduced text in private versioned segments. It writes records already
+waiting in batches of at most 16. A reader can run
+`sophia session events --directory /absolute/private/run` to export the
+original text and timestamps from either format. Mark, inspect, keep,
+per-name quotas and rotation remain available. Keep produces conventional
+text segments. Strict export refuses damaged records. Inspection can
+report a complete prefix and flag a torn tail after interruption.
+
+Six new order-balanced guest pairs measured **483.24 → 436.23 µs/frame
+combined**, a paired saving of **47.01 (95% interval 18.05–75.98)**, with
+all six pairs favoring the journal. Session fell from **422.55 to 374.33**;
+producer went from **60.70 to 61.90**. The mean paired fill-to-kernel p99
+increased 3.33 µs and fill-to-peer-terminal p99 decreased 4.17 µs.
+Each arm presented 12,720 frames, missed zero measured slots and returned
+12,714 predecessor releases. All 51,882 candidate records round-tripped
+byte for byte from the captured private segments. The initial workspace
+test failed when Codex search indexers exhausted the user's inotify watch
+limit. Releasing a duplicate restored headroom. On the signed candidate
+the default workspace suite passed 6,718 tests and the all-features CLI
+and Session suites passed 1,926. Layout, formatting and targeted Clippy
+passed.
+
+The physical campaign used signed capture reader `c351025` on both Sophia
+arms. It materialized typed evidence after shutdown and reproduced the
+complete joined report from an archived capture in both formats. Full guest blocks,
+independent decodes and per-arm health are in
+`~/.local/state/t331/record-bypass-guest-qldx7Jd6/PRODUCTION.md`.
+
+**Owner scheduling.** The shipping physical trace counted 3.001 owner
+passes per frame across 10,800 intervals. In 500 detailed cycles the wire
+request, validator and native completion handled separate work. A separate
+guest joined the worker's result publication to the outer wait and to the
+successful dequeue for 599 frames. Only 73 definitely had a result ready
+at entry to the outer receive. Those polls occupied 0.38 µs elapsed per
+frame averaged over all 599. Their entire visit through the next wait
+occupied 16.47 µs/frame and included snapshot settlement and native
+submission. Keep the current scheduling. Blocking-call elapsed time is
+not CPU saved. See `~/.local/state/t331/owner-pass-causality-DY7NFKpb/REPORT.md`.
+
+**December 13, cumulative decision.** Branch `perf/t344-panel-cumulative`
+at signed `964d49d83` combines checked recorder segment reuse, borrowing
+the scanout across validation, and readiness-driven metadata service.
+Its device-hidden default workspace gate passed 6,717 tests with 116
+ignored. The fourth proposal failed the physical framebuffer prerequisite
+described below.
+
+In six order-balanced ext4 VKMS pairs the combined build took **535.85**
+µs/presented frame versus **566.78** for its shipping control. The mean
+paired saving was **30.93 µs/frame (95% interval −16.38 to 78.23)**;
+four pairs favored the candidate. Session accounted for 29.15 µs/frame
+of the mean and the producer 1.78. Mean paired p99 grew 5.00 µs. Each
+of the twelve arms produced 2,120 presentations and 2,119 releases with
+zero missed measured intervals and clean recorder health. Builds and guests
+on other cores shared the host during qualification.
+
+Keep the three signed changes on experimental branches. The cumulative
+point estimate favored them, but the interval crossed zero and the
+predeclared timing gate did not qualify a physical campaign. The last
+matched two-head measurement remains **489.86 Sophia / 316.12 niri
+µs/frame combined**. Full paired rows, source and binary pins, checks and
+launch scripts are under `~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/`
+(`combined-result.json`, `combined-source.json`, `combined-gate.log`).
+
+**December 13, individual whole-Session tests.** The recorder test used the
+shipping PGO binary and rebuilt `e3924e635` to its previous binary hash.
+The guest verified ext4 at the recorder directory on every boot. In separate
+diagnostic boots, 32.5% and 40.2% of 8,000 scored events could share a segment
+open. Across six balanced uninstrumented pairs, whole Session plus producer
+changed from 540.18 to 518.88 µs/frame. The paired saving was 21.30 µs/frame
+(95% interval −2.33 to 44.92). Presentation p99 grew 0.50 µs. The recorder
+passed the record-order, storage, cadence and release checks. The interval
+crossed zero. See `~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/RECORDER.md`.
+
+The shipping submit routine executed each of two 2,184-byte copies and one
+545-byte copy 1,200 times in a separate trace. The caller still consumes the
+detailed report. Candidate `a2a86481f` borrows the prepared scanout through
+validation and moves it at submission or refusal. The steady path executed
+one 2,176-byte copy per submit and preserved the scripted full reports.
+Six balanced VKMS pairs measured 512.73 shipping and 523.07 candidate
+µs/frame combined. The paired saving was −10.35 (−40.71 to 20.02); p99
+fell 0.50 µs. Neither standalone candidate met the hardware gate. All 24
+timing boots delivered 2,120 presentations and 2,119 releases and missed
+zero measured slots. The recorder and submit series have separate controls.
+See `~/.local/state/t331/submit-small-ilg1hh0Y/RESULT.md`.
+
+The broker candidate `23da4f0ea` saved 0.53–0.55 µs per quiet owner visit
+in the protected release fixture, including the outer wait entries. Over
+a whole guest boot shipping made 8,668 ordinary broker polls in 8,668 visits.
+The candidate made 1,620 polls in 8,847 visits. These counts came from
+separate instrumented boots. Six uninstrumented paired boots measured
+653.15 shipping and 621.40 candidate µs/frame combined. The paired saving
+was 31.75 (−51.49 to 114.99), with four of six pairs favoring the candidate.
+Mean paired p99 grew 6.00 µs, all releases reconciled and no measured slot
+was missed. Include the candidate in the cumulative guest comparison.
+Receipts are in `~/.local/state/t331/broker-wait-01/broker-result.json`.
+
+**December 13, scanout storage on the panel head.** A private system-memory
+slot exported through udmabuf retained its pixels across 128 shades and
+closed descriptors. A VKMS guest imported the slot and created an XR24
+framebuffer. On the physical iGPU at `0000:16:00.0`, PRIME import succeeded
+and ADDFB2 returned EINVAL. A dumb-buffer control on that same file created
+a 1920×24 XR24 framebuffer with pitch 7,680 and size 184,320. The imported
+slot failed with pitches 7,680 and 8,192, allocations for 24, 32, 64 and
+128 rows, and both implicit and explicit linear layout. Each probe released
+its own resources without changing the displayed framebuffer.
+
+Keep the private immutable snapshot and the existing staging copy on this
+head. The driver-owned dumb mapping has a different lifetime on device loss
+from a retained CPU image. The private host allocation preserves that lifetime
+but cannot reach scanout on the tested head. The probe yields no CPU saving.
+The source and receipts are in
+`~/.local/state/t331/recorder-guest-ext4-RAWUIVEJ/{import-layout.c,import-layout.log,slot-vkms.serial}`
+and `~/.local/state/t331/slot-import-J5v4TuFe/`.
+
+Start the recorder comparison first. Build the scanout-report and broker
+fixtures independently against the same pinned control. Design the pixel
+lease alongside them, and integrate it after the scanout result and
+retirement interface settles. Keep each change independently revertible.
+Use the shipping CPU reference of 425.49 compositor and 64.38 producer
+µs/frame (489.86 combined) and the matched niri result of 316.12 combined
+as the baseline for the 1920×24 changing panel on the two-monitor layout.
+
+1. **Qualify recorder segment reuse.** Apply the existing `e3924e635`
+   change alone. Its `Capture` worker handles up to four already-ready
+   records under the directory lock, checks the active segment before
+   reuse, and releases the file and lock before blocking. Run its queue
+   and storage tests, including priority, lone arrival, replacement,
+   rotation, quota, shutdown and concurrent inspection. Compare shipping
+   and candidate in a whole-Session VKMS guest with the diagnostic run
+   directory on ext4. Verify the mount from inside the guest. Use the
+   real panel, WM, recorder and producer with identical managed console
+   settings. Record ready-group sizes in a separate diagnostic boot and
+   remove counters from both timed builds. Check event order, health,
+   CPU and presentation p99. The previous 19.89 µs/frame saving was
+   measured across two fixture threads.
+2. **Reduce Rust moves in native submit and retirement.** Starting at
+   `scanout/rendered_scanout/tracked_submit.rs` and `runtime/reports.rs`,
+   inventory the return fields each caller actually consumes on success,
+   refusal, retry and cleanup. Count the two 2,184-byte copy sites and the
+   545-byte site in the release workload. Prototype a small success outcome
+   carrying the status and identities needed for state transitions. Let
+   callers requiring full detail supply storage for it; preserve existing
+   report-producing entry points. Keep owned framebuffers and fences in
+   their current custody owner. Exercise submit, busy refusal, failed
+   commit, page flip, retirement and teardown with a scripted KMS device.
+   Compare full reports from both paths, exact release counts and release
+   order. Check optimized assembly and CPU of the full submit/retire
+   cycle, including any new allocations, before integrating into Session.
+3. **Drive idle metadata-broker visits from owner readiness.** In
+   `metadata_broker.rs` and `broker_files/service.rs`, expose the broker's
+   current wake/socket interests, registration generation and next
+   deadline to both owner-wait paths. Reuse the existing wrapper pidfd
+   observation. Take the quiet shortcut only when registration is current,
+   there is no staged work or candidate to drain, and the deadline is in
+   the future. Readiness, changed interests, ambiguous waits or missing
+   pidfds go through ordinary service. Keep the fresh process check before
+   servicing work and preserve visit order. Use a protected broker to
+   exercise idle, continuous traffic, simultaneous exit and readable data,
+   expiry without traffic, reconnect with the same fd number, interrupted
+   wait and shutdown. Compare replies and delivery order. Charge the extra
+   outer-wait entries and registration changes as well as the skipped polls.
+4. **Remove the second panel copy with an exclusive scanout lease.** Start
+   with the CPU-reference panel and one supported packed format. Have the
+   DRM owner reserve an offscreen pool slot and hand validation a bounded
+   destination lease. The validation worker copies directly from the ring
+   into that destination, retaining length, extent, generation, format,
+   cancellation and deadline checks. Publish an immutable handle only
+   after validation succeeds. Track immutable consumer leases separately
+   from KMS use; permit another writer only after both have ended. Keep
+   DRM submission and retirement on their existing owner. Use the ordinary
+   owned snapshot and staging path when no eligible slot is free or the CPU
+   mapping, format, pitch or target generation is unsuitable. On late refusal release the
+   reservation and use a still-valid immutable image or perform a fresh
+   validated acquisition; avoid rereading an old ring generation as if
+   its bytes were still current. Test a producer overwriting its slot,
+   retained consumers, two busy destinations, padded rows, cancellation,
+   submit failure, head replacement and unplug during retirement. Check
+   pixels and one release per lease. Price CPU reads from the actual GPU
+   mapping and charge producer, validation and owner together.
+
+**Integration and shipping.** Run the affected crate checks and existing
+workspace gate for each candidate. Compare candidates individually in
+device-free fixtures and whole-Session runs; preserve promising small
+changes for a measured combined build. On hardware, compare shipping and
+the integrated candidate on the pinned two-output layout and producer.
+Use both 128-shade checks, six order-balanced uninstrumented timing pairs,
+2,000 presented intervals per arm, exact releases, zero missed measured
+slots and clean recorder health. Use the existing positive paired 95%
+lower bound for combined CPU savings and at most 50 µs mean paired p99
+growth. If the combined build regresses, remove one change at a time to
+locate the interaction. Include niri in the final matched comparison to
+establish the remaining gap. Merge qualifying changes independently of
+the others; retain the previous installed release for rollback and check
+both heads with the production Lom build before claiming a live-desktop
+benefit.
+
+**December 13, architecture and Rust review of the physical profiles.**
+The first whole-Session comparison remains shipping versus validated
+segment reuse alone (`e3924e635`), with real panel arrivals on ext4.
+The existing 60 Hz replay saved 19.89 µs/frame across emitter and
+recorder. The incremental interval for grouped writes included zero.
+Measure combined Session and producer CPU, presentation p99 and recorder
+integrity. Keep the producer and the managed console configuration
+identical across arms.
+
+Three follow-ups emerged from independent reviews of the recorder, owner
+and validation paths. The physical samples nominate experiments. They
+also put the smaller Rust changes in perspective.
+
+| Candidate | Evidence | Next discriminator |
+|---|---|---|
+| Smaller return values in native scanout | The shipping executable moved 2,184 bytes at two instructions in tracked submit, one sampled in each run. Both runs also sampled a 545-byte copy at a third instruction. The full set of non-strip owner memcpy/memmove leaves accounts for about 15 µs/frame in each run and includes unrelated sites. | Count calls and identify the fields consumed on successful submit and retirement. Compare a compact outcome plus caller-owned detail with the shipping result in a fake-KMS replay. Preserve framebuffer ownership, error detail and cleanup on every exit. |
+| Idle metadata-broker service driven by readiness | The complete broker poll path accounts for about 10 and 4 µs/frame across the two owner profiles. The outer wait already observes the wrapper's exit. | In a real protected idle-broker fixture, count visits that could be skipped and charge the additional socket and wake interests to the outer wait. Preserve deadlines, subscription replacement, staged work and fresh custody checks. |
+| One fewer panel pixel copy | Of 78 and 77 validator samples, 58 and 56 pass through the 184,320-byte payload read into an owned snapshot. The later framebuffer fill accounts for 24 owner copy samples in each capture, roughly 9 µs/frame. | If pursued, test whether an exclusively leased scanout backing can also serve immutable consumers, charging validation reads from the mapping. Include the previous frame still scanning, two occupied slots, differing pitch and fallback. Generation checks alone do not make producer memory immutable. |
+
+Two smaller Rust ideas were priced directly. The recorder's lock-file
+open and validation accounted for 54 and 68 physical samples. In an
+uncontended ext4 loop, a writer-private lock descriptor with explicit
+unlock and name, inode, ownership, mode and link checks before and after
+each acquisition saved 0.60 µs **per acquisition** on each of two cores.
+An implementation still needs recovery from path replacement and concurrent
+snapshot readers. Preallocating 256 bytes before formatting each fixed
+panel record saved 0.14 and 0.17 µs **per four-record frame** in a local
+format-and-drop replay. Both arms produced the archived bytes for all
+8,480 records. Neither figure is a whole-Session saving. Leave both behind
+the segment-reuse comparison. Recount, disassembly and release probe
+receipts are in `~/.local/state/t331/architecture-review-S3NympGy/`.
+
+**December 13, appending already queued panel records on ext4.** Twelve
+balanced three-arm blocks replayed the same four records per frame at
+60 Hz. The emitter sent two records together twice per frame, using the
+same queues and two pinned threads in every arm. Each process wrote to a
+fresh directory on the filesystem that holds the physical panel receipts.
+
+| CPU in µs per replayed frame | Emitter | Recorder | Sum |
+|---|---:|---:|---:|
+| Shipping | 31.38 | 119.40 | 150.78 |
+| Reuse validated open segment for ready records (`e3924e635`) | 30.25 | 100.64 | 130.89 |
+| Open reuse and a two-record vectored append | 29.71 | 94.50 | 124.21 |
+
+Open reuse saved 19.89 µs/frame against shipping (paired 95% interval
+11.38 to 28.40) and won all twelve blocks. Grouped writes saved 26.58
+against shipping (15.78 to 37.38). Their incremental saving over reuse
+was 6.69 (−2.19 to 15.56), below the predeclared criterion to advance.
+In a separate 60-frame trace, shipping and reuse each issued 240 writes
+to the segment. The grouped arm issued 120 vectored writes. Every timed
+pair found a partner under the scripted delivery schedule. Real Session
+arrival timing can reduce this opportunity.
+
+All three arms persisted identical bytes for an 8,480-record fixed-stamp
+replay. Thirty fixture tests passed, including short writes crossing a
+record boundary, quota, rotation and file validation. Keep grouped writes
+as a fixture experiment. The remaining question for open reuse alone is
+whether its saving survives real Session arrivals and whole-process CPU
+accounting on ext4. The prior six-pair whole-Session guest interval
+included zero. Keep the shipping recorder pending that evidence. The
+fixture, criteria, results and trace counts are in
+`~/.local/state/t331/append-ext4-IHtCYFva/`.
+
+**December 13, physical compositor profiles.** The same two-monitor CPU
+panel ran in Sophia, niri, niri, Sophia order. All four checkpoint sets
+verified, and replay reproduced the thread accounts over 1,320 or 1,321
+presentations per capture. The uninstrumented compositor gap below remains
+143.52 µs/frame. The profiles locate CPU spent inside each process.
+
+| Thread CPU in µs per presented frame | First capture | Second capture |
+|---|---:|---:|
+| Sophia owner | 294.14 | 295.91 |
+| Sophia diagnostic recorder | 100.06 | 104.33 |
+| Sophia immutable-buffer validation | 33.22 | 31.92 |
+| niri main thread | 273.37 | 279.66 |
+| niri GPU command submission thread (`niri:cs0`) | 29.64 | 38.03 |
+
+The recorder is the first optimization target. In the two captures,
+88 of 251 and 105 of 258 recorder samples passed through the file-open
+and validation helper, and 62 and 53 were writing event data. Both
+compositors also sampled atomic submit on their main thread. Some kernel
+and graphics driver leaves lacked symbols. Thread clocks include that CPU.
+The stacks and thread receipts are in
+`~/.local/state/t331/hp-d3Q57WUU/attribution.json`.
+
+Price a bounded append of **records already queued** against shipping on
+the same filesystem, charging both recorder and emitter CPU. The previous
+ready-segment candidate reused opens but still issued about four writes
+per frame. Compare that candidate as a third arm to isolate the benefit
+of issuing fewer writes. Keep lone records prompt, preserve priority,
+sequence, rotation, quota accounting, file validation and error reporting,
+and check the persisted bytes. Whole-process savings need a separate
+timing comparison.
+
+**December 13, matched two-monitor comparison with niri.** Six physical
+blocks exercised all six orders of the historical card-local Sophia host
+(`07dbaeb39`), the shipping CPU-reference host (`82dc55ccb`), and niri.
+Both Sophia timing arms used the same managed launcher and CPU panel peer.
+The changing 1920×24 strip was on the 60 Hz iGPU output, with the Radeon
+output enabled. Each timed arm covered 2,000 presented intervals.
+
+| CPU in µs per presented frame | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Historical card-local Sophia | 483.12 | 63.30 | 546.42 |
+| Shipping Sophia | 425.49 | 64.38 | 489.86 |
+| niri | 281.96 | 34.15 | 316.12 |
+
+Shipping saved 56.56 µs/frame combined against historical Sophia (paired
+95% interval 48.65 to 64.47), with a saving in every block. Mean paired
+Sophia fill-to-terminal p99 fell 6.17 µs. Shipping used 173.75 µs/frame
+more than niri (165.31 to 182.19). The compositor accounts for 143.52
+(134.72 to 152.33) of that difference and the producer for 30.22
+(24.98 to 35.46). Both Sophia shade tables matched across all 128 shades.
+All 20 checkpoints verified, and replay of the 18 timing receipts
+reproduced the result with zero late slots in the counted intervals.
+Evidence is in `~/.local/state/t331/hg-b9wq7cx6/result.json`.
+
+Focus the next attribution on physical compositor CPU. Use the same panel
+and display layout, separate owner, recorder, validation and other thread
+CPU, and compare on-CPU stacks with niri over presented intervals. The
+guest profiles nominate native service after the owner wait and recorder
+work. The matched hardware run establishes the process-level gap but does
+not assign it to either path. This comparison covers the CPU-reference
+panel workload. The live desktop uses the separately built GPU-readback Lom.
+
+**December 13, formatting panel records on the recorder thread.** Candidate
+`4c65f712a` queues a timestamp and the fields of each of the four panel
+records. The recorder formats accepted entries into a reusable string.
+Both versions reproduced all 8,480 archived payloads in sequence and kept
+the timestamps within the emitting calls. Full and disconnected queues
+preserved ordinary and priority admission and the discard counts.
+
+In sixteen paired 60 Hz replays the Session owner saved 6.64 µs/frame
+(95% interval 5.11 to 8.18). The recorder used 2.35 µs/frame more.
+Together they averaged 132.94 µs/frame on shipping and 128.65 on the
+candidate. The combined saving was 4.29 µs/frame (−0.56 to 9.14).
+At 600 Hz the combined saving was 1.84 µs/frame (1.39 to 2.30). These
+replays cover the capture handoff and the recorder's file operations on
+tmpfs. The ordinary-cadence interval crossed zero, so keep the candidate
+on its branch. The shipping two-monitor result remains 495.68 µs/frame
+for the whole Session and producer. Receipts are in
+`~/.local/state/t331/record-handoff-lI4aN8d4/RESULT.md`.
+
+**December 12, the two socket notifications serve different requests.**
+Three traces of the shipping Session each covered 600 single-output VKMS
+presentations. Each contained 600 journal replies and 600 write replies.
+No call to shell file service published both. In the trace with 9P tags,
+each 415-byte write received its 11-byte reply in the same call. The
+adjacent 23-byte read waited for a later call to publish its 441-byte
+journal reply. All 599 read replies with a matching request inside the
+window followed this pattern. Keep immediate write acknowledgement.
+
+The local 9P wake pipe received two bytes in separate writes and drained
+both in one read, once per frame. Removing the second write saved 0.33
+and 0.34 µs per sequence in separate thread-CPU replays. SDK candidate
+`f2b5450` saved 0.29 and 0.41 µs per exchange on the same cores when
+replaying the four measured message sizes through the ring. These
+component prices do not change the shipping two-monitor figure of
+495.68 µs/frame combined.
+
+The next target is the handoff from the Session owner to the diagnostic
+recorder. In the two shipping profiles, native completion tracing appeared
+in ten owner samples during retirement in each. Formatting and sending the
+record accounted for eight and nine of those samples. Price the full
+handoff for the four panel records, charging both threads and preserving
+record bytes, priorities and overflow counts. The wire traces, paired
+replays and stack counts are in
+`~/.local/state/t331/owner-wire-oETNAtOD/RESULT.md`.
+
+**December 12, the idle Factotum supervisor.** Two guest profiles of the
+shipping panel binary charged the unlock supervision thread 9.82 and 9.49
+µs per presented frame. A separate 23-second trace found 1,146 timed
+waits and 1,146 socket receive calls while the agent was idle. The thread
+also checked its child process 23 times.
+
+Candidate `9bb55281c` lets the owner sleep on the Factotum socket and a
+work notification once the PAM client, protocol pipeline and launch queue
+are quiescent. A new attempt, launch submission, invalidation or sender
+disconnect wakes it. Outstanding reservations, cleanup and PAM work keep
+their bounded progress turns. In the same guest workload, the final
+candidate took 23 scheduled turns and made 23 receive calls across
+1,380 frames. The child checks still ran 23 times. Thread CPU fell from
+8.49 to 0.27 µs/frame in these two instrumented boots.
+
+The WM policy file thread independently took 1,146 turns and made 3,438
+poll calls in each trace. Its idle turn checks custody, revocation and
+staging or authentication progress. Changing that timer requires a wake
+source or deadline for each fact it currently checks.
+
+Across the six paired single-output VKMS comparisons, combined Session and
+producer CPU averaged 444.43 µs/frame on shipping and 442.35 with all
+three changes on `bf984f2ac`, which combines the idle supervisor, checked
+recorder segment length and exact-size ring payload read. The paired saving was 2.08 µs/frame (95%
+interval -10.34 to 14.51), with 3/6 pairs favoring the candidate. Session
+accounted for 3.52 µs/frame of the paired difference and the producer for
+-1.44. Mean fill-to-presentation p99 changed by -1.83 µs. Every boot
+completed 2,120 presentations and 2,119 predecessor releases. All measured
+slots were on time.
+
+Keep the three signed changes available for future comparisons. The
+cumulative candidate missed its guest qualification, so the shipping
+binary remains in place and no two-monitor run was scheduled. Its last
+qualified result is 495.68 µs/frame combined. The shipping profiles point
+back to the Session owner's shell transport. Its poll function appeared in
+58/374 and 55/363 owner samples, with custody liveness in 18 and 21 of
+those and socket messaging in 14 and 10. Receipts are in
+`~/.local/state/t331/idle-workers-21rtrTho/RESULT.md`.
+
+**December 12, use of the recorder's checked segment length.** Shipping
+validates the open event file, then reads metadata from the same
+descriptor again for its length. Candidate `af31f87ab` uses the length
+from validation to decide rotation under the existing directory lock.
+Across 1,380 presentations per recorder trace, metadata calls fell from
+12.10 to 8.07 per frame. Lock and write calls stayed near 4.03 per frame.
+
+Replaying 8,480 real panel records per block on tmpfs, the candidate saved
+1.64 µs of recorder thread CPU per four records (paired 95% interval
+1.49 to 1.79) and 1.67 on another core (1.62 to 1.73). Each of the 24
+pairs per core favored the candidate, with identical output bytes. Both
+arms preserved exact-fit and one-byte-over rotation, and refused files
+with unsafe modes or links. These measurements price the recorder work
+for one panel frame. They exclude producer and display work.
+
+The cumulative candidate `c343e8a73` adds the exact-capacity ring read
+from `87b214211`. In six uninstrumented single-output VKMS pairs, Session
+plus producer averaged 453.61 µs/frame on shipping and 437.73 on the
+candidate. Five pairs favored the candidate. The paired saving was 15.88
+µs/frame (95% interval −3.88 to 35.64). Mean fill-to-presentation p99
+improved by 0.33 µs. Every run completed 2,120 presentations and 2,119
+predecessor releases with zero missed measured slots. The bundle missed
+its whole-workload gate. Preserve both changes on their signed branches
+for a larger cumulative candidate. The last qualified two-monitor result
+remains 495.68 µs/frame combined. Receipts are in
+`~/.local/state/t331/recorder-length-vupajLjd/RESULT.md`.
+
+**December 12, keep the owned ring for changing panel images.** Moving a
+new sealed file directly into the production validator removed the
+184,320-byte payload read. It also raised combined producer and validator
+CPU from 22.98 to 139.17 µs per publication in one run and from 23.02 to
+151.38 in the other. Each run had twelve balanced blocks and five
+retained snapshots over two ring slots. The sealed arm filled its backing
+directly and received a free in-process descriptor handoff. Most of its
+extra CPU was on the producer. These component timings cover new images.
+
+In a separate three-thread fixture, returning exclusively owned
+destinations saved 0.73 µs per publication beyond the exact-capacity read
+in one run (95% interval 0.10 to 1.36) and −0.02 in the other (−0.30
+to 0.25). Keep the current allocation and release rules. The
+exact-capacity read saved 0.75 to 1.36 µs per publication across the
+four series. Signed `87b214211` on `perf/t344-exact-payload` carries
+that patch on the current source for a cumulative comparison. Its
+native PGO build completed 2,120 presentations and 2,119 predecessor
+releases in a single-output guest with zero missed measured slots.
+This was a correctness run. The dual-output shipping figure remains
+495.68 µs/frame. Evidence is in
+`~/.local/state/t331/pixel-transfer-hCZU1IqF/RESULT.md`.
+
+**December 12, the cost of the three owner waits.** Over 1,380 guest
+presentations the shipping owner waited on 14, 15 and 17 descriptors once
+each per frame. A second guest boot traced 59, 59 and 60 such waits. All
+13 shared entries stayed quiet during that sample. The DRM card and fresh
+fence appeared only in the longest wait. Two of the five pidfds watched
+the same panel wrapper for separate custody and supervisor observations.
+
+In a device-free replay, updating the whole epoll set cost ten registration
+changes per frame and raised mean owner CPU on both cores. Keeping the
+13 shared entries registered and polling the transient sources directly
+saved 6.80 µs/frame (paired 95% interval 5.14 to 8.45) and 6.51 (4.38
+to 8.65). The direct arm used its existing poll array. A group wake took
+a zero-time sample of the original array to recover simultaneous ready
+and hangup flags. Repeating with separate pidfds for the same live
+wrapper saved 5.98 and 6.55 µs/frame. These are thread CPU costs for
+three simulated waits, including fence replacement. The guest supplied
+the wait sets and the replay used timers for display completion.
+
+The first eight entries with a concrete ownership path were the owner
+eventfd, three server wake pipes, two plain relay sockets and two panel
+custody pidfds. Grouping just these saved 1.61 µs/frame (−0.08 to 3.29)
+and 0.84 (−0.85 to 2.53) in the paced replay. When a relay woke each frame
+and was replaced every eighth frame, rebuilding the group cost 1.01 and
+1.04 µs/frame more than direct polling. Keep the shipping wait. Reopen
+this path if more sources acquire stable identity across waits or a
+workload shows different readiness. The physical baseline remains
+495.68 µs/frame combined. The source census, intervals and guard cases
+are in `~/.local/state/t331/owner-wait-price-n8xPzVcf/RESULT.md`.
+
+**December 12, keep the shipping recorder.** Two guest profiles of the
+qualified four-record binary put the recorder at 80.3 and 73.1 µs per
+presented frame. In two separate boots, 2,741 and 2,697 of 8,000 records
+could share an open with an already queued neighbor. The candidate kept
+the directory lock and checked segment for up to four ready records.
+It rechecked the active name, file identity, permissions, links and length
+before appending and released the lock before waiting.
+
+Separate 23-second recorder-thread traces showed opens falling from 8.06
+to 5.12 and lock calls from 4.03 to 2.55 per frame. Both arms still
+issued 4.03 writes per frame. In six uninstrumented guest pairs, combined
+CPU averaged 473.94 µs/frame on shipping and 434.55 on the candidate.
+Five pairs favored reuse. The paired saving of 39.39 had a 95% interval
+of −30.67 to 109.46. The first control cost 612.24 µs/frame and remains
+in the comparison. Mean p99 increased 0.67 µs. All arms completed 2,120
+presentations and 2,119 predecessor releases with zero missed measured
+slots. The change missed its CPU gate. Keep it off the physical and
+deployment paths.
+
+The immutable-buffer validator used 30.0 and 28.0 µs/frame in the two
+guest profiles. Of 26 and 28 stacks in its validation function, 14 and
+25 reached the payload read, and 7 and 2 reached the memset before it.
+The parked `cpu-ring-read` patch `212e2fb15` applies cleanly to master.
+In two device-free repetitions on 184,320-byte panel payloads, its
+exact-capacity read saved 1.15 and 1.13 µs of calling-thread CPU per
+copy, with all 24 pairs favoring it each time. The fixture verified exact
+bytes, excess-capacity bounds and short reads. It omits worker dispatch
+and display. Preserve this candidate for a cumulative comparison. The
+larger remaining cost is the payload read into independently owned memory.
+The shell service also remains visible. Of 58 and 55 owner stacks there,
+18 and 21 ended in a custody check and 10 and 6 in the ring write.
+Prior decisions on caller-fresh checks, image receives and journal flushes
+apply. Timing, traces, exact binary offsets and the patch are under
+`~/.local/state/t331/ready-records-JStoJtlf/`. The previous shipping
+profiles are in `~/.local/state/t331/post-records-stacks-XQpeIEBs/`.
+
+**December 12, cumulative panel records qualified on two monitors.**
+Master incorporates the four-record change at `82dc55ccb`. Across eight
+paired hardware runs, Session plus producer CPU fell from 515.71 to
+495.68 µs per presented frame. The paired saving was **20.03 µs/frame
+(3.9%, 95% interval 0.80 to 39.27)**. Seven pairs favored the change.
+Session CPU fell from 452.83 to 431.20, saving 21.64 µs/frame (8.28 to
+34.99). Producer CPU went from 62.88 to 64.49. Its paired change was
+consistent with either a saving or an increase. Mean fill-to-presentation
+p99 improved by 3.75 µs. This run compared two Sophia builds.
+
+The bundle includes `f4fb22edb` and also passes prepared and presented content records directly
+to the managed recorder. Custom stdout callbacks still receive those
+lines. Reconstructing 25,440 prepared and 25,440 presented records from
+the last physical campaign matched both the archived bytes and the
+shipping text reducer.
+
+The shipping PGO control rebuilt byte-for-byte at `c1b89e13b`. Across
+six paired single-output VKMS runs, combined CPU fell from 475.01 to
+445.93 µs per presented frame. All six pairs favored the bundle. The
+paired saving was 29.08 µs/frame (95% interval 19.25 to 38.92).
+Whole Session saved 28.55 (18.25 to 38.86), including 27.28 on the
+owner thread. The producer saved 0.53 (−0.88 to 1.94). Mean
+fill-to-presentation p99 increased by 11.33 µs against the 50 µs
+allowance. Every boot retained both content records for all 2,120
+presented generations and all 2,119 predecessor releases, with zero
+missed refresh slots. The estimate covers all four record types together.
+In a separate boot the packaged binary sent 4,240 prepared and presented
+records to the recorder, alongside 4,243 native binding and completion
+records. On hardware, both builds matched across all 128 held shades.
+Each of the 16 scored runs returned all 2,119 predecessor releases and
+had zero late sampler slots. The first attempt at pair eight had a
+10.0008 ms gap in the candidate's CPU sampler. Both arms were preserved
+and repeated consecutively on the same boot. Replaying the scored runs
+reproduced the full result and verified 478 checkpoint hashes. See
+`~/.local/state/t331/content-hw-yuvpm596/review/replay.log`.
+Guest receipts are in
+`~/.local/state/t331/content-records-4F35Q1DT/RESULT.md`.
+
+**December 12, direct capture of native panel records.** Retain
+`f4fb22edb` for a cumulative comparison and keep shipping on master.
+On dual-output hardware the candidate used less combined CPU in all six
+pairs. Shipping used 454.42 compositor and 69.47 producer µs/frame
+(523.90 combined). The candidate used 443.95 and 64.36 (508.31 combined).
+The paired combined saving was 15.58 µs/frame, about 3.0%. Individual
+pair savings ranged from 1.93 to 42.53. The 95% interval of −0.54 to
+31.71 crossed zero, so the standalone change missed its qualification
+criterion. Compositor saving was 10.47 (−0.98 to 21.92) and producer
+saving was 5.12 (−0.65 to 10.88). Mean paired p99 fell 0.50 µs.
+Both arms matched on all 128 held shades. All twelve timing runs had
+zero late slots and each released 2,119 predecessors. The archived
+captures reproduced the full result and verified 370 checkpoint hashes.
+See `~/.local/state/t331/typed-hw-31g1cm6v/review/replay.log`.
+When another compatible change is ready, compare the bundle directly
+against shipping and use its measured saving for the decision.
+
+Candidate
+`f4fb22edb` passes the binding and completion fields directly to the
+managed Session recorder. Each of the two binding sites and the completion
+site constructs a record containing only numbers and flags. The managed
+CLI queues its canonical text once. Arbitrary messages still pass through
+the text reducer. A visible console or a different tracing subscriber
+still receives the original text event.
+
+The candidate reproduced the stored bytes of all 25,440 bindings and
+25,512 completions in the last twelve physical timing runs. A device-free
+test exercised both dispatch paths, maximum-width counters, and the eight
+combinations of completion flags. Both builds used the shipping PGO
+profile and features. The rebuilt control matched the hardware binary
+byte for byte.
+
+In six balanced, single-output VKMS pairs, combined CPU fell from
+477.08 to 462.57 µs per presented frame. All six favored the candidate.
+The paired saving was 14.51 µs/frame (95% interval 1.29 to 27.73).
+Whole Session saved 14.37 (3.23 to 25.51) and its owner thread saved
+16.13 (4.44 to 27.81). Producer CPU was 58.14 versus 58.00.
+Mean paired fill-to-presentation p99 rose 2.50 µs. All twelve runs
+retained the full sequence of 2,120 presentations and 2,119 predecessor
+releases, with zero missed intervals.
+A separate boot counted 4,243 calls to the direct capture function and
+persisted 2,120 bindings plus 2,123 completions. Guest receipts are in
+`~/.local/state/t331/typed-panel-1GD96ocj/RESULT.md`.
+
+**December 12, diagnostic field matching on the Session owner.** Keep
+the shipping implementation. Candidate `5b21df66b` increased compositor
+CPU in every hardware pair. In two profiles of
+the merged PGO executable on VKMS, 41 of 419 and 35 of 395 owner-thread
+samples passed through diagnostic record reduction. Each profile had 28
+owner samples in its substring search. The changing panel emits prepared,
+native binding, native completion and presented records for each
+generation. All twelve prior managed hardware timing runs
+retained one of each for every counted generation.
+
+The candidate searches for the existing 18 private field-name fragments
+in one pass at the same point in validation. Against the shipping reducer,
+156,420 replay inputs yielded byte-identical output. Across twelve paired
+blocks of 2,000 archived generations, reducing the four records cost
+11.29 versus 2.60 µs per generation on the calling thread.
+
+In six fresh paired 60 Hz guest runs with profiling removed, combined CPU
+fell from 536.23 to 514.54 µs/frame. All six pairs favored the candidate.
+The paired saving was 21.69 µs (95% interval 7.42 to 35.97). Owner CPU
+fell by 22.24 (11.36 to 33.12). Producer CPU was 58.57 versus 58.44.
+Mean fill-to-presentation p99 rose 4.83 µs. Each run presented 2,120
+generations and released 2,119 predecessors, with no measured slot
+misses. These ordinary release guest timings and the reducer replay
+measure different scopes. The preceding managed hardware campaign
+measured 513.01 µs/frame combined. Sources, build pins, profile stacks,
+comparisons and qualification receipts are in
+`~/.local/state/t331/merged-stacks-UNEyyCnW/RESULT.md`.
+
+The rebuilt PGO control reproduced the last managed hardware binary
+byte for byte. With the same training input, the compiler found profile
+data for fewer Session functions in the candidate. Two balanced guest
+pairs using the final hardware binaries gave opposing combined CPU
+results. The candidate cost 2.71 µs/frame in the first pair and saved
+3.26 in the second. All four runs passed the presentation and release
+checks with zero missed slots.
+The reference and candidate passed all 14 native argument and descriptor
+checks. The full candidate workspace suite passed 6,373 tests with 112
+ignored.
+
+On the two physical outputs the shipping compositor used 449.91 µs/frame
+and the candidate used 459.93. The paired **increase was 10.02 µs/frame**
+(95% interval 1.23 to 18.81). Producer CPU was 63.52 versus 62.86.
+Combined CPU went from 513.42 to 522.79, an increase of 9.37
+(−0.15 to 18.88). Five of six pairs favored shipping on combined CPU.
+Mean paired p99 improved by 1.50 µs. Both arms matched on all 128 held
+shades. All twelve timing runs had zero late slots and released 2,119
+predecessors each. Replaying the archived runs reproduced the full result
+and verified 370 checkpoint hashes. The cause of the compositor regression
+is unresolved. See `~/.local/state/t331/field-hw-fu8p1jri/review/replay.log`.
+
+Next, price emitting the native binding and completion records. The
+backend formats each as text, the CLI tracing subscriber collects the
+message, and Session parses it before queueing it for the recorder.
+Compare that path with passing the fixed fields directly from the emitting
+sites, preserving field validation, ordering, timestamps, and the ordinary
+text interface. Use the shipping profile-guided build and check persisted
+output and whole-process CPU in the guest before another physical run.
+
+**December 12, managed diagnostic I/O qualifies on dual-output hardware.**
+Master incorporates the changes qualified at `8463cac53`. Across six paired runs,
+Session plus producer CPU fell from 537.13 to 513.01 µs per presented
+frame. All six favored the candidate. The paired saving was 24.12 µs
+(4.49%, 95% interval 9.86 to 38.37). Session CPU fell from 479.64 to
+450.22 µs. Producer CPU rose from 57.49 to 62.79 µs, with a paired
+increase interval of −0.45 to 11.05. Mean paired fill-to-presentation
+p99 rose 1.83 µs against the 50 µs allowance.
+
+Both builds produced matching display CRCs across 128 shades. All twelve
+timed runs presented 2,120 panel images and released 2,119 predecessors
+each, with zero late slots. Each counted window had 79 observations of
+the active panel plane and zero presentations on the idle output.
+Replaying the process-clock bounds and paired intervals from the saved
+runs reproduced the result. The 537.13 control comes from this managed
+console campaign. The earlier 413.94 control used raw console capture.
+This run included no niri arm. Receipts are in
+`~/.local/state/t331/mh-cjtwllb0/result.json`.
+
+**December 11, CPU inside the panel submission.** The saved dual-output
+turn trace reproduces 55.884 owner µs/frame after shell service on each
+of 500 image-ready wakes. It has no samples between the entry and exit
+clocks. The one-head captures do have stacks. Reading the execution mode
+from perf corrects the kernel/userspace split in the physical panel table
+below. The driver-facing atomic submission accounted for 20.58 and
+18.54 µs/frame in kernel mode. Strip fill accounted for 8.02 and 7.42.
+
+The physical dual-output run measured **56.77 owner µs/frame** in this
+call. Of 500 selected generations, 496 had a unique image-worker wake.
+The 300 samples covered 300 different frames. Kernel atomic submission
+accounted for 20.82 µs/frame, strip fill for 7.57, damage accounting for
+1.51 and userspace inside atomic submission for 0.95. The 22.14 µs/frame
+initially unassigned included installation trace output (2.84), presented
+input projection (2.27) and primary atomic request construction (2.08).
+The second partition left 7.95 µs/frame unresolved. A fresh perf decode
+and the independent replay reproduced the original totals. Postflight
+passed, with 2,048 confirmed overlay flips and zero late sampler slots.
+See `~/.local/state/t331/panel-cost-4ru9AuDI/review/FINDINGS.md`.
+
+Candidate `a09a5abcf` sends one overlay property (the strip framebuffer)
+on a steady presentation. Entry and re-entry send all ten. The pool owns
+one immutable placement for its output and target generation. Device-free
+tests applied both request shapes to the same initial plane state and
+found the same result, including the caller's primary and cursor changes.
+They exercised a refused commit, removal and a replacement plane with
+reused numeric handles and new geometry.
+
+With a mock submitter, building and dropping the release-mode request took
+220.10 ns for all ten properties and 128.75 ns for the steady request.
+All 32 paired blocks favored the smaller request. The 91.35 ns difference
+covers userspace only. The 20.82 µs in the kernel includes work both paths
+must perform. Actual savings there remain open.
+
+**Physical decision.** Keep the shipping update and park `a09a5abcf`.
+Both builds produced the same 128 held shades. All 14 runs passed postflight
+and cleanup. Across six timed pairs, shipping used 351.02 compositor and
+62.92 producer µs/frame (413.94 combined). The candidate used 349.38 and
+59.44 (408.82 combined). Four pairs favored the candidate. The mean paired
+combined saving was 5.13 µs/frame (95% interval −10.33 to +20.58).
+Compositor saving was 1.64 (−9.21 to +12.49). Mean paired p99 fell 2.50 µs.
+The combined CPU interval crosses zero. All checkpoints, shade tables and
+timed rows replayed in `~/.local/state/t331/fb-qspqn9qb/review/replay.py`.
+The device-free fixture remains in `~/.local/state/t331/panel-fb-Dzg2L0Ig/`.
+
+**Next target.** Reusing the saved dual-output profile gives 46.28 owner
+µs/frame in shell service on the 496 image-ready visits immediately before
+native service. The phase contained 233 samples across 232 frames, worth
+46.98 µs/frame before normalization. Of these, 131 were inside
+`queue_projection`. Trace dispatch accounted for 54 (10.73 µs/frame);
+the other 77 accounted for 15.30 µs/frame. These are disjoint portions
+of one instrumented run. Each of the six shipping timing arms emitted one
+native binding row per generation. The cost of those rows alone and the
+cost in an ordinary uninstrumented desktop remain unmeasured.
+
+The device-free replay at `352cc1210` advanced 600 new 1920×24 panel
+images across two logical outputs with two mirror heads each. It ran both
+300 consecutive updates per output and an alternating schedule. Every
+update built one display list, collected zero retained application-surface
+sources, delivered two head plans and bound one retirement claim. The
+list carried the current shell image. Reusing geometry compared equal to
+the full plans on 594 updates. First use and two placement changes on
+each output required six full builds. Both heads got the right pixels,
+the idle frame stayed put and all 600 resources received exact release.
+
+Keep the shipping planner. Across twelve paired release blocks, geometry
+reuse saved 0.21 µs/update with logging disabled on both schedules. With
+identical binding records enabled in both arms the paired savings were
+0.17 µs (95% interval 0.05 to 0.29) on consecutive updates and 0.09 µs
+(−0.03 to 0.22) on alternating updates. Writing the two binding rows
+through the fixture's formatting subscriber cost 4.20 and 4.17 µs/update
+respectively. These figures cover the setter on simulated heads. An
+archived managed desktop session also contained 4,956 binding rows and
+32,795 completion rows across its retained event segments. Their cost
+on the desktop remains unmeasured.
+
+**Managed diagnostic cost.** The installed launcher sends ordinary console
+output to `/dev/null`. The structured recorder has its own filter. At the
+packaged default of info, a counted field in each binding and completion
+was formatted twice. With console logging off it was formatted once and
+both records still reached disk. The archive does not identify any
+inherited console-filter override on that particular login.
+
+On `fad0d6973`, a release fixture used the CLI subscribers, a real capture
+directory and the recorder worker. In twelve paired blocks, skipping console
+formatting for a verified null stdout while keeping its filter saved 4.79
+emitting-thread µs per binding/completion pair (95% interval 4.06–5.52).
+The complete process saved 5.54 (4.83–6.24). All twelve pairs favored the
+change. With the console already off, the caller difference was −0.01
+(−0.72 to +0.71). Each capture retained the exact 1,024 timed rows in order
+with zero drops or storage errors. An ordinary output file still got both
+event types, and the CLI pipe and refusal tests passed. These costs apply
+per event pair in the fixture. A timed campaign that writes stdout to a
+file uses a different path. Keep the previous physical totals.
+
+The candidate at `8463cac53` on `perf/t344-managed-diagnostic-io` keeps
+the console filter active and skips formatting when the managed launcher
+marks its discarded output and stdout is the null device. The writer
+appends through the file it validated under the directory lock. Rotation
+opens and validates the new segment. For 1,026 records and final sync,
+the active segment opened 1,027 times against 2,053 on shipping. Both arms
+opened the lock 1,028 times.
+
+Across twelve paired release blocks on December 11, measured process CPU
+per binding/completion pair went from 51.41 µs on shipping to 44.65 with
+the writer alone and 39.03 with both changes. The writer saved 6.76 µs
+(paired 95% interval 5.54–7.98). Skipping discarded console formatting
+saved another 5.62 (4.54–6.70). The combined saving was 12.38
+(11.28–13.48), including 5.16 (4.91–5.41) on the emitting thread.
+Every timed capture retained all 1,026 ordered messages with zero
+suppressed events, drops or storage errors. Separate controls covered
+visible output, rotation with suppression and refusal after file replacement.
+The source pins, inputs, receipts and intervals are in
+`~/.local/state/t331/managed-io-FZ6fAhRi/RESULT.md`.
+
+**Combined managed-session guest result.** Across six paired 60 Hz VKMS boots per arm, the two
+changes together reduced Session plus producer CPU from 567.42 to 528.83 µs
+per presented frame. The paired saving was 38.58 µs (95% interval 23.04 to
+54.13). All six pairs favored the candidate. Session alone saved 37.44
+(20.72 to 54.17), including 23.02 on its owner thread. Producer CPU went
+from 57.81 to 56.67, with a saving interval of −1.16 to +3.44.
+
+Both ordinary release builds used the December 11 hardware campaign's
+panel peer and transaction settings, one virtual head and their launcher's
+managed null redirection. Each arm presented 12,720 panel images, wrote
+51,882 ordered records and missed zero slots in the counted windows. The
+package checker and an independent replay agreed on the CPU totals. Source
+and binary pins, preflight corrections and all six pairs are in
+`~/.local/state/t331/managed-pair-8UnzxMrJ/RESULT.md`.
+
+Both timed arms on physical hardware used the managed Session console.
+The stock panel wrote its own journal and the Session recorder supplied
+the presentation timestamps. An offline replay reproduced all 2,120
+timestamps in an archived capture and refused a missing Session binding
+even when the panel log contained a copy. Runner revisions and replay
+receipts are in `~/.local/state/t331/mio-hw-0xphDeZZ/RESULT.md`.
+
+The first timed control lacked plane samples. Its reader tried to read
+debugfs in the host mount namespace, where it was unmounted. The completed
+comparison excludes that attempt and uses the private mount setup from
+the shade checks. The original control and reader are preserved in
+`~/.local/state/t331/mh-cjtwllb0/attempt-ErBfoKV0-preserved`.
+
+**December 11, what the two native service calls do.** Across all six
+shipping arms of the two-card comparison, each of 12,720 panel generations
+had one queued head plan, one installation with the same checksum and one
+kernel-confirmed presentation. The overlay consumed the lowered frame's
+strip and retained the same frame for composition if KMS refused it.
+Every predecessor release matched its resource. Two boots with the shipping
+executable and virtual displays also traced work that could have ended
+before a queue receipt. All 393 steady submissions lowered once during
+shell service. Neither native service entry called the probed lowering path.
+
+The physical diagnostic at `8e9f0279d` recorded two native-service calls
+per owner visit across 500 frame intervals. Splitting the previously
+combined clocks gives these owner µs per presented frame.
+
+| Wake | After poll, before shell | After shell |
+| --- | ---: | ---: |
+| Peer offer | 3.49 | 3.23 |
+| Image worker | 3.37 | 55.88 |
+| Display completion | 22.75 | 3.90 |
+
+Keep both service opportunities. On the virtual composition path one entry
+started rendering all 197 frames in the second window and the other
+submitted them. Both observed presentation. On hardware, the largest
+native call occurs **after shell service on image readiness**. Its 55.88
+µs includes the work to put a fresh image on screen. The next target is
+to distinguish head installation and damage accounting, strip staging and
+atomic submission within that call on the shipping dual-output overlay.
+Keep an explicit remainder and preserve fallback and retirement. The guest
+does not exercise that overlay. Earlier single-output stack costs cannot
+price this split. The replay, counts and raw guest traces are in
+`~/.local/state/t331/panel-generation-4XRGghR1/`.
+
+**December 11, reuse of a quiet card's poll result.** Candidate `8540ac98a`
+uses one successful owner poll to skip one empty read on a settled head
+when two independent outputs each have a card. The other card still receives
+ordinary service. While both heads are settled, the earlier displayed
+submission gets preference. The first version preferred card 0 and failed
+the reversed-output check. Readiness of the selected card or a fence, a
+descriptor error, a queued callback or a changed owner or submission
+invalidates the observation. Fences, rollback and a due watchdog retain
+their fresh reads.
+
+In two 1280×24 virtual-GPU comparisons on output 2, shipping made
+8.31 and 8.98 empty reads of the idle
+card per presentation. The candidate made 4.04 and
+4.07. Moving the panel to output 1 gave
+9.67 and 4.03 respectively.
+All six boots presented and released each of 600 generations. Each pair
+matched final logical checksums, retirements and callbacks on both heads.
+The backend and default workspace suites passed. A seat-broker timing assertion
+also failed on unmodified master and is recorded in the receipts.
+
+**Physical decision.** Keep the shipping completion pump. In six paired
+runs shipping used 353.53 compositor and 57.93 producer µs/frame
+(411.47 combined). The candidate used 353.72 and 60.17 (413.89 combined).
+Only two pairs favored the candidate on combined CPU. Its paired saving
+was −2.42 µs/frame (95% interval −15.24 to +10.39). Fill-to-presentation
+p99 fell by 3.50 µs on average. All twelve checkpoints and the aggregate
+replayed. Park the signed candidate. The next target is repeated work
+shared by shell settlement and native submission during the image-worker
+visit, measured at 136.09 owner µs/frame below. Trace which state each
+side rebuilds for the same generation before proposing a change.
+See `~/.local/state/t331/dual-card-wait-UJK3CyGp/second/replay-hardware.log`
+and `~/.local/state/t331/cw-ctjd5rlr/result.json`.
+
+**December 11, two-card completion reads.** With the shipping benchmark
+binaries at `07dbaeb39`, a two-card virtio guest presented all 600 panel
+generations on output 2 in each boot. In two four-second windows the owner
+read the quiet card 1,560 and 1,566 times. Every read returned EAGAIN.
+The other card returned a 32-byte event 195 and 196 times, matching the
+presented generation counts. A separate two-output workload produced events
+on both cards. The guest establishes the missed opportunity for selective
+service. Its roughly eight empty reads per presentation do not price the
+physical dual-GPU saving.
+
+In the device-free 1920×24 fixture, keeping an extra reference to the
+previous image across the setter moved the last interval from 29.58 to
+0.71 µs with sealed backing, and from 0.70 to 0.64 µs with the owned
+backing used by the shipping panel. Leave predecessor cleanup alone.
+Next, test reusing one owner wait's per-card readiness for one ordinary
+completion drain. Check independent and late arrivals on both cards,
+exactly-once retirement, replacement, fences and the watchdog. Require
+a repeatable reduction in reads before a paired physical comparison.
+The earlier singleton experiment did not cover two cards. See
+`~/.local/state/t331/panel-phases-mFhm1dl2/RESULT.md` for counts, physical
+stack attribution, fixture timings and limits.
+
+**December 11, native queue admission.** On shipping master a single-panel
+submission gathers head, readiness and retirement facts for every configured
+output after preview custody is attached. Candidate `29f4cef53` builds that
+state once per submitted, registered output. The existing validator still
+checks the whole batch before allocating a frame identity.
+
+For 300 updates on each of two outputs, the device-free fixture reduced the
+number of state observations from 600 to 300 per active output. Each of its
+two mirror heads received the expected alternating pixel bytes, the idle
+output kept its frame, and each generation received presentation credit.
+All 16 alternating release-build pairs favored the candidate. Queue admission
+on the calling thread fell from 1.587 to 1.428 µs per update (paired saving
+0.159, 95% interval 0.147–0.171). The fixture uses simulated head readiness
+and completions.
+
+On hardware, shipping averaged 347.78 µs/frame for the compositor and
+58.55 for the producer (406.33 combined). The candidate averaged 357.20
+and 59.40 respectively (416.59 combined). Only two of six pairs favored
+the candidate. Its paired combined saving was −10.27 µs/frame (95%
+interval −21.41 to +0.88). Mean paired fill-to-presentation p99 fell
+1.67 µs. Keep the shipping queue. The CPU interval spans zero and fails
+the promotion gate. All twelve runs passed postflight with the same
+producer and card-local scanout. Replaying their checkpoints reproduced
+the rows and aggregate. Receipts are in `~/.local/state/t331/bq-zk6ubagu/`
+and `~/.local/state/t331/batch-state-pIh96OuY/`.
+
+The two earlier single-output stack recounts attributed 0.72 and 0.36
+µs/frame to the resolved frame-batch validator across calls. Those samples
+give little reason to spend a separate hardware window on duplicate
+validation. Return to the image-worker visit and identify work shared
+between shell settlement and native submission before scheduling another
+queue experiment.
+
+**December 11, owner service after card-local scanout.** Six physical
+candidate runs at `07dbaeb39` covered 10,800 intervals between owner
+counter snapshots. Per presented frame, the owner made 3.0014 passes,
+observed the image worker ready 0.9993 times and woke on the peer wire
+1.0021 times and on native display completion 1.0000 times. These
+counters establish frequency. They do not price each visit or prove
+that one can be removed.
+
+Diagnostic `8e9f0279d` records owner-thread CPU around the poll and the
+shell and native service calls. All 500 physical frame intervals followed
+the same order. There were 1,500 owner passes. The 300 guest intervals
+also included a renderer wake between image readiness and display completion.
+
+| Wake starting the visit | Poll | Shell service | Native service | Other | Total owner µs/frame |
+|---|---:|---:|---:|---:|---:|
+| Peer offer | 11.63 | 27.79 | 6.72 | 17.24 | 63.38 |
+| Image worker ready | 10.51 | 43.82 | 59.25 | 22.51 | 136.09 |
+| Display completion | 14.73 | 36.69 | 26.65 | 27.82 | 105.89 |
+
+The physical postflight passed for 2,120 presentations, including 2,048
+confirmed panel-plane flips. The original analyzer failed because the
+reported kernel flip time fell 391–537 µs after the peer observed its
+Presented receipt in the measured window. Replaying the saved events
+matched exactly one native wake inside each of 501 consecutive,
+nonoverlapping peer offer-to-receipt intervals. The replay checked the
+generation, output and epochs against the native samples. The resulting
+305.35 µs/frame includes instrumentation and covers the owner thread.
+The reducer and physical results are in
+`~/.local/state/t331/owner-turn-vQqerHKj/recover.py` and
+`~/.local/state/t331/ot-flgzq6jo/result.json`.
+
+Investigate frame construction and queueing between image readiness and
+scanout submission. Two earlier single-output profiles attributed 27.40
+and 27.04 µs/frame to retained projection outside the panel-specific
+stacks. The same recount put all native output service request builds
+at 0.48 and 0.36 µs/frame. These earlier costs rank the source paths.
+On the current two-output path, use the settled-panel fixture to identify
+which frame data is rebuilt despite unchanged geometry, layers or head
+assignment. Each new image still requires its own source and retirement
+claim. Compare the constructed frame and its retirement with the full
+projection before pricing any reuse on hardware.
+
+Desktop release `niltempus-4aff16dcde130d81c337` packages master
+`5e2cc221d` with the deployed Lom, lock provider and monitor profile.
+Its readback-enabled Session passed the login argument and policy checks
+and completed a 600-frame guest run. The comparison below measured a
+CPU-reference build from the same scanout source. The release is active
+for the next login and its installed manifest verified. The previous
+release is `niltempus-32445029ea6e3008a443`. Activation evidence is in
+`~/.local/state/t331/card-local-release-VXSAAhOr/`.
+
+**December 11, empty shell role visits.** On merged master `5ce3e8243`,
+roles still sample the clock and look up the resource store for file
+output after the owner has read input. Candidate `273b572b8` returns
+after retrying pending responses when the FIFO is empty and the wire has
+no publication to flush. In 300 guest frame intervals every one of the
+control's 1,200 action-ack polls sampled the clock there. The candidate
+skipped it on all 4,601 action-ack polls. Probe overhead varied between
+the two runs. Both served 300 journal flushes and completed all 600
+generations with matching source and predecessor release identities.
+
+Across six uninstrumented guest pairs, master used 504.97 µs/frame
+combined and the candidate used 512.36. The paired saving was −7.39
+µs/frame (95% interval −41.61 to 26.83). Both averaged 4.002 owner
+visits per frame, both matched 77 stable virtual KMS pixel samples,
+and mean fill-to-presentation p99 fell 34.33 µs. Keep the candidate
+experimental. The work reduction is verified and the guest CPU gain is
+unproven. The source diff, trace analysis and timing results are
+identified in `~/.local/state/t331/role-output-m7JWuVEu/RESULT.md`.
+
+On the physical 60 Hz strip, master used 339.81 µs/frame in Session
+and 63.20 in the producer, or 403.01 combined. The candidate used
+340.03 and 62.82, or 402.85 combined. Across six paired blocks the
+combined saving was 0.16 µs/frame (95% interval −11.53 to 11.85).
+Mean fill-to-presentation p99 fell 0.83 µs. Both arms still averaged
+three owner passes per frame. All twelve captures passed postflight on
+the same boot. Replaying the raw receipts reproduced the result with
+zero late sampler slots and clean teardown. Keep `273b572b8` on its
+branch and retain the current Session and Lom pins. The replay and
+paired results are in `~/.local/state/t331/role-output-hw-d67qfz1f/`.
+
+A device-free test at `9fc8ff938` updated each of two outputs for 300
+frames with the other output idle. Each logical output had two mirror
+heads. In either direction master built 600 output batches and the
+native queue suppressed all 300 idle-output flips. Limiting source
+collection and frame construction to the updated panel's output reduced
+the count to 300 batches in either direction. Each active generation
+retired and the idle output kept its presented frame. Outstanding global
+work, lock, translation, recovery and competing retirements retain the
+whole-desktop path. The fixture also checks overlapping panel updates.
+
+**December 11, two physical outputs.** All six hardware pairs favored
+`48d3c1d6e`. With a changing 1920×24 panel on the 60 Hz iGPU and the
+120 Hz Radeon idle, combined CPU per presented frame fell from 620.11
+to 596.39 µs. The paired saving was 23.72 µs/frame (3.82%, 95% interval
+8.44 to 38.99). Session accounted for 22.01 µs/frame (7.95 to 36.07).
+The producer saving was 1.70 µs/frame (−3.48 to 6.89). Mean paired
+fill-to-terminal p99 fell 1.83 µs, within the 50 µs allowance.
+
+All twelve captures passed postflight on one boot. Each measured 2,000
+intervals on the iGPU with zero completions on the idle output in the
+counted window. Replaying the checkpoints reproduced every row and the
+paired result. Adopt the change on master for settled panel replacements.
+The single-head overlay and niri require separate comparisons. Hardware
+receipts are in `~/.local/state/t331/lp-bl4s3w95/`, with the replay,
+build hashes and fixture counts in `~/.local/state/t331/local-projection-2pByAElm/`.
+
+**December 11, panel scanout on separate cards.** Each run of the
+two-output reference submitted about 2,130 renderer jobs for 2,120
+panel updates. The single-head overlay bypasses that work on a black
+background. Candidate `07dbaeb39` keeps the plane reservation with the
+DRM card issuing the commit. A non-mirrored output can qualify when it
+owns that card’s sole head. Other cards keep their own reservations.
+
+Ordinary composition and card-local scanout produced identical physical
+CRCs for all 128 held shades on iGPU HDMI-A-2 at 60 Hz. Radeon DP-2
+stayed active at 2560×1440 and 119.998 Hz on the left. Six balanced
+blocks compared the same 2,000 presented intervals per run on that
+layout. Each Sophia control run recorded 2,132 renderer jobs and each
+candidate run recorded 13, with at least 2,048 confirmed plane flips.
+
+| CPU per presented frame (µs) | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Sophia `257201db9` | 540.67 | 59.13 | 599.80 |
+| Sophia `07dbaeb39` | 348.18 | 57.06 | 405.24 |
+| niri | 283.61 | 30.56 | 314.17 |
+
+The change qualified. It saved 194.56 µs/frame combined (paired 95%
+interval 176.09 to 213.03) and reduced mean paired fill-to-terminal p99
+by 0.50 µs. The remaining gap to niri is 91.07 µs/frame combined
+(78.68 to 103.46), including 64.58 in the compositor and 26.49 in the
+producer. This workload exercises an opaque 1920×24 CPU panel on black
+with an idle second output. Receipts are in
+`~/.local/state/t331/cp-jpz_m635/`. The build records and the excluded
+niri run that selected the wrong refresh rate are under
+`~/.local/state/t331/card-plane-HZgmT3QG/`.
+
+**December 11, physical panel-plane update.** On the pinned Session
+`38128a69`, a steady admitted panel uses `Pool::stage` to select a free
+strip framebuffer. `OwnedFramebuffer::fill` copies 184,320 bytes per
+1920×24 frame into its existing mapping. `Flip::commit` adds the plane
+properties to the atomic request and submits it with the primary. The
+December 10 timing receipts confirm at least 2,119 bypassed renders per
+shipping run. They give total process CPU without pricing the copy or commit.
+
+A disjoint recount of four earlier physical Session-owner recordings,
+1,501 presented intervals each, attributed 5.33–8.67 µs/frame to filling
+the strip and 8.67–14.67 µs/frame to kernel submission with a panel commit
+on the stack. These are historical per-run estimates across different
+revisions. Incomplete call stacks can undercount a stage.
+
+Two physical runs of the current 60 Hz CPU reference measured 279.25 and
+280.07 µs/frame on the Session owner. Each covered 800 presented intervals,
+generations 400 to 1200. Both used the December 10 Session and producer
+executables, with Factotum and the preflight helper from the installed release.
+Both completed with zero late sampler slots and clean VT teardown.
+
+| Owner CPU per presented frame | Run 1 | Run 2 |
+|---|---:|---:|
+| Panel-specific stacks, total | 31.11 µs | 29.07 µs |
+| Kernel atomic submit within panel commit | 20.58 µs | 18.54 µs |
+| Userspace atomic submit | 0.48 µs | 0.84 µs |
+| Scanout buffer fill | 8.02 µs | 7.42 µs |
+
+The correction uses perf's recorded execution mode. The earlier decoder
+classified 49 kernel samples in run 1 and 32 in run 2 as userspace
+because their module names fell outside its list. Both profiles reproduced
+the original total panel costs. The mode replay is in
+`~/.local/state/t331/panel-cost-4ru9AuDI/verified.txt`.
+
+No sample resolved to the opacity check. The panel total includes staging
+and other panel frames. Incomplete stacks can undercount a stage. A fresh
+decode reproduced all counts and period weights from 2,334 and 2,341 owner
+samples. The two runs price one build and establish no CPU saving.
+
+Outside those panel stacks, shell-component service accounted for 121.08
+and 124.30 µs/frame, including 58.27 and 64.61 in transport polling.
+The observed owner turn accounted for 34.34 and 37.57 of the latter.
+Resource service accounted for another 17.83 and 21.06, and action
+acknowledgement polling for 5.62 in each run. Both role callers reached
+the 9P flush. On this path an already-serviced owner skips input and a
+wire without pending publications skips the flush. These costs include
+real settlement, custody checks and output.
+
+Keep the current plane update. Raw profiles and the caller recount are in
+`~/.local/state/t331/plane-cost-LZ89JFj9/`.
+
+**December 11, shell journal flushes.** On the shipping binaries in a
+guest, resource service flushed the accepted resource status. In a later
+owner visit, action-ack polling flushed the slot release. Resource service
+then flushed the frame outcome and predecessor release together after
+presentation. Each of eight 300-frame windows had exactly 900 flushes.
+No component visit contained both flush callers. Combining the two
+call sites within one visit would save zero flushes in these replays.
+
+The first two flushes occurred while the lean frame still held its source
+records hidden. Probes at the two journal commits confirmed this in all
+300 generations checked. Three boots also matched every journal sequence
+to the producer consuming it. In all 900 generations the producer first
+applied the accepted status at or after entry to the terminal flush.
+These are counts on the virtual renderer. The physical profiles confirm
+both callers run there but do not establish their order or a CPU saving.
+
+Evidence and the sequence joins are in
+`~/.local/state/t331/role-flush-ojN1SesT/RESULT.md`.
+
+**December 11, waking on readable journal bytes.** Candidate `c520f08df`
+on `perf/t344-readable-journal` wakes the shell file wire after resource
+settlement or owned-slot release when the append advances the readable
+end of the journal. A hidden append leaves any pending publication intact.
+Two guest replays measured one flush per frame, down from three. In each
+300-frame window the producer applied all 1,200 journal records in order.
+Both arms matched all 77 stable virtual KMS pixel samples.
+
+Across six cadence-matched guest pairs, combined CPU fell from 486.59 to
+466.04 µs/frame, a saving of 20.55 (paired 95% interval 7.04 to 34.05).
+Session saved 20.05, including 14.91 on the owner. The producer difference
+was 0.50 (−2.82 to 3.82). Mean fill-to-presentation p99 rose 13.67 µs.
+Four pairs that started before other tests ended were repeated in their
+original order. The original series was inconclusive. The full runtime
+suite passed serially after a parallel run failed a readiness comparison
+between two independently serviced worker fixtures. The cause remains
+unconfirmed. Receipts are in
+`~/.local/state/t331/readable-journal-Gxli40zc/RESULT.md`.
+
+On the physical 60 Hz CPU strip, shipping used 384.43 µs/frame combined
+and the candidate used 376.52. Five of six pairs favored the candidate.
+The paired mean saving was 7.91 µs/frame (95% interval −9.37 to 25.19),
+so the change missed the combined CPU criterion. Session averaged 8.36
+µs/frame lower (−0.52 to 17.24). Producer CPU averaged 0.45 higher.
+Mean fill-to-presentation p99 fell 1.83 µs, within the 50 µs allowance.
+Both arms still averaged about three owner passes per frame.
+
+All twelve captures completed on the same boot with zero late sampler
+slots and clean VT teardown. Replaying the 2,000 presented intervals per
+arm reproduced the saved CPU and latency results. niltempus approved merging
+`c520f08df` into `master` because a hidden append can retain its journal
+entry and credit without waking a reader. A visible publication still wakes
+the reader, and an earlier pending wake survives. Count the flush reduction
+as verified. Keep the 7.91 µs/frame estimate out of the cumulative savings
+total until a paired hardware comparison establishes the gain. Raw captures,
+paired results and the recount are in
+`~/.local/state/t331/readable-hw-vvtkny2l/`.
+
+**December 10, image-worker completion on the owner thread.** An extra
+readiness check immediately before the owner waits has little opportunity
+on the 60 Hz guest panel. Across 600 traced generations, the worker had
+published the validated result before that boundary five times. In 590 the
+worker had yet to start sending the result. The other five straddled the
+boundary at the trace clock’s resolution. Every generation settled on
+the following owner visit. Keep the current wake and settlement ordering.
+
+Two lightly instrumented boots measured 70.23 and 89.63 µs of scheduled
+owner CPU per presented frame for the entire visit containing settlement,
+including time running inside its poll. Different probe configurations
+timed the exact copy-gate function at 1.60 and 1.53 µs and the subsequent
+presentation bundle submission at 26.28 and 25.68 µs in two boots. The
+bundle follows copy settlement on the same visit. Its work includes
+installing the new content and queuing its presentation.
+In two further boots, constructing the retained head frames took 6.89
+and 7.32 µs within that visit. These are instrumented costs. The amount
+that could be removed remains unknown.
+
+The guest and physical comparison share a Session executable. The guest
+normally takes a fourth owner visit for renderer completion. The physical
+sustained-panel path normally takes three visits and bypasses that render.
+The next owner target is the steady panel-plane update after head-frame
+construction. Separate its actual CPU cost from frame preparation before
+changing either path. Fourteen guest runs, generation-to-KMS joins, trace
+and sampler cross-checks, and probe overhead are recorded in
+`~/.local/state/t331/owner-image-LjV4G9Mp/RESULT.md`.
+
+**December 10, physical buffered-journal decision.** Across twelve paired
+blocks on Crunch’s 60 Hz reference panel, current Sophia used 62.02 µs
+less combined CPU per presented frame than niri (95% paired interval
+38.48 to 85.56). Current Sophia led in eleven blocks. All 36 captures
+finished on the same boot with zero late sampler slots and clean VT
+teardown. This workload measures a CPU-rendered reference strip.
+
+| Physical CPU per presented frame | Compositor | Producer | Combined |
+|---|---:|---:|---:|
+| Current Sophia | 321.87 µs | 59.36 µs | 381.23 µs |
+| Buffered-journal candidate | 325.32 µs | 56.15 µs | 381.47 µs |
+| niri | 399.46 µs | 43.79 µs | 443.25 µs |
+
+The candidate saved 3.22 µs of producer CPU (95% interval 0.63 to 5.81).
+The combined saving was −0.24 µs (−6.13 to 5.66), and mean paired p99
+rose 3 µs. Retain the candidate for a future combined change. The combined
+CPU result leaves the 30 Hz Lom promotion gate closed. Current Sophia still
+spends 15.57 µs/frame more than niri on the producer alone (13.00 to 18.14).
+
+Both Sophia arms averaged three owner passes per frame. Each saw about
+one wire wake, one image-worker-ready observation and one native wake.
+The saved owner waits are cumulative samples. They count those visits
+without tying each wake to a generation. The guest trace above supplies
+that ordering.
+Physical measurements, checkpoints and the reducer are in
+`~/.local/state/t331/local-hw-96iis6ul/`.
+
+**December 10, advancing a buffered journal record.** On the shipping
+reference peer, 600 of 900 consumed-head visits already had a complete
+successor and performed no send or reply resolution over 300 presented
+intervals. The installed Lom binary on its CPU-rendered guest clock showed
+the same condition on 54 of 138 visits over 28 presented intervals.
+
+SDK experiment `79d521c` lets an explicit journal consumer expose one
+already buffered successor using the ordinary record and acknowledgement
+logic. A due acknowledgement, partial record, or internal-only successor
+continues through transport service. The first prototype returned on an
+internal-only successor and lost frame settlement in the pixel run. The
+revised reference peer at `978ccb9` cleared that failure. Across 300
+presented intervals it completed 300 visits entirely locally and cut empty
+hint reads from 2,998 to 1,500. Each arm issued 600 sends and resolved 600
+replies. A Lom candidate built from `55fb981` and the SDK completed 27
+visits locally in 28 intervals, with 225 sends and 255 replies in each arm.
+
+| Guest CPU per presented frame | Current | Candidate | Paired saving, 95% interval |
+|---|---:|---:|---:|
+| Reference producer | 58.01 µs | 54.61 µs | 3.39 µs (0.28 to 6.51) |
+| Session and producer | 480.49 µs | 470.10 µs | 10.40 µs (−10.93 to 31.72) |
+
+All six timing pairs met cadence and favored the candidate on producer
+CPU. The separate pixel checks matched all 77 stable control samples and
+75 candidate samples. The Lom trace establishes reach with the CPU
+renderer. The effect on a physical GPU-readback panel remains unmeasured.
+
+Guest receipts and the candidate caller patch are under
+`~/.local/state/t331/buffer-visits-rh2mfVgJ/`. The hardware decision above
+uses the 12-block comparison in `~/.local/state/t331/local-hw-96iis6ul/`.
+Each block compares current Sophia, the candidate, and niri on the same
+boot. Promotion requires the paired combined CPU saving over current Sophia
+to exclude zero and mean fill-to-presentation p99 to increase by at most
+50 µs. Beating niri requires the upper bound on candidate minus niri
+combined CPU to fall below zero. Before changing the installed SDK or Lom
+pin, confirm a qualifying result with the ordinary 30 Hz GPU-readback
+Lom panel.
+
+**December 10, physical producer profiles.** On Crunch's iGPU at 60 Hz,
+the shipping Sophia reference peer used 66.80 µs/frame and the Wayland
+peer on niri used 55.77 across generations 400 to 1200. The profiled gap
+was 11.03 µs/frame. The earlier six-block timing comparison remains the
+baseline for the uninstrumented producer gap (18.23 µs/frame).
+
+| Estimated producer CPU in µs/frame | Sophia | niri peer |
+|---|---:|---:|
+| Receive | 31.88 | 19.20 |
+| Benchmark preparation log | 15.08 | 0.00 |
+| Other or unclassified | 10.98 | 1.58 |
+| Submit | 4.76 | 10.52 |
+| Wait and dispatch | 3.44 | 13.02 |
+| Fill | 0.40 | 11.44 |
+| Storage | 0.26 | 0.00 |
+
+Each estimate scales a mutually exclusive stack category by process CPU.
+There was one instrumented run per arm on the same boot, with 505 and
+424 samples. Of Sophia's 241 receive samples, 218 included
+`RingStream::consume_hints`, 179 of those were inside kernel `recvfrom`,
+and 213 reached notification consumption from the frame event loop's direct
+`poll_io` call. All 114 preparation-log samples included the reference
+peer's `prepare_log::write`. Both postflights passed and tty4 was restored.
+
+An earlier guest trace of the same frame-loop instruction counted 2,400
+empty hint reads there across 300 frames, plus 600 inside the wait helper.
+This gives a starting point of eight and two empty reads per frame in the
+guest. The hardware profile measures sampled CPU at those sites.
+
+The next production question is whether consuming an already buffered
+journal record can advance to its successor without a full transport poll.
+The reference peer and Lom both call `poll_io` as they consume journal
+records. Count visits that can complete entirely from buffered work before
+changing the SDK. Keep record ordering, acknowledgement holds, credit,
+bounded service, final-reply delivery and disconnect observation intact.
+The prior empty-hint reuse and consumed-head timing results remain as
+recorded below. These stacks establish no saving for Lom. Full results,
+source pins, terminal receipts and the stack recount are in
+`~/.local/state/t331/pp-k0afks2_/`.
+
+**December 10, receive-side producer work.** The December 9 physical CPU panel
+comparison measured Sophia's producer at 62.15 µs/frame and niri's at 43.92.
+In virgl the exact Wayland peer ran at 88.53 Hz, so the equal-rate diagnostic
+used the existing deadline-paced Wayland peer. At 60 Hz the guest producer
+profiles averaged 73.89 versus 47.70 µs/frame. Receive accounted for an
+estimated 22.16 versus 7.97, and Sophia journal formatting for another 12.47.
+Each arm has two profiles. These estimates cover the benchmark peers.
+
+Rust SDK candidate `95ec01c` processed a buffered record after applying a
+consumed journal head in the same unbudgeted dispatch. Traced empty reads
+fell from ten to eight per frame, with two successful reads, two sends and
+three wakes in both arms. Pixel and slot-release checks passed. The first
+four timing pairs included a cadence failure. In a separate six-pair run
+all arms met cadence. Producer CPU fell from 59.13 to 56.81 µs/frame,
+a paired saving of 2.32 (95% interval −2.53 to 7.17). Combined saving
+was 3.64 (−28.10 to 35.39) and mean p99 improved 56.50 µs. Keep the
+shipping SDK. Lom reaches the same dispatch, but has no measurement here.
+The stacks, traces, source recipe, both timing cohorts and decision are in
+`~/.local/state/t331/producer-pair-zb4vZZSH/`. The physical
+follow-up is recorded above.
+
+On December 10 a device-free release fixture priced the transfer of one
+encoded revision 13 record into the Rust SDK outbox at SDK `7760c341`.
+The configured panel-sized reference strip had previously cost 18.23 µs
+more producer CPU per presented frame than its niri counterpart. The
+fixture removed one temporary allocation and one free per admission. Across
+16 alternating pairs, the cycle fell from 36.69 to 26.41 ns of thread CPU,
+including disposal of the frame. At one transfer per frame this amounts to
+0.010 µs. Keep the direct-insertion arm in the fixture. The measurement
+excluded raster fill and did not exercise Lom or either compositor.
+The allocation counts, paired results and fixture are in
+`~/.local/state/t331/live-recovery-KYLWIylB/producer/`.
+
 **December 8, lean revision 13 qualifies on physical GPU-readback Lom.**
 All six refresh-phase pairs used less combined CPU. Across 7,200 completed
 updates, early-demand revision 10 used 1,465.96 µs/update and lean used

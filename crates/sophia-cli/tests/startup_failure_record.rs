@@ -64,7 +64,7 @@ impl Drop for Fixture {
 }
 
 fn events(record: &Path) -> String {
-    fs::read_to_string(record.join("events.0.log")).unwrap_or_default()
+    sophia_session::diagnostics::event_text(record).unwrap()
 }
 
 fn failures(events: &str) -> Vec<&str> {

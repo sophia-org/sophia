@@ -119,6 +119,13 @@ impl LiveProductionNativeScanout {
         &mut self,
         cursor: sophia_engine::CursorAsset,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.heads.iter().any(|h| h.cursor_flight.is_some()) {
+            if !self.hardware_cursor_admits_size(cursor.width(), cursor.height()) {
+                return Err("cursor asset exceeds hardware dimensions".into());
+            }
+            self.deferred_cursor_asset = Some(cursor);
+            return Ok(());
+        }
         for group in &mut self.groups {
             group.session.set_hardware_cursor_asset(cursor.clone())?;
         }
@@ -349,6 +356,8 @@ impl LiveProductionNativeScanout {
                     last_submit_report: None,
                     pending_cursor: None,
                     pending_cursor_since: None,
+                    cursor_flight: None,
+                    cursor_fence_property: None,
                     committed_cursor: None,
                     cursor_properties: None,
                     primary_properties: Default::default(),
@@ -375,6 +384,8 @@ impl LiveProductionNativeScanout {
             }
             let callback_capacity = session.heads().len().max(1);
             groups.push(LiveProductionNativeGroup {
+                #[cfg(feature = "experimental-panel-overlay-probe")]
+                panel_overlay: Default::default(),
                 session,
                 callbacks: Vec::with_capacity(callback_capacity),
                 timestamps: Vec::with_capacity(callback_capacity),
@@ -437,8 +448,6 @@ impl LiveProductionNativeScanout {
             });
         }
         Ok(Self {
-            #[cfg(feature = "experimental-panel-overlay-probe")]
-            panel_overlay: Default::default(),
             groups,
             heads,
             logical_outputs,
@@ -496,6 +505,8 @@ impl LiveProductionNativeScanout {
             cursor_only_commits: 0,
             max_cursor_only_commit: Duration::ZERO,
             cursor_only_commit_total: Duration::ZERO,
+            deferred_cursor_asset: None,
+            cursor_fallback_pending: false,
             cursor_combined_drops: 0,
             cursor_legacy_fallbacks: 0,
             cursor_path: crate::HardwareCursorPath::LegacyIoctl,

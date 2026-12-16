@@ -13,6 +13,10 @@ use super::storage::Directory;
 use super::{METADATA_LIMIT, SEGMENT_LIMIT, SEGMENTS, Stamp};
 
 mod budget;
+#[cfg(feature = "native-session")]
+mod journal_worker;
+#[cfg(feature = "native-session")]
+mod journal_writer;
 
 use budget::{Admission, NAME_SEGMENT_SHARE, SegmentBudget, budget_name};
 
@@ -22,7 +26,12 @@ pub const DIAGNOSTIC_RECORD_MAX_BYTES: usize = 4096;
 static SINK: OnceLock<Sink> = OnceLock::new();
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 
+use super::flight::FrameHistory;
 struct Sink {
+    #[cfg(feature = "native-session")]
+    history: FrameHistory,
+    #[cfg(feature = "native-session")]
+    recorder: Option<super::flight::Recorder>,
     sender: SyncSender<Event>,
     priority: SyncSender<Event>,
     identities: SyncSender<IdentityJob>,
@@ -31,11 +40,15 @@ struct Sink {
 
 enum Event {
     Line(Stamp, String),
+    #[cfg(feature = "native-session")]
+    Panel(Stamp, super::journal::Panel),
 }
 
 struct IdentityJob(Stamp, &'static str, u64, Option<File>);
 
 pub struct Capture {
+    #[cfg(feature = "native-session")]
+    _witness: Option<super::flight::Witness>,
     stop: Arc<AtomicBool>,
     finished: mpsc::Receiver<()>,
     /// The run's directory, for its failure cause.
@@ -65,6 +78,35 @@ pub fn capture_line(line: &str) -> bool {
     }
     if let Some(line) = reduced_record(line) {
         send(sink, Event::Line(Stamp::now(), line));
+    }
+    true
+}
+
+/// This closed type admits only the numeric fields and flags of the native
+/// binding and completion schemas. Text callers must use capture_line.
+#[cfg(feature = "native-session")]
+pub fn capture_native_panel(record: &sophia_backend_live::NativePanelEvidence) -> bool {
+    capture_fixed_record(|| super::journal::Panel::from_native(record))
+}
+
+#[cfg(feature = "native-session")]
+pub(crate) fn capture_content_frame(record: &crate::output::content_frame::ContentFrame) -> bool {
+    capture_fixed_record(|| super::journal::Panel::from_content(record))
+}
+
+#[cfg(feature = "native-session")]
+fn capture_fixed_record(record: impl FnOnce() -> super::journal::Panel) -> bool {
+    let Some(sink) = SINK.get() else {
+        return false;
+    };
+    match sink.history {
+        FrameHistory::Full => send(sink, Event::Panel(Stamp::now(), record())),
+        FrameHistory::Off | FrameHistory::Minimal => (),
+        FrameHistory::Flight => {
+            if !sink.recorder.as_ref().is_some_and(|r| r.publish(record())) {
+                sink.discarded.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
     true
 }
@@ -123,12 +165,12 @@ fn terminal_record(line: &str) -> bool {
 }
 
 fn send(sink: &Sink, event: Event) {
-    let Event::Line(_, line) = &event;
-    let sender = if identity_record(line) || terminal_record(line) {
-        &sink.priority
-    } else {
-        &sink.sender
+    let urgent = match &event {
+        Event::Line(_, line) => identity_record(line) || terminal_record(line),
+        #[cfg(feature = "native-session")]
+        Event::Panel(_, _) => false,
     };
+    let sender = if urgent { &sink.priority } else { &sink.sender };
     if matches!(
         sender.try_send(event),
         Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
@@ -139,6 +181,16 @@ fn send(sink: &Sink, event: Event) {
 
 impl Capture {
     pub fn start(path: &Path) -> io::Result<Self> {
+        Self::start_with_history(path, FrameHistory::Full, Path::new("/proc/self/exe"))
+    }
+
+    pub fn start_with_history(
+        path: &Path,
+        history: FrameHistory,
+        witness_exe: &Path,
+    ) -> io::Result<Self> {
+        #[cfg(not(feature = "native-session"))]
+        let _ = (history, witness_exe);
         let _install = INSTALL_LOCK
             .lock()
             .map_err(|_| io::Error::other("capture installation lock poisoned"))?;
@@ -147,6 +199,33 @@ impl Capture {
         }
         let directory = Directory::open(path, false)?;
         let run = Directory::open(path, false)?;
+        #[cfg(feature = "native-session")]
+        let journal = journal_writer::JournalWriter::start(&directory)?;
+        #[cfg(not(feature = "native-session"))]
+        refuse_binary_run(&directory)?;
+        #[cfg(feature = "native-session")]
+        let (recorder, witness) = {
+            if matches!(history, FrameHistory::Flight | FrameHistory::Minimal) && journal.is_none()
+            {
+                return Err(io::Error::other(
+                    "frame history requires a fresh native journal",
+                ));
+            }
+            if history == FrameHistory::Flight {
+                let recorder = super::flight::Recorder::new()?;
+                let witness = super::flight::Witness::start(path, &recorder, witness_exe)?;
+                (Some(recorder), Some(witness))
+            } else {
+                if history == FrameHistory::Minimal {
+                    let _lock = run.lock()?;
+                    run.replace(
+                        "flight.health",
+                        "schema=1 status=minimal published=0 retained=0\n",
+                    )?;
+                }
+                (None, None)
+            }
+        };
         let discarded = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -168,6 +247,10 @@ impl Capture {
         })?;
         let (finished_tx, finished) = mpsc::channel();
         SINK.set(Sink {
+            #[cfg(feature = "native-session")]
+            history,
+            #[cfg(feature = "native-session")]
+            recorder,
             sender,
             priority: priority_tx,
             identities: identity_tx,
@@ -178,6 +261,19 @@ impl Capture {
         std::thread::Builder::new()
             .name("session-records".into())
             .spawn(move || {
+                #[cfg(feature = "native-session")]
+                if let Some(journal) = journal {
+                    journal_worker::run(
+                        journal,
+                        &directory,
+                        &receiver,
+                        &priority_rx,
+                        &worker_stop,
+                        &discarded,
+                    );
+                    let _ = finished_tx.send(());
+                    return;
+                }
                 let mut sequence = 0u64;
                 let mut rotated = 0u64;
                 let mut errors = 0u64;
@@ -207,6 +303,8 @@ impl Capture {
                                     let identity = identity_record(&line);
                                     (stamp, line, identity)
                                 }
+                                #[cfg(feature = "native-session")]
+                                Event::Panel(stamp, panel) => (stamp, panel.to_string(), false),
                             };
                             let entry = append_event(
                                 &directory,
@@ -258,6 +356,8 @@ impl Capture {
                 let _ = finished_tx.send(());
             })?;
         Ok(Self {
+            #[cfg(feature = "native-session")]
+            _witness: witness,
             stop,
             finished,
             run,
@@ -279,6 +379,27 @@ impl Capture {
         let _lock = self.run.lock()?;
         self.run.replace(FAILURE_CAUSE, &text)
     }
+}
+
+// Reduced recorders retain their text format and cannot append text to a
+// native recorder's binary run. Inspecting such histories is always supported.
+#[cfg(not(feature = "native-session"))]
+fn refuse_binary_run(directory: &Directory) -> io::Result<()> {
+    use super::journal::{FORMAT_MARKER, segment_name};
+    use rustix::fs::OFlags;
+    let _lock = directory.lock()?;
+    for name in std::iter::once(FORMAT_MARKER.to_owned()).chain((0..SEGMENTS).map(segment_name)) {
+        match directory.file(&name, OFlags::RDONLY) {
+            Ok(_) => return Err(io::Error::other("diagnostic journal already exists")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    directory.file(
+        "events.0.log",
+        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
+    )?;
+    Ok(())
 }
 
 impl Drop for Capture {
@@ -328,11 +449,15 @@ fn append_event(
         )
     };
     let mut entry = format_entry(sequence.saturating_add(1));
-    let file = directory.file(
-        "events.0.log",
-        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-    )?;
-    if file.metadata()?.len() + entry.len() as u64 > SEGMENT_LIMIT {
+    let open_segment = || {
+        directory.file(
+            "events.0.log",
+            OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
+        )
+    };
+    let file = open_segment()?;
+    let rotate = file.metadata()?.len() + entry.len() as u64 > SEGMENT_LIMIT;
+    if rotate {
         let oldest = format!("events.{}.log", SEGMENTS - 1);
         if let Ok(file) = directory.file(&oldest, OFlags::RDONLY) {
             *rotated = rotated.saturating_add(file.metadata()?.len());
@@ -352,10 +477,7 @@ fn append_event(
         // session.
         let suppressed = budget.rotate();
         if !suppressed.is_empty() {
-            let mut file = directory.file(
-                "events.0.log",
-                OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-            )?;
+            let mut file = open_segment()?;
             for (name, count) in suppressed {
                 *sequence = sequence.saturating_add(1);
                 let notice = Stamp::now();
@@ -370,6 +492,12 @@ fn append_event(
             entry = format_entry(sequence.saturating_add(1));
         }
     }
+    // All segment operations hold the directory lock. After a rename, the
+    // size check's descriptor still points at the retired segment.
+    let append = |bytes: &[u8]| {
+        let mut active = if rotate { open_segment()? } else { file };
+        active.write_all(bytes)
+    };
     *sequence = sequence.saturating_add(1);
     let name = budget_name(line);
     match budget.admit(name, entry.len() as u64) {
@@ -381,11 +509,7 @@ fn append_event(
             // health total. The count follows at rotation.
             *sequence = sequence.saturating_add(1);
             let notice = Stamp::now();
-            let mut file = directory.file(
-                "events.0.log",
-                OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-            )?;
-            file.write_all(
+            append(
                 format!(
                     "{sequence}\t{}\t{}\tsophia_session_record_budget schema=1 status=share_spent name={name} share_bytes={NAME_SEGMENT_SHARE}\n",
                     notice.utc_msec, notice.boot_msec,
@@ -395,11 +519,7 @@ fn append_event(
             return Ok(entry);
         }
     }
-    let mut file = directory.file(
-        "events.0.log",
-        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND,
-    )?;
-    file.write_all(entry.as_bytes())?;
+    append(entry.as_bytes())?;
     Ok(entry)
 }
 

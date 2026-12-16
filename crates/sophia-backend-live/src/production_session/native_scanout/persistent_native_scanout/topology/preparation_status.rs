@@ -70,7 +70,7 @@ impl LiveProductionNativeScanout {
     /// submitting" from "a flip never came back".
     pub fn output_topology_quiescence_head_report(&self) -> Option<String> {
         let index = self.heads.iter().position(|head| {
-            head.rendering_content.is_some()
+            head.cursor_flight.is_some() || head.rendering_content.is_some()
                 || head.submitted_content.is_some()
                 || head.scanout_custody.submitted().is_some()
                 || head.prepared_scanout.is_some()
@@ -222,6 +222,7 @@ pub(crate) fn heads_quiescence_blocker<R: crate::RenderDeviceDiscoveryBackend>(
         if head.submitted_content.is_some() {
             return Some("head_submitted_content");
         }
+        if head.cursor_flight.is_some() { return Some("cursor_fence"); }
         if head.scanout_custody.submitted().is_some() {
             return Some("head_scanout_submission");
         }

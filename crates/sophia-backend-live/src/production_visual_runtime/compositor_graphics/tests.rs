@@ -282,6 +282,9 @@ fn a_present_and_its_renderer_image_name_each_other() {
 #[path = "../../../tests/support/live_presentation_regressions.rs"]
 mod live_presentation_regressions;
 
+#[path = "../../../tests/support/shell_feedback.rs"]
+mod shell_feedback;
+
 #[test]
 fn failed_preview_rearms_only_its_exact_unsatisfied_shell_claims() {
     let a = OutputId::from_raw(1);

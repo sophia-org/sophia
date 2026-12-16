@@ -400,8 +400,9 @@
 
                 outputs = replacement_outputs;
                 output = replacement_primary;
+                output_bounds.clone_from(&policy_layout.bounds);
                 pointer.set_output_bounds(
-                    policy_layout.bounds.iter()
+                    output_bounds.iter()
                         .map(|(_, bounds)| *bounds)
                         .collect(),
                 );

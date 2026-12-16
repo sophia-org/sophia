@@ -1,14 +1,16 @@
-tree d1d736d078587b041aa4eed951c0529ae65e1911
-parent 62482494ff0238529ac69bf5ead339660e2561ff
-author Mason Green <mason@greenm01.net> 1796504211 -0500
-committer Mason Green <mason@greenm01.net> 1796589480 -0500
+tree e72112f6e43d91b12b0d5fc4bd46ca49f4bc6013
+parent 7760c34130d4cc9903808dbb032232c81bf17e6a
+author Mason Green <mason@greenm01.net> 1797422645 -0500
+committer Mason Green <mason@greenm01.net> 1797422645 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaxXHqBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK9BQD/UyxWhuFMZIB5jy2rGCiM
- IlkWUfI7HlwwHl3jQVml/8IBANsCn63Gc3WtsqZ1tns4AJJCvd/Bl18037hne9fq
- pMwI
- =hVwX
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayJ+NRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJS1AD/cuGW+KtSceeFg5KNi5/m
+ 1A5PL2eXBiNruJm/pf0ZWMMBAN5mSKCssN+xrgxyZ6vtJ/3eIlez9OrnvOsJKbso
+ LacA
+ =mLiA
  -----END PGP SIGNATURE-----
 
-Discover mapped control on a qualified revision 13 bar
+Skip idle mapped polls inside a Rust shell dispatch
+
+Poll on entry for socket closure. Arm before checking for mapped work on later rounds and keep processing local work even when the pipeline can wait. Exercise the readiness transitions through a final or truncated reply.

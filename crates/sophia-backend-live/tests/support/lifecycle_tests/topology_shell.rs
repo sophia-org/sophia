@@ -277,3 +277,101 @@ fn returning_output_accepts_a_fresh_grant_while_its_neighbor_advances() {
             .is_some()
     );
 }
+
+#[test]
+fn steady_panel_updates_leave_the_other_output_idle() {
+    let outputs = outputs();
+    let mut runtime = LiveProductionVisualRuntime::new(&outputs, None).unwrap();
+    let scene = LiveProductionCpuScene::new(outputs[0].size);
+    let mut target = MirroredTarget::new(&outputs);
+    let leases = outputs.map(|o| {
+        let grant = ContentGrant {
+            connection_epoch: o.id.raw(),
+            content_grant_epoch: 1,
+        };
+        let mut store =
+            sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(grant)).unwrap();
+        upload(
+            &mut store,
+            grant,
+            ContentResourceId {
+                id: 1,
+                generation: 1,
+            },
+        )
+    });
+    for (output, lease) in outputs.iter().zip(&leases) {
+        runtime
+            .set_shell_content_on_target(
+                shell_frame(*output, 1, lease.clone()),
+                &scene,
+                Some(&mut target),
+            )
+            .unwrap();
+        settle(&mut runtime, &mut target, &outputs);
+    }
+    // Drain any global repaint owed by startup before counting panel updates.
+    if runtime.retained_projection_pending {
+        runtime
+            .queue_retained_projection(&scene, &mut target)
+            .unwrap();
+        settle(&mut runtime, &mut target, &outputs);
+    }
+    let mut batches = Vec::new();
+    for i in 0..2 {
+        let active = outputs[i];
+        let idle = outputs[1 - i].id;
+        let idle_frame = target.presented_frame_id(idle).unwrap();
+        let start = target.queued_batches;
+        let mut idle_flips = 0;
+        for generation in 2..=301 {
+            let frame = shell_frame(active, generation, leases[i].clone());
+            let grant = frame.grant;
+            runtime
+                .set_shell_content_on_target(frame, &scene, Some(&mut target))
+                .unwrap();
+            assert!(target.queue.pending(active.id));
+            idle_flips += usize::from(target.queue.pending(idle));
+            settle(&mut runtime, &mut target, &outputs);
+            assert!(
+                runtime
+                    .shell_content_presentation_epoch(active.id, grant, generation)
+                    .is_some()
+            );
+        }
+        assert_eq!(idle_flips, 0);
+        assert_eq!(target.presented_frame_id(idle), Some(idle_frame));
+        batches.push(target.queued_batches - start);
+    }
+    assert_eq!(batches, [300, 300], "one retained batch per updated output");
+
+    // A panel replacement must still service independently owed global work.
+    runtime.retained_projection_pending = true;
+    let start = target.queued_batches;
+    runtime
+        .set_shell_content_on_target(
+            shell_frame(outputs[0], 302, leases[0].clone()),
+            &scene,
+            Some(&mut target),
+        )
+        .unwrap();
+    assert_eq!(target.queued_batches - start, 2);
+
+    // Both grants must get exact presentation credit when their updates overlap.
+    let next = shell_frame(outputs[1], 302, leases[1].clone());
+    let other_grant = next.grant;
+    runtime
+        .set_shell_content_on_target(next, &scene, Some(&mut target))
+        .unwrap();
+    settle(&mut runtime, &mut target, &outputs);
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(outputs[1].id, other_grant, 302)
+            .is_some()
+    );
+    assert!(
+        runtime
+            .shell_content_presentation_epoch(outputs[0].id, leases[0].description().grant, 302)
+            .is_some()
+    );
+}

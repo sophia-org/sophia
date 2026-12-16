@@ -157,10 +157,16 @@ fn check(mode: Peer) {
     }
     if final_read {
         assert!(client.uses_control_ring());
+        // No mapped work until we queue the request. The peer waits on
+        // the channel, so the check after publishing cannot race the reply.
+        assert!(!client.io_interest().unwrap().immediate);
         let tag = client.read(root, 0, 2).unwrap();
+        assert!(client.io_interest().unwrap().immediate);
         client.poll().unwrap();
+        assert!(!client.io_interest().unwrap().immediate);
         done.send(()).unwrap();
         server.join().unwrap(); // The peer has committed its last slot and closed.
+        assert!(client.io_interest().unwrap().immediate);
         if mode == Peer::FinalReply {
             assert_eq!(
                 client.wait(tag, deadline()).unwrap(),

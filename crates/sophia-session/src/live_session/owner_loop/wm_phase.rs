@@ -561,8 +561,9 @@
                             )?;
                             outputs = rollback_outputs;
                             output = rollback_primary;
+                            output_bounds = rollback_bounds;
                             pointer.set_output_bounds(
-                                rollback_bounds.iter().map(|(_, bounds)| *bounds).collect(),
+                                output_bounds.iter().map(|(_, bounds)| *bounds).collect(),
                             );
                             cursor_updates.dirty = pointer.position().is_some();
                             cursor_updates.dirty_since = cursor_updates.dirty.then(Instant::now);
@@ -761,8 +762,9 @@
                             }
                             outputs = candidate_outputs;
                             output = candidate_primary;
+                            output_bounds = bounds;
                             pointer.set_output_bounds(
-                                bounds.iter().map(|(_, bounds)| *bounds).collect(),
+                                output_bounds.iter().map(|(_, bounds)| *bounds).collect(),
                             );
                             cursor_updates.dirty = pointer.position().is_some();
                             cursor_updates.dirty_since = cursor_updates.dirty.then(Instant::now);

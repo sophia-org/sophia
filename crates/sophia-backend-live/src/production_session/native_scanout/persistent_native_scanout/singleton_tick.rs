@@ -29,6 +29,10 @@ impl LiveProductionNativeScanout {
             return Ok(report);
         }
         let index = self.primary_head(output)?;
+        // Keep the exporter queue intact until this CRTC is available.
+        if self.heads[index].cursor_flight.is_some() {
+            return Ok(runtime.run_tick(input)?);
+        }
         if !self.exporter_mut(output)?.pending_frame() {
             self.retire_ready_and_retry_cleanup(output, runtime)?;
             return Ok(runtime.run_tick(input)?);
@@ -54,8 +58,7 @@ impl LiveProductionNativeScanout {
                 .get_mut(index)
                 .ok_or_else(|| format!("native output {} has no exporter", output.raw()))?;
             #[cfg(feature = "experimental-panel-overlay-flip")]
-            if let Some((card_index, plane)) = &self.panel_overlay.reserved
-                && *card_index == group
+            if let Some(plane) = &groups[group].panel_overlay.reserved
                 && plane.active()
             {
                 exporter.panel_trial.plane = Some(plane.clone());

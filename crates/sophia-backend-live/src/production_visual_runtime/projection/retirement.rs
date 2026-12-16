@@ -11,6 +11,16 @@ impl LiveProductionVisualRuntime {
         scene: &LiveProductionCpuScene,
         native: &mut T,
     ) -> Result<bool, Box<dyn std::error::Error>> {
+        self.queue_projection(scene, native, None)
+    }
+
+    pub(in crate::production_visual_runtime) fn queue_projection<T: NativeCompositionTarget>(
+        &mut self,
+        scene: &LiveProductionCpuScene,
+        native: &mut T,
+        panel: Option<OutputId>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let was_pending = self.retained_projection_pending;
         for (output, _) in self.outputs.logical_viewports().collect::<Vec<_>>() {
             if let Some(frame) = native.presented_frame_id(output) {
                 self.settle_shell_retirement_claims(output, frame);
@@ -57,14 +67,32 @@ impl LiveProductionVisualRuntime {
                     && native.required_outputs_ready(&BTreeSet::from([*output]))
             })
             .collect::<BTreeSet<_>>();
-        let frames = self
-            .retained_output_head_composition_frames(scene, native)?
-            .into_iter()
-            .filter(|(output, _)| {
-                !native.output_recovering(*output)
-                    && (!required_outputs.contains(output) || ready.contains(output))
-            })
-            .collect::<Vec<_>>();
+        // Only a settled panel replacement can vouch for an unchanged neighbor.
+        // Recovery, global invalidation and pending retirements keep their full retry.
+        let local = panel.filter(|id| {
+            !was_pending
+                && self.session_lock.is_none()
+                && self.ordinary_repaints_pending.is_empty()
+                && self.queued_shell_retirements.is_empty()
+                && ready.contains(id)
+                && required_outputs.len() == 1
+                && self.outputs.logical_viewports().nth(1).is_some()
+                && !self.translations.active(self.translation_time())
+                && !native.retained_repaint_deferred()
+                && self.outputs.logical_viewports().all(|(output, _)| {
+                    !native.output_recovering(output) && native.presented_frame_id(output).is_some()
+                })
+        });
+        let frames = match local {
+            Some(output) => self.panel_projection_frames(scene, native, output)?,
+            None => self.retained_output_head_composition_frames(scene, native)?,
+        }
+        .into_iter()
+        .filter(|(output, _)| {
+            !native.output_recovering(*output)
+                && (!required_outputs.contains(output) || ready.contains(output))
+        })
+        .collect::<Vec<_>>();
         let mut queued = BTreeMap::new();
         let mut deferred = false;
         for (output, frames) in frames {
@@ -85,38 +113,41 @@ impl LiveProductionVisualRuntime {
                 }
             }
         }
-        for (output, native_frame) in &queued {
-            if !ready.contains(output) {
-                continue;
-            }
-            for (_, content) in self
-                .shell_content
-                .iter()
-                .filter(|((id, _), _)| id == output)
-            {
-                let content = &content.frame;
-                let targets = native.head_targets(*output);
-                for target in &targets {
-                    let identity = native.frame_owner().frame(
-                        *output,
-                        target.head,
-                        target.target_generation,
-                        native_frame.raw(),
-                    );
-                    tracing::info!(
-                        target: "sophia_scanout_evidence",
-                        "sophia_shell_native_binding schema=1 connection_epoch={} content_grant_epoch={} output={} candidate_generation={} native_owner={} native_frame={} head={} target_generation={} heads={} mode_refresh_millihz={}",
-                        content.grant.connection_epoch,
-                        content.grant.content_grant_epoch,
-                        output.raw(),
-                        content.candidate_generation,
-                        identity.owner(),
-                        identity.frame(),
-                        target.head.raw(),
-                        target.target_generation,
-                        targets.len(),
-                        target.refresh_millihz,
-                    );
+        if crate::NativePanelEvidence::enabled() {
+            for (output, native_frame) in &queued {
+                if !ready.contains(output) {
+                    continue;
+                }
+                for (_, content) in self
+                    .shell_content
+                    .iter()
+                    .filter(|((id, _), _)| id == output)
+                {
+                    let content = &content.frame;
+                    let targets = native.head_targets(*output);
+                    for target in &targets {
+                        let identity = native.frame_owner().frame(
+                            *output,
+                            target.head,
+                            target.target_generation,
+                            native_frame.raw(),
+                        );
+                        let record = crate::NativePanelEvidence::Binding {
+                            connection_epoch: content.grant.connection_epoch,
+                            content_grant_epoch: content.grant.content_grant_epoch,
+                            output: output.raw(),
+                            candidate_generation: content.candidate_generation,
+                            native_owner: identity.owner(),
+                            native_frame: identity.frame(),
+                            head: target.head.raw(),
+                            target_generation: target.target_generation,
+                            heads: targets.len(),
+                            mode_refresh_millihz: target.refresh_millihz,
+                        };
+                        if !record.captured() {
+                            tracing::info!(target: "sophia_scanout_evidence", "{record}");
+                        }
+                    }
                 }
             }
         }
@@ -124,7 +155,10 @@ impl LiveProductionVisualRuntime {
         if !self.retained_projection_retirements.is_empty() {
             return Ok(!queued.is_empty());
         }
-        self.retained_projection_pending = deferred || native.retained_repaint_deferred();
+        // A freshly bound panel retirement protects its frame. It does not
+        // itself owe a second repaint when no other output had pending work.
+        self.retained_projection_pending =
+            deferred || (local.is_none() && native.retained_repaint_deferred());
         Ok(!queued.is_empty())
     }
 }
@@ -147,12 +181,24 @@ impl LiveProductionVisualRuntime {
         }
     }
 
+    /// Compare across one owner turn to detect a shell claim settled after
+    /// its publisher ran. The publisher still checks the exact presentation.
+    pub fn shell_retirement_serial(&self) -> u64 {
+        self.shell_retirement_serial
+    }
+
     pub(in crate::production_visual_runtime) fn settle_shell_retirement_claims(
         &mut self,
         output: OutputId,
         frame: LiveProductionNativeFrameId,
     ) {
-        self.queued_shell_retirements.remove(&(output, frame));
+        if self
+            .queued_shell_retirements
+            .remove(&(output, frame))
+            .is_some()
+        {
+            self.shell_retirement_serial = self.shell_retirement_serial.wrapping_add(1);
+        }
     }
 
     pub(in crate::production_visual_runtime) fn rearm_all_shell_retirement_claims(

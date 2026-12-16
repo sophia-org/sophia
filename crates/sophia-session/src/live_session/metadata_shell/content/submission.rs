@@ -81,16 +81,12 @@ impl LiveContentSession {
         let grant = transport.content_grant().ok_or("content grant vanished")?;
         self.stage = ContentServiceStage::Prepared;
         transport.content_prepared(grant, output, generation, 1, 1, now)?;
-        let usage = transport.content_usage().unwrap_or_default();
-        crate::session_println!(
-            "sophia_live_shell_content schema=1 status=prepared output={} candidate_generation={} staging_bytes={} resident_bytes={} retiring_bytes={} backing_bytes={}",
-            output.id,
+        crate::output::content_frame::emit(|| ContentFrame {
+            output: output.id,
             generation,
-            usage.staging,
-            usage.resident,
-            usage.retiring,
-            usage.backing,
-        );
+            usage: transport.content_usage().unwrap_or_default(),
+            phase: Phase::Prepared,
+        });
         let candidate_allocations = bundle
             .surfaces
             .iter()

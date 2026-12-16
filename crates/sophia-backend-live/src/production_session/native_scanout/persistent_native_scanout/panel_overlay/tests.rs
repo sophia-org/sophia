@@ -189,3 +189,17 @@ fn single_cpu_layer_on_clear_reaches_the_same_custody_check_as_on_solid() {
     );
     assert_eq!(admit(&[cpu(), cpu()], size).err(), Some("layers"));
 }
+
+#[test]
+fn panel_admission_requires_the_addressed_cards_sole_head_and_no_mirror() {
+    let mut allocator = sophia_engine::RenderHeadAllocator::new();
+    let left = allocator.mint();
+    let right = allocator.mint();
+    for (target, other) in [(left, right), (right, left)] {
+        assert!(independent_panel_head(&[target], target, false));
+        assert!(!independent_panel_head(&[other], target, false));
+        assert!(!independent_panel_head(&[target, other], target, false));
+        assert!(!independent_panel_head(&[target], target, true));
+        assert!(!independent_panel_head(&[], target, false));
+    }
+}

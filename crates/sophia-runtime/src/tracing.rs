@@ -1,5 +1,14 @@
 use crate::prelude::*;
 
+struct DiscardedConsole;
+
+impl<S: ::tracing::Subscriber> tracing_subscriber::Layer<S> for DiscardedConsole {}
+
+/// Whether this dispatch was installed with a verified discarded console.
+pub fn tracing_console_discarded(dispatch: &::tracing::Dispatch) -> bool {
+    dispatch.downcast_ref::<DiscardedConsole>().is_some()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TraceLevel {
     Info,
@@ -58,8 +67,26 @@ where
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level.filter()));
 
-    tracing_subscriber::registry()
-        .with(layer)
+    let registry = tracing_subscriber::registry().with(layer);
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("SOPHIA_SESSION_CONSOLE_DISCARDED").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+        && rustix::fs::fstat(std::io::stdout()).is_ok_and(|stat| {
+            rustix::fs::FileType::from_raw_mode(stat.st_mode)
+                == rustix::fs::FileType::CharacterDevice
+                && rustix::fs::major(stat.st_rdev) == 1
+                && rustix::fs::minor(stat.st_rdev) == 3
+        })
+    {
+        // The managed launcher fixed stdout to Linux /dev/null. Keep the console
+        // filter's callsite interest and the independent observation layer.
+        return registry
+            .with(DiscardedConsole.with_filter(filter))
+            .try_init()
+            .map_err(|_| TracingInitError::AlreadyInitialized);
+    }
+
+    registry
         .with(tracing_subscriber::fmt::layer().with_filter(filter))
         .try_init()
         .map_err(|_| TracingInitError::AlreadyInitialized)

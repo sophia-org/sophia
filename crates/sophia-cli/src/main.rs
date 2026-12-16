@@ -1,4 +1,5 @@
 mod commands;
+mod frame_history;
 mod scanout_diagnostics;
 mod session_output;
 
@@ -19,7 +20,13 @@ fn session_stderr(line: &str) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    use sophia_session::diagnostics::FrameHistory;
+    #[cfg(feature = "native-session-base")]
+    if args == ["_frame-witness"] {
+        return Ok(sophia_session::diagnostics::witness_main()?);
+    }
+    let history = frame_history::select(&mut args)?;
     let verbose = args.iter().any(|arg| arg == "-v" || arg == "--verbose");
     let level = if verbose {
         TraceLevel::Debug
@@ -28,10 +35,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     init_tracing_with_layer(level, scanout_diagnostics::layer())?;
-    sophia_session::install_session_output(sophia_session::SessionOutput::new(
-        session_stdout,
-        session_stderr,
-    ))
+    sophia_session::install_session_output(
+        sophia_session::SessionOutput::new(session_stdout, session_stderr)
+            .with_content_frame_capture(),
+    )
     .map_err(std::io::Error::other)?;
     let is_run = args.first().map(String::as_str) == Some("session")
         && args.get(1).map(String::as_str) == Some("run")
@@ -71,18 +78,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         capture_path
     };
-    let capture =
-        capture_path
+    #[cfg(feature = "native-session-base")]
+    if is_run && history == FrameHistory::Off {
+        // Suppress the fallback to console tracing even if the store is unavailable.
+        sophia_backend_live::NativePanelEvidence::disable()?;
+    }
+    let capture = if is_run && !matches!(history, FrameHistory::Full | FrameHistory::Off) {
+        if !tracing::dispatcher::get_default(sophia_runtime::tracing_console_discarded) {
+            return Err("frame history requires managed discarded console".into());
+        }
+        let path = capture_path
             .as_deref()
-            .and_then(
-                |path| match sophia_session::diagnostics::Capture::start(path) {
-                    Ok(capture) => Some(capture),
-                    Err(error) => {
-                        eprintln!("session diagnostics unavailable: {error}");
-                        None
-                    }
-                },
-            );
+            .ok_or("frame history requires a managed diagnostic directory")?;
+        Some(sophia_session::diagnostics::Capture::start_with_history(
+            path,
+            history,
+            std::path::Path::new("/proc/self/exe"),
+        )?)
+    } else {
+        capture_path.as_deref().and_then(|path| {
+            match sophia_session::diagnostics::Capture::start_with_history(
+                path,
+                history,
+                std::path::Path::new("/proc/self/exe"),
+            ) {
+                Ok(capture) => Some(capture),
+                Err(error) => {
+                    eprintln!("session diagnostics unavailable: {error}");
+                    None
+                }
+            }
+        })
+    };
     let application_capture = if ordinary && capture.is_some() {
         capture_path.as_deref().and_then(|path| {
             match sophia_session::diagnostics::application::ApplicationCapture::start(path)
@@ -98,6 +125,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     if capture.is_some() {
+        #[cfg(feature = "native-session-base")]
+        if history != FrameHistory::Off {
+            scanout_diagnostics::install_native_panel_capture()?;
+        }
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |information| {
             if let Some(location) = information.location() {

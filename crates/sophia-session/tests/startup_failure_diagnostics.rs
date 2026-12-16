@@ -99,7 +99,13 @@ impl Directory {
     }
 
     fn events(&self) -> String {
-        fs::read_to_string(self.0.join("events.0.log")).unwrap_or_default()
+        match sophia_session::diagnostics::event_text(&self.0) {
+            Ok(events) => events,
+            // Capture starts on a fresh private directory. Its writer may still
+            // be opening the first segment when the flood begins.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => panic!("failed to read active capture: {error}"),
+        }
     }
 }
 
@@ -112,7 +118,7 @@ impl Drop for Directory {
 fn wait_for(path: &Path, what: &str, deadline: Duration) -> String {
     let until = Instant::now() + deadline;
     loop {
-        let events = fs::read_to_string(path.join("events.0.log")).unwrap_or_default();
+        let events = sophia_session::diagnostics::event_text(path).unwrap();
         if events.contains(what) {
             return events;
         }

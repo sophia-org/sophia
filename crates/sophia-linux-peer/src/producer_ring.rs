@@ -111,3 +111,37 @@ impl Drop for ProducerRing {
         }
     }
 }
+
+/// Shared counters in a private producer mapping. No byte or mutable view
+/// escapes this wrapper, including during construction.
+#[cfg(target_has_atomic = "64")]
+pub struct AtomicRing(ProducerRing);
+
+// SAFETY: the mapping is pinned until the last borrow ends, the kernel
+// excludes other writable mappings, and every Rust access is atomic.
+// ProducerRing's restriction on using the mapping after fork still applies.
+#[cfg(target_has_atomic = "64")]
+unsafe impl Send for AtomicRing {}
+#[cfg(target_has_atomic = "64")]
+unsafe impl Sync for AtomicRing {}
+
+#[cfg(target_has_atomic = "64")]
+impl AtomicRing {
+    pub fn create(bytes: usize) -> io::Result<Self> {
+        if !bytes.is_multiple_of(8) {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
+        Ok(Self(ProducerRing::create(bytes)?))
+    }
+
+    pub fn words(&self) -> &[std::sync::atomic::AtomicU64] {
+        // SAFETY: mmap is page aligned, the length is an exact multiple of
+        // eight and zero-filled bytes are valid AtomicU64 values. The private
+        // mapping cannot shrink or be unmapped during this borrow.
+        unsafe { std::slice::from_raw_parts(self.0.address.as_ptr().cast(), self.0.length / 8) }
+    }
+
+    pub fn reader(&self) -> io::Result<std::fs::File> {
+        std::fs::File::open(format!("/proc/self/fd/{}", self.0.file.as_raw_fd()))
+    }
+}
