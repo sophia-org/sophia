@@ -194,27 +194,42 @@ checks and the termination deadline.
 
 #### Immediate critical path for the compositor gap
 
-**December 15.** Ordinary native desktop sessions now skip the four
-panel records. Keep full history available for investigations and flight
-for recent history. This supersedes the December 14 proposal to delay
-journal writes. Flight saved 49.36 compositor µs/frame against full
-history. The six-block comparison below estimates the cost of the new
-default on the feedback candidate. Timing qualification remains open.
+**December 15, six fresh hardware blocks.** The history-off control
+`f6810822d` has the same crate sources as master at `3e9039740`.
+It met the 350 µs/frame combined target on this two-monitor CPU panel.
+All 12 Sophia timing runs passed the strict refresh and release checks.
+Use these means in µs per presented frame in place of the earlier
+secondary estimate.
 
-1. Locate the delay between the controller timestamp and Session recording
-   completion. Trace wakeup, scheduling, native service and publication
-   separately on hardware. The feedback fix landed in `1b2f3a743`.
-   Keep the strict timing check in force.
-2. Prioritize the panel producer. It accounts for 28.17 of the remaining
-   41.24 µs/frame. Trace the two notification exchanges per update.
-   Determine which require separate wakeups for progress or credit.
-   Preserve disconnect detection, serial feedback, predecessor checks
-   and latency. Measure both endpoints to catch cost shifting.
-3. Reprice the remaining compositor gap with panel history off. Keep
-   owner and validator attribution separate. Before promotion require
-   a fresh strict comparison, both shade checks, correct releases,
-   continuous measured refreshes and B6 responsiveness. Bounded timed
-   runs need explicit `--frame-history=off` because they default to full.
+| Build | Compositor | Reference producer | Combined |
+| --- | ---: | ---: | ---: |
+| Control | 277.24 | 59.13 | 336.36 |
+| Cursor fence, pacing and batching | 286.04 | 55.10 | 341.15 |
+| niri | 279.63 | 34.25 | 313.87 |
+
+Control minus niri was −2.39 compositor µs/frame (paired 95% interval
+−15.22 to 10.44), +24.88 producer (18.81 to 30.95) and +22.49
+combined (9.26 to 35.72). The compositor comparison remains unresolved.
+The producer gap held in all six blocks.
+
+Reject the bundle for CPU promotion. The candidate spent 8.81 more
+compositor µs/frame (2.44 to 15.17) and 4.78 more combined (−5.02 to
+14.59). Both averaged about three observed component turns and one
+wire readiness per refresh between interior snapshots. The comparison
+cannot isolate the cost of any one change. See
+`~/.local/state/t331/cursor-time-e34bxozh/review/RESULT.md`.
+
+1. Evaluate the cursor fix separately for responsiveness with the
+   control producer. Check idle cost, movement during presentation,
+   lock, asset replacement, teardown and B6 before promotion.
+2. Focus CPU work on the reference producer. Isolate skipping expired
+   sleeps, keeping the host, SDK and build recipe fixed. Account for
+   wake and journal costs separately. Preserve serial feedback,
+   disconnect detection, credit and predecessor releases.
+3. Keep both shade checks, strict refresh association and paired
+   combined CPU and latency gates. Bounded timings still require
+   explicit `--frame-history=off`. Ordinary desktop sessions already
+   skip the four panel records. Keep full and flight available.
 
 **December 15, dispatch and pacing.** Across all seven late hardware
 terminals, the peer logged resource acceptance only 5–7 µs before the
