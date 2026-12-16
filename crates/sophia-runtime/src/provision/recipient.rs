@@ -1,7 +1,7 @@
 //! The recipient identity is captured at accept, never by looking up a PID
 //! supplied by a claimant. Only the transport owns the strong lifetime.
 use super::*;
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::event::{PollFd, PollFlags};
 use sophia_9p::{Errno, ReadOutcome};
 use sophia_protocol::provision::ListedGrant;
 use std::sync::{Arc, OnceLock, Weak};
@@ -25,19 +25,17 @@ impl Peer {
         if self.end.get().is_some() {
             return false;
         }
-        let mut fds = [
+        let reason = match self.custody.poll_recipient(
             PollFd::new(&self.pid, PollFlags::IN),
             PollFd::new(&self.transport, PollFlags::RDHUP),
-        ];
-        let reason = match self.custody.is_live() {
-            Ok(false) => RecipientEnd::Issuer,
-            Err(_) => RecipientEnd::ObservationFailed,
-            Ok(true) => match poll(&mut fds, Some(&Timespec::default())) {
-                Ok(0) => return self.end.get().is_none(),
-                Ok(_) if fds[0].revents().contains(PollFlags::IN) => RecipientEnd::Opener,
-                Ok(_) if !fds[1].revents().is_empty() => RecipientEnd::Channel,
-                _ => RecipientEnd::ObservationFailed,
-            },
+        ) {
+            Ok(None) => RecipientEnd::Issuer,
+            Ok(Some([opener, channel])) if opener.is_empty() && channel.is_empty() => {
+                return self.end.get().is_none();
+            }
+            Ok(Some([opener, _])) if opener.contains(PollFlags::IN) => RecipientEnd::Opener,
+            Ok(Some([_, channel])) if !channel.is_empty() => RecipientEnd::Channel,
+            _ => RecipientEnd::ObservationFailed,
         };
         let _ = self.end.set(reason);
         false

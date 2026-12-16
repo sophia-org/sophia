@@ -213,6 +213,38 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn recipient_observes_channel_and_issuer_loss_without_another_service_turn() {
+    use sophia_protocol::provision::Request;
+    use sophia_runtime::provision::{Issuer, Recipient, RecipientEnd, Settlement};
+    use std::sync::mpsc;
+
+    struct Capture(mpsc::Sender<Recipient>);
+    impl Issuer for Capture {
+        fn settle(&mut self, _: &Request, peer: Recipient, _: std::time::Instant) -> Settlement {
+            self.0.send(peer).unwrap();
+            Settlement::List(Vec::new())
+        }
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let mut f = Fixture::with_issuer(Some(Box::new(Capture(tx))));
+    let (channel, ticket) = f.list();
+    f.packet(&ticket);
+    let first = rx.try_recv().unwrap();
+    let (other, ticket) = f.list();
+    f.packet(&ticket);
+    let second = rx.try_recv().unwrap();
+    assert!(first.live() && second.live());
+    channel.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(first.end(), Some(RecipientEnd::Channel));
+    assert!(second.live());
+    f.supervisor.terminate().unwrap();
+    other.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(second.end(), Some(RecipientEnd::Issuer));
+    assert_eq!(first.end(), Some(RecipientEnd::Channel));
+}
+
+#[test]
 fn settlement_requires_the_original_issuer_ticket_request_and_view() {
     let mut a = Fixture::new();
     let mut b = Fixture::new();

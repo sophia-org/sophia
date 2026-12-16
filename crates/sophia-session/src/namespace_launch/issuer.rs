@@ -103,7 +103,6 @@ impl Office {
             Instant::now().checked_add(duration)?,
         ));
         let mut endpoints = Vec::new();
-        let custody = recipient.issuer_custody()?;
         for listener in std::mem::take(&mut published.namespace.listeners) {
             let endpoint = &listener.endpoint.endpoint;
             let lease = published.grant(endpoint)?.clone();
@@ -111,9 +110,7 @@ impl Office {
                 .values()
                 .find(|a| a.service == endpoint.service)?
                 .audience;
-            let worker = self
-                .context
-                .worker(identity, audience, custody.clone(), life.clone());
+            let worker = self.context.worker(identity, audience, life.clone())?;
             let factory = self
                 .context
                 .transports

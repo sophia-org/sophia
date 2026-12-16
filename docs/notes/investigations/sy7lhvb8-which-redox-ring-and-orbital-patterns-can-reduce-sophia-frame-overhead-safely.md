@@ -1604,3 +1604,42 @@ with observer support off and on. These include the revision 10 and
 13 receipts, byte comparisons at both heights and owner quiescence.
 The production panel and qualified binary were untouched. This gives
 no new guest work counts or physical CPU/frame result.
+
+## Observer host phases, December 16
+
+At `98368fa66`, a disposable archive recorded monotonic timestamps in
+each inspection worker. Each build used the same [candidate peers](#observer-client-registration-december-16).
+The worker wrote its samples at shutdown. Each of the four diagnostic
+runs accounted for all 512 burst, 2,048 continuous and 128 delayed
+replies. The table gives median elapsed µs per continuous reply.
+The write ends on return from the driver. The next interval includes
+the rest of the turn up to entry into the external poll.
+
+| Phase | Rust socket | Rust ring | C socket | C ring |
+| --- | ---: | ---: | ---: | ---: |
+| Wait return through write | 7.14 | 7.42 | 7.21 | 8.65 |
+| Within that, delivery guard | 0.02 | 1.62 | 0.02 | 1.69 |
+| Write return to next wait | 4.46 | 6.20 | 4.52 | 7.04 |
+| Within that, post-visit admission | 0.02 | 1.67 | 0.02 | 1.73 |
+| Within that, dispatch and wait setup | 4.40 | 4.49 | 4.46 | 5.01 |
+
+The [dispatcher](../../../crates/sophia-session/src/namespace_launch/dispatch.rs)
+attempted to accept new connections even when only a connected client
+woke it. Both paths paid that cost. The independent worker also polled
+the same issuer twice in each authority check. It took its custody
+from the recipient, then asked the same recipient to check custody
+again before polling the opener and channel. These traces locate work.
+Use separate uninstrumented builds to decide qualification.
+
+### Host comparison registration
+
+Keep the SDK candidates fixed by hash. Test the same host changes on
+both sides. Accept on listener readiness and combine the four handles
+in a fresh poll at each independent grant check. Preserve admission,
+guarded delivery, post-visit validation, idle cadence and withdrawal.
+Repeat the [registered comparison](#observer-comparison-registration-december-16)
+in full on the new socket and ring builds. Preserve every attempt.
+Check listener accepts and worker poll counts separately under tracing.
+Require the provisioning, protected observer and 72 transport cases,
+then repeat the external owner controls. Keep the socket default and
+current SDK pins unless both clients clear the cost limits.

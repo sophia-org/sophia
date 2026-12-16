@@ -334,6 +334,7 @@ fn start_role(
 
 fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std::io::Result<()> {
     let mut connections: Vec<Connection> = Vec::new();
+    let mut accept_ready = true;
     #[cfg(all(
         feature = "experimental-observer-transport",
         target_pointer_width = "64",
@@ -372,21 +373,25 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
         }
         // At most one accept per listener per turn. The production inspection
         // owner and shared authentication budget bound accepted connections.
-        for listener in &listeners {
-            match listener.endpoint.listener.accept() {
-                Ok((stream, _)) => {
-                    if let Ok(connection) = owner.adopt(stream, Box::new(listener.factory.clone()))
-                    {
-                        connections.push(connection);
+        if accept_ready {
+            for listener in &listeners {
+                match listener.endpoint.listener.accept() {
+                    Ok((stream, _)) => {
+                        if let Ok(connection) =
+                            owner.adopt(stream, Box::new(listener.factory.clone()))
+                        {
+                            connections.push(connection);
+                        }
                     }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error),
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error),
             }
         }
         // Wake promptly for bytes and authentication progress. The idle bound
         // remains the deadline for checking quiet admission and revocation.
         let mut fds: Vec<_> = connections.iter().flat_map(Connection::poll_fds).collect();
+        let start = fds.len();
         fds.extend(listeners.iter().map(|listener| {
             rustix::event::PollFd::new(&listener.endpoint.listener, rustix::event::PollFlags::IN)
         }));
@@ -408,6 +413,10 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
             Err(rustix::io::Errno::INTR) => continue,
             Err(error) => return Err(error.into()),
         }
+        // A connection wake alone needs no accept. Queued peers stay level-ready.
+        accept_ready = fds[start..start + listeners.len()]
+            .iter()
+            .any(|fd| !fd.revents().is_empty());
         #[cfg(all(
             feature = "experimental-observer-transport",
             target_pointer_width = "64",

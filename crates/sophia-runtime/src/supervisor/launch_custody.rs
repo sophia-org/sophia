@@ -1,4 +1,5 @@
 //! Cross-worker observation of one supervisor-owned launch.
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     io,
     os::fd::OwnedFd,
@@ -37,18 +38,18 @@ impl LaunchCustody {
         }
     }
 
+    fn process_fds(&self) -> [PollFd<'_>; 2] {
+        [
+            PollFd::new(&self.inner.wrapper, PollFlags::IN),
+            PollFd::new(&self.inner.peer, PollFlags::IN),
+        ]
+    }
+
     /// Wake an owner waiting for either exact process identity to exit.
     /// Readiness is only a wake reason; callers must still use `is_live`.
-    pub fn visit_poll_fds<'a>(&'a self, mut visit: impl FnMut(rustix::event::PollFd<'a>)) {
+    pub fn visit_poll_fds<'a>(&'a self, visit: impl FnMut(PollFd<'a>)) {
         if self.inner.active.load(Ordering::Acquire) {
-            visit(rustix::event::PollFd::new(
-                &self.inner.wrapper,
-                rustix::event::PollFlags::IN,
-            ));
-            visit(rustix::event::PollFd::new(
-                &self.inner.peer,
-                rustix::event::PollFlags::IN,
-            ));
+            self.process_fds().into_iter().for_each(visit);
         }
     }
 
@@ -58,18 +59,30 @@ impl LaunchCustody {
         if !self.inner.active.load(Ordering::Acquire) {
             return Ok(false);
         }
-        let mut fds = [
-            rustix::event::PollFd::new(&self.inner.wrapper, rustix::event::PollFlags::IN),
-            rustix::event::PollFd::new(&self.inner.peer, rustix::event::PollFlags::IN),
-        ];
-        let quiet = rustix::event::poll(
-            &mut fds,
-            Some(&rustix::event::Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            }),
-        )? == 0;
+        let quiet = poll(&mut self.process_fds(), Some(&Timespec::default()))? == 0;
         Ok(quiet && self.inner.active.load(Ordering::Acquire))
+    }
+
+    /// Observe the issuer and recipient together. Withdrawal or either
+    /// issuer exit takes precedence over the recipient's end reason.
+    pub(crate) fn poll_recipient<'a>(
+        &'a self,
+        opener: PollFd<'a>,
+        channel: PollFd<'a>,
+    ) -> io::Result<Option<[PollFlags; 2]>> {
+        if !self.inner.active.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let [wrapper, peer] = self.process_fds();
+        let mut fds = [wrapper, peer, opener, channel];
+        poll(&mut fds, Some(&Timespec::default()))?;
+        if !self.inner.active.load(Ordering::Acquire)
+            || !fds[0].revents().is_empty()
+            || !fds[1].revents().is_empty()
+        {
+            return Ok(None);
+        }
+        Ok(Some([fds[2].revents(), fds[3].revents()]))
     }
 }
 

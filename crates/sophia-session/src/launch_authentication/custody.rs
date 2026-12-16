@@ -27,18 +27,17 @@ impl WorkerAuthority {
         delegation: Delegation,
         audience: u64,
         ingress: Ingress,
-        custody: LaunchCustody,
         life: Arc<super::grants::Life>,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        Some(Self {
             session,
             delegation,
             audience,
             ingress,
-            custody,
+            custody: life.issuer_custody()?,
             grant: Some(life),
             active: Arc::new(AtomicBool::new(true)),
-        }
+        })
     }
     pub(super) fn independent(&self) -> bool {
         self.grant.is_some()
@@ -78,8 +77,11 @@ impl WorkerAuthority {
     pub(super) fn live(&self) -> Result<bool, Error> {
         Ok(self.active.load(Ordering::Acquire)
             && self.ingress.is_open()
-            && self.custody.is_live()?
-            && self.grant.as_ref().is_none_or(|g| g.live())
+            // A grant observes the very same issuer custody on every live check.
+            && match &self.grant {
+                Some(grant) => grant.live(),
+                None => self.custody.is_live()?,
+            }
             && self.active.load(Ordering::Acquire)
             && self.ingress.is_open())
     }

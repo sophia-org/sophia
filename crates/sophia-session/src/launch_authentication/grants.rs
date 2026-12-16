@@ -150,6 +150,10 @@ pub(crate) struct Life {
     ingress: Ingress,
 }
 impl Life {
+    pub(super) fn issuer_custody(&self) -> Option<sophia_runtime::LaunchCustody> {
+        self.peer.issuer_custody()
+    }
+
     pub fn new(
         peer: Recipient,
         issuer: Arc<AtomicBool>,
@@ -296,9 +300,8 @@ impl Context {
         &self,
         identity: Identity,
         audience: u64,
-        custody: sophia_runtime::LaunchCustody,
         life: Arc<Life>,
-    ) -> WorkerAuthority {
+    ) -> Option<WorkerAuthority> {
         WorkerAuthority::for_grant(
             self.session,
             Delegation {
@@ -307,7 +310,6 @@ impl Context {
             },
             audience,
             self.ingress.clone(),
-            custody,
             life,
         )
     }
