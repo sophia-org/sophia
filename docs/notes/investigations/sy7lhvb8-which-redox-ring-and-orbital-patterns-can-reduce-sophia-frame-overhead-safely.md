@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[observer cost repeat](#observer-cost-repeat-december-16).
+[observer client results](#observer-client-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `191385576` uses Rust `8593eb5` and C `56eb89e`.
 Only the experimental Session build offers the independent inspection
@@ -19,26 +19,21 @@ channel. Both provision peers selected the ring with that feature and
 the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
-Hold rollout. The active ring now drains the socket notification in
-the same visit as the queued data. The extra slow-reader visits are
-gone. Rust continuous throughput still fell 8.5%. Its burst and delayed
-CPU limits remain unproved. C passed all three repeated CPU limits,
-but setup CPU, continuous throughput and continuous p99 did not clear
-the [registered limits](#observer-comparison-registration-december-16).
+Keep the socket default and pins. Signed Rust `7de7dd0` and C `3c5cb10`
+reduced client calls on the same hosts. Both passed the transport and
+protected checks. Rust continuous throughput fell 13.5% against sockets.
+Both missed delayed CPU bounds. C setup CPU also remains unproved.
 
-The [call stacks](#observer-call-stacks-and-panel-controls) place
-the extra host polls in guarded delivery and the post-visit admission
-check. Start with the Rust client's extra poll in `Pipeline::wait` and
-the C client's repeated identity lookups during setup. Check whether
-the clients can avoid redundant service visits without changing
-identity validation, deadlines, disconnects or reply ordering. Keep
-admission, live peer, revocation and guarded delivery checks caller-fresh.
-Do not remove the slow samples from pair eight. Keep the socket default
-and the 20 ms custody cadence. Repeat the full comparison on a revised
-candidate before proposing a default.
+Profile the host before another [registered comparison](#observer-comparison-registration-december-16).
+Separate worker time spent before reply publication from the work
+between publication and the next visit. The [call stacks](#observer-call-stacks-and-panel-controls)
+locate extra polls in guarded delivery and post-visit admission.
+Keep each check fresh, including revocation, live identity and custody.
+Keep the 20 ms cadence and all samples. Require both SDKs to pass
+before proposing a default.
 
-Resolve the intermittent revision 13 owner disconnect and require fresh
-guest work counts before physical testing. Preserve the
+Use the [owner fixture fix](#panel-owner-lifetime-december-16) and
+require fresh guest work counts before physical testing. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined).
@@ -1509,3 +1504,103 @@ In separate traces count Rust waits during continuous reads and C
 peer identity queries during setup. Require the existing 72 transport
 cases and authenticated path checks. No change to the socket default
 or the physical gate follows from an isolated client result.
+
+## Observer client results, December 16
+
+The [registered clients](#observer-client-registration-december-16) failed
+qualification. Neither revision was imported. Both Session executables
+matched the [previous comparison](#observer-cost-repeat-december-16)
+by hash. Registration was at `f961d9954`. The first attempt missed
+the start of the Rust ring authentication window. The sampler rejected
+it before setup. The incomplete pair is preserved. A new full sequence
+of ten pairs per SDK ran in the registered order without exclusions.
+
+All 40 runs selected the expected transport, served a second authenticated
+connection within 422 ms, revoked the first grant, issued a fresh one,
+reset and reclaimed the supervisor. Means and paired 95% intervals below
+use the same units and [limits](#observer-comparison-registration-december-16)
+as before. The last column gives ring minus socket.
+
+| SDK and workload | Socket | Ring | Difference interval |
+| --- | ---: | ---: | ---: |
+| Rust setup CPU, µs | 122.37 | 591.50 | 453.49 to 484.77 |
+| C setup CPU, µs | 112.26 | 606.80 | 440.56 to 548.51 |
+| Rust burst CPU, µs/read | 20.05 | 20.42 | −0.99 to 1.74 |
+| C burst CPU, µs/read | 22.10 | 20.53 | −3.07 to −0.07 |
+| Rust continuous CPU, µs/read | 19.28 | 19.03 | −0.98 to 0.49 |
+| C continuous CPU, µs/read | 22.15 | 19.19 | −3.67 to −2.25 |
+| Rust continuous reads/s | 74,964 | 64,864 | −14,040 to −6,160 |
+| C continuous reads/s | 60,969 | 65,033 | −837 to 8,964 |
+| Rust delayed CPU, µs/read | 21.40 | 22.58 | −0.50 to 2.87 |
+| C delayed CPU, µs/read | 23.54 | 23.12 | −3.95 to 3.10 |
+
+Rust continuous throughput fell 13.5%. Even the upper confidence
+bound was 2,481 reads/s below 95% of control. The Rust client saved
+2.17 µs per continuous read while the workers spent 1.92 µs more.
+The Rust burst throughput lower bound missed by 28.36 reads/s.
+Its burst and delayed CPU upper bounds exceeded 105% of control by
+0.74 and 1.81 µs/read. The delayed p99 upper bound was 122.16 µs
+above control against an allowance of 50 µs. C exceeded the setup
+CPU allowance by 48.51 µs and the delayed CPU limit by 2.01 µs/read
+at the upper bounds. The other registered timing checks passed.
+
+Each idle client slept once. Neither polled. Both workers together
+recorded 52 voluntary switches per arm with no additional wake source.
+The shared extent stayed at 139,264 bytes per process on the ring.
+The upper bounds on extra proportional resident growth were 175.80 KiB
+for Rust and 127.80 KiB for C. Descriptor counts stayed constant from
+setup through delayed reads.
+
+Separate traces show 2,048 client polls for 2,048 continuous ring
+reads in each SDK, down from 6,144 in Rust. Socket clients made 4,096.
+The ring workers still made about 26,655 polls against 16,415.
+Both ring clients made 42 setup socket option queries, down from 72
+in C. Each sent a 72-byte Offer and received a 72-byte Ready.
+The reduction in calls alone did not qualify either client.
+
+Rust now waits for the role bell only when the queues require it.
+An early attempt left a stale notification when the reply arrived
+between arming and waiting. Draining the bell on receive passed 300
+repetitions with a second reply and a retained first reply. Panel
+discovery keeps its prior wait path. C checks both sockets at entry,
+uses the admitted stream for Walk and Open, then checks again at
+Prepare and through confirmation. Replacing the side socket before
+Prepare failed closed.
+
+Evidence on crunch is in
+`~/.local/state/sophia/development-evidence/t351-client-W1qwqGYu/`.
+`incomplete-repeat.log` records the missed window. See `repeat.log`,
+`report.log`, `audit.log`, `verify.log` and `calls.log` for the full
+sequence, bounds, independent checks and separate traces. In
+`candidateGate.log` both peers passed all 36 transport cases each.
+In `rollback.log` the unmodified provision examples selected ring,
+then socket on new connections with fresh authority. Both release
+hosts passed their five protected issuer tests.
+
+`sdkchecks.log` records C checks and the first Rust documentation
+failure. The three affected client links were corrected. `sdkFinal.log`
+records 1,040 Rust passes, targeted Clippy and client documentation
+checks. Seven unrelated shell protocol warnings remain in the workspace
+documentation. See `stressRun.log` and `stress2.log` for the wait race.
+The evidence manifest covers 137 files and verified successfully.
+
+### Panel owner lifetime, December 16
+
+At reference revision `c6e44e5` the peer could close the socket after
+its fourth receipt while the fixture was entering another owner turn.
+Calling the content service alone after peer completion passed.
+Calling `turn_connected` first reproduced the earlier revision 13
+deferred failure at `host.rs:36` with `NotConnected`. The journal
+already showed four presentations, three predecessor releases and
+stream closure.
+
+External test branch `test/t351-panel-peer-lifetime` at
+`07b5fc31a09b362d5406d27bf836970c12819c09` keeps the successful
+peer's wire in the thread result until explicit owner close. The
+fixture always runs the final turn. With that turn and the old drop
+order, `finalOwner.log` reproduces the failure. With the fix, five
+alternating pairs passed both owner tests on the current Sophia pins,
+with observer support off and on. These include the revision 10 and
+13 receipts, byte comparisons at both heights and owner quiescence.
+The production panel and qualified binary were untouched. This gives
+no new guest work counts or physical CPU/frame result.

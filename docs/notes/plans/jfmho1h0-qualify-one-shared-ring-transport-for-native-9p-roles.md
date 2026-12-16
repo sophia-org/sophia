@@ -141,7 +141,11 @@ measuring the eligible path and its socket control.
 
 The [paired cost repeat](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-cost-repeat-december-16)
 at `191385576` removed the extra delayed-reader visits. Both SDKs
-still missed qualification. Keep the socket default.
+still missed qualification. The [client comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-client-results-december-16)
+also missed the registered limits on those hosts. Keep the socket
+default and existing pins. Repeat the owner check with the
+[fixture fix](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-owner-lifetime-december-16)
+when testing another candidate.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
