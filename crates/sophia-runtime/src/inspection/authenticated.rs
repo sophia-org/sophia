@@ -14,6 +14,12 @@ pub const INSPECTION_IDLE_CHECK: Duration = Duration::from_millis(20);
 const MAX_AUTHENTICATED_CONNECTIONS: usize = 4;
 
 pub struct InspectionConnection {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    connection: sophia_9p::ConnectionId,
     server: Server<AuthenticatedFiles<InspectionExport>>,
     factory: Box<dyn FileAuthenticationFactory>,
     _permit: Permit,
@@ -99,6 +105,12 @@ fn adopt(
         .install(owner)
         .map_err(|_| io::Error::other("inspection authentication installation"))?;
     Ok(InspectionConnection {
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        connection,
         server,
         factory,
         _permit: permit,
@@ -108,7 +120,18 @@ fn adopt(
 impl InspectionConnection {
     /// Borrow the common driver's readiness set for a combined owner wait.
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
-        self.server.poll_fds()
+        let fds = self.server.poll_fds();
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some((_, switch)) = &self.server.export().files().transport {
+            let mut fds = fds;
+            fds.extend(switch.poll_source());
+            return fds;
+        }
+        fds
     }
     /// A bounded worker calls this on readiness and at least every idle bound.
     /// Waiting reads are retried only through the normal 9P core and its checks.
@@ -128,6 +151,17 @@ impl InspectionConnection {
             self.close();
             return live.map(|_| false);
         }
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.server.export().files().transport.is_some()
+            && let Err(error) = crate::local_transport::progress(&mut self.server, self.connection)
+        {
+            self.close();
+            return Err(error);
+        }
         Ok(true)
     }
     pub fn admitted(&self) -> bool {
@@ -140,6 +174,14 @@ impl InspectionConnection {
         self.closed = true;
         self.server.wake().stop();
         let _ = self.server.turn(Some(Duration::ZERO));
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            self.server.export_mut().files_mut().transport = None;
+        }
         if let Some(owner) = self.server.export_mut().retire(Instant::now()) {
             // The Session cleanup loop retains quota until retirement is
             // acknowledged. A failed handoff drops the owner fail-closed.
@@ -152,3 +194,11 @@ impl Drop for InspectionConnection {
         self.close();
     }
 }
+
+#[cfg(all(
+    feature = "experimental-observer-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "transport.rs"]
+mod transport;

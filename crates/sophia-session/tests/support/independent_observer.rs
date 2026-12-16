@@ -206,10 +206,71 @@ fn independent_observer_child() {
     assert_eq!(settle("issue", None).1["status"], "denied");
     assert_eq!(settle("renew", id).1["status"], "done");
     let directory = result["directory"].as_str().unwrap();
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    swapped_channels(directory, &relay, generation);
     let (mut admitted, event_offset) = status(directory, relay);
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let side = {
+        use std::os::fd::AsFd;
+        sophia_namespace_client::Namespace::open(std::path::Path::new(directory))
+            .unwrap()
+            .inspection_channel(admitted.role.as_fd())
+            .unwrap()
+            .unwrap()
+    };
     let events = open(&mut admitted.role, admitted.root, b"events");
     let pending = admitted.role.read(events, event_offset, 4096).unwrap();
     admitted.role.poll().unwrap();
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let role = &mut admitted.role;
+        role.discover_local_transport(admitted.root, side, Instant::now())
+            .unwrap();
+        while let Some(end) = role.control_deadline() {
+            let interest = role.io_interest().unwrap();
+            if !interest.immediate {
+                let mut flags = PollFlags::IN;
+                if interest.writable {
+                    flags |= PollFlags::OUT;
+                }
+                let timeout = end
+                    .saturating_duration_since(Instant::now())
+                    .try_into()
+                    .unwrap();
+                let mut fds = [
+                    PollFd::new(role, flags),
+                    PollFd::from_borrowed_fd(
+                        role.local_transport_source().unwrap(),
+                        role.control_interest(),
+                    ),
+                ];
+                poll(&mut fds, Some(&timeout)).unwrap();
+            }
+            role.poll().unwrap();
+        }
+        assert!(role.uses_control_ring());
+        for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
+            let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
+            assert!(
+                matches!(role.wait(tag, Instant::now() + Duration::from_secs(1)), Ok(Reply::Error(e)) if e.0 == 2)
+            );
+        }
+        assert_eq!(role.outstanding(), 1);
+        eprintln!("Fresh observer switched with pending read and denied foreign names");
+    }
 
     assert_eq!(settle("revoke", id).1["status"], "done");
     assert_eq!(settle("renew", id).1["status"], "unknown");
@@ -242,6 +303,60 @@ fn independent_observer_child() {
     drop(third);
     assert_eq!(settle("renew", Some(third_id)).1["status"], "unknown");
     delegation::passed_channel();
+}
+
+#[cfg(all(
+    feature = "experimental-observer-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+fn swapped_channels(directory: &str, relay: &UnixStream, grant: u64) {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use sophia_ring_transport::{
+        Local,
+        local::{Binding, Packet},
+    };
+    use std::os::fd::AsFd;
+    let view = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
+    let (mut a, _) = status(directory, relay.try_clone().unwrap());
+    let (mut b, _) = status(directory, relay.try_clone().unwrap());
+    // Connect in reverse order so FIFO pairing would accept the swapped Offers.
+    let second = view.inspection_channel(b.role.as_fd()).unwrap().unwrap();
+    let first = view.inspection_channel(a.role.as_fd()).unwrap().unwrap();
+    let prepare = |client: &mut sophia_launch_client::Authenticated| {
+        let role = &mut client.role;
+        let _ = open(role, client.root, b"api");
+        let fid = open(role, client.root, b"transport-ring-v1");
+        let tag = role.read(fid, 0, 72).unwrap();
+        let Reply::Read(bytes) = role
+            .wait(tag, Instant::now() + Duration::from_secs(1))
+            .unwrap()
+        else {
+            panic!("expected Prepare")
+        };
+        assert_eq!(bytes[16..24], grant.to_le_bytes());
+        Binding::parse(&bytes).unwrap()
+    };
+    let left = prepare(&mut a);
+    let right = prepare(&mut b);
+    assert_ne!(left.prepare()[8..16], right.prepare()[8..16]);
+    let (_a, af) = Local::create().unwrap();
+    let (_b, bf) = Local::create().unwrap();
+    left.send(second.as_fd(), Packet::Offer, &af).unwrap();
+    right.send(first.as_fd(), Packet::Offer, &bf).unwrap();
+    for fd in [
+        first.as_fd(),
+        second.as_fd(),
+        a.role.as_fd(),
+        b.role.as_fd(),
+    ] {
+        let timeout = Duration::from_secs(1).try_into().unwrap();
+        let mut watch = [PollFd::from_borrowed_fd(fd, PollFlags::IN)];
+        assert_eq!(poll(&mut watch, Some(&timeout)).unwrap(), 1);
+        assert!(watch[0].revents().contains(PollFlags::HUP));
+        assert_eq!(rustix::io::read(fd, &mut [0; 1][..]).unwrap(), 0);
+    }
+    eprintln!("Two same-grant observer admissions rejected both swapped Offers");
 }
 
 fn status(directory: &str, relay: UnixStream) -> (sophia_launch_client::Authenticated, u64) {

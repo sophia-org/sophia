@@ -23,13 +23,32 @@ pub(super) enum Node {
     Snapshot,
     Events,
     OutputStatus,
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Transport,
 }
 
 pub(super) enum Handle {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Transport,
     Directory,
-    Bytes { qid: u64, bytes: Vec<u8> },
+    Bytes {
+        qid: u64,
+        bytes: Vec<u8>,
+    },
     Snapshot(Arc<Snapshot>),
-    Events { loss: u64, start: u64, stale: bool },
+    Events {
+        loss: u64,
+        start: u64,
+        stale: bool,
+    },
 }
 
 pub(super) struct InspectionExport {
@@ -37,7 +56,16 @@ pub(super) struct InspectionExport {
     admission: Admission,
     generation: u64,
     base_qid: u64,
-    attached: Option<ConnectionId>,
+    pub(super) attached: Option<ConnectionId>,
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(super) transport: Option<(
+        sophia_protocol::ClientAdmissionContext,
+        crate::local_transport::Switch,
+    )>,
     pinned: bool,
     /// Opening a fresh snapshot is the explicit resynchronization boundary.
     /// Reading every byte of that snapshot remains the client's obligation.
@@ -64,13 +92,23 @@ impl InspectionExport {
         if !shared.valid(generation) {
             return Err(InspectionError::Fenced);
         }
-        let base_qid = shared.qids(6)?;
+        let base_qid = shared.qids(if cfg!(feature = "experimental-observer-transport") {
+            7
+        } else {
+            6
+        })?;
         Ok(Self {
             shared,
             admission,
             generation,
             base_qid,
             attached: None,
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            transport: None,
             pinned: false,
             coherent: None,
         })
@@ -109,6 +147,12 @@ impl InspectionExport {
                 Node::Snapshot => 3,
                 Node::Events => 4,
                 Node::OutputStatus => 5,
+                #[cfg(all(
+                    feature = "experimental-observer-transport",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                Node::Transport => 6,
             }
     }
     fn status(&self) -> Result<Vec<u8>, Errno> {
@@ -138,6 +182,24 @@ impl InspectionExport {
 impl Export for InspectionExport {
     type Node = Node;
     type Handle = Handle;
+
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn guard_read_delivery(&self, _: &Node) -> bool {
+        self.transport.is_some()
+    }
+
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn dispatch_paused(&self) -> bool {
+        self.transport.as_ref().is_some_and(|(_, s)| s.paused())
+    }
 
     fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
         let Admission::Host { peer, .. } = &self.admission else {
@@ -183,6 +245,19 @@ impl Export for InspectionExport {
             WalkName::Child(b"snapshot") => Ok(Node::Snapshot),
             WalkName::Child(b"events") => Ok(Node::Events),
             WalkName::Child(b"output-status") => Ok(Node::OutputStatus),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            WalkName::Child(sophia_ring_transport::local::NAME)
+                if self
+                    .transport
+                    .as_ref()
+                    .is_some_and(|(_, s)| s.discoverable()) =>
+            {
+                Ok(Node::Transport)
+            }
             WalkName::Child(_) => Err(Errno::ENOENT),
         }
     }
@@ -190,6 +265,12 @@ impl Export for InspectionExport {
         let (qid_path, size) = match handle {
             Some(Handle::Bytes { qid, bytes }) => (*qid, bytes.len() as u64),
             Some(Handle::Snapshot(s)) => (s.qid, s.bytes.len() as u64),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            _ if *node == Node::Transport => (self.qid(*node), 72),
             _ => (self.qid(*node), 0),
         };
         Entry {
@@ -210,6 +291,15 @@ impl Export for InspectionExport {
         }
         match node {
             Node::Root => Ok(Handle::Directory),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::Transport => {
+                self.transport.as_mut().ok_or(Errno::ESTALE)?.1.open()?;
+                Ok(Handle::Transport)
+            }
             Node::OutputStatus => {
                 let value = *self.shared.output_status.lock().map_err(|_| Errno::EIO)?;
                 let (generation, value) = value.ok_or(Errno::EAGAIN)?;
@@ -276,6 +366,19 @@ impl Export for InspectionExport {
         let loss = self.shared.loss.load(Ordering::SeqCst);
         let bytes: &[u8] = match handle {
             Handle::Directory => return Err(Errno::EISDIR),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Handle::Transport => {
+                return self
+                    .transport
+                    .as_mut()
+                    .ok_or(Errno::ESTALE)?
+                    .1
+                    .read(offset, count);
+            }
             Handle::Bytes { bytes, .. } => bytes,
             Handle::Snapshot(snapshot) => {
                 if snapshot.record.loss_generation != loss {
@@ -371,6 +474,16 @@ impl Export for InspectionExport {
             .collect())
     }
     fn release(&mut self, _: Node, handle: Option<Handle>) {
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if matches!(handle, Some(Handle::Transport))
+            && self.transport.as_mut().is_some_and(|(_, s)| s.release())
+        {
+            self.transport = None;
+        }
         if matches!(handle, Some(Handle::Snapshot(_))) {
             self.pinned = false;
         }

@@ -1697,6 +1697,7 @@ dependencies = [
  "sophia-renderer-image",
  "sophia-renderer-live",
  "sophia-renderer-native-egl",
+ "sophia-ring-transport",
  "sophia-runtime",
  "sophia-shell-client",
  "sophia-wake",

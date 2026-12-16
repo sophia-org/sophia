@@ -8,6 +8,14 @@ use std::time::{Duration, Instant};
 /// Trusted, transport-scoped authentication owner. Implementations must retain
 /// identity across reset and must not wait on a peer or another owner thread.
 pub trait FileAuthentication: Send {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn endpoint(&self) -> Option<&sophia_protocol::namespace_view::GrantedEndpoint> {
+        None
+    }
     /// Experimental control-service boundary. Admission operations remain fresh.
     /// Callers must end this scope on success, error, and unwind; implementations
     /// must fall back to fresh checks after their age or check budget expires.
@@ -212,6 +220,18 @@ impl<E> AuthenticatedFiles<E> {
             _ => None,
         }
     }
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn endpoint(&self) -> Option<&sophia_protocol::namespace_view::GrantedEndpoint> {
+        match &self.admission {
+            Admission::Authenticated(owner) => owner.endpoint(),
+            _ => None,
+        }
+    }
+
     fn authentication(&mut self) -> Result<&mut (dyn FileAuthentication + '_), Errno> {
         match &mut self.admission {
             Admission::Authenticated(owner) => Ok(owner.as_mut()),

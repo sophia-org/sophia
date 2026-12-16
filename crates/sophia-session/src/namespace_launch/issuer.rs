@@ -133,9 +133,21 @@ impl Office {
                 factory: Box::new(factory),
             });
         }
-        let workers =
-            dispatch::serve_grant(endpoints, inspection, acceptor, portal, objects, &self.wake)
-                .ok()?;
+        let workers = dispatch::serve_grant(
+            endpoints,
+            inspection,
+            acceptor,
+            portal,
+            objects,
+            &self.wake,
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (life.clone(), self.context.transports.rings()),
+        )
+        .ok()?;
         if !life.live() || Instant::now() >= end {
             return None;
         }

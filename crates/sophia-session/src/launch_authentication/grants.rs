@@ -138,6 +138,12 @@ impl Drop for Reservation {
 }
 
 pub(crate) struct Life {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) delivery: Mutex<()>,
     peer: Recipient,
     issuer: Arc<AtomicBool>,
     deadline: Mutex<Option<Instant>>,
@@ -152,6 +158,12 @@ impl Life {
     ) -> Self {
         Self {
             peer,
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            delivery: Mutex::new(()),
             issuer,
             deadline: Mutex::new(Some(deadline)),
             ingress,
@@ -208,6 +220,13 @@ impl Life {
         deadline.is_some()
     }
     pub fn revoke(&self) {
+        // Serialize revocation with the bounded observer visit, never its wait.
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let _delivery = self.delivery.lock().unwrap_or_else(|p| p.into_inner());
         if let Ok(mut end) = self.deadline.lock()
             && end.is_some_and(|t| t > Instant::now())
         {

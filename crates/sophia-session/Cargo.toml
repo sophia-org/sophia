@@ -51,6 +51,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+experimental-observer-transport = ["panel-control-ring", "sophia-runtime/experimental-observer-transport"]
 panel-control-ring = ["sophia-runtime/panel-control-ring"]
 experimental-native-frame-transaction = ["sophia-runtime/experimental-native-frame-transaction"]
 experimental-native-frame-readback = ["experimental-native-frame-transaction"]
@@ -76,3 +77,6 @@ atomic-scanout-live = ["native-session"]
 
 [lints]
 workspace = true
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))'.dev-dependencies]
+sophia-ring-transport = { path = "../../vendor/rust-desktop-sdk/source/crates/sophia-ring-transport" }

@@ -131,6 +131,35 @@ silently reconnect to a same-named service or retry a possibly submitted side
 effect. An unrelated grant can remain usable after one endpoint is revoked.
 Authentication failure has no unauthenticated fallback.
 
+### Isolated inspection transport trial
+
+Session builds with `experimental-observer-transport` can publish a
+private `transport` socket for an independently issued inspection grant
+on 64-bit Linux. The feature is off by default. Supervised observers,
+the provisioning relay and the portal stay on their existing streams.
+The [trial contract](local-9p-transport-trial.md) defines the switch.
+
+After authenticated attach, use the granted directory and the same
+role stream with Rust `Namespace::inspection_channel` or C
+`sophia_ns_inspection_channel`. Absence returns `None` or `ENOENT`.
+Continue on the attached socket in that case. On success keep both
+sockets, complete an ordinary file round trip, then pass the side
+descriptor to `Pipeline::discover_local_transport` or
+`sophia_9p_local_begin`. Service both interests until the decision.
+The [Rust peer](../vendor/rust-desktop-sdk/source/crates/sophia-namespace-client/examples/provision_peer.rs)
+and [C peer](../vendor/c-desktop-sdk/source/src/tests/provision_peer.c)
+open a snapshot before discovery and read that fid afterwards.
+
+The SDK binds a fresh 32-byte abstract name to both client socket types.
+Session uses that name to find one stream in the issuing view, checks
+the exact grant, current admission and live peer, then requires the
+one-use Offer. The ordinary round trip lets the worker accept the
+channel before discovery. Where the protected PID namespace hides
+Session's PID, the clients require matching live pidfs identities.
+An ambiguous transfer or failed identity check ends the attempt.
+Retire the connection without replay. For rollback use the socket
+build and start with a fresh grant and authenticated connection.
+
 Capture requests use the separate portal recipient contract and still require
 approval and a live target generation. Renderer capture bytes are t319 work;
 this example neither captures pixels nor injects input. The native 9P

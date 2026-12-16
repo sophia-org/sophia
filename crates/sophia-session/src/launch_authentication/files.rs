@@ -24,6 +24,12 @@ const INDEPENDENT_TRANSPORTS: usize = 8;
 const ENDPOINT_TRANSPORTS: usize = 8;
 
 struct Global {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    rings: sophia_runtime::local_transport::Pool,
     independent: AtomicUsize,
     used: AtomicUsize,
     next: AtomicU64,
@@ -59,6 +65,14 @@ impl Drop for Permit {
     }
 }
 impl TransportBudget {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn rings(&self) -> sophia_runtime::local_transport::Pool {
+        self.0.rings.clone()
+    }
     pub(crate) fn uses_namespaces(&self, namespaces: &Arc<Mutex<NamespaceRegistry>>) -> bool {
         Arc::ptr_eq(&self.0.namespaces, namespaces)
     }
@@ -66,6 +80,12 @@ impl TransportBudget {
         let (retiring, incoming) = sync_channel(GLOBAL_TRANSPORTS);
         Self(
             Arc::new(Global {
+                #[cfg(all(
+                    feature = "experimental-observer-transport",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                rings: Default::default(),
                 independent: AtomicUsize::new(0),
                 used: AtomicUsize::new(0),
                 next: AtomicU64::new(0),
@@ -294,6 +314,14 @@ impl Drop for RoleFileAuthentication {
     }
 }
 impl FileAuthentication for RoleFileAuthentication {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn endpoint(&self) -> Option<&sophia_protocol::namespace_view::GrantedEndpoint> {
+        self.grant.as_ref().map(EndpointGrantLease::endpoint)
+    }
     #[cfg(feature = "experimental-custody-dispatch")]
     fn begin_custody_dispatch(&mut self) -> Result<(), Errno> {
         self.dispatch = None;

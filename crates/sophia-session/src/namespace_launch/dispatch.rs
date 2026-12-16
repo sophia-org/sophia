@@ -12,7 +12,21 @@ use sophia_runtime::{
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
+#[cfg(all(
+    feature = "experimental-observer-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "observer_transport.rs"]
+mod transport;
+
 enum Owner {
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Provisioned(InspectionAcceptor, transport::Listener),
     Inspection(InspectionAcceptor),
     Portal {
         objects: Arc<PortalObjectRecipient>,
@@ -27,6 +41,12 @@ impl Owner {
     fn is_live(&self) -> bool {
         match self {
             Self::Inspection(owner) => owner.is_live(),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::Provisioned(owner, _) => owner.is_live(),
             Self::Portal { .. } => true,
         }
     }
@@ -37,6 +57,12 @@ impl Owner {
     ) -> std::io::Result<Connection> {
         match self {
             Self::Inspection(owner) => owner.adopt(stream, factory).map(Connection::Inspection),
+            #[cfg(all(
+                feature = "experimental-observer-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::Provisioned(owner, _) => owner.adopt(stream, factory).map(Connection::Inspection),
             Self::Portal { objects, epoch } => PortalClientConnection::adopt(
                 stream,
                 objects.namespace(),
@@ -188,14 +214,28 @@ pub(super) fn serve_grant(
     portal: &ApprovedEndpoint,
     objects: &Arc<PortalObjectRecipient>,
     wake: &sophia_wake::Notifier,
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    transport: (
+        Arc<crate::launch_authentication::grants::Life>,
+        sophia_runtime::local_transport::Pool,
+    ),
 ) -> Result<Vec<DispatchWorker>, String> {
+    let owner = Owner::Inspection(acceptor.clone());
+    #[cfg(all(
+        feature = "experimental-observer-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let owner = match transport::Listener::bind(&endpoints, inspection, transport) {
+        Ok(listener) => Owner::Provisioned(acceptor.clone(), listener),
+        Err(_) => owner,
+    };
     let workers = vec![
-        start_role(
-            &mut endpoints,
-            &inspection.service,
-            Owner::Inspection(acceptor.clone()),
-            wake.clone(),
-        )?,
+        start_role(&mut endpoints, &inspection.service, owner, wake.clone())?,
         start_role(
             &mut endpoints,
             &portal.service,
@@ -295,7 +335,29 @@ fn start_role(
 fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std::io::Result<()> {
     let mut connections: Vec<Connection> = Vec::new();
     while !stop.load(Ordering::Acquire) && owner.is_live() {
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let delivery = if let Owner::Provisioned(_, listener) = &owner {
+            let guard = listener
+                .life
+                .delivery
+                .try_lock()
+                .map_err(|_| std::io::Error::other("observer retired"))?;
+            listener.accept(&mut connections)?;
+            Some(guard)
+        } else {
+            None
+        };
         connections.retain_mut(|connection| connection.poll().unwrap_or(false));
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        drop(delivery);
         listeners.retain(|listener| listener.grant.is_live());
         if listeners.is_empty() {
             break;
@@ -317,6 +379,17 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
         // Wake promptly for bytes and authentication progress. The idle bound
         // remains the deadline for checking quiet admission and revocation.
         let mut fds: Vec<_> = connections.iter().flat_map(Connection::poll_fds).collect();
+        #[cfg(all(
+            feature = "experimental-observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Owner::Provisioned(_, listener) = &owner {
+            fds.push(rustix::event::PollFd::new(
+                &listener.socket,
+                rustix::event::PollFlags::IN,
+            ));
+        }
         fds.extend(listeners.iter().map(|listener| {
             rustix::event::PollFd::new(&listener.endpoint.listener, rustix::event::PollFlags::IN)
         }));
