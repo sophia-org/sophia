@@ -294,6 +294,21 @@ candidate. Keep the independent responsiveness and promotion checks.
 No physical saving or SDK adoption follows from the guest results.
 See `~/.local/state/t331/cursor-turn-y2BVPLHz/RESULT.md`.
 
+**December 15, physical cursor check.** With scripted motion on DP-2
+and the same producer on HDMI-A-2, Radeon atomic call p99 fell from
+9,109 to 20 µs. The control failed 241 of 2,001 strict associations.
+234 failures overlapped a Radeon call. The candidate failed none in
+2,001. Each run observed movement and matched every panel delivery.
+The two held-shade checks agreed on all 128 shades. This single pair
+measures elapsed call time under motion. CPU per frame remains open.
+
+The first timing block lost the candidate producer journal because
+its wrapper still matched the control executable. Preserve that block
+outside the comparison. The repaired package verifies the prior motion
+and shade checkpoints, then runs all six timing blocks on the same boot.
+Use `~/.local/state/t331/cursor-time-e34bxozh/start`. See
+`~/.local/state/t331/cursor-repair-9GzxjKik/RESULT.md`.
+
 **Installed session, December 15.** Release `niltempus-46d9a61cdf97118866fa`
 ran the packaged executable from `8c62e2d09` with both outputs ready and
 no history option or runtime limit. The live journal had no panel frame
