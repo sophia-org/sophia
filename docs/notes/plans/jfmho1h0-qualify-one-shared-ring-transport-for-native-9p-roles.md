@@ -156,7 +156,10 @@ the [control shade proof](../investigations/sy7lhvb8-which-redox-ring-and-orbita
 before timing. The [completed idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-16)
 cleared combined CPU and both latency bounds. The separate compositor
 and producer bounds remain inconclusive. Keep the socket default and
-the registered limits. Investigate repeatability before a new trial.
+the registered limits. Use the
+[control repeatability diagnostic](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-repeatability-december-16)
+to measure variation and the effect of sampling before a new trial.
+Keep those observations separate from all twelve qualification pairs.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

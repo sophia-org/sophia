@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[idle physical results](#idle-physical-results-december-16).
+[control repeatability diagnostic](#control-repeatability-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -21,11 +21,12 @@ the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. The completed idle comparison passed combined CPU, both
+passed. The [idle comparison](#idle-physical-results-december-16) passed combined CPU, both
 latency checks and the per-arm ceiling. Neither process separately
-cleared the registered 1% bound. Keep every attempt separate. Measure
-repeatability with identical binaries before another qualification
-run. Preserve the
+cleared the registered 1% bound. The control-only launcher on crunch
+is `~/.local/state/t331/t351-aa-g5w6in3y/start`. It passed preflight.
+Check for an attempt before use. Review the receipts and sampler
+effect separately before planning another comparison. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2136,3 +2137,54 @@ The campaign is complete. Its launcher is single-use. On crunch see
 interval calculations and replay of the four proofs and 24 timing
 rows. See `windows.log`, `sources.log`, `spread.log`, `control.log`
 and `receipts.sha256` for the diagnostics and inventory.
+
+## Control repeatability December 16
+
+The [idle comparison](#idle-physical-results-december-16) left both
+individual bounds open. With equal sample means at the reference
+costs, a twelve-pair interval can clear the 1% test only if the
+standard deviation of the scaled differences is at most 4.35 µs
+for Session and 0.76 µs for the producer. These figures divide the
+respective margins by 2.201 and multiply by the square root of twelve.
+They illustrate the precision needed when the true effect is small.
+The [qualification rule](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+still applies to the actual candidate and control.
+
+Run six blocks of four consecutive launches with the qualified
+Session and producer throughout. Each block contains one adjacent
+pair with the ordinary checks alone (`b`) and one with extra sampling
+(`d`). Alternate which pair comes first, starting with `b`. This
+matches the usual launch separation within each pair. Keep the
+same two displays, revision 13, serial feedback, history off, 120
+warmup frames and 2,000 measured intervals. Keep input, refresh,
+release, identity, plane and cleanup checks. Stop on a failed arm.
+No SDK candidate, observer traffic or shade proofs enter this run.
+
+For each process and their sum report the six second-minus-first
+differences per sampling mode, their standard deviation and median
+absolute difference. Compare sampled and ordinary pair means within
+each block. Report the mean of the six changes with a two-sided 95%
+Student interval (five degrees of freedom). Inspect the 350 µs
+ceiling separately. Check each receipt against its checkpoint.
+
+The existing plane reader samples the two bound process leaders
+roughly every 421 ms. On sampled launches it records their last CPU,
+that CPU's reported frequency, migrations and involuntary switches,
+along with system busy ticks, CPU pressure and the reader's own probe
+cost. Require at least 35 samples inside the measured window and
+gaps under two seconds, including the ends. Check within-pair CPU
+changes against placement, frequency and load. The frequency readings
+are snapshots, system load includes the test, and worker threads can
+run elsewhere. Keep scheduler statistics, affinity and power policy
+unchanged. Treat any associations as exploratory.
+
+On crunch use SSH from the greeter with both panels connected.
+Run `~/.local/state/t331/t351-aa-g5w6in3y/start` once and keep local
+input idle through cleanup (about 28 minutes). The unprivileged
+preflight verified 24 plans and 437 pins without starting a session.
+See `~/.local/state/t331/t351-aa-prep-b4P7akaO/` for the checksums,
+probe smoke test and replay. All twelve archived control costs
+reproduced. Coverage tests used archived plane times with synthetic
+counters. Input checks classified all 28 launches from the earlier
+contaminated campaign. No physical repeatability result yet.
+Keep the diagnostic out of qualification and retain all attempts.
