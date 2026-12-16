@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[physical comparison results](#physical-comparison-results-december-16).
+[idle physical results](#idle-physical-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -21,11 +21,11 @@ the socket without it. Keep the protected PID namespace. A hidden host
 PID requires live pidfs identity on both sockets.
 
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. The first physical campaign failed the CPU bounds. Pointer
-activity broke the idle condition in three measured windows. Retain
-all 28 launches. The next attempt stopped on pointer motion during
-the control shade proof. Use the [new launcher](#control-shade-stop-december-16)
-on crunch and keep all attempts separate. Preserve the
+passed. The completed idle comparison passed combined CPU, both
+latency checks and the per-arm ceiling. Neither process separately
+cleared the registered 1% bound. Keep every attempt separate. Measure
+repeatability with identical binaries before another qualification
+run. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2068,10 +2068,71 @@ read-only preflights passed. The manifest digest is
 See `~/.local/state/t331/t351-idle-3pRomGSN/` for `inspect.log`,
 `validate.log`, `readiness.log` and `receipts.sha256`.
 
-From interactive SSH on crunch, leave the local seat at the greeter,
-both monitors connected and local input untouched through cleanup.
-Allow about 32 minutes. Run
+The operator completed the replacement in `~/.local/state/t331/t351-59fr7dd9/`.
 
-```sh
-~/.local/state/t331/t351-59fr7dd9/start
-```
+## Idle physical results, December 16
+
+Hold rollout. On crunch `attempt-FAKLIGnP.log` completed all 28
+launches on one boot. No input markers tripped the guard. All four
+proofs matched 128 distinct shades on HDMI-A-2. Both output modes
+matched. Every timing arm used mapped revision 13 with history off,
+had 2,001 consecutive refreshes and settled 2,119 predecessor
+releases. All 28 PAM and tty4 cleanups passed. No active input
+responsiveness claim follows from an idle test.
+
+The table covers all twelve fresh pairs. CPU is in µs per frame and
+latency in µs. The change and interval use candidate minus control.
+The final column tests candidate minus 101% of control for CPU
+(limit zero) and the unscaled latency difference (limit 50).
+
+| Measure | Control | Candidate | Change (95% interval) | Test upper bound |
+| --- | ---: | ---: | ---: | ---: |
+| Compositor | 281.637 | 278.920 | −2.718 (−8.918 to +3.483) | +0.701 |
+| Producer | 50.369 | 47.804 | −2.566 (−6.550 to +1.419) | +0.929 |
+| Combined | 332.006 | 326.723 | −5.283 (−11.421 to +0.854) | −2.422 |
+| Fill to terminal p99 | 16,686.25 | 16,686.33 | +0.08 (−1.48 to +1.65) | +1.65 |
+| Fill to refresh p99 | 17,198.75 | 17,201.42 | +2.67 (−0.33 to +5.66) | +5.66 |
+
+Combined CPU fell in nine pairs and peaked at 344.45 across both
+arms. The combined result satisfies the compatibility margin. The
+interval on actual savings still includes zero. Keep the historical
+324.80 reference and the socket default. No samples from the
+[first comparison](#physical-comparison-results-december-16) or the
+interrupted campaign enter these results.
+
+### Why the component tests remain unresolved
+
+In pair eleven compositor CPU rose 18.33 while producer CPU fell
+14.21. Their sum rose 4.12. The paired standard deviations on the
+scaled tests were 9.81 and 6.29 µs/frame respectively. Even allowing
+each process clock to take any value within its sampling bounds,
+the two upper limits stay positive. The maximum possible shifts
+are 0.355 and 0.081 µs/frame. Combined still passes.
+
+Over six complete five-second windows per arm the recorded owner
+counts show 1,800 native wakes and zero deadline wakes in every arm.
+Both builds averaged 5,401.92 owner passes. There is no indication
+of an extra periodic wake here. The recordings lack CPU placement
+and frequency histories, so they cannot attribute variation to either.
+
+As a diagnostic, group the launches into the six existing blocks
+of control, candidate, candidate, control. Within each block compare
+the two runs of the same build. The median absolute differences
+were 6.84 compositor and 3.15 producer for the control, 7.25 and
+2.52 for the candidate. Control runs were roughly 203 s apart and
+candidate runs 68 s apart. These descriptive checks do not isolate
+a cause or establish an acceptance result.
+
+Next compare the exact control against itself at the same separation
+as the qualification pairs. Check whether scheduled CPU tracks core
+placement, frequency or other load using a separate diagnostic run.
+Check the overhead of collection itself. Preserve fresh custody
+checks. Do not extend the completed sample, drop pairs, widen the
+margin or enable the default on the combined result alone.
+
+The campaign is complete. Its launcher is single-use. On crunch see
+`~/.local/state/t331/t351-pairs-8j8Yz9Zi/`. All 501 input pins and
+788 checkpoint entries verified. `verify.log` records the independent
+interval calculations and replay of the four proofs and 24 timing
+rows. See `windows.log`, `sources.log`, `spread.log`, `control.log`
+and `receipts.sha256` for the diagnostics and inventory.

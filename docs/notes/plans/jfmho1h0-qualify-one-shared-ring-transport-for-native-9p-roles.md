@@ -153,8 +153,10 @@ passed. The [physical comparison](../investigations/sy7lhvb8-which-redox-ring-an
 passed both latency limits and failed all three CPU bounds. Input
 activity violated the idle requirement. The repeat stopped during
 the [control shade proof](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-shade-stop-december-16)
-before timing. Keep the same limits and preserve each attempt separately.
-Keep the socket default pending physical qualification.
+before timing. The [completed idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-16)
+cleared combined CPU and both latency bounds. The separate compositor
+and producer bounds remain inconclusive. Keep the socket default and
+the registered limits. Investigate repeatability before a new trial.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
