@@ -10,13 +10,27 @@ tags: [investigation, architecture, performance, sft, ipc]
 ## Current resumption
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
-on `feature/t350-local-transport`. The [isolated exit](#transport-teardown-december-16)
-at `43c766fb6` covers 36 cases per SDK. Bind the provisioned observer to
-its authenticated stream, then test swapped channels before measurement.
-The protected client sees a zero host PID. Require live kernel process
-identity across the namespace boundary. Keep the
+on `feature/t350-local-transport` at the
+[authenticated observer trial](#authenticated-observer-december-16).
+The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
+Sophia `c8db396da` uses Rust `8593eb5` and C `56eb89e`.
+Only the experimental Session build offers the independent inspection
+channel. Both provision peers selected the ring with that feature and
+the socket without it. Keep the protected PID namespace. A hidden host
+PID requires live pidfs identity on both sockets.
+
+Before timing, register the observer workload, resource and tail
+limits, sample sizes and confidence rule. Compare matched fresh grants
+with the same SDK builds under idle, one-shot, burst, continuous and
+slow-reader traffic. Separate setup from steady state. Include unrelated
+progress, teardown and the existing 20 ms custody cadence. No observer
+cost or idle result is established yet. Keep discovery off in installed
+builds. Run owner and guest gates before physical testing. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
-intact while comparing alternatives.
+of 276.51 compositor plus 48.29 producer µs per frame with history off
+(324.80 µs combined).
+Use a contemporaneous control and the registered non-regression rule
+before any rollout.
 
 ## Question
 
@@ -1187,3 +1201,67 @@ transport tests and all-feature runtime and 9P suites, 1,212 passes
 and 46 ignored including repeated subprocesses. `SHA256SUMS` covers
 the logs. This qualifies the isolated handoff only. No installed path,
 panel negotiation, history setting or physical measurement changed.
+
+## Authenticated observer, December 16
+
+Sophia `d762f54a0e010a507d2643764dcf9a547f57fa15` on crunch uses the
+signed [SDK imports](../../../vendor/rust-desktop-sdk/manifest.json) at
+`f1279dceb`. The Rust source is `8593eb5b78f7c3e2a5f4705ced36dc10873e163e`
+and the [C source](../../../vendor/c-desktop-sdk/manifest.json) is
+`56eb89e15863cb72ab6873e70b4596d1a97bab28`. All three branches are
+local. The [client sequence](../../namespace-client-guide.md#isolated-inspection-transport-trial)
+uses the pinned directory, the existing Factotum grant and an ordinary
+file operation before discovery. It introduces no new record or image
+permission.
+
+The [Session listener](../../../crates/sophia-session/src/namespace_launch/observer_transport.rs)
+belongs only to the independently issued view. It retains no unmatched
+socket. The [inspection owner](../../../crates/sophia-runtime/src/inspection/transport.rs)
+checks the exact endpoint, audience 5, admission and generation.
+Explicit grant revocation serializes with the bounded service visit.
+The owner releases the guard before waiting. The one-use Offer still
+has to match that connection. A protected client observes PID zero for
+its host. The two SDKs check peer credentials and liveness and require
+the same pidfs device and inode in that case. In a separate disposable
+probe each accepted the same hidden host and rejected a different live
+host with the same visible credentials. No sandbox option changed.
+
+Build `provision_peer` in each SDK worktree using the Rust namespace
+example and the C `build/provision_peer` target. Under device and network
+isolation set `SOPHIA_PROVISION_PEER` to each absolute executable in turn.
+Run `cargo-slot sophia cargo test --locked --offline -p sophia-session --features native-session,experimental-observer-transport --lib independent_observer_external_sdk -- --ignored --nocapture`.
+Repeat with only `native-session`. Each peer obtained a fresh grant,
+opened a snapshot, selected the expected path without a client flag,
+read on the same fid and lost access on revocation. The socket build
+exercises reconnection rollback. The installed release was untouched.
+
+The [protected issuer test](../../../crates/sophia-session/tests/support/independent_observer.rs)
+uses the same command with the filter `independent_observer` and no
+`--ignored`. Two concurrent admissions from one process used one grant.
+The peer connected the side sockets in reverse order, checked distinct
+Prepare generations and exchanged Offers. Both sides and both role
+streams closed without a Ready or any extra bytes.
+The same issuer then authenticated a fresh connection. It kept a pending
+event read through confirmation, saw ENOENT for image, WM and repeat
+discovery walks and lost the retained read on explicit revocation.
+
+Receipts are in `~/.local/state/sophia/development-evidence/t351-auth-Orhc1UtE/`
+on crunch. `sdk.log` covers Rust formatting, targeted Clippy, 1,039
+passes, documentation and C `make check`. `pidfs.log` records the
+disposable positive and negative controls with two inherited sockets
+in a child PID namespace. `provision.log` and `socket.log` show both
+choices before pin adoption. `pins.log` records signature checks,
+ten import tests and layout. Both imported source trees matched the
+corresponding Git trees.
+
+At `d762f54a0`, `final.log` records all 72 transport cases on the new
+pins, both protected SDKs on both paths, the crossed Offers test and
+the all-feature 9P and runtime suites. The default workspace run in
+`workspace.log` reported 6,397 passes, no failures and 113 ignored.
+Clippy flagged the size of the experimental dispatch enum in `review.log`.
+Revision `c8db396dafa971e5f1a11ebd2503bcf95c7a4ad5` allocates the switch
+only on successful prebinding. In `boxed.log`, formatting and strict
+all-feature Clippy passed for Session and runtime. The protected issuer
+tests, both SDK ring selections and 20 runtime inspection tests passed
+again. `SHA256SUMS` covers the logs. These device-hidden checks leave
+observer cost and physical panel performance unmeasured.

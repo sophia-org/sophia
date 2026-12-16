@@ -134,6 +134,11 @@ provisioned observer and physical qualification remain separate.
 Use a real provisioned observer for the non-image path. A transport
 upgrade cannot issue, renew or widen its grant.
 
+The [authenticated observer trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#authenticated-observer-december-16)
+at `c8db396da` exercises the protected grant, crossed channels and
+the two independent peers. Keep the feature off by default while
+measuring the eligible path and its socket control.
+
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
 bytes, CPU per operation, wakeups, calls, throughput, latency tails,
