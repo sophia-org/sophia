@@ -533,20 +533,22 @@ impl LiveContentSession {
                 .into());
             }
         }
-        // Announce idle panel loss before publishing the new scale.
+        // Retire idle panels before changing their output facts. Unchanged
+        // outputs can still have submissions awaiting presentation.
         for allocation in transport.content_allocation_snapshots() {
-            let output = allocation.output;
-            if allocation.role == 1
-                && facts.iter().any(|f| {
-                    f.output == output && f.scale_generation != allocation.scale_generation
-                })
-            {
-                transport.invalidate_content_allocation(
-                    transaction()?,
-                    allocation.allocation,
-                    sophia_protocol::ContentReason::AllocationLost,
-                )?;
+            if allocation.role != 1 {
+                continue;
             }
+            let reason = match facts.iter().find(|f| f.output == allocation.output) {
+                Some(row) if self.published_facts.contains(row) => continue,
+                Some(_) => sophia_protocol::ContentReason::AllocationLost,
+                None => sophia_protocol::ContentReason::OutputLost,
+            };
+            transport.invalidate_content_allocation(
+                transaction()?,
+                allocation.allocation,
+                reason,
+            )?;
         }
         transport.publish_content_output_facts(transaction()?, generation, facts.clone())?;
         self.facts_generation = generation;

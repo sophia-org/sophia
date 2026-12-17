@@ -1,5 +1,42 @@
 use super::*;
 
+fn publish(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    heads: &[HeadlessOutput],
+    loss: Option<(&ContentAllocationResult, ContentReason)>,
+) -> ContentOutputFacts {
+    h.service_on(heads);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    h.owner
+        .with_service(key, |_, t| {
+            if let Some((old, reason)) = loss {
+                let ShellContentRecord::AllocationResult(lost) = wire::read(t, peer).1 else {
+                    panic!("invalidation must precede replacement facts")
+                };
+                assert_eq!(
+                    (lost.grant, lost.output, lost.allocation),
+                    (key.grant, old.output, old.allocation)
+                );
+                assert_eq!(
+                    (lost.allocation_request_id, lost.status, lost.reason),
+                    (0, 4, reason as u16)
+                );
+            }
+            let ShellContentRecord::OutputFacts(facts) = wire::read(t, peer).1 else {
+                panic!("output facts")
+            };
+            assert_eq!(facts.grant, key.grant);
+            assert_eq!(facts.outputs.len(), heads.len());
+            facts
+        })
+        .unwrap()
+}
+
 fn allocate(
     h: &mut Harness,
     key: ComponentConnectionKey,
@@ -159,15 +196,7 @@ fn scale_replacement(release: bool) {
     let right = ContentOutputId { id: 2, ..OUTPUT };
     h.backend = SessionContentFixture::new(&heads).unwrap();
     let (key, mut peer) = wire::connect(&mut h.owner, 0);
-    let read = |h: &mut Harness, peer: &mut ShellConnection| {
-        h.owner
-            .with_service(key, |_, t| wire::read(t, peer).1)
-            .unwrap()
-    };
-    h.service_on(&heads);
-    let ShellContentRecord::OutputFacts(initial) = read(&mut h, &mut peer) else {
-        panic!("initial output facts")
-    };
+    let initial = publish(&mut h, key, &mut peer, &heads, None);
     let mut request = wire::panel_request(key.grant, OUTPUT, 1);
     let old = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(old.status, 1);
@@ -183,27 +212,8 @@ fn scale_replacement(release: bool) {
         release_left(&mut h, key, &mut peer, &heads, old.allocation);
     }
     heads[0].scale = 2;
-    h.service_on(&heads);
-    assert_eq!(
-        h.owner.phase(key).unwrap(),
-        ComponentConnectionPhase::Connected
-    );
-    if !release {
-        let ShellContentRecord::AllocationResult(lost) = read(&mut h, &mut peer) else {
-            panic!("invalidation must precede replacement facts")
-        };
-        assert_eq!(
-            (lost.grant, lost.output, lost.allocation),
-            (key.grant, OUTPUT, old.allocation)
-        );
-        assert_eq!(
-            (lost.allocation_request_id, lost.status, lost.reason),
-            (0, 4, ContentReason::AllocationLost as u16)
-        );
-    }
-    let ShellContentRecord::OutputFacts(changed) = read(&mut h, &mut peer) else {
-        panic!("changed output facts")
-    };
+    let loss = (!release).then_some((&old, ContentReason::AllocationLost));
+    let changed = publish(&mut h, key, &mut peer, &heads, loss);
     assert!(changed.facts_generation > initial.facts_generation);
     assert_eq!(changed.outputs[1], initial.outputs[1]);
     let left = &changed.outputs[0];
@@ -257,23 +267,70 @@ fn scale_replacement(release: bool) {
 }
 
 #[test]
+fn idle_panel_resize_then_removal_preserves_the_other_submission() {
+    let mut h = Harness::new();
+    let mut heads = panel_heads();
+    let right = ContentOutputId { id: 2, ..OUTPUT };
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    let initial = publish(&mut h, key, &mut peer, &heads, None);
+    let mut request = wire::panel_request(key.grant, OUTPUT, 1);
+    let left = allocate(&mut h, key, &mut peer, &heads, &request);
+    let neighbor = allocate(
+        &mut h,
+        key,
+        &mut peer,
+        &heads,
+        &wire::panel_request(key.grant, right, 1),
+    );
+    assert_eq!((left.status, neighbor.status), (1, 1));
+    let _pixels = h.submit_panel(key, &mut peer, &heads, right, 1, initial.facts_generation);
+
+    heads[0].size.width = 32;
+    let changed = publish(
+        &mut h,
+        key,
+        &mut peer,
+        &heads,
+        Some((&left, ContentReason::AllocationLost)),
+    );
+    assert_eq!(changed.outputs[1], initial.outputs[1]);
+    assert_eq!(changed.outputs[0].local_width, 32);
+    assert_eq!(changed.outputs[0].scale_generation, left.scale_generation);
+    request.desired_width = 32;
+    request.allocation_request_id = 3;
+    let fresh = allocate(&mut h, key, &mut peer, &heads, &request);
+    assert_eq!(fresh.status, 1);
+    assert_ne!(fresh.allocation, left.allocation);
+
+    let remaining = publish(
+        &mut h,
+        key,
+        &mut peer,
+        &heads[1..],
+        Some((&fresh, ContentReason::OutputLost)),
+    );
+    assert_eq!(remaining.outputs, initial.outputs[1..]);
+    h.backend.simulate_completion(heads[1].id);
+    h.service_on(&heads[1..]);
+    h.owner
+        .with_service(key, |_, t| wire::outcome(t, &mut peer, 1, 2))
+        .unwrap();
+    let projection = &h.backend.runtime().input_projections()[1];
+    assert_eq!(
+        projection.content[0].targets[0].allocation,
+        neighbor.allocation
+    );
+}
+
+#[test]
 fn returning_output_rejects_requests_for_its_previous_generation() {
     let mut h = Harness::new();
     let heads = panel_heads();
     h.backend = SessionContentFixture::new(&heads).unwrap();
     let (key, mut peer) = wire::connect(&mut h.owner, 0);
-    let mut publish = |outputs: &[HeadlessOutput]| {
-        h.service_on(outputs);
-        let record = h
-            .owner
-            .with_service(key, |_, t| wire::read(t, &mut peer).1)
-            .unwrap();
-        let ShellContentRecord::OutputFacts(facts) = record else {
-            panic!("output facts")
-        };
-        assert_eq!(facts.grant, key.grant);
-        facts.outputs
-    };
+    let mut publish =
+        |outputs: &[HeadlessOutput]| publish(&mut h, key, &mut peer, outputs, None).outputs;
     let initial = publish(&heads);
     let remaining = publish(&heads[1..]);
     assert_eq!(remaining, initial[1..]);
