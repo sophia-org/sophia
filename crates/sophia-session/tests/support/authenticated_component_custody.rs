@@ -536,8 +536,12 @@ fn joined_launcher_evidence_requires_exact_current_negotiation() {
     };
     owner.set_presentation_available(true).unwrap();
     let mut previous = None;
-    for _ in 0..2 {
-        let key = owner.start(0).unwrap();
+    let now = Instant::now();
+    for scheduled in [now, now + Duration::from_secs(1)] {
+        let key = owner
+            .start_next(scheduled, |_| true)
+            .unwrap()
+            .expect("a deliberate stop and reap must preserve the original retry deadline");
         assert!(
             owner.launch_evidence(key).is_err(),
             "spawn is not negotiation"

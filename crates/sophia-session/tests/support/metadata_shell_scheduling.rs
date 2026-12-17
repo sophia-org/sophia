@@ -52,6 +52,41 @@ fn retire(mut owner: ShellComponentSession, root: &Path) {
 }
 
 #[test]
+fn authenticated_startup_timeout_counts_once() {
+    use crate::launch_authentication::LaunchCoordinator;
+    use crate::live_session::tests::lock_provider_factotum;
+
+    let root = std::env::temp_dir().join(format!("component-auth-timeout-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut owner = session(&root);
+    let namespaces = lock_provider_factotum::namespaces();
+    let mut launches = LaunchCoordinator::new(Default::default(), namespaces.clone());
+    owner
+        .authenticate(&launches, &mut namespaces.lock().unwrap())
+        .unwrap();
+    let wake = sophia_wake::Wake::new().unwrap();
+    let key = owner.start_next(Instant::now(), |_| true).unwrap().unwrap();
+    assert!(owner.process_retained(key));
+    // No authority is available. Advance the launch clock past its deadline.
+    let expired = Instant::now() + Duration::from_secs(11);
+    let visit = owner
+        .processes
+        .visit_authenticated(1024, &mut launches, wake.notifier(), expired);
+    assert!(visit.processes.iter().flatten().any(|event| matches!(event,
+        ComponentProcessEvent::Failed(k, _) if *k == key)));
+    owner
+        .finish_poll(visit, ShellComponentProcesses::turn_connected)
+        .unwrap();
+    owner
+        .poll_authenticated(1024, &mut launches, wake.notifier())
+        .unwrap();
+    assert!(!owner.process_retained(key));
+    assert_eq!(owner.failures[0], 1);
+    assert_eq!(owner.started_at[0], None);
+    retire(owner, &root);
+}
+
+#[test]
 fn a_service_failure_counts_like_a_refused_start() {
     let root =
         std::env::temp_dir().join(format!("component-service-failure-{}", std::process::id()));

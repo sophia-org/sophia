@@ -104,12 +104,7 @@ pub(super) fn client(socket: std::path::PathBuf, slot: usize) -> (ShellConnectio
 }
 
 /// `extra` capabilities are required beside the role's own.
-fn client_revision(
-    socket: std::path::PathBuf,
-    slot: usize,
-    revision: u16,
-    extra: u64,
-) -> (ShellConnection, ContentLimits) {
+fn options(slot: usize, revision: u16, extra: u64) -> ShellClientOptions {
     assert!(slot <= 2, "role");
     // Bit 13: sealed images, required for every content attach at r9.
     let capabilities = extra
@@ -134,16 +129,22 @@ fn client_revision(
             }
             _ => unreachable!(),
         };
-    let mut peer = sdk_image::authenticated_client(
-        &socket,
-        ShellClientOptions {
-            minimum_revision: revision,
-            maximum_revision: revision,
-            required_capabilities: capabilities,
-            handshake_timeout: Duration::from_secs(3),
-        },
-    )
-    .unwrap();
+    ShellClientOptions {
+        minimum_revision: revision,
+        maximum_revision: revision,
+        required_capabilities: capabilities,
+        handshake_timeout: Duration::from_secs(3),
+    }
+}
+
+fn client_revision(
+    socket: std::path::PathBuf,
+    slot: usize,
+    revision: u16,
+    extra: u64,
+) -> (ShellConnection, ContentLimits) {
+    let mut peer =
+        sdk_image::authenticated_client(&socket, options(slot, revision, extra)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Some((_, record)) = peer.poll_content().unwrap() {
@@ -163,6 +164,58 @@ pub(super) fn connect(
     slot: usize,
 ) -> (ComponentConnectionKey, ShellConnection) {
     connect_revision(owner, slot, 10)
+}
+
+fn negotiation(
+    owner: &mut ShellComponentSession,
+    key: ComponentConnectionKey,
+) -> std::result::Result<ShellV1ServerWelcome, ShellTransportError> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let visit = owner.poll(65536).unwrap();
+        if let Some((received, result)) = visit.negotiations.into_iter().flatten().next() {
+            assert_eq!(received, key);
+            return result;
+        }
+        assert!(Instant::now() < deadline, "negotiation missing");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn refused_negotiations_space_only_the_failing_role() {
+    let mut h = Harness::new();
+    let (launcher, _peer) = connect(&mut h.owner, 1);
+    let mut previous = None;
+    for failures in 1..=2 {
+        let (key, socket) = h
+            .owner
+            .processes
+            .reconnect_fixture_endpoint(0, h.owner.policy);
+        assert_ne!(previous, Some(key.grant));
+        previous = Some(key.grant);
+        let worker = std::thread::spawn(move || {
+            let offer = options(0, 10, SOPHIA_SHELL_CAPABILITY_TAB_GROUPS);
+            assert!(sdk_image::authenticated_client(&socket, offer).is_err());
+        });
+        let began = Instant::now();
+        assert_eq!(
+            negotiation(&mut h.owner, key).unwrap_err(),
+            ShellTransportError::MissingCapability
+        );
+        worker.join().unwrap();
+        assert_eq!(
+            h.owner
+                .settle_revocations(Some(h.backend.runtime_mut()))
+                .unwrap(),
+            1
+        );
+        assert_eq!(h.owner.failures[0], failures);
+        let before_retry = began + Duration::from_secs(failures.into()) - Duration::from_nanos(1);
+        assert_eq!(h.owner.start_next(before_retry, |_| true).unwrap(), None);
+        assert_eq!(h.owner.failures[1], 0);
+        h.owner.with_service(launcher, |_, _| ()).unwrap();
+    }
 }
 
 pub(super) fn connect_revision(
@@ -206,15 +259,7 @@ fn connect_capabilities(
         .reconnect_fixture_endpoint(slot, owner.policy);
     let worker = std::thread::spawn(move || client_revision(socket, slot, revision, extra));
     let deadline = Instant::now() + Duration::from_secs(5);
-    let welcome = loop {
-        let visit = owner.poll(65536).unwrap();
-        if let Some((received, result)) = visit.negotiations.into_iter().flatten().next() {
-            assert_eq!(received, key);
-            break result.unwrap();
-        }
-        assert!(Instant::now() < deadline, "negotiation missing");
-        std::thread::yield_now();
-    };
+    let welcome = negotiation(owner, key).unwrap();
     while !worker.is_finished() {
         owner
             .with_service(key, |_, t| t.service_owner_turn().unwrap())

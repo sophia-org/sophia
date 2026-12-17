@@ -65,13 +65,10 @@ pub struct ShellComponentSession {
     /// reports an error that does not carry the slot, so without this the
     /// retained record cannot name the component that failed.
     last_start_slot: Option<usize>,
-    /// Consecutive failures per slot: refused starts, and stops the supervisor
-    /// requested because the component failed in service. This spaces the
-    /// retry; it never stops it, because a condition that clears on its own
-    /// must still be able to bring the component up.
+    /// Consecutive launch, negotiation and service failures per slot.
     failures: [u32; MAX_SHELL_COMPONENTS],
-    /// When the slot's current process was started, so a failure after a
-    /// healthy tenure counts afresh rather than on top of an old run.
+    /// Cleared on a requested stop or the first failure so that reaping
+    /// the same scheduled attempt cannot charge another failure.
     started_at: [Option<std::time::Instant>; MAX_SHELL_COMPONENTS],
     /// Set on the visit where a slot's retry first spaces beyond the base
     /// interval, so the transition is recorded once rather than per attempt.
@@ -358,6 +355,11 @@ impl ShellComponentSession {
         first.map_or(Ok(()), Err)
     }
     pub fn stop(&mut self, key: ComponentConnectionKey) -> Result<()> {
+        self.revoke_attempt(key)?;
+        self.started_at[key.slot] = None;
+        Ok(())
+    }
+    fn revoke_attempt(&mut self, key: ComponentConnectionKey) -> Result<()> {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
         self.revoked.record(key.grant)?;
@@ -376,15 +378,17 @@ impl ShellComponentSession {
             "sophia_shell_component schema=1 status=service_failed slot={} reason={reason}",
             key.slot
         );
-        self.stop(key)?;
-        // A component that starts cleanly and then fails in service is a loop
-        // as much as one that never starts, and is spaced by the same count.
-        // The transition is recorded here because the next visit's selection
-        // clears it before reading it.
-        if self.record_service_failure(key.slot, std::time::Instant::now())? {
+        self.stop_after_failure(key)
+    }
+    pub(crate) fn stop_after_failure(&mut self, key: ComponentConnectionKey) -> Result<()> {
+        self.revoke_attempt(key)?;
+        self.space_retry(key.slot)
+    }
+    fn space_retry(&mut self, slot: usize) -> Result<()> {
+        // The next visit clears the transition before reading it.
+        if self.record_service_failure(slot, std::time::Instant::now())? {
             crate::session_eprintln!(
-                "sophia_shell_component schema=1 status=start_backoff slot={}",
-                key.slot
+                "sophia_shell_component schema=1 status=start_backoff slot={slot}"
             );
         }
         Ok(())
@@ -393,7 +397,8 @@ impl ShellComponentSession {
         if !self.available || self.stopping || self.revoked.len() != 0 {
             return Err("component presentation unavailable or cleanup retained".into());
         }
-        if let Some(key) = self.processes.attempt(slot)
+        let previous = self.processes.attempt(slot);
+        if let Some(key) = previous
             && (self.processes.phase(key)? != ComponentConnectionPhase::Revoked
                 || self.processes.process_retained(key))
         {
@@ -415,7 +420,10 @@ impl ShellComponentSession {
         match result {
             Ok(key) => Ok(key),
             Err(error) => {
-                if let Some(key) = self.processes.attempt(slot) {
+                // A refused reservation leaves the already settled predecessor in the slot.
+                if let Some(key) = self.processes.attempt(slot)
+                    && Some(key) != previous
+                {
                     self.revoked.record(key.grant)?;
                 }
                 Err(error.into())
@@ -580,10 +588,15 @@ impl ShellComponentSession {
                 | ComponentProcessEvent::Failed(key, _) => *key,
             };
             self.revoked.record(key.grant)?;
+            if self.started_at[key.slot].is_some() {
+                self.space_retry(key.slot)?;
+            }
         }
         for (key, result) in visit.negotiations.iter().flatten() {
-            if result.is_err() || !self.available || self.stopping {
+            if !self.available || self.stopping {
                 self.stop(*key)?;
+            } else if result.is_err() {
+                self.stop_after_failure(*key)?;
             }
         }
         if !self.available || self.stopping {
@@ -663,7 +676,7 @@ impl ShellComponentSession {
                     self.ready[key.slot] = Some(Ready { key, service });
                 }
                 Err(error) => {
-                    self.stop(key)?;
+                    self.stop_after_failure(key)?;
                     return Err(error.into());
                 }
             }

@@ -126,3 +126,70 @@ pub fn drive<R: Send>(
         operation.join().unwrap()
     })
 }
+
+#[test]
+fn a_neighbor_or_retired_launcher_cannot_ack_the_current_opening() {
+    let mut h = Harness::new();
+    let bar = h.owner.reserve_attempt(0).unwrap();
+    let _bar_peer = connect(&mut h, bar, false);
+    let mut previous = None;
+    for _ in 0..2 {
+        let key = h.owner.reserve_attempt(1).unwrap();
+        let mut launcher = connect(&mut h, key, true);
+        let opening = NativeLauncherOpening {
+            grant: key.grant,
+            opening: 1,
+            output: ContentOutputId {
+                id: 1,
+                generation: 1,
+            },
+            catalog_generation: 1,
+            state_revision: 1,
+        };
+        h.owner
+            .with_connection(key, |t| {
+                t.publish_native_launcher_opening(TransactionId::from_raw(1), opening)
+                    .unwrap();
+            })
+            .unwrap();
+        previous = Some(drive(
+            &mut h,
+            key,
+            &mut launcher,
+            |peer| {
+                let offset = peer.event_offset();
+                let event = peer.next_event();
+                let header = decode_shell_file_record_at_revision(&event, ShellFileClass::Event, 7)
+                    .unwrap()
+                    .header;
+                assert_eq!(header.kind, ShellFileKind::NativeOpening);
+                let ack = ShellFileAck {
+                    connection_epoch: key.grant.connection_epoch,
+                    sequence: header.sequence,
+                };
+                let neighbor = ShellFileAck {
+                    connection_epoch: bar.grant.connection_epoch,
+                    ..ack
+                };
+                for foreign in [Some(neighbor), previous].into_iter().flatten() {
+                    assert_eq!(foreign.sequence, ack.sequence);
+                    assert_eq!(
+                        peer.write(4, &encode_shell_file_ack(foreign).unwrap()),
+                        (7, sophia_9p::Errno::ESTALE.0.to_le_bytes().to_vec())
+                    );
+                    assert_eq!(peer.read(2, offset), event);
+                }
+                peer.ack(&event);
+                ack
+            },
+            |_| {},
+        ));
+        h.owner.close(key).unwrap();
+        assert_eq!(
+            h.owner.with_connection(bar, |t| t.content_grant()).unwrap(),
+            Some(bar.grant)
+        );
+    }
+    h.owner.close(bar).unwrap();
+    assert!(h.owner.collect().quiescent());
+}

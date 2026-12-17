@@ -9,6 +9,61 @@ tags: [shell, native-components, protocol, validation]
 
 ## Current resumption
 
+The [t105 review](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t105)
+found that Session lost track of a failed launch once it handed work to
+authentication or 9P negotiation. Both failures now delay only the affected
+component. See [retry and replacement evidence](#retry-and-replacement-december-17).
+The [t104 proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+still needs a decision. Physical desktop acceptance remains separate.
+
+## Retry and replacement, December 17
+
+At `f4e3acce1` an authentication timeout and a refused bar negotiation
+each left the failure count at zero. The first test advanced the launch
+clock with no authority available. The second requested tabs on a private
+r10 bar endpoint while a launcher held a separate grant. The server
+correctly returned `MissingCapability` but the scheduler missed the refusal.
+
+Session now counts failed starts, unexpected exits and service errors
+together for each component. The delay doubles from one second
+to a minute. A minute of healthy service resets the count on the next
+failure. A requested stop clears the start time, as does a recorded
+failure, so reaping the child cannot charge a second failure. This is
+Session policy. Neither SDK nor the wire format changed.
+
+The two refusals used different grants. The launcher retained its service
+through both. A separate test launched a protected client twice through
+Factotum and verified that a deliberate stop preserved the first eligible
+restart time. The private-socket test supplies the peer identity and
+authentication verdict. The protected test uses a real child.
+
+A raw 9P peer read a launcher opening, then tried to acknowledge it with
+the bar's connection epoch. After replacement it also replayed the old
+launcher's acknowledgement with the same sequence number. Both returned
+`ESTALE`. The event remained readable byte for byte until the current
+launcher acknowledged it. The bar kept its grant. A second protected test
+kept the bar running while Session stopped and replaced the launcher.
+
+The saturation test exposed a second error. When retained images prevented
+a new reservation, the slot still named its previous grant. Session queued
+that grant for cleanup again and blocked new starts until settlement.
+The [launch owner](../../../crates/sophia-session/src/live_session/metadata_shell/component_session.rs)
+now records cleanup on a failed start only if the slot acquired a new
+grant. The [budget test](../../../crates/sophia-session/tests/support/component_reconnect/budget.rs)
+checks that refusal leaves no pending revocation, preserves the displayed
+reservation and pixels, and allows replacement after a consumer lets go.
+
+The device-hidden `cargo xtask check` passed. Its workspace tests began
+before the last two controls and the cleanup fix. Rerunning the Session
+library on the final sources passed 1,117 tests with `native-session` and
+1,262 with all features. Both runs also passed the 22 connection and
+process integration tests. The two protected tests above ran explicitly.
+Commands, source hashes and logs are in
+`~/.local/state/t331/t105-roles-d5WD70Ua/` on crunch. These runs did
+not exercise a physical display or measure service fairness under load.
+
+## Role negotiation, December 17
+
 On December 17 the [t104 review](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t104)
 found a mismatch at `568533d67`. A bar could require tabs, receive a
 successful 9P negotiation and then find no tabs file. The export already
@@ -18,7 +73,7 @@ server could not keep. No disclosure was observed.
 The shared negotiation policy now restricts bits 2–6 to the descriptor
 path after dispatching the separate launcher and dock profiles. The
 [three-component proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
-records the grant matrix. Review of the lifecycle continues under t105.
+records the grant matrix.
 
 ## December 17 implementation and evidence
 

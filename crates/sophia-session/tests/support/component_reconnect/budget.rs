@@ -98,6 +98,11 @@ fn component_budget_refusal_is_named_and_recovers_after_real_collection() {
         "content_budget"
     );
     assert_eq!(h.owner.attempt(0), Some(old));
+    assert_eq!(
+        h.owner.pending_revocations(),
+        0,
+        "a refused reservation must not reopen cleanup for the previous grant"
+    );
     assert_eq!(h.owner.collect(), before);
     assert_eq!(h.owner.work_area_bands(), bands);
     drop(pins.pop());

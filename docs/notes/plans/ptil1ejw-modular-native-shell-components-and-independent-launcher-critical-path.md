@@ -122,6 +122,11 @@ formal/fixture scenarios. Remaining product decisions are resolved explicitly.
 
 **Admit and supervise independent component owners.**
 
+The [December 17 supervision review](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#retry-and-replacement-december-17)
+covers per-component retry deadlines, negotiation refusal and protected
+replacement. The following checkpoints document the earlier stages of
+independent admission.
+
 The [shared-store and compositor-identity foundation](../investigations/r3b9n7cf-native-component-storage-and-compositor-identity.md)
 is implemented. Session still owns a single live shell; this does not complete
 t105 or enable a second client. Both epoch fields will be globally minted.

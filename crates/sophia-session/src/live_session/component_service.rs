@@ -349,7 +349,11 @@ pub(super) fn service_components(
                     key.slot
                 );
                 launches.revoke_native_catalog_grant(key.grant);
-                crate::combined_witness_check!(exit, "error:role_loop", components.stop(key))?;
+                crate::combined_witness_check!(
+                    exit,
+                    "error:role_loop",
+                    components.stop_after_failure(key)
+                )?;
             }
             continue;
         }
@@ -392,7 +396,11 @@ pub(super) fn service_components(
                     key.slot
                 );
                 launches.revoke_native_catalog_grant(key.grant);
-                crate::combined_witness_check!(exit, "error:role_loop", components.stop(key))?;
+                crate::combined_witness_check!(
+                    exit,
+                    "error:role_loop",
+                    components.stop_after_failure(key)
+                )?;
                 catalog.cancel_open_request();
             }
             continue;
@@ -664,7 +672,7 @@ pub(super) fn issue_component_activation(
                 "sophia_shell_component schema=1 status=input_failed slot={} reason={error}",
                 key.slot
             );
-            components.stop(key)?;
+            components.stop_after_failure(key)?;
             Ok(None)
         }
     }

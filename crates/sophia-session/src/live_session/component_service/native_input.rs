@@ -55,7 +55,7 @@ pub(in crate::live_session) fn dispatch_native_input(
                 "sophia_native_launcher schema=1 status=input_failed slot={} reason={error}",
                 key.slot
             );
-            components.stop(key)?;
+            components.stop_after_failure(key)?;
             Ok(false)
         }
     }
