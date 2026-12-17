@@ -21,10 +21,14 @@ pub const X_AUTHORITY_OBSERVED_TRANSACTION_CHANNEL_CAPACITY: usize = 256;
 const X_AUTHORITY_BACKPRESSURE_RETRY_INTERVAL: Duration = Duration::from_millis(1);
 
 fn is_expected_client_probe_error(error: &crate::XClientError) -> bool {
-    let window_geometry_probe = error.code == crate::XErrorCode::BadWindow
-        && error.resource_id == 0
+    // GTK's trapped XSETTINGS probe of window None: GetWindowAttributes answers
+    // BadWindow and GetGeometry, which takes a drawable, BadDrawable.
+    let window_geometry_probe = error.resource_id == 0
         && error.minor_code == 0
-        && matches!(error.major_code, 3 | 14);
+        && matches!(
+            (error.major_code, error.code),
+            (3, crate::XErrorCode::BadWindow) | (14, crate::XErrorCode::BadDrawable)
+        );
     let missing_randr_property_probe = error.code == crate::XErrorCode::BadAtom
         && error.resource_id == crate::X_ATOM_NONE
         && error.minor_code == u16::from(crate::X_RANDR_GET_OUTPUT_PROPERTY_MINOR_OPCODE)

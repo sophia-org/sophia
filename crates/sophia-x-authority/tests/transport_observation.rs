@@ -288,17 +288,25 @@ fn protocol_error_observations_are_reduced_and_bounded() {
 
 #[test]
 fn only_exact_window_zero_geometry_probes_are_expected() {
+    // GetGeometry takes a drawable, so its probe of None is BadDrawable.
     let outputs = vec![
         error(1, 3, 0),
-        error(2, 14, 0),
+        protocol_error(XErrorCode::BadDrawable, 2, 14, 0, 0),
         error(3, 3, 1),
         error(4, 7, 0),
+        error(5, 14, 0),
     ];
     let batch = sophia_x_authority::observed_batch_from_dispatch_observation(&observation(outputs))
         .expect("protocol errors produce an observation batch");
 
-    assert_eq!(batch.expected_protocol_errors.len(), 2);
-    assert_eq!(batch.protocol_errors.len(), 2);
+    let sequences = |errors: &[sophia_protocol::AuthorityProtocolErrorObservation]| {
+        errors
+            .iter()
+            .map(|error| error.sequence)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sequences(&batch.expected_protocol_errors), [1, 2]);
+    assert_eq!(sequences(&batch.protocol_errors), [3, 4, 5]);
 }
 
 #[test]
