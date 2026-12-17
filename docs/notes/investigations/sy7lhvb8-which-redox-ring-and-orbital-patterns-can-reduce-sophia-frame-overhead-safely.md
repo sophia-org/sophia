@@ -27,10 +27,10 @@ cleared the registered 1% bound. The [control results](#control-results-december
 show wide variation and a cost to extra sampling. Restricting CPU
 placement left both processes too variable and one control over
 350 µs/frame. Both diagnostics are complete. Retain the ordinary
-scheduler and timing reader. The [stream comparison](#panel-stream-instructions-december-16)
-isolates extra work in the Rust panel path. The owner test reaches
-those functions. Establish the cost in the release workload before
-changing SDK pins or asking for another physical run. Preserve the
+scheduler and timing reader. The [stream measurements](#panel-stream-cost-december-16)
+did not resolve a CPU penalty in the isolated release libraries.
+Keep both SDK pins. Investigate the full producer and Session wake
+path before another physical trial. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2372,11 +2372,31 @@ the stream between fills. The debug test has no physical pacing
 and breakpoints can change polling. Do not multiply these counts
 by the fixture delta to claim a release cost.
 
-Next isolate the observer credit checks in a release workload with
-the panel's operation mix. Compare the existing path and a version
-with those checks confined to observer streams before deciding on
-an SDK change. Preserve the observer limit, refusal behavior, SDK
-parity and the separate qualification gates. No pin changed.
+## Panel stream cost December 16
+
+Use the more frequent of the two observed call mixes for a narrow
+release comparison. Each synthetic cycle has twelve service starts,
+three writes, three successful reads and twelve empty reads on the
+panel stream. The opposite endpoint drains each 48-byte message
+and replies with 122 bytes. These are illustrative lengths. Verify
+every transfer and every empty result. Both endpoints run in one
+process without a sleeping peer.
+
+Twelve alternating pairs of 250,000 cycles each averaged 0.393
+µs per cycle for the control and 0.380 for the candidate. The
+paired difference was −0.013 µs with a two-sided 95% interval
+of [−0.034, +0.008]. The extra instructions alone do not justify
+specializing the stream or replacing the SDK pins. This comparison
+includes both endpoints and process startup. It excludes 9P dispatch,
+cross-process wakeups, frame preparation and display timing.
+It cannot establish a physical CPU bound.
+
+Keep the original comparison on hold. Before spending another
+hardware run, isolate the producer's dispatch and wake costs with
+a separate process on either side and the real revision 13 message
+sequence. Keep authorization, observer credit limits and control
+receipts intact. Require a reproducible workload change or evidence
+of improved measurement precision before a fresh qualification.
 
 On crunch see `~/.local/state/t331/t351-p-review-NMQuhK5V/`.
 `verify.log`, `sources.log` and `receipts.sha256` cover the physical
@@ -2384,5 +2404,5 @@ replay. `precision.log` and `phase.log` compare the windows.
 `reader.log` and `interference.log` cover the two reader experiments.
 `matched.log`, `attribute.log` and `crosscheck.log` record the release
 library hashes, instruction counts and independent arithmetic.
-See `calls.log` for the owner counts and `owner.log` for the
-failed Callgrind attempt.
+See `calls.log` for the owner counts, `owner.log` for the failed
+Callgrind attempt and `mix.log` for the paired release comparison.
