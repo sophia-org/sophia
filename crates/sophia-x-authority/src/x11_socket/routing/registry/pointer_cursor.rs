@@ -113,8 +113,44 @@ impl XServerFrontendRouteRegistry {
         let Some(wanted) = self.take_pointer_cursor_demand()? else {
             return Ok(None);
         };
+        let previous = self.pointer_cursor_demand()?.answered.map(|(_, identity)| identity);
         let sampled = self.sample_pointer_cursor(wanted, runtime)?;
-        self.settle_pointer_cursor(wanted, sampled)
+        let settled = self.settle_pointer_cursor(wanted, sampled)?;
+        if let Some(cursor) = &settled
+            && cursor.identity != 0
+            && previous != Some(cursor.identity)
+        {
+            self.notify_cursor_change(wanted, runtime)?;
+        }
+        Ok(settled)
+    }
+
+    /// XFIXES CursorNotify for a newly shown cursor, to the watchers of the
+    /// namespace whose window shows it. Serial and name are what
+    /// GetCursorImage and GetCursorName answer for the same cursor.
+    fn notify_cursor_change(
+        &self,
+        (context, local): XPointerCursorWanted,
+        runtime: &Mutex<XAuthorityRuntime>,
+    ) -> Result<(), XServerFrontendRouteError> {
+        let Some(route) = self
+            .surfaces
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .get(&context.surface)
+            .copied()
+        else {
+            return Ok(());
+        };
+        let crate::XPointerCursorChoice::Cursor(cursor) = runtime
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .pointer_cursor_at(route.namespace, route.window, local)
+        else {
+            return Ok(());
+        };
+        let name = cursor.name().map_or(0, |(atom, _)| atom);
+        self.notify_xfixes_cursor_watchers(route.namespace, cursor.identity().raw() as u32, name)
     }
 
     /// Takes the flag before anything is read. A change made while the
@@ -152,7 +188,7 @@ impl XServerFrontendRouteRegistry {
         Ok(match choice {
             crate::XPointerCursorChoice::Cursor(cursor) => (
                 cursor.identity().raw(),
-                match cursor.form() {
+                match cursor.displayed().form() {
                     crate::XCursorForm::Argb(image) => {
                         sophia_protocol::AuthorityCursorAppearance::Image(Arc::clone(image))
                     }

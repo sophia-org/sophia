@@ -61,6 +61,20 @@ pub enum XFixesRequest {
     },
     /// An XFIXES minor this server does not implement, decoded so the refusal
     /// can name it.
+    /// `SelectCursorInput`: DisplayCursor (bit 0) is the only event.
+    XfixesSelectCursorInput {
+        window: XResourceId,
+        event_mask: u32,
+    },
+    XfixesGetCursorImage,
+    /// `SetCursorName`: the name is interned as an atom when served.
+    XfixesSetCursorName {
+        cursor: XResourceId,
+        name: String,
+    },
+    XfixesGetCursorName {
+        cursor: XResourceId,
+    },
     XfixesUnimplemented {
         minor_opcode: u8,
     },

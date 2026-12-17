@@ -159,6 +159,7 @@ include!("x11_socket/routing/route_lease_outbox.rs");
 include!("x11_socket/routing/subscriptions.rs");
 include!("x11_socket/routing/input_watermark.rs");
 include!("x11_socket/routing/selection_subscriptions.rs");
+include!("x11_socket/routing/cursor_subscriptions.rs");
 include!("x11_socket/routing/keyboard.rs");
 include!("x11_socket/routing/ordered_codec.rs");
 include!("x11_socket/routing/input.rs");

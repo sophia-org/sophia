@@ -16,6 +16,10 @@ pub enum XRandrRequest {
         window: XResourceId,
         enable: u16,
     },
+    /// RANDR 1.0 `GetScreenInfo`.
+    RandrGetScreenInfo {
+        window: XResourceId,
+    },
     RandrGetScreenSizeRange {
         window: XResourceId,
     },

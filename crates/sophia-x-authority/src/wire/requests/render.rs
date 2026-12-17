@@ -87,6 +87,12 @@ pub enum XRenderRequest {
         elements: Vec<XRenderGlyphElement>,
         minor_opcode: u8,
     },
+    /// `RenderCreateAnimCursor`: cursors shown in turn, each with its delay
+    /// in milliseconds.
+    RenderCreateAnimCursor {
+        cursor: XResourceId,
+        frames: Vec<(XResourceId, u32)>,
+    },
     /// `RenderCreateCursor`: a cursor image taken from a picture.
     RenderCreateCursor {
         cursor: XResourceId,

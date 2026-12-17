@@ -11,6 +11,8 @@ use sophia_protocol::Rect;
 
 include!("client_output/replies/core_early.rs");
 include!("client_output/replies/core_late.rs");
+include!("client_output/replies/cursor.rs");
+include!("client_output/replies/display_reads.rs");
 include!("client_output/replies/glx_sync.rs");
 include!("client_output/replies/randr.rs");
 include!("client_output/replies/render_extensions.rs");
@@ -363,6 +365,15 @@ pub enum XClientEvent {
         time: XTimestamp,
         selection_time: XTimestamp,
     },
+    /// XFIXES `CursorNotify` (DisplayCursor): the shown cursor changed. Serial
+    /// and name are what `GetCursorImage` and `GetCursorName` answer.
+    XfixesCursorNotify {
+        sequence: u16,
+        window: XResourceId,
+        serial: u32,
+        time: XTimestamp,
+        name: u32,
+    },
     /// `ShapeNotify`: one of a window's shapes changed.
     ///
     /// `shaped` reports whether the kind is set at all, not whether the
@@ -467,6 +478,14 @@ pub fn encode_x_client_output(byte_order: XByteOrder, output: XClientOutput) -> 
 
 pub fn encode_x_client_reply(byte_order: XByteOrder, reply: XClientReply) -> Vec<u8> {
     let reply = match encode_core_early_reply(byte_order, reply) {
+        Ok(bytes) => return bytes,
+        Err(reply) => reply,
+    };
+    let reply = match encode_display_read_reply(byte_order, reply) {
+        Ok(bytes) => return bytes,
+        Err(reply) => reply,
+    };
+    let reply = match encode_cursor_reply(byte_order, reply) {
         Ok(bytes) => return bytes,
         Err(reply) => reply,
     };

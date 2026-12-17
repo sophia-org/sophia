@@ -62,6 +62,6 @@ fn decode_sync(
                 ),
             }))
         }
-        other => Err(XWireParseError::UnknownOpcode(other)),
+        minor => Err(refuse_minor(sync_minor_is_defined(minor), minor)),
     }
 }

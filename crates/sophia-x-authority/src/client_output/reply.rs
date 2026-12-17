@@ -228,6 +228,36 @@ pub enum XClientReply {
         extents: Rect,
         rects: Vec<Rect>,
     },
+    /// `GetCursorImage`: the pointer's root position and the cursor under
+    /// it. A cursor without pixels -- a theme name, a core bitmap -- or no
+    /// cursor at all is a 0x0 image.
+    XfixesGetCursorImage {
+        sequence: u16,
+        x: i16,
+        y: i16,
+        serial: u32,
+        image: Option<std::sync::Arc<crate::XRenderCursorImage>>,
+    },
+    /// `GetCursorName`: atom 0 and an empty name for a cursor never named.
+    /// RANDR 1.0 `GetScreenInfo`: one size, one rate, unrotated.
+    RandrGetScreenInfo {
+        sequence: u16,
+        timestamp: u32,
+        width: u16,
+        height: u16,
+        width_mm: u16,
+        height_mm: u16,
+        rate: u16,
+    },
+    /// VidMode `GetGamma`: 1.0 on every channel.
+    XF86VidModeGetGamma {
+        sequence: u16,
+    },
+    XfixesGetCursorName {
+        sequence: u16,
+        atom: u32,
+        name: String,
+    },
     XfixesQueryVersion {
         sequence: u16,
         major_version: u32,

@@ -54,6 +54,39 @@ pub enum XCursorForm {
     /// A cursor whose appearance was not kept: core bitmaps, and glyphs
     /// from any other font or pairing.
     Unsupported,
+    /// RENDER `CreateAnimCursor`: frames shown in turn. Each frame holds its
+    /// cursor, so freeing a frame's identifier leaves the animation whole. No
+    /// frame is itself animated.
+    Animated(Arc<[XAnimCursorFrame]>),
+}
+
+/// One frame of an animated cursor and how long it shows.
+#[derive(Clone, Debug)]
+pub struct XAnimCursorFrame {
+    pub cursor: Arc<XCursorObject>,
+    pub delay_ms: u32,
+}
+
+/// Frames are the same frame when they name the same cursor for the same
+/// time; a cursor's identity is never reused.
+impl PartialEq for XAnimCursorFrame {
+    fn eq(&self, other: &Self) -> bool {
+        self.cursor.identity == other.cursor.identity && self.delay_ms == other.delay_ms
+    }
+}
+
+impl Eq for XAnimCursorFrame {}
+
+/// Why an animated cursor was not made. Nothing was changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum XAnimCursorError {
+    IdInUse,
+    /// A frame names no cursor this client can reach; carries the id.
+    UnknownCursor(u32),
+    NoFrames,
+    /// A frame is itself animated, which RENDER refuses.
+    NestedAnimation,
+    OverBudget,
 }
 
 /// One cursor, shared by every holder until the last lets go.
@@ -61,6 +94,10 @@ pub enum XCursorForm {
 pub struct XCursorObject {
     identity: XCursorIdentity,
     form: XCursorForm,
+    /// XFIXES `SetCursorName`: the atom and the name it stood for when set.
+    /// The name is kept because an atom a client interned is forgotten when
+    /// the last connection closes, and the cursor can outlive that.
+    name: std::sync::Mutex<Option<(crate::XAtom, String)>>,
     accounts: [Arc<XCursorAccount>; 2],
 }
 
@@ -73,11 +110,31 @@ impl XCursorObject {
         &self.form
     }
 
+    /// The cursor whose appearance shows now. An animated cursor shows its
+    /// first frame: frames do not advance yet.
+    pub fn displayed(&self) -> &Self {
+        match &self.form {
+            XCursorForm::Animated(frames) => frames.first().map_or(self, |frame| frame.cursor.as_ref()),
+            _ => self,
+        }
+    }
+
+    /// The name XFIXES `SetCursorName` gave this cursor, if any.
+    pub fn name(&self) -> Option<(crate::XAtom, String)> {
+        self.name.lock().ok().and_then(|name| name.clone())
+    }
+
+    pub fn set_name(&self, atom: crate::XAtom, name: String) {
+        if let Ok(mut slot) = self.name.lock() {
+            *slot = Some((atom, name));
+        }
+    }
+
     /// The standard cursor font's name for this glyph, where the pair is one
     /// this authority recognises. A recognised name is a role: it says which
     /// cursor is meant, and not which pixels or colours the font would draw.
-    pub const fn standard_name(&self) -> Option<&'static str> {
-        match self.form {
+    pub fn standard_name(&self) -> Option<&'static str> {
+        match self.displayed().form {
             XCursorForm::StandardGlyph { source_char } => match source_char {
                 34 => Some("crosshair"),
                 52 => Some("fleur"),
@@ -89,14 +146,15 @@ impl XCursorObject {
                 152 => Some("xterm"),
                 _ => None,
             },
-            XCursorForm::Argb(_) | XCursorForm::Unsupported => None,
+            XCursorForm::Argb(_) | XCursorForm::Unsupported | XCursorForm::Animated(_) => None,
         }
     }
 
     fn image_bytes(form: &XCursorForm) -> usize {
         match form {
             XCursorForm::Argb(image) => image.premultiplied_bgra.len(),
-            XCursorForm::StandardGlyph { .. } | XCursorForm::Unsupported => 0,
+            // Each frame is charged as the cursor it is.
+            XCursorForm::StandardGlyph { .. } | XCursorForm::Unsupported | XCursorForm::Animated(_) => 0,
         }
     }
 }
@@ -164,6 +222,7 @@ impl XAuthorityRuntime {
             Arc::new(XCursorObject {
                 identity: XCursorIdentity(identity),
                 form,
+                name: std::sync::Mutex::new(None),
                 accounts,
             }),
         );
@@ -202,6 +261,47 @@ impl XAuthorityRuntime {
             XCursorForm::Unsupported
         };
         self.insert_cursor(namespace, cursor, generation, form)
+    }
+
+    /// RENDER `CreateAnimCursor`, refused in Xorg's order: the identifier,
+    /// then each frame, then an empty list, then a frame that is animated.
+    pub fn create_anim_cursor(
+        &mut self,
+        namespace: NamespaceId,
+        cursor: crate::XResourceId,
+        frames: &[(crate::XResourceId, u32)],
+        generation: u64,
+    ) -> Result<(), XAnimCursorError> {
+        if self.resource_id_in_use(cursor) {
+            return Err(XAnimCursorError::IdInUse);
+        }
+        let frames = frames
+            .iter()
+            .map(|&(frame, delay_ms)| {
+                self.cursor_object(namespace, frame)
+                    .map(|object| XAnimCursorFrame {
+                        cursor: Arc::clone(object),
+                        delay_ms,
+                    })
+                    .ok_or(XAnimCursorError::UnknownCursor(
+                        u32::try_from(frame.local.raw()).unwrap_or(0),
+                    ))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if frames.is_empty() {
+            return Err(XAnimCursorError::NoFrames);
+        }
+        if frames
+            .iter()
+            .any(|frame| matches!(frame.cursor.form, XCursorForm::Animated(_)))
+        {
+            return Err(XAnimCursorError::NestedAnimation);
+        }
+        self.insert_cursor(namespace, cursor, generation, XCursorForm::Animated(frames.into()))
+            .map_err(|error| match error {
+                XCursorCreateError::Access(_) => XAnimCursorError::IdInUse,
+                XCursorCreateError::OverBudget => XAnimCursorError::OverBudget,
+            })
     }
 
     /// Forget a namespace's account once nothing of it is held.

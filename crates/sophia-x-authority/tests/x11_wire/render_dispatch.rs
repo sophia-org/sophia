@@ -170,9 +170,9 @@ fn render_refusals_split_between_not_offered_and_not_that_version() {
     // Within the advertised 0.4: the never-implemented five, the declined
     // trapezoid family, and the base requests still to be implemented.
     // Within the advertised 0.10 and not implemented: the five no server
-    // ever wrote, plus indexed-visual palettes, animated cursors and
-    // AddTraps -- declined by name rather than by silence.
-    for minor in [2, 3, 9, 14, 15, 21, 31, 32] {
+    // ever wrote, plus indexed-visual palettes and AddTraps -- declined by
+    // name rather than by silence. Animated cursors are served (t353).
+    for minor in [2, 3, 9, 14, 15, 21, 32] {
         let (code, named) = refusal_for(minor);
         assert_eq!(code, XErrorCode::BadImplementation, "minor {minor}");
         assert_eq!(named, u16::from(minor));

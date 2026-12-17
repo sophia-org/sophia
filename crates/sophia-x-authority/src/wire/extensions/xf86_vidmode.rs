@@ -32,6 +32,12 @@ fn decode_xf86_vidmode(
                 minor: context.byte_order.u16(&bytes[6..8]),
             }))
         }
+        X_XF86_VIDMODE_GET_GAMMA_MINOR_OPCODE => {
+            require_exact_len(X_XF86_VIDMODE_MAJOR_OPCODE, 32, bytes.len())?;
+            Ok(XWireRequest::Extension(crate::XExtensionRequest::XF86VidModeGetGamma {
+                screen: context.byte_order.u16(&bytes[4..6]),
+            }))
+        }
         // Decoded so the refusal can name the request. The alternative is a
         // parse rejection, which tells a client only that the extension
         // exists and says nothing about which of its twenty requests it may

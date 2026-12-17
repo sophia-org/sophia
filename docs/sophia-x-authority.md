@@ -681,13 +681,19 @@ explicit and evidence-driven:
 - GTK3 promotion requires classic-shared and confined QEMU sessions proving
   virtio text, a presented cursor, pointer selection, resize redraw, normal
   exit, and clean native teardown.
-- XFixes selection notifications and complete client-selected cursor-image
-  presentation are not yet general contracts. Existing selection-input, region,
-  and cursor request handling covers only retained probes.
+- XFixes selection notifications are delivered (t063). Complete
+  client-selected cursor-image presentation is not yet a general contract:
+  RENDER animated cursors, XFixes cursor names, `GetCursorImage` and
+  `SelectCursorInput` with CursorNotify are served (t353). An animated cursor
+  shows its first frame; frames do not yet advance. CursorNotify goes only to
+  watchers in the namespace whose window shows the new cursor.
 - Large selection transfers through `INCR` and full Xdnd execution remain
   deferred behind the bounded clipboard reference flow.
-- Render is not advertised. Sync advertises only version negotiation and the
-  DRI3-fence teardown used by Mesa. GLX advertises only the captured
+- Render is advertised at 0.10; the requests within it that are not
+  implemented are declined by name, as the compatibility matrix lists. Sync
+  advertises 3.1 but serves only version negotiation, client counters, and the
+  DRI3-fence teardown used by Mesa; its other requests answer
+  `BadImplementation` (t352), and the rest of 3.1 is t357. GLX advertises only the captured
   direct-Mesa bootstrap needed by current clients: GLVND vendor selection,
   deterministic depth-capable visuals/FBConfigs, legacy and modern direct
   context lifecycle, direct MakeCurrent, GLX windows, and drawable attributes.

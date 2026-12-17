@@ -1500,6 +1500,10 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     // Ownership changes carry the cause with them, so the
                     // subtype a watcher receives comes from the request that
                     // caused it rather than from comparing before and after.
+                    let xfixes_cursor_input = match &request {
+                        crate::XWireRequest::Xfixes(crate::XFixesRequest::XfixesSelectCursorInput { window, event_mask }) => Some((*window, *event_mask)),
+                        _ => None,
+                    };
                     let selection_owner_change = match &request {
                         crate::XWireRequest::Authority(packet) => match &packet.kind {
                             crate::XAuthorityRequestKind::SetSelectionOwner {
@@ -2504,6 +2508,14 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                                     ))
                                 })?;
                         }
+                        if let Some((window, mask)) = xfixes_cursor_input
+                            && let Some(routing) = protocol_routing.as_ref()
+                            && !output.outputs.iter().any(|entry| matches!(entry, crate::XClientOutput::Error(_)))
+                        {
+                            routing.select_xfixes_cursor_input(client, namespace, window, mask).map_err(|error| {
+                                X11SetupSocketError::new(format!("failed to update XFixes cursor subscription: {error}"))
+                            })?;
+                        }
                         if let Some((window, mask)) = randr_selection
                             && let Some(routing) = protocol_routing.as_ref()
                         {
@@ -2931,7 +2943,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     )
                 }
                 Err(error) => {
-                    parse_failed = true;
+                    // A declined minor decoded cleanly; only a malformed
+                    // request counts as a parse rejection.
+                    parse_failed = !matches!(error, crate::XWireParseError::UnimplementedMinor(_));
                     (
                         dispatch_x11_parse_error(dispatch_context, request_minor_code, error),
                         Vec::new(),

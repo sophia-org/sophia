@@ -101,6 +101,7 @@ struct PrivateCleanupRecord {
     /// selection through different windows, so the window is part of the key
     /// rather than a value that the next subscription overwrites.
     xfixes_selection_subscriptions: XFixesSelectionSubscriptions,
+    xfixes_cursor_subscriptions: XFixesCursorSubscriptions,
     present_subscriptions:
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XPresentSubscription>>>,
     pending_presentations: Arc<XPendingPresentRegistry>,
@@ -172,6 +173,7 @@ impl PrivateCleanupRecord {
             core_event_subscriptions: registry.core_event_subscriptions.clone(),
             randr_subscriptions: registry.randr_subscriptions.clone(),
             xfixes_selection_subscriptions: registry.xfixes_selection_subscriptions.clone(),
+            xfixes_cursor_subscriptions: registry.xfixes_cursor_subscriptions.clone(),
             present_subscriptions: registry.present_subscriptions.clone(),
             pending_presentations: registry.pending_presentations.clone(),
             frozen_input: registry.frozen_input.clone(),
@@ -561,6 +563,11 @@ impl PrivateCleanupRecord {
         // client's selections to whoever takes the id next.
         if let Ok(mut subscriptions) = self.xfixes_selection_subscriptions.lock() {
             subscriptions.retain(|(client, _, _), _| *client != self.client);
+        } else {
+            established = false;
+        }
+        if let Ok(mut subscriptions) = self.xfixes_cursor_subscriptions.lock() {
+            subscriptions.retain(|(client, _), _| *client != self.client);
         } else {
             established = false;
         }

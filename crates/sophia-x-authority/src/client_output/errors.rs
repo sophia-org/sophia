@@ -113,6 +113,7 @@ pub fn x_error_from_wire_parse(
         | XWireParseError::TrailingBytes(_)
         | XWireParseError::BeyondMaximumLength { .. } => (XErrorCode::BadLength, 0),
         XWireParseError::UnknownOpcode(_) => (XErrorCode::BadRequest, 0),
+        XWireParseError::UnimplementedMinor(_) => (XErrorCode::BadImplementation, 0),
         XWireParseError::InvalidPropertyMode(value)
         | XWireParseError::InvalidPropertyFormat(value)
         | XWireParseError::InvalidEventType(value) => (XErrorCode::BadValue, u32::from(*value)),

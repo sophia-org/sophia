@@ -54,6 +54,17 @@ fn decode_x_keyboard(
                 device_spec: context.byte_order.u16(&bytes[4..6]),
             }))
         }
+        X_KEYBOARD_BELL_MINOR_OPCODE => {
+            require_exact_len(X_KEYBOARD_MAJOR_OPCODE, 28, bytes.len())?;
+            Ok(XWireRequest::Xkb(crate::XkbRequest::XkbBell {
+                device_spec: context.byte_order.u16(&bytes[4..6]),
+                bell_class: context.byte_order.u16(&bytes[6..8]),
+                percent: bytes[10] as i8,
+                force_sound: bytes[11] != 0,
+                event_only: bytes[12] != 0,
+                window: XResourceId::new(u64::from(context.byte_order.u32(&bytes[24..28])), 1),
+            }))
+        }
         X_KEYBOARD_GET_STATE_MINOR_OPCODE => {
             require_exact_len(X_KEYBOARD_MAJOR_OPCODE, 8, bytes.len())?;
             Ok(XWireRequest::Xkb(crate::XkbRequest::XkbGetState))
@@ -115,7 +126,7 @@ fn decode_x_keyboard(
                 value: context.byte_order.u32(&bytes[12..16]),
             }))
         }
-        _ => Err(XWireParseError::UnknownOpcode(bytes[0])),
+        minor => Err(refuse_minor(keyboard_minor_is_defined(minor), minor)),
     }
 }
 

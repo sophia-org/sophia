@@ -230,6 +230,33 @@ fn decode_render(
                 minor_opcode: minor,
             }))
         }
+        X_RENDER_CREATE_ANIM_CURSOR_MINOR_OPCODE => {
+            // A frame is a cursor and a delay; a body that ends inside one is
+            // the odd request length Xorg answers with BadLength.
+            require_len(X_RENDER_MAJOR_OPCODE, 8, bytes.len())?;
+            if !(bytes.len() - 8).is_multiple_of(8) {
+                return Err(XWireParseError::InvalidLength {
+                    opcode: X_RENDER_MAJOR_OPCODE,
+                    expected_at_least: 8,
+                    actual: bytes.len(),
+                });
+            }
+            let cursor = context.byte_order.u32(&bytes[4..8]);
+            context.validate_new_resource_id(cursor)?;
+            let frames = bytes[8..]
+                .chunks_exact(8)
+                .map(|frame| {
+                    (
+                        XResourceId::new(u64::from(context.byte_order.u32(&frame[0..4])), 1),
+                        context.byte_order.u32(&frame[4..8]),
+                    )
+                })
+                .collect();
+            Ok(XWireRequest::Render(crate::XRenderRequest::RenderCreateAnimCursor {
+                cursor: XResourceId::new(u64::from(cursor), 1),
+                frames,
+            }))
+        }
         X_RENDER_CREATE_CURSOR_MINOR_OPCODE => {
             require_exact_len(X_RENDER_MAJOR_OPCODE, 16, bytes.len())?;
             let cursor = context.byte_order.u32(&bytes[4..8]);
