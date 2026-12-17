@@ -11,7 +11,8 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[deferred event read](#deferred-event-read-december-17).
+[deferred event read](#deferred-event-read-december-17). After a reboot
+on crunch, [check the saved inputs](#resuming-on-crunch) before building.
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -3117,3 +3118,26 @@ timing reader expected syscall entries. `timing.py` checks the original
 return traces without rerunning any arm. See `design.txt`, `checks.log`
 and `audit.log`. All ten physical and observer hashes matched.
 `SHA256SUMS` covers 319 files.
+
+## Resuming on crunch
+
+From `~/dev/sophia` on `feature/t350-local-transport`, read the
+[current resumption](#current-resumption) and run the following checks.
+The last experiment is recorded in `197f5ee4e`. The manifests and
+experimental patches live under `~/.local/state` on crunch.
+
+```sh
+cargo-slot sophia cargo xtask context task t351
+(cd ~/.local/state/t331/t351-sends-dheZu1mf && sha256sum --quiet -c SHA256SUMS)
+(cd ~/.local/state/sophia/development-evidence/t351-adopt-jVMlwWmG && sha256sum -c pair.sha256 binaries.sha256)
+(cd ~/.local/state/sophia/development-evidence/t351-journal-qLlZmBfG && sha256sum -c guest-inputs.sha256 hardware.sha256 peer.sha256)
+```
+
+Both imported SDKs use `feature/t350-transport` in their own repositories.
+The separate Rust wait fix is `fix/t351-journal-wait` at `9a4a8e7`.
+The producer fixture uses `test/t351-panel-peer-lifetime` at `07b5fc3`.
+Keep the trial patches off those branches. Build experiments in isolation
+to preserve the release slots. If the control is missing, see the
+[verified restoration](#armed-notification-trial-december-17). Recheck
+the hashes before comparing. Start with device-free wait tests. The
+completed physical attempts remain part of the record.
