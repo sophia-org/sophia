@@ -113,10 +113,17 @@ fn run_x_authority_external_probe_smoke(
                 }
                 for output in &trace.result.outputs {
                     if let XClientOutput::Error(error) = output {
-                        if error.code == sophia_x_authority::XErrorCode::BadWindow
-                            && error.resource_id == 0
+                        // GTK3 hands the XSETTINGS owner it found, None, to
+                        // its foreign-window lookup under an error trap. Each
+                        // request answers None with its own error: GetGeometry
+                        // takes a drawable, so it is BadDrawable, not BadWindow.
+                        if error.resource_id == 0
                             && error.minor_code == 0
-                            && matches!(error.major_code, 3 | 14)
+                            && matches!(
+                                (error.major_code, error.code),
+                                (3, sophia_x_authority::XErrorCode::BadWindow)
+                                    | (14, sophia_x_authority::XErrorCode::BadDrawable)
+                            )
                         {
                             continue;
                         }

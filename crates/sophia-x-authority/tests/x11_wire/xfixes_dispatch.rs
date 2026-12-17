@@ -687,6 +687,8 @@ fn every_xfixes_minor_is_answered_rather_than_escaping_dispatch() {
         (X_XFIXES_CREATE_REGION_FROM_GC_MINOR_OPCODE, 12),
         (X_XFIXES_CREATE_REGION_FROM_PICTURE_MINOR_OPCODE, 12),
         (X_XFIXES_EXPAND_REGION_MINOR_OPCODE, 20),
+        (X_XFIXES_SET_CURSOR_NAME_MINOR_OPCODE, 12),
+        (X_XFIXES_GET_CURSOR_NAME_MINOR_OPCODE, 8),
     ];
 
     for minor in 0..=X_XFIXES_LAST_MINOR_OPCODE {

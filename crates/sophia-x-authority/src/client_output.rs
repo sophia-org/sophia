@@ -11,6 +11,7 @@ use sophia_protocol::Rect;
 
 include!("client_output/replies/core_early.rs");
 include!("client_output/replies/core_late.rs");
+include!("client_output/replies/cursor.rs");
 include!("client_output/replies/glx_sync.rs");
 include!("client_output/replies/randr.rs");
 include!("client_output/replies/render_extensions.rs");
@@ -467,6 +468,10 @@ pub fn encode_x_client_output(byte_order: XByteOrder, output: XClientOutput) -> 
 
 pub fn encode_x_client_reply(byte_order: XByteOrder, reply: XClientReply) -> Vec<u8> {
     let reply = match encode_core_early_reply(byte_order, reply) {
+        Ok(bytes) => return bytes,
+        Err(reply) => reply,
+    };
+    let reply = match encode_cursor_reply(byte_order, reply) {
         Ok(bytes) => return bytes,
         Err(reply) => reply,
     };

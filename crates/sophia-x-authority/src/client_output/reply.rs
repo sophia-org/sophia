@@ -228,6 +228,12 @@ pub enum XClientReply {
         extents: Rect,
         rects: Vec<Rect>,
     },
+    /// `GetCursorName`: atom 0 and an empty name for a cursor never named.
+    XfixesGetCursorName {
+        sequence: u16,
+        atom: u32,
+        name: String,
+    },
     XfixesQueryVersion {
         sequence: u16,
         major_version: u32,

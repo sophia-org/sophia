@@ -210,6 +210,30 @@ fn decode_xfixes(
                 bottom: context.byte_order.u16(&bytes[18..20]),
             }))
         }
+        X_XFIXES_SET_CURSOR_NAME_MINOR_OPCODE => {
+            // cursor, a name length, two bytes of padding, then the name
+            // padded to four.
+            require_len(X_XFIXES_MAJOR_OPCODE, 12, bytes.len())?;
+            let len = usize::from(context.byte_order.u16(&bytes[8..10]));
+            let padded = 12 + len.div_ceil(4) * 4;
+            if bytes.len() != padded {
+                return Err(XWireParseError::InvalidLength {
+                    opcode: X_XFIXES_MAJOR_OPCODE,
+                    expected_at_least: padded,
+                    actual: bytes.len(),
+                });
+            }
+            Ok(XWireRequest::Xfixes(crate::XFixesRequest::XfixesSetCursorName {
+                cursor: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
+                name: String::from_utf8_lossy(&bytes[12..12 + len]).into_owned(),
+            }))
+        }
+        X_XFIXES_GET_CURSOR_NAME_MINOR_OPCODE => {
+            require_exact_len(X_XFIXES_MAJOR_OPCODE, 8, bytes.len())?;
+            Ok(XWireRequest::Xfixes(crate::XFixesRequest::XfixesGetCursorName {
+                cursor: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
+            }))
+        }
         // Decoded so the refusal names the request. XFIXES answers version
         // 6.0 and does not implement every minor behind it; a parse rejection
         // would tell a client only that the extension exists, which is the

@@ -152,7 +152,7 @@ impl XServerFrontendRouteRegistry {
         Ok(match choice {
             crate::XPointerCursorChoice::Cursor(cursor) => (
                 cursor.identity().raw(),
-                match cursor.form() {
+                match cursor.displayed().form() {
                     crate::XCursorForm::Argb(image) => {
                         sophia_protocol::AuthorityCursorAppearance::Image(Arc::clone(image))
                     }

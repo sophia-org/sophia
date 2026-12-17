@@ -519,9 +519,11 @@ impl XAuthorityRuntime {
         &self,
         cursor: crate::XResourceId,
     ) -> Option<&XRenderCursorImage> {
-        match self.cursors.get(&cursor)?.form() {
+        match self.cursors.get(&cursor)?.displayed().form() {
             XCursorForm::Argb(image) => Some(image.as_ref()),
-            XCursorForm::StandardGlyph { .. } | XCursorForm::Unsupported => None,
+            XCursorForm::StandardGlyph { .. }
+            | XCursorForm::Unsupported
+            | XCursorForm::Animated(_) => None,
         }
     }
 }
