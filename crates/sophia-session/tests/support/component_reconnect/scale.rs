@@ -1,50 +1,154 @@
 use super::*;
 
+fn panel_heads() -> [HeadlessOutput; 2] {
+    [
+        output(),
+        HeadlessOutput {
+            id: OutputId::from_raw(2),
+            ..output()
+        },
+    ]
+}
+
+fn allocate(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    heads: &[HeadlessOutput],
+    req: &ContentAllocationRequest,
+) -> ContentAllocationResult {
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, peer, ShellContentRecord::AllocationRequest(req.clone()))
+        })
+        .unwrap();
+    h.service_on(heads);
+    let record = h
+        .owner
+        .with_service(key, |_, t| wire::read(t, peer).1)
+        .unwrap();
+    let ShellContentRecord::AllocationResult(result) = record else {
+        panic!("allocation result")
+    };
+    assert_eq!(
+        (result.grant, result.output, result.allocation_request_id),
+        (key.grant, req.output, req.allocation_request_id)
+    );
+    result
+}
+
+fn release_left(
+    h: &mut Harness,
+    key: ComponentConnectionKey,
+    peer: &mut ShellConnection,
+    heads: &[HeadlessOutput],
+    prior: ContentAllocationId,
+) {
+    let request = ContentAllocationRequest {
+        allocation_request_id: 3,
+        operation: 3,
+        prior,
+        desired_width: 0,
+        ..wire::panel_request(key.grant, OUTPUT, 0)
+    };
+    let released = allocate(h, key, peer, heads, &request);
+    assert_eq!((released.status, released.allocation), (3, prior));
+}
+
 #[test]
 fn scale_replacement_cannot_reuse_a_submitted_or_displayed_panel_grant() {
     for displayed in [false, true] {
-        let mut h = Harness::new();
-        let (key, mut peer, _pin) = h.connect(0);
-        let (launcher, _neighbor) = wire::connect(&mut h.owner, 1);
-        h.candidate(key, &mut peer, 1);
-        h.backend.simulate_submit(output().id);
-        if displayed {
-            h.complete(key, &mut peer, 1);
-        }
-        let heads = [HeadlessOutput {
-            scale: 2,
-            ..output()
-        }];
-        h.service_on(&heads);
-        assert_eq!(
-            h.owner.phase(key).unwrap(),
-            ComponentConnectionPhase::Revoked
-        );
-        h.owner.with_service(launcher, |_, _| ()).unwrap();
-        let (fresh, mut peer) = wire::connect(&mut h.owner, 0);
-        assert_ne!(fresh.grant, key.grant);
-        h.service_on(&heads);
-        h.owner
-            .with_service(fresh, |_, t| {
-                let (_, ShellContentRecord::OutputFacts(facts)) = wire::read(t, &mut peer) else {
-                    panic!("replacement facts")
-                };
+        for (release, remove) in [(false, false), (true, false), (true, true)] {
+            let mut h = Harness::new();
+            let mut heads = panel_heads();
+            let right = ContentOutputId { id: 2, ..OUTPUT };
+            h.backend = SessionContentFixture::new(&heads).unwrap();
+            let (key, mut peer) = wire::connect(&mut h.owner, 0);
+            let (launcher, neighbor) = wire::connect(&mut h.owner, 1);
+            h.owner
+                .with_service(key, |_, t| {
+                    wire::allocate_outputs(t, &mut peer, 1, &[OUTPUT, right])
+                })
+                .unwrap();
+            let left_pixels = h.submit_panel(key, &mut peer, &heads, OUTPUT, 1, 1);
+            let right_pixels = h.submit_panel(key, &mut peer, &heads, right, 2, 1);
+            if displayed {
+                h.complete(key, &mut peer, 1);
+                h.issue_current(key, &mut peer);
+            }
+            if release {
+                release_left(&mut h, key, &mut peer, &heads, ALLOCATION);
+            }
+            heads[0].scale = 2;
+            h.service_on(if remove { &heads[1..] } else { &heads });
+            assert_eq!(
+                h.owner.phase(key).unwrap(),
+                ComponentConnectionPhase::Revoked
+            );
+            h.owner.with_service(launcher, |_, _| ()).unwrap();
+            drop(peer);
+            let (fresh, mut peer) = wire::connect(&mut h.owner, 0);
+            assert_ne!(fresh.grant, key.grant);
+            h.service_on(&heads);
+            h.owner
+                .with_service(fresh, |_, t| {
+                    let (_, ShellContentRecord::OutputFacts(facts)) = wire::read(t, &mut peer)
+                    else {
+                        panic!("replacement facts")
+                    };
+                    assert_eq!(
+                        (facts.grant, facts.outputs[0].scale_numerator),
+                        (fresh.grant, 2)
+                    );
+                })
+                .unwrap();
+            if !displayed {
+                h.backend.simulate_completion(output().id);
+            }
+            h.backend.simulate_completion(heads[1].id);
+            h.service_on(&heads);
+            assert!(h.owner.with_service(key, |_, _| ()).is_err());
+            let bands = h.owner.work_area_bands();
+            if displayed && !remove {
+                assert_eq!(bands.len(), 1);
+                assert_eq!((bands[0].span.end, bands[0].depth), (32, 1));
+            } else {
+                assert!(bands.is_empty());
+            }
+            let projections = h.backend.runtime().input_projections();
+            assert_eq!(projections.len(), 2);
+            for head in projections {
+                let target = head.content[0].targets[0].clone();
                 assert_eq!(
-                    (facts.grant, facts.outputs[0].scale_numerator),
-                    (fresh.grant, 2)
+                    component_service::issue_component_activation(
+                        &mut h.owner,
+                        target,
+                        h.backend.runtime(),
+                        &mut h.catalog,
+                    )
+                    .unwrap(),
+                    None
                 );
-            })
-            .unwrap();
-        if !displayed {
-            h.backend.simulate_completion(output().id);
-        }
-        assert!(h.owner.with_service(key, |_, _| ()).is_err());
-        let bands = h.owner.work_area_bands();
-        if displayed {
-            assert_eq!(bands.len(), 1);
-            assert_eq!((bands[0].span.end, bands[0].depth), (32, 1));
-        } else {
-            assert!(bands.is_empty());
+            }
+            h.owner.request_shutdown().unwrap();
+            h.owner
+                .settle_revocations(Some(h.backend.runtime_mut()))
+                .unwrap();
+            drop((peer, neighbor));
+            h.backend.teardown();
+            let backend =
+                std::mem::replace(&mut h.backend, SessionContentFixture::new(&heads).unwrap());
+            let (settled, accounting) = h
+                .owner
+                .finish_after_backend_drop(backend)
+                .unwrap_or_else(|_| panic!("final fixture owner transfer"));
+            assert_eq!(settled, 1 + usize::from(!displayed));
+            assert_eq!(accounting.active_epochs, 0);
+            assert_eq!(accounting.memory.backing, 8);
+            drop(left_pixels);
+            assert_eq!(h.owner.collect().memory.backing, 4);
+            drop(right_pixels);
+            assert!(h.owner.collect().quiescent());
         }
     }
 }
@@ -61,13 +165,7 @@ fn scale_replacement_invalidates_only_the_unused_allocation() {
 
 fn scale_replacement(release: bool) {
     let mut h = Harness::new();
-    let mut heads = [
-        output(),
-        HeadlessOutput {
-            id: OutputId::from_raw(2),
-            ..output()
-        },
-    ];
+    let mut heads = panel_heads();
     let right = ContentOutputId { id: 2, ..OUTPUT };
     h.backend = SessionContentFixture::new(&heads).unwrap();
     let (key, mut peer) = wire::connect(&mut h.owner, 0);
@@ -81,43 +179,18 @@ fn scale_replacement(release: bool) {
         panic!("initial output facts")
     };
     let mut request = wire::panel_request(key.grant, OUTPUT, 1);
-    let allocate = |h: &mut Harness,
-                    peer: &mut ShellConnection,
-                    heads: &[HeadlessOutput],
-                    req: &ContentAllocationRequest| {
-        h.owner
-            .with_service(key, |_, t| {
-                wire::send(t, peer, ShellContentRecord::AllocationRequest(req.clone()))
-            })
-            .unwrap();
-        h.service_on(heads);
-        let ShellContentRecord::AllocationResult(result) = read(h, peer) else {
-            panic!("allocation result")
-        };
-        assert_eq!(
-            (result.grant, result.output, result.allocation_request_id),
-            (key.grant, req.output, req.allocation_request_id)
-        );
-        result
-    };
-    let old = allocate(&mut h, &mut peer, &heads, &request);
+    let old = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(old.status, 1);
     request.output = right;
     request.allocation_request_id = 2;
-    let slow = allocate(&mut h, &mut peer, &heads, &request);
+    let slow = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(slow.status, 1);
     let _right_pixels = h.submit_panel(key, &mut peer, &heads, right, 1, initial.facts_generation);
 
     // The right submission stays with the backend throughout the left scale change.
     request.output = OUTPUT;
     if release {
-        request.allocation_request_id = 3;
-        request.operation = 3;
-        request.prior = old.allocation;
-        request.desired_width = 0;
-        request.desired_height = 0;
-        let released = allocate(&mut h, &mut peer, &heads, &request);
-        assert_eq!((released.status, released.allocation), (3, old.allocation));
+        release_left(&mut h, key, &mut peer, &heads, old.allocation);
     }
     heads[0].scale = 2;
     h.service_on(&heads);
@@ -154,7 +227,7 @@ fn scale_replacement(release: bool) {
     request.prior = ContentAllocationId::default();
     request.desired_width = left.local_width;
     request.desired_height = 1;
-    let fresh = allocate(&mut h, &mut peer, &heads, &request);
+    let fresh = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(fresh.status, 1);
     assert_ne!(fresh.allocation, old.allocation);
     assert_eq!(fresh.scale_generation, left.scale_generation);
@@ -163,7 +236,7 @@ fn scale_replacement(release: bool) {
     request.allocation_request_id = 5;
     request.prior = fresh.allocation;
     request.desired_height = 2;
-    let resized = allocate(&mut h, &mut peer, &heads, &request);
+    let resized = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(resized.status, 1);
     assert_eq!(resized.allocation.id, fresh.allocation.id);
     assert!(resized.allocation.generation > fresh.allocation.generation);

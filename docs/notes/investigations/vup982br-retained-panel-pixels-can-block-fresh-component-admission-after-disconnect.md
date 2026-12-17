@@ -9,15 +9,39 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-Session now [changes scale on one output](#scale-and-allocation-replacement-december-17)
-while another has a submission in flight. It can keep the grant when the
-changed panel has yet to submit or present. A held allocation with submitted
-or displayed work still forces a fresh grant. The
-[reservation regression](#per-output-reservations-december-17) covers the
-handover. Next for
+Session now [retires submitted and displayed frames](#release-before-feedback-december-17)
+when their output changes or disappears, even after the peer releases the
+allocation. It can still [change scale on an idle panel](#scale-and-allocation-replacement-december-17)
+while another output is busy. Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-exercise scale changes during a pending submission with delayed feedback
-and verify retirement, input cancellation and release on both outputs.
+check whether a delayed request can reach a returned output under a
+surviving grant.
+
+## Release before feedback, December 17
+
+At `804b17ebe`, a panel could release its allocation after submission.
+The transport then had no allocation to retire at a scale change, so the
+grant survived with the old frame still pending in Session. Session now
+checks its own pending and displayed frames before publishing new facts.
+If their output changes or disappears, the component owner retires that
+grant through the existing allocation loss path. A retained reservation
+can survive a scale change, but disappears on removal.
+
+The [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+submits sealed images on both outputs. The left frame is either waiting
+for feedback or already displayed. The peer keeps or releases its
+allocation before a scale change. Two more cases remove the released
+output and bring it back before the old completions. The launcher stays
+connected and a fresh panel receives the new scale. Neither old target
+can issue an action. Backend teardown settles exactly one undeliverable
+result per outstanding submission. The two leases retain eight bytes
+in total, then four after the first release. The second release clears
+all outstanding charges.
+
+Evidence on crunch is in `~/.local/state/t331/t100-retirement-fu3Jvp8J/`.
+`before.log` records the surviving grant. `native.log` records 91 passes
+and three ignored tests. The fixture supplies authentication and native
+submission and simulates completion. Physical hotplug remains unverified.
 
 ## Scale and allocation replacement, December 17
 

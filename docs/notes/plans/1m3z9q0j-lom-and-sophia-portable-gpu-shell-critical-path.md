@@ -416,6 +416,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [release before feedback regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#release-before-feedback-december-17)
+covers grant retirement after voluntary release, late completions on both
+outputs, stale input and final byte accounting.
+
 The [December 17 scale regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#scale-and-allocation-replacement-december-17)
 covers release or invalidation before a scale change, independent feedback
 and input, and fresh grants for submitted or displayed panels.

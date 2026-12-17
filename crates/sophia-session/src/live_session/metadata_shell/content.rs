@@ -518,13 +518,25 @@ impl LiveContentSession {
         let grant = transport
             .content_grant()
             .ok_or(ShellTransportError::WrongContentGrant)?;
-        // Announce loss before the new facts. Submitted or displayed work still
-        // needs the normal grant retirement path, as do launcher openings.
+        // A peer can release the allocation while Session still owns its frame.
+        for old in &self.published_facts {
+            if !facts.contains(old)
+                && (self.pending.iter().any(|p| p.output == old.output)
+                    || self
+                        .presented
+                        .get(&old.output)
+                        .is_some_and(|p| p.grant == grant))
+            {
+                return Err(ShellTransportError::ContentAllocation(
+                    sophia_runtime::ContentAllocationError::AllocationLost,
+                )
+                .into());
+            }
+        }
+        // Announce idle panel loss before publishing the new scale.
         for allocation in transport.content_allocation_snapshots() {
             let output = allocation.output;
             if allocation.role == 1
-                && !self.presented.contains_key(&output)
-                && !self.pending.iter().any(|p| p.output == output)
                 && facts.iter().any(|f| {
                     f.output == output && f.scale_generation != allocation.scale_generation
                 })
