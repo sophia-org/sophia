@@ -193,3 +193,98 @@ fn a_neighbor_or_retired_launcher_cannot_ack_the_current_opening() {
     h.owner.close(bar).unwrap();
     assert!(h.owner.collect().quiescent());
 }
+
+#[test]
+fn stalled_launcher_preserves_openings_while_bar_reads_its_own_limits() {
+    use sophia_runtime::ShellTransportError;
+
+    fn serve(h: &mut Harness, operation: impl FnOnce() + Send) {
+        std::thread::scope(|scope| {
+            let client = scope.spawn(operation);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !client.is_finished() {
+                assert!(h.owner.turn_connected().iter().all(Option::is_none));
+                assert!(
+                    Instant::now() < deadline,
+                    "component file operation stalled"
+                );
+                std::thread::yield_now();
+            }
+            client.join().unwrap();
+        });
+    }
+
+    let mut h = Harness::new();
+    let bar = h.owner.reserve_attempt(0).unwrap();
+    let mut panel = connect(&mut h, bar, false);
+    let key = h.owner.reserve_attempt(1).unwrap();
+    let mut launcher = connect(&mut h, key, true);
+    let opening = |id| NativeLauncherOpening {
+        grant: key.grant,
+        opening: id,
+        output: ContentOutputId {
+            id: 1,
+            generation: 1,
+        },
+        catalog_generation: 1,
+        state_revision: 1,
+    };
+
+    // Withhold reads until the launcher cannot reserve another opening and close.
+    let refused = h
+        .owner
+        .with_connection(key, |t| {
+            let pairs = u64::from(t.content_limits().unwrap().max_control_records) / 2;
+            assert!(pairs > 0);
+            for id in 1..=pairs {
+                let tx = TransactionId::from_raw(id);
+                t.publish_native_launcher_opening(tx, opening(id)).unwrap();
+                t.close_native_launcher(opening(id), tx, ContentReason::Timeout)
+                    .unwrap();
+            }
+            let next = pairs + 1;
+            assert_eq!(
+                t.publish_native_launcher_opening(TransactionId::from_raw(next), opening(next)),
+                Err(ShellTransportError::ContentQueueSaturated)
+            );
+            next
+        })
+        .unwrap();
+
+    serve(&mut h, || {
+        assert_eq!(
+            decode_shell_file_limits(&panel.read(6, 0)).unwrap().grant,
+            bar.grant
+        );
+        for id in 1..refused {
+            for kind in [ShellFileKind::NativeOpening, ShellFileKind::NativeClosed] {
+                let bytes = launcher.next_event();
+                let event = decode_shell_file_native_launcher_transaction(&bytes, kind).unwrap();
+                assert_eq!(event.transaction, TransactionId::from_raw(id));
+                launcher.ack(&bytes);
+            }
+        }
+        launcher.no_event();
+    });
+    h.owner
+        .with_connection(key, |t| {
+            t.publish_native_launcher_opening(TransactionId::from_raw(refused), opening(refused))
+                .unwrap();
+        })
+        .unwrap();
+    serve(&mut h, || {
+        let bytes = launcher.next_event();
+        let event =
+            decode_shell_file_native_launcher_transaction(&bytes, ShellFileKind::NativeOpening)
+                .unwrap();
+        assert_eq!(
+            event.record,
+            ShellNativeLauncherRecord::Opening(opening(refused))
+        );
+        launcher.ack(&bytes);
+        launcher.no_event();
+    });
+    h.owner.close(key).unwrap();
+    h.owner.close(bar).unwrap();
+    assert!(h.owner.collect().quiescent());
+}
