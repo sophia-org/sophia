@@ -285,7 +285,7 @@ fn dispatch_x_input_request(
                     for (target, source) in xi_event_mask.iter_mut().zip(&event_mask) {
                         *target = *source;
                     }
-                    let status = if device_id != 2
+                    let status = if !matches!(device_id, 2 | 3)
                         || validate_window_or_root_access(runtime, context.namespace, window).is_err()
                         || cursor.is_some_and(|cursor| {
                             runtime
@@ -294,6 +294,28 @@ fn dispatch_x_input_request(
                         })
                     {
                         3
+                    } else if device_id == crate::X_INPUT_MASTER_KEYBOARD_ID {
+                        // GTK3 menus grab the master keyboard beside the
+                        // pointer (t356). The decoder's `pointer_mode` is wire
+                        // byte 18, the grabbed device's own mode, which for a
+                        // keyboard is the keyboard mode.
+                        runtime
+                            .input_authority_mut()
+                            .grab_keyboard(
+                                context.namespace,
+                                crate::XActiveInputGrab {
+                                    owner: context.client_id,
+                                    window,
+                                    owner_events,
+                                    pointer_mode: keyboard_mode,
+                                    keyboard_mode: pointer_mode,
+                                    event_mask: 0,
+                                    xi_event_mask,
+                                    xi_event_mask_words: event_mask.len() as u8,
+                                    route_lease: None,
+                                },
+                            )
+                            .map_or(1, |_| 0)
                     } else {
                         runtime
                             .input_authority_mut()
@@ -316,7 +338,7 @@ fn dispatch_x_input_request(
                     };
                     XDispatchResult {
                         response: None,
-                        outputs: vec![XClientOutput::Reply(XClientReply::GrabStatus {
+                        outputs: vec![XClientOutput::Reply(XClientReply::XiGrabDevice {
                             sequence: context.sequence,
                             status,
                         })],

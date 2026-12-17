@@ -27,7 +27,7 @@ fn xi_grab_device_installs_only_the_bounded_master_pointer_mask() {
     );
     assert!(matches!(
         result.outputs.as_slice(),
-        [XClientOutput::Reply(XClientReply::GrabStatus { status: 0, .. })]
+        [XClientOutput::Reply(XClientReply::XiGrabDevice { status: 0, .. })]
     ));
     let grab = runtime
         .input_authority_mut()

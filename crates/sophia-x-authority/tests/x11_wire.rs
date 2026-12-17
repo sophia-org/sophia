@@ -118,6 +118,7 @@ include!("x11_wire/display_reads.rs");
 include!("x11_wire/xkb_kbd_by_name.rs");
 include!("x11_wire/sync_errors.rs");
 include!("x11_wire/xi_passive_grabs.rs");
+include!("x11_wire/xi_keyboard_grab.rs");
 
 #[test]
 fn present_feedback_phases_accept_copy_and_flip_order_once() {

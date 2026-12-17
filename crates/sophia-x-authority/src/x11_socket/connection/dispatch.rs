@@ -112,6 +112,11 @@ fn x11_prepare_explicit_pointer_grab(
             keyboard_mode,
             ..
         }) => (*window, *pointer_mode, *keyboard_mode, *cursor),
+        // A keyboard grab, like core GrabKeyboard, takes no pointer route.
+        crate::XWireRequest::Xi(crate::XInputRequest::XiGrabDevice {
+            device_id: crate::X_INPUT_MASTER_KEYBOARD_ID,
+            ..
+        }) => return Ok(X11ExplicitPointerGrabPreparation::Unmanaged),
         crate::XWireRequest::Xi(crate::XInputRequest::XiGrabDevice { .. }) => {
             return Ok(X11ExplicitPointerGrabPreparation::Rejected(1));
         }
@@ -2041,14 +2046,19 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                         }
                         X11ExplicitPointerGrabPreparation::Rejected(status) => {
                             runtime.begin_dispatch();
+                            let sequence = dispatch_context.sequence;
+                            // XIGrabDevice carries its status in byte 8.
+                            let reply = if matches!(
+                                request,
+                                crate::XWireRequest::Xi(crate::XInputRequest::XiGrabDevice { .. })
+                            ) {
+                                crate::XClientReply::XiGrabDevice { sequence, status }
+                            } else {
+                                crate::XClientReply::GrabStatus { sequence, status }
+                            };
                             XDispatchResult {
                                 response: None,
-                                outputs: vec![crate::XClientOutput::Reply(
-                                    crate::XClientReply::GrabStatus {
-                                        sequence: dispatch_context.sequence,
-                                        status,
-                                    },
-                                )],
+                                outputs: vec![crate::XClientOutput::Reply(reply)],
                                 metadata_candidates: Vec::new(),
                             }
                         }
@@ -2084,10 +2094,8 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     } = explicit_pointer_preparation
                     {
                         let local_admitted = output.outputs.iter().any(|output| {
-                            matches!(
-                                output,
-                                crate::XClientOutput::Reply(crate::XClientReply::GrabStatus { status: 0, .. })
-                            )
+                            matches!(output, crate::XClientOutput::Reply(reply)
+                                if reply.grab_status() == Some(0))
                         });
                         let attached = local_admitted
                             && runtime
@@ -3227,9 +3235,8 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                 };
                 if !activated || !still_owned {
                     for output in &mut output.outputs {
-                        if let crate::XClientOutput::Reply(crate::XClientReply::GrabStatus {
-                            status, ..
-                        }) = output
+                        if let crate::XClientOutput::Reply(reply) = output
+                            && let Some(status) = reply.grab_status_mut()
                         {
                             *status = 1;
                         }

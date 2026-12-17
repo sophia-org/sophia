@@ -255,6 +255,12 @@ pub enum XClientReply {
     },
     /// XI2 `XIPassiveGrabDevice`: the modifiers that were not grabbed, each
     /// with its status. Empty when every modifier was grabbed.
+    /// XI2 `XIGrabDevice`: unlike core GrabPointer, the status is byte 8
+    /// and byte 1 is the minor opcode (`xXIGrabDeviceReply`).
+    XiGrabDevice {
+        sequence: u16,
+        status: u8,
+    },
     XiPassiveGrabDevice {
         sequence: u16,
         failed: Vec<(u32, u8)>,
@@ -637,4 +643,22 @@ pub enum XClientReply {
         sequence: u16,
         colors: Vec<XColorRgb16>,
     },
+}
+
+impl XClientReply {
+    /// The status of a grab reply, core or XI2, which the connection layer
+    /// reads and may overwrite once the Session answers the grab.
+    pub fn grab_status_mut(&mut self) -> Option<&mut u8> {
+        match self {
+            Self::GrabStatus { status, .. } | Self::XiGrabDevice { status, .. } => Some(status),
+            _ => None,
+        }
+    }
+
+    pub fn grab_status(&self) -> Option<u8> {
+        match self {
+            Self::GrabStatus { status, .. } | Self::XiGrabDevice { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
 }

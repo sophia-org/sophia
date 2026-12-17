@@ -375,3 +375,40 @@ fn failed_grab_release_resolves_its_ticket_before_cleanup_and_peer_requests() {
         peer.barrier();
     }
 }
+
+/// With the Session's explicit-grab control in place, XIGrabDevice on the
+/// master keyboard (GTK3 menus, t356) takes no pointer route: it is granted
+/// with status 0 in byte 8, sends nothing to the Engine, and releases on
+/// XIUngrabDevice. It used to be refused with status 1, written in byte 1
+/// where libXi does not read it.
+#[test]
+fn xi_keyboard_grab_needs_no_pointer_route_and_answers_in_byte_8() {
+    let (grabs, engine) = x_authority_explicit_pointer_grab_bridge(NonZeroUsize::new(8).unwrap());
+    let mut f = Fixture::with_grabs(true, Some(grabs));
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let mut client = f.connect(order);
+        let top = client.window(X_SETUP_DEFAULT_ROOT, (100, 200, 320, 240));
+        f.surface(&mut client, top);
+        let mut request = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_GRAB_DEVICE_MINOR_OPCODE];
+        push_u16(&mut request, order, 8);
+        push_u32(&mut request, order, top);
+        push_u32(&mut request, order, 0);
+        push_u32(&mut request, order, 0);
+        push_u16(&mut request, order, 3);
+        request.extend_from_slice(&[1, 1, 0, 0]);
+        push_u16(&mut request, order, 2);
+        request.extend_from_slice(&0x7fc_u32.to_le_bytes());
+        request.extend_from_slice(&[0; 4]);
+        client.stream.write_all(&request).unwrap();
+        let reply = client.reply();
+        assert_eq!((reply[0], reply[1], reply[8]), (1, X_INPUT_GRAB_DEVICE_MINOR_OPCODE, 0), "{order:?}");
+        assert!(engine.try_recv().is_err(), "{order:?}: a keyboard grab asked for a pointer route");
+        let mut ungrab = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_UNGRAB_DEVICE_MINOR_OPCODE];
+        push_u16(&mut ungrab, order, 3);
+        push_u32(&mut ungrab, order, 0);
+        push_u16(&mut ungrab, order, 3);
+        push_u16(&mut ungrab, order, 0);
+        client.stream.write_all(&ungrab).unwrap();
+        client.barrier();
+    }
+}

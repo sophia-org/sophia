@@ -274,9 +274,19 @@ These are answered locally:
   This is Xorg's own answer for a detail it cannot grab.
 - **Outside the admission rule.** The traces showed no client sending
   `XIWarpPointer`, `XISetFocus` or `XIAllowEvents`, so those stay out.
-- **A gap the same traces showed.** GTK3 menus also send `XIGrabDevice` for
-  the master keyboard, which Sophia answers with status 3 (NotViewable), as it
-  does every grab except one on the master pointer.
+- **Keyboard grabs have landed too.** A `-v4` trace of GTK3 menus and popups
+  (`gtk3-menu-v4.xscope`) showed every menu grabbing device 3, the master
+  keyboard, beside the pointer, with XI2 events 2-10 selected.
+  - `XIGrabDevice` on device 3 is now a keyboard grab with that mask. Like core
+    `GrabKeyboard`, it takes no pointer route from the Session.
+  - Before, two things went wrong:
+    - The socket layer refused every grab of a device other than 2 with
+      status 1.
+    - Every `XIGrabDevice` reply used the core layout, with the status in
+      byte 1 instead of byte 8 (`xXIGrabDeviceReply`). libXi reads byte 8,
+      so it saw every grab succeed, including the refused ones.
+  - Known limit: neither core nor XI keyboard grabs send FocusIn/FocusOut with
+    mode Grab.
 
 ### t357
 

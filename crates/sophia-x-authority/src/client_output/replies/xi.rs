@@ -15,6 +15,7 @@ fn encode_x_input_reply(
             | XClientReply::XiGetProperty { .. }
             | XClientReply::XiListProperties { .. }
             | XClientReply::XiPassiveGrabDevice { .. }
+            | XClientReply::XiGrabDevice { .. }
     ) {
         return Err(reply);
     }
@@ -274,6 +275,13 @@ fn encode_x_input_reply(
                     let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
                     write_reply_header(byte_order, &mut out, sequence, 0);
                     out[1] = crate::X_INPUT_LIST_PROPERTIES_MINOR_OPCODE;
+                    out
+                }
+                XClientReply::XiGrabDevice { sequence, status } => {
+                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
+                    write_reply_header(byte_order, &mut out, sequence, 0);
+                    out[1] = crate::X_INPUT_GRAB_DEVICE_MINOR_OPCODE;
+                    out[8] = status;
                     out
                 }
                 XClientReply::XiPassiveGrabDevice { sequence, failed } => {
