@@ -165,6 +165,8 @@ fn run_with_inventory(
     }
     base = base
         .env(domain::OBSERVATION_ENV, &observation)
+        .env(domain::NODE_DEV_ENV, device.device.to_string())
+        .env(domain::NODE_INO_ENV, device.inode.to_string())
         .env(FILE_SOCKET_ENV, &socket)
         .env(
             "SOPHIA_SHELL_BAR_THICKNESS",

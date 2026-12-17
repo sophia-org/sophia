@@ -45,7 +45,7 @@ fn descriptor_observation_refuses_socket_and_missing_selected_device() {
     inspect_fds(&fixture.0, None).unwrap();
     let _socket = UnixListener::bind(fixture.0.join("socket")).unwrap();
     assert!(inspect_fds(&fixture.0, None).is_err());
-    assert!(inspect(&fixture.0, "/dev/dri/renderD128", 226, 128).is_err());
+    assert!(inspect(&fixture.0, "/dev/dri/renderD128", 226, 128, 1, 2).is_err());
 }
 
 #[test]

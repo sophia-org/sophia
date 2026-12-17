@@ -11,6 +11,8 @@ use super::super::gpu;
 
 const INVENTORY_BOUND: usize = 64;
 pub(super) const OBSERVATION_ENV: &str = "SOPHIA_GPU_PROOF_OBSERVATION_ID";
+pub(super) const NODE_DEV_ENV: &str = "SOPHIA_GPU_PROOF_NODE_DEV";
+pub(super) const NODE_INO_ENV: &str = "SOPHIA_GPU_PROOF_NODE_INO";
 
 /// This replaces the probe with the shell client, executed with exactly the
 /// proof's client arguments: its PID, namespace and grant stay intact.
@@ -37,7 +39,16 @@ pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::
     if std::env::var(gpu::GPU_RENDER_NODE_ENV).as_deref() != Ok(node.as_str()) {
         return Err("GPU proof child render path disagrees with grant".into());
     }
-    inspect(Path::new("/"), &node, major, minor)?;
+    // Bubblewrap resolves the source path after the parent's last check.
+    // A replacement node can have the same DRM major and minor.
+    inspect(
+        Path::new("/"),
+        &node,
+        major,
+        minor,
+        number(NODE_DEV_ENV)?,
+        number(NODE_INO_ENV)?,
+    )?;
     for key in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
         if std::env::var_os(key).is_some() {
             return Err("GPU proof child inherited display credentials".into());
@@ -65,7 +76,12 @@ pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::
         minor,
     );
     std::io::stdout().flush()?;
-    Err(std::process::Command::new(client).args(args).exec().into())
+    Err(std::process::Command::new(client)
+        .args(args)
+        .env_remove(NODE_DEV_ENV)
+        .env_remove(NODE_INO_ENV)
+        .exec()
+        .into())
 }
 
 fn number(key: &str) -> Result<u64, Box<dyn std::error::Error>> {
@@ -77,10 +93,19 @@ fn number(key: &str) -> Result<u64, Box<dyn std::error::Error>> {
     Ok(value)
 }
 
-fn inspect(root: &Path, node: &str, major: u32, minor: u32) -> std::io::Result<()> {
+fn inspect(
+    root: &Path,
+    node: &str,
+    major: u32,
+    minor: u32,
+    device: u64,
+    inode: u64,
+) -> std::io::Result<()> {
     let node = root.join(node.trim_start_matches('/'));
     let metadata = fs::symlink_metadata(&node)?;
     if !metadata.file_type().is_char_device()
+        || metadata.dev() != device
+        || metadata.ino() != inode
         || rustix::fs::major(metadata.rdev()) != major
         || rustix::fs::minor(metadata.rdev()) != minor
     {

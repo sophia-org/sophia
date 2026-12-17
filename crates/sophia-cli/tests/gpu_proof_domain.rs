@@ -6,7 +6,7 @@ use sophia_runtime::{
     SupervisorEvent,
 };
 use std::fs;
-use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
+use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -21,12 +21,15 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
     fs::write(
         &client,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+            "#!/bin/sh\n\
+             test -z \"${{SOPHIA_GPU_PROOF_NODE_DEV+x}}${{SOPHIA_GPU_PROOF_NODE_INO+x}}\" || set -- leaked\n\
+             printf '%s\\n' \"$@\" > '{}'\n",
             marker.display()
         ),
     )
     .unwrap();
     fs::set_permissions(&client, fs::Permissions::from_mode(0o700)).unwrap();
+    let node = fs::symlink_metadata("/dev/null").unwrap();
     for case in [
         "valid",
         "no_launch_channel",
@@ -37,6 +40,9 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
         "runtime",
         "display",
         "wrong_identity",
+        "wrong_inode",
+        "wrong_filesystem",
+        "missing_inode",
         "overflow",
         "retired_socket",
         "no_file_endpoint",
@@ -112,8 +118,18 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
                 if case == "wrong_identity" { "2" } else { "1" },
             )
             .env("SOPHIA_SHELL_GPU_DEVICE_MINOR", "3")
+            .env(
+                "SOPHIA_GPU_PROOF_NODE_DEV",
+                (node.dev() ^ u64::from(case == "wrong_filesystem")).to_string(),
+            )
             .process_group()
             .protection_domain(domain);
+        if case != "missing_inode" {
+            spec = spec.env(
+                "SOPHIA_GPU_PROOF_NODE_INO",
+                (node.ino() ^ u64::from(case == "wrong_inode")).to_string(),
+            );
+        }
         if case == "display" {
             spec = spec.env("DISPLAY", ":77");
         }
@@ -167,6 +183,8 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
         .env("SOPHIA_SHELL_GPU_RENDER_NODE", "/dev/dri/renderD3")
         .env("SOPHIA_SHELL_GPU_DEVICE_MAJOR", "1")
         .env("SOPHIA_SHELL_GPU_DEVICE_MINOR", "3")
+        .env("SOPHIA_GPU_PROOF_NODE_DEV", node.dev().to_string())
+        .env("SOPHIA_GPU_PROOF_NODE_INO", node.ino().to_string())
         .status()
         .unwrap();
     assert!(
@@ -180,6 +198,7 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
 /// An otherwise valid proof whose domain passes on exactly `inherited` of this
 /// process's standard descriptors. Returns whether its client ran.
 fn valid_proof_ran(root: &Path, inherited: &[i32]) -> bool {
+    let node = fs::symlink_metadata("/dev/null").unwrap();
     let client = root.join("client");
     let marker = root.join("executed");
     let _ = fs::remove_file(&marker);
@@ -216,6 +235,8 @@ fn valid_proof_ran(root: &Path, inherited: &[i32]) -> bool {
         .env("SOPHIA_SHELL_GPU_RENDER_NODE", "/dev/dri/renderD3")
         .env("SOPHIA_SHELL_GPU_DEVICE_MAJOR", "1")
         .env("SOPHIA_SHELL_GPU_DEVICE_MINOR", "3")
+        .env("SOPHIA_GPU_PROOF_NODE_DEV", node.dev().to_string())
+        .env("SOPHIA_GPU_PROOF_NODE_INO", node.ino().to_string())
         .env("SOPHIA_SHELL_9P_SOCKET", "/run/shell/files.sock")
         .process_group()
         .protection_domain(domain);
