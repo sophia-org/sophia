@@ -10,6 +10,7 @@ use crate::{
 
 include!("wire/constants.rs");
 include!("wire/constants_xtest.rs");
+include!("wire/constants_minor_tiers.rs");
 include!("wire/core/color_cursor.rs");
 include!("wire/core/drawing.rs");
 include!("wire/core/discovery.rs");
@@ -143,6 +144,9 @@ pub enum XWireParseError {
         units: u32,
     },
     UnknownOpcode(u8),
+    /// A minor the advertised version defines but this server does not
+    /// implement; it answers BadImplementation rather than BadRequest.
+    UnimplementedMinor(u8),
     InvalidPropertyMode(u8),
     InvalidPropertyFormat(u8),
     InvalidEventType(u8),

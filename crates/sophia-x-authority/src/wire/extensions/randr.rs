@@ -170,6 +170,6 @@ fn decode_randr(
                 get_active: bytes[8] != 0,
             }))
         }
-        _ => Err(XWireParseError::UnknownOpcode(bytes[0])),
+        minor => Err(refuse_minor(randr_minor_is_defined(minor), minor)),
     }
 }

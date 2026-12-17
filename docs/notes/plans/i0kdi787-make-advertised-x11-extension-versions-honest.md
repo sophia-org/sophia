@@ -1,0 +1,183 @@
+---
+id: i0kdi787
+date: 2026-12-17
+kind: plan
+tags: [plan, x11]
+---
+# Make advertised X11 extension versions honest
+
+## Scope and exit
+
+A static comparison on 2026-12-17 checked the X authority's decoders against
+the xcb-proto request tables and against yserver (`joske/yserver` fd11ae2a).
+All 120 core requests decode. Several extensions, however, advertise a version
+whose requests the authority then refuses. A client believes the version it is
+told, so each refusal becomes an X error. GTK ends the process on any X error
+it did not trap.
+
+The exit has two parts:
+
+- Every request inside an advertised version is answered in one of four ways:
+  served, declined with BadImplementation, refused as Xorg would refuse a
+  policy denial, or, for a hole the version never assigned, BadRequest.
+- Every request a bounded client trace shows being sent is served.
+
+**Boundaries.** These are unchanged:
+
+- RandR observation stays read-only (`docs/sophia-x-authority.md`, the RandR
+  section).
+- Modesetting, leases, keymap replacement, device-hierarchy mutation and
+  independent source control stay outside the admitted subset.
+- A write request in those domains is either refused, or accepted only when it
+  asks for the state that already holds. The precedents are XKB
+  `LatchLockState` and core `SetModifierMapping`.
+
+**Admission rule.** Behaviour expands only behind a client trace, per
+[the compatibility matrix](../../x11-compatibility-matrix.md). Each task starts
+with that trace.
+
+**Ported code.** yserver's pure protocol code (encoders, parsers, constant
+tables) is ported under its MIT notice, following the font-handling precedent
+in `THIRD-PARTY-NOTICES.md`.
+
+## Task details
+
+### t352
+
+**Error tiers for SYNC, XInput, XKB and RANDR.**
+
+These four decoders sent every minor they had no arm for to BadRequest. They
+now classify by the advertised version, as RENDER, XFIXES, GLX and VidMode
+already did:
+
+| Extension | Defined minors (BadImplementation when unimplemented) | Holes (BadRequest) |
+|---|---|---|
+| SYNC 3.1 | 0..=19 | none |
+| XInput 2.1 | 1..=59 | 0 |
+| XKB 1.0 | 0..=25 and 101 | 2 |
+| RANDR 1.5 | 0..=44 | 1 and 3 |
+
+A declined minor is not counted as a parse rejection in dispatch telemetry.
+
+Evidence:
+
+- `decoder_refusals_follow_the_advertised_version_for_every_minor`: every
+  minor, both byte orders.
+- The conformance case `extension_errors` now also sends one defined minor and
+  one hole for XInput, XKB and RANDR.
+
+### t353
+
+**Cursors: RENDER 0.10 and XFIXES 6.0.**
+
+The trace is `sophia x-authority-busy-cursor-smoke`. It runs a GTK3 window that
+sets the `wait` cursor under Adwaita, whose watch has 60 frames.
+
+On origin/master `81ce76e01`, GTK exits with status 1. It reports
+BadImplementation for request 144 (RENDER) minor 31 (`CreateAnimCursor`), then
+libXcursor's two XFIXES `SetCursorName` calls (minor 23) are refused as well.
+The trace is kept outside the repository at
+`~/.local/state/sophia-x11-gaps/ws1-busy-cursor/before-81ce76e01.log`.
+
+The reason the window is never mapped: the probe harness ends a client at its
+first authority transaction, and a mapped window ended the run before GTK built
+the cursor.
+
+The work is in two phases.
+
+**Phase A: no change to the Session protocol.**
+
+- `CreateAnimCursor`: validates as Xorg does, then shows frame 0.
+- `SetCursorName` and `GetCursorName`.
+- `AddTraps`: through the existing trapezoid rasterizer.
+- `HideCursor` and `ShowCursor`: per-client counts. While hidden, the cursor is
+  a transparent image.
+- `GetCursorImage`, `GetCursorImageAndName`, and `SelectCursorInput` with
+  CursorNotify.
+
+**Phase B: real animation.** This needs a frame field on the authority cursor
+packet, so it requires agreement from whoever is changing the Session.
+
+### t354
+
+**VidMode reads and RandR `GetScreenInfo`.**
+
+VidMode 2.2 serves only `GetModeLine` and `SetClientVersion`. The reads Mesa,
+SDL and Wine use also need answers:
+
+- `GetAllModeLines`
+- `GetMonitor`
+- `ValidateModeLine`
+- `GetViewPort`
+- `GetDotClocks`
+- `GetGamma`
+- `GetGammaRamp` and `GetGammaRampSize`
+- `GetPermissions`, reporting read access only
+
+Writes answer VidMode's `ClientNotLocal`.
+
+RandR `GetScreenInfo` (minor 5) answers:
+
+- one size: the root;
+- one rate: the primary output's;
+- rotation: normal;
+- the rate list only for clients that negotiated 1.1.
+
+### t355
+
+**XKB reads.**
+
+- `GetIndicatorState` and `GetNamedIndicator`.
+- `ListComponents`, answered with empty lists.
+- `GetKbdByName`, answered with the current keymap and never loading another.
+- The write requests are accepted only when they ask for the state that
+  already holds.
+
+`Bell` is t313.
+
+### t356
+
+**XInput 2 requests.**
+
+These delegate to the core paths:
+
+- `XIWarpPointer`
+- `XISetFocus`
+- `XIAllowEvents`
+- `XIPassiveGrabDevice` and `XIPassiveUngrabDevice`
+
+Passive grabs must also carry their XI2 event mask into the grab they activate.
+
+These are answered locally:
+
+- `XIGetSelectedEvents`
+- `XIListProperties`
+- `XIDeleteProperty`
+- `XIChangeProperty`, refused
+- `XISetClientPointer`, device 2 only
+- `XIChangeHierarchy`, refused
+
+### t357
+
+**SYNC 3.1.**
+
+Today SYNC has no error base, so an unknown counter answers BadWindow. The work
+is in three parts:
+
+- Allocate SYNC's error base, then add fence requests and `SetPriority` /
+  `GetPriority`.
+- `Await` and `AwaitFence` park the client on the mechanism `GrabServer`
+  already uses.
+- Alarms with AlarmNotify.
+
+The second and third parts proceed only behind a client trace that sends them.
+
+## Connections
+
+- [The X11 compatibility matrix](../../x11-compatibility-matrix.md) records
+  each task's admission row.
+- [The Sophia X Server Frontend](../../sophia-x-authority.md) states the
+  read-only RandR and input boundaries these tasks keep.
+- t313, in
+  [the drawable readback investigation](../investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t313),
+  covers XKB `Bell`.

@@ -174,3 +174,59 @@ fn every_advertised_extension_answers_an_unknown_minor_with_bad_request() {
 
     assert!(checked >= 16, "every advertised extension is covered: {checked}");
 }
+
+/// SYNC, XInput, XKB and RANDR classify a minor they have no decoder for by
+/// the version they advertise, from the decoder alone. Every minor is sent
+/// bare, in both byte orders: one with no decoder arm must answer
+/// BadImplementation when the advertised version defines it and BadRequest
+/// when it does not, and the error must name the request it refuses.
+#[test]
+fn decoder_refusals_follow_the_advertised_version_for_every_minor() {
+    let namespace = NamespaceId::from_raw(53);
+    // (extension, major opcode, whether its advertised version defines a minor)
+    type DefinedMinors = (&'static str, u8, fn(u8) -> bool);
+    let defined: [DefinedMinors; 4] = [
+        // SYNC 3.1: 0..=19, no holes.
+        ("SYNC", X_SYNC_MAJOR_OPCODE, |minor| minor <= 19),
+        // XInput 2.1: 1..=59; 0 never assigned.
+        ("XInputExtension", X_INPUT_MAJOR_OPCODE, |minor| (1..=59).contains(&minor)),
+        // XKB 1.0: 0..=25 except the unassigned 2, plus SetDebuggingFlags.
+        ("XKEYBOARD", X_KEYBOARD_MAJOR_OPCODE, |minor| (minor <= 25 && minor != 2) || minor == 101),
+        // RANDR 1.5: 0..=44 except the retired 1 and 3.
+        ("RANDR", X_RANDR_MAJOR_OPCODE, |minor| minor <= 44 && minor != 1 && minor != 3),
+    ];
+    let mut refused = 0;
+    for (name, major, is_defined) in defined {
+        for byte_order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+            for minor in 0..=u8::MAX {
+                let mut bare = [major, minor, 0, 0];
+                bare[2..4].copy_from_slice(&match byte_order {
+                    XByteOrder::LittleEndian => 1u16.to_le_bytes(),
+                    XByteOrder::BigEndian => 1u16.to_be_bytes(),
+                });
+                let error = match decode_x11_core_request(context(namespace, 902, byte_order), &bare) {
+                    Err(error @ (XWireParseError::UnimplementedMinor(_) | XWireParseError::UnknownOpcode(_))) => error,
+                    // The decoder has an arm for this minor; what it answers
+                    // is that request's own business.
+                    _ => continue,
+                };
+                let expected = if is_defined(minor) {
+                    XErrorCode::BadImplementation
+                } else {
+                    XErrorCode::BadRequest
+                };
+                let reply = x_error_from_wire_parse(&error, 31, major, u16::from(minor));
+                assert_eq!(reply.code, expected, "{name} minor {minor} ({byte_order:?})");
+                assert_eq!(
+                    (reply.major_code, reply.minor_code, reply.sequence),
+                    (major, u16::from(minor), 31),
+                    "{name} minor {minor}: the error names the refused request"
+                );
+                refused += 1;
+            }
+        }
+    }
+    // Every extension leaves most of the 256 minors without an arm, so a
+    // count this low means the loop stopped classifying.
+    assert!(refused > 4 * 2 * 150, "minors classified: {refused}");
+}

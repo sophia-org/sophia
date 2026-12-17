@@ -115,7 +115,7 @@ fn decode_x_keyboard(
                 value: context.byte_order.u32(&bytes[12..16]),
             }))
         }
-        _ => Err(XWireParseError::UnknownOpcode(bytes[0])),
+        minor => Err(refuse_minor(keyboard_minor_is_defined(minor), minor)),
     }
 }
 

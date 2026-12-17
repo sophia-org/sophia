@@ -2931,7 +2931,9 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     )
                 }
                 Err(error) => {
-                    parse_failed = true;
+                    // A declined minor decoded cleanly; only a malformed
+                    // request counts as a parse rejection.
+                    parse_failed = !matches!(error, crate::XWireParseError::UnimplementedMinor(_));
                     (
                         dispatch_x11_parse_error(dispatch_context, request_minor_code, error),
                         Vec::new(),

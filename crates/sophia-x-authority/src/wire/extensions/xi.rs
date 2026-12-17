@@ -176,6 +176,6 @@ fn decode_x_input(
             }
             Ok(XWireRequest::Xi(crate::XInputRequest::XiSelectEvents { window, masks }))
         }
-        _ => Err(XWireParseError::UnknownOpcode(bytes[0])),
+        minor => Err(refuse_minor(input_minor_is_defined(minor), minor)),
     }
 }
