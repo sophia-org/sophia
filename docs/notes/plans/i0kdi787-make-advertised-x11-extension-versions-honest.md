@@ -171,6 +171,17 @@ Not done:
 
 ### t355
 
+**Traces so far.** These run against `b37fbe04a`; the logs are in
+`~/.local/state/sophia-x11-gaps/ws3-xkb/`.
+
+- `setxkbmap -print`, `setxkbmap -query`, `xset q` and `xwd -silent` already
+  run clean.
+- `xwd` without `-silent` sent XKB `Bell`, which was refused. Bell is now
+  served (t313, closed).
+- x0vncserver sends `GetKbdByName`, and that is the one request in this
+  section with a client behind it. The indicator and component reads are
+  still unseen.
+
 **XKB reads.**
 
 - `GetIndicatorState` and `GetNamedIndicator`.

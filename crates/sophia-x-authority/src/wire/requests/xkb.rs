@@ -34,6 +34,15 @@ pub enum XkbRequest {
     XkbGetNames {
         which: u32,
     },
+    /// `Bell`: validated, then nothing sounds, as with core `Bell`.
+    XkbBell {
+        device_spec: u16,
+        bell_class: u16,
+        percent: i8,
+        force_sound: bool,
+        event_only: bool,
+        window: XResourceId,
+    },
     XkbGetDeviceInfo {
         device_spec: u16,
         wanted: u16,

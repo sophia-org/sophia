@@ -15,6 +15,7 @@ fn dispatch_xkb_request(
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetControls)
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetNames { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetDeviceInfo { .. })
+            | XWireRequest::Xkb(crate::XkbRequest::XkbBell { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbSelectEvents { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbPerClientFlags { .. })
     ) {
@@ -157,6 +158,61 @@ fn dispatch_xkb_request(
                             level_atoms,
                             key_names,
                         })],
+                        metadata_candidates: Vec::new(),
+                    }
+                }
+                XWireRequest::Xkb(crate::XkbRequest::XkbBell {
+                    device_spec,
+                    bell_class,
+                    percent,
+                    force_sound,
+                    event_only,
+                    window,
+                }) => {
+                    // Checked in Xorg's order (ProcXkbBell). The device is the
+                    // core keyboard or pointer, or their ids; an unknown one is
+                    // BadValue, as GetDeviceInfo answers it here, because XKB's
+                    // own BadKeyboard has no error base in this server.
+                    const KBD_FEEDBACK_CLASS: u16 = 0;
+                    const BELL_FEEDBACK_CLASS: u16 = 5;
+                    const XKB_DFLT_XI_CLASS: u16 = 0x0300;
+                    let minor = u16::from(crate::X_KEYBOARD_BELL_MINOR_OPCODE);
+                    let error = |code, resource_id| {
+                        Some(XClientOutput::Error(crate::XClientError {
+                            code,
+                            sequence: context.sequence,
+                            resource_id,
+                            minor_code: minor,
+                            major_code: context.major_opcode,
+                        }))
+                    };
+                    let output = if !matches!(device_spec, 0x0100 | 0x0200 | 2 | 3) {
+                        error(XErrorCode::BadValue, u32::from(device_spec))
+                    } else if !matches!(bell_class, KBD_FEEDBACK_CLASS | BELL_FEEDBACK_CLASS | XKB_DFLT_XI_CLASS) {
+                        error(XErrorCode::BadValue, u32::from(bell_class))
+                    } else if !(-100..=100).contains(&percent) {
+                        error(XErrorCode::BadValue, percent as u32)
+                    } else if force_sound && event_only {
+                        error(XErrorCode::BadMatch, 0)
+                    } else if window.local.raw() != 0
+                        && let Err(refusal) = validate_window_or_root_access(runtime, context.namespace, window)
+                    {
+                        Some(XClientOutput::Error(x_error_from_runtime(
+                            refusal,
+                            context.sequence,
+                            context.major_opcode,
+                            minor,
+                            u32::try_from(window.local.raw()).unwrap_or(0),
+                        )))
+                    } else {
+                        // shortcut: nothing sounds and no XkbBellNotify is
+                        // sent, as core Bell; add the event when a client is
+                        // seen selecting BellNotify.
+                        None
+                    };
+                    XDispatchResult {
+                        response: None,
+                        outputs: output.into_iter().collect(),
                         metadata_candidates: Vec::new(),
                     }
                 }

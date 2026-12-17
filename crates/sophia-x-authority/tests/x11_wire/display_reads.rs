@@ -1,5 +1,6 @@
-// RANDR 1.0 GetScreenInfo and VidMode GetGamma (t354): `xrandr --q1` and
-// `xgamma` sent these and got BadImplementation.
+// Requests client traces showed refused: RANDR 1.0 GetScreenInfo and
+// VidMode GetGamma (t354, `xrandr --q1` and `xgamma`), and XKB Bell (t313,
+// `xwd` without -silent).
 
 fn display_read_request(order: XByteOrder, major: u8, minor: u8, word: u32, len: usize) -> Vec<u8> {
     let mut out = vec![major, minor];
@@ -88,4 +89,66 @@ fn vidmode_gamma_is_one_on_every_channel_of_the_one_screen() {
         error_resource(&result),
         Some((XErrorCode::BadValue, 1, u16::from(X_XF86_VIDMODE_GET_GAMMA_MINOR_OPCODE)))
     );
+}
+
+fn xkb_bell_request(
+    order: XByteOrder,
+    device: u16,
+    class: u16,
+    percent: i8,
+    force_sound: bool,
+    event_only: bool,
+    window: u32,
+) -> Vec<u8> {
+    let mut out = vec![X_KEYBOARD_MAJOR_OPCODE, X_KEYBOARD_BELL_MINOR_OPCODE];
+    push_u16(&mut out, order, 7);
+    push_u16(&mut out, order, device);
+    push_u16(&mut out, order, class);
+    push_u16(&mut out, order, 0); // bell id
+    out.extend_from_slice(&[percent as u8, u8::from(force_sound), u8::from(event_only), 0]);
+    push_u16(&mut out, order, 0); // pitch
+    push_u16(&mut out, order, 0); // duration
+    push_u16(&mut out, order, 0);
+    push_u32(&mut out, order, 0); // name
+    push_u32(&mut out, order, window);
+    out
+}
+
+/// XKB Bell answers nothing when valid, as core Bell does, and refuses in
+/// Xorg's order otherwise.
+#[test]
+fn xkb_bell_is_silent_when_valid_and_refused_in_xorg_order() {
+    let minor = u16::from(X_KEYBOARD_BELL_MINOR_OPCODE);
+    let mut fixture = RenderFixture::new();
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let bytes = xkb_bell_request(order, 0x0100, 0x0300, -100, false, false, X_SETUP_DEFAULT_ROOT);
+        assert!(
+            matches!(
+                decode_x11_core_request(context(RenderFixture::NS, 995, order), &bytes),
+                Ok(XWireRequest::Xkb(XkbRequest::XkbBell { device_spec: 0x0100, bell_class: 0x0300, percent: -100, window, .. }))
+                    if window == XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1)
+            ),
+            "{order:?}"
+        );
+    }
+    let order = RenderFixture::ORDER;
+    for valid in [
+        xkb_bell_request(order, 0x0100, 0, 0, false, false, 0),
+        xkb_bell_request(order, 3, 5, 100, true, false, X_SETUP_DEFAULT_ROOT),
+    ] {
+        let result = fixture.send(&valid);
+        assert!(result.outputs.is_empty(), "{:?}", result.outputs);
+    }
+    let cases = [
+        (xkb_bell_request(order, 9, 0, 0, false, false, 0), (XErrorCode::BadValue, 9)),
+        (xkb_bell_request(order, 0x0100, 7, 0, false, false, 0), (XErrorCode::BadValue, 7)),
+        (xkb_bell_request(order, 0x0100, 0, 101, false, false, 0), (XErrorCode::BadValue, 101)),
+        (xkb_bell_request(order, 0x0100, 0, 0, true, true, 0), (XErrorCode::BadMatch, 0)),
+        (xkb_bell_request(order, 0x0100, 0, 0, false, false, 0x0020_01fb), (XErrorCode::BadWindow, 0x0020_01fb)),
+        // The device is checked before the percent.
+        (xkb_bell_request(order, 9, 0, 101, false, false, 0), (XErrorCode::BadValue, 9)),
+    ];
+    for (bytes, (code, value)) in cases {
+        assert_eq!(error_resource(&fixture.send(&bytes)), Some((code, value, minor)));
+    }
 }
