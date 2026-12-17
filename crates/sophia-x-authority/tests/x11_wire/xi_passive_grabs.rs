@@ -200,3 +200,52 @@ fn passive_grab_lengths_are_exact() {
     let ungrab = passive_ungrab_request(order, (ROOT, 9, 3, 1), &[0]);
     assert!(decode_x11_core_request(context(RenderFixture::NS, 999, order), &ungrab[..20]).is_err());
 }
+
+/// Every XI2 event mask is a byte array that Xorg never swaps: event 2
+/// (KeyPress) is bit 2 of the first byte whatever the client's byte order.
+/// XISelectEvents and XIGrabDevice used to swap it as 32-bit words, turning a
+/// big-endian client's KeyPress selection into event 26.
+#[test]
+fn xi2_event_masks_are_unswapped_byte_arrays_in_both_byte_orders() {
+    let key_press = [0x04, 0, 0, 0];
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let mut select = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_SELECT_EVENTS_MINOR_OPCODE];
+        push_u16(&mut select, order, 5);
+        push_u32(&mut select, order, ROOT);
+        push_u16(&mut select, order, 1);
+        push_u16(&mut select, order, 0);
+        push_u16(&mut select, order, 3);
+        push_u16(&mut select, order, 1);
+        select.extend_from_slice(&key_press);
+        let decoded = decode_x11_core_request(context(RenderFixture::NS, 999, order), &select).unwrap();
+        assert!(
+            matches!(&decoded, XWireRequest::Xi(XInputRequest::XiSelectEvents { masks, .. })
+                if masks.as_slice() == [(3, vec![0x04])]),
+            "{order:?}: {decoded:?}"
+        );
+
+        let mut grab = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_GRAB_DEVICE_MINOR_OPCODE];
+        push_u16(&mut grab, order, 7);
+        push_u32(&mut grab, order, ROOT);
+        push_u32(&mut grab, order, 0);
+        push_u32(&mut grab, order, 0);
+        push_u16(&mut grab, order, 2);
+        grab.extend_from_slice(&[1, 1, 0, 0]);
+        push_u16(&mut grab, order, 1);
+        grab.extend_from_slice(&key_press);
+        let decoded = decode_x11_core_request(context(RenderFixture::NS, 999, order), &grab).unwrap();
+        assert!(
+            matches!(&decoded, XWireRequest::Xi(XInputRequest::XiGrabDevice { event_mask, .. })
+                if event_mask.as_slice() == [0x04]),
+            "{order:?}: {decoded:?}"
+        );
+
+        let passive = passive_grab_request(order, (ROOT, 9, 3, 1), (1, 1, 0), &[0x04], &[0]);
+        let decoded = decode_x11_core_request(context(RenderFixture::NS, 999, order), &passive).unwrap();
+        assert!(
+            matches!(&decoded, XWireRequest::Xi(XInputRequest::XiPassiveGrabDevice { event_mask, .. })
+                if event_mask.as_slice() == [0x04]),
+            "{order:?}: {decoded:?}"
+        );
+    }
+}

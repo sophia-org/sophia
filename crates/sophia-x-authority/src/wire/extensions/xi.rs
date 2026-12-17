@@ -83,7 +83,7 @@ fn decode_x_input(
                 owner_events: bytes[20] != 0,
                 event_mask: bytes[24..]
                     .chunks_exact(4)
-                    .map(|word| context.byte_order.u32(word))
+                    .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
                     .collect(),
             }))
         }
@@ -221,7 +221,7 @@ fn decode_x_input(
                 }
                 let mask = bytes[offset..end]
                     .chunks_exact(4)
-                    .map(|word| context.byte_order.u32(word))
+                    .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
                     .collect();
                 masks.push((device_id, mask));
                 offset = end;
