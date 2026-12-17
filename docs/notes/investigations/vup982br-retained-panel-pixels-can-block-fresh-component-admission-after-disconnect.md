@@ -9,6 +9,9 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+Session now accounts for [late presentations](#late-presentation-after-revocation-december-17)
+on disconnected grants before backend shutdown.
+
 The [integrated KVM run](#integrated-kvm-check-december-17) kept the
 first panel grant until lock. The intermittent startup failure in run 06
 remains unexplained.
@@ -32,6 +35,42 @@ keep the strict startup check. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). If the restart recurs,
 capture the failing validation and both outputs' pending generations
 before retiring the grant. Physical multi-monitor acceptance remains open.
+
+## Late presentation after revocation, December 17
+
+At `9e52f0697` a panel submitted a frame and lost its render device.
+The backend confirmed presentation on the old grant. Session still
+counted one submitted candidate because the peer that would normally
+receive the result had disconnected.
+
+At `d33b736a4` Session checks disconnected submissions during revocation
+service, even after it has cleared the grant's presentation claims.
+The backend must confirm the displayed frame. The candidate store
+checks the grant's exact output generation and prepared candidate.
+The late result sends no reply, restores no input authority and
+leaves work area reservations unchanged.
+A submission without a matching observation stays in custody for
+later settlement or final backend teardown.
+
+The [device-loss test](../../../crates/sophia-session/tests/support/component_reconnect/gpu.rs)
+observed one outstanding candidate before completion and zero afterward.
+The old image still cost four bytes. A replacement using the same candidate
+number raised the charge to eight bytes. Dropping the last independent
+consumer freed the old epoch and left four bytes. The CPU launcher stayed
+connected. The [two-output test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+checks each completion separately across scale changes and removal.
+Shutdown had no remaining candidate to settle in those cases.
+
+The tests use private 9P endpoints, supplied device and authentication
+facts, and simulated native completions. On crunch,
+`~/.local/state/t331/t097-late-presentation-GKFbcReo/` holds the failing
+control in `before.log`. The first repair in `after.log` exposed the old
+two-output expectation that teardown would settle both results.
+On the final revision all 19 native-session reconnect tests passed
+in `native.log`. Runtime and Session passed 2,891 tests with all features
+and 149 ignored in `full.log`. Strict Clippy, layout, formatting and
+offline metadata checks passed. The default workspace suite passed
+6,427 tests with 113 ignored in `workspace.log`.
 
 ## Integrated KVM check, December 17
 

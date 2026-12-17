@@ -17,6 +17,10 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+After device loss, [late presentation](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#late-presentation-after-revocation-december-17)
+now settles the disconnected grant's candidate. Its backing stays
+charged while any consumer holds the image.
+
 The [protected child](#mounted-render-node-december-17) now checks
 the mounted node against the original inventory before it reports
 the observation or starts the client.
