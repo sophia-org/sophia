@@ -210,6 +210,10 @@ fn decode_xfixes(
                 bottom: context.byte_order.u16(&bytes[18..20]),
             }))
         }
+        X_XFIXES_GET_CURSOR_IMAGE_MINOR_OPCODE => {
+            require_exact_len(X_XFIXES_MAJOR_OPCODE, 4, bytes.len())?;
+            Ok(XWireRequest::Xfixes(crate::XFixesRequest::XfixesGetCursorImage))
+        }
         X_XFIXES_SET_CURSOR_NAME_MINOR_OPCODE => {
             // cursor, a name length, two bytes of padding, then the name
             // padded to four.

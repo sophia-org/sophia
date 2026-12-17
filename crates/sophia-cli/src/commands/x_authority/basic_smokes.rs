@@ -559,6 +559,36 @@ fn run_x_authority_busy_cursor_smoke()
     })
 }
 
+/// ffmpeg's x11grab with `-draw_mouse 1` composites the pointer from XFIXES
+/// `GetCursorImage` into each frame: the screen-capture trace for t353.
+fn run_x_authority_cursor_capture_smoke()
+-> Result<XAuthorityExternalProbeSmokeReport, Box<dyn std::error::Error>> {
+    let command = resolve_external_probe_binary("ffmpeg", "ffmpeg")?;
+    let (display, socket_path) = temp_xauthority_display(8_350)?;
+    run_x_authority_external_probe_smoke(ExternalProbeInvocation {
+        label: "cursor-capture",
+        command: &command,
+        display_mode: ExternalProbeDisplayMode::Environment,
+        // An empty input names no display, so x11grab connects to $DISPLAY.
+        command_args: &[
+            "-hide_banner", "-nostdin", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "1",
+            "-video_size", "32x32", "-i", "", "-frames:v", "1", "-f", "null", "-",
+        ],
+        extra_env: &[],
+        display,
+        socket_path,
+        namespace: NamespaceId::from_raw(71),
+        require_transactions: false,
+        pixel_proof: ExternalProbePixelProof::None,
+        allow_proof_kill_without_transactions: false,
+        allow_client_failure_without_x_error: false,
+        render_device_provider: None,
+        pixmap_allocator: None,
+        proof_timeout: Duration::from_secs(12),
+        isolate_session_bus: true,
+    })
+}
+
 /// The probe's allocator, when this build has a device to allocate from.
 ///
 /// Without the live scanout feature there is no GPU allocation path compiled in,

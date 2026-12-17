@@ -36,6 +36,32 @@ fn dispatch_cursor_request(
                 Err(crate::XAnimCursorError::OverBudget) => error(XErrorCode::BadAlloc, cid, minor),
             }
         }
+        XWireRequest::Xfixes(crate::XFixesRequest::XfixesGetCursorImage) => {
+            let (x, y) = runtime.pointer_query_position(context.namespace).unwrap_or((0, 0));
+            let cursor = runtime
+                .cursor_under_point(context.namespace, i32::from(x), i32::from(y))
+                .map(|cursor| {
+                    // The serial is the shown cursor's identity, so an
+                    // animated cursor keeps one serial across its frames.
+                    let image = match cursor.displayed().form() {
+                        crate::XCursorForm::Argb(image) => Some(std::sync::Arc::clone(image)),
+                        _ => None,
+                    };
+                    (cursor.identity().raw() as u32, image)
+                });
+            let (serial, image) = cursor.unwrap_or((0, None));
+            XDispatchResult {
+                response: None,
+                outputs: vec![XClientOutput::Reply(XClientReply::XfixesGetCursorImage {
+                    sequence: context.sequence,
+                    x,
+                    y,
+                    serial,
+                    image,
+                })],
+                metadata_candidates: Vec::new(),
+            }
+        }
         XWireRequest::Xfixes(crate::XFixesRequest::XfixesSetCursorName { cursor, name }) => {
             let minor = crate::X_XFIXES_SET_CURSOR_NAME_MINOR_OPCODE;
             let Some(object) = runtime.cursor_object(context.namespace, cursor).cloned() else {

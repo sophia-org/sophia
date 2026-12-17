@@ -223,3 +223,80 @@ fn cursor_names_read_back_as_the_atom_and_the_string() {
         assert_eq!(error_resource(&result).map(|(code, id, _)| (code, id)), Some((XErrorCode::BadCursor, missing)));
     }
 }
+
+fn xfixes_get_cursor_image_request(order: XByteOrder) -> Vec<u8> {
+    let mut out = vec![X_XFIXES_MAJOR_OPCODE, X_XFIXES_GET_CURSOR_IMAGE_MINOR_OPCODE];
+    push_u16(&mut out, order, 1);
+    out
+}
+
+/// ffmpeg's x11grab asks for the cursor image on every frame it grabs
+/// (`sophia x-authority-cursor-capture-smoke`). The answer is the cursor
+/// under the pointer as premultiplied ARGB words, with the shown cursor's
+/// identity as its serial.
+#[test]
+fn cursor_image_is_the_cursor_under_the_pointer_as_argb_words() {
+    let cursor = 0x0020_0190;
+    let mut fixture = RenderFixture::with_argb_pixmap(2, 2);
+
+    // No cursor anywhere: a 0x0 image with serial 0.
+    let empty = fixture.send(&xfixes_get_cursor_image_request(RenderFixture::ORDER));
+    assert!(matches!(
+        empty.outputs.as_slice(),
+        [XClientOutput::Reply(XClientReply::XfixesGetCursorImage { serial: 0, image: None, .. })]
+    ));
+
+    fixture.fill_destination(
+        [0x8080, 0, 0, 0x8080],
+        Rect {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+        },
+    );
+    let made = fixture.send(&render_create_cursor_request(
+        RenderFixture::ORDER,
+        cursor,
+        RenderFixture::PICTURE,
+        1,
+        0,
+    ));
+    assert_eq!(RenderFixture::error_of(&made), None);
+    let set = fixture.send(&change_window_cursor_request(RenderFixture::ORDER, X_SETUP_DEFAULT_ROOT, cursor));
+    assert_eq!(RenderFixture::error_of(&set), None);
+
+    let read = fixture.send(&xfixes_get_cursor_image_request(RenderFixture::ORDER));
+    let [XClientOutput::Reply(reply @ XClientReply::XfixesGetCursorImage { serial, .. })] = read.outputs.as_slice()
+    else {
+        panic!("expected one cursor image, got {:?}", read.outputs);
+    };
+    let serial = *serial;
+    assert_ne!(serial, 0);
+    let again = fixture.send(&xfixes_get_cursor_image_request(RenderFixture::ORDER));
+    assert!(
+        matches!(again.outputs.as_slice(), [XClientOutput::Reply(XClientReply::XfixesGetCursorImage { serial: s, .. })] if *s == serial),
+        "the serial changes only with the cursor"
+    );
+
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let bytes = encode_x_client_reply(order, reply.clone());
+        let u16_at = |at: usize| match order {
+            XByteOrder::LittleEndian => u16::from_le_bytes([bytes[at], bytes[at + 1]]),
+            XByteOrder::BigEndian => u16::from_be_bytes([bytes[at], bytes[at + 1]]),
+        };
+        let u32_at = |at: usize| match order {
+            XByteOrder::LittleEndian => u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()),
+            XByteOrder::BigEndian => u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()),
+        };
+        assert_eq!(bytes.len(), 32 + 4 * 4, "{order:?}");
+        assert_eq!(u32_at(4), 4, "{order:?}: length counts the pixel words");
+        // width, height, then the hotspot.
+        assert_eq!([u16_at(12), u16_at(14), u16_at(16), u16_at(18)], [2, 2, 1, 0], "{order:?}");
+        assert_eq!(u32_at(20), serial, "{order:?}");
+        // Half-alpha red, premultiplied, as one ARGB word per pixel.
+        for pixel in 0..4 {
+            assert_eq!(u32_at(32 + pixel * 4), 0x8080_0000, "{order:?} pixel {pixel}");
+        }
+    }
+}

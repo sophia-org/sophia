@@ -61,6 +61,7 @@ pub enum XFixesRequest {
     },
     /// An XFIXES minor this server does not implement, decoded so the refusal
     /// can name it.
+    XfixesGetCursorImage,
     /// `SetCursorName`: the name is interned as an atom when served.
     XfixesSetCursorName {
         cursor: XResourceId,
