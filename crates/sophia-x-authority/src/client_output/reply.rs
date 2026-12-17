@@ -253,6 +253,12 @@ pub enum XClientReply {
     XiListProperties {
         sequence: u16,
     },
+    /// XI2 `XIPassiveGrabDevice`: the modifiers that were not grabbed, each
+    /// with its status. Empty when every modifier was grabbed.
+    XiPassiveGrabDevice {
+        sequence: u16,
+        failed: Vec<(u32, u8)>,
+    },
     /// RANDR 1.0 `GetScreenInfo`: one size, one rate, unrotated.
     RandrGetScreenInfo {
         sequence: u16,

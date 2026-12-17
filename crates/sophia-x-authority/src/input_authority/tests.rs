@@ -40,6 +40,8 @@ fn a_refused_binding_does_not_activate_the_selected_passive_grab() {
             pointer_mode: 0,
             keyboard_mode: 0,
             event_mask: 4,
+            xi_event_mask: [0; 8],
+            xi_event_mask_words: 0,
         });
     {
         let prepared = state

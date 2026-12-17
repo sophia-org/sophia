@@ -73,6 +73,10 @@ pub struct XPassiveInputGrab {
     pub pointer_mode: u8,
     pub keyboard_mode: u8,
     pub event_mask: u16,
+    /// An XI2 passive grab's event mask, carried into the active grab it
+    /// becomes. Zero words for a core grab.
+    pub xi_event_mask: [u32; 8],
+    pub xi_event_mask_words: u8,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -796,8 +800,8 @@ fn active_from_passive(grab: XPassiveInputGrab) -> XActiveInputGrab {
         pointer_mode: grab.pointer_mode,
         keyboard_mode: grab.keyboard_mode,
         event_mask: grab.event_mask,
-        xi_event_mask: [0; 8],
-        xi_event_mask_words: 0,
+        xi_event_mask: grab.xi_event_mask,
+        xi_event_mask_words: grab.xi_event_mask_words,
         route_lease: None,
     }
 }

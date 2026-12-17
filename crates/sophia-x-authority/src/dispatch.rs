@@ -44,6 +44,7 @@ include!("dispatch/extensions/shm_image.rs");
 include!("dispatch/extensions/sync.rs");
 include!("dispatch/extensions/versions.rs");
 include!("dispatch/extensions/xi.rs");
+include!("dispatch/extensions/xi_passive_grabs.rs");
 include!("dispatch/extensions/xfixes.rs");
 include!("dispatch/extensions/xf86_vidmode.rs");
 include!("dispatch/extensions/xc_misc.rs");

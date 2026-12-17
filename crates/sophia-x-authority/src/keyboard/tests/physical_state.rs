@@ -111,6 +111,8 @@ fn unavailable_keyboard_cannot_retire_its_native_activation() {
                 pointer_mode: 1,
                 keyboard_mode: 1,
                 event_mask: 3,
+                xi_event_mask: [0; 8],
+                xi_event_mask_words: 0,
             },
         )
         .unwrap();

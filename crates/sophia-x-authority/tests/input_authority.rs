@@ -28,6 +28,8 @@ fn passive(owner: u64, detail: u8, modifiers: u16) -> XPassiveInputGrab {
         pointer_mode: 1,
         keyboard_mode: 1,
         event_mask: 0x0c,
+        xi_event_mask: [0; 8],
+        xi_event_mask_words: 0,
     }
 }
 
