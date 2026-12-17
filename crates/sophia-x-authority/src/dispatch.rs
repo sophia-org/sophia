@@ -51,6 +51,7 @@ include!("dispatch/extensions/render.rs");
 include!("dispatch/extensions/shape.rs");
 include!("dispatch/extensions/xtest.rs");
 include!("dispatch/extensions/xkb.rs");
+include!("dispatch/extensions/xkb_keymap.rs");
 
 /// Whether this connection may fake input at the seat.
 ///

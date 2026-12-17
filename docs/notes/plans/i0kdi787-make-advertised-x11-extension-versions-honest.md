@@ -182,6 +182,37 @@ Not done:
   section with a client behind it. The indicator and component reads are
   still unseen.
 
+**`GetKbdByName` landed.**
+
+What x0vncserver sends: `XkbGetKeyboard(dpy, XkbAllComponentsMask,
+XkbUseCoreKbd)`, which libX11 turns into want = need = 0x7f, load False, no
+names. x0vncserver reads only `names->keycodes`.
+
+What Sophia answers, following XLibre's `ProcXkbGetKbdByName` (`~/src/xserver`
+`6cba172ed`):
+
+- `reported = 0xbf`: Xorg reports nothing the keymap lacks, and Sophia's
+  keymap has no geometry.
+- One block per reported component, each built by the same code that answers
+  its standalone request.
+- A keymap name is `BadMatch`. Any other name, or `load`, is answered
+  `found = reported = 0`, as Xorg answers a keymap it cannot build. So the
+  keymap is never replaced.
+
+libX11's reply parser (`XKBGetByName.c`, `XKBCompat.c`) needs two things:
+
+- The outer length must be the exact sum of the blocks.
+- No compat map may have an empty body.
+
+Sophia's compat reply had an empty body, so standalone `XkbGetCompatMap`
+through libX11 also failed. It now sends Xorg's four empty group maps.
+
+Result: x0vncserver logs `Using evdev codemap` and keeps running. Its log is
+`~/.local/state/sophia-x11-gaps/ws3-xkb/x0vncserver-own-log.txt`.
+
+Still open: `GetIndicatorState`, `GetNamedIndicator`, `ListComponents` and
+the setters. No client trace shows any of them.
+
 **XKB reads.**
 
 - `GetIndicatorState` and `GetNamedIndicator`.

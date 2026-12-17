@@ -239,6 +239,16 @@ pub enum XClientReply {
         image: Option<std::sync::Arc<crate::XRenderCursorImage>>,
     },
     /// `GetCursorName`: atom 0 and an empty name for a cursor never named.
+    /// XKB `GetKbdByName`: a header, then each reported component as the
+    /// complete reply its own request would give, in XkbGBN bit order.
+    XkbGetKbdByName {
+        sequence: u16,
+        min_keycode: u8,
+        max_keycode: u8,
+        found: u16,
+        reported: u16,
+        blocks: Vec<XClientReply>,
+    },
     /// RANDR 1.0 `GetScreenInfo`: one size, one rate, unrotated.
     RandrGetScreenInfo {
         sequence: u16,

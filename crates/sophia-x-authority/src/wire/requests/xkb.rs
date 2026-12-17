@@ -34,6 +34,17 @@ pub enum XkbRequest {
     XkbGetNames {
         which: u32,
     },
+    /// `GetKbdByName`. The six component names are kept only as whether
+    /// any was given: a keymap name is refused, and any other name asks
+    /// for a keymap this server does not compile.
+    XkbGetKbdByName {
+        device_spec: u16,
+        need: u16,
+        want: u16,
+        load: bool,
+        keymap_named: bool,
+        component_named: bool,
+    },
     /// `Bell`: validated, then nothing sounds, as with core `Bell`.
     XkbBell {
         device_spec: u16,

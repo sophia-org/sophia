@@ -32,6 +32,29 @@ fn encode_display_read_reply(byte_order: XByteOrder, reply: XClientReply) -> Res
             }
             out
         }
+        XClientReply::XkbGetKbdByName {
+            sequence,
+            min_keycode,
+            max_keycode,
+            found,
+            reported,
+            blocks,
+        } => {
+            let body: Vec<u8> = blocks
+                .into_iter()
+                .flat_map(|block| encode_x_client_reply(byte_order, block))
+                .collect();
+            let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
+            write_reply_header(byte_order, &mut out, sequence, u32::try_from(body.len() / 4).unwrap_or(u32::MAX));
+            out[1] = 3; // the core keyboard, as every nested block says
+            out[8] = min_keycode;
+            out[9] = max_keycode;
+            // loaded and newKeyboard stay False: nothing is ever loaded.
+            put_u16(byte_order, &mut out[12..14], found);
+            put_u16(byte_order, &mut out[14..16], reported);
+            out.extend_from_slice(&body);
+            out
+        }
         XClientReply::XF86VidModeGetGamma { sequence } => {
             let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
             write_reply_header(byte_order, &mut out, sequence, 0);

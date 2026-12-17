@@ -16,6 +16,7 @@ fn dispatch_xkb_request(
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetNames { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetDeviceInfo { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbBell { .. })
+            | XWireRequest::Xkb(crate::XkbRequest::XkbGetKbdByName { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbSelectEvents { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbPerClientFlags { .. })
     ) {
@@ -83,84 +84,24 @@ fn dispatch_xkb_request(
                     })],
                     metadata_candidates: Vec::new(),
                 },
-                XWireRequest::Xkb(crate::XkbRequest::XkbGetNames { which }) => {
-                    let config = runtime.xkb_keymap().config();
-                    let layout = if config.variant.is_empty() {
-                        config.layout.clone()
-                    } else {
-                        format!("{}({})", config.layout, config.variant)
-                    };
-                    let components = [
-                        (1, config.rules.clone()),
-                        (2, config.model.clone()),
-                        (4, layout.clone()),
-                        (8, layout),
-                        (16, "complete".to_owned()),
-                        (32, "complete".to_owned()),
-                    ];
-                    let present = which & 0x3fff;
-                    let component_atoms = components
-                        .iter()
-                        .filter(|(mask, _)| present & mask != 0)
-                        .filter_map(|(_, name)| atoms.intern(name, false).ok().flatten())
-                        .collect();
-                    let type_atoms: Vec<u32> = ["ONE_LEVEL", "TWO_LEVEL", "ALPHABETIC", "KEYPAD"]
-                        .iter()
-                        .filter_map(|name| atoms.intern(name, false).ok().flatten())
-                        .collect();
-                    // NAMED, NOT None. Two levels per type, matching the
-                    // numLevels XkbGetMap advertises. The spec permits atom
-                    // None for an unnamed level and we used to send it, which
-                    // is why a client that walks these names and asks the
-                    // server for each one -- xdotool does, through libxdo --
-                    // handed us None, got BadAtom, and was killed by libX11
-                    // for asking. A real server names them, so the case never
-                    // arose there. Falling back to the type's own atom keeps
-                    // one name per level even if interning is exhausted, so
-                    // the count can never disagree with the type count.
-                    const LEVEL_NAMES: [[&str; 2]; 4] = [
-                        ["Any", "Any"],
-                        ["Base", "Shift"],
-                        ["Base", "Caps"],
-                        ["Base", "Number"],
-                    ];
-                    let level_atoms: Vec<u32> = LEVEL_NAMES
-                        .iter()
-                        .zip(&type_atoms)
-                        .flat_map(|(names, type_atom)| {
-                            names.map(|name| {
-                                atoms
-                                    .intern(name, false)
-                                    .ok()
-                                    .flatten()
-                                    .unwrap_or(*type_atom)
-                            })
-                        })
-                        .collect();
-                    let key_names = (runtime.xkb_keymap().min_keycode()
-                        ..=runtime.xkb_keymap().max_keycode())
-                        .map(|keycode| {
-                            let name = format!("I{keycode:03}");
-                            let mut bytes = [0; 4];
-                            bytes.copy_from_slice(name.as_bytes());
-                            bytes
-                        })
-                        .collect();
-                    XDispatchResult {
-                        response: None,
-                        outputs: vec![XClientOutput::Reply(XClientReply::XkbGetNames {
-                            sequence: context.sequence,
-                            which: present,
-                            min_keycode: runtime.xkb_keymap().min_keycode(),
-                            max_keycode: runtime.xkb_keymap().max_keycode(),
-                            component_atoms,
-                            type_atoms,
-                            level_atoms,
-                            key_names,
-                        })],
-                        metadata_candidates: Vec::new(),
-                    }
-                }
+                XWireRequest::Xkb(crate::XkbRequest::XkbGetNames { which }) => XDispatchResult {
+                    response: None,
+                    outputs: vec![XClientOutput::Reply(xkb_names_reply(context.sequence, which, runtime, atoms))],
+                    metadata_candidates: Vec::new(),
+                },
+                XWireRequest::Xkb(crate::XkbRequest::XkbGetKbdByName {
+                    device_spec,
+                    need,
+                    want,
+                    load,
+                    keymap_named,
+                    component_named,
+                }) => xkb_get_kbd_by_name(
+                    context,
+                    (device_spec, need, want, load, keymap_named, component_named),
+                    runtime,
+                    atoms,
+                ),
                 XWireRequest::Xkb(crate::XkbRequest::XkbBell {
                     device_spec,
                     bell_class,

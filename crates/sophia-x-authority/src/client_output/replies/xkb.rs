@@ -124,9 +124,14 @@ fn encode_xkb_reply(
                     sequence,
                     device_id,
                 } => {
-                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
-                    write_reply_header(byte_order, &mut out, sequence, 0);
+                    // No symbol interpretations, and all four groups' modifier
+                    // maps, empty -- as Xorg sends them (groups = AllGroups).
+                    // libX11 refuses a compat map with no body at all, which
+                    // fails XkbGetCompatMap and every GetKbdByName nesting it.
+                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN + 16];
+                    write_reply_header(byte_order, &mut out, sequence, 4);
                     out[1] = device_id;
+                    out[8] = 0x0f;
                     out
                 }
                 XClientReply::XkbGetIndicatorMap {

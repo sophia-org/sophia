@@ -54,6 +54,39 @@ fn decode_x_keyboard(
                 device_spec: context.byte_order.u16(&bytes[4..6]),
             }))
         }
+        X_KEYBOARD_GET_KBD_BY_NAME_MINOR_OPCODE => {
+            require_len(X_KEYBOARD_MAJOR_OPCODE, 12, bytes.len())?;
+            // keymap, keycodes, types, compat, symbols, geometry: each a
+            // length byte and that many bytes, the whole padded to four.
+            let mut at = 12;
+            let mut lengths = [0usize; 6];
+            for length in &mut lengths {
+                let Some(&byte) = bytes.get(at) else {
+                    return Err(XWireParseError::InvalidLength {
+                        opcode: X_KEYBOARD_MAJOR_OPCODE,
+                        expected_at_least: at + 1,
+                        actual: bytes.len(),
+                    });
+                };
+                *length = usize::from(byte);
+                at += 1 + *length;
+            }
+            if at.div_ceil(4) * 4 != bytes.len() {
+                return Err(XWireParseError::InvalidLength {
+                    opcode: X_KEYBOARD_MAJOR_OPCODE,
+                    expected_at_least: at.div_ceil(4) * 4,
+                    actual: bytes.len(),
+                });
+            }
+            Ok(XWireRequest::Xkb(crate::XkbRequest::XkbGetKbdByName {
+                device_spec: context.byte_order.u16(&bytes[4..6]),
+                need: context.byte_order.u16(&bytes[6..8]),
+                want: context.byte_order.u16(&bytes[8..10]),
+                load: bytes[10] != 0,
+                keymap_named: lengths[0] != 0,
+                component_named: lengths[1..].iter().any(|length| *length != 0),
+            }))
+        }
         X_KEYBOARD_BELL_MINOR_OPCODE => {
             require_exact_len(X_KEYBOARD_MAJOR_OPCODE, 28, bytes.len())?;
             Ok(XWireRequest::Xkb(crate::XkbRequest::XkbBell {
