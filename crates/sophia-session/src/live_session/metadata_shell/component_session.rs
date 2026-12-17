@@ -54,10 +54,6 @@ pub struct ShellComponentSession {
     policy: ShellContentAdmissionPolicy,
     available: bool,
     stopping: bool,
-    retained_panel_bands: [Option<(
-        ComponentConnectionKey,
-        Vec<sophia_protocol::OutputReservation>,
-    )>; MAX_SHELL_COMPONENTS],
     retry_at: [Option<std::time::Instant>; MAX_SHELL_COMPONENTS],
     start_cursor: usize,
     last_schedule: Option<std::time::Instant>,
@@ -255,7 +251,6 @@ impl ShellComponentSession {
             policy,
             available: false,
             stopping: false,
-            retained_panel_bands: std::array::from_fn(|_| None),
             retry_at: std::array::from_fn(|_| None),
             start_cursor: 0,
             last_schedule: None,
@@ -658,19 +653,15 @@ impl ShellComponentSession {
                     }
                 })?;
             match service {
-                Ok(service) => {
-                    if let Some(old) = &self.ready[key.slot] {
-                        let bands = match &old.service {
-                            ShellComponentService::Bar(service) => {
-                                service.presented_work_area_bands()
+                Ok(mut service) => {
+                    if let Some(old) = &mut self.ready[key.slot] {
+                        use ShellComponentService::{Bar, Dock};
+                        match (&mut service, &mut old.service) {
+                            (Bar(new), Bar(old)) => new.content.inherit_work_area(&mut old.content),
+                            (Dock(new), Dock(old)) => {
+                                new.content.inherit_work_area(&mut old.content)
                             }
-                            ShellComponentService::Dock(service) => {
-                                service.presented_work_area_bands()
-                            }
-                            _ => None,
-                        };
-                        if let Some(bands) = bands {
-                            self.retained_panel_bands[key.slot] = Some((old.key, bands));
+                            _ => {}
                         }
                     }
                     self.ready[key.slot] = Some(Ready { key, service });
@@ -807,8 +798,23 @@ impl ShellComponentSession {
         }))?;
         Ok(settled.grants)
     }
-    /// Keep last displayed panel reservations through peer replacement. A new
-    /// negotiated connection cannot change work areas before its first Present.
+    /// A head can move or disappear while its component is disconnected.
+    pub(in crate::live_session) fn reproject_work_area(
+        &mut self,
+        bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
+        root: sophia_protocol::Rect,
+    ) {
+        for ready in self.ready.iter_mut().flatten() {
+            let content = match &mut ready.service {
+                ShellComponentService::Bar(bar) => &mut bar.content,
+                ShellComponentService::Dock(dock) => &mut dock.content,
+                ShellComponentService::Launcher { .. } => continue,
+            };
+            content.reproject_work_area(bounds, root);
+        }
+    }
+
+    /// A successor replaces each output's reservation at its own first presentation.
     pub fn work_area_bands(&self) -> Vec<sophia_protocol::OutputReservation> {
         let mut bands = Vec::new();
         self.write_work_area_bands(&mut bands);
@@ -817,14 +823,11 @@ impl ShellComponentSession {
 
     pub fn write_work_area_bands(&self, bands: &mut Vec<sophia_protocol::OutputReservation>) {
         bands.clear();
-        for (slot, ready) in self.ready.iter().enumerate() {
-            let presented = ready.as_ref().is_some_and(|ready| match &ready.service {
-                ShellComponentService::Bar(bar) => bar.append_presented_work_area_bands(bands),
-                ShellComponentService::Dock(dock) => dock.append_presented_work_area_bands(bands),
-                _ => false,
-            });
-            if !presented && let Some((_, retained)) = &self.retained_panel_bands[slot] {
-                bands.extend_from_slice(retained);
+        for ready in self.ready.iter().flatten() {
+            match &ready.service {
+                ShellComponentService::Bar(bar) => bar.content.append_work_area_bands(bands),
+                ShellComponentService::Dock(dock) => dock.content.append_work_area_bands(bands),
+                ShellComponentService::Launcher { .. } => {}
             }
         }
     }

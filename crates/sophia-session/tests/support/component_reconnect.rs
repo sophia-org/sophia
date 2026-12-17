@@ -28,6 +28,8 @@ mod budget;
 mod bundled_probe;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
+#[path = "component_reconnect/reservations.rs"]
+mod reservations;
 use crate::test_sdk_image as sdk_image;
 #[path = "component_reconnect/wire.rs"]
 mod wire;
@@ -355,6 +357,10 @@ impl Harness {
     }
 
     fn service(&mut self) {
+        self.service_on(&[output()]);
+    }
+
+    fn service_on(&mut self, outputs: &[HeadlessOutput]) {
         // This is the production owner-loop entry, including both settlement
         // calls around role service, not a recreated sequence of callbacks.
         // Gate 4 C3b: under W the same entry runs inside its witness records,
@@ -382,8 +388,8 @@ impl Harness {
             self.backend.runtime_mut(),
             &LiveProductionCpuScene::new(output().size),
             None,
-            &[output()],
-            &crate::live_session::wm_output_bounds(&[output()]),
+            outputs,
+            &crate::live_session::wm_output_bounds(outputs),
             &mut None,
             true,
             true,
@@ -419,8 +425,8 @@ impl Harness {
             self.backend.runtime_mut(),
             &LiveProductionCpuScene::new(output().size),
             None,
-            &[output()],
-            &crate::live_session::wm_output_bounds(&[output()]),
+            outputs,
+            &crate::live_session::wm_output_bounds(outputs),
             &mut None,
             true,
             true,

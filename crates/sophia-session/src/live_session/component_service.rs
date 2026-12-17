@@ -614,6 +614,7 @@ pub(super) fn service_components(
         "error:settle_revocations",
         components.settle_revocations(Some(runtime))
     )?;
+    components.reproject_work_area(bounds, root);
     crate::combined_witness!(exit.at("normal"););
     Ok(())
 }

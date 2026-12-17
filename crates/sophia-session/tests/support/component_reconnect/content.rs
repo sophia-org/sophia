@@ -12,15 +12,25 @@ pub(in crate::live_session) fn prepare(
     descriptor: HeadlessOutput,
     bundle: ContentRenderBundle,
 ) {
+    prepare_on(content, transport, fixture, &[descriptor], bundle);
+}
+
+pub(in crate::live_session) fn prepare_on(
+    content: &mut LiveContentSession,
+    transport: &mut ShellTransportConnection<'_>,
+    fixture: &mut SessionContentFixture,
+    outputs: &[HeadlessOutput],
+    bundle: ContentRenderBundle,
+) {
+    let descriptor = *outputs
+        .iter()
+        .find(|o| o.id.raw() == bundle.output.id)
+        .unwrap();
     let allocations = transport.content_allocation_snapshots();
     let frame = project_render_bundle(&bundle, descriptor, bundle.output, &allocations).unwrap();
-    let root = Rect {
-        x: 0,
-        y: 0,
-        width: descriptor.size.width,
-        height: descriptor.size.height,
-    };
-    let bands = candidate_bands(&bundle, &allocations, &[(descriptor.id, root)], root).unwrap();
+    let bounds = crate::live_session::wm_output_bounds(outputs);
+    let root = crate::live_session::wm_root_bounds(&bounds).unwrap();
+    let bands = candidate_bands(&bundle, &allocations, &bounds, root).unwrap();
     fixture.admit(frame, LiveShellContentLayer::Shell).unwrap();
     let grant = transport.content_grant().unwrap();
     transport
@@ -34,7 +44,10 @@ pub(in crate::live_session) fn prepare(
         )
         .unwrap();
     content.facts_generation = 1;
-    content.published_facts = vec![output_facts_entry(descriptor).unwrap()];
+    content.published_facts = outputs
+        .iter()
+        .map(|&o| output_facts_entry(o).unwrap())
+        .collect();
     content.pending.push(PendingPresentation {
         catalog: None,
         grant,

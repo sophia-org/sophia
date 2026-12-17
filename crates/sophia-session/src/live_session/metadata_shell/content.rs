@@ -103,12 +103,18 @@ impl ContentServiceStage {
 }
 
 #[derive(Clone)]
+struct WorkAreaClaim {
+    reservation: sophia_protocol::ShellV1WorkAreaReservation,
+    band: Option<sophia_protocol::OutputReservation>,
+}
+
+#[derive(Clone)]
 struct PendingPresentation {
     catalog: Option<sophia_runtime::PersistentCatalogCandidateBinding>,
     grant: sophia_protocol::ContentGrant,
     output: ContentOutputId,
     candidate_generation: u64,
-    bands: Vec<sophia_protocol::OutputReservation>,
+    bands: Vec<WorkAreaClaim>,
     allocations: Vec<sophia_protocol::ContentAllocationId>,
 }
 
@@ -118,7 +124,6 @@ struct PresentedOutputContent {
     grant: sophia_protocol::ContentGrant,
     candidate_generation: u64,
     presentation_epoch: u64,
-    bands: Vec<sophia_protocol::OutputReservation>,
     allocations: Vec<(sophia_protocol::ContentAllocationId, u64)>,
 }
 
@@ -133,6 +138,8 @@ pub(super) struct LiveContentSession {
     next_permit_id: u64,
     pending: Vec<PendingPresentation>,
     presented: BTreeMap<ContentOutputId, PresentedOutputContent>,
+    // Only the displayed geometry survives replacement, never the old grant or targets.
+    work_area: BTreeMap<ContentOutputId, Vec<WorkAreaClaim>>,
     actions: ContentActionLedger,
     stage: ContentServiceStage,
 }
@@ -150,6 +157,7 @@ impl LiveContentSession {
             next_permit_id: 1,
             pending: Vec::new(),
             presented: BTreeMap::new(),
+            work_area: BTreeMap::new(),
             actions: ContentActionLedger::default(),
             stage: ContentServiceStage::Idle,
         }
@@ -179,6 +187,22 @@ impl LiveContentSession {
         !self.presented.is_empty()
     }
 
+    pub(super) fn inherit_work_area(&mut self, previous: &mut Self) {
+        self.work_area = std::mem::take(&mut previous.work_area);
+    }
+
+    pub(super) fn reproject_work_area(&mut self, bounds: &[(OutputId, Rect)], root: Rect) {
+        self.work_area.retain(|output, claims| {
+            let Some((_, rect)) = bounds.iter().find(|(id, _)| id.raw() == output.id) else {
+                return false;
+            };
+            for claim in claims {
+                claim.band = sophia_engine::shell_reservation_band(claim.reservation, root, *rect);
+            }
+            true
+        });
+    }
+
     pub(super) fn work_area_bands(&self) -> Vec<sophia_protocol::OutputReservation> {
         let mut bands = Vec::new();
         self.append_work_area_bands(&mut bands);
@@ -190,9 +214,10 @@ impl LiveContentSession {
         bands: &mut Vec<sophia_protocol::OutputReservation>,
     ) {
         bands.extend(
-            self.presented
+            self.work_area
                 .values()
-                .flat_map(|presented| presented.bands.iter().cloned()),
+                .flatten()
+                .filter_map(|claim| claim.band),
         );
     }
 
@@ -447,6 +472,11 @@ impl LiveContentSession {
                 grant: pending.grant,
             },
         });
+        if pending.bands.is_empty() {
+            self.work_area.remove(&pending.output);
+        } else {
+            self.work_area.insert(pending.output, pending.bands);
+        }
         self.presented.insert(
             pending.output,
             PresentedOutputContent {
@@ -454,7 +484,6 @@ impl LiveContentSession {
                 grant: pending.grant,
                 candidate_generation: pending.candidate_generation,
                 presentation_epoch: epoch,
-                bands: pending.bands,
                 allocations: pending
                     .allocations
                     .into_iter()
@@ -626,7 +655,7 @@ fn candidate_bands(
     allocations: &[ContentAllocationSnapshot],
     output_bounds: &[(OutputId, Rect)],
     root: Rect,
-) -> Result<Vec<sophia_protocol::OutputReservation>, &'static str> {
+) -> Result<Vec<WorkAreaClaim>, &'static str> {
     let mut bands = Vec::new();
     for surface in &bundle.surfaces {
         if surface.reservation_extent == 0 {
@@ -651,13 +680,13 @@ fn candidate_bands(
         };
         let thickness_px = u16::try_from(surface.reservation_extent)
             .map_err(|_| "content reservation exceeds protocol range")?;
-        let band = sophia_engine::shell_reservation_band(
-            sophia_protocol::ShellV1WorkAreaReservation { edge, thickness_px },
-            root,
-            bounds,
-        )
-        .ok_or("content reservation cannot fit its output")?;
-        bands.push(band);
+        let reservation = sophia_protocol::ShellV1WorkAreaReservation { edge, thickness_px };
+        let band = sophia_engine::shell_reservation_band(reservation, root, bounds)
+            .ok_or("content reservation cannot fit its output")?;
+        bands.push(WorkAreaClaim {
+            reservation,
+            band: Some(band),
+        });
     }
     Ok(bands)
 }

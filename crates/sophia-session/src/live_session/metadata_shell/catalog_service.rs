@@ -14,7 +14,7 @@ type ServiceResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 pub struct CatalogComponentService {
     grant: ContentGrant,
-    content: LiveContentSession,
+    pub(super) content: LiveContentSession,
     next_transaction: u64,
 }
 
@@ -131,16 +131,5 @@ impl CatalogComponentService {
         self.content
             .has_presented_content()
             .then(|| self.content.work_area_bands())
-    }
-
-    pub(super) fn append_presented_work_area_bands(
-        &self,
-        bands: &mut Vec<OutputReservation>,
-    ) -> bool {
-        let presented = self.content.has_presented_content();
-        if presented {
-            self.content.append_work_area_bands(bands);
-        }
-        presented
     }
 }

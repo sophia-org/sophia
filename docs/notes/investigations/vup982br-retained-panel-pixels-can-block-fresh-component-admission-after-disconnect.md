@@ -7,6 +7,52 @@ tags: [investigation, session, shell, lifecycle]
 ---
 # Retained panel pixels can block fresh component admission after disconnect
 
+## Current resumption
+
+Session now keeps the visible panel or dock claim for each output across
+replacement. A fresh peer must present on that output to change its claim.
+The [two-output regression](#per-output-reservations-december-17) also
+exercises a layout change while the panel is disconnected. Next for
+[t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
+change scale and replace allocations during recovery. Check that an
+unresponsive output cannot stall input or feedback on its neighbor.
+
+## Per-output reservations, December 17
+
+On the Session code at `81ce76e01`, a one-pixel panel reserved the tops of
+two 64×32 outputs. Its successor presented a two-pixel panel on the left.
+The right reservation vanished before the right frame changed. Session had
+replaced a snapshot of the whole component on the first presentation.
+Keeping the two claims separately exposed a second failure. Removing the
+left output left the survivor's band at x=64 when its origin moved to x=0.
+
+Session transfers only the displayed edge and thickness with their geometry.
+Grants, allocations and input targets stay with the old connection. After
+each active service pass, Engine projects the claims against the current
+bounds, even if the component is absent. A missing output loses its claim.
+Its return alone cannot bring that claim back.
+
+The [regression](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs) uses private
+9P peers, sealed uploads, the backend queue and Session presentation
+feedback. Submission alone changes neither claim. The second peer stops
+with its right frame submitted. Completing it late changes neither claim
+and neither displayed target can activate the old peer. A third grant
+replaces both claims in turn. The launcher stays connected throughout.
+Final backend shutdown settles one undeliverable result and leaves no
+outstanding resources. The fixture supplies authentication and native
+submission and simulates device completion. It does not test physical
+hotplug or qualify a release. This changes no wire or SDK contract.
+
+Evidence on crunch is in `~/.local/state/t331/t100-bands-LF2GqfiY/`.
+`before.log` and `before-shift.log` show the two failures. With the repair,
+`workspace.log` and `check2.log` cover the default and all-feature
+workspace suites with devices hidden. Those builds began before the
+interrupted replacement case was added. The production code stayed the
+same. The expanded test ran in both component suites, with 15 passes in
+`native-components.log` and 111 passes and two ignored tests in
+`all-components.log`. The manifest `source-final.sha256` identifies the
+nine changed Rust files relative to `1395acb39`.
+
 ## Current resumption, December 10 — panel recovery on two virtual heads
 
 The installed Sophia and Lom executables from release

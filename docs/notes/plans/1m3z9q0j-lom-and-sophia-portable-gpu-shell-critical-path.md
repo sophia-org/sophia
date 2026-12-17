@@ -416,6 +416,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [December 17 two-output regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#per-output-reservations-december-17)
+covers per-output reservation replacement, disconnection with a submitted
+frame, late completion and output removal during recovery.
+
 The [2026-09-25 reconnect investigation](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md)
 first pinned an admission circular wait through production component-service,
 private-transport and backend settlement controls: retained old panel pixels

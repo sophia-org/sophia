@@ -290,14 +290,15 @@ pub(super) fn upload_id(
     peer: &mut ShellConnection,
     resource: ContentResourceId,
 ) -> ContentResourceLease {
-    upload_sealed(owner, peer, resource, 1, 1, &[1, 2, 3, 255])
+    upload_sealed(owner, peer, OUTPUT, resource, 1, 1, &[1, 2, 3, 255])
 }
 
 /// One owned-ring offer for a live allocation at facts generation 1. The
 /// SDK peer awaits Accepted and its retained release; the owner admits it.
-fn upload_sealed(
+pub(super) fn upload_sealed(
     owner: &mut impl Owner,
     peer: &mut ShellConnection,
+    output: ContentOutputId,
     resource: ContentResourceId,
     width: u32,
     height: u32,
@@ -307,9 +308,9 @@ fn upload_sealed(
     let metadata = RingUpload {
         resource: resource.id,
         resource_generation: resource.generation,
-        output: OUTPUT.id,
-        output_generation: OUTPUT.generation,
-        allocation: ALLOCATION.id,
+        output: output.id,
+        output_generation: output.generation,
+        allocation: output.id,
         allocation_generation: ALLOCATION.generation,
         topology_generation: 1,
         width,
@@ -463,6 +464,7 @@ pub(super) fn upload_maximum(
     let pin = upload_sealed(
         owner,
         peer,
+        OUTPUT,
         ContentResourceId { id, generation: 1 },
         1024,
         1024,
@@ -477,28 +479,52 @@ pub(super) fn allocate_extent(
     peer: &mut ShellConnection,
     extent: u32,
 ) {
+    allocate_outputs(transport, peer, extent, &[OUTPUT]);
+}
+
+pub(super) fn allocate_outputs(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    extent: u32,
+    outputs: &[ContentOutputId],
+) {
     transport
         .publish_content_output_facts(
             TransactionId::from_raw(2),
             1,
-            vec![ContentOutputFactsEntry {
-                output: OUTPUT,
-                local_width: 64,
-                local_height: 32,
-                scale_numerator: 1,
-                scale_denominator: 1,
-                scale_generation: 1,
-            }],
+            outputs
+                .iter()
+                .map(|&output| ContentOutputFactsEntry {
+                    output,
+                    local_width: 64,
+                    local_height: 32,
+                    scale_numerator: 1,
+                    scale_denominator: 1,
+                    scale_generation: 1,
+                })
+                .collect(),
         )
         .unwrap();
+    read(transport, peer);
+    for &output in outputs {
+        allocate_panel(transport, peer, output, extent);
+    }
+}
+
+fn allocate_panel(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    output: ContentOutputId,
+    extent: u32,
+) {
     let grant = transport.content_grant().unwrap();
     send(
         transport,
         peer,
         ShellContentRecord::AllocationRequest(ContentAllocationRequest {
             grant,
-            output: OUTPUT,
-            allocation_request_id: 1,
+            output,
+            allocation_request_id: output.id,
             operation: 1,
             role: 1,
             edge: 1,
@@ -520,8 +546,11 @@ pub(super) fn allocate_extent(
             request.allocation_request_id,
             ContentAllocationSnapshot {
                 native_opening: None,
-                output: OUTPUT,
-                allocation: ALLOCATION,
+                output,
+                allocation: ContentAllocationId {
+                    id: output.id,
+                    ..ALLOCATION
+                },
                 scale_generation: 1,
                 scale_numerator: 1,
                 scale_denominator: 1,
@@ -548,8 +577,6 @@ pub(super) fn allocate_extent(
         )
         .unwrap();
     transport.poll_io().unwrap();
-    // Facts and the allocation outcome are the only server frames so far.
-    read(transport, peer);
     read(transport, peer);
 }
 
@@ -558,12 +585,22 @@ pub(super) fn candidate(
     peer: &mut ShellConnection,
     generation: u64,
 ) -> ContentRenderBundle {
+    candidate_on(transport, peer, generation, OUTPUT)
+}
+
+pub(super) fn candidate_on(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    generation: u64,
+    output: ContentOutputId,
+) -> ContentRenderBundle {
     let grant = transport.content_grant().unwrap();
-    let extent = transport.content_allocation_snapshots()[0].allowed_reservation_extent;
+    let allocations = transport.content_allocation_snapshots();
+    let panel = allocations.iter().find(|a| a.output == output).unwrap();
     transport
         .grant_content_permit(
             TransactionId::from_raw(3),
-            OUTPUT,
+            output,
             generation,
             generation,
             content_now_msec(),
@@ -574,7 +611,7 @@ pub(super) fn candidate(
     let records = [
         ShellContentRecord::CandidateBegin(ContentCandidateBegin {
             grant,
-            output: OUTPUT,
+            output,
             candidate_generation: generation,
             facts_generation: 1,
             pacing_permit: generation,
@@ -588,17 +625,20 @@ pub(super) fn candidate(
             candidate_generation: generation,
             chunk_ordinal: 0,
             surfaces: vec![ContentSurface {
-                allocation: ALLOCATION,
+                allocation: panel.allocation,
                 scale_generation: 1,
                 role: 1,
                 edge: 1,
                 margins: ContentMargins::default(),
-                reservation_extent: extent,
+                reservation_extent: panel.allowed_reservation_extent,
                 parent_surface_index: u16::MAX,
                 anchor_parent_rect: ContentPixelRect::default(),
             }],
             placements: vec![ContentPlacement {
-                resource: RESOURCE,
+                resource: ContentResourceId {
+                    id: output.id,
+                    ..RESOURCE
+                },
                 surface_index: 0,
                 destination_x_px: 0,
                 destination_y_px: 0,
@@ -629,12 +669,11 @@ pub(super) fn candidate(
         .enqueue_content_group_tracked(TransactionId::from_raw(10), &records)
         .unwrap();
     flush(transport, peer, admission);
-    let allocations = transport.content_allocation_snapshots();
     assert_eq!(
         transport
             .service_content_candidates(
                 &[ContentCandidateContext {
-                    output: OUTPUT,
+                    output,
                     facts_generation: 1,
                     interaction_generation: 1,
                     allocations: &allocations,
@@ -645,7 +684,7 @@ pub(super) fn candidate(
         3
     );
     transport
-        .begin_content_submission(OUTPUT, generation, content_now_msec())
+        .begin_content_submission(output, generation, content_now_msec())
         .unwrap()
 }
 

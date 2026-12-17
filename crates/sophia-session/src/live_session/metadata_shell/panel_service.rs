@@ -193,23 +193,6 @@ impl PanelComponentService {
             .service_indicator_request(transport, &mut self.indicators, admit)
     }
 
-    pub(super) fn presented_work_area_bands(&self) -> Option<Vec<OutputReservation>> {
-        self.content
-            .has_presented_content()
-            .then(|| self.content.work_area_bands())
-    }
-
-    pub(super) fn append_presented_work_area_bands(
-        &self,
-        bands: &mut Vec<OutputReservation>,
-    ) -> bool {
-        let presented = self.content.has_presented_content();
-        if presented {
-            self.content.append_work_area_bands(bands);
-        }
-        presented
-    }
-
     pub fn work_area_bands(&self) -> Vec<OutputReservation> {
         self.content.work_area_bands()
     }
