@@ -168,8 +168,11 @@ all twelve qualification pairs. The
 found extra instructions. The
 [cross-process check](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#cross-process-panel-check-december-16)
 exposed a manual journal wait that can stall either producer.
-Qualify the Rust fix at `9a4a8e7` separately before changing pins.
-Keep the socket default and the original physical limits.
+The [Rust candidate checks](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#journal-candidate-checks-december-16)
+at `9a4a8e7` passed the producer budget, owner, protected observer
+and export checks in a temporary import. Keep the current pins,
+socket default and physical limits. The separate CPU bounds remain
+open.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

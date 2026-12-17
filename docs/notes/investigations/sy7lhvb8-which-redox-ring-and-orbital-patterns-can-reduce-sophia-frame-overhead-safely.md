@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[cross-process check](#cross-process-panel-check-december-16).
+[journal candidate checks](#journal-candidate-checks-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -30,10 +30,12 @@ placement left both processes too variable and one control over
 
 Both producers stalled in unpaced stress. Rust candidate `9a4a8e7`
 on `fix/t351-journal-wait` returns when the wait itself retains a
-new journal head. Its device-free replay passed. Keep the imported
-pins while checking the candidate against the producer budget
-and the protected observer fixtures. Do not infer a physical
-CPU improvement from the wake fix. Preserve the
+new journal head. Its stress replay, producer budget, owner,
+protected observer and export checks passed. Keep the imported
+pins. The two trained guest traces had the same empty-read and
+write counts. Before another hardware trial, establish a change
+in steady work or better precision for the individual CPU bounds.
+Do not infer a physical CPU improvement from the wake fix. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2522,3 +2524,65 @@ and `red.log`, `sdkcheck.log`, `rsfull.log`, `ccheck.log`,
 `observercheck.log` and `replay.log` for the candidate. The earlier
 directory holds `first.log` for the caller comparison. Both
 directories have verified SHA-256 manifests.
+
+## Journal candidate checks December 16
+
+Test Rust `9a4a8e7` with unchanged C `6083023` in a detached
+Sophia checkout at `41977b5ec`. The temporary import produced
+tree `6aec57243f1e2cd6bb33903ee2a9e05353a48963`. Both SDK
+source trees matched the signed upstream commits. All ten import
+checks and the layout check passed. The main checkout still uses
+Rust `7de7dd0`.
+
+All 36 transport cases per SDK restored the descriptor and mapping
+counts. With the protected launcher and the two original release
+hosts, the Rust candidate and the C peer both selected the ring
+with the feature and the socket without it. The independent
+observer controls passed on both builds. The external panel owner
+at `07b5fc3` passed five pairs with the feature disabled and enabled,
+covering revision 10 and 13 pixels, drain and journal boundaries.
+
+Use four fresh boots to check producer work. The first repeats
+the historical physical control binaries. The second uses the
+fixed producer with the reference guest Session. The last two
+hold the trained Session constant and change only the producer.
+Use 120 warmup frames and 2,000 measured intervals. The virtual
+display and kernel tracing make these boots unsuitable for the
+physical CPU comparison. Some overlapped compilation.
+
+| Boot | Session SHA-256 prefix | Producer SHA-256 prefix | One-byte hints |
+| --- | --- | --- | ---: |
+| Historical pair | `36177039` | `8c67dd27` | 3,997 |
+| Reference guest with fix | `76fc2a58` | `ff5de9e9` | 3,949 |
+| Trained with imported SDK | `50b63667` | `6708dee0` | 3,858 |
+| Trained with fix | `50b63667` | `ff5de9e9` | 3,946 |
+
+Every boot used mapped revision 13, joined all 2,120 offers to
+deferred preparation receipts and presentations, and released
+2,119 predecessors. No intervals were missed. Each measured
+window had 6,000 empty reads and zero writes. The budget allows
+at most 8,000 empty reads, requires at least 2,000 one-byte hints
+and forbids timed writes. The negative control failed as expected
+with 20,000 empty reads and 2,000 writes. Hint counts depend on
+the wake order. These four runs cannot resolve a CPU difference.
+
+Both independent SDK startup peers passed metadata and content
+negotiation against the export. The shell client passed 17 live
+and file-wire tests and the independent Go oracle passed both
+tests. The all-feature 9P and runtime suites passed 1,205 tests
+with 46 ignored. The first Clippy command selected three packages
+and left the backend's sustained-panel feature off. That exposed
+an existing literal unwrap in `drm/native_scanout/prepare.rs`.
+Strict all-target Clippy passed with all features on the backend,
+Session, 9P and runtime. The backend source was unchanged.
+
+On crunch see `~/.local/state/sophia/development-evidence/t351-journal-qLlZmBfG/`.
+`pin.log` and `trees.txt` identify the temporary import. See
+`protected.log`, `owner.log`, `transport.log` and `exports.log`
+for the functional checks. The oracle script lacked execute
+permission. `verify.log` records its run through the shell and
+the four-package Clippy run. See `guestBaseline.log`,
+`guestSeries.log`, `budget.log`, `negative.log` and `audit.log`
+for the boots, trace windows and input checks. The six physical
+inputs and four observer binaries retained their original hashes.
+No physical arm or observer timing pair was added.
