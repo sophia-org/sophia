@@ -671,12 +671,12 @@ impl LiveContentSession {
         {
             return Err("content output has no exact integer logical extent");
         }
-        let id = ContentOutputId {
-            id: output.id.raw(),
-            generation: 1,
-        };
-        // A scale keeps the generation of the facts that introduced it on this output.
-        let scale_generation = match self.published_facts.iter().find(|entry| entry.output == id) {
+        let previous = self
+            .published_facts
+            .iter()
+            .find(|entry| entry.output.id == output.id.raw());
+        // Output and scale each keep the generation of the facts that introduced them.
+        let scale_generation = match previous {
             Some(entry) if entry.scale_numerator == output.scale => entry.scale_generation,
             _ => self
                 .facts_generation
@@ -684,7 +684,10 @@ impl LiveContentSession {
                 .ok_or("shell content facts generation exhausted")?,
         };
         Ok(sophia_protocol::ContentOutputFactsEntry {
-            output: id,
+            output: ContentOutputId {
+                id: output.id.raw(),
+                generation: previous.map_or(scale_generation, |entry| entry.output.generation),
+            },
             local_width: u32::try_from(output.size.width / scale)
                 .map_err(|_| "content output width is not representable")?,
             local_height: u32::try_from(output.size.height / scale)

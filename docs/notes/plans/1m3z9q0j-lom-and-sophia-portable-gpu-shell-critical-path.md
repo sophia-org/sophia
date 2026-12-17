@@ -416,6 +416,14 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [December 17 KVM runs](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#virtual-output-loss-december-17)
+cover the panel on the surviving and returning monitors in separate
+boots, including recovery after both virtual monitors disappear.
+
+The [returning output regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#returning-output-identity-december-17)
+covers delayed allocation requests across removal and return under one
+grant with both SDKs.
+
 The [release before feedback regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#release-before-feedback-december-17)
 covers grant retirement after voluntary release, late completions on both
 outputs, stale input and final byte accounting.

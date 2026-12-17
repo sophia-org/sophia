@@ -265,3 +265,41 @@ fn scale_replacement(release: bool) {
     let projection = &h.backend.runtime().input_projections()[1];
     assert_eq!(projection.content[0].targets[0].allocation, slow.allocation);
 }
+
+#[test]
+fn returning_output_rejects_requests_for_its_previous_generation() {
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    let mut publish = |outputs: &[HeadlessOutput]| {
+        h.service_on(outputs);
+        let record = h
+            .owner
+            .with_service(key, |_, t| wire::read(t, &mut peer).1)
+            .unwrap();
+        let ShellContentRecord::OutputFacts(facts) = record else {
+            panic!("output facts")
+        };
+        assert_eq!(facts.grant, key.grant);
+        facts.outputs
+    };
+    let initial = publish(&heads);
+    let remaining = publish(&heads[1..]);
+    assert_eq!(remaining, initial[1..]);
+    let returned = publish(&heads);
+    assert_eq!(returned[1], initial[1]);
+    let mut request = wire::panel_request(key.grant, initial[0].output, 1);
+    let stale = allocate(&mut h, key, &mut peer, &heads, &request);
+    assert_eq!(
+        (stale.status, stale.reason),
+        (2, ContentReason::OutputLost as u16)
+    );
+    assert_eq!(returned[0].output.id, initial[0].output.id);
+    assert!(returned[0].output.generation > initial[0].output.generation);
+    request.output = returned[0].output;
+    request.allocation_request_id += 1;
+    let fresh = allocate(&mut h, key, &mut peer, &heads, &request);
+    assert_eq!(fresh.status, 1);
+    assert_eq!(fresh.scale_generation, returned[0].scale_generation);
+}

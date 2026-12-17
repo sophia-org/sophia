@@ -9,13 +9,88 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-Session now [retires submitted and displayed frames](#release-before-feedback-december-17)
-when their output changes or disappears, even after the peer releases the
-allocation. It can still [change scale on an idle panel](#scale-and-allocation-replacement-december-17)
-while another output is busy. Next for
+Session now [rejects requests for a previous attachment](#returning-output-identity-december-17)
+and [retires submitted and displayed frames](#release-before-feedback-december-17)
+when their output changes or disappears. It can still
+[change scale on an idle panel](#scale-and-allocation-replacement-december-17)
+while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
+covered the surviving output, the returning output and loss of both.
+Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-check whether a delayed request can reach a returned output under a
-surviving grant.
+combine security revocation with outstanding input and delayed feedback
+on separate outputs. Check the pending WM effect as well as transport
+receipt. The hotplug tests below exercise ordinary grant retirement.
+
+## Virtual output loss, December 17
+
+The release build with native Session ran in the December 10 two-head
+KVM fixture. Each run used one generic CPU panel peer and two virtual
+1280×800 displays. The output-unplug verifier and an independent check
+of two native frames and matching presentations per active phase passed.
+Each row is a separate boot. The numbers are content grant epochs.
+
+| Panel placement | Before | During loss | After return |
+| --- | ---: | ---: | ---: |
+| Output 1, remove output 2 | 1 | 2 | 4 |
+| Output 2, remove output 2 | 1 | Absent | 5 |
+| Output 2, remove both | 1 | Absent | 2 |
+
+In the second run, the first new native frame binding followed topology
+settlement by about four seconds. The run shows eventual recovery only.
+All three guests reported clean shutdown. Each replay rejected a missing
+second presentation, reused connection, missing loss witness and missing
+completion.
+
+Evidence on crunch is in `~/.local/state/t331/t100-retirement-fu3Jvp8J/`.
+The root, `second/` and `all-resolution/` hold the guest logs, verdicts
+and image hashes. The first attempt with both outputs gone, in `all/`,
+failed verification because the guest's serial filter omitted
+`sophia_live_output_resolution`. Including that record let the unchanged
+verifier check the clean availability probe alongside zero connected
+outputs. All runs used the same Session binary. This is virtual KMS
+coverage with separate peers across boots. It does not establish physical
+hotplug, simultaneous production on both heads or a latency bound.
+
+Two temporary private 9P controls removed the left output with its action
+awaiting acknowledgement and the right frame still submitted. The old
+peer reported `DroppedUnsent` for a queued reply and `Submitted` for a
+reply already in flight. Both replacements reused event 1 with a fresh
+grant and stayed connected through the right completion and their own
+reply. See `ack.log` and `inflight.log`.
+
+A third control paused presentation with the same outstanding work.
+The SDK reported `Unknown` for the old reply. Session settled the grant
+once, refused the old target and resumed with a fresh grant. See
+`paused.log`. This control calls the component owner's pause and resume
+methods directly. It does not drive a VT switch or lock. None of these
+transport results establishes whether the WM admitted an effect.
+
+## Returning output identity, December 17
+
+An idle output could disappear and return under one live grant.
+Session reused generation 1, so a delayed allocation request for the
+previous attachment succeeded on the new one. Session now assigns each
+new attachment the generation of the facts that introduced it. A scale
+change alone preserves the output identity. An unchanged neighbor keeps
+both its output and scale generations.
+
+The [Rust peer](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+observed a grant for the stale request before the repair. With the repair,
+the same request receives `OutputLost` and a retry naming the current
+generation succeeds. An independent C99 peer repeated both checks with
+an active allocation on the surviving output. Both peers used the existing
+9P protocol and pinned SDKs. This tests reuse within a grant. A new grant
+already separates output identities from its predecessor.
+
+The evidence in `~/.local/state/t331/t100-retirement-fu3Jvp8J/` includes
+`return-before.log`, `return-after.log`, `c-return.log` and `final.sha256`.
+The C test used a temporary fixture with the child PID supplied at
+admission. The production sources match the checkout. After removing
+the fixtures, `native-clean.log` records 92 passes and three ignored tests.
+`workspace-final.log` records 6,400 passes and 113 ignored tests.
+`check-final.log` records a successful `cargo xtask check` with 9,811
+passes and 207 ignored tests across its harnesses. Devices were hidden.
+The render-node pixel checks remain unverified.
 
 ## Release before feedback, December 17
 
