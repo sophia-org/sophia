@@ -18,7 +18,9 @@ and [retires submitted and displayed frames](#release-before-feedback-december-1
 when their output changes or disappears. An idle panel can
 [change scale](#scale-and-allocation-replacement-december-17),
 [resize or disconnect](#idle-panel-resize-and-removal-december-17)
-while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
+while another output is busy. [A reconnect after output return](#reservation-after-output-return-december-17)
+now replaces the old reservation on presentation.
+[Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
@@ -26,6 +28,32 @@ keep the strict startup check. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). If the restart recurs,
 capture the failing validation and both outputs' pending generations
 before retiring the grant. Physical multi-monitor acceptance remains open.
+
+## Reservation after output return, December 17
+
+At `f41b1050a`, a panel reserved two rows on a display that had
+disappeared and returned. Its replacement reserved one row on the same
+display. Session kept both claims because the first grant called the
+attachment generation 3 and the second called it generation 1. Engine
+kept the deeper reservation and left 30 of 32 rows for windows.
+
+At `a653746c4`, Session keys the displayed reservation by Engine output
+ID. The earlier claim stays in effect until the new frame presents.
+Requests, targets and feedback still use the full attachment identity.
+The [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+rejects an allocation request from before removal, reconnects the panel
+and checks the work area after presentation. Engine now returns 31 rows
+on the affected display and all 32 on its neighbor.
+
+See `~/.local/state/t331/t100-reservation-IgUKffe1/` on crunch.
+`before.log` shows the duplicate claim and `reducer-before.log` shows
+the lost row. The native metadata-shell suite in `native-final.log`
+passed 95 tests with three ignored. In a separate control the replacement
+requested no reservation. Both outputs regained their full work areas
+on presentation. See `withdraw.log` and the temporary peer sources in
+`withdraw.sha256`. These checks use sealed uploads, supplied authentication
+and simulated device completion. They exercise Engine's work area
+calculation without running a window manager.
 
 ## Idle panel resize and removal, December 17
 
