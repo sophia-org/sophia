@@ -165,9 +165,11 @@ left substantial variation and one control above 350 µs/frame.
 Retain ordinary scheduling. Keep both diagnostics separate from
 all twelve qualification pairs. The
 [Rust stream measurements](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-stream-cost-december-16)
-found extra instructions without a clear CPU penalty in the isolated
-release comparison. Keep both pins and the original qualification
-limits.
+found extra instructions. The
+[cross-process check](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#cross-process-panel-check-december-16)
+exposed a manual journal wait that can stall either producer.
+Qualify the Rust fix at `9a4a8e7` separately before changing pins.
+Keep the socket default and the original physical limits.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

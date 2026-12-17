@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[placement results](#placement-results-december-16).
+[cross-process check](#cross-process-panel-check-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -26,11 +26,14 @@ latency checks and the per-arm ceiling. Neither process separately
 cleared the registered 1% bound. The [control results](#control-results-december-16)
 show wide variation and a cost to extra sampling. Restricting CPU
 placement left both processes too variable and one control over
-350 µs/frame. Both diagnostics are complete. Retain the ordinary
-scheduler and timing reader. The [stream measurements](#panel-stream-cost-december-16)
-did not resolve a CPU penalty in the isolated release libraries.
-Keep both SDK pins. Investigate the full producer and Session wake
-path before another physical trial. Preserve the
+350 µs/frame. Retain the ordinary scheduler and timing reader.
+
+Both producers stalled in unpaced stress. Rust candidate `9a4a8e7`
+on `fix/t351-journal-wait` returns when the wait itself retains a
+new journal head. Its device-free replay passed. Keep the imported
+pins while checking the candidate against the producer budget
+and the protected observer fixtures. Do not infer a physical
+CPU improvement from the wake fix. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2391,12 +2394,9 @@ includes both endpoints and process startup. It excludes 9P dispatch,
 cross-process wakeups, frame preparation and display timing.
 It cannot establish a physical CPU bound.
 
-Keep the original comparison on hold. Before spending another
-hardware run, isolate the producer's dispatch and wake costs with
-a separate process on either side and the real revision 13 message
-sequence. Keep authorization, observer credit limits and control
-receipts intact. Require a reproducible workload change or evidence
-of improved measurement precision before a fresh qualification.
+This test used the Git build of the control SDK. See the
+[cross-process check](#cross-process-panel-check-december-16)
+for the distinction between the two builds of the control revision.
 
 On crunch see `~/.local/state/t331/t351-p-review-NMQuhK5V/`.
 `verify.log`, `sources.log` and `receipts.sha256` cover the physical
@@ -2406,3 +2406,119 @@ replay. `precision.log` and `phase.log` compare the windows.
 library hashes, instruction counts and independent arithmetic.
 See `calls.log` for the owner counts, `owner.log` for the failed
 Callgrind attempt and `mix.log` for the paired release comparison.
+
+## Cross-process panel check December 16
+
+Keep two builds of Rust `dc7c3b5` distinct. The Git-pinned producer
+`7142c909` links ring library `216f725f0e2c2e35`. The hardware
+control `8c67dd27` links `1fbf2e48e4b4521c` from its original local
+build. Matching the SDK revision selected the Git build on the first
+attempt. The saved Cargo dependency fingerprints exposed this
+difference. The historical hardware control itself was correct.
+Retain the first attempt separately in `~/.local/state/t331/t351-wake-QmBWJ1Ne/`
+on crunch. Do not pool it with the hardware-library repeat.
+
+The repeat uses a disposable fixture outside Sophia. It links the
+release libraries selected by the two Session binaries and the
+two hardware producers. Check each direct library against its
+binary's dependency fingerprints. The driver is rebuilt for the
+experiment. It supplies test authentication verdicts and display
+completion. It cannot establish launch security, GPU timing or
+physical acceptance.
+
+Run the owner and producer in separate processes with devices and
+network hidden. Use the reference producer's revision 13 frame
+loop, two mapped slots, serial feedback and deferred receipts.
+The owner waits on the component descriptors, checks every pixel
+of each 1920×24 frame and keeps the displayed bundle until its
+successor. Check the connection revision, ring selection, offers,
+slot selection, resource generations, terminal order, prior resource
+releases, journal drain and cleanup. Process clocks bracket steady
+frames. Host CPU includes the fixture's pixel checks. Paced producer
+CPU includes the call to sleep on each deadline. A supplied
+completion need not wait for a refresh.
+
+Compare SDKs with a fixed control owner in twelve alternating pairs
+per condition. Use 120 warmup frames and 2,000 measured frames
+without pacing, or 30 and 180 with producer deadlines at 60 Hz.
+In a separate comparison, run both SDKs against both owners in
+eight blocks per condition, using four balanced orders twice.
+Keep the same unpaced counts and use 30 plus 90 frames at 60 Hz.
+Use two-sided 95% Student intervals over pairs or blocks. Keep
+instrumented runs separate.
+
+All 64 crossed runs passed the receipt checks. The owner woke
+about three times per measured frame, twice for the wire alone and
+once for the image channel alone. The table gives changes in combined
+CPU, in µs/frame. The full change compares the two builds used
+together. Each component effect averages over both builds of the
+other component.
+
+| Pacing | Both changed | SDK effect | Session effect |
+| --- | --- | --- | --- |
+| None | +4.83 [−3.49, +13.15] | +3.22 [−2.25, +8.69] | +1.61 [−7.59, +10.81] |
+| 60 Hz | −4.81 [−21.98, +12.36] | −7.07 [−23.19, +9.06] | +2.26 [−8.07, +12.58] |
+
+The narrower [stream test](#panel-stream-cost-december-16) with
+the hardware control library again counted 15 extra instructions
+and six branches per transfer. The synthetic cycle took 0.380
+versus 0.420 µs, a change of +0.040 [+0.009, +0.071]. Keep both
+measurements. Neither estimates a physical frame cost. Moving the
+producer's first wait ahead of the explicit poll also gave no
+clear saving on the imported SDK. The producer difference was
+−0.63 [−2.85, +1.59] unpaced and +0.53 [−13.51, +14.58] at 60 Hz.
+Keep the reference caller.
+
+Both fixed-owner series failed. The imported producer stalled at
+frame 1,650 of 2,120 in the third unpaced pair. An independent
+series stalled with the historical producer at frame 1,407 in
+the ninth pair. Neither series supplies a twelve-pair estimate.
+The owner timed out after two seconds. In a separate control
+stress run, the owner had supplied completion for frame 7,028,
+rearming found no ready descriptors and the producer exhausted
+its five-second settlement wait. Extra owner turns did not
+reliably resolve the stall. Exclude teardown waits during the
+10,000-frame journal dump from this diagnosis.
+
+Three instrumented runs of the imported client stalled with
+148 bytes buffered, no read outstanding and no immediate work
+reported. A separate guard caught four newly retained heads
+just before sleep in 480,000 frames. In manual mode the internal
+poll in `wait_for_io` can deliver a head without advancing the
+handled sequence or populating the normal inbox. Only the caller
+can consume that head. Sleeping here can leave both processes
+waiting. This also reproduces with a scripted socket peer.
+
+Rust SDK `9a4a8e7` returns if that poll produces a new manual
+head. An already held head still permits waiting for snapshot
+data. Consumption and acknowledgement stay separate. The regression
+test slept the full two seconds on `7de7dd0` and passed in debug
+and release with the fix. C `6083023` leaves sleeping to the
+caller. Its retained-event and acknowledgement tests passed.
+
+The signed candidate passed 1,041 Rust workspace tests, formatting
+and shell-client Clippy. The release provision peer was byte-identical
+to the original (`7b98b98f85e3`). The C suite passed. Rebuilding
+only the Rust shell library for the disposable producer preserved
+both owner executable hashes. Each owner completed 24 unpaced
+runs of 10,000 frames and two paced runs of 210 frames. All
+480,840 frames passed the pixel and receipt checks. This stress
+run kept receipt digests after validation. It did not measure
+physical CPU cost or explain the earlier confidence intervals.
+
+Check the candidate's producer budget with fresh guest traces.
+Repeat the owner and authenticated observer checks and verify
+the SDK exports before adoption. Keep physical qualification separate.
+Require a reproducible workload change or better measurement
+precision before spending another physical run. Retain the
+historical control and all registered margins.
+
+On crunch see `~/.local/state/t331/t351-wake-pinned-njWAmXOT/`.
+`audit.log` checks the inputs and the 41 completed launches in
+the two interrupted series. See `balanced.log` for the crossed
+comparison, `streamcheck.log` for the isolated repeat, `stall.log`,
+`recover.log`, `inspect_wait.log` and `head.log` for the diagnosis,
+and `red.log`, `sdkcheck.log`, `rsfull.log`, `ccheck.log`,
+`observercheck.log` and `replay.log` for the candidate. The earlier
+directory holds `first.log` for the caller comparison. Both
+directories have verified SHA-256 manifests.
