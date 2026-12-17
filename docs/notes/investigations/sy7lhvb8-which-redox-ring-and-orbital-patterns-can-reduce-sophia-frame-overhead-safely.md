@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[buffered dispatch comparison](#buffered-dispatch-december-16).
+[Session comparison](#session-without-an-observer-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -37,10 +37,12 @@ to predict both costs reliably. The [extended trial](#looking-past-an-internal-i
 cut guest empty reads from three to one per frame. The first
 frame after a switch still carries work from the previous path.
 Six separate guest pairs did not establish a producer or combined
-saving. Keep the patch outside the SDKs. Next check whether the
-observer feature adds Session work on the panel path with no observer
-connected. Separate grant setup and idle checks from frame service.
-Keep instrumentation out of timing runs.
+saving. Keep the patch outside the SDKs. With no observer connected,
+the feature added no identifiable recurring panel work. Both builds
+showed [extra panel wakeups](#extra-panel-wakeups). Next test whether
+the server can drain a late notification only when it previously
+armed the socket. Avoid an extra read for work queued before arming.
+Keep all custody checks, the timeout and the existing caller.
 Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
@@ -2850,3 +2852,108 @@ and `stress.log` for the experiments. `budget.log`, `extra.log`,
 `crosscheck.log` and `wholeaudit.log` cover the guest checks.
 `SHA256SUMS` covers 842 files. The six physical and four observer
 binary hashes still match the original manifests.
+
+## Session without an observer December 16
+
+Hold the producer and SDKs fixed. Build from Sophia `789ce867b`
+in a detached checkout with and without `experimental-observer-transport`.
+Cargo reported a feature difference in Session and Runtime only.
+Both builds include the panel control ring, native Session and frame
+readback. Use ordinary release optimization for this diagnostic.
+Keep the trained physical executables out of the build.
+
+Separate a quiet grant from the absence of a grant. Session creates
+a [shared admission pool](../../../crates/sophia-session/src/launch_authentication/files.rs)
+at startup with the feature. The [issuer](../../../crates/sophia-session/src/namespace_launch/issuer.rs)
+starts the [role workers](../../../crates/sophia-session/src/namespace_launch/dispatch.rs)
+when it issues a grant. The 20 ms check for revocation already
+applies to both builds. In the [import comparison](#pinned-observer-results-december-16)
+all 40 empty phases had two role workers, 26 voluntary worker
+switches in 250 ms and no mapped ring. Enabling the feature added
+one descriptor. The four separate syscall traces each recorded
+26 worker polls. The paired difference in worker CPU per empty
+phase was +8.91 µs [−11.63, +29.45] for Rust and −6.70
+[−29.70, +16.31] for C.
+
+With no grant in the [panel fixture](#buffered-dispatch-december-16),
+both builds bound the shell and image sockets only. The owner and
+validation worker slept together throughout a 60 ms producer pause.
+The first 750 ms pause expired the frame credit. The next attempt
+put the pause inside only one clock window and failed the duration
+check. Move the pause inside both windows. Keep the timeout and
+all receipt checks. Exclude these traced runs from timing.
+
+Use the same Rust `9a4a8e7` producer in twelve untraced pairs per
+condition. Alternate launch order. Use 120 warmups and 2,000 frames
+unpaced, or 30 and 180 with owner completion at 60 Hz. The table
+gives enabled minus disabled CPU in µs/frame and two-sided 95%
+Student intervals over whole pairs.
+
+| Fixture | Owner | Producer | Combined |
+| --- | ---: | ---: | ---: |
+| Unpaced | +1.91 [−2.76, +6.59] | +1.63 [−1.12, +4.39] | +3.55 [−3.87, +10.96] |
+| 60 Hz | −5.62 [−18.60, +7.36] | −6.12 [−12.44, +0.20] | −11.75 [−30.50, +7.01] |
+
+At 60 Hz the owner averaged 3.0079 wakes per frame disabled and
+3.0065 enabled, a difference of −0.0014 [−0.0131, +0.0103].
+There was no clear CPU difference. Neither condition establishes
+equivalence at the physical margins.
+
+### Extra panel wakeups
+
+Boot the full Session in a virtual display guest, first disabled
+(`6592ef8e`) then enabled (`85e0580b`), then in reverse order.
+Use the same journal-fixed producer `ff5de9e9`. Trace syscall
+returns for the main Session thread and producer. All twelve
+worker snapshots had 25 threads, no recipe dispatcher, 18 sockets,
+eight pidfds and one panel ring. A sync file varied between samples.
+No new socket, thread or memfd appeared in the main thread's
+2,000 measured intervals. Counts here cannot estimate CPU.
+
+The panel usually made three empty image receives and 24 empty
+polls per interval. Four receives coincided with 29 empty polls
+in 186, 7, 15 and 13 intervals in boot order. In the last boot
+three intervals had two receives and 19 empty polls, and two had
+three receives and 26 empty polls. Every interval with a fourth
+receive had a separate wake before the two-byte notification read.
+The observed variation does not isolate an observer cost.
+In the separate fixture traces, the image socket returned
+`EAGAIN` once per owner wake. Its peer pidfd was checked once
+per wake plus twice per frame. The guest return traces alone
+cannot identify the descriptors. Preserve all custody checks.
+
+In a disposable test of the [9P server](../../../crates/sophia-9p/src/unix.rs),
+arm an empty mapped queue and let the peer publish after a quiet
+poll. A new poll can choose the local eventfd. The server returned
+the correct version reply but left the socket notification readable.
+The next turn cleared the notification without another reply.
+This reproduces a redundant wake without an observer or display.
+
+The trial `5118aa5f` tried a nonblocking notification read even
+when the local eventfd was ready. The new test failed on the
+original server and passed with the trial. The ring-enabled 9P
+suite reported 180 passes including the child peer. The external
+C metadata test was skipped. In two guest boots 3,999 measured intervals
+had three empty receives and 24 empty polls. One had two and 19.
+The two-byte read followed the first empty receive in every
+interval. No fourth visit appeared. All six full Session boots
+passed the producer work budget and completed 2,120 presentations
+and 2,119 predecessor releases each without a missed refresh.
+
+Keep the trial out of production. For a request queued before the
+server armed the socket, the trial added a receive returning
+`EAGAIN`. The original made no receive. The armed case consumed
+one byte in both. The full guest traces establish work counts,
+not a CPU saving or a guarantee against a late notification.
+Retain the registered physical comparison unchanged.
+
+On crunch see `~/.local/state/t331/t351-session-DwVOz0lv/`.
+`recheck.log`, `syscalls2.log` and `sessionpairs.log` cover the
+builds, fixture and archived grant checks. The corrected readers
+distinguish build and target profiles and include shortened wait
+deadlines. See `guestcheck.log`, `reversed.log` and `pattern.log`
+for the two boot orders. `late.log`, `bell.patch`, `trialTests.log`,
+`checkedBell.log`, `caseTrials.log` and `original.log` cover the
+reproduction, trial and original-server repeat. The temporary
+worktree was removed. `SHA256SUMS` covers 317 files. All ten
+physical and observer input hashes matched the original manifests.

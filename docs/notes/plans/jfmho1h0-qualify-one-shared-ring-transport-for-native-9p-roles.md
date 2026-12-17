@@ -182,6 +182,12 @@ found no clear CPU saving at 60 Hz in the fixture. The
 removed two empty reads per frame. Work crosses the switching
 boundary. Six separate guest pairs did not establish a CPU saving.
 Keep the public SDKs, producer caller and physical gates unchanged.
+The [Session comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#session-without-an-observer-december-16)
+found no additional observer worker on the panel path. Both builds
+occasionally made an extra visit. The experimental notification read
+removed that pattern in two boots but added a call for work queued
+before arming. Keep the existing server until both cases are covered
+and a separate comparison establishes a saving.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
