@@ -9,7 +9,8 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-Session [revokes pending shell clicks at lock entry](#pending-clicks-at-lock-december-17).
+At lock entry Session revokes both [launcher Enter](#pending-enter-at-lock-december-17)
+and [pending shell clicks](#pending-clicks-at-lock-december-17).
 It [rejects requests for a previous attachment](#returning-output-identity-december-17)
 and [retires submitted and displayed frames](#release-before-feedback-december-17)
 when their output changes or disappears. It can still
@@ -18,8 +19,37 @@ while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-check launcher Enter separately. Its keyboard receipts and deferred
-intents live outside the click ledger.
+withdraw the disconnected launcher's pixels. Run 04 below reproduced
+the inert menu seen on December 10. Physical acceptance remains open.
+
+## Pending Enter at lock, December 17
+
+The click fix in `e0e730d7a` left keyboard admission independent. With
+the launcher still focused, the private peer could use an acknowledged
+Enter to queue a launch even after a newer Enter. The lock transition
+now removes queued Enter commands, the one intent waiting for a repaint
+and all issued Enter receipts. It leaves text, navigation, focus and
+already admitted outcomes alone. Session applies this existing
+[revocation rule](v7m2c9ra-native-launcher-wire-contract.md)
+without changing either SDK or the wire.
+
+All seven Session input-owner tests and 20 runtime focus tests passed.
+The private-transport tests call revocation directly. Early and late ACKs
+both leave old activation stale, and a fresh Enter on the same focus
+queues exactly one launch. Queued text still arrives. A repaint releases
+no old Enter, the reserved credit returns at revocation, and the edit
+remains available for acknowledgement.
+
+Runs 03 and 04 in `~/.local/state/t331/t100-lock-actions-f8wOjcWP/`
+used one native release binary with experimental frame transactions.
+Run 03 repeated the two-monitor stationary lock below. In run 04, a
+monitor disconnected and returned during lock. Each active head was
+fully black in all three samples. Only after unlock did the panel and
+launcher negotiate grants 3 and 4. The output verifier passed and the
+application received its test key. The retired menu from grant 2 still
+covered 21,437 menu-colored pixels in the restored image. Its native
+binding recurred on subsequent frames. This is separate from the Enter
+regression, which supplies delayed input through the private peer.
 
 ## Pending clicks at lock, December 17
 

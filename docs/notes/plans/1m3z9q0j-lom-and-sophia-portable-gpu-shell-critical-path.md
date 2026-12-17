@@ -419,6 +419,8 @@ release obligations and independent source/backing retirement.
 The [lock regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#pending-clicks-at-lock-december-17)
 covers delayed panel activation across unlock with feedback outstanding
 on another output, including stale and fresh WM queue decisions.
+The [launcher tests](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#pending-enter-at-lock-december-17)
+cover Enter before transfer, during repaint and after delivery.
 
 The [December 17 KVM runs](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#virtual-output-loss-december-17)
 cover the panel on the surviving and returning monitors in separate

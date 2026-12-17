@@ -323,14 +323,21 @@ impl ShellComponentSession {
         self.revoked.len()
     }
 
-    pub(in crate::live_session) fn revoke_pending_actions(&mut self) {
-        for ready in self.ready.iter_mut().flatten() {
-            match &mut ready.service {
-                ShellComponentService::Bar(bar) => bar.content.revoke_pending_actions(),
-                ShellComponentService::Dock(dock) => dock.content.revoke_pending_actions(),
-                ShellComponentService::Launcher { actions, .. } => actions.revoke_pending_actions(),
-            }
+    pub(in crate::live_session) fn revoke_pending_actions(&mut self) -> Result<()> {
+        for (key, _) in self.connected_roles().into_iter().flatten() {
+            self.with_service(key, |service, transport| {
+                match service {
+                    ShellComponentService::Bar(bar) => bar.content.revoke_pending_actions(),
+                    ShellComponentService::Dock(dock) => dock.content.revoke_pending_actions(),
+                    ShellComponentService::Launcher { content, actions } => {
+                        actions.revoke_pending_actions();
+                        return content.revoke_pending_accepts(transport);
+                    }
+                }
+                Ok(())
+            })??;
         }
+        Ok(())
     }
 
     /// Pausing disarms service before signaling. Continue polling this owner to

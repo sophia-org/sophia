@@ -20,7 +20,7 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
     let old = h.issue_current(key, &mut peer);
 
     // The lock owns input before any replacement pixels retire.
-    h.owner.revoke_pending_actions();
+    h.owner.revoke_pending_actions().unwrap();
     h.service_with_cover(&heads, true);
     h.backend.simulate_completion(heads[1].id);
     h.service_on(&heads);

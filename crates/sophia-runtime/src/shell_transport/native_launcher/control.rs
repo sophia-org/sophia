@@ -7,6 +7,25 @@ pub(in crate::shell_transport) use state::NativeControl;
 pub(crate) use state::NativePresented;
 use state::{AcceptIntent, InputReceipt};
 
+impl NativeControl {
+    fn revoke_issued_accepts(&mut self) {
+        for receipt in &mut self.inputs {
+            if receipt.is_some_and(|v| v.kind == NativeLauncherInputKind::Accept) {
+                *receipt = None;
+            }
+        }
+    }
+}
+
+impl super::super::ShellTransportConnection<'_> {
+    /// Withdraw Enter authority across a security transition, including
+    /// an intent waiting for repaint. Preserve edits and admitted outcomes.
+    pub fn revoke_native_launcher_accepts(&mut self) {
+        self.state.native_control.accept = None;
+        self.state.native_control.revoke_issued_accepts();
+    }
+}
+
 impl ShellComponentTransport {
     /// Admits one native launcher control record under this role's credit
     /// size. Nothing changes on refusal.
@@ -152,13 +171,8 @@ impl ShellComponentTransport {
         self.transfer_record(focus_record);
         self.native_control.focus = Some(focus);
         self.native_control.next_lease = next_lease;
-        self.native_control.inputs.iter_mut().for_each(|entry| {
-            if entry.is_some_and(|v| {
-                v.kind == NativeLauncherInputKind::Accept && v.event.binding != focus
-            }) {
-                *entry = None;
-            }
-        });
+        // A fresh lease supersedes every previously issued Accept.
+        self.native_control.revoke_issued_accepts();
         self.flush_native_accept(epochs)?;
         Ok(focus)
     }

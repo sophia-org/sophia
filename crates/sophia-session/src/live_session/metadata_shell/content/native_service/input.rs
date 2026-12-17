@@ -11,6 +11,18 @@ pub(super) struct PendingInput {
 }
 
 impl NativeLauncherContentService {
+    /// Enter carries no text bytes, so removing it preserves the byte charge.
+    pub fn revoke_pending_accepts(
+        &mut self,
+        transport: &mut ShellTransportConnection<'_>,
+    ) -> Result<(), ShellTransportError> {
+        self.validate(transport)?;
+        self.inputs
+            .retain(|input| input.kind != NativeLauncherInputKind::Accept);
+        transport.revoke_native_launcher_accepts();
+        Ok(())
+    }
+
     /// Shared physical capture dispatch. Stale captures have no effect; overflow
     /// is explicit so the connection owner can retire this peer without losing
     /// committed input silently. Escape enters the existing retained close.

@@ -14,6 +14,68 @@ mod shell_file_peer;
 use fixture::*;
 
 #[test]
+fn lock_revokes_enter_without_replacing_the_displayed_launcher() {
+    let mut h = Harness::new();
+    let mut owner =
+        NativeLauncherContentService::new(&h.peer.transport.connection(&mut h.epochs)).unwrap();
+    let old = h.accept();
+    assert!(h.acknowledge(old, 1));
+    let late = h.accept();
+    owner
+        .revoke_pending_accepts(&mut h.peer.transport.connection(&mut h.epochs))
+        .unwrap();
+    let fresh = h.accept();
+    assert!(!h.acknowledge(late, 1));
+    for stale in [old, late] {
+        assert_eq!(h.activate(stale, 0).status, 2);
+        assert_eq!(h.queue.pending_len(), 0);
+    }
+    assert_eq!(h.activate(fresh, 0).status, 1);
+    assert_eq!(h.queue.pending_len(), 1);
+}
+
+#[test]
+fn lock_discards_local_enter_but_keeps_queued_text() {
+    let mut h = Harness::new();
+    let mut t = h.peer.transport.connection(&mut h.epochs);
+    let mut owner = NativeLauncherContentService::new(&t).unwrap();
+    assert!(
+        owner
+            .queue_input(
+                &t,
+                h.focus,
+                tx(10),
+                NativeLauncherInputKind::Accept,
+                "",
+                1000
+            )
+            .unwrap()
+    );
+    assert!(
+        owner
+            .queue_input(
+                &t,
+                h.focus,
+                tx(11),
+                NativeLauncherInputKind::Text,
+                "λ",
+                1000
+            )
+            .unwrap()
+    );
+    owner.revoke_pending_accepts(&mut t).unwrap();
+    assert_eq!(owner.service_inputs(&mut t, 1001).unwrap(), 1);
+    assert_eq!(owner.pending_inputs(), 0);
+    t.poll_io().unwrap();
+    let (transaction, ShellNativeLauncherRecord::Input(input)) = h.peer.read_native(&mut h.epochs)
+    else {
+        panic!("text input")
+    };
+    assert_eq!(transaction, tx(11));
+    assert_eq!(input.text, "λ");
+}
+
+#[test]
 fn exact_inputs_survive_receipt_saturation_and_resume_after_ack_without_replay() {
     let mut h = Harness::new();
     let mut owner =

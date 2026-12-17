@@ -261,6 +261,37 @@ fn enter_waits_for_exact_revision_and_keeps_original_issuance_time() {
 }
 
 #[test]
+fn revocation_releases_deferred_enter_credit_before_the_repaint() {
+    let (mut r, mut p, a, c) = setup();
+    let focus = initial_focus(&mut r, &mut p, &a, &c);
+    let edit = input(&mut p, &mut r, NativeLauncherInputKind::Text, "app", 10);
+    let before = p.transport.content_accounting(&r).response_records;
+    let mut t = p.transport.connection(&mut r);
+    assert_eq!(
+        t.issue_native_launcher_input(focus, tx(41), NativeLauncherInputKind::Accept, "", 11)
+            .unwrap(),
+        None
+    );
+    t.revoke_native_launcher_accepts();
+    assert_eq!(p.transport.content_accounting(&r).response_records, before);
+    present(&mut r, &mut p, &a, &c, 2, 2, true);
+    p.transport
+        .install_native_launcher_focus(&mut r, tx(43))
+        .unwrap();
+    p.transport.poll_io(&mut r).unwrap();
+    assert!(matches!(
+        p.read_native(&mut r).1,
+        ShellNativeLauncherRecord::FocusRevoked(_)
+    ));
+    assert!(matches!(
+        p.read_native(&mut r).1,
+        ShellNativeLauncherRecord::Focus(_)
+    ));
+    no_frame(&mut p, &mut r);
+    assert!(ack(&mut p, &mut r, edit.event, 1));
+}
+
+#[test]
 fn a_later_edit_invalidates_unsent_enter_instead_of_retargeting_it() {
     let (mut r, mut p, a, c) = setup();
     let focus = initial_focus(&mut r, &mut p, &a, &c);
