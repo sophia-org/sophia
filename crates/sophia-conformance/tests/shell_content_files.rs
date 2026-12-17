@@ -101,6 +101,7 @@ fn the_host_refuses_each_red_mutation_of_the_peer() {
         (2, "independent client changed its panel allocation request"),
         // Leaving before the retire surfaces from the owner as a lost peer.
         (3, "NotConnected"),
+        (8, "MissingCapability"),
     ] {
         let peer = c_file_peer::build(&scratch.0, "shell_content_file_peer", mutation);
         let output = bounded(&mut host(&[peer.as_os_str()]));

@@ -47,7 +47,8 @@
  * content-proof/content-serve:
  * 1: upload different (valid) pixels; 2: request another geometry;
  * 3: exit after the first candidate outcome, without retiring or awaiting
- *    release, and (content-serve) before the remaining renders. */
+ *    release, and (content-serve) before the remaining renders.
+ * 8: require the descriptor-only tab feed on a bar connection. */
 
 #define CAP_DESCRIPTOR_SWITCHER 1u
 #define CAP_CONTENT_SURFACE 128u
@@ -339,6 +340,9 @@ static void open_scenario(struct scenario *c, const char *path, void **storage)
     char directory[256], *slash;
     if (c->required)
         config.offer.required_capabilities = c->required | CAP_OWNED_RING;
+#if PEER_MUTATION == 8
+    config.offer.required_capabilities |= 1u << 2;
+#endif
     c->deadline = now_ms() + DEADLINE_MS;
     *storage = malloc(bytes);
     c->wire_storage = malloc(wire_bytes);

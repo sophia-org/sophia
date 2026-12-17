@@ -67,6 +67,12 @@ release are separate milestones.
 
 ## t104
 
+The [December proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+reconciles independent 9P roles with the descriptor compatibility path,
+owned images and frame transactions. The [current audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#current-resumption)
+records the protocol correction, tests and bounded model. Earlier startup
+and revision limits below describe the September implementation.
+
 Implementation started with the [launcher contract proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md)
 and Bemenu CPU raster checkpoint `51fae2b` (strict C build, device-hidden
 raster controls, Clang UBSan and three discriminating compiled negatives). The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md)

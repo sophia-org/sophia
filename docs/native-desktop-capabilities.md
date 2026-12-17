@@ -21,8 +21,12 @@ schema/config/service paths. **External** names a service outside shell wire
 authority. Tests, independent-client interoperability, and physical acceptance
 are separate evidence dimensions; missing tests are not proof of missing code.
 
-The shell schema is experimental **revision 8**. Capabilities remain negotiated
-and constrained by operator policy. The stable WM interface remains revision 3
+The September audit covered shell roles through revision 8. The
+[component admission matrix](notes/decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+distinguishes those base roles from [r10 owned images](sophia-owned-ring.md)
+and the [opt-in r13 bar profile](sophia-frame-transactions-wire.md).
+Session fixes the role before negotiation. A bar cannot require descriptor
+feeds. The stable WM interface remains revision 3
 with explicitly gated extensions. No toolkit types or Rust dependency are
 required on the wire. Optional Rust and C helpers cover different subsets.
 
@@ -35,7 +39,7 @@ additional shell source access.
 
 | Developer operation | State and public boundary | Owner, permission and limit | Remaining task |
 | --- | --- | --- | --- |
-| Choose separate native components | Connected for bar, application-launcher, dock; legacy single-shell mode remains | Session; explicit selections, maximum three components, exclusive configured roles | t104/t105 acceptance and contract reconciliation; t109 for other roles |
+| Choose separate native components | Connected bar, application launcher and dock, or a single integrated descriptor component | Session admits up to three distinct roles from the startup profile | t104/t105 contract and supervision checks, t109 other roles |
 | Draw and update own pixels | Connected r5 `content_surface`; immutable resources, candidates, permits and exact release | Session/Engine; default-denied content, negotiated aggregate byte/resource/candidate limits | t097/t100, performance t102 |
 | Render those pixels on a GPU | Connected startup grant, separate from wire content | Session; explicit render-node grant and bounded discovery projection, no KMS or foreign pixels; no hard aggregate VRAM quota | t097 acceptance; optional broker t103 remains candidate |
 | Reserve a panel/dock edge | Connected `work_area_reservation` with content allocations | Session caps allowance; Engine resolves geometry; WM lays out apps; output/grant-scoped | t038/t083, component arbitration t106 |

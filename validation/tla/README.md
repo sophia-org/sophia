@@ -371,6 +371,17 @@ demand its next frame only after an outcome, and must violate
 `Invariant NoAcceptedObligationLost`. `tools/check_tla.sh` verifies both exact
 failures.
 
+`ShellComponentAdmission.tla` checks the join between startup selection,
+launcher focus and retirement. It considers every assignment of four roles
+or an empty entry to three slots. Each admitted component submits once and
+one slot can restart while the old grant still has a reader. The checked
+model explores 4,049 distinct states. Its three negative controls admit a
+conflicting profile, deliver focus by slot alone, or release a charge on
+revocation while a completion remains pending. Completion ends the last
+reader in this model. Real storage can have other consumers. The model
+counts grants and leaves bytes, individual input events and process
+supervision to their respective owners.
+
 `ShellGpuLaunchAdmission.tla` models the startup-scoped render-device grant for
 an admitted content shell. It checks that operator policy, an explicit request,
 device availability, connection epoch, and exact device generation remain one

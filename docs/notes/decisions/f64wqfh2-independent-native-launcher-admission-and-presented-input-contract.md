@@ -7,6 +7,66 @@ tags: [adr, shell, native-components, launcher]
 ---
 # Independent native launcher admission and presented input contract
 
+## Three-component proposal, December 17
+
+This revision supersedes the two-role limits and socket assumptions in the
+September proposal below. It follows the [file contract](../../sophia-shell-files.md)
+and the [startup configuration](../../configuration.md#independent-shell-components).
+No new record or capability number is needed.
+
+Session validates the complete profile before starting a child. Select up to
+one bar, one application launcher and one dock, each with a unique ID. A
+single descriptor component is the alternative for integrated shells. Reject
+duplicate roles or IDs and mixed descriptor profiles as a whole. Reload keeps
+the startup selection. An unavailable provider cannot redirect a request to
+another component.
+
+Each component has a private 9P2000.L endpoint. Session fixes its role
+before authentication. The peer can require supported capabilities within
+that role. A required capability outside it fails negotiation. Neither a
+successful attach nor a content grant gives a component a render node.
+GPU permission is per component and defaults to denied.
+
+| Profile | Base negotiation | Authority |
+| --- | --- | --- |
+| Bar | Through r6. Require bit 0 and, for a reserved store, bit 7. Include bit 1. | Panel content, optional discrete input and indicators. Bit 0 grants no descriptor feeds. Reject bits 2–6. |
+| Application launcher | r7 with exactly bits 5, 7, 8, 11 | Authorized catalog and one transient opening with presented focus. No persistent reservation. |
+| Dock | r8 with exactly bits 1, 5, 7, 8, 12 | Persistent edge content and catalog activation. No launcher focus. |
+| Descriptor | Through r8 with bit 0 and the [descriptor dependencies](../../sophia-shell-descriptors.md) | Only this profile may negotiate tabs, shortcuts, reference sheets or the descriptor launcher. |
+
+For CPU images, negotiate [owned rings](../../sophia-owned-ring.md) at
+r10 with bit 15 and content permission. Apply the base role checks after
+separating image capabilities. Only an explicitly enabled bar can opt into
+[r13 frame transactions](../../sophia-frame-transactions-wire.md). A client
+requiring an unavailable option cannot fall back silently. The separate
+capture option needs a matching device and live endpoint.
+
+A dock requires all persistent components to declare distinct edges and a
+maximum thickness of 1–512. Without a dock, the bar can use the configured
+panel allowance. Preserve the displayed reservation until a successor
+presents. A transient opening sits above persistent components. A component
+can anchor to its own presented allocation. There is no cross-component
+anchor handle in this profile.
+
+Session mints fresh connection and content epochs on each attempt.
+Dispatch activation, input, presentation and retirement by exact grant.
+Closing a launcher invalidates its focus before another dispatch. A late
+completion can settle its original owner only. The placement, input and
+catalog rules below continue to apply.
+
+The shared registry allows three active grants and sixteen retained epochs
+within the [content limits](../../sophia-shell-files.md#content-limits).
+Nominal staging, resident and retiring allowances in MiB are 4/12/8 per
+role without a dock and 4/8/5 with a dock. Reconnect can reduce a new grant
+or refuse it while earlier consumers retain storage. A service pass selects
+at most one start and rotates the first handshake, with a 64 KiB negotiation
+budget per connection. Each connected wire gets an independent turn.
+The earlier 32-record service target still needs workload evidence under
+t107. It is not a measured scheduling guarantee.
+
+The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#current-resumption)
+records implementation checks and the limits of the bounded model.
+
 ## Context and implementation status
 
 The operator approved implementing the Bemenu port and selected preservation of

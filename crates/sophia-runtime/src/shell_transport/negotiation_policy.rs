@@ -180,11 +180,12 @@ impl ShellComponentTransport {
         content_policy: ShellContentAdmissionPolicy,
         hello: ShellV1ClientHello,
     ) -> Result<(ShellV1ServerWelcome, Option<ContentLimits>), ShellTransportError> {
-        let maximum_revision = if self
+        // A bar shares the descriptor compatibility bit, but none of its metadata feeds.
+        let descriptor = self
             .negotiation
             .as_ref()
-            .is_some_and(|pending| pending.descriptor)
-        {
+            .is_some_and(|pending| pending.descriptor);
+        let maximum_revision = if descriptor {
             8
         } else {
             sophia_protocol::SOPHIA_SHELL_INDICATOR_REVISION
@@ -211,13 +212,13 @@ impl ShellComponentTransport {
         let revision = hello.maximum_revision.min(maximum_revision);
         let capabilities = SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
             | sophia_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION
-            | if revision >= 2 {
+            | if descriptor && revision >= 2 {
                 hello.required_capabilities & sophia_protocol::SOPHIA_SHELL_CAPABILITY_TAB_GROUPS
             } else {
                 0
             };
         let capabilities = capabilities
-            | if revision >= 3 {
+            | if descriptor && revision >= 3 {
                 hello.required_capabilities
                     & (sophia_protocol::SOPHIA_SHELL_CAPABILITY_SHORTCUT_CATALOG
                         | sophia_protocol::SOPHIA_SHELL_CAPABILITY_REFERENCE_SHEET)
@@ -227,7 +228,7 @@ impl ShellComponentTransport {
         let launcher_mask = sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_CATALOG
             | sophia_protocol::SOPHIA_SHELL_CAPABILITY_APPLICATION_LAUNCHER;
         let capabilities = capabilities
-            | if revision >= 4 {
+            | if descriptor && revision >= 4 {
                 hello.required_capabilities & launcher_mask
             } else {
                 0

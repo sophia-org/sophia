@@ -289,6 +289,36 @@ fn descriptor_admission_cannot_borrow_other_role_stores() {
 }
 
 #[test]
+fn bar_cannot_require_descriptor_feeds_even_with_their_prerequisites() {
+    for family in [1 << 2, 1 << 3, 3 << 3, 1 << 5, 3 << 5] {
+        let mut f = Fixture::new();
+        f.transport
+            .reserve_content(
+                &mut f.epochs,
+                ContentLimits::prototype(ContentGrant {
+                    connection_epoch: EPOCH,
+                    content_grant_epoch: 7,
+                }),
+            )
+            .unwrap();
+        f.transport
+            .begin_file_negotiation(
+                &f.epochs,
+                EPOCH,
+                WAIT,
+                ShellContentAdmissionPolicy::Granted {
+                    discrete_input: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            f.refuse(6, 1 | (1 << 7) | family),
+            ShellTransportError::MissingCapability
+        );
+    }
+}
+
+#[test]
 fn descriptor_negotiation_refuses_missing_prerequisites_and_foreign_profiles() {
     for (revision, required) in [
         (8, 0),

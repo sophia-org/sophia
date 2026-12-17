@@ -7,6 +7,58 @@ tags: [shell, native-components, protocol, validation]
 ---
 # Native component ownership audit and reusable C wire boundary
 
+## Current resumption
+
+On December 17 the [t104 review](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t104)
+found a mismatch at `568533d67`. A bar could require tabs, receive a
+successful 9P negotiation and then find no tabs file. The export already
+checked the role on lookup and submission. The failure was a promise the
+server could not keep. No disclosure was observed.
+
+The shared negotiation policy now restricts bits 2–6 to the descriptor
+path after dispatching the separate launcher and dock profiles. The
+[three-component proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+records the grant matrix. Review of the lifecycle continues under t105.
+
+## December 17 implementation and evidence
+
+| Boundary | Owner and check |
+| --- | --- |
+| Startup | Sophia Config rejects duplicate identities and roles, mixed descriptor selections, transient reservations and conflicting edges. Session freezes the role set before reserving the first attempt. |
+| Negotiation | Each component has a supervised endpoint. The shared transport checks the reserved store profile before selecting the role mask. A bar's compatibility bit 0 conveys no descriptor authority. |
+| Delivery | Bar indicators, persistent dock catalog and transient launcher input enter distinct services. The catalog can serve two clients without sharing their acknowledgement or launch identities. Session matches presented input to a connected grant. |
+| Replacement | The connection registry issues new epochs. The runtime keeps retired stores charged while consumers hold pixels. A lost GPU grant revokes only affected roles. See the [device-loss checks](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption). |
+
+The new Rust test failed on the original server with `invalid grant
+admitted`. Five offers now fail on the bar endpoint, including dependent
+families offered with their prerequisites. The descriptor path still
+accepts them. A protected C peer requiring tabs on an authenticated r10
+bar gets `MissingCapability` at the host. Tests of the r10 selector and
+opt-in r13 path cover the same boundary. No file layout, public SDK API,
+capability number or pin changed.
+
+The [component model](../../../validation/tla/ShellComponentAdmission.tla)
+checked 4,049 states. Disabling role checks admitted a conflicting profile.
+Matching by slot let an old completion restore focus after replacement.
+Dropping the charge on revoke lost custody before completion. This model
+has one candidate per attempt and one replacement. It does not model byte
+counts, child shutdown, real input timing or native completion.
+
+The default workspace run passed, as did 53 focused conformance and
+runtime tests and seven frame negotiation tests. The C wire suite and
+SDK checks passed at C `60830238b` and Rust `7de7dd077`. The focused
+TLA+ run included component and GPU admission, presented actions and
+the content outbox. Source hashes, commands and logs are under
+`~/.local/state/t331/t104-roles-Kj09nSYK/` on crunch. The component
+fixture supplies peer identity. The protected C run supplies the afid
+verdict and renderer outcome. Neither run establishes desktop latency.
+
+The full `cargo xtask check` passed with devices hidden and `umask 022`.
+The first invocation inherited `0002` and the bootstrap verifier rejected
+its group-writable fixture. The rerun changed only the test process's
+umask. Six stored direct-scanout runs verified. The gate reported no new
+buffer-age or GLX/EGL pixel proof.
+
 ## Scope
 
 Source audit starts at published `89074209`. This records why a second shell

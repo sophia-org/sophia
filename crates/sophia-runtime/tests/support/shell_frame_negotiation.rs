@@ -104,6 +104,30 @@ impl Drop for Owner {
 }
 
 #[test]
+fn owned_ring_keeps_descriptor_families_scoped_to_the_descriptor_role() {
+    let caps = (CAPS & !SHELL_FRAME_CAPABILITY) | SOPHIA_SHELL_CAPABILITY_TAB_GROUPS;
+    let mut bar = Owner::new(ContentStoreProfile::Legacy);
+    bar.state
+        .begin_file_negotiation(&bar.epochs, 1, Duration::from_secs(2), GRANTED)
+        .unwrap();
+    assert_eq!(
+        bar.select(10, caps, GRANTED),
+        Err(ShellTransportError::MissingCapability)
+    );
+
+    let mut descriptor = Owner::new(ContentStoreProfile::Legacy);
+    descriptor
+        .state
+        .begin_descriptor_file_negotiation(&descriptor.epochs, 1, Duration::from_secs(2), GRANTED)
+        .unwrap();
+    let welcome = descriptor.select(10, caps, GRANTED).unwrap();
+    assert_eq!(
+        welcome.capabilities,
+        caps | SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION
+    );
+}
+
+#[test]
 fn ordinary_owner_refuses_sft_even_in_an_sft_build() {
     let mut owner = Owner::new(ContentStoreProfile::Legacy);
     owner
@@ -178,6 +202,10 @@ fn owner_permission_requires_peer_opt_in_and_does_not_survive_the_handshake() {
 fn sft_keeps_exact_revision_masks_authentication_and_content_policy() {
     let mut owner = Owner::new(ContentStoreProfile::Legacy);
     owner.opt_in();
+    assert_eq!(
+        owner.select(13, CAPS | SOPHIA_SHELL_CAPABILITY_TAB_GROUPS, GRANTED),
+        Err(ShellTransportError::MissingCapability)
+    );
     for revision in [0, 8, 9, 10, 11, 12, 14, u16::MAX] {
         assert_eq!(
             owner.select(revision, CAPS, GRANTED),
