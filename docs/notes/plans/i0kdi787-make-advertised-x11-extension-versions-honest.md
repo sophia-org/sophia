@@ -111,7 +111,10 @@ say so, and must keep saying so until Phase B lands.
 `AuthorityPointerCursor` (`crates/sophia-protocol/src/authority/cursor.rs`)
 and whatever Session files consume it. Before starting, send wB:pR the proposed
 `AuthorityPointerCursor` change and the list of Session files it touches, and
-wait for agreement.
+wait for agreement. The proposal must also say how `GetCursorImage` follows
+the displayed frame: which frame's pixels it answers with, and whether the
+serial changes per frame (Xorg's does, since each frame is its own cursor)
+or stays the animated cursor's identity as it does now.
 
 ### t354
 
