@@ -13,6 +13,7 @@ fn encode_x_input_reply(
             | XClientReply::XiQueryPointer { .. }
             | XClientReply::XiGetFocus { .. }
             | XClientReply::XiGetProperty { .. }
+            | XClientReply::XiListProperties { .. }
     ) {
         return Err(reply);
     }
@@ -265,6 +266,13 @@ fn encode_x_input_reply(
                     write_reply_header(byte_order, &mut out, sequence, 0);
                     out[1] = crate::X_INPUT_GET_FOCUS_MINOR_OPCODE;
                     put_resource(byte_order, &mut out[8..12], focus);
+                    out
+                }
+                XClientReply::XiListProperties { sequence } => {
+                    // num_properties 0, so no atoms follow.
+                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
+                    write_reply_header(byte_order, &mut out, sequence, 0);
+                    out[1] = crate::X_INPUT_LIST_PROPERTIES_MINOR_OPCODE;
                     out
                 }
                 XClientReply::XiGetProperty { sequence } => {

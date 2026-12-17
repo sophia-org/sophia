@@ -207,6 +207,7 @@ fn dispatch_x_input_request(
             | XWireRequest::Xi(crate::XInputRequest::XiSelectEvents { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiGetFocus { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiGetProperty)
+            | XWireRequest::Xi(crate::XInputRequest::XiListProperties { .. })
     ) {
         return Unhandled(request);
     }
@@ -497,6 +498,21 @@ fn dispatch_x_input_request(
                             focus,
                         })],
                         metadata_candidates: Vec::new(),
+                    }
+                }
+                // No device here carries properties; one this server does
+                // not list is XI's BadDevice.
+                XWireRequest::Xi(crate::XInputRequest::XiListProperties { device_id }) => {
+                    if X_VIRTUAL_DEVICES.iter().any(|device| device.device_id == device_id) {
+                        XDispatchResult {
+                            response: None,
+                            outputs: vec![XClientOutput::Reply(XClientReply::XiListProperties {
+                                sequence: context.sequence,
+                            })],
+                            metadata_candidates: Vec::new(),
+                        }
+                    } else {
+                        xi_device_error(context, device_id, XErrorCode::XiBadDevice, crate::X_INPUT_LIST_PROPERTIES_MINOR_OPCODE)
                     }
                 }
                 XWireRequest::Xi(crate::XInputRequest::XiGetProperty) => XDispatchResult {

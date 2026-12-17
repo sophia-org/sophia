@@ -249,6 +249,10 @@ pub enum XClientReply {
         reported: u16,
         blocks: Vec<XClientReply>,
     },
+    /// XI2 `XIListProperties`: always empty.
+    XiListProperties {
+        sequence: u16,
+    },
     /// RANDR 1.0 `GetScreenInfo`: one size, one rate, unrotated.
     RandrGetScreenInfo {
         sequence: u16,

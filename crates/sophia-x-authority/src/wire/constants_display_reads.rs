@@ -6,5 +6,7 @@ pub const X_RANDR_GET_SCREEN_INFO_MINOR_OPCODE: u8 = 5;
 pub const X_KEYBOARD_BELL_MINOR_OPCODE: u8 = 3;
 /// XKB `GetKbdByName`: x0vncserver reads the whole keymap with it (t355).
 pub const X_KEYBOARD_GET_KBD_BY_NAME_MINOR_OPCODE: u8 = 23;
+/// XI2 `XIListProperties`, sent by `xinput list-props` (t356).
+pub const X_INPUT_LIST_PROPERTIES_MINOR_OPCODE: u8 = 56;
 /// XFree86-VidMode `GetGamma`, sent by `xgamma` with no arguments.
 pub const X_XF86_VIDMODE_GET_GAMMA_MINOR_OPCODE: u8 = 16;

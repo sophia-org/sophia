@@ -225,6 +225,16 @@ the setters. No client trace shows any of them.
 
 ### t356
 
+**Traces so far.** These ran against `285b1ba9b`; the logs are in
+`~/.local/state/sophia-x11-gaps/ws4-xi2/`.
+
+- `xinput list`, `xinput test-xi2 --root` and xdotool already ran clean.
+- `xinput list-props` sent `XIListProperties`, which was refused. It is now
+  served, with an empty list.
+- The passive-grab, focus, AllowEvents and warp requests need an interactive
+  client. The probe harness ends a client at its first window map, so it
+  cannot reach them. They wait for a trace taken against a live Session.
+
 **XInput 2 requests.**
 
 These delegate to the core paths:

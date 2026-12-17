@@ -152,3 +152,39 @@ fn xkb_bell_is_silent_when_valid_and_refused_in_xorg_order() {
         assert_eq!(error_resource(&fixture.send(&bytes)), Some((code, value, minor)));
     }
 }
+
+/// `xinput list-props` (t356): no device here has properties, and a device
+/// this server does not list is XI's BadDevice.
+#[test]
+fn xi_list_properties_is_empty_for_listed_devices() {
+    let minor = u16::from(X_INPUT_LIST_PROPERTIES_MINOR_OPCODE);
+    let mut fixture = RenderFixture::new();
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        for device in [2u16, 3] {
+            let mut bytes = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_LIST_PROPERTIES_MINOR_OPCODE];
+            push_u16(&mut bytes, order, 2);
+            push_u16(&mut bytes, order, device);
+            push_u16(&mut bytes, order, 0);
+            let request = decode_x11_core_request(context(RenderFixture::NS, 998, order), &bytes).unwrap();
+            let result = dispatch_x11_wire_request(
+                dispatch_context(RenderFixture::NS, 4, order, X_INPUT_MAJOR_OPCODE),
+                request,
+                &mut fixture.runtime,
+                &mut fixture.atoms,
+                &mut fixture.properties,
+            );
+            let [XClientOutput::Reply(reply)] = result.outputs.as_slice() else {
+                panic!("{order:?} device {device}: {:?}", result.outputs);
+            };
+            let out = encode_x_client_reply(order, reply.clone());
+            assert_eq!(out.len(), 32, "{order:?}");
+            assert_eq!((out[0], out[1]), (1, X_INPUT_LIST_PROPERTIES_MINOR_OPCODE), "{order:?}");
+            assert_eq!((read_u32(order, &out[4..8]), read_u16(order, &out[8..10])), (0, 0), "{order:?}");
+        }
+    }
+    let mut bytes = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_LIST_PROPERTIES_MINOR_OPCODE];
+    push_u16(&mut bytes, RenderFixture::ORDER, 2);
+    push_u16(&mut bytes, RenderFixture::ORDER, 77);
+    push_u16(&mut bytes, RenderFixture::ORDER, 0);
+    assert_eq!(error_resource(&fixture.send(&bytes)), Some((XErrorCode::XiBadDevice, 77, minor)));
+}

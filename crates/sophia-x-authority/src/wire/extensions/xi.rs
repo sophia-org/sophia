@@ -121,6 +121,12 @@ fn decode_x_input(
                 device_id: context.byte_order.u16(&bytes[4..6]),
             }))
         }
+        X_INPUT_LIST_PROPERTIES_MINOR_OPCODE => {
+            require_exact_len(X_INPUT_MAJOR_OPCODE, 8, bytes.len())?;
+            Ok(XWireRequest::Xi(crate::XInputRequest::XiListProperties {
+                device_id: context.byte_order.u16(&bytes[4..6]),
+            }))
+        }
         X_INPUT_GET_PROPERTY_MINOR_OPCODE => {
             require_exact_len(
                 X_INPUT_MAJOR_OPCODE,

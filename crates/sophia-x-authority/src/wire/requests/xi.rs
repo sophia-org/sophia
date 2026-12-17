@@ -42,4 +42,8 @@ pub enum XInputRequest {
         device_id: u16,
     },
     XiGetProperty,
+    /// `XIListProperties`: no device here has properties.
+    XiListProperties {
+        device_id: u16,
+    },
 }
