@@ -127,6 +127,55 @@ fn decode_x_input(
                 device_id: context.byte_order.u16(&bytes[4..6]),
             }))
         }
+        X_INPUT_PASSIVE_GRAB_DEVICE_MINOR_OPCODE => {
+            require_len(X_INPUT_MAJOR_OPCODE, 32, bytes.len())?;
+            let modifier_count = usize::from(context.byte_order.u16(&bytes[22..24]));
+            let mask_words = usize::from(context.byte_order.u16(&bytes[24..26]));
+            if mask_words > 8 {
+                return Err(XWireParseError::InvalidValue(mask_words as u32));
+            }
+            let modifiers_at = 32 + mask_words * 4;
+            require_exact_len(
+                X_INPUT_MAJOR_OPCODE,
+                modifiers_at + modifier_count * 4,
+                bytes.len(),
+            )?;
+            let cursor = context.byte_order.u32(&bytes[12..16]);
+            Ok(XWireRequest::Xi(crate::XInputRequest::XiPassiveGrabDevice {
+                window: XResourceId::new(u64::from(context.byte_order.u32(&bytes[8..12])), 1),
+                cursor: (cursor != 0).then(|| XResourceId::new(u64::from(cursor), 1)),
+                detail: context.byte_order.u32(&bytes[16..20]),
+                device_id: context.byte_order.u16(&bytes[20..22]),
+                grab_type: bytes[26],
+                grab_mode: bytes[27],
+                paired_device_mode: bytes[28],
+                owner_events: bytes[29],
+                // The mask is a byte array that Xorg never swaps.
+                event_mask: bytes[32..modifiers_at]
+                    .chunks_exact(4)
+                    .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+                    .collect(),
+                modifiers: bytes[modifiers_at..]
+                    .chunks_exact(4)
+                    .map(|word| context.byte_order.u32(word))
+                    .collect(),
+            }))
+        }
+        X_INPUT_PASSIVE_UNGRAB_DEVICE_MINOR_OPCODE => {
+            require_len(X_INPUT_MAJOR_OPCODE, 20, bytes.len())?;
+            let modifier_count = usize::from(context.byte_order.u16(&bytes[14..16]));
+            require_exact_len(X_INPUT_MAJOR_OPCODE, 20 + modifier_count * 4, bytes.len())?;
+            Ok(XWireRequest::Xi(crate::XInputRequest::XiPassiveUngrabDevice {
+                window: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
+                detail: context.byte_order.u32(&bytes[8..12]),
+                device_id: context.byte_order.u16(&bytes[12..14]),
+                grab_type: bytes[16],
+                modifiers: bytes[20..]
+                    .chunks_exact(4)
+                    .map(|word| context.byte_order.u32(word))
+                    .collect(),
+            }))
+        }
         X_INPUT_GET_PROPERTY_MINOR_OPCODE => {
             require_exact_len(
                 X_INPUT_MAJOR_OPCODE,

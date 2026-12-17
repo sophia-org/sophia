@@ -189,6 +189,8 @@ fn dispatch_core_grab_request(
                                     pointer_mode,
                                     keyboard_mode,
                                     event_mask,
+                                    xi_event_mask: [0; 8],
+                                    xi_event_mask_words: 0,
                                 },
                             )
                             .err()
@@ -216,6 +218,8 @@ fn dispatch_core_grab_request(
                                     pointer_mode,
                                     keyboard_mode,
                                     event_mask,
+                                    xi_event_mask: [0; 8],
+                                    xi_event_mask_words: 0,
                                 },
                             )
                             .err()
@@ -275,6 +279,8 @@ fn dispatch_core_grab_request(
                                     pointer_mode,
                                     keyboard_mode,
                                     event_mask: 3,
+                                    xi_event_mask: [0; 8],
+                                    xi_event_mask_words: 0,
                                 },
                             )
                             .err()

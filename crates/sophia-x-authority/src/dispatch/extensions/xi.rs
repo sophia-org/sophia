@@ -208,6 +208,8 @@ fn dispatch_x_input_request(
             | XWireRequest::Xi(crate::XInputRequest::XiGetFocus { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiGetProperty)
             | XWireRequest::Xi(crate::XInputRequest::XiListProperties { .. })
+            | XWireRequest::Xi(crate::XInputRequest::XiPassiveGrabDevice { .. })
+            | XWireRequest::Xi(crate::XInputRequest::XiPassiveUngrabDevice { .. })
     ) {
         return Unhandled(request);
     }
@@ -515,6 +517,44 @@ fn dispatch_x_input_request(
                         xi_device_error(context, device_id, XErrorCode::XiBadDevice, crate::X_INPUT_LIST_PROPERTIES_MINOR_OPCODE)
                     }
                 }
+                XWireRequest::Xi(crate::XInputRequest::XiPassiveGrabDevice {
+                    window,
+                    cursor,
+                    detail,
+                    device_id,
+                    grab_type,
+                    grab_mode,
+                    paired_device_mode,
+                    owner_events,
+                    event_mask,
+                    modifiers,
+                }) => xi_passive_grab_device(
+                    context,
+                    XiPassiveGrab {
+                        window,
+                        cursor,
+                        detail,
+                        device_id,
+                        grab_type,
+                        grab_mode,
+                        paired_device_mode,
+                        owner_events,
+                        event_mask,
+                        modifiers,
+                    },
+                    runtime,
+                ),
+                XWireRequest::Xi(crate::XInputRequest::XiPassiveUngrabDevice {
+                    window,
+                    detail,
+                    device_id,
+                    grab_type,
+                    modifiers,
+                }) => xi_passive_ungrab_device(
+                    context,
+                    (window, detail, device_id, grab_type, modifiers),
+                    runtime,
+                ),
                 XWireRequest::Xi(crate::XInputRequest::XiGetProperty) => XDispatchResult {
                     response: None,
                     outputs: vec![XClientOutput::Reply(XClientReply::XiGetProperty {

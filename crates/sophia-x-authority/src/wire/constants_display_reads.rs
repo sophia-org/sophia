@@ -8,5 +8,9 @@ pub const X_KEYBOARD_BELL_MINOR_OPCODE: u8 = 3;
 pub const X_KEYBOARD_GET_KBD_BY_NAME_MINOR_OPCODE: u8 = 23;
 /// XI2 `XIListProperties`, sent by `xinput list-props` (t356).
 pub const X_INPUT_LIST_PROPERTIES_MINOR_OPCODE: u8 = 56;
+/// XI2 `XIPassiveGrabDevice` / `XIPassiveUngrabDevice`: GTK3 grabs the
+/// drag-and-drop keys on the root window with them (t356).
+pub const X_INPUT_PASSIVE_GRAB_DEVICE_MINOR_OPCODE: u8 = 54;
+pub const X_INPUT_PASSIVE_UNGRAB_DEVICE_MINOR_OPCODE: u8 = 55;
 /// XFree86-VidMode `GetGamma`, sent by `xgamma` with no arguments.
 pub const X_XF86_VIDMODE_GET_GAMMA_MINOR_OPCODE: u8 = 16;

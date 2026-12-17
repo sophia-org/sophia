@@ -510,6 +510,8 @@ mod private_applied_state {
                     pointer_mode: 1,
                     keyboard_mode: 1,
                     event_mask: 1 << 2,
+                    xi_event_mask: [0; 8],
+                    xi_event_mask_words: 0,
                 },
             )
             .unwrap();

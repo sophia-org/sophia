@@ -46,4 +46,27 @@ pub enum XInputRequest {
     XiListProperties {
         device_id: u16,
     },
+    /// `XIPassiveGrabDevice`. Values the server validates (modes, owner
+    /// events, modifiers) stay raw so dispatch can answer them as Xorg does.
+    XiPassiveGrabDevice {
+        window: XResourceId,
+        cursor: Option<XResourceId>,
+        detail: u32,
+        device_id: u16,
+        grab_type: u8,
+        grab_mode: u8,
+        paired_device_mode: u8,
+        owner_events: u8,
+        /// Little-endian words of the mask's byte array: bit `n` is event `n`.
+        event_mask: Vec<u32>,
+        modifiers: Vec<u32>,
+    },
+    /// `XIPassiveUngrabDevice`.
+    XiPassiveUngrabDevice {
+        window: XResourceId,
+        detail: u32,
+        device_id: u16,
+        grab_type: u8,
+        modifiers: Vec<u32>,
+    },
 }

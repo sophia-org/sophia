@@ -255,6 +255,29 @@ These are answered locally:
 - `XISetClientPointer`, device 2 only
 - `XIChangeHierarchy`, refused
 
+**Passive grabs have landed.**
+
+- **The trace that admitted them.** On 2026-12-17, GTK3 drag-and-drop was
+  traced against Xvfb with xscope, outside the repo, at
+  `~/.local/state/sophia-x11-gaps/reference-traces/`. It sent 20
+  `XIPassiveGrabDevice` and 40 `XIPassiveUngrabDevice` requests: keycode grabs
+  on the root, on the master keyboard, with KeyPress|KeyRelease.
+- **What was implemented.** Button and keycode grabs share the core
+  passive-grab lists. They carry their XI2 mask into the active grab, which
+  `active_from_passive` used to zero.
+- **Refusals and failures.** These follow Xorg's `Xi/xipassivegrab.c`. A
+  modifier that fails is reported with Xorg's status:
+  - 1 for a detail above 255;
+  - 10 for another client's overlapping grab;
+  - 8 for a grab type the device's class cannot take.
+- **Enter, FocusIn, touch and gesture grabs** are answered as already held.
+  This is Xorg's own answer for a detail it cannot grab.
+- **Outside the admission rule.** The traces showed no client sending
+  `XIWarpPointer`, `XISetFocus` or `XIAllowEvents`, so those stay out.
+- **A gap the same traces showed.** GTK3 menus also send `XIGrabDevice` for
+  the master keyboard, which Sophia answers with status 3 (NotViewable), as it
+  does every grab except one on the master pointer.
+
 ### t357
 
 **SYNC 3.1.**

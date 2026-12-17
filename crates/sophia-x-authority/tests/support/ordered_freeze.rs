@@ -326,6 +326,8 @@ fn passive_release_removes_its_cross_device_freeze_without_answering_thaw() {
                 pointer_mode: 0,
                 keyboard_mode: 0,
                 event_mask: 1,
+                xi_event_mask: [0; 8],
+                xi_event_mask_words: 0,
             },
         )
         .unwrap();

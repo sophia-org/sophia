@@ -14,6 +14,7 @@ fn encode_x_input_reply(
             | XClientReply::XiGetFocus { .. }
             | XClientReply::XiGetProperty { .. }
             | XClientReply::XiListProperties { .. }
+            | XClientReply::XiPassiveGrabDevice { .. }
     ) {
         return Err(reply);
     }
@@ -273,6 +274,18 @@ fn encode_x_input_reply(
                     let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
                     write_reply_header(byte_order, &mut out, sequence, 0);
                     out[1] = crate::X_INPUT_LIST_PROPERTIES_MINOR_OPCODE;
+                    out
+                }
+                XClientReply::XiPassiveGrabDevice { sequence, failed } => {
+                    let count = u16::try_from(failed.len()).unwrap_or(u16::MAX);
+                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
+                    write_reply_header(byte_order, &mut out, sequence, u32::from(count) * 2);
+                    out[1] = crate::X_INPUT_PASSIVE_GRAB_DEVICE_MINOR_OPCODE;
+                    put_u16(byte_order, &mut out[8..10], count);
+                    for (modifiers, status) in failed.into_iter().take(usize::from(count)) {
+                        push_u32(byte_order, &mut out, modifiers);
+                        out.extend_from_slice(&[status, 0, 0, 0]);
+                    }
                     out
                 }
                 XClientReply::XiGetProperty { sequence } => {
