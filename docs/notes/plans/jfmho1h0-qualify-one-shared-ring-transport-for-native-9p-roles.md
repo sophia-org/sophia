@@ -191,6 +191,9 @@ and a separate comparison establishes a saving.
 The [armed notification trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#armed-notification-trial-december-17)
 covered both cases. Six guest pairs did not establish a CPU saving.
 Keep the server unchanged and the physical comparison open.
+Pairing the [deferred event read](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#deferred-event-read-december-17)
+with the frame write halved producer sends. Six guest pairs left
+producer and combined CPU inconclusive. Retain both SDK pins.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[armed notification trial](#armed-notification-trial-december-17).
+[deferred event read](#deferred-event-read-december-17).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -42,10 +42,13 @@ the feature added no identifiable recurring panel work. Both builds
 showed [extra panel wakeups](#extra-panel-wakeups). Remembering the
 armed socket removed the fourth image check in two guest traces
 without a read for prequeued work. Six guest pairs showed no clear
-CPU saving. Keep the server unchanged. Next identify the two
-producer sends and intervening empty read by descriptor and request.
-Check whether both publications are ready together. Preserve fresh
-custody checks, wait and credit rules, timeouts and the caller.
+CPU saving. Keep the server unchanged. Queuing the deferred events
+read with the frame write halved producer sends. Six pairs did not
+establish a CPU saving. Keep the patch outside the SDK. Next check
+whether the mapped client can wait directly with an outstanding
+read when no local work remains. Test peer closure, buffered replies,
+credit, timeouts and the manual journal race before changing a poll.
+Keep fresh custody checks and the existing caller.
 Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
@@ -3032,3 +3035,85 @@ inputs. See `armed.patch`, `red.log`, `green.log`, `traced.log` and
 `sdkcheck.log` for the trial. See `design.txt`, `profiles.log`,
 `diagnosticCheck.log`, `wholeResults.log` and `sends.log` for the
 comparisons. Removed both trial checkouts. `SHA256SUMS` covers 312 files.
+
+## Deferred event read December 17
+
+To identify the two producer sends in the [previous traces](#armed-notification-trial-december-17),
+repeat with the trained Session
+`50b63667`, producer source `07b5fc3` and the Rust journal fix
+`9a4a8e7`. In a private build record queue order, 9P headers, dispatch
+state and call times in memory. Dump them after settlement 2,120.
+Match the calls to guest kernel entries and exits for that producer.
+Use the settlement window for the join and the original presentation
+window for the producer budget. They start and end at different times.
+
+In both control boots all 2,000 frames followed the same sequence.
+The client published a 415-byte `Twrite` to `frame-submit` (fid 9),
+then entered the wait with no events read pending. Both sends used
+the same notification socket as the receive. The notification
+receive on fd 7 returned `EAGAIN`. The next publication was a
+23-byte `Tread` on `events` (fid 3). The second boot also checked
+the write tag and fid against the direct submission target. The first
+boot sent 3,998 notifications and the second sent 3,999. A publication
+does not require a hint when the peer has no matching interest.
+
+The client defers the read so it can accompany the next request.
+The drive loop tests socket writability. A mapped pipeline reports
+immediate work and leaves writability false. In a temporary Rust
+trial, also let a newly started submission trigger the existing read
+queueing check. Keep the two tags, ordering and normal notification
+rules. The producer published 438 bytes in one write in every measured
+frame and sent 2,000 hints. No hint was discarded by the caller.
+
+All three boots made 6,000 empty receives. Each came from the first
+round of a dispatch. There were 2,000 with a submission pending,
+2,000 with the read arm set and 2,000 with 74 event bytes buffered.
+The middle group now had a read outstanding. The poll still checks
+peer closure. A ready queue alone does not establish liveness.
+
+The Rust 9P client, ring and shell suites passed 348 tests. A separate
+pipeline test filled the ring, recovered credit and checked every first
+write length from 1 to 438 bytes. It verified both request bodies,
+the next wake after each rearm, independent replies and quiescence.
+The two fixture owners completed 160,420 frames in all, including
+unpaced stress and 60 Hz runs. The trial covers a new submission.
+It does not establish coalescing for every other request or change
+the public interface. No C implementation or SDK pin changed.
+
+### Separate guest pairs
+
+Remove the added instrumentation and syscall entry trace. Retain the
+normal producer budget trace. Alternate launch order for six pairs,
+each arm with 120 warmups and 2,000 measured intervals. Use all six
+differences, including the first high control. The intervals are
+two-sided 95% Student intervals, in µs/frame for CPU and µs for p99.
+
+| Guest metric | Control `a7b58956` | Trial `1d3df8a0` | Trial minus control |
+| --- | ---: | ---: | ---: |
+| Session CPU | 267.79 | 264.51 | −3.28 [−17.53, +10.97] |
+| Main thread CPU | 207.57 | 206.50 | −1.07 [−11.10, +8.96] |
+| Producer CPU | 55.14 | 52.56 | −2.57 [−8.60, +3.46] |
+| Combined CPU | 322.93 | 317.08 | −5.85 [−23.40, +11.70] |
+| Terminal p99 | 16723.00 | 16715.67 | −7.33 [−25.52, +10.85] |
+| Fill p99 | 16585.83 | 16584.83 | −1.00 [−5.97, +3.97] |
+
+Every control interval had two one-byte sends. Every trial interval
+had one. All but one of the 24,000 intervals had three empty receives.
+One trial interval had two. All 15 boots passed the producer budget,
+joined 2,120 presentations and 2,119 predecessor releases each and
+missed no refresh. Both negative controls failed as expected.
+Both guest latency upper endpoints stayed below 50 µs. Producer and
+combined CPU needed negative upper endpoints to warrant another
+performance trial. Neither cleared zero. Keep the patch in evidence.
+No physical launch or change to the registered comparison followed.
+
+On crunch see `~/.local/state/t331/t351-sends-dheZu1mf/`.
+The first probe build needed the numeric fields of the fid and tag.
+The first join used presentation boundaries for settlement markers.
+See `allMap.log` for the corrected joins and boundary calls and
+`empty.log` for dispatch state. See `batch.patch`, `test.log`,
+`split.rs`, `split.log` and `stress.log` for the trial. The first
+timing reader expected syscall entries. `timing.py` checks the original
+return traces without rerunning any arm. See `design.txt`, `checks.log`
+and `audit.log`. All ten physical and observer hashes matched.
+`SHA256SUMS` covers 319 files.
