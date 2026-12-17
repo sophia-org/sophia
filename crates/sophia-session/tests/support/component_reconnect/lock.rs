@@ -1,0 +1,129 @@
+use super::*;
+use crate::live_session::LiveIndicatorAdmission;
+
+#[test]
+fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
+    use ShellIndicatorActivationStatus::{Accepted, Stale};
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    let right = ContentOutputId { id: 2, ..OUTPUT };
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::allocate_outputs(t, &mut peer, 1, &[OUTPUT, right])
+        })
+        .unwrap();
+    let _left = h.submit_panel(key, &mut peer, &heads, OUTPUT, 1, 1);
+    let _right = h.submit_panel(key, &mut peer, &heads, right, 2, 1);
+    h.complete(key, &mut peer, 1);
+    let old = h.issue_current(key, &mut peer);
+
+    // The lock owns input before any replacement pixels retire.
+    h.owner.revoke_pending_actions();
+    h.service_with_cover(&heads, true);
+    h.backend.simulate_completion(heads[1].id);
+    h.service_on(&heads);
+
+    h.owner
+        .with_service(key, |_, t| {
+            let (_, ShellContentRecord::Action(cancel)) = wire::read(t, &mut peer) else {
+                panic!("expected Cancel")
+            };
+            assert_eq!(
+                cancel,
+                ContentAction {
+                    kind: 3,
+                    ..old.clone()
+                }
+            );
+            wire::outcome(t, &mut peer, 2, 2);
+        })
+        .unwrap();
+    assert_eq!(h.owner.work_area_bands().len(), 2);
+    let fresh = h.issue_published(key, &mut peer);
+    assert!(fresh.event_id > old.event_id);
+    let mut queue = std::collections::VecDeque::new();
+    let mut next = 100;
+    for (action, expected) in [(old, Stale), (fresh, Accepted)] {
+        let ack = ContentActionAck {
+            grant: action.grant,
+            output: action.output,
+            candidate_generation: action.candidate_generation,
+            presentation_epoch: action.presentation_epoch,
+            interaction_generation: action.interaction_generation,
+            allocation: action.allocation,
+            target_id: action.target_id,
+            target_generation: action.target_generation,
+            action_id: action.action_id,
+            event_id: action.event_id,
+            disposition: 1,
+        };
+        let publication = Harness::publication();
+        let activation = ShellIndicatorActivation {
+            connection_epoch: key.grant.connection_epoch,
+            snapshot_generation: publication.generation,
+            output: heads[0].id,
+            indicator: action.target_id,
+            action: action.action_id,
+            event_id: action.event_id,
+        };
+        let tx = TransactionId::from_raw(80 + 2 * action.event_id);
+        let response = peer
+            .enqueue_indicator_action_response_tracked(
+                TransactionId::from_raw(tx.raw() - 1),
+                &ack,
+                Some((tx, &activation)),
+            )
+            .unwrap();
+        h.owner
+            .with_service(key, |service, t| {
+                let ShellComponentService::Bar(bar) = service else {
+                    panic!("panel")
+                };
+                wire::flush(t, &mut peer, response);
+                let presented = h
+                    .backend
+                    .runtime()
+                    .input_projections()
+                    .iter()
+                    .flat_map(|p| p.content.iter());
+                bar.service_actions_from(t, presented).unwrap();
+                assert!(
+                    bar.service_indicator_activation(t, |action, output| {
+                        LiveIndicatorAdmission {
+                            policy_connection_epoch: 1,
+                            publication: &publication,
+                            outputs: &heads,
+                            output_generations: &heads.iter().map(|o| (o.id, 1)).collect(),
+                            capabilities: SOPHIA_WM_CAPABILITY_OUTPUT_ACTIONS,
+                            next_transaction: &mut next,
+                            queue: &mut queue,
+                            in_flight_source: None,
+                            in_flight: false,
+                        }
+                        .enqueue(action, output)
+                    })
+                    .unwrap()
+                );
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    t.poll_io().unwrap();
+                    if let Some((reply, outcome)) =
+                        peer.poll_indicator_activation_outcome().unwrap()
+                    {
+                        assert_eq!(
+                            (reply, outcome.event_id, outcome.status),
+                            (tx, action.event_id, expected)
+                        );
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "indicator outcome missing");
+                    std::thread::yield_now();
+                }
+            })
+            .unwrap();
+        assert_eq!(queue.len(), usize::from(expected == Accepted));
+        assert_eq!(next, 100 + u64::from(expected == Accepted));
+    }
+}

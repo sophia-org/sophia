@@ -1,15 +1,5 @@
 use super::*;
 
-fn panel_heads() -> [HeadlessOutput; 2] {
-    [
-        output(),
-        HeadlessOutput {
-            id: OutputId::from_raw(2),
-            ..output()
-        },
-    ]
-}
-
 fn allocate(
     h: &mut Harness,
     key: ComponentConnectionKey,

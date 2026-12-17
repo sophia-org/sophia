@@ -323,6 +323,16 @@ impl ShellComponentSession {
         self.revoked.len()
     }
 
+    pub(in crate::live_session) fn revoke_pending_actions(&mut self) {
+        for ready in self.ready.iter_mut().flatten() {
+            match &mut ready.service {
+                ShellComponentService::Bar(bar) => bar.content.revoke_pending_actions(),
+                ShellComponentService::Dock(dock) => dock.content.revoke_pending_actions(),
+                ShellComponentService::Launcher { actions, .. } => actions.revoke_pending_actions(),
+            }
+        }
+    }
+
     /// Pausing disarms service before signaling. Continue polling this owner to
     /// reap retained processes; failure never changes stopping into available.
     pub fn set_presentation_available(&mut self, available: bool) -> Result<()> {

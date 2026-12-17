@@ -28,6 +28,8 @@ mod budget;
 mod bundled_probe;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
+#[path = "component_reconnect/lock.rs"]
+mod lock;
 #[path = "component_reconnect/reservations.rs"]
 mod reservations;
 #[path = "component_reconnect/scale.rs"]
@@ -58,6 +60,16 @@ const ALLOCATION: ContentAllocationId = ContentAllocationId {
     generation: 1,
 };
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+fn panel_heads() -> [HeadlessOutput; 2] {
+    [
+        output(),
+        HeadlessOutput {
+            id: OutputId::from_raw(2),
+            ..output()
+        },
+    ]
+}
 
 fn output() -> HeadlessOutput {
     HeadlessOutput {
@@ -304,12 +316,8 @@ impl Harness {
             .unwrap();
     }
 
-    fn issue_current(
-        &mut self,
-        key: ComponentConnectionKey,
-        peer: &mut ShellConnection,
-    ) -> ContentAction {
-        let publication = sophia_engine::PolicyIndicatorPublication {
+    fn publication() -> sophia_engine::PolicyIndicatorPublication {
+        sophia_engine::PolicyIndicatorPublication {
             generation: 1,
             connection_epoch: Some(1),
             tab_groups: vec![],
@@ -322,7 +330,15 @@ impl Harness {
                 state_bits: 0,
                 label: "workspace".into(),
             }],
-        };
+        }
+    }
+
+    fn issue_current(
+        &mut self,
+        key: ComponentConnectionKey,
+        peer: &mut ShellConnection,
+    ) -> ContentAction {
+        let publication = Self::publication();
         self.owner
             .with_service(key, |service, transport| {
                 let ShellComponentService::Bar(bar) = service else {
@@ -353,6 +369,14 @@ impl Harness {
                 }
             })
             .unwrap();
+        self.issue_published(key, peer)
+    }
+
+    fn issue_published(
+        &mut self,
+        key: ComponentConnectionKey,
+        peer: &mut ShellConnection,
+    ) -> ContentAction {
         let target = self.backend.runtime().input_projections()[0]
             .content
             .iter()
@@ -400,6 +424,10 @@ impl Harness {
     }
 
     fn service_on(&mut self, outputs: &[HeadlessOutput]) {
+        self.service_with_cover(outputs, false);
+    }
+
+    fn service_with_cover(&mut self, outputs: &[HeadlessOutput], covered: bool) {
         // This is the production owner-loop entry, including both settlement
         // calls around role service, not a recreated sequence of callbacks.
         // Gate 4 C3b: under W the same entry runs inside its witness records,
@@ -431,7 +459,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut None,
             true,
-            true,
+            !covered,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,
@@ -468,7 +496,7 @@ impl Harness {
             &crate::live_session::wm_output_bounds(outputs),
             &mut None,
             true,
-            true,
+            !covered,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,

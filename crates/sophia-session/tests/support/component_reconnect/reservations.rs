@@ -3,13 +3,7 @@ use super::*;
 #[test]
 fn replacement_preserves_each_output_until_its_own_presentation() {
     let mut h = Harness::new();
-    let heads = [
-        output(),
-        HeadlessOutput {
-            id: OutputId::from_raw(2),
-            ..output()
-        },
-    ];
+    let heads = panel_heads();
     let outputs = [OUTPUT, ContentOutputId { id: 2, ..OUTPUT }];
     h.backend = SessionContentFixture::new(&heads).unwrap();
     let (launcher, launcher_peer) = wire::connect(&mut h.owner, 1);

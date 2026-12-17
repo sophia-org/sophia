@@ -28,6 +28,7 @@ enum ActivationState {
     Awaiting,
     EffectAdmitted,
     Rejected,
+    Revoked,
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +92,15 @@ pub(in crate::live_session) enum LinkedIndicatorAdmission {
 }
 
 impl ContentActionLedger {
+    // Withdraw authority immediately. Unacknowledged events still own their Cancel credit.
+    fn revoke_pending(&mut self) {
+        for pending in &mut self.live {
+            if pending.activation == ActivationState::Awaiting {
+                pending.activation = ActivationState::Revoked;
+            }
+        }
+    }
+
     pub(super) fn reset(&mut self) {
         self.next_event_id = 1;
         self.issued_high_water = 0;
@@ -400,7 +410,10 @@ impl ContentActionLedger {
                         && sophia_engine::content_target_continues(target, &pending.target)
                 })
             });
-            if !expired && (pending.activation == ActivationState::EffectAdmitted || current) {
+            if !expired
+                && pending.activation != ActivationState::Revoked
+                && (pending.activation == ActivationState::EffectAdmitted || current)
+            {
                 continue;
             }
             if pending.ack == AckState::Awaiting && !pending.cancel_sent {
@@ -494,6 +507,10 @@ fn ack_matches(ack: &ContentActionAck, action: &ContentAction) -> bool {
 }
 
 impl super::super::LiveMetadataShell {
+    pub(in crate::live_session) fn revoke_pending_actions(&mut self) {
+        self.content.revoke_pending_actions();
+    }
+
     pub(in crate::live_session) fn issue_content_activation(
         &mut self,
         target: PresentedContentTarget,
@@ -521,6 +538,10 @@ impl super::super::LiveMetadataShell {
 }
 
 impl super::LiveContentSession {
+    pub(in crate::live_session::metadata_shell) fn revoke_pending_actions(&mut self) {
+        self.actions.revoke_pending();
+    }
+
     pub(in crate::live_session::metadata_shell) fn issue_presented_activation(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

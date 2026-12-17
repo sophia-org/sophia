@@ -58,7 +58,7 @@ pub(super) fn read(
     }
 }
 
-fn flush(
+pub(super) fn flush(
     transport: &mut ShellTransportConnection<'_>,
     peer: &mut ShellConnection,
     admission: Admission,

@@ -94,6 +94,24 @@ fn indicator_activation_does_not_wait_for_action_ack() {
 }
 
 #[test]
+fn lock_revokes_even_acknowledged_clicks_and_preserves_admitted_effects() {
+    let mut acknowledged = ledger(AckState::Consumed);
+    acknowledged.revoke_pending();
+    assert_eq!(
+        acknowledged.indicator_admission(&activation(14), 50),
+        LinkedIndicatorAdmission::Stale
+    );
+    assert_eq!(acknowledged.next_cancellation(&[], 50), None);
+    assert!(acknowledged.live.is_empty());
+
+    let mut admitted = ledger(AckState::Awaiting);
+    admitted.wm_admitted(14, 40);
+    admitted.revoke_pending();
+    assert_eq!(admitted.next_cancellation(&[], 50), None);
+    assert_eq!(admitted.live[0].activation, ActivationState::EffectAdmitted);
+}
+
+#[test]
 fn wm_admission_consumes_the_one_use_activation_identity() {
     let mut ledger = ledger(AckState::Consumed);
     assert_eq!(

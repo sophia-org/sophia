@@ -69,6 +69,13 @@ macro_rules! begin_session_lock {
                     session_lock_input_epoch = application_route_leases.control_epoch();
                     revoke_floating_pointer_interaction!("session_lock");
                     revoke_chrome_captures!("session_lock");
+                    // A click already sent to a peer can outlive its capture and the cover.
+                    if let Some(components) = shell_components.as_mut() {
+                        components.revoke_pending_actions();
+                    }
+                    if let Some(shell) = metadata_shell.as_mut() {
+                        shell.revoke_pending_actions();
+                    }
                     keyboard_focus_handoff = KeyboardFocusHandoffState::default();
                     pointer_focus_handoff = PointerFocusHandoffState::default();
                     deferred_physical_key_timings.clear();

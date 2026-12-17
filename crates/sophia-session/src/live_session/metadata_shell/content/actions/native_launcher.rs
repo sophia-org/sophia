@@ -15,6 +15,10 @@ pub struct NativeLauncherActionService {
     ledger: ContentActionLedger,
 }
 impl NativeLauncherActionService {
+    pub(in crate::live_session::metadata_shell) fn revoke_pending_actions(&mut self) {
+        self.ledger.revoke_pending();
+    }
+
     pub fn issue(
         &mut self,
         transport: &mut ShellTransportConnection<'_>,

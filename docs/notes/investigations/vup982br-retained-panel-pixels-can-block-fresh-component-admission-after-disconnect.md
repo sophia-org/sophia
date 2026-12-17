@@ -9,7 +9,8 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-Session now [rejects requests for a previous attachment](#returning-output-identity-december-17)
+Session [revokes pending shell clicks at lock entry](#pending-clicks-at-lock-december-17).
+It [rejects requests for a previous attachment](#returning-output-identity-december-17)
 and [retires submitted and displayed frames](#release-before-feedback-december-17)
 when their output changes or disappears. It can still
 [change scale on an idle panel](#scale-and-allocation-replacement-december-17)
@@ -17,9 +18,38 @@ while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-combine security revocation with outstanding input and delayed feedback
-on separate outputs. Check the pending WM effect as well as transport
-receipt. The hotplug tests below exercise ordinary grant retirement.
+check launcher Enter separately. Its keyboard receipts and deferred
+intents live outside the click ledger.
+
+## Pending clicks at lock, December 17
+
+With a panel frame still pending on the second monitor, a click on the
+first could reach the WM after unlock. The original regression put one
+action in the WM queue. Session now revokes outstanding click authority
+when the lock takes input, even if the panel pixels and grant survive.
+An unacknowledged click keeps its reserved Cancel credit. An ACK alone
+cannot preserve authority. An effect already admitted stays admitted.
+This applies to the shared bar, dock and launcher click ledger.
+
+The two-output regression drives the lock hook and cover service directly.
+It uses a private peer, supplied publication and simulated frame completion.
+The peer reads Cancel and the other output's presentation. Its delayed
+activation returns Stale without taking a transaction number. A fresh
+click on the same target queues exactly one action. This checks admission
+through the WM queue, short of executing a policy change. Both SDKs keep
+the existing wire contract and need no changes.
+
+Evidence on crunch is in `~/.local/state/t331/t100-lock-actions-f8wOjcWP/`.
+The native metadata-shell suite passed 94 tests with three ignored.
+Run 01 stopped at startup because the guest requires experimental native
+frame transactions. With that feature enabled, run 02 held all 1,024,000
+pixels black on each virtual head at both samples. The existing panel
+timed out once and no new grant appeared during cover. Panel service,
+launcher editing and application focus recovered after unlock. Output
+loss and return then settled. The verifier rejected a grant under cover,
+an unexpected application key and missing focus restoration. KVM checks
+the lock transition and recovery. The delayed click comes from the
+deterministic test.
 
 ## Virtual output loss, December 17
 
