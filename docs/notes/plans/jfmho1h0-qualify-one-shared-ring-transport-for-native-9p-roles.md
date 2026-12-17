@@ -172,7 +172,10 @@ The [Rust candidate checks](../investigations/sy7lhvb8-which-redox-ring-and-orbi
 at `9a4a8e7` passed the producer budget, owner, protected observer
 and export checks in a temporary import. Keep the current pins,
 socket default and physical limits. The separate CPU bounds remain
-open.
+open. The [precision replay](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#precision-replay-december-16)
+rules out clock uncertainty as the reason they failed to clear.
+Use short windows for profiling within one launch only. Keep
+whole launches as the units of the registered comparison.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

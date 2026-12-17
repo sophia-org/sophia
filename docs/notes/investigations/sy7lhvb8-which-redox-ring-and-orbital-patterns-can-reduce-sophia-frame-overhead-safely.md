@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[journal candidate checks](#journal-candidate-checks-december-16).
+[precision replay](#precision-replay-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -30,12 +30,14 @@ placement left both processes too variable and one control over
 
 Both producers stalled in unpaced stress. Rust candidate `9a4a8e7`
 on `fix/t351-journal-wait` returns when the wait itself retains a
-new journal head. Its stress replay, producer budget, owner,
-protected observer and export checks passed. Keep the imported
-pins. The two trained guest traces had the same empty-read and
-write counts. Before another hardware trial, establish a change
-in steady work or better precision for the individual CPU bounds.
-Do not infer a physical CPU improvement from the wake fix. Preserve the
+new journal head. Its [candidate checks](#journal-candidate-checks-december-16)
+passed. Keep the imported pins. Clock uncertainty cannot explain
+the failed individual bounds. Warmup and launch order failed
+to predict both costs reliably. Use short alternating windows only
+to profile reversible work inside one process. Before another
+physical campaign, test whether the producer can process buffered
+events with fewer calls while preserving delivery and release order.
+Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2586,3 +2588,114 @@ the four-package Clippy run. See `guestBaseline.log`,
 for the boots, trace windows and input checks. The six physical
 inputs and four observer binaries retained their original hashes.
 No physical arm or observer timing pair was added.
+
+## Precision replay December 16
+
+Rechecked 60 launches against their checkpoints. Keep the ordinary
+and sampled controls, restricted placement and idle comparison
+separate. All 127,200 frames matched offer, acceptance, terminal
+and slot release records. All 127,140 predecessor releases matched
+the preceding resource and generation. Both over-budget controls remain
+in the analysis. The input-contaminated trial stays outside it.
+
+### Limits on the existing comparison
+
+Each process clock reading bounds the CPU at a refresh. Give every
+arm its entire recorded range. For each pair the uncertainty radius
+is the candidate radius plus 1.01 times the control radius. The upper
+endpoint of the paired Student interval is convex in the twelve
+differences. Its tangent at the recorded midpoints gives a lower
+bound throughout that box. Evaluating all 4,096 corners gives the
+maximum. These are bounds on the upper endpoint in µs/frame.
+
+| Process | Recorded | Lower bound | Maximum | Required |
+| --- | ---: | ---: | ---: | ---: |
+| Session | +0.701 | +0.479 | +0.924 | ≤ 0 |
+| Producer | +0.929 | +0.878 | +0.979 | ≤ 0 |
+| Combined | −2.422 | −2.690 | −2.153 | ≤ 0 |
+
+Better clock interpolation cannot change any of those decisions.
+The actual pair standard deviations were 9.81 for Session and
+6.29 for the producer. Holding the observed means fixed would
+require at most 8.71 and 4.83 respectively. At equal means the
+[planning limits](#control-repeatability-december-16) are tighter.
+
+Use the last 90 warmup intervals to predict second-minus-first
+CPU. Fit a slope through zero on the six ordinary control pairs.
+For the idle comparison remove the balanced role contrast from
+each diagnostic error series before computing its root mean square.
+The Session gap fell from 9.34 to 8.68 µs/frame while the producer
+gap rose from 6.00 to 9.65. Subtracting the mean launch-order
+effect from the controls gave 14.54 and 6.17. Keep the raw costs.
+
+The producer's fill time, time from terminal receipt to the next
+fill, and time from acceptance receipt to terminal receipt together
+tracked much of its CPU variation. Fitting a multiplier on that
+last span using ordinary controls gave 4.62. Applying this model
+to the idle comparison left a root mean square gap of 0.48. It
+would also subtract a real 1 µs fill regression in full and turn
+a 1 µs regression in the last span into an apparent 3.62 µs
+saving. These timestamps include work the SDK can change. Never
+use them to correct a qualification result.
+
+### Short windows for profiling
+
+Use each unchanged launch as its own control. Compare two halves
+of 1,000 intervals with alternating short blocks. Of eight block
+lengths examined on the 60 launches, take ten frames forward for
+a separate check. Repeat A, B, B, A fifty times, reversing the
+labels on alternate launches within each binary. Keep all 2,000
+intervals. Leave the outer edges unchanged. Put each internal
+switch 8,333 µs after its refresh, between bursts of frame work.
+Bracket every cut with complete readings on either side. A switch
+affects both labels in opposite directions, so count its uncertainty
+twice. Adjacent blocks of the same label need no cut.
+
+Check this choice on four earlier campaigns with twelve Sophia
+launches apiece. Each cell gives the root mean square of the
+within-launch difference in µs/frame, using clock midpoints.
+
+| Earlier campaign | Session halves | Session short blocks | Producer halves | Producer short blocks |
+| --- | ---: | ---: | ---: | ---: |
+| `cursor-time-e34bxozh` | 11.61 | 1.88 | 8.73 | 0.49 |
+| `pg-hw-usok_4p8` | 10.00 | 2.24 | 5.51 | 0.23 |
+| `flight-hw-vcslbpr6` | 10.66 | 2.26 | 7.67 | 0.75 |
+| `split-hw-ws5ezoex` | 18.25 | 1.82 | 11.04 | 0.57 |
+
+With the most adverse clock endpoint in each launch, the short
+block values were at most 3.22 and 0.80. Cutting at refresh instead
+gave maxima of 35.61 and 6.36. The flight recorder dated its first
+completion from frame one. Count back 2,000 intervals from the
+last completion and verify every cut against terminal counts.
+An independent replay checked all 108 launches and recovered
+synthetic increments of 2.765 Session and 0.483 producer µs/frame
+on B from the cumulative clock readings to within 0.001 µs/frame.
+
+Recovering an increment does not guarantee a conclusive interval.
+Even with identical work the nominal interval excluded zero for
+the producer in the second campaign and Session in the fourth.
+Across all 400 balanced assignments of the initial label within
+each campaign, the 0.483 µs producer increment gave a positive
+lower endpoint in 188 to 400 assignments, depending on the campaign.
+These assignments reuse the same launches. They are a sensitivity
+check, not independent trials.
+
+Use this method to screen a reversible dispatch change only if
+its effect can be confined to the intended frames. First run
+identical paths, record the start order in advance, and check for
+work that crosses a switch. It cannot compare two separate Session
+or SDK binaries. Retain the twelve fresh pairs and all original
+physical gates. No new launch or change to scheduling, logging,
+power, the reader or either pin followed from this replay.
+
+On crunch see `~/.local/state/t331/t351-precision-zhut7nSh/`.
+`design.txt`, `rows.json`, `metrics.log` and `dispatch.log` cover
+the original checks. See `timing.txt` and `table.json` for the
+window search, `holdout.txt` and `historical.log` for the separate
+check, and `validate.log` and `balance.log` for signal recovery
+and label sensitivity. See `check.log` for the identity counts
+and an independent bound on clock uncertainty.
+The first segment reader encountered a
+sample outside the process lifetime. The corrected reader uses
+only samples bracketing the measured interval. The first historical
+reader stopped at the flight recorder's different start marker.
