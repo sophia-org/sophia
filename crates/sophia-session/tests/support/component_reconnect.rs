@@ -30,6 +30,8 @@ mod bundled_probe;
 mod gpu;
 #[path = "component_reconnect/reservations.rs"]
 mod reservations;
+#[path = "component_reconnect/scale.rs"]
+mod scale;
 use crate::test_sdk_image as sdk_image;
 #[path = "component_reconnect/wire.rs"]
 mod wire;
@@ -238,6 +240,43 @@ impl Harness {
                 wire::outcome(transport, peer, generation, 1);
             })
             .unwrap();
+    }
+
+    fn submit_panel(
+        &mut self,
+        key: ComponentConnectionKey,
+        peer: &mut ShellConnection,
+        heads: &[HeadlessOutput],
+        output: ContentOutputId,
+        generation: u64,
+        facts: u64,
+    ) -> ContentResourceLease {
+        use super::super::content::reconnect_fixture::prepare_on;
+        let resource = ContentResourceId {
+            id: generation,
+            ..RESOURCE
+        };
+        let pixels = wire::upload_sealed(
+            &mut wire::Component(&mut self.owner, key),
+            peer,
+            output,
+            resource,
+            facts,
+            (1, 1),
+            &[1, 2, 3, 255],
+        );
+        self.owner
+            .with_service(key, |service, t| {
+                let ShellComponentService::Bar(bar) = service else {
+                    panic!("panel")
+                };
+                let bundle = wire::candidate_on(t, peer, generation, output, facts, resource);
+                prepare_on(&mut bar.content, t, &mut self.backend, heads, bundle);
+                wire::outcome(t, peer, generation, 1);
+            })
+            .unwrap();
+        self.backend.simulate_submit(OutputId::from_raw(output.id));
+        pixels
     }
 
     fn complete(

@@ -36,27 +36,30 @@ fn tx(raw: u64) -> TransactionId {
 
 #[test]
 fn output_facts_publish_logical_extents_and_refuse_lossy_scale_conversion() {
-    let facts = output_facts_entry(HeadlessOutput {
-        id: OutputId::from_raw(8),
-        size: Size {
-            width: 2560,
-            height: 1440,
-        },
-        scale: 2,
-    })
-    .unwrap();
-    assert_eq!((facts.local_width, facts.local_height), (1280, 720));
-    assert_eq!((facts.scale_numerator, facts.scale_denominator), (2, 1));
-    assert!(
-        output_facts_entry(HeadlessOutput {
+    let session = LiveContentSession::new(true, false, None);
+    let facts = session
+        .output_facts_entry(HeadlessOutput {
             id: OutputId::from_raw(8),
             size: Size {
-                width: 2559,
+                width: 2560,
                 height: 1440,
             },
             scale: 2,
         })
-        .is_err()
+        .unwrap();
+    assert_eq!((facts.local_width, facts.local_height), (1280, 720));
+    assert_eq!((facts.scale_numerator, facts.scale_denominator), (2, 1));
+    assert!(
+        session
+            .output_facts_entry(HeadlessOutput {
+                id: OutputId::from_raw(8),
+                size: Size {
+                    width: 2559,
+                    height: 1440,
+                },
+                scale: 2,
+            })
+            .is_err()
     );
 }
 
@@ -230,6 +233,29 @@ fn render_bundle_with_placements(count: u16) -> ContentRenderBundle {
         )
         .unwrap();
     candidates.begin_submission(OUTPUT, 1, 4).unwrap()
+}
+
+#[test]
+fn reservation_rounds_outward_at_the_acknowledged_scale() {
+    let mut bundle = render_bundle();
+    bundle.surfaces[0].reservation_extent = 7;
+    let mut allocation = allocation();
+    allocation.scale_numerator = 5;
+    allocation.scale_denominator = 4;
+    let root = Rect {
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 32,
+    };
+    let bounds = [(OutputId::from_raw(OUTPUT.id), root)];
+    let project = |allocation| candidate_bands(&bundle, &[allocation], &bounds, root);
+    assert_eq!(
+        project(allocation.clone()).unwrap()[0].band.unwrap().depth,
+        6
+    );
+    allocation.scale_numerator = 0;
+    assert!(project(allocation).is_err());
 }
 
 #[test]
@@ -449,6 +475,23 @@ fn native_allocation_fixture() -> (
             scale: 2,
         },
     )
+}
+
+#[test]
+fn native_allocation_uses_the_published_scale_even_after_returning_to_the_same_ratio() {
+    let (mut state, request, opening, mut output) = native_allocation_fixture();
+    for (generation, scale) in [(1, 2), (2, 1), (3, 2)] {
+        output.scale = scale;
+        let facts = state.output_facts_entry(output).unwrap();
+        assert_eq!(facts.scale_generation, generation);
+        state.facts_generation = generation;
+        state.published_facts = vec![facts];
+        let allocation = state
+            .resolve_native_allocation(&request, opening, &[output])
+            .unwrap();
+        assert_eq!(allocation.scale_generation, generation);
+        assert_eq!(allocation.pixel.width, request.desired_width * scale);
+    }
 }
 
 #[test]

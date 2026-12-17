@@ -1,4 +1,3 @@
-use super::super::super::content::reconnect_fixture::prepare_on;
 use super::*;
 
 #[test]
@@ -22,30 +21,8 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
             })
             .unwrap();
         for (index, output) in outputs.into_iter().enumerate() {
-            let pixels = wire::upload_sealed(
-                &mut wire::Component(&mut h.owner, key),
-                &mut peer,
-                output,
-                ContentResourceId {
-                    id: output.id,
-                    ..RESOURCE
-                },
-                1,
-                1,
-                &[1, 2, 3, 255],
-            );
             let before = h.owner.work_area_bands();
-            h.owner
-                .with_service(key, |service, t| {
-                    let ShellComponentService::Bar(bar) = service else {
-                        panic!("panel")
-                    };
-                    let bundle = wire::candidate_on(t, &mut peer, output.id, output);
-                    prepare_on(&mut bar.content, t, &mut h.backend, &heads, bundle);
-                    wire::outcome(t, &mut peer, output.id, 1);
-                })
-                .unwrap();
-            h.backend.simulate_submit(heads[index].id);
+            let _pixels = h.submit_panel(key, &mut peer, &heads, output, output.id, 1);
             assert_eq!(h.owner.work_area_bands(), before);
             if (extent, index) == (2, 1) {
                 // The second peer disconnects with only its left frame presented.
@@ -72,7 +49,6 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
                 _ => unreachable!(),
             };
             assert_eq!(observed, expected);
-            drop(pixels);
         }
         h.owner.stop(key).unwrap();
         drop(peer);

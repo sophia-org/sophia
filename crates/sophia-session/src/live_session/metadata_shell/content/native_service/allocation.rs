@@ -26,7 +26,9 @@ impl LiveContentSession {
             .find(|v| v.id.raw() == opening.output.id)
             .copied()
             .ok_or(Error::OutputLost)?;
-        let facts = output_facts_entry(output).map_err(|_| Error::Malformed)?;
+        let facts = self
+            .output_facts_entry(output)
+            .map_err(|_| Error::Malformed)?;
         if facts.output != opening.output {
             return Err(Error::Stale);
         }

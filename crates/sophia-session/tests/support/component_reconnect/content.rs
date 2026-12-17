@@ -43,11 +43,13 @@ pub(in crate::live_session) fn prepare_on(
             crate::shell_component_connections::content_now_msec(),
         )
         .unwrap();
-    content.facts_generation = 1;
-    content.published_facts = outputs
-        .iter()
-        .map(|&o| output_facts_entry(o).unwrap())
-        .collect();
+    if content.published_facts.is_empty() {
+        content.published_facts = outputs
+            .iter()
+            .map(|&o| content.output_facts_entry(o).unwrap())
+            .collect();
+        content.facts_generation = 1;
+    }
     content.pending.push(PendingPresentation {
         catalog: None,
         grant,
@@ -82,8 +84,8 @@ pub(in crate::live_session) fn adopt_lane_facts(
     content: &mut LiveContentSession,
     descriptor: HeadlessOutput,
 ) {
+    content.published_facts = vec![content.output_facts_entry(descriptor).unwrap()];
     content.facts_generation = 1;
-    content.published_facts = vec![output_facts_entry(descriptor).unwrap()];
 }
 
 /// The candidates `content` holds as pending presentation. G3-5c only.

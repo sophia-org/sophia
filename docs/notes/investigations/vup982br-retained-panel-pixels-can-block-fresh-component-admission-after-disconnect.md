@@ -9,13 +9,62 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-Session now keeps the visible panel or dock claim for each output across
-replacement. A fresh peer must present on that output to change its claim.
-The [two-output regression](#per-output-reservations-december-17) also
-exercises a layout change while the panel is disconnected. Next for
+Session now [changes scale on one output](#scale-and-allocation-replacement-december-17)
+while another has a submission in flight. It can keep the grant when the
+changed panel has yet to submit or present. A held allocation with submitted
+or displayed work still forces a fresh grant. The
+[reservation regression](#per-output-reservations-december-17) covers the
+handover. Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-change scale and replace allocations during recovery. Check that an
-unresponsive output cannot stall input or feedback on its neighbor.
+exercise scale changes during a pending submission with delayed feedback
+and verify retirement, input cancellation and release on both outputs.
+
+## Scale and allocation replacement, December 17
+
+At `41dc5b816`, changing one 64×32 output from 1× to 2× correctly
+published 32×16 logical units, but reused scale generation 1. Session now
+keeps the generation that introduced the current scale on each output.
+An unchanged neighbor keeps its generation. Returning to the original
+ratio also needs a new generation. Panel and launcher allocations use the
+published scale, and popouts continue to use their parent's transform.
+
+The [two-output test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+holds a submission on the right while the left panel releases its
+allocation or keeps it unused. Previously the unused allocation caused
+the whole grant to be revoked. Session now sends the existing allocation
+loss event before the new facts for that case. The peer acquires and
+resizes the left allocation, presents a sealed image and receives an
+action for the replacement before the right submission completes. The
+right presentation still names its original allocation.
+
+The test also caught a four-pixel reservation consuming four logical
+units at 2×. Session now rounds outward using the acknowledged allocation
+scale. Four pixels reserve two logical units at 2× and seven reserve six
+at 5/4. The fractional case tests projection only. Live output facts
+still require an exact integer scale.
+
+Separate controls change scale with an active allocation on the submitted
+or displayed head. The launcher stays connected. The panel receives a
+fresh grant, the old peer cannot borrow it, and a late completion cannot
+create a claim. These private 9P tests supply authentication and native
+submission and simulate completion. They do not qualify physical hotplug.
+
+Evidence on crunch is in `~/.local/state/t331/t100-scale-lLFDMtD6/`.
+`before.log`, `idle-before.log` and `depth-before.log` show the three
+failures. `native-complete.log` records 91 passes and three ignored tests.
+`source-final.sha256` identifies the Rust sources. `shell-protocol.log`
+records the C and Rust protocol checks. The optional external client was
+absent. The wire format and both SDK pins are unchanged.
+
+The Rust SDK at `7de7dd07791fa0b99ce159aa23fc8d6b3176c624` drove the
+full regression. A separate C99 peer linked the C SDK at
+`60830238b1da057c2365d0719a0d4c044fdff5f6`. It checked two allocations,
+the exact invalidation, the neighbor's unchanged scale and a fresh 64×4
+allocation under the original grant. This temporary check covered control
+traffic only. Session first refused the child because the in-process
+fixture expected its own PID. With the actual child PID supplied to the
+fixture, the check passed. See `c-peer-auth.log`, `c-peer-child.log`,
+`c-source.sha256` and `commands.txt` in the same directory.
 
 ## Per-output reservations, December 17
 

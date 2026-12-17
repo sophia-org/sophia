@@ -416,6 +416,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [December 17 scale regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#scale-and-allocation-replacement-december-17)
+covers release or invalidation before a scale change, independent feedback
+and input, and fresh grants for submitted or displayed panels.
+
 The [December 17 two-output regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#per-output-reservations-december-17)
 covers per-output reservation replacement, disconnection with a submitted
 frame, late completion and output removal during recovery.

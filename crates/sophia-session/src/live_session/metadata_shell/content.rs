@@ -506,23 +506,38 @@ impl LiveContentSession {
         let facts = outputs
             .iter()
             .copied()
-            .map(output_facts_entry)
+            .map(|output| self.output_facts_entry(output))
             .collect::<Result<Vec<_>, _>>()?;
         if facts == self.published_facts {
             return Ok(());
         }
-        self.facts_generation = self
+        let generation = self
             .facts_generation
             .checked_add(1)
             .ok_or("shell content facts generation exhausted")?;
         let grant = transport
             .content_grant()
             .ok_or(ShellTransportError::WrongContentGrant)?;
-        transport.publish_content_output_facts(
-            transaction()?,
-            self.facts_generation,
-            facts.clone(),
-        )?;
+        // Announce loss before the new facts. Submitted or displayed work still
+        // needs the normal grant retirement path, as do launcher openings.
+        for allocation in transport.content_allocation_snapshots() {
+            let output = allocation.output;
+            if allocation.role == 1
+                && !self.presented.contains_key(&output)
+                && !self.pending.iter().any(|p| p.output == output)
+                && facts.iter().any(|f| {
+                    f.output == output && f.scale_generation != allocation.scale_generation
+                })
+            {
+                transport.invalidate_content_allocation(
+                    transaction()?,
+                    allocation.allocation,
+                    sophia_protocol::ContentReason::AllocationLost,
+                )?;
+            }
+        }
+        transport.publish_content_output_facts(transaction()?, generation, facts.clone())?;
+        self.facts_generation = generation;
         crate::session_println!(
             "sophia_live_shell_content schema=1 status=outputs facts_generation={} outputs={} connection_epoch={} content_grant_epoch={}",
             self.facts_generation,
@@ -548,15 +563,24 @@ impl LiveContentSession {
         if !matches!(request.role, 1 | 2) {
             return Err(sophia_runtime::ContentAllocationError::Malformed);
         }
+        let facts = self
+            .output_facts_entry(output)
+            .map_err(|_| sophia_runtime::ContentAllocationError::Malformed)?;
         let logical_output = Size {
-            width: output.size.width / i32::try_from(output.scale.max(1)).unwrap_or(i32::MAX),
-            height: output.size.height / i32::try_from(output.scale.max(1)).unwrap_or(i32::MAX),
+            width: i32::try_from(facts.local_width)
+                .map_err(|_| sophia_runtime::ContentAllocationError::Malformed)?,
+            height: i32::try_from(facts.local_height)
+                .map_err(|_| sophia_runtime::ContentAllocationError::Malformed)?,
         };
         let width = i32::try_from(request.desired_width)
             .map_err(|_| sophia_runtime::ContentAllocationError::Malformed)?;
         let height = i32::try_from(request.desired_height)
             .map_err(|_| sophia_runtime::ContentAllocationError::Malformed)?;
-        let mut scale = (1, output.scale, 1);
+        let mut scale = (
+            facts.scale_generation,
+            facts.scale_numerator,
+            facts.scale_denominator,
+        );
         let (logical, pixel) = if request.role == 1 {
             let logical = panel_rect(request, logical_output, width, height)?;
             let pixel = quantize(logical, output.scale)
@@ -621,33 +645,43 @@ impl LiveContentSession {
             allowed_reservation_extent,
         })
     }
-}
 
-fn output_facts_entry(
-    output: HeadlessOutput,
-) -> Result<sophia_protocol::ContentOutputFactsEntry, &'static str> {
-    let scale = i32::try_from(output.scale).map_err(|_| "content output scale is too large")?;
-    if scale == 0
-        || output.size.width <= 0
-        || output.size.height <= 0
-        || output.size.width % scale != 0
-        || output.size.height % scale != 0
-    {
-        return Err("content output has no exact integer logical extent");
-    }
-    Ok(sophia_protocol::ContentOutputFactsEntry {
-        output: ContentOutputId {
+    fn output_facts_entry(
+        &self,
+        output: HeadlessOutput,
+    ) -> Result<sophia_protocol::ContentOutputFactsEntry, &'static str> {
+        let scale = i32::try_from(output.scale).map_err(|_| "content output scale is too large")?;
+        if scale == 0
+            || output.size.width <= 0
+            || output.size.height <= 0
+            || output.size.width % scale != 0
+            || output.size.height % scale != 0
+        {
+            return Err("content output has no exact integer logical extent");
+        }
+        let id = ContentOutputId {
             id: output.id.raw(),
             generation: 1,
-        },
-        local_width: u32::try_from(output.size.width / scale)
-            .map_err(|_| "content output width is not representable")?,
-        local_height: u32::try_from(output.size.height / scale)
-            .map_err(|_| "content output height is not representable")?,
-        scale_numerator: output.scale,
-        scale_denominator: 1,
-        scale_generation: 1,
-    })
+        };
+        // A scale keeps the generation of the facts that introduced it on this output.
+        let scale_generation = match self.published_facts.iter().find(|entry| entry.output == id) {
+            Some(entry) if entry.scale_numerator == output.scale => entry.scale_generation,
+            _ => self
+                .facts_generation
+                .checked_add(1)
+                .ok_or("shell content facts generation exhausted")?,
+        };
+        Ok(sophia_protocol::ContentOutputFactsEntry {
+            output: id,
+            local_width: u32::try_from(output.size.width / scale)
+                .map_err(|_| "content output width is not representable")?,
+            local_height: u32::try_from(output.size.height / scale)
+                .map_err(|_| "content output height is not representable")?,
+            scale_numerator: output.scale,
+            scale_denominator: 1,
+            scale_generation,
+        })
+    }
 }
 
 fn candidate_bands(
@@ -678,8 +712,16 @@ fn candidate_bands(
             4 => sophia_protocol::ShellV1ReservationEdge::Left,
             _ => return Err("content reservation has an invalid edge"),
         };
-        let thickness_px = u16::try_from(surface.reservation_extent)
-            .map_err(|_| "content reservation exceeds protocol range")?;
+        // The wire extent is physical. WM bounds are logical, so round outwards
+        // using the allocation's acknowledged scale, even after a topology change.
+        if allocation.scale_numerator == 0 || allocation.scale_denominator == 0 {
+            return Err("content reservation has an invalid scale");
+        }
+        let logical = (u64::from(surface.reservation_extent)
+            * u64::from(allocation.scale_denominator))
+        .div_ceil(u64::from(allocation.scale_numerator));
+        let thickness_px =
+            u16::try_from(logical).map_err(|_| "content reservation exceeds protocol range")?;
         let reservation = sophia_protocol::ShellV1WorkAreaReservation { edge, thickness_px };
         let band = sophia_engine::shell_reservation_band(reservation, root, bounds)
             .ok_or("content reservation cannot fit its output")?;
