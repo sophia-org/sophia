@@ -106,6 +106,50 @@ wrapping arithmetic or silently changing actual geometry. Cover the extreme
 bound and ordinary bounds with generic regressions, and assess impossible
 minimum sizes separately so an application hint cannot end the desktop.
 
+## Repair: an unbounded maximum stays unbounded
+
+`65ea5df39` (on `f41b1050a`, reviewed in the Session lane before merge) makes
+the repair. `outer_surface_constraints` now saturates only the final per-axis
+addition of the clearance to a **maximum** size. A maximum is an upper bound,
+so 2147483647 plus chrome stays 2147483647, and an ordinary maximum still
+gains twice the clearance. These checks are unchanged:
+
+- `InvalidClearance`;
+- the positive-size check;
+- the checked doubling of the clearance;
+- the checked minimum outset;
+- the checked geometry outset.
+
+Evidence, recorded 2026-12-17:
+
+- **Session tests.** In `wm_geometry_diagnostics`, the new
+  `an_unbounded_maximum_snapshots_instead_of_overflowing` drives the real
+  snapshot owner. A maximum of `i32::MAX`/720 snapshots as
+  `i32::MAX`/(720 + 2 * clearance), and `i32::MAX`/`i32::MAX` snapshots
+  unchanged. With the old engine file restored, that test fails and the other
+  five pass. With the repair, all six pass.
+- **Failure records still covered.** A minimum of `i32::MAX`/720 still fails
+  with `operation=snapshot_constraints` and `min_width=2147483647`. A geometry
+  at `x = i32::MIN` fails with `operation=snapshot_geometry`. Both keep the
+  full reduced record.
+- **Engine tests.** `chrome_layout` (6 tests) checks one-axis and two-axis
+  saturation, the `i32::MAX - 1` case, an ordinary maximum, the minimum
+  overflow, a zero maximum (`AllocationTooSmall`) and geometry overflow.
+- **Gates.** The full `sophia-engine` and `sophia-session` test suites pass with
+  `--all-features`.
+- **Clippy.** `--no-deps` is clean for both crates. Without it, clippy 0.1.96
+  stops first on an unrelated existing `unwrap_or_else` lint in
+  `sophia-backend-live/src/drm/native_scanout/prepare.rs:305`.
+- **Workspace.** The workspace check, fmt and the source-layout audit pass.
+
+What remains:
+
+- The repair has not run on a live desktop. Vesktop is not installed on the
+  build host, and the next step is to launch it against a private Session.
+- An impossible minimum (for example `i32::MAX`) still fails the snapshot with
+  `CoordinateOverflow`. Whether that failure may end the desktop is the
+  separate question named above, and is unanswered.
+
 ## Connections
 
 - [Daily diagnostics](e84g9ivq-durable-daily-session-diagnostics-and-incident-markers.md)

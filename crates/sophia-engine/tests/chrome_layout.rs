@@ -282,6 +282,67 @@ fn content_constraints_round_trip_through_outer_chrome_allocation() {
     );
 }
 
+#[test]
+fn an_unbounded_maximum_saturates_while_other_outsets_stay_checked() {
+    let style = SurfaceChromeStyle {
+        frame: SurfaceFrameStyle {
+            width: 2,
+            ..SurfaceFrameStyle::default()
+        },
+        ..SurfaceChromeStyle::default()
+    };
+    let doubled = 2 * style.clearance();
+    let max = |width, height| SurfaceConstraints {
+        min_size: None,
+        max_size: Some(Size { width, height }),
+    };
+    // Electron's 2147483647 on one axis or both (kkpy7cni) stays unbounded,
+    // and an ordinary axis still gains the chrome.
+    for (content, outer) in [
+        ((i32::MAX, 720), (i32::MAX, 720 + doubled)),
+        ((i32::MAX, i32::MAX), (i32::MAX, i32::MAX)),
+        ((i32::MAX - 1, 500), (i32::MAX, 500 + doubled)),
+        ((500, 500), (500 + doubled, 500 + doubled)),
+    ] {
+        assert_eq!(
+            outer_surface_constraints(max(content.0, content.1), style),
+            Ok(max(outer.0, outer.1)),
+            "{content:?}"
+        );
+    }
+    // A minimum that cannot hold the chrome is still an error.
+    assert_eq!(
+        outer_surface_constraints(
+            SurfaceConstraints {
+                min_size: Some(Size {
+                    width: i32::MAX,
+                    height: 720,
+                }),
+                max_size: None,
+            },
+            style,
+        ),
+        Err(ChromeLayoutError::CoordinateOverflow)
+    );
+    // Validation of the maximum itself is unchanged.
+    assert_eq!(
+        outer_surface_constraints(max(0, 720), style),
+        Err(ChromeLayoutError::AllocationTooSmall)
+    );
+    assert_eq!(
+        outer_surface_geometry(
+            Rect {
+                x: i32::MIN,
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            style,
+        ),
+        Err(ChromeLayoutError::CoordinateOverflow)
+    );
+}
+
 fn committed(surface: SurfaceId, geometry: Rect) -> CommittedSurfaceState {
     CommittedSurfaceState {
         surface,
