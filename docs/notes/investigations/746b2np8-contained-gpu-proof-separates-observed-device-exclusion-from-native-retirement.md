@@ -17,6 +17,10 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+The [offline replay](#proof-preflight-december-17) verifies the two
+existing observations separately. The next run must follow the same
+authenticated child and grant from device admission through native release.
+
 On December 17, review of `c67541f09` found that Session followed render
 device changes for the legacy shell and lock provider, but independent
 components kept the identity captured at startup. The working tree now
@@ -45,6 +49,31 @@ GPU selection and device exclusion to native presentation and retirement.
 The [December 9 GPU run](#authenticated-bar-on-the-selected-amd-render-node-december-9)
 used supplied outcomes. The physical replacement below used a CPU panel.
 Neither establishes how quickly an exiting child releases an open GPU file.
+
+## Proof preflight, December 17
+
+On crunch, the authenticated owned-ring verifier at niltempus
+`c6e44e5` accepted the December 9 bar03 trace. Changing the adapter,
+grant epoch, parent observation ID or inherited device inventory caused
+four separate refusals. The December 10 physical verifier reproduced
+the original receipt byte for byte and rejected a borrowed replacement,
+a missing release and a different successor owner. The input hashes
+matched. See `~/.local/state/t331/t100-integrate-adVkk64u/offline.log`.
+
+Keep both as controls. The GPU trace supplied presentation outcomes and
+the physical trace used a CPU panel. The parent observation in
+`gpu_content_proof.rs` belongs to the isolated proof host. A normal
+component negotiation alone cannot establish the child's device inventory.
+
+For a contained run, pin one build, kernel, driver and client. Require
+the protected peer and supervisor, observation ID, GPU epoch, render
+device identity and adapter to agree. Check inherited descriptors and
+exclude other GPUs, KMS, input and display sockets. Record both content
+epochs, resource and charge at saturation, revocation and replacement.
+Match the exact head generation, native owner and frame to the kernel
+flip, framebuffer removal and last consumer release. Require zero final
+backing, child exit and clean teardown. Reject a partial trace even if
+the replacement looked correct. This checks compositor accounting only.
 
 ## Current resumption, December 10 — physical replacement
 

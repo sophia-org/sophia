@@ -9,6 +9,10 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+The [integrated KVM run](#integrated-kvm-check-december-17) kept the
+first panel grant until lock. The intermittent startup failure in run 06
+remains unexplained.
+
 The compositor [withdraws a disconnected launcher](#disconnected-launcher-december-17)
 even when its monitor survives. At lock entry Session revokes both
 [launcher Enter](#pending-enter-at-lock-december-17)
@@ -28,6 +32,24 @@ keep the strict startup check. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). If the restart recurs,
 capture the failing validation and both outputs' pending generations
 before retiring the grant. Physical multi-monitor acceptance remains open.
+
+## Integrated KVM check, December 17
+
+At `29b5ae0d4` the r13 panel presented four times on each virtual
+display under grant 1 before lock. The r10 launcher opened, started an
+application and reopened over it. The panel timed out once under lock
+and its grant retired. All five 1280×800 screen samples were black as
+the second display disappeared and returned. No action, negotiation or
+application key crossed the lock interval.
+
+After unlock the panel presented six times per display under grant 3.
+The launcher received grant 4. Grant 2 left no bindings or menu pixels
+on the restored desktop. The application received the next key and
+Session shut down cleanly. The earlier failing control retained 34
+bindings and 21,437 menu pixels. The verifier also rejected four altered
+lock traces. See `~/.local/state/t331/t100-integrate-adVkk64u/` on
+crunch, run 01 and `validation.jsonl`. This was one software virtio
+boot. The private 9P test below checks the reservation depth separately.
 
 ## Reservation after output return, December 17
 
