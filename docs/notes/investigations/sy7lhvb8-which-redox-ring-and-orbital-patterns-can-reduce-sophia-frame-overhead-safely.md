@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[placement diagnostic](#placement-diagnostic-december-16).
+[placement results](#placement-results-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -24,10 +24,13 @@ Keep the socket default. The [owner and guest checks](#panel-checks-on-the-impor
 passed. The [idle comparison](#idle-physical-results-december-16) passed combined CPU, both
 latency checks and the per-arm ceiling. Neither process separately
 cleared the registered 1% bound. The [control results](#control-results-december-16)
-show wide variation and a cost to extra sampling. Keep those probes
-out of qualification. The next control-only launcher on crunch is
-`~/.local/state/t331/t351-p-y29bdpmk/start`. Check for an attempt
-before use. Preserve the
+show wide variation and a cost to extra sampling. Restricting CPU
+placement left both processes too variable and one control over
+350 µs/frame. Both diagnostics are complete. Retain the ordinary
+scheduler and timing reader. The [stream comparison](#panel-stream-instructions-december-16)
+isolates extra work in the Rust panel path. The owner test reaches
+those functions. Establish the cost in the release workload before
+changing SDK pins or asking for another physical run. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2257,10 +2260,129 @@ in time. They cannot establish a causal gain or qualify an ordinary
 desktop. Retain the [registered comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 with fresh pairs, original limits and separate shade proofs.
 
-On crunch leave both panels connected at the greeter. From SSH run
-`~/.local/state/t331/t351-p-y29bdpmk/start` once. Keep input idle
-through cleanup (about 14 minutes). Preflight verified 12 plans
+The single-use campaign in `~/.local/state/t331/t351-p-y29bdpmk/`
+on crunch is complete. Preflight verified 12 plans
 and 270 pins. The tests checked child process masks and rejected
 wrong masks and stale process identities. Replay reproduced all
 twelve ordinary costs. See `~/.local/state/t331/t351-placement-prep-1izFWnIw/`.
-Physical placement results are pending.
+
+## Placement results December 16
+
+Keep ordinary scheduling. The six fixed-placement pairs narrowed
+the producer gaps, but the producer still exceeded the precision
+reference and Session varied more. The two control campaigns ran at
+different times. Their means cannot isolate the effect of placement.
+
+| Process | Mean µs/frame | Median absolute gap | Mean signed gap | Gap SD | RMS gap | Ordinary RMS gap |
+|---|---:|---:|---:|---:|---:|---:|
+| Session | 282.338 | 12.719 | −0.582 | 13.664 | 12.487 | 10.631 |
+| Producer | 53.890 | 1.246 | +0.726 | 2.851 | 2.702 | 7.611 |
+| Combined | 336.227 | 9.130 | +0.145 | 12.499 | 11.411 | 12.789 |
+
+All twelve runs used control Session `36177039` and producer
+`8c67dd27` on one boot. Replay verified 270 input pins, 336
+checkpoint entries, both leader masks, idle input, both displays,
+2,001 consecutive refreshes and 2,119 predecessor releases per arm.
+All processes exited cleanly. The six complete five-second windows
+in every arm recorded 1,800 native wakes and zero deadline wakes.
+
+Only `b2` crossed 350. Session used 298.32 and the producer used
+53.21 µs/frame. Even the lower bound on their sum was 351.41.
+Six of its eight 250-frame windows exceeded 350. In the first pair
+Session rose 11.62 while the producer fell 1.20. Keep the whole pair.
+
+For diagnosis only, interpolate between adjacent process clock
+readings at refresh boundaries. Every full-window estimate stayed
+inside its original bracket. Combining 1,000-frame windows into
+2,000 reduced the producer RMS gap from 2.73 to 2.70 and the Session
+gap from 14.49 to 12.48. In the fifth pair the producer cost
+increased by 5.8 in one half and 6.2 in the other. Longer windows
+alone offer no demonstrated route to the required precision.
+Use whole launches as observations and retain the original brackets
+for qualification.
+
+## Clock reader checks December 16
+
+The ordinary 5 ms process clock reader is separate from the extra
+probes in the [control comparison](#control-results-december-16).
+Its own CPU averaged about 267 µs per 60 Hz interval in both control
+sets. Neither process total includes this cost. Check for interference
+before changing the reader.
+
+Across the two control sets and the idle trial, group 1,998 interior
+terminals per launch into consecutive triples. Rank each triple by
+distance from the nearest clock read. At first Session appeared to
+cost 6–8 µs more near a read. That estimate typically covered four
+5 ms periods near a read and three farther away. Comparing three
+periods in both groups, the mean differences ranged from −1.8 to
++0.3 µs across the three sets and two window positions. The apparent
+penalty depended on the window boundaries. These partial windows
+serve only to check the hypothesis.
+
+Deferring JSON output in a disposable reader reduced its own CPU
+inside six short paired sampling windows by 66.54 µs per 60 Hz
+interval. A second device-free test exercised all six orders of
+no reader, ordinary reader and deferred output. Two processes passed
+tokens through pipes and computed checksums at 60 Hz. Each launch
+measured 150 iterations after 30 warmup iterations. The deferred
+reader used 49.38 µs less during measurement. Including startup
+and drain, the change was −26.44 [−64.19, +11.31] per nominal interval.
+The workload pair changed by +15.34 [−28.12, +58.79] relative to
+the ordinary reader. These exploratory paired 95% intervals give
+no clear workload saving. Retain the original reader and its
+incremental receipts. This test exercised neither display.
+
+## Panel stream instructions December 16
+
+The producer's application sources and Rust shell client are unchanged
+between the measured pins. The underlying Rust stream gained per-visit
+credit checks for the independent observer. Panel streams use
+`RingStream::new` with no credit limit. Check whether the cost of
+testing that option remains on the panel path.
+
+Link the same disposable Rust fixture separately against the release
+ring libraries for `dc7c3b5` and vendored `7de7dd0`. Rustc 1.96.1
+matched the libraries after the ambient nightly refused the control.
+For each transfer start service on both endpoints, write once, read
+and verify the payload, then require an empty read to return
+`WouldBlock`. Use waiting-peer notifications without a sleeping peer.
+Subtract Cachegrind counts for 1,000 iterations from 5,000 and
+divide by 4,000 to exclude setup.
+
+| Payload bytes | Control instructions | Candidate instructions | Added conditional branches |
+|---:|---:|---:|---:|
+| 48 | 648 | 663 | 6 |
+| 122 | 1,180 | 1,195 | 6 |
+| 4,096 | 27,007 | 27,022 | 6 |
+
+At 122 bytes the two service starts account for four extra instructions,
+the write for five and the two reads for six. This is a reproducible
+change in a small fixture. It cannot explain differences between
+identical launches. It gives neither a per-frame count nor elapsed
+CPU cost.
+
+Three device-hidden runs of the candidate revision 13 owner test
+each passed four frames and four deferred preparation checks. Between
+consecutive fills the producer made 10–12 service starts, 13–15
+reads and three writes in each of nine observed intervals. Callgrind
+stopped during Rustix clock initialization. GDB counted function
+entries instead. Earlier attempts stopped at a thread switch or
+included the owner's expected-pixel fills. Only the producer calls
+the stream between fills. The debug test has no physical pacing
+and breakpoints can change polling. Do not multiply these counts
+by the fixture delta to claim a release cost.
+
+Next isolate the observer credit checks in a release workload with
+the panel's operation mix. Compare the existing path and a version
+with those checks confined to observer streams before deciding on
+an SDK change. Preserve the observer limit, refusal behavior, SDK
+parity and the separate qualification gates. No pin changed.
+
+On crunch see `~/.local/state/t331/t351-p-review-NMQuhK5V/`.
+`verify.log`, `sources.log` and `receipts.sha256` cover the physical
+replay. `precision.log` and `phase.log` compare the windows.
+`reader.log` and `interference.log` cover the two reader experiments.
+`matched.log`, `attribute.log` and `crosscheck.log` record the release
+library hashes, instruction counts and independent arithmetic.
+See `calls.log` for the owner counts and `owner.log` for the
+failed Callgrind attempt.

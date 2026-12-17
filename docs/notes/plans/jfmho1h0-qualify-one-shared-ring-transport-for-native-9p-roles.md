@@ -160,9 +160,13 @@ the registered limits. The
 [control comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-results-december-16)
 found wide variation with identical binaries and a combined CPU
 increase with extra sampling. Omit those probes from qualification.
-Use the [placement diagnostic](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#placement-diagnostic-december-16)
-to assess repeatability. Keep both diagnostics separate from all
-twelve qualification pairs.
+The [placement comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#placement-results-december-16)
+left substantial variation and one control above 350 µs/frame.
+Retain ordinary scheduling. Keep both diagnostics separate from
+all twelve qualification pairs. The
+[Rust stream measurements](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#panel-stream-instructions-december-16)
+identify extra instructions in the shared path. Establish their
+release cost before changing either pin.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
