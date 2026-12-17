@@ -9,13 +9,36 @@ tags: [shell, native-components, protocol, validation]
 
 ## Current resumption
 
-The [t105 review](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t105)
-found that Session lost track of a failed launch once it handed work to
-authentication or 9P negotiation. Both failures now delay only the affected
-component. See [retry and replacement evidence](#retry-and-replacement-december-17).
 The [December decision](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
 sets the admission rules for all three roles and the exclusive descriptor
-profile. Physical desktop acceptance remains separate.
+profile. The [two-client pressure test](#two-client-pressure-december-17)
+complements the [retry and replacement checks](#retry-and-replacement-december-17).
+For [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106),
+join placement and focus to the surviving peer and retained consumers
+once [t100](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
+clears. Physical desktop acceptance remains separate.
+
+## Two-client pressure, December 17
+
+At `65523eed3` a [private 9P launcher](../../../crates/sophia-session/tests/support/component_raw_files.rs)
+withheld reads. Session accepted 32 opening and close pairs, then refused
+opening 33 at the 64-record limit. The bar read its own unchanged grant
+before the launcher read any events. The launcher drained every pair in
+order, acknowledged each record and saw no extra event. Retrying opening
+33 succeeded exactly once. Both owners closed with no retained charges.
+Repeating transaction 1 in place of 2 failed the ordering assertion.
+
+Both native and all-feature builds passed 16 connection and seven process
+tests, including the fragmented negotiation, foreign acknowledgement and
+replacement cases. Two protected process controls ran separately. The
+[descriptor tests](../../../crates/sophia-runtime/tests/shell_file_descriptor_negotiation.rs)
+preserved metadata-only negotiation and hid ungranted files. Config
+refused conflicting profiles before launch. See `pressure2.log`,
+`duplicate.log`, `protected.log`, `focused.log` and `check.log` in
+`~/.local/state/t331/t100-integrate-adVkk64u/` on crunch.
+
+This fixture supplies peer identity and exercises the production queue
+and socket owners. It measures neither throughput nor input latency.
 
 ## Contract verification, December 17
 

@@ -122,6 +122,11 @@ formal/fixture scenarios. Remaining product decisions are resolved explicitly.
 
 **Admit and supervise independent component owners.**
 
+The [two-client pressure test](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#two-client-pressure-december-17)
+checks queue refusal, delivery order, retry and independent bar progress
+at `65523eed3`. The earlier checkpoints below trace how admission reached
+the live owner. Placement and input across outputs belong to t106.
+
 The [December 17 supervision review](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#retry-and-replacement-december-17)
 covers per-component retry deadlines, negotiation refusal and protected
 replacement. The following checkpoints document the earlier stages of
