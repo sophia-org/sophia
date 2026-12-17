@@ -283,3 +283,91 @@ fn revoked_bar_resource_and_displayed_copy_have_independent_owners() {
     assert_eq!(target.backing_owners.get(), 1);
     assert_eq!(fresh.usage().backing, 32);
 }
+
+#[test]
+fn disconnected_launcher_stops_repainting_but_occludes_until_replaced() {
+    let head = outputs()[0];
+    for presented in [false, true] {
+        let mut runtime = LiveProductionVisualRuntime::new(&[head], None).unwrap();
+        let scene = LiveProductionCpuScene::new(head.size);
+        let mut target = Target::new(&[head]);
+        let menu = grant();
+        let mut store =
+            sophia_runtime::ContentResourceStore::new(ContentLimits::prototype(menu)).unwrap();
+        let source = upload(
+            &mut store,
+            menu,
+            ContentResourceId {
+                id: 1,
+                generation: 1,
+            },
+        );
+        runtime
+            .set_shell_component_content_on_target(
+                shell_frame(head, 1, source),
+                LiveShellContentLayer::Launcher,
+                &scene,
+                Some(&mut target),
+            )
+            .unwrap();
+        if presented {
+            target.complete(head.id);
+            runtime.publish_presented_input_layers(&target);
+            assert!(runtime.input_projections[0].content[0].authority_current);
+        }
+        let stale = ContentGrant {
+            connection_epoch: 1,
+            content_grant_epoch: 1,
+        };
+        assert_eq!(runtime.revoke_shell_content_retirement_claims(stale), 0);
+        assert!(
+            runtime
+                .shell_content
+                .contains_key(&(head.id, LiveShellContentLayer::Launcher))
+        );
+        store.revoke();
+        runtime.revoke_shell_content_retirement_claims(menu);
+        assert!(runtime.retained_projection_pending);
+        assert_eq!(
+            runtime
+                .display_list(&[], &[])
+                .unwrap()
+                .content_images()
+                .count(),
+            0
+        );
+        if !presented {
+            store.collect();
+            assert_eq!(
+                store.usage().backing,
+                32,
+                "the queued reader still owns its source"
+            );
+            target.complete(head.id);
+            runtime.publish_presented_input_layers(&target);
+        }
+        let bindings = &runtime.input_projections[0].content;
+        assert_eq!(bindings[0].grant, menu);
+        assert!(!bindings[0].authority_current);
+        assert!(
+            sophia_engine::content_binding_at_point(
+                bindings,
+                Some(sophia_protocol::Point { x: 1.0, y: 1.0 })
+            )
+            .is_some()
+        );
+        assert!(
+            runtime
+                .queue_retained_projection(&scene, &mut target)
+                .unwrap()
+        );
+        assert_eq!(runtime.input_projections[0].content.len(), 1);
+        target.complete(head.id);
+        runtime.publish_presented_input_layers(&target);
+        assert!(runtime.input_projections[0].content.is_empty());
+        store.collect();
+        assert_eq!(store.usage().backing, 0);
+        assert_eq!(runtime.revoke_shell_content_retirement_claims(menu), 0);
+        assert!(!runtime.retained_projection_pending);
+    }
+}

@@ -222,6 +222,22 @@ impl LiveProductionVisualRuntime {
         &mut self,
         grant: sophia_protocol::ContentGrant,
     ) -> usize {
+        // A replacement launcher starts closed. Stop recomposing its predecessor,
+        // but keep displayed pixels occluding input until a new frame lands.
+        let before = self.shell_content.len();
+        self.shell_content.retain(|(_, layer), owned| {
+            *layer != LiveShellContentLayer::Launcher || owned.frame.grant != grant
+        });
+        if self.shell_content.len() != before {
+            self.retained_projection_pending = true;
+            for projection in &mut self.input_projections {
+                for binding in &mut projection.content {
+                    if binding.grant == grant {
+                        binding.authority_current = false;
+                    }
+                }
+            }
+        }
         let before = self.retained_projection_retirements.len();
         self.retained_projection_retirements
             .retain(|_, owner| *owner != grant);

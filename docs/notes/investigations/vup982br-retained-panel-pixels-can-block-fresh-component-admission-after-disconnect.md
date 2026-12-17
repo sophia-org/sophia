@@ -9,7 +9,9 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-At lock entry Session revokes both [launcher Enter](#pending-enter-at-lock-december-17)
+The compositor [withdraws a disconnected launcher](#disconnected-launcher-december-17)
+even when its monitor survives. At lock entry Session revokes both
+[launcher Enter](#pending-enter-at-lock-december-17)
 and [pending shell clicks](#pending-clicks-at-lock-december-17).
 It [rejects requests for a previous attachment](#returning-output-identity-december-17)
 and [retires submitted and displayed frames](#release-before-feedback-december-17)
@@ -19,8 +21,37 @@ while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-withdraw the disconnected launcher's pixels. Run 04 below reproduced
-the inert menu seen on December 10. Physical acceptance remains open.
+check terminal feedback and byte accounting for a disconnected peer
+while its replacement is active on a surviving output. Physical
+multi-monitor acceptance remains open.
+
+## Disconnected launcher, December 17
+
+The compositor cleared the dead grant's presentation claims but kept
+adding its launcher to every repaint of a compatible monitor. The next
+launcher starts closed, so it might never replace the menu. Session
+now withdraws only the revoked launcher's contribution to future frames
+and requests a repaint. The old pixels block pointer input until a
+replacement actually presents. Submitted frames keep their own readers.
+Panel and dock retention is unchanged. This implements the existing
+[launcher contract](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md)
+inside the compositor. Neither SDK changes.
+
+The regression failed with one launcher image in a new display list.
+It now checks both a queued frame and a completed one. A queued reader
+still costs 32 bytes after revocation. The replacement leaves zero and
+no input binding. An unrelated grant and a repeated revocation have no
+effect. All 140 lifecycle tests passed with the simulated native target.
+
+Runs 04 and 05 in `~/.local/state/t331/t100-lock-actions-f8wOjcWP/`
+use the same virtual displays, kernel, guest base and input script.
+Run 05 used the compositor change over the same source as 04. Both
+began with 21,437 menu-colored pixels. The counts after unlock and
+after restoring application input fell from 21,437 to zero. Subsequent
+native frame bindings for the old grant fell from 34 to zero.
+`menu-04-05.jsonl` records the comparison. Both guest runs passed
+the output verifier. The separate pixel and grant checks distinguish
+them. These samples cover software KMS and experimental frame transactions.
 
 ## Pending Enter at lock, December 17
 
