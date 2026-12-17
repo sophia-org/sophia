@@ -135,7 +135,13 @@ pub(super) fn prepare(
                 &config.bubblewrap,
             )
             .and_then(|mut owner| {
-                if config.frame_transactions {
+                // The profile was validated before GPU admission. A refused
+                // bar leaves no frame endpoint to enable on its CPU peers.
+                if config.frame_transactions
+                    && admitted
+                        .iter()
+                        .any(|entry| entry.role == sophia_config::ShellComponentRole::Bar)
+                {
                     #[cfg(feature = "experimental-native-frame-transaction")]
                     owner
                         .enable_frame_transactions(config.frame_terminal_only, config.frame_lean)?;

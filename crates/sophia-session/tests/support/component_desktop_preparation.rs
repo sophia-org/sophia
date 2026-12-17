@@ -19,14 +19,14 @@ impl Desktop {
         ));
         std::fs::create_dir(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::write(root.join("lom.kdl"), "// independent private asset\n").unwrap();
+        std::fs::write(root.join("panel.kdl"), "// independent private asset\n").unwrap();
         let profile = format!(
             r#"schema 1
 shell {{ enabled #true; content #true; content-input #true; panel 24; gpu "denied"; }}
 shortcut {{ profile "component-desktop"; bind Super+Space session:application-launcher; }}
 session {{
-    shell-component "panel" "bar" {{ executable "{}/lom"; config "{}/lom.kdl"; gpu "direct"; reservation "top" 24; }}
-    shell-component "menu" "application-launcher" {{ executable "{}/bemenu-sophia"; gpu "denied"; }}
+    shell-component "panel" "bar" {{ executable "{}/panel"; config "{}/panel.kdl"; gpu "direct"; reservation "top" 24; }}
+    shell-component "menu" "application-launcher" {{ executable "{}/menu"; gpu "denied"; }}
     application-catalog "native-launcher-gate"
     startup
 }}
@@ -51,7 +51,7 @@ session {{
             format!("--config={}", core.display()),
             format!("--desktop-profile={}", self.0.join("desktop.kdl").display()),
             "--session-mode=normal".into(),
-            "--wm-process=/absent/hagia".into(),
+            "--wm-process=/absent/wm".into(),
         ])
         .unwrap()
     }
@@ -87,7 +87,7 @@ fn component_desktop_profile_keeps_private_assets_distinct_from_artifact_admissi
     assert_eq!(panel.gpu, ShellGpuMode::Direct);
     assert_eq!(menu.gpu, ShellGpuMode::Denied);
     assert_eq!(panel.reservation.unwrap().max_thickness, 24);
-    assert_eq!(panel.config.as_ref(), Some(&fixture.0.join("lom.kdl")));
+    assert_eq!(panel.config.as_ref(), Some(&fixture.0.join("panel.kdl")));
     assert!(menu.config.is_none());
     // Parsing is not an executable or private-KDL verifier. These files have
     // never existed, yet preparation has a valid selection. Do not turn this
@@ -106,7 +106,7 @@ fn component_desktop_profile_keeps_private_assets_distinct_from_artifact_admissi
     )
     .unwrap();
     assert_eq!(plan.selection().config, panel.config);
-    std::fs::remove_file(fixture.0.join("lom.kdl")).unwrap();
+    std::fs::remove_file(fixture.0.join("panel.kdl")).unwrap();
     assert_eq!(
         fixture
             .config()
@@ -139,10 +139,23 @@ fn component_desktop_profile_keeps_private_assets_distinct_from_artifact_admissi
 #[test]
 fn component_desktop_without_gpu_prepares_only_menu_and_mints_no_launch_evidence() {
     let fixture = Desktop::new();
-    let config = fixture.config();
+    assert_only_menu_prepared(&fixture.config());
+}
+
+#[cfg(feature = "experimental-native-frame-readback")]
+#[test]
+fn refusing_a_direct_frame_bar_keeps_the_cpu_launcher() {
+    let fixture = Desktop::new();
+    let mut config = fixture.config();
+    // Supply the parsed opt-in without arming native scanout.
+    config.frame_transactions = true;
+    assert_only_menu_prepared(&config);
+}
+
+fn assert_only_menu_prepared(config: &PersistentXtermSessionConfig) {
     // Call the real outer preparation owner: a requested direct panel is
     // refused without a coordinator; its denied neighbor may still prepare.
-    let (owner, directory) = component_lifecycle::prepare(&config, None).unwrap();
+    let (owner, directory) = component_lifecycle::prepare(config, None).unwrap();
     let owner = owner.expect("the denied launcher remains selected");
     let directory = directory.unwrap();
     assert!(directory.join("menu").exists());
