@@ -57,6 +57,14 @@ mod prelude {
 }
 
 pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::error::Error>> {
+    // Before the commands that scan every argument: the client argv after
+    // its `--` is opaque and may contain any of their names.
+    if args
+        .first()
+        .is_some_and(|arg| arg == "x-authority-refusal-pass")
+    {
+        return x_authority::run_x_authority_refusal_pass(&args[1..]);
+    }
     if args.first().is_some_and(|arg| arg == "capture") {
         return capture::run(&args[1..]);
     }

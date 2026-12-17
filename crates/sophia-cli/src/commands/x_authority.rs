@@ -7,9 +7,10 @@ use sophia_protocol::{
     AuthorityInputDeliveryOutcome,
 };
 use sophia_x_authority::{
-    XAuthorityClientInputEvent, XServerFrontendConfig, XServerFrontendRenderDeviceError,
-    XServerFrontendRenderDeviceProvider, XServerFrontendRouteBroker, XServerFrontendServiceCommand,
-    run_x_server_frontend_routed_until_stopped,
+    XAuthorityClientInputEvent, XServerFrontend, XServerFrontendConfig,
+    XServerFrontendRenderDeviceError, XServerFrontendRenderDeviceProvider,
+    XServerFrontendRouteBroker, XServerFrontendServiceCommand,
+    run_bound_x_server_frontend_routed_until_stopped, run_x_server_frontend_routed_until_stopped,
     run_x11_core_socket_server_once_config_traced_with_idle_timeout,
     run_x11_core_socket_server_once_session_channels,
 };
@@ -335,6 +336,7 @@ include!("x_authority/render_smoke.rs");
 mod truecolor_client;
 include!("x_authority/kitty_input_smoke.rs");
 include!("x_authority/vkcube_admission_smoke.rs");
+include!("x_authority/refusal_pass.rs");
 include!("x_authority/terminal_probe.rs");
 include!("x_authority/xterm.rs");
 include!("x_authority/external_probe.rs");

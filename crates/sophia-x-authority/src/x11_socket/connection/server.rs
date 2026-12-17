@@ -287,11 +287,48 @@ include!("server/generated_egress.rs");
 pub fn run_x_server_frontend_routed_until_stopped_with_backpressure_observer(
     config: XServerFrontendConfig,
     transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
+    broker: XServerFrontendRouteBroker,
+    service_commands: Receiver<XServerFrontendServiceCommand>,
+    backpressure_observer: Arc<XAuthorityBackpressureObserver>,
+) -> Result<(), X11SetupSocketError> {
+    run_bound_routed_frontend(
+        XServerFrontend::bind(config)?,
+        transaction_sender,
+        broker,
+        service_commands,
+        backpressure_observer,
+    )
+}
+
+/// [`run_x_server_frontend_routed_until_stopped`] over a frontend the caller
+/// already bound, so one that must not displace a listener can bind it with
+/// [`XServerFrontend::bind_exclusive`] and learn of a collision before it
+/// starts a client. As with the shared entry, the caller owns the primary
+/// socket and removes it.
+#[cfg(unix)]
+pub fn run_bound_x_server_frontend_routed_until_stopped(
+    frontend: XServerFrontend,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
+    broker: XServerFrontendRouteBroker,
+    service_commands: Receiver<XServerFrontendServiceCommand>,
+) -> Result<(), X11SetupSocketError> {
+    run_bound_routed_frontend(
+        frontend,
+        transaction_sender,
+        broker,
+        service_commands,
+        Arc::new(trace_x_authority_backpressure),
+    )
+}
+
+#[cfg(unix)]
+fn run_bound_routed_frontend(
+    mut frontend: XServerFrontend,
+    transaction_sender: SyncSender<AuthorityObservedTransactionBatch>,
     mut broker: XServerFrontendRouteBroker,
     service_commands: Receiver<XServerFrontendServiceCommand>,
     backpressure_observer: Arc<XAuthorityBackpressureObserver>,
 ) -> Result<(), X11SetupSocketError> {
-    let mut frontend = XServerFrontend::bind(config)?;
     frontend
         .state
         .runtime
