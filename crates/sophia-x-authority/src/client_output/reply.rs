@@ -239,6 +239,20 @@ pub enum XClientReply {
         image: Option<std::sync::Arc<crate::XRenderCursorImage>>,
     },
     /// `GetCursorName`: atom 0 and an empty name for a cursor never named.
+    /// RANDR 1.0 `GetScreenInfo`: one size, one rate, unrotated.
+    RandrGetScreenInfo {
+        sequence: u16,
+        timestamp: u32,
+        width: u16,
+        height: u16,
+        width_mm: u16,
+        height_mm: u16,
+        rate: u16,
+    },
+    /// VidMode `GetGamma`: 1.0 on every channel.
+    XF86VidModeGetGamma {
+        sequence: u16,
+    },
     XfixesGetCursorName {
         sequence: u16,
         atom: u32,

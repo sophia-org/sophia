@@ -23,6 +23,9 @@ pub enum XExtensionRequest {
     XF86VidModeGetModeLine {
         screen: u16,
     },
+    XF86VidModeGetGamma {
+        screen: u16,
+    },
     /// `XF86VidModeSetClientVersion`. Recorded and answered, because the
     /// library sends it and expects no reply.
     XF86VidModeSetClientVersion {

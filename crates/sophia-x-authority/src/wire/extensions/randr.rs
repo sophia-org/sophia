@@ -38,6 +38,12 @@ fn decode_randr(
                 enable: context.byte_order.u16(&bytes[8..10]),
             }))
         }
+        X_RANDR_GET_SCREEN_INFO_MINOR_OPCODE => {
+            require_exact_len(X_RANDR_MAJOR_OPCODE, 8, bytes.len())?;
+            Ok(XWireRequest::Randr(crate::XRandrRequest::RandrGetScreenInfo {
+                window: XResourceId::new(u64::from(context.byte_order.u32(&bytes[4..8])), 1),
+            }))
+        }
         X_RANDR_GET_SCREEN_SIZE_RANGE_MINOR_OPCODE => {
             require_exact_len(
                 X_RANDR_MAJOR_OPCODE,

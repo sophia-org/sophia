@@ -114,6 +114,7 @@ include!("x11_wire/support_requests.rs");
 include!("x11_wire/support_extensions.rs");
 include!("x11_wire/support_render_shape.rs");
 include!("x11_wire/cursor_animation.rs");
+include!("x11_wire/display_reads.rs");
 
 #[test]
 fn present_feedback_phases_accept_copy_and_flip_order_once() {

@@ -12,6 +12,7 @@ include!("wire/constants.rs");
 include!("wire/constants_xtest.rs");
 include!("wire/constants_minor_tiers.rs");
 include!("wire/constants_cursor.rs");
+include!("wire/constants_display_reads.rs");
 include!("wire/core/color_cursor.rs");
 include!("wire/core/drawing.rs");
 include!("wire/core/discovery.rs");

@@ -148,6 +148,27 @@ RandR `GetScreenInfo` (minor 5) answers:
 - rotation: normal;
 - the rate list only for clients that negotiated 1.1.
 
+**Landed.** Two traces were run against `4553f2d33`; the logs and wrapper
+scripts are in `~/.local/state/sophia-x11-gaps/ws2-vidmode-randr/`.
+
+- `xgamma` sends VidMode `GetGamma` (minor 16) and nothing else from the list
+  above. It got `BadImplementation`.
+- `xrandr --q1` sends RandR `GetScreenInfo`. It got `BadImplementation`.
+- `xrandr --verbose` already ran clean.
+
+Both requests are now served, and both clients exit 0 with
+`first_error=none`. `GetGamma` reports 1.0 on every channel, because Sophia
+applies no gamma.
+
+Not done:
+
+- **The rate list goes to every client.** Recording each client's RandR
+  version was not worth it yet: libXrandr negotiates 1.1 or later before
+  `GetScreenInfo`, and both libXrandr and xcb size the list from nInfo. The
+  encoder carries a `shortcut:` note.
+- **The other VidMode reads stay `BadImplementation`.** No installed client
+  sends them; SDL1 games, Wine and xvidtune are absent.
+
 ### t355
 
 **XKB reads.**

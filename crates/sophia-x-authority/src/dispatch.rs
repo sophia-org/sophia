@@ -32,6 +32,7 @@ include!("dispatch/core/windows_hierarchy.rs");
 include!("dispatch/core/window_attributes.rs");
 include!("dispatch/core/window_resize.rs");
 include!("dispatch/extensions/cursor.rs");
+include!("dispatch/extensions/display_reads.rs");
 include!("dispatch/extensions/dri3.rs");
 include!("dispatch/extensions/glx.rs");
 include!("dispatch/extensions/glx_configs.rs");
@@ -191,6 +192,10 @@ fn dispatch_x11_wire_request_inner(
 ) -> XDispatchResult {
     runtime.begin_dispatch();
     let request = match dispatch_clipboard_proxy(context, request, runtime, properties) {
+        Handled(result) => return result,
+        Unhandled(request) => request,
+    };
+    let request = match dispatch_display_read_request(context, request, runtime) {
         Handled(result) => return result,
         Unhandled(request) => request,
     };
