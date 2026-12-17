@@ -176,6 +176,12 @@ open. The [precision replay](../investigations/sy7lhvb8-which-redox-ring-and-orb
 rules out clock uncertainty as the reason they failed to clear.
 Use short windows for profiling within one launch only. Keep
 whole launches as the units of the registered comparison.
+The [buffered dispatch comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#buffered-dispatch-december-16)
+found no clear CPU saving at 60 Hz in the fixture. The
+[extended guest trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#looking-past-an-internal-image-record)
+removed two empty reads per frame. Work crosses the switching
+boundary. Six separate guest pairs did not establish a CPU saving.
+Keep the public SDKs, producer caller and physical gates unchanged.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident

@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[precision replay](#precision-replay-december-16).
+[buffered dispatch comparison](#buffered-dispatch-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -33,10 +33,14 @@ on `fix/t351-journal-wait` returns when the wait itself retains a
 new journal head. Its [candidate checks](#journal-candidate-checks-december-16)
 passed. Keep the imported pins. Clock uncertainty cannot explain
 the failed individual bounds. Warmup and launch order failed
-to predict both costs reliably. Use short alternating windows only
-to profile reversible work inside one process. Before another
-physical campaign, test whether the producer can process buffered
-events with fewer calls while preserving delivery and release order.
+to predict both costs reliably. The [extended trial](#looking-past-an-internal-image-record)
+cut guest empty reads from three to one per frame. The first
+frame after a switch still carries work from the previous path.
+Six separate guest pairs did not establish a producer or combined
+saving. Keep the patch outside the SDKs. Next check whether the
+observer feature adds Session work on the panel path with no observer
+connected. Separate grant setup and idle checks from frame service.
+Keep instrumentation out of timing runs.
 Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
@@ -2699,3 +2703,150 @@ The first segment reader encountered a
 sample outside the process lifetime. The corrected reader uses
 only samples bracketing the measured interval. The first historical
 reader stopped at the flight recorder's different start marker.
+
+## Buffered dispatch December 16
+
+Start with the [journal wait fix](#journal-candidate-checks-december-16)
+at Rust `9a4a8e7`. Rebuild only the shell client and reference
+producer for each trial. Keep the remaining release dependencies
+fixed. Run the [cross-process fixture](#cross-process-panel-check-december-16)
+with the integrated Session libraries. For the 60 Hz runs the
+owner supplies completion on a fixed schedule. The producer has
+no pacing sleep. Check every pixel, presentation, slot identity,
+predecessor release and teardown. This fixture supplies test
+authentication and completion. It cannot measure scanout.
+
+Count work separately from timing. In 120 measured frames at
+60 Hz the ordinary path made 1,080 dispatches, 2,280 drive rounds
+and 1,440 transport polls. Processing a second buffered record in
+the same round (`95ec01c`) saved 120 rounds and zero polls.
+Using only the wait call still took 1,434 polls. Replaying the
+explicit SDK experiment `79d521c` with caller change `978ccb9`
+saved 120 polls and 360 rounds. This path can return before
+observing a disconnect only when a complete successor becomes
+visible to the caller and no acknowledgment needs sending. It
+falls back to ordinary service for an internal release alone.
+The temporary SDK passed 264 shell-client tests, including partial
+input, closure, acknowledgment order and the journal wait regression.
+
+Use the [ten-frame windows](#precision-replay-december-16) to
+compare the ordinary path with the explicit shortcut. Run identical
+paths first. Reverse the initial label in alternate launches. Use
+12 launches of 2,000 frames after 120 warmup frames unpaced and six
+of 240 after 40 warmup frames at 60 Hz for each comparison. Read
+each process clock at the frame boundaries. In four separate
+instrumented launches all 4,480 measured frames processed four
+records and applied three consumed heads. The acknowledgment cursor
+trailed the handled cursor by three in both arms at every boundary.
+Only the candidate took the shortcut, exactly once per frame.
+
+Then compare separate binaries in twelve alternating pairs per
+condition, with the same unpaced lengths and 180 frames after 30
+warmup frames at 60 Hz. The table gives candidate minus ordinary
+CPU in µs/frame with two-sided 95% Student intervals across launches
+or pairs. Each launch contributes one difference to the window test.
+
+| Comparison | Producer | Owner | Combined |
+| --- | ---: | ---: | ---: |
+| Identical paths, unpaced | −0.06 [−0.21, +0.09] | −0.02 [−0.25, +0.22] | −0.07 [−0.42, +0.27] |
+| Shortcut, unpaced | −0.55 [−0.66, −0.43] | −0.04 [−0.28, +0.20] | −0.59 [−0.82, −0.36] |
+| Identical paths, 60 Hz | −0.82 [−2.78, +1.13] | +0.14 [−4.75, +5.02] | −0.69 [−7.25, +5.88] |
+| Shortcut, 60 Hz | −0.05 [−1.21, +1.11] | −1.75 [−7.57, +4.08] | −1.79 [−8.63, +5.04] |
+| Separate binaries, unpaced | −2.23 [−6.17, +1.71] | −2.55 [−9.05, +3.95] | −4.78 [−15.20, +5.63] |
+| Separate binaries, 60 Hz | −0.42 [−4.76, +3.93] | +3.85 [−7.70, +15.40] | +3.43 [−12.03, +18.89] |
+
+Check the work counts against the trained Session `50b63667`
+in a virtual display guest. Use the full reference producer
+at `07b5fc3` with counters between settlements 120 and 2,120.
+The ordinary producer `640fa5fc` and trial `6be7397f` each made
+14,000 dispatches and 4,000 waits. The shortcut reduced drive
+rounds from 32,000 to 22,000 and transport polls from 18,000
+to 16,000. The peer-filtered kernel traces showed 6,000 and
+4,000 empty reads respectively, 4,000 one-byte hints each and
+zero timed writes. Both passed the producer work budget.
+The negative control failed with 20,000 empty reads and 2,000
+writes. Each boot completed 2,120 presentations and 2,119
+predecessor releases with no missed interval. These instrumented
+boots establish work counts only.
+
+### Looking past an internal image record
+
+The guest had two visits per frame with a complete successor,
+twice as many as the fixture. A third boot (`06f41848`) classified all 4,000
+visits. Half exposed a caller event. The other 2,000 processed an
+internal `D4E1` image record with another whole record behind it.
+Test one more bounded step only in that case. Require no pending
+object fetch. Keep the ordinary path if no caller event becomes
+visible or an acknowledgment needs sending. Leave ordinary polls,
+budgeted dispatch and waits alone.
+
+This variant (`b57fac32`) made 14,000 transport polls in 18,000
+rounds. Dispatches and waits stayed at 14,000 and 4,000. Empty reads
+fell to 2,000, one per frame. All 4,000 one-byte hints arrived, with
+no timed writes. Both additional boots passed the budget and all
+presentation and release checks. The extended variant passed 264
+shell-client tests and 160,420 frames on the two fixture owners.
+The fixture exercises fallback and stress. Its different grouping
+of records makes it unsuitable for timing the extra step.
+
+In separate guest boots remove all dispatch counters. Use the
+producer process clock before each ten-frame block and after the
+last frame. Store the readings until the end. Time 2,000 frames
+after 120 warmups, with 1,000 frames per label. Alternate ABBA
+and BAAB across boots. First run ordinary service on both labels.
+The two differences were +0.544 and −0.625 µs/frame. Every measured
+frame made three empty reads between fill start and observation of
+the predecessor release.
+
+Then switch between the ordinary and extended paths. Producer CPU
+fell in all six boots. The mean difference was −2.652 µs/frame
+with a two-sided 95% Student interval of [−3.838, −1.467] over
+the six differences. ABBA and BAAB averaged −2.721 and −2.583.
+All eight boots passed the work budget, cadence and release checks.
+
+One empty read depends on the previous path. In each mixed boot,
+950 ordinary frames following ordinary service made three empty
+reads apiece. The 950 trial frames following trial service made
+one apiece. Each of the
+50 transitions in each direction made two. Keep every transition
+in the estimate. This measures the switching schedule. It cannot
+establish a saving with the shortcut always enabled.
+
+For that comparison use six more pairs of guest boots, alternating
+which path runs first. Remove the counters and clock hooks. Keep
+the trained Session fixed. Use the guest sampler over the same
+2,000 intervals after 120 warmups. Report two-sided 95% Student
+intervals across pairs. Keep the virtual display, tracing and
+20 ms sampler separate from the physical comparison.
+
+| Guest µs/frame | Ordinary `a7b58956` | Extended `89924957` | Difference and 95% interval |
+| --- | ---: | ---: | ---: |
+| Producer | 54.25 | 51.73 | −2.52 [−5.23, +0.20] |
+| Session | 260.58 | 265.59 | +5.01 [−4.81, +14.82] |
+| Combined | 314.83 | 317.32 | +2.49 [−7.55, +12.53] |
+
+All twelve boots passed the producer work budget and completed
+2,120 presentations and 2,119 predecessor releases apiece without
+a missed refresh. Each ordinary boot recorded 6,000 empty reads
+and each trial 2,000. The traces contained 3,998 to 4,000 one-byte
+hints and no writes in the measured interval. Terminal p99 rose
+5.17 µs [−0.44, +10.78]. Keep all six pairs, including the last,
+where Session used 22.33 µs/frame more with the trial producer.
+
+The lower read count held across boots. Neither producer nor
+combined CPU showed a conclusive saving in separate launches.
+Keep the current caller and both imported SDKs. The trial was
+Rust only. Its proposed public method has no tested C equivalent.
+No physical launch followed.
+
+On crunch see `~/.local/state/t331/t351-dispatch-X7s5xVuR/`.
+`counts.log`, `wc2.log`, `test.log`, `w2.log`, `pairs.log`,
+`boundary.log` and `audit.log` cover the fixture. Two script
+generation errors stopped before measurement. The first audit
+used the timing length for the shorter counter run. The corrected
+audit checked the same receipts with their recorded lengths.
+See `local.patch`, `caller.patch`, `third.patch`, `thirdtest.log`
+and `stress.log` for the experiments. `budget.log`, `extra.log`,
+`crosscheck.log` and `wholeaudit.log` cover the guest checks.
+`SHA256SUMS` covers 842 files. The six physical and four observer
+binary hashes still match the original manifests.
