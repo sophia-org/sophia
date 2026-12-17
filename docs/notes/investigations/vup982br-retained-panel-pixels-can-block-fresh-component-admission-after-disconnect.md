@@ -12,9 +12,10 @@ tags: [investigation, session, shell, lifecycle]
 Session now accounts for [late presentations](#late-presentation-after-revocation-december-17)
 on disconnected grants before backend shutdown.
 
-The [integrated KVM run](#integrated-kvm-check-december-17) kept the
-first panel grant until lock. The intermittent startup failure in run 06
-remains unexplained.
+The [KVM recheck](#stale-panel-feedback-december-17) kept the first
+panel grant until lock. The intermittent startup failure in run 06
+remains unexplained. A recurrence now records the stage and each
+output's pending and presented generations before the grant retires.
 
 The compositor [withdraws a disconnected launcher](#disconnected-launcher-december-17)
 even when its monitor survives. At lock entry Session revokes both
@@ -31,10 +32,47 @@ now replaces the old reservation on presentation.
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-keep the strict startup check. [Run 06 accounted for the retained
-images](#initial-panel-feedback-december-17). If the restart recurs,
-capture the failing validation and both outputs' pending generations
-before retiring the grant. Physical multi-monitor acceptance remains open.
+keep the strict startup check. If the panel restarts, match
+`candidate_stale` and `panel_feedback` by slot and both epochs before
+investigating the failing operation. [Run 06 accounted for the retained
+images](#initial-panel-feedback-december-17). Physical multi-monitor
+acceptance remains open.
+
+## Stale panel feedback, December 17
+
+At `607427125` a stale panel candidate left only `service_failed` and
+the slot in the reduced journal. At `d8ff17614` Session records the
+source of the error, content service stage and both grant epochs.
+For each published output, it records the attachment generation and
+pending and presented candidates. Zero means no such candidate for
+this grant. A wire failure can occur between content calls, when the
+stage is idle. These records identify the operation. The precise check
+within it may still need investigation. They contain no client text.
+
+The [two-output test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+settled the right candidate in the store before Session observed its
+completion. The second attempt failed at presentation. Output 1 had
+presented candidate 1 and output 2 still awaited candidate 2. Session
+revoked the panel and kept the launcher connected. This deliberately
+induces a stale result and does not establish what caused run 06.
+
+On crunch, `~/.local/state/t331/t100-feedback-igDdad0a/` contains
+`before.log`, `after.log` and `integrated.log`. Session passed 1,279
+library tests with all features and 75 ignored, plus 39 diagnostic
+tests. Strict Session Clippy, layout, formatting and offline metadata
+passed. The default workspace run in `workspace.log` passed 6,432
+tests with 113 ignored.
+
+In software KVM run 01, each output presented four frames on grant 1
+before lock and six on grant 3 after unlock. Session and the panel
+agreed on both epochs, output, candidate and presentation epoch for
+all 20 frames in `presentation.log`. The panel timed out under lock
+and Session reported `NotConnected`. No stale candidate was reported.
+Both output changes settled, all five locked samples were black and no old launcher
+binding or menu pixels remained after unlock. Session shut down cleanly.
+`startup.log` records rejection of the earlier run 06. The first row
+of `verification.jsonl` is the old menu failure control, the second is
+this run. The build and guest input hashes are in `01.sha256`.
 
 ## Late presentation after revocation, December 17
 

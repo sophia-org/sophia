@@ -115,6 +115,13 @@ Neither establishes how quickly an exiting child releases an open GPU file.
 
 ## Proof preflight, December 17
 
+The [two-output guest recheck](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#stale-panel-feedback-december-17)
+at `d8ff17614` matched all 20 panel presentations across two grants.
+The guest used software graphics and denied direct GPU access. The
+separate saved GPU and framebuffer traces again passed their own
+verifiers and all seven altered traces failed. See `controls.sha256`
+and `offline.log` in `~/.local/state/t331/t100-feedback-igDdad0a/`.
+
 On crunch, the authenticated owned-ring verifier at niltempus
 `c6e44e5` accepted the December 9 bar03 trace. Changing the adapter,
 grant epoch, parent observation ID or inherited device inventory caused
