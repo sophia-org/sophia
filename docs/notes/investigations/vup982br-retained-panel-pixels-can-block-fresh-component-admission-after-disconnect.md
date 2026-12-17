@@ -15,8 +15,9 @@ even when its monitor survives. At lock entry Session revokes both
 and [pending shell clicks](#pending-clicks-at-lock-december-17).
 It [rejects requests for a previous attachment](#returning-output-identity-december-17)
 and [retires submitted and displayed frames](#release-before-feedback-december-17)
-when their output changes or disappears. It can still
-[change scale on an idle panel](#scale-and-allocation-replacement-december-17)
+when their output changes or disappears. An idle panel can
+[change scale](#scale-and-allocation-replacement-december-17),
+[resize or disconnect](#idle-panel-resize-and-removal-december-17)
 while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
@@ -25,6 +26,43 @@ keep the strict startup check. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). If the restart recurs,
 capture the failing validation and both outputs' pending generations
 before retiring the grant. Physical multi-monitor acceptance remains open.
+
+## Idle panel resize and removal, December 17
+
+At `80138f746`, resizing a display at the same scale left its idle
+panel allocation in the store. The store refused to publish conflicting
+output facts. Session then revoked the entire grant while a frame on
+the other display still awaited feedback.
+
+At `d8ec0e77b`, Session sends `AllocationLost` for an idle panel whose
+output geometry changes and `OutputLost` if the output disappears.
+The loss precedes the replacement facts. A submitted or displayed frame
+on the affected output still requires grant retirement.
+
+The [private 9P regression](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+holds a submission on the right while the left output shrinks from
+64 to 32 pixels wide at 1×. The peer acquires a new allocation on the
+left and loses it when that output disappears. The delayed presentation
+on the right still names the original allocation. The fixture supplies
+authentication and simulates native completion.
+
+Evidence on crunch is in `~/.local/state/t331/t100-panel-order-NINWF05g/`.
+`before.log` records the revoked connection. The native metadata-shell
+suite in `native.log` passed 95 tests with three ignored.
+A separate C99 peer checked both loss reasons, the fresh allocation
+and the surviving output on the same grant. See `c-both/both.log` and
+`c-both/sources.sha256`. The C check covered control traffic only.
+Both peers used the existing SDKs and wire records.
+
+The original two-display KVM scenario also passed on a diagnostic build
+of `80138f746` and a regular release build of `d8ec0e77b`. Both retained
+grant 1 until lock. The panel timed out once under cover, as in the
+[lock regression](#pending-clicks-at-lock-december-17). Every sampled
+head was black through loss and return. After unlock the old menu left
+no pixels or bindings. See `menu-01.jsonl` and `menu-02.jsonl` for the
+comparison with the earlier failure. These runs exercise the lock and
+reconnect path. They neither reproduced the early restart nor isolated
+an idle resize.
 
 ## Initial panel feedback, December 17
 

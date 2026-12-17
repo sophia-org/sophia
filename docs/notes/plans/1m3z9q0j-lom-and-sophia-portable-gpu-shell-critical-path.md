@@ -416,6 +416,9 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [idle panel regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#idle-panel-resize-and-removal-december-17)
+covers resize and removal while the other output awaits presentation.
+
 The [launcher withdrawal regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#disconnected-launcher-december-17)
 covers connector loss and return under lock while the launcher's own
 monitor stays connected.
