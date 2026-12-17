@@ -305,6 +305,16 @@ impl ContentEpochRegistry {
             .map(|epoch| &mut epoch.candidates)
     }
 
+    /// Only disconnected stores still awaiting a renderer terminal.
+    pub fn retired_submissions(
+        &mut self,
+    ) -> impl Iterator<Item = (ContentGrant, &mut ContentCandidateStore)> {
+        self.retired
+            .iter_mut()
+            .filter(|epoch| epoch.candidates.submitted_candidate_count() != 0)
+            .map(|epoch| (epoch.resources.grant(), &mut epoch.candidates))
+    }
+
     /// Revoke this grant only. A repeated/stale disconnect cannot revoke a
     /// successor or a neighbor. Preallocated retirement capacity follows every
     /// admitted owner, so this transfer never grows the retirement inventory.

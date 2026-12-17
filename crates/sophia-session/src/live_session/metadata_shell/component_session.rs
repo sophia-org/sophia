@@ -808,6 +808,8 @@ impl ShellComponentSession {
         let Some(runtime) = runtime else {
             return Ok(0);
         };
+        // A disconnected peer cannot poll its terminal, even if the frame lands later.
+        self.processes.settle_retired_presentations(runtime);
         let settled = self.revoked.settle_with(Some(&mut |grant| {
             Ok::<_, Box<dyn std::error::Error>>(
                 runtime.revoke_shell_content_retirement_claims(grant),

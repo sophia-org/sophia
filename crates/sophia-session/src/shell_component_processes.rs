@@ -462,6 +462,33 @@ impl ShellComponentProcesses {
         self.connections.flush_capture_publications();
         (installation, errors)
     }
+    #[cfg(feature = "native-session")]
+    pub(crate) fn settle_retired_presentations(
+        &mut self,
+        runtime: &sophia_backend_live::LiveProductionVisualRuntime,
+    ) {
+        let mut settled = false;
+        for (grant, candidates) in self.connections.retired_submissions() {
+            for head in runtime.input_projections() {
+                let Some(binding) = head.content.iter().find(|b| b.grant == grant) else {
+                    continue;
+                };
+                // A retained input projection alone cannot prove a new frame landed.
+                let generation = binding.candidate_generation;
+                if let Some(epoch) =
+                    runtime.shell_content_presentation_epoch(head.output, grant, generation)
+                {
+                    // A stale match leaves the newer submission in custody.
+                    settled |= candidates
+                        .presented(binding.output, generation, epoch, 1, 1)
+                        .is_ok();
+                }
+            }
+        }
+        if settled {
+            self.connections.collect();
+        }
+    }
     pub fn finish_after_backend_drop<B>(
         &mut self,
         backend: B,

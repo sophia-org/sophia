@@ -129,11 +129,15 @@ fn scale_replacement_cannot_reuse_a_submitted_or_displayed_panel_grant() {
                     );
                 })
                 .unwrap();
+            assert_eq!(h.owner.accounting().candidates, 1 + usize::from(!displayed));
             if !displayed {
                 h.backend.simulate_completion(output().id);
+                h.service_on(&heads);
+                assert_eq!(h.owner.accounting().candidates, 1);
             }
             h.backend.simulate_completion(heads[1].id);
             h.service_on(&heads);
+            assert_eq!(h.owner.accounting().candidates, 0);
             assert!(h.owner.with_service(key, |_, _| ()).is_err());
             let bands = h.owner.work_area_bands();
             if displayed && !remove {
@@ -169,7 +173,7 @@ fn scale_replacement_cannot_reuse_a_submitted_or_displayed_panel_grant() {
                 .owner
                 .finish_after_backend_drop(backend)
                 .unwrap_or_else(|_| panic!("final fixture owner transfer"));
-            assert_eq!(settled, 1 + usize::from(!displayed));
+            assert_eq!(settled, 0, "each late presentation already settled once");
             assert_eq!(accounting.active_epochs, 0);
             assert_eq!(accounting.memory.backing, 8);
             drop(left_pixels);

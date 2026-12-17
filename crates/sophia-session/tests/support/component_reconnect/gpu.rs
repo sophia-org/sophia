@@ -12,6 +12,47 @@ fn identity() -> LiveRenderDeviceIdentitySnapshot {
 }
 
 #[test]
+fn late_presentation_settles_only_the_revoked_candidate_and_keeps_its_backing() {
+    let device = identity();
+    let mut h = Harness::with_panel_device(false, Some(device.clone()));
+    let (old, mut peer, pixels) = h.connect(0);
+    let (neighbor, _neighbor_peer) = wire::connect(&mut h.owner, 1);
+    h.candidate(old, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.owner.observe_gpu_device(None).unwrap();
+    drop(peer);
+    h.service();
+    assert_eq!(h.owner.accounting().candidates, 1);
+    assert!(h.backend.claims().is_empty());
+
+    h.backend.simulate_completion(output().id);
+    assert!(
+        h.backend
+            .runtime()
+            .shell_content_presentation_epoch(output().id, old.grant, 1)
+            .is_some()
+    );
+    h.service();
+    let shown = h.owner.collect();
+    assert_eq!(shown.candidates, 0);
+    assert_eq!(shown.retired_epochs, 1);
+    assert_eq!(shown.memory.backing, 4);
+    assert!(h.owner.with_service(old, |_, _| ()).is_err());
+
+    h.owner.observe_gpu_device(Some(&device)).unwrap();
+    let (fresh, mut peer, _fresh_pixels) = h.connect(0);
+    h.candidate(fresh, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.complete(fresh, &mut peer, 1);
+    assert_eq!(h.owner.collect().memory.backing, 8);
+    drop(pixels);
+    let released = h.owner.collect();
+    assert_eq!(released.retired_epochs, 0);
+    assert_eq!(released.memory.backing, 4);
+    h.owner.with_service(neighbor, |_, _| ()).unwrap();
+}
+
+#[test]
 fn device_loss_during_negotiation_revokes_the_attempt_before_readmission() {
     let device = identity();
     let mut h = Harness::with_panel_device(false, Some(device.clone()));

@@ -831,6 +831,13 @@ impl ShellComponentConnections {
         Ok(())
     }
 
+    #[cfg(feature = "native-session")]
+    pub(crate) fn retired_submissions(
+        &mut self,
+    ) -> impl Iterator<Item = (ContentGrant, &mut sophia_runtime::ContentCandidateStore)> {
+        self.epochs.retired_submissions()
+    }
+
     /// Final Session backend shutdown only. Refuse without dropping the actual
     /// owner while any connection attempt remains active. The registry then
     /// drops that owner before settling disconnected submissions. A remaining
