@@ -138,8 +138,8 @@ pub(super) struct LiveContentSession {
     next_permit_id: u64,
     pending: Vec<PendingPresentation>,
     presented: BTreeMap<ContentOutputId, PresentedOutputContent>,
-    // Only the displayed geometry survives replacement, never the old grant or targets.
-    work_area: BTreeMap<ContentOutputId, Vec<WorkAreaClaim>>,
+    // Displayed geometry survives reconnect. Attachment generations are grant-local.
+    work_area: BTreeMap<OutputId, Vec<WorkAreaClaim>>,
     actions: ContentActionLedger,
     stage: ContentServiceStage,
 }
@@ -193,7 +193,7 @@ impl LiveContentSession {
 
     pub(super) fn reproject_work_area(&mut self, bounds: &[(OutputId, Rect)], root: Rect) {
         self.work_area.retain(|output, claims| {
-            let Some((_, rect)) = bounds.iter().find(|(id, _)| id.raw() == output.id) else {
+            let Some((_, rect)) = bounds.iter().find(|(id, _)| id == output) else {
                 return false;
             };
             for claim in claims {
@@ -472,10 +472,11 @@ impl LiveContentSession {
                 grant: pending.grant,
             },
         });
+        let output = OutputId::from_raw(pending.output.id);
         if pending.bands.is_empty() {
-            self.work_area.remove(&pending.output);
+            self.work_area.remove(&output);
         } else {
-            self.work_area.insert(pending.output, pending.bands);
+            self.work_area.insert(output, pending.bands);
         }
         self.presented.insert(
             pending.output,

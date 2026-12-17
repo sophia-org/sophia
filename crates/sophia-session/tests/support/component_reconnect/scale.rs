@@ -324,19 +324,18 @@ fn idle_panel_resize_then_removal_preserves_the_other_submission() {
 }
 
 #[test]
-fn returning_output_rejects_requests_for_its_previous_generation() {
+fn returning_output_rejects_stale_requests_and_replaces_its_reservation_on_reconnect() {
     let mut h = Harness::new();
     let heads = panel_heads();
     h.backend = SessionContentFixture::new(&heads).unwrap();
     let (key, mut peer) = wire::connect(&mut h.owner, 0);
-    let mut publish =
-        |outputs: &[HeadlessOutput]| publish(&mut h, key, &mut peer, outputs, None).outputs;
-    let initial = publish(&heads);
-    let remaining = publish(&heads[1..]);
-    assert_eq!(remaining, initial[1..]);
-    let returned = publish(&heads);
+    let initial = publish(&mut h, key, &mut peer, &heads, None).outputs;
+    let remaining = publish(&mut h, key, &mut peer, &heads[1..], None);
+    assert_eq!(remaining.outputs, initial[1..]);
+    let facts = publish(&mut h, key, &mut peer, &heads, None);
+    let returned = facts.outputs;
     assert_eq!(returned[1], initial[1]);
-    let mut request = wire::panel_request(key.grant, initial[0].output, 1);
+    let mut request = wire::panel_request(key.grant, initial[0].output, 2);
     let stale = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(
         (stale.status, stale.reason),
@@ -349,4 +348,45 @@ fn returning_output_rejects_requests_for_its_previous_generation() {
     let fresh = allocate(&mut h, key, &mut peer, &heads, &request);
     assert_eq!(fresh.status, 1);
     assert_eq!(fresh.scale_generation, returned[0].scale_generation);
+
+    let _old = h.submit_panel(
+        key,
+        &mut peer,
+        &heads,
+        request.output,
+        1,
+        facts.facts_generation,
+    );
+    h.complete(key, &mut peer, 1);
+    let inherited = h.owner.work_area_bands();
+    assert_eq!(inherited.len(), 1);
+    assert_eq!(inherited[0].depth, 2);
+    h.owner.stop(key).unwrap();
+    drop(peer);
+    h.owner
+        .settle_revocations(Some(h.backend.runtime_mut()))
+        .unwrap();
+
+    let (next, mut peer) = wire::connect(&mut h.owner, 0);
+    assert_ne!(next.grant, key.grant);
+    let facts = publish(&mut h, next, &mut peer, &heads, None);
+    let output = facts.outputs[0].output;
+    assert_eq!(output.id, request.output.id);
+    assert_ne!(output.generation, request.output.generation);
+    let request = wire::panel_request(next.grant, output, 1);
+    assert_eq!(
+        allocate(&mut h, next, &mut peer, &heads, &request).status,
+        1
+    );
+    let _new = h.submit_panel(next, &mut peer, &heads, output, 1, facts.facts_generation);
+    assert_eq!(h.owner.work_area_bands(), inherited);
+    h.complete(next, &mut peer, 1);
+    let replaced = h.owner.work_area_bands();
+    let bounds = crate::live_session::wm_output_bounds(&heads);
+    let root = crate::live_session::wm_root_bounds(&bounds).unwrap();
+    let areas = sophia_engine::reduce_output_work_areas(root, bounds, &[], &replaced);
+    assert_eq!(areas[0].work.unwrap().height, heads[0].size.height - 1);
+    assert_eq!(areas[1].work, Some(areas[1].full));
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(replaced[0].depth, 1);
 }
