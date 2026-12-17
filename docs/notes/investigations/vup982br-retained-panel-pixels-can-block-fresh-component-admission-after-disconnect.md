@@ -21,9 +21,36 @@ while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-check terminal feedback and byte accounting for a disconnected peer
-while its replacement is active on a surviving output. Physical
-multi-monitor acceptance remains open.
+trace the first stale candidate on the initial panel grant in
+[run 06](#merged-guest-recheck-december-17). Check its outstanding
+feedback and byte accounting across replacement. Physical multi-monitor
+acceptance remains open.
+
+## Merged guest recheck, December 17
+
+The recovery branch at `10ef0ea90` includes the click, Enter and
+launcher fixes and master through `69067099d`. Runs 06 and 07 in
+`~/.local/state/t331/t100-lock-actions-f8wOjcWP/` used the same release
+binary. Both kept each active monitor black during the lock. Neither
+showed the retired menu after unlock. Both passed the output verifier.
+
+Run 06 **failed the strict comparison**. After presenting candidate 3
+on output 1 and before the lock shortcut, slot 0 reported
+`ContentCandidate(Stale)`. Grant 1 retired early. Grant 3 took its place
+and timed out under cover. The expected sequence requires grant 1 to
+survive until lock. The guest recovered, but the log does not identify
+which validation returned Stale. See `06-guest.log` and `06-error`.
+
+Run 07 passed the original checks without a pre-lock restart.
+`menu-04-07.jsonl` compares the visible pixels and old grant bindings.
+This confirms the withdrawal fix on the merged tree. It does not
+establish reliable startup.
+
+The device-hidden `cargo xtask check` and default offline workspace suite
+both passed on `10ef0ea90`. The native metadata-shell suite passed 94
+tests with three ignored. Logs are `merged-check.log`,
+`merged-workspace.log` and `merged-native.log` beside the guest traces.
+No physical scanout or GPU pixel comparison was performed.
 
 ## Disconnected launcher, December 17
 
