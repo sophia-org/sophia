@@ -468,7 +468,7 @@ fn extension_query_result(name: &str, injection: XTestAdmission) -> XExtensionQu
             present: true,
             major_opcode: crate::X_SYNC_MAJOR_OPCODE,
             first_event: crate::X_SYNC_FIRST_EVENT,
-            first_error: 0,
+            first_error: crate::X_SYNC_FIRST_ERROR,
         },
         X_RANDR_EXTENSION_NAME => XExtensionQueryResult {
             present: true,

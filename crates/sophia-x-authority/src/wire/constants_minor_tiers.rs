@@ -10,6 +10,11 @@
 
 /// SYNC 3.1 defines minors 0 through 19, `AwaitFence`, with no holes.
 pub const X_SYNC_LAST_MINOR_OPCODE: u8 = 19;
+/// SYNC's three errors -- Counter, Alarm, Fence -- placed after RANDR's.
+/// Before t357 the extension advertised no error base and answered an
+/// unknown counter with core BadWindow.
+pub const X_SYNC_FIRST_ERROR: u8 = X_RANDR_FIRST_ERROR + X_RANDR_ERROR_COUNT;
+pub const X_SYNC_ERROR_COUNT: u8 = 3;
 /// XInput 2.1 adds no requests to 2.0, whose last is `XIGetProperty`. Minor 0
 /// was never assigned.
 pub const X_INPUT_LAST_MINOR_OPCODE: u8 = 59;

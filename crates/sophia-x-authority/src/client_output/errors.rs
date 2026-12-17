@@ -36,6 +36,9 @@ pub enum XErrorCode {
     GlxBadDrawable,
     GlxBadPixmap,
     GlxBadFbConfig,
+    /// SYNC's Counter and Fence errors, at `X_SYNC_FIRST_ERROR` + 0 and + 2.
+    SyncBadCounter,
+    SyncBadFence,
 }
 
 impl XErrorCode {
@@ -72,6 +75,8 @@ impl XErrorCode {
             Self::GlxBadFbConfig => {
                 crate::X_GLX_FIRST_ERROR + crate::X_GLX_BAD_FB_CONFIG_ERROR_OFFSET
             }
+            Self::SyncBadCounter => crate::X_SYNC_FIRST_ERROR,
+            Self::SyncBadFence => crate::X_SYNC_FIRST_ERROR + 2,
         }
     }
 }

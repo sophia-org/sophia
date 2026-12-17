@@ -691,8 +691,9 @@ explicit and evidence-driven:
   deferred behind the bounded clipboard reference flow.
 - Render is advertised at 0.10; the requests within it that are not
   implemented are declined by name, as the compatibility matrix lists. Sync
-  advertises 3.1 but serves only version negotiation, client counters, and the
-  DRI3-fence teardown used by Mesa; its other requests answer
+  advertises 3.1 with its own error base (188: Counter, Alarm, Fence; t357)
+  but serves only version negotiation, client counters, and the DRI3-fence
+  teardown used by Mesa; its other requests answer
   `BadImplementation` (t352), and the rest of 3.1 is t357. GLX advertises only the captured
   direct-Mesa bootstrap needed by current clients: GLVND vendor selection,
   deterministic depth-capable visuals/FBConfigs, legacy and modern direct

@@ -268,6 +268,17 @@ is in three parts:
   already uses.
 - Alarms with AlarmNotify.
 
+**The error base has landed.**
+
+- SYNC now advertises error base 188, the next free after RANDR, covering
+  Counter, Alarm and Fence.
+- An unknown counter is SYNC's `Counter` error and an unknown fence its
+  `Fence` error, each carrying the id. Before, both were core `BadWindow`.
+- `ChangeCounter` refuses an overflow with `BadValue`, as Xorg does. Before,
+  it wrapped silently.
+
+Fences, priorities, `Await` and alarms still wait for a client trace.
+
 The second and third parts proceed only behind a client trace that sends them.
 
 ## Connections

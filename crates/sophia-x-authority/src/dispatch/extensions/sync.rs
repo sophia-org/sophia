@@ -49,7 +49,7 @@ fn dispatch_sync_request(
                         )
                         .err()
                         .map(|error| {
-                            XClientOutput::Error(x_error_from_runtime(
+                            XClientOutput::Error(sync_error(
                                 error,
                                 context.sequence,
                                 context.major_opcode,
@@ -69,7 +69,7 @@ fn dispatch_sync_request(
                         .set_sync_counter(context.namespace, counter, value)
                         .err()
                         .map(|error| {
-                            XClientOutput::Error(x_error_from_runtime(
+                            XClientOutput::Error(sync_error(
                                 error,
                                 context.sequence,
                                 context.major_opcode,
@@ -89,7 +89,7 @@ fn dispatch_sync_request(
                         .change_sync_counter(context.namespace, counter, delta)
                         .err()
                         .map(|error| {
-                            XClientOutput::Error(x_error_from_runtime(
+                            XClientOutput::Error(sync_error(
                                 error,
                                 context.sequence,
                                 context.major_opcode,
@@ -110,7 +110,7 @@ fn dispatch_sync_request(
                             sequence: context.sequence,
                             value,
                         })],
-                        Err(error) => vec![XClientOutput::Error(x_error_from_runtime(
+                        Err(error) => vec![XClientOutput::Error(sync_error(
                             error,
                             context.sequence,
                             context.major_opcode,
@@ -128,7 +128,7 @@ fn dispatch_sync_request(
                         .destroy_sync_counter(context.namespace, counter)
                         .err()
                         .map(|error| {
-                            XClientOutput::Error(x_error_from_runtime(
+                            XClientOutput::Error(sync_error(
                                 error,
                                 context.sequence,
                                 context.major_opcode,
@@ -148,7 +148,7 @@ fn dispatch_sync_request(
                         .destroy_dri3_fence(context.namespace, fence)
                         .err()
                         .map(|error| {
-                            XClientOutput::Error(x_error_from_runtime(
+                            XClientOutput::Error(sync_fence_error(
                                 error,
                                 context.sequence,
                                 context.major_opcode,
@@ -165,4 +165,35 @@ fn dispatch_sync_request(
                 }
         _ => unreachable!("request family checked before dispatch"),
     })
+}
+
+/// A runtime refusal on a counter request. An unknown counter is SYNC's
+/// Counter error carrying the id, as Xorg answers it, not core BadWindow.
+fn sync_error(
+    error: XAuthorityRuntimeError,
+    sequence: u16,
+    major_code: u8,
+    minor_code: u16,
+    resource_id: u32,
+) -> crate::XClientError {
+    let mut error = x_error_from_runtime(error, sequence, major_code, minor_code, resource_id);
+    if error.code == XErrorCode::BadWindow {
+        error.code = XErrorCode::SyncBadCounter;
+    }
+    error
+}
+
+/// The same for a fence request: an unknown fence is SYNC's Fence error.
+fn sync_fence_error(
+    error: XAuthorityRuntimeError,
+    sequence: u16,
+    major_code: u8,
+    minor_code: u16,
+    resource_id: u32,
+) -> crate::XClientError {
+    let mut error = x_error_from_runtime(error, sequence, major_code, minor_code, resource_id);
+    if error.code == XErrorCode::BadWindow {
+        error.code = XErrorCode::SyncBadFence;
+    }
+    error
 }

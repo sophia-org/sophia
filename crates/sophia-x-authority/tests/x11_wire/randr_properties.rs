@@ -45,6 +45,7 @@ fn randr_property_error_range_does_not_overlap_other_extensions() {
         (X_RENDER_FIRST_ERROR, 5),
         (X_GLX_FIRST_ERROR, X_GLX_ERROR_COUNT),
         (X_RANDR_FIRST_ERROR, X_RANDR_ERROR_COUNT),
+        (X_SYNC_FIRST_ERROR, X_SYNC_ERROR_COUNT),
     ];
     let mut occupied = std::collections::BTreeSet::new();
     for (base, count) in ranges {

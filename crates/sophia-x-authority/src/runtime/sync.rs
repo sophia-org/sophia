@@ -43,7 +43,8 @@ impl XAuthorityRuntime {
             .sync_counters
             .get_mut(&counter)
             .ok_or(XAuthorityRuntimeError::UnknownResource)?;
-        *value = value.wrapping_add(delta);
+        // Xorg refuses an overflow with BadValue rather than wrapping.
+        *value = value.checked_add(delta).ok_or(XAuthorityRuntimeError::InvalidValue)?;
         Ok(())
     }
 
