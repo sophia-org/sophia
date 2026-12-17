@@ -146,10 +146,10 @@ impl XVirtualDevice {
     /// reports the valuators; the asymmetry is deliberate, not an omission.
     ///
     /// `device_use` is load-bearing. `IsXPointer` and `IsXKeyboard` tell an XI1
-    /// client these are the core devices and not its to open, which is what keeps it
-    /// away from `OpenDevice` and the other XI1 requests Sophia does not implement.
-    /// Reporting them as extension devices would answer this request and move the
-    /// failure one opcode along.
+    /// client these are the core devices and not its to open. Chromium opens them
+    /// anyway, and gets the BadDevice Xorg gives a master device, which keeps it
+    /// away from the device requests Sophia does not implement. Reporting them as
+    /// extension devices would move the failure one opcode along.
     fn xi1_device_info(self, device_type: u32) -> XXiLegacyDeviceInfo {
         let (device_use, classes) = match self.kind {
             XVirtualDeviceKind::Pointer { button_count } => (
@@ -208,6 +208,7 @@ fn dispatch_x_input_request(
             | XWireRequest::Xi(crate::XInputRequest::XiGetFocus { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiGetProperty)
             | XWireRequest::Xi(crate::XInputRequest::XiListProperties { .. })
+            | XWireRequest::Xi(crate::XInputRequest::XiOpenDevice { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiPassiveGrabDevice { .. })
             | XWireRequest::Xi(crate::XInputRequest::XiPassiveUngrabDevice { .. })
     ) {
@@ -576,6 +577,14 @@ fn dispatch_x_input_request(
                     context,
                     (window, detail, device_id, grab_type, modifiers),
                     runtime,
+                ),
+                // Xorg refuses OpenDevice on a master device, and on an id it
+                // does not know, with BadDevice; every device here is a master.
+                XWireRequest::Xi(crate::XInputRequest::XiOpenDevice { device_id }) => xi_device_error(
+                    context,
+                    u16::from(device_id),
+                    XErrorCode::XiBadDevice,
+                    crate::X_INPUT_OPEN_DEVICE_MINOR_OPCODE,
                 ),
                 XWireRequest::Xi(crate::XInputRequest::XiGetProperty) => XDispatchResult {
                     response: None,

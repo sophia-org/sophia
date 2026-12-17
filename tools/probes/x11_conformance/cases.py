@@ -462,7 +462,7 @@ def extension_errors(context):
         # BadImplementation (17); a hole the version never assigned is
         # BadRequest (1). Each refusal must leave the connection serving.
         tiers = {
-            'XInputExtension': ((3, 17), (0, 1)),       # XI1 OpenDevice; unassigned 0
+            'XInputExtension': ((5, 17), (0, 1)),       # XI1 SetDeviceMode; unassigned 0
             'XKEYBOARD': ((101, 17), (2, 1)),           # SetDebuggingFlags; unassigned 2
             'RANDR': ((34, 17), (1, 1), (3, 1)),        # SetProviderOffloadSink; retired 1, 3
         }

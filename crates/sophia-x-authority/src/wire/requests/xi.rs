@@ -42,6 +42,10 @@ pub enum XInputRequest {
         device_id: u16,
     },
     XiGetProperty,
+    /// XI1 `OpenDevice`: every device here is a master, which Xorg refuses.
+    XiOpenDevice {
+        device_id: u8,
+    },
     /// `XIListProperties`: no device here has properties.
     XiListProperties {
         device_id: u16,

@@ -188,3 +188,34 @@ fn xi_list_properties_is_empty_for_listed_devices() {
     push_u16(&mut bytes, RenderFixture::ORDER, 0);
     assert_eq!(error_resource(&fixture.send(&bytes)), Some((XErrorCode::XiBadDevice, 77, minor)));
 }
+
+/// Chromium opens each device `ListInputDevices` returns. Every device here is
+/// a master, which Xorg refuses with BadDevice, as it does an unknown id.
+#[test]
+fn xi1_open_device_is_bad_device_as_for_a_master_in_xorg() {
+    let minor = u16::from(X_INPUT_OPEN_DEVICE_MINOR_OPCODE);
+    let mut fixture = RenderFixture::new();
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        for device in [2u8, 3, 77] {
+            let mut bytes = vec![X_INPUT_MAJOR_OPCODE, X_INPUT_OPEN_DEVICE_MINOR_OPCODE];
+            push_u16(&mut bytes, order, 2);
+            bytes.extend_from_slice(&[device, 0, 0, 0]);
+            let request = decode_x11_core_request(context(RenderFixture::NS, 998, order), &bytes).unwrap();
+            let result = dispatch_x11_wire_request(
+                dispatch_context(RenderFixture::NS, 4, order, X_INPUT_MAJOR_OPCODE),
+                request,
+                &mut fixture.runtime,
+                &mut fixture.atoms,
+                &mut fixture.properties,
+            );
+            let [XClientOutput::Error(error)] = result.outputs.as_slice() else {
+                panic!("{order:?} device {device}: {:?}", result.outputs);
+            };
+            assert_eq!(
+                (error.code, error.resource_id, error.major_code, error.minor_code),
+                (XErrorCode::XiBadDevice, u32::from(device), X_INPUT_MAJOR_OPCODE, minor),
+                "{order:?} device {device}"
+            );
+        }
+    }
+}
