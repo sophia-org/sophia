@@ -22,7 +22,7 @@ authority. Tests, independent-client interoperability, and physical acceptance
 are separate evidence dimensions; missing tests are not proof of missing code.
 
 The September audit covered shell roles through revision 8. The
-[component admission matrix](notes/decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+[component admission matrix](notes/decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
 distinguishes those base roles from [r10 owned images](sophia-owned-ring.md)
 and the [opt-in r13 bar profile](sophia-frame-transactions-wire.md).
 Session fixes the role before negotiation. A bar cannot require descriptor

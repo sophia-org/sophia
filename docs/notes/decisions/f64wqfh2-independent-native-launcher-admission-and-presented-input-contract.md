@@ -2,15 +2,20 @@
 id: f64wqfh2
 date: 2026-09-16
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, shell, native-components, launcher]
 ---
 # Independent native launcher admission and presented input contract
 
-## Three-component proposal, December 17
+## Three-component decision, December 17
 
-This revision supersedes the two-role limits and socket assumptions in the
-September proposal below. It follows the [file contract](../../sophia-shell-files.md)
+Accepted on 2026-12-17 for t104. This section supersedes the September
+limits on roles, endpoints, revisions and grant sizes. The placement,
+focus, catalog and activation rules below still apply. The original
+implementation checkpoints describe September. This decision leaves the
+selected desktop profile unchanged.
+
+The decision follows the [file contract](../../sophia-shell-files.md)
 and the [startup configuration](../../configuration.md#independent-shell-components).
 No new record or capability number is needed.
 
@@ -68,6 +73,9 @@ The [ownership audit](../investigations/faon4eja-native-component-ownership-audi
 records implementation checks and the limits of the bounded model.
 
 ## Context and implementation status
+
+The following implementation history records the September baseline.
+For current admission limits, use the December decision above.
 
 The operator approved implementing the Bemenu port and selected preservation of
 its Cairo/Pango UI. That approves the implementation direction, not a claim that

@@ -13,8 +13,21 @@ The [t105 review](../plans/ptil1ejw-modular-native-shell-components-and-independ
 found that Session lost track of a failed launch once it handed work to
 authentication or 9P negotiation. Both failures now delay only the affected
 component. See [retry and replacement evidence](#retry-and-replacement-december-17).
-The [t104 proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
-still needs a decision. Physical desktop acceptance remains separate.
+The [December decision](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
+sets the admission rules for all three roles and the exclusive descriptor
+profile. Physical desktop acceptance remains separate.
+
+## Contract verification, December 17
+
+At `29b5ae0d4` the December contract uses the existing role masks, startup
+selection and image options. No SDK export, configuration key, capability
+number or default profile changed. The C and Rust SDK checks passed at
+`60830238b` and `7de7dd077`. The C wire suite, 53 runtime and conformance
+tests and seven frame negotiation tests passed. The admission model
+visited 4,049 states. Its three controls caught a conflicting profile,
+stale focus and early release. The GPU, presented action and outbox
+models passed too. See `roles.log` and `models.log` under
+`~/.local/state/t331/t100-integrate-adVkk64u/` on crunch.
 
 ## Retry and replacement, December 17
 
@@ -72,7 +85,7 @@ server could not keep. No disclosure was observed.
 
 The shared negotiation policy now restricts bits 2–6 to the descriptor
 path after dispatching the separate launcher and dock profiles. The
-[three-component proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-proposal-december-17)
+[three-component decision](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
 records the grant matrix.
 
 ## December 17 implementation and evidence
@@ -119,8 +132,8 @@ buffer-age or GLX/EGL pixel proof.
 Source audit starts at published `89074209`. This records why a second shell
 socket alone does not implement the approved Bemenu-plus-Lom design. No display,
 device, installed profile, input branch or native owner was changed by this slice.
-The [t104 proposal](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md)
-remains proposed. This is not multi-client/runtime acceptance.
+The [t104 decision](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md)
+was still a proposal at that checkpoint.
 
 ## Actual single-owner boundaries
 

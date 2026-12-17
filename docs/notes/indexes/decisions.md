@@ -11,7 +11,6 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
-| [Independent shell components](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md) | Proposed 2026-09-16 | Session admits a bar, launcher and dock. The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md) covers role negotiation, retry and replacement. Multi-output focus and retirement still need joint verification. |
 | [Shell content capabilities](../decisions/6ndjwffd-content-capability-design-for-sophia_shell_v1.md) | Proposed 2026-09-12 | [Content surfaces](../../sophia-shell-files.md) have bounded grants and a candidate lifecycle. The accepted GPU decision below separates device permission from presentation. |
 | [Native frame transactions](../decisions/dwm37bn6-submit-native-frames-as-bounded-transactions-over-the-existing-shell-transport.md) | Proposed 2026-11-04 | [SFT](../../native-frame-transactions.md) is implemented for opt-in workloads. Measurements apply to the tested configuration. |
 | [Output file records](../decisions/vkkjmufd-use-native-records-for-the-separate-output-file-role.md) | Proposed | [Revision 1](../../sophia-output-files.md) serves native 9P records. The old output socket has been retired. |
@@ -40,6 +39,7 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
+| [Independent shell components](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md) | Accepted 2026-12-17 | Select up to one bar, launcher and dock, or one descriptor client. The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md) covers role negotiation, retry and replacement. Physical acceptance remains separate. |
 | [Desktop readiness](../decisions/adr0001-separate-desktop-readiness-from-application-proofs.md) | Accepted, recorded retrospectively | Application acceptance has a separate lifecycle. |
 | [Desktop composition](../decisions/adr0002-session-owns-desktop-composition.md) | Accepted, recorded retrospectively | Session owns component selection and restart. |
 | [GPU execution permission](../decisions/mn4mzcnf-separate-shell-presentation-from-gpu-execution-permission.md) | Accepted 2026-09-13 | Direct device access requires an explicit grant. [Native retirement evidence](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption) has separate limits. |
