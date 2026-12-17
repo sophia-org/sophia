@@ -87,16 +87,27 @@ The work is in two phases.
 
 **Phase A: no change to the Session protocol.**
 
-- `CreateAnimCursor`: validates as Xorg does, then shows frame 0.
-- `SetCursorName` and `GetCursorName`.
+- `CreateAnimCursor`: validates as Xorg does, then shows frame 0. Landed in
+  `20687f614`.
+- `SetCursorName` and `GetCursorName`. Landed in `20687f614`. With both, the
+  busy-cursor probe exits 0 with `first_error=none`; the trace is
+  `~/.local/state/sophia-x11-gaps/ws1-busy-cursor/after-createanim-setname.log`.
 - `AddTraps`: through the existing trapezoid rasterizer.
 - `HideCursor` and `ShowCursor`: per-client counts. While hidden, the cursor is
   a transparent image.
 - `GetCursorImage`, `GetCursorImageAndName`, and `SelectCursorInput` with
   CursorNotify.
 
-**Phase B: real animation.** This needs a frame field on the authority cursor
-packet, so it requires agreement from whoever is changing the Session.
+**Known limit until Phase B: an animated cursor shows only frame 0.** The
+frames and their delays are kept, but nothing advances them, so a busy cursor
+is a still image. The compatibility matrix and `docs/sophia-x-authority.md`
+say so, and must keep saying so until Phase B lands.
+
+**Phase B: real animation.** This needs a frame field on
+`AuthorityPointerCursor` (`crates/sophia-protocol/src/authority/cursor.rs`)
+and whatever Session files consume it. Before starting, send wB:pR the proposed
+`AuthorityPointerCursor` change and the list of Session files it touches, and
+wait for agreement.
 
 ### t354
 
