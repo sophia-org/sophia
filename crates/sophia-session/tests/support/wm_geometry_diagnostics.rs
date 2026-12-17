@@ -3,15 +3,19 @@ use crate::diagnostics::{
     SessionFailurePhase, failure_code, reduced_record, session_failure_record,
 };
 
-#[test]
-fn overflowing_snapshot_constraints_retain_the_operation_and_exact_inputs() {
-    let surface = SurfaceId::new(91, 4);
-    let geometry = Rect {
-        x: -17,
-        y: 20,
-        width: 1280,
-        height: 720,
-    };
+const SNAPSHOT_SURFACE: SurfaceId = SurfaceId::new(91, 4);
+const SNAPSHOT_GEOMETRY: Rect = Rect {
+    x: -17,
+    y: 20,
+    width: 1280,
+    height: 720,
+};
+
+fn snapshot_one(
+    geometry: Rect,
+    constraints: SurfaceConstraints,
+) -> Result<Vec<sophia_protocol::PolicySurfaceSnapshot>, Box<dyn std::error::Error>> {
+    let surface = SNAPSHOT_SURFACE;
     let mut layout = PersistentLiveLayout::default();
     let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
     let client = sophia_protocol::AuthorityClientId::from_raw(1);
@@ -28,27 +32,23 @@ fn overflowing_snapshot_constraints_retain_the_operation_and_exact_inputs() {
             presentation_owner: None,
             stack_rank: 1,
             geometry,
-            constraints: SurfaceConstraints {
-                min_size: None,
-                max_size: Some(Size {
-                    width: i32::MAX,
-                    height: 720,
-                }),
-            },
+            constraints,
             generation: 1,
         });
     layout.observe_authority_batch(&batch);
     let chrome = sophia_engine::SurfaceChromeStyle::default();
     assert!(chrome.clearance() > 0);
-    let error = public_policy_surface_snapshots(
+    public_policy_surface_snapshots(
         &layout,
         &BTreeMap::new(),
         &BTreeMap::new(),
         &BTreeMap::new(),
         chrome,
     )
-    .unwrap_err();
-    assert_eq!(failure_code(error.as_ref()), "chrome_coordinate_overflow");
+}
+
+fn assert_snapshot_failure(error: &(dyn std::error::Error + 'static), fields: &[&str]) {
+    assert_eq!(failure_code(error), "chrome_coordinate_overflow");
     assert!(
         error
             .source()
@@ -58,24 +58,108 @@ fn overflowing_snapshot_constraints_retain_the_operation_and_exact_inputs() {
     let record = format!("sophia_wm_geometry_failure schema=1 status=failed {error}");
     assert_eq!(reduced_record(&record).as_deref(), Some(record.as_str()));
     for field in [
-        "operation=snapshot_constraints",
         "origin=authority_facts",
         "surface=91",
         "surface_generation=4",
-        "x=-17",
-        "width=1280",
-        "max_width=2147483647",
-        "max_height=720",
-        "min_width=none",
-    ] {
+    ]
+    .iter()
+    .chain(fields)
+    {
         assert!(
-            record.split_whitespace().any(|v| v == field),
+            record.split_whitespace().any(|v| v == *field),
             "missing {field}: {record}"
         );
     }
-    let summary = session_failure_record(SessionFailurePhase::WindowManagement, error.as_ref());
+    let summary = session_failure_record(SessionFailurePhase::WindowManagement, error);
     assert!(summary.contains("failure_code=chrome_coordinate_overflow"));
     assert_eq!(reduced_record(&summary).as_deref(), Some(summary.as_str()));
+}
+
+/// kkpy7cni: Electron publishes a 2147483647 maximum. It is an upper bound,
+/// so the snapshot keeps it unbounded rather than ending the Session.
+#[test]
+fn an_unbounded_maximum_snapshots_instead_of_overflowing() {
+    let doubled = 2 * sophia_engine::SurfaceChromeStyle::default().clearance();
+    for (max, outer) in [
+        ((i32::MAX, 720), (i32::MAX, 720 + doubled)),
+        ((i32::MAX, i32::MAX), (i32::MAX, i32::MAX)),
+    ] {
+        let snapshots = snapshot_one(
+            SNAPSHOT_GEOMETRY,
+            SurfaceConstraints {
+                min_size: None,
+                max_size: Some(Size {
+                    width: max.0,
+                    height: max.1,
+                }),
+            },
+        )
+        .unwrap_or_else(|error| panic!("{max:?}: {error}"));
+        let [snapshot] = snapshots.as_slice() else {
+            panic!("{max:?}: {snapshots:?}");
+        };
+        assert_eq!(
+            snapshot.constraints,
+            SurfaceConstraints {
+                min_size: None,
+                max_size: Some(Size {
+                    width: outer.0,
+                    height: outer.1,
+                }),
+            },
+            "{max:?}"
+        );
+    }
+}
+
+#[test]
+fn overflowing_snapshot_constraints_retain_the_operation_and_exact_inputs() {
+    let error = snapshot_one(
+        SNAPSHOT_GEOMETRY,
+        SurfaceConstraints {
+            min_size: Some(Size {
+                width: i32::MAX,
+                height: 720,
+            }),
+            max_size: None,
+        },
+    )
+    .unwrap_err();
+    assert_snapshot_failure(
+        error.as_ref(),
+        &[
+            "operation=snapshot_constraints",
+            "x=-17",
+            "width=1280",
+            "min_width=2147483647",
+            "min_height=720",
+            "max_width=none",
+        ],
+    );
+}
+
+#[test]
+fn overflowing_snapshot_geometry_retains_the_geometry_operation() {
+    let error = snapshot_one(
+        Rect {
+            x: i32::MIN,
+            ..SNAPSHOT_GEOMETRY
+        },
+        SurfaceConstraints {
+            min_size: None,
+            max_size: None,
+        },
+    )
+    .unwrap_err();
+    assert_snapshot_failure(
+        error.as_ref(),
+        &[
+            "operation=snapshot_geometry",
+            "x=-2147483648",
+            "width=1280",
+            "max_width=none",
+        ],
+    );
 }
 
 #[test]

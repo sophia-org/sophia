@@ -65,7 +65,7 @@ pub fn outer_surface_constraints(
             .transpose()?,
         max_size: constraints
             .max_size
-            .map(|size| outset_size(size, style.clearance()))
+            .map(|size| outset_max_size(size, style.clearance()))
             .transpose()?,
     })
 }
@@ -117,6 +117,23 @@ fn inset_size(size: Size, clearance: i32) -> Result<Size, ChromeLayoutError> {
 }
 
 fn outset_size(size: Size, clearance: i32) -> Result<Size, ChromeLayoutError> {
+    outset_size_with(size, clearance, i32::checked_add)
+}
+
+/// A maximum is an upper bound, so one at or near `i32::MAX` (Electron sets
+/// 2147483647, kkpy7cni) stays unbounded instead of overflowing. Only the final
+/// per-axis addition saturates; validation and the doubling stay checked.
+fn outset_max_size(size: Size, clearance: i32) -> Result<Size, ChromeLayoutError> {
+    outset_size_with(size, clearance, |value, doubled| {
+        Some(value.saturating_add(doubled))
+    })
+}
+
+fn outset_size_with(
+    size: Size,
+    clearance: i32,
+    add: fn(i32, i32) -> Option<i32>,
+) -> Result<Size, ChromeLayoutError> {
     if clearance < 0 {
         return Err(ChromeLayoutError::InvalidClearance);
     }
@@ -126,14 +143,8 @@ fn outset_size(size: Size, clearance: i32) -> Result<Size, ChromeLayoutError> {
     let doubled = clearance
         .checked_mul(2)
         .ok_or(ChromeLayoutError::CoordinateOverflow)?;
-    let width = size
-        .width
-        .checked_add(doubled)
-        .ok_or(ChromeLayoutError::CoordinateOverflow)?;
-    let height = size
-        .height
-        .checked_add(doubled)
-        .ok_or(ChromeLayoutError::CoordinateOverflow)?;
+    let width = add(size.width, doubled).ok_or(ChromeLayoutError::CoordinateOverflow)?;
+    let height = add(size.height, doubled).ok_or(ChromeLayoutError::CoordinateOverflow)?;
     Ok(Size { width, height })
 }
 
