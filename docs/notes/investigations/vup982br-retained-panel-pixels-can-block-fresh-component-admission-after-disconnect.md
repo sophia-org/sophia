@@ -21,10 +21,39 @@ while another output is busy. [Three KVM runs](#virtual-output-loss-december-17)
 covered the surviving output, the returning output and loss of both.
 Next for
 [t100](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100),
-trace the first stale candidate on the initial panel grant in
-[run 06](#merged-guest-recheck-december-17). Check its outstanding
-feedback and byte accounting across replacement. Physical multi-monitor
-acceptance remains open.
+keep the strict startup check. [Run 06 accounted for the retained
+images](#initial-panel-feedback-december-17). If the restart recurs,
+capture the failing validation and both outputs' pending generations
+before retiring the grant. Physical multi-monitor acceptance remains open.
+
+## Initial panel feedback, December 17
+
+In [run 06](#merged-guest-recheck-december-17), Session and the panel
+both logged presentations 1 and 2. Only Session logged generation 3
+on output 1 at epoch 5. After `content_presented_at` succeeds,
+`observe_presentation` removes the pending entry and logs the result.
+The transport queued the outcome. The trace cannot establish whether
+the panel read it before the service failure.
+
+Grant 3 inherited a charge of 245,760 bytes for one retired epoch,
+exactly two 122,880-byte panels. That left 24,920,064 of 25,165,824
+bytes available. Staging, resident and retiring allowances sum to that
+balance. The replacement panel reported two presentations per output
+before lock and shutdown was quiescent. See `audit-first-restart.py`
+and `06-first-restart.json` beside the original log.
+
+Twelve short KVM boots on `0c04836d0` used a private diagnostic build
+that logged where the runtime returned Stale. Each boot opened the
+launcher on a two-output software desktop. Session and the panel agreed
+on the grant, output, generation and epoch for each of the first four
+presentations in every boot. In boot 05, as in run 06, Session logged
+generation 3 before admitting the shortcut and had yet to log generation
+4. The panel continued normally. No boot reproduced the failure.
+
+See `~/.local/state/t331/t100-early-5dI8WJmf/` for the build hashes,
+`boot.py`, serial logs and `check.json`. These direct QEMU boots stopped
+during startup. The last records in boots 10 and 12 are incomplete.
+The comparison ends at generation 4 and covers neither lock nor teardown.
 
 ## Merged guest recheck, December 17
 
