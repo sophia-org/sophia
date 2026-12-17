@@ -377,6 +377,26 @@ impl ShellComponentSession {
         self.revoked.record(key.grant)?;
         self.processes.request_stop(key).map_err(Into::into)
     }
+    pub(crate) fn fail_service_at(
+        &mut self,
+        key: ComponentConnectionKey,
+        source: &'static str,
+        error: &(dyn std::error::Error + 'static),
+    ) -> Result<()> {
+        if matches!(
+            error.downcast_ref::<ShellTransportError>(),
+            Some(ShellTransportError::ContentCandidate(
+                sophia_runtime::ContentCandidateError::Stale
+            ))
+        ) && let Some(ready) = self.ready.get(key.slot).and_then(Option::as_ref)
+            && ready.key == key
+            && let ShellComponentService::Bar(bar) = &ready.service
+        {
+            bar.content.record_stale_candidate(key, source);
+        }
+        self.fail_service(key, error)
+    }
+
     /// Ends a component that failed in service: records the failure, stops
     /// its attempt and spaces its retry. A failed stop or retry deadline is
     /// returned at once, with the attempt's custody retained; it is not
@@ -387,8 +407,10 @@ impl ShellComponentSession {
         reason: &dyn std::fmt::Display,
     ) -> Result<()> {
         crate::session_eprintln!(
-            "sophia_shell_component schema=1 status=service_failed slot={} reason={reason}",
-            key.slot
+            "sophia_shell_component schema=1 status=service_failed slot={} connection_epoch={} content_grant_epoch={} reason={reason}",
+            key.slot,
+            key.grant.connection_epoch,
+            key.grant.content_grant_epoch
         );
         self.stop_after_failure(key)
     }
@@ -694,7 +716,7 @@ impl ShellComponentSession {
         // work for that wire. A failure ends that component as a service
         // failure would.
         for (key, error) in turn(&mut self.processes).into_iter().flatten() {
-            self.fail_service(key, &error)?;
+            self.fail_service_at(key, "wire", &error)?;
         }
         Ok(visit)
     }

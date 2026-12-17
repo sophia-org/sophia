@@ -925,6 +925,10 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
     }
     for fields in [
         "status=private",
+        "stage=private",
+        "source=private",
+        "pending_generation=-1",
+        "presented_generation=18446744073709551616",
         "slot=3",
         "slot=-1",
         "revision=65536",

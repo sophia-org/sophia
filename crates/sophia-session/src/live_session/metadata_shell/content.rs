@@ -83,6 +83,7 @@ enum ContentServiceStage {
     Projection,
     Runtime,
     Prepared,
+    Presentation,
 }
 
 impl ContentServiceStage {
@@ -98,6 +99,7 @@ impl ContentServiceStage {
             Self::Projection => "projection",
             Self::Runtime => "runtime",
             Self::Prepared => "prepared",
+            Self::Presentation => "presentation",
         }
     }
 }
@@ -227,6 +229,43 @@ impl LiveContentSession {
 
     pub(super) const fn service_stage(&self) -> &'static str {
         self.stage.name()
+    }
+
+    pub(super) fn record_stale_candidate(
+        &self,
+        key: crate::shell_component_connections::ComponentConnectionKey,
+        source: &'static str,
+    ) {
+        let grant = key.grant;
+        crate::session_eprintln!(
+            "sophia_shell_component schema=1 status=candidate_stale slot={} connection_epoch={} content_grant_epoch={} source={source} stage={}",
+            key.slot,
+            grant.connection_epoch,
+            grant.content_grant_epoch,
+            self.service_stage(),
+        );
+        // Use the failed grant's published attachments, even if topology has moved on.
+        for facts in &self.published_facts {
+            let output = facts.output;
+            let pending = self
+                .pending
+                .iter()
+                .find(|p| p.grant == grant && p.output == output)
+                .map_or(0, |p| p.candidate_generation);
+            let presented = self
+                .presented
+                .get(&output)
+                .filter(|p| p.grant == grant)
+                .map_or(0, |p| p.candidate_generation);
+            crate::session_eprintln!(
+                "sophia_shell_component schema=1 status=panel_feedback slot={} connection_epoch={} content_grant_epoch={} output={} output_generation={} pending_generation={pending} presented_generation={presented}",
+                key.slot,
+                grant.connection_epoch,
+                grant.content_grant_epoch,
+                output.id,
+                output.generation,
+            );
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -461,7 +500,10 @@ impl LiveContentSession {
         if publication == Err(ShellTransportError::ContentQueueSaturated) {
             return Ok(false);
         }
-        publication?;
+        if let Err(error) = publication {
+            self.stage = ContentServiceStage::Presentation;
+            return Err(error);
+        }
         let pending = self.pending.remove(index);
         crate::output::content_frame::emit(|| ContentFrame {
             output: pending.output.id,

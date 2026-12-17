@@ -83,6 +83,71 @@ fn release_left(
 }
 
 #[test]
+fn stale_presentation_records_both_outputs_before_revocation() {
+    const MODE: &str = "SOPHIA_TEST_STALE_PRESENTATION";
+    if std::env::var_os(MODE).is_none() {
+        let name = std::thread::current().name().unwrap().to_owned();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(MODE, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        let rows: Vec<_> = log
+            .lines()
+            .filter(|line| line.starts_with("sophia_shell_component "))
+            .filter_map(crate::diagnostics::reduced_record)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "sophia_shell_component schema=1 status=candidate_stale slot=0 connection_epoch=1 content_grant_epoch=1 source=bar stage=presentation",
+                "sophia_shell_component schema=1 status=panel_feedback slot=0 connection_epoch=1 content_grant_epoch=1 output=1 output_generation=1 pending_generation=0 presented_generation=1",
+                "sophia_shell_component schema=1 status=panel_feedback slot=0 connection_epoch=1 content_grant_epoch=1 output=2 output_generation=1 pending_generation=2 presented_generation=0",
+                "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 content_grant_epoch=1",
+            ],
+            "{log}"
+        );
+        return;
+    }
+    crate::install_session_output(crate::SessionOutput::new(|_| {}, |s| eprintln!("{s}"))).unwrap();
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    let right = ContentOutputId { id: 2, ..OUTPUT };
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    let (launcher, _neighbor) = wire::connect(&mut h.owner, 1);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::allocate_outputs(t, &mut peer, 1, &[OUTPUT, right])
+        })
+        .unwrap();
+    h.submit_panel(key, &mut peer, &heads, OUTPUT, 1, 1);
+    h.submit_panel(key, &mut peer, &heads, right, 2, 1);
+    h.complete(key, &mut peer, 1);
+    h.backend.simulate_completion(heads[1].id);
+    // Settle only the store so Session's pending right frame gets a real Stale.
+    let epoch = h
+        .backend
+        .runtime()
+        .shell_content_presentation_epoch(heads[1].id, key.grant, 2)
+        .unwrap();
+    h.owner
+        .with_service(key, |_, t| {
+            t.content_presented(key.grant, right, 2, epoch, 1, 1)
+                .unwrap();
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Revoked
+    );
+    h.owner.with_service(launcher, |_, _| ()).unwrap();
+}
+
+#[test]
 fn scale_replacement_cannot_reuse_a_submitted_or_displayed_panel_grant() {
     for displayed in [false, true] {
         for (release, remove) in [(false, false), (true, false), (true, true)] {

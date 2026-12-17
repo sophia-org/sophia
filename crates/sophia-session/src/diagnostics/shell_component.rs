@@ -10,6 +10,22 @@ pub(super) fn record(name: &str) -> bool {
             | "sophia_shell_components_shutdown"
     )
 }
+pub(super) fn content_stage(value: &str) -> bool {
+    matches!(
+        value,
+        "idle"
+            | "resources"
+            | "outputs"
+            | "allocations"
+            | "demands"
+            | "candidates"
+            | "submission"
+            | "projection"
+            | "runtime"
+            | "prepared"
+            | "presentation"
+    )
+}
 pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
     let number = |maximum: u64| {
         !value.is_empty()
@@ -46,9 +62,17 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "catalog_failed"
                 | "dock_failed"
                 | "service_failed"
+                | "candidate_stale"
+                | "panel_feedback"
                 | "input_failed"
                 | "input_rejected"
         ),
+        ("sophia_shell_component", "source") => matches!(value, "wire" | "bar" | "combined"),
+        ("sophia_shell_component", "stage") => content_stage(value),
+        (
+            "sophia_shell_component",
+            "output" | "output_generation" | "pending_generation" | "presented_generation",
+        ) => number(u64::MAX),
         // The approved cause codes, taken from the module that emits them so
         // the vocabulary cannot drift from the allowlist that admits it.
         ("sophia_shell_component", "cause") => {

@@ -519,7 +519,7 @@ pub(super) fn service_components(
                 crate::combined_witness_check!(
                     exit,
                     "error:role_loop",
-                    components.fail_service(key, &error)
+                    components.fail_service_at(key, "bar", error.as_ref())
                 )?;
             }
         }
@@ -556,7 +556,7 @@ pub(super) fn service_components(
             crate::combined_witness_check!(
                 exit,
                 "error:walk_fail_service",
-                components.fail_service(key, &error)
+                components.fail_service_at(key, "combined", &error)
             )?;
         }
     }
