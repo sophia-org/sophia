@@ -10,46 +10,39 @@ tags: [investigation, architecture, performance, sft, ipc]
 ## Current resumption
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
-on `feature/t350-local-transport` at the
-[deferred event read](#deferred-event-read-december-17). After a reboot
-on crunch, [check the saved inputs](#resuming-on-crunch) before building.
-The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
-Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
-Both passed the separate pre-import and post-import comparisons.
-Only the experimental Session build offers the independent inspection
-channel. Both provision peers selected the ring with that feature and
-the socket without it. Keep the protected PID namespace. A hidden host
-PID requires live pidfs identity on both sockets.
+on `feature/t350-local-transport`. Keep the socket default. The
+[December 17 comparison](#idle-physical-results-december-17) on crunch
+finished with exit 43. The producer interval crossed the 1% margin.
+Control `b9` averaged 353.84 µs/frame. Keep every arm
+and leave the completed package closed. The [December 16 idle run](#idle-physical-results-december-16)
+also missed the producer bound. Do not pool runs across boots.
 
-Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
-passed. The [idle comparison](#idle-physical-results-december-16) passed combined CPU, both
-latency checks and the per-arm ceiling. Neither process separately
-cleared the registered 1% bound. The [control results](#control-results-december-16)
-show wide variation and a cost to extra sampling. Restricting CPU
-placement left both processes too variable and one control over
-350 µs/frame. Retain the ordinary scheduler and timing reader.
+The [placement diagnostic](#placement-stop-december-17) stopped
+at `b6` with exit 42. One terminal missed the refresh window. Only
+two pairs completed. Keep the incomplete series closed. The
+[guest checks](#guest-pause-check-december-17) illustrate how a late
+reply can occur. Further control-only runs cannot decide rollout.
+Leave the prepared trace unused. Revisit physical qualification
+when a concrete change to the candidate warrants it. Keep the
+original margins, ordinary scheduling and all prior attempts.
 
-Both producers stalled in unpaced stress. Rust candidate `9a4a8e7`
-on `fix/t351-journal-wait` returns when the wait itself retains a
-new journal head. Its [candidate checks](#journal-candidate-checks-december-16)
-passed. Keep the imported pins. Clock uncertainty cannot explain
-the failed individual bounds. Warmup and launch order failed
-to predict both costs reliably. The [extended trial](#looking-past-an-internal-image-record)
-cut guest empty reads from three to one per frame. The first
-frame after a switch still carries work from the previous path.
-Six separate guest pairs did not establish a producer or combined
-saving. Keep the patch outside the SDKs. With no observer connected,
-the feature added no identifiable recurring panel work. Both builds
-showed [extra panel wakeups](#extra-panel-wakeups). Remembering the
-armed socket removed the fourth image check in two guest traces
-without a read for prequeued work. Six guest pairs showed no clear
-CPU saving. Keep the server unchanged. Queuing the deferred events
-read with the frame write halved producer sends. Six pairs did not
-establish a CPU saving. Keep the patch outside the SDK. Next check
-whether the mapped client can wait directly with an outstanding
-read when no local work remains. Test peer closure, buffered replies,
-credit, timeouts and the manual journal race before changing a poll.
-Keep fresh custody checks and the existing caller.
+[Check the saved inputs](#resuming-on-crunch) before building.
+Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`. Both passed
+the [observer comparison](#pinned-observer-results-december-16) and
+the [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16).
+Only the experimental Session offers the independent channel. Keep
+the protected PID namespace and verify live pidfs identity on both
+sockets for a hidden host PID. Use the [socket build of `520f37adb`](#observer-rollback-december-17)
+and a fresh issuer for rollback. The panel control predates grants.
+
+Keep ordinary scheduling and the timing reader. [Control runs](#control-results-december-16)
+varied widely with identical binaries. Both producers stalled under
+unpaced stress. The [separate Rust fix](#journal-candidate-checks-december-16)
+`9a4a8e7` on `fix/t351-journal-wait` returns when a wait retains a new
+journal head. Keep it separate from the [publication and wait trial](#waiting-before-the-write-reply),
+which reduced guest producer CPU but left combined CPU inconclusive.
+Keep the existing caller and both SDK pins.
+
 Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
@@ -3123,13 +3116,20 @@ and `audit.log`. All ten physical and observer hashes matched.
 
 From `~/dev/sophia` on `feature/t350-local-transport`, read the
 [current resumption](#current-resumption) and run the following checks.
-The last experiment is recorded in `197f5ee4e`. The manifests and
-experimental patches live under `~/.local/state` on crunch.
+The [publication experiment](#deferred-event-read-december-17) is
+recorded in `197f5ee4e`. The December 16 `pair.sha256` records the old
+libinput. Use the December 17 manifest for the current host.
 
 ```sh
 cargo-slot sophia cargo xtask context task t351
 (cd ~/.local/state/t331/t351-sends-dheZu1mf && sha256sum --quiet -c SHA256SUMS)
-(cd ~/.local/state/sophia/development-evidence/t351-adopt-jVMlwWmG && sha256sum -c pair.sha256 binaries.sha256)
+(cd ~/.local/state/t331/t351-wait-SGSbtAuo && sha256sum --quiet -c SHA256SUMS)
+(cd ~/.local/state/t331/t351-fold-yJAIwyjH && sha256sum --quiet -c SHA256SUMS)
+(cd ~/.local/state/t331/t351-reboot-tl8nYDq5 && sha256sum --quiet -c SHA256SUMS && sha256sum -c pair.sha256 proof-peer.sha256 manifest.sha256 socket-cli.sha256 peers.sha256)
+(cd ~/.local/state/t331/t351-review17-FCxNChwL && sha256sum --quiet -c SHA256SUMS && sha256sum --quiet -c receipts.sha256)
+(cd ~/.local/state/t331/t351-core-prep-KfB2EmYb && sha256sum --quiet -c SHA256SUMS sealed.sha256 pair.sha256)
+(cd ~/.local/state/t331/t351-core-review-BLjOlOMT && sha256sum --quiet -c SHA256SUMS receipts.sha256 b6.sha256)
+(cd ~/.local/state/sophia/development-evidence/t351-adopt-jVMlwWmG && sha256sum -c binaries.sha256)
 (cd ~/.local/state/sophia/development-evidence/t351-journal-qLlZmBfG && sha256sum -c guest-inputs.sha256 hardware.sha256 peer.sha256)
 ```
 
@@ -3139,5 +3139,385 @@ The producer fixture uses `test/t351-panel-peer-lifetime` at `07b5fc3`.
 Keep the trial patches off those branches. Build experiments in isolation
 to preserve the release slots. If the control is missing, see the
 [verified restoration](#armed-notification-trial-december-17). Recheck
-the hashes before comparing. Start with device-free wait tests. The
-completed physical attempts remain part of the record.
+the hashes before comparing. The completed physical attempts remain
+part of the record.
+
+## Mapped wait, December 17
+
+With the [paired publication](#deferred-event-read-december-17), the
+producer enters `wait_for_io` with an events read outstanding. Its
+first poll normally tries to drain the notification socket even if
+the mapped queues are quiet. In an isolated Rust build, let the wait
+itself check readability and hangup. Keep the queue recheck after
+arming, service buffered work and retain the ordinary dispatch path.
+
+This saves one empty receive but can cost another poll. The frame
+write reply wakes the producer. The next dispatch reads the reply
+from the mapping while its notification remains on the socket. The
+events read is still outstanding. Skipping the socket check again
+makes the next wait return on the old notification.
+
+A scripted peer reproduced that sequence with a real pair of rings.
+After draining the initial typed delivery, send a lean commit carrying
+the previous journal acknowledgement. Answer the write and leave
+the events read pending. The next idle wait woke early. Requiring the
+acknowledgement to be awaiting confirmation restored the idle wait.
+The narrower version also returned on a newly retained manual head.
+Disconnect before the reply left custody unknown. A complete write
+reply followed by disconnect preserved submitted custody. Both
+disconnect cases include the caller's poll after waking.
+
+The test attaches the mappings after the scripted handshake. It does
+not test negotiation. See `fixture.sh`, `mapped.rs`, `red.log` and
+`green.log` in `~/.local/state/t331/t351-fold-yJAIwyjH/` on crunch.
+The first fixture still had an item in the inbox and correctly
+returned immediately. Separate pipeline tests cover a full queue,
+credit return, all 438 split positions, a buffered reply, expiry
+of an idle wait and peer exit.
+
+### Waiting on any outstanding read
+
+On crunch, compare Rust `9a4a8e7` with the same revision plus paired
+publication and the wait change. Both use producer `07b5fc3`, trained
+Session `50b63667`, mapped revision 13 and no observer traffic. The
+producer hashes start with `a7b58956` and `4fb87897`. Both fixture
+owners completed their stress and 60 Hz checks, 160,420 frames in
+total. The three SDK suites including the two pipeline checks passed
+350 tests.
+
+All six alternating QEMU pairs completed. After 120 warmups each boot
+contributed 2,000 measured intervals, with 2,120 presentations, 2,119
+predecessor releases and no missed refresh. Every trial interval saved
+one empty receive and one send. In 11,999 of 12,000 trial intervals,
+two successful polls followed one another without a receive between
+them. No control interval had that pattern. The existing producer
+budget passed because it counts receives, writes and coverage. It
+does not bound the number of waits.
+
+The host was shared. Some early boots overlapped short scripted
+fixture checks on other CPUs. All boots remain in the comparison.
+The scripted reproduction independently confirms the extra wake.
+
+Reject this version. The two-sided paired 95% intervals for trial
+minus control included zero for producer CPU (−2.91 to +0.87 µs/frame)
+and combined CPU (−16.44 to +13.59). The terminal p99 upper endpoint
+was +142.25 µs, above the +50 µs limit. See `design.txt`, `batch.patch`,
+`wholeResults.log`, `checks.log` and `audit.log` in
+`~/.local/state/t331/t351-wait-SGSbtAuo/`. All 253 files verified.
+
+### Waiting before the write reply
+
+Limit the shortcut to a commit that carries a journal acknowledgement
+and still awaits confirmation. After the write reply, the normal first
+poll drains the notification. The trial changes neither the producer
+caller nor the 9P pipeline. The control again used Rust `9a4a8e7`.
+The trial producer hash starts with `c020e9ab`. The scripted test,
+350 SDK tests and another 160,420 fixture frames passed.
+
+In six fresh alternating pairs, each trial frame used one send, two
+empty receives and two successful polls. Each control frame used two
+sends, three empty receives and two successful polls. Neither arm
+had consecutive polls. All twelve boots passed the producer budget,
+refresh, presentation, release and cleanup checks. Both trials used
+the same negative controls. The historical trace with live writes
+failed as expected.
+
+Whole-boot means and paired two-sided 95% Student intervals follow.
+CPU is in µs per presented frame and latency in µs.
+
+| Guest measure | Control | Trial | Trial minus control |
+| --- | ---: | ---: | ---: |
+| Session CPU | 265.88 | 268.58 | +2.70 [−7.17, +12.58] |
+| Producer CPU | 54.26 | 49.67 | −4.59 [−9.11, −0.08] |
+| Combined CPU | 320.14 | 318.25 | −1.89 [−10.14, +6.36] |
+| Terminal p99 | 16,719.83 | 16,719.17 | −0.67 [−10.73, +9.39] |
+| Fill p99 | 16,585.17 | 16,585.00 | −0.17 [−3.09, +2.76] |
+
+The producer cleared its bound and both latency upper limits stayed
+below +50 µs. The combined interval still permits an increase. Keep
+the patch in evidence. This comparison covers publication and wait
+together and cannot attribute the change to either operation alone.
+It supplies no physical acceptance. See `batch.patch`, `design.txt`,
+`wholeResults.log`, `checks.log` and `audit.log` under
+`~/.local/state/t331/t351-fold-yJAIwyjH/`. All 259 files verified.
+
+## Physical inputs after the December 17 reboot
+
+The [previous comparison](#idle-physical-results-december-16) remains
+complete. Keep all prior attempts. The new package measures compatibility
+on crunch with kernel `6.18.68_1` and `libinput-1.33.1_1`. Neither arm
+contains an experimental wait change. Do not pool results across boots.
+
+The old `pair.sha256` caught the change from `fcc2d6a8` to `5844ba68`.
+Both library hashes matched the corresponding cached XBPS packages.
+The full 501-file check also found a missing shade producer and changes
+to PAM files for account management. Rebuilding the shade producer
+offline from signed `8371db6` in `~/dev/panel-card-crc` reproduced
+`029efc7d` exactly. Nine PAM files were absent. The new `chpasswd` and
+`newusers` policies matched `shadow-4.20.5_1`. The other 489 inputs
+matched, including the restored producer and session policies.
+
+On crunch see `~/.local/state/t331/t351-reboot-tl8nYDq5/`. The first
+restricted preparation could not read the Nix store. Granting read
+access to the store preserved device isolation. See `build.log`,
+`inputs.log`, `audit.log`, `idle.log` and `readiness.log`. The
+replacement checks the kernel release and the entire PAM file set.
+Private mount tests rejected a modified peer configuration and an
+additional PAM file. No system policy or installed binary changed.
+
+All 493 pins and all 28 read-only preflights passed for
+`~/.local/state/t331/t351-6a_1_tlm/`. Its `ssh/campaign-pins.json` SHA-256 is
+`1190c68ab29ea13b0f09b8a5ddc538d7ea986a407361ab1fcafab26c2bdaf445`.
+The [completed comparison](#idle-physical-results-december-17) retains
+all four shade runs and twelve alternating pairs together.
+
+## Observer rollback, December 17
+
+Use the [socket build with independent grants](../../namespace-client-guide.md#isolated-inspection-transport-trial)
+for rollback. The physical panel control `1c0dd2060` predates
+`e4226fb76`, which added the CLI grant commands. With that older
+binary the protected issuer printed usage and exited before activation.
+Keep it for the panel comparison only.
+
+From signed `520f37adb` the offline release build enabled
+`native-session,experimental-native-frame-readback` and left
+`sophia-session/experimental-observer-transport` off. The Session and
+runtime feature records confirm that selection. The new CLI
+(`6592ef8e`) and the trained candidate (`50b63667`) each passed
+`grants`, `run --recipe inspect` and `grants reset` in the protected
+fixture on both release test hosts. Each case started a fresh issuer.
+These checks exercise the commands and authenticated child. They
+do not measure the new binary's performance or test an installed upgrade.
+
+Separately, the same Rust and C provision peers selected the ring on
+the experimental host and the socket on the default host. Each host
+passed two protected custody tests and six issuer and WM checks.
+The feature host rejected both crossed Offers, switched with a pending
+read and denied foreign names. Revocation ended the pending read and
+the next grant had a fresh identity.
+
+On crunch see `~/.local/state/t331/t351-reboot-tl8nYDq5/` for the
+failed `socket-cli.log`, `build-socket.log`, `socket-cli.sha256`,
+`rehearse.log`, `provision.log`, `custody.log` and `final-readiness.log`.
+All 50 preparation files verified. The binaries remain in their build slots.
+
+## Idle physical results December 17
+
+Keep the socket default. The [updated host](#physical-inputs-after-the-december-17-reboot)
+completed all 28 launches on one boot. The launcher returned 43.
+Replay verified 493 input pins and 788 checkpoint entries. Both displays
+kept their modes. All four shade proofs recovered 128 distinct shades
+on HDMI-A-2. Each timing arm had 2,001 consecutive refreshes and
+2,119 predecessor releases. Input stayed idle, postflight passed and
+all 28 PAM sessions restored tty4 without residual processes.
+
+Use the original alternating twelve pairs. The control ran Session
+`36177039` and producer `8c67dd27`. The candidate ran `50b63667` and
+`6708dee0`. Both used mapped revision 13, deferred receipts and history
+off. The [registered intervals](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+are paired two-sided 95% Student intervals in µs. Subtract 1.01 times
+control for CPU per frame and control alone for latency.
+
+| Measure | Control | Candidate | Paired interval | Upper limit |
+| --- | ---: | ---: | ---: | ---: |
+| Compositor CPU | 282.822 | 278.543 | [−11.592, −2.623] | 0 |
+| Producer CPU | 50.442 | 48.765 | [−6.055, +1.693] | 0 |
+| Combined CPU | 333.264 | 327.308 | [−13.089, −5.488] | 0 |
+| Terminal p99 | 16,685.667 | 16,686.000 | [−2.242, +2.908] | +50 |
+| Refresh p99 | 17,196.583 | 17,201.750 | [+1.595, +8.739] | +50 |
+
+Producer CPU fell in seven pairs. The raw change was −1.677
+[−5.525, +2.172] µs/frame. After the allowance the upper endpoint
+still exceeds zero. Even moving every clock endpoint within its
+bracket could change that upper endpoint by at most 0.080 µs/frame.
+The comparison establishes neither a producer regression nor
+compatibility at the required margin.
+
+Only control `b9` exceeded the separate ceiling. Session used 301.412
+and the producer 52.431 µs/frame. The combined bracket was
+[353.744, 353.941]. Candidate `d9` used 336.93. Pair nine contributed
++1.52 µs/frame to the raw producer differences, which ranged from
+−12.43 to +6.65. Keep the whole pair. No niri comparison ran.
+
+For diagnosis, bracket each 250-frame block with complete process
+clock readings before and after its refresh boundaries. In `b9`
+blocks three through seven each exceeded 350 even at the lower
+endpoint. Block six alone was [372.12, 374.92]. The six complete
+five-second windows in every timing arm recorded 1,800 native wakes
+and no deadline wakes. No single late frame explains the excess.
+
+The producer clock was identical at all three sample choices nearest
+4, 8.333 and 12.5 ms before each acceptance across all 24 arms.
+Comparing successive readings isolates 2,000 bursts per arm. The
+median burst cost was 54.70 µs in `b1` and 41.79 in `d1`. In pair two
+the medians were 53.81 and 36.58. The variation reaches typical frames.
+Receipt handling and filling the next slot both varied. These wall
+times include work the SDK can change. Keep the [original totals](#limits-on-the-existing-comparison).
+
+See `~/.local/state/t331/t351-6a_1_tlm/` on crunch for the attempt,
+checkpoints and `result.json`. The separate review is in
+`~/.local/state/t331/t351-review17-FCxNChwL/`. See `receipts.sha256`,
+`verify.log`, `spread.log`, `sources.log`, `periods.log` and
+`split-6a_1_tlm.log`. The first diagnostic readers encountered a
+post-exit sample and too little padding for the outer cuts. The
+corrected readers bound the sample range and check all cuts.
+
+## Producer placement December 17
+
+The [instrumented controls](#control-results-december-16) recorded the
+last CPU and migration count of each leader. Of 928 gaps between
+samples within launches, 699 had no reported producer migration.
+Use complete intervals inside each gap, with process clock readings
+nearest 8.333 ms before each acceptance. In all ten launches that
+covered both physical core 13 and other cores in its L3 group,
+the producer used less CPU on core 13. The mean within-launch
+difference was −17.73 µs/frame. The Session leader showed the
+same direction in all nine comparable launches. These comparisons
+are exploratory. The extra sampling itself affected cost.
+
+Test the pattern independently after reboot using the
+[two-process fixture](#session-without-an-observer-december-16).
+The owner used the Session libraries from `50b63667`. The producer
+used fixture `07b5fc3` and Rust `9a4a8e7`. Both executables stayed
+identical across all three tests. Read grouped user-mode counters
+once after each measured loop. No multiplexing occurred. All 76
+launches passed pixel, receipt and cleanup checks over 18,120 frames,
+including 15,840 measured frames. No display devices were exposed.
+
+In twelve ordinary launches of 360 measured frames at 60 Hz, producer
+CPU ranged from 66.48 to 87.51 µs/frame. Retired user instructions
+ranged from 76,837 to 76,999 per frame. User cycles ranged from
+88,181 to 155,180. The instruction count changed little even when
+cycle cost changed substantially.
+
+Run two separate comparisons of eight blocks each, four placements
+per block and 180 measured frames per launch. Use four balanced
+orders twice. First cross owner CPUs 6 and 14 with producer CPUs
+7 and 15. Crossing L3 domains added 21.79 [19.61, 23.97] µs/frame
+to producer CPU. Both leaders shared L3 in all 940 older snapshots.
+That contrast alone cannot explain the earlier results.
+
+Next hold the owner on CPU 14. Compare producer CPUs 13 and 29
+with 15 and 31. Each pair shares a physical core. All four share L3.
+Average the siblings within each block. Intervals are two-sided
+95% Student intervals over eight blocks, first core minus second.
+
+| Measure per frame | CPU 13 | CPU 29 | CPU 15 | CPU 31 | Difference [95% interval] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Producer CPU, µs | 64.51 | 68.71 | 78.30 | 80.39 | −12.73 [−16.94, −8.53] |
+| Owner CPU, µs | 125.75 | 135.03 | 141.61 | 143.55 | −12.19 [−18.08, −6.31] |
+| Combined CPU, µs | 190.26 | 203.74 | 219.91 | 223.94 | −24.93 [−34.41, −15.44] |
+| Fill time, µs | 4.96 | 4.93 | 5.07 | 4.97 | −0.08 [−0.22, +0.07] |
+
+The fixture's p99 interval still allowed an increase of 364 µs.
+During a separate ten-second read of host interrupt counts, card0
+delivered 602 interrupts to CPU 29. Card1 used CPU 30 and its count
+did not advance. This establishes routing during the check. It
+cannot identify a cause or recover placement during the ordinary
+physical comparison. Do not change system affinity or power policy.
+
+See `~/.local/state/t331/t351-review17-FCxNChwL/` on crunch. The 363
+verified files include `effects.log`, `ownereffects.log`, `design.txt`,
+`counters.log`, `locality.txt`, `placement.log`, `core.txt`,
+`fixed.results`, `irq.log` and `audit-counters.log`.
+
+## Physical placement check December 17
+
+Test whether the [producer difference](#producer-placement-december-17)
+persists with the qualified control on both displays. Use six new
+pairs of Session `36177039` and producer `8c67dd27`. Restrict the
+runner and Session to CPUs 8–12 and 14. Use CPU 13 for the producer
+first in odd pairs and CPU 15 first in even pairs. Check both leader
+masks and the observed interrupt routing. Leave the scheduler, power
+policy, interrupts and timing reader unchanged. Keep input idle and
+both displays connected. No extra sampling or observer traffic.
+
+Use 120 warmups and 2,000 measured intervals per launch. Report CPU
+13 minus CPU 15 and paired two-sided 95% Student intervals over all
+six pairs. Require negative upper endpoints for both producer and
+combined CPU to reproduce the direction. Report Session separately
+and flag every arm above 350 µs/frame. Retain all attempts. Do not
+adjust earlier costs or select favorable arms for qualification.
+The [ordinary comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+still requires both builds, shade proofs and twelve fresh pairs.
+
+The [stopped campaign](#placement-stop-december-17) is in
+`~/.local/state/t331/t351-core-vpcol3gs/` on crunch. See `design.txt`
+there. The 263 pins and all twelve read-only preflights passed. The
+preparation in `~/.local/state/t331/t351-core-prep-KfB2EmYb/` has
+60 verified files. The first two attempts to prepare plans in a
+private user namespace could not verify root ownership of taskset
+and the PAM helper. Unprivileged host preparation preserved both
+checks. See `audit.log`, `mask.log`, `idle.log`, `extra.log`,
+`readiness.log` and `sealed.sha256`. Replays checked both contrast
+directions. Negative tests rejected wrong masks, changed interrupt
+routes, an altered peer and an extra PAM file.
+
+## Placement stop December 17
+
+The [control diagnostic](#physical-placement-check-december-17)
+stopped after cleanup in `b6` on CPU 15. Both the cadence reader
+and the original cost checker rejected generation 264. Keep the
+strict 4,166 µs association window and the stop. No candidate ran.
+
+| Arm | Producer CPU number | Session µs/frame | Producer µs/frame | Sum µs/frame |
+| --- | ---: | ---: | ---: | ---: |
+| b1 | 13 | 281.64 | 33.28 | 314.93 |
+| b2 | 15 | 285.99 | 53.07 | 339.06 |
+| b3 | 15 | 291.90 | 51.60 | 343.50 |
+| b4 | 13 | 278.00 | 32.87 | 310.87 |
+| b5 | 13 | 281.44 | 37.56 | 319.00 |
+
+Producer CPU on 13 was lower by 19.78 and 18.74 µs/frame in the two
+complete pairs. The corresponding combined differences were −24.14
+and −32.64. Keep `b5` unpaired. There is no six-pair estimate.
+
+Generation 263 matched controller sequence 619031 and 265 matched
+619034. Both intervening refreshes were recorded. The producer
+observed terminal 264 after 42,716 µs, 8,926 µs after tick 619033
+and 7,741 µs before 619034. The next terminal came 7,228 µs later.
+The other 2,000 terminals matched uniquely. There was one extra
+refresh between the endpoints. History was off, so neither intervening
+tick can be assigned to 264 from an internal completion record.
+
+Nine successive process clock readings showed no producer CPU
+increase over at least 39.96 ms. Session used 178 µs between those
+readings. The enclosing five-second window counted 299 native wakes,
+299 image worker wakes, 300 wire wakes and one expired shell
+authentication wait. The counters cannot place that wait within
+the window or distinguish a blocked producer from a runnable one.
+
+All six launches passed the input guard, both output mode checks,
+2,119 predecessor releases and tty4 cleanup on one boot. Replay
+verified 140 checkpoint entries across the first five arms. The
+stop preceded the sixth checkpoint. The separate review in
+`~/.local/state/t331/t351-core-review-BLjOlOMT/` records the 46 files
+in `b6.sha256` after the stop. See `receipts.sha256`, `replay.log`
+and `gap.log`. No later launch ran.
+
+### Guest pause check December 17
+
+Use the original control binaries in a one-output VKMS guest.
+An uninterrupted traced boot completed 2,120 frames with no missed
+refresh. A separate boot paused the producer three times and Session
+twice for about 40 ms each. Both boots verified 2,119 predecessor
+releases and clean teardown. All five pauses caused late terminals.
+
+During producer pauses the delay from Session's notification to
+the producer's receive was 24.04–40.37 ms. Each included one or
+two long owner poll timeouts. During Session pauses the delay
+from display delivery to the owner's read was 32.16–32.63 ms.
+Neither included a long owner poll timeout. The expired wait in
+`b6` is consistent with a delayed producer. The physical record
+lacks the scheduler trace needed to assign a cause.
+
+See `base.log`, `pause.log` and `guest.txt` in the same review.
+The first two boots lacked the guest `tail` command and never armed
+the scheduler trace. The corrected reader used shell input and
+checked both process identities. Count only expired owner polls
+lasting at least 19 ms. The first tally included zero-time checks.
+
+The four-run trace prepared in `~/.local/state/t331/t351-lag-prep-UZsLriJk/`
+passed archived replay and read-only preflight. It remains unused.
+It could localize a recurrence on the control, but neither outcome
+would resolve the candidate's producer interval.

@@ -157,8 +157,15 @@ one-use Offer. The ordinary round trip lets the worker accept the
 channel before discovery. Where the protected PID namespace hides
 Session's PID, the clients require matching live pidfs identities.
 An ambiguous transfer or failed identity check ends the attempt.
-Retire the connection without replay. For rollback use the socket
-build and start with a fresh grant and authenticated connection.
+Retire the connection without replay.
+
+For rollback, use a Session build with the observer transport disabled
+that still supports independent grants. Check that the paired CLI
+supports `sophia grants` and `sophia run --recipe`. Older panel benchmarks
+can predate both commands. Start a fresh issuer, request a new grant
+and authenticate a new connection. Verify that the same client can read
+the snapshot over the socket. Never reuse a grant directory, open fid
+or pending request from the previous Session.
 
 Capture requests use the separate portal recipient contract and still require
 approval and a live target generation. Renderer capture bytes are t319 work;

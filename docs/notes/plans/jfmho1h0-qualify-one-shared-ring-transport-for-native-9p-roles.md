@@ -194,6 +194,20 @@ Keep the server unchanged and the physical comparison open.
 Pairing the [deferred event read](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#deferred-event-read-december-17)
 with the frame write halved producer sends. Six guest pairs left
 producer and combined CPU inconclusive. Retain both SDK pins.
+The [mapped wait trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#mapped-wait-december-17)
+found a stale notification. The narrower wait removed the extra poll
+and reduced guest producer CPU, but combined CPU remained inconclusive.
+The [December 17 idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-17)
+on the updated host cleared compositor and combined CPU and both
+latency limits. The producer interval crossed its limit and control
+`b9` exceeded 350 µs/frame. Keep the socket default and retain all
+twelve pairs separately from the earlier comparisons.
+The [placement experiment](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#producer-placement-december-17)
+found a repeatable difference between cores in the device-free fixture.
+The [physical placement diagnostic](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#placement-stop-december-17)
+stopped at `b6` when generation 264 missed the refresh window.
+Only two control pairs completed. Preserve the stop and keep
+ordinary scheduling for qualification.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
