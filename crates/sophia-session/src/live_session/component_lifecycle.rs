@@ -89,16 +89,14 @@ pub(super) fn prepare(
                 .any(|entry| entry.gpu == sophia_config::ShellGpuMode::Direct)
                 .then(|| {
                     client_render_devices
-                        .ok_or_else(|| {
-                            "component GPU access requires native client rendering".to_string()
-                        })
+                        .ok_or("component GPU access requires native client rendering")
                         .and_then(render_devices::LiveRenderDeviceCoordinator::shell_gpu_device)
                 })
                 .transpose();
             let (device, admitted) = match refusal {
                 Ok(device) => (device, std::borrow::Cow::Borrowed(selected.as_slice())),
                 Err(error) => {
-                    for record in refusal_records(selected, &error) {
+                    for record in refusal_records(selected, error) {
                         crate::session_println!("{}", record);
                     }
                     (
@@ -125,7 +123,7 @@ pub(super) fn prepare(
             let prepared = metadata_shell::component_session::ShellComponentSession::prepare(
                 &admitted,
                 config.shell_panel_thickness.unwrap_or(0),
-                device,
+                device.cloned(),
                 &directory,
                 if config.shell_content_enabled {
                     sophia_runtime::ShellContentAdmissionPolicy::Granted {

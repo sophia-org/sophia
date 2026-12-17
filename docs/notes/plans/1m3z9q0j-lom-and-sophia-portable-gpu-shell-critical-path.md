@@ -100,6 +100,13 @@ report untested driver combinations. A fake cgroup/controller fixture or a bool
 set to true cannot satisfy the gate. No main compositor startup is needed for
 the isolated proof. Modelled recovery cannot promise a stalled kernel returns.
 
+For independent components, loss of the admitted device must revoke the
+affected connection even during negotiation. A replacement needs frontend
+acknowledgement and a fresh grant. See the [current evidence and remaining
+hardware check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption).
+
+#### September checkpoints
+
 Implementation checkpoint: the profile migration, exact typed render-node bind,
 connection-epoch grant, device-replacement revocation, and conservative
 content-backing credit are implemented with deterministic tests and the

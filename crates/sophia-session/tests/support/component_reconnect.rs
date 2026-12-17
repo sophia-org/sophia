@@ -26,6 +26,8 @@ mod budget;
 #[cfg(feature = "experimental-native-frame-transaction")]
 #[path = "component_reconnect/bundled_probe.rs"]
 mod bundled_probe;
+#[path = "component_reconnect/gpu.rs"]
+mod gpu;
 use crate::test_sdk_image as sdk_image;
 #[path = "component_reconnect/wire.rs"]
 mod wire;
@@ -87,6 +89,10 @@ impl Harness {
     }
 
     fn with_dock(has_dock: bool) -> Self {
+        Self::with_panel_device(has_dock, None)
+    }
+
+    fn with_panel_device(has_dock: bool, device: Option<LiveRenderDeviceIdentitySnapshot>) -> Self {
         let root = std::env::temp_dir().join(format!(
             "t100-{}-{}",
             std::process::id(),
@@ -115,14 +121,18 @@ impl Harness {
                         },
                         max_thickness: 8,
                     }),
-                gpu: ShellGpuMode::Denied,
+                gpu: if role == ShellComponentRole::Bar && device.is_some() {
+                    ShellGpuMode::Direct
+                } else {
+                    ShellGpuMode::Denied
+                },
                 transport: sophia_config::ShellTransportSelection::NineP2000L,
             })
             .collect();
         let mut owner = ShellComponentSession::prepare(
             &selections,
             8,
-            None,
+            device,
             &root,
             ShellContentAdmissionPolicy::Granted {
                 discrete_input: true,

@@ -21,7 +21,7 @@ mod tests;
 pub struct ShellComponentLaunch {
     selection: ShellComponentConfig,
     panel_thickness: Option<u16>,
-    gpu: ShellGpuLaunchPolicy,
+    pub(super) gpu: ShellGpuLaunchPolicy,
     bubblewrap: PathBuf,
 }
 

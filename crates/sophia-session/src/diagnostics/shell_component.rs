@@ -40,6 +40,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "stop_failed"
                 | "poll_failed"
                 | "start_failed"
+                | "gpu_grant_revoked"
                 | "start_refused"
                 | "start_backoff"
                 | "catalog_failed"

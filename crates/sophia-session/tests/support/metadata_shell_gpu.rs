@@ -115,10 +115,10 @@ fn policy_shape_must_match_the_declared_mode() {
 fn only_direct_policy_observes_device_replacement() {
     let device = identity(Path::new("/dev/null"));
     let mut denied = ShellGpuLaunchPolicy::new(ShellGpuMode::Denied, None).unwrap();
-    assert!(!denied.replace_device(Some(device.clone())));
+    assert!(!denied.replace_device(Some(&device)));
 
-    let mut direct = ShellGpuLaunchPolicy::new(ShellGpuMode::Direct, Some(device)).unwrap();
-    assert!(!direct.replace_device(direct.device.clone()));
+    let mut direct = ShellGpuLaunchPolicy::new(ShellGpuMode::Direct, Some(device.clone())).unwrap();
+    assert!(!direct.replace_device(Some(&device)));
     assert!(direct.replace_device(None));
     assert!(!direct.replace_device(None));
 }

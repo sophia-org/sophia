@@ -131,11 +131,23 @@ impl ShellGpuLaunchPolicy {
         ))
     }
 
-    pub fn replace_device(&mut self, device: Option<LiveRenderDeviceIdentitySnapshot>) -> bool {
-        if self.mode == ShellGpuMode::Denied || self.device == device {
+    pub fn available(&self) -> bool {
+        self.mode == ShellGpuMode::Denied || self.device.is_some()
+    }
+
+    #[cfg(feature = "experimental-shell-capture")]
+    pub fn capture_device(&self) -> Option<u64> {
+        self.device
+            .as_ref()
+            .filter(|d| d.is_render_node())
+            .map(|d| d.device_number)
+    }
+
+    pub fn replace_device(&mut self, device: Option<&LiveRenderDeviceIdentitySnapshot>) -> bool {
+        if self.mode == ShellGpuMode::Denied || self.device.as_ref() == device {
             return false;
         }
-        self.device = device;
+        self.device = device.cloned();
         true
     }
 }

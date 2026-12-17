@@ -271,7 +271,7 @@ impl LiveMetadataShell {
     /// connection/grant epoch or remains unavailable while no device exists.
     pub(super) fn observe_gpu_device(
         &mut self,
-        device: Option<sophia_backend_live::LiveRenderDeviceIdentitySnapshot>,
+        device: Option<&sophia_backend_live::LiveRenderDeviceIdentitySnapshot>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if !self.gpu.replace_device(device) {
             return Ok(false);

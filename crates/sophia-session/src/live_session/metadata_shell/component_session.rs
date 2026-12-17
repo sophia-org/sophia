@@ -243,14 +243,7 @@ impl ShellComponentSession {
             // Only a role granted the render node may be offered DMA-BUF.
             #[cfg(feature = "experimental-shell-capture")]
             processes
-                .grant_capture_device(
-                    slot,
-                    (selected.gpu == ShellGpuMode::Direct)
-                        .then_some(device.as_ref())
-                        .flatten()
-                        .filter(|device| device.is_render_node())
-                        .map(|device| device.device_number),
-                )
+                .grant_capture_device(slot, plan.gpu.capture_device())
                 .map_err(|error| format!("{error:?}"))?;
             #[cfg(not(feature = "experimental-shell-capture"))]
             let _ = slot;
@@ -407,6 +400,9 @@ impl ShellComponentSession {
             return Err("component attempt still owned".into());
         }
         let plan = self.plans.get(slot).ok_or("unknown component selection")?;
+        if !plan.gpu.available() {
+            return Err("direct shell GPU access has no admitted render device".into());
+        }
         let result = self.processes.start(
             slot,
             |key, socket| {

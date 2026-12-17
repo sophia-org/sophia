@@ -15,6 +15,37 @@ current contained proof? This investigation starts from accepted `caca7e37`.
 No hardware execution, live session, installation, main-tree operation or task
 closure is authorized by this checkpoint.
 
+## Current resumption
+
+On December 17, review of `c67541f09` found that Session followed render
+device changes for the legacy shell and lock provider, but independent
+components kept the identity captured at startup. The working tree now
+closes each affected 9P connection and requests process shutdown on loss or
+replacement. The `gpu_grant_revoked` record identifies the slot and both
+epochs. A missing device suspends retries. Readmission requires a fresh
+grant after frontend acknowledgement and cleanup of the old attempt.
+
+Two device-hidden tests used real 9P endpoints with supplied device,
+authentication and native completion evidence. Removing the stop call left
+one attempt negotiating and another able to serve requests. Both tests
+passed when the call was restored. The old panel could no longer receive
+input, its pinned pixels remained readable and the CPU launcher stayed
+connected. Reusing the render path and device number with a changed inode
+also revoked the panel.
+
+The default workspace suite passed. Session passed 1,115 tests with native
+support and 1,160 with capture enabled, with 73 ignored in each run. The
+first isolation setup omitted the runtime directory and failed three tests.
+The reruns used a private runtime directory. The GPU admission model checked
+89 states and rejected both negative controls. Commands, source hashes and
+logs are in `~/.local/state/t331/t097-admission-kUHrHIcN/`.
+
+The remaining check is a contained run on one candidate that joins direct
+GPU selection and device exclusion to native presentation and retirement.
+The [December 9 GPU run](#authenticated-bar-on-the-selected-amd-render-node-december-9)
+used supplied outcomes. The physical replacement below used a CPU panel.
+Neither establishes how quickly an exiting child releases an open GPU file.
+
 ## Current resumption, December 10 — physical replacement
 
 On crunch, the CPU panel presented candidate 1 on HDMI-A-2 at 1920×1080,

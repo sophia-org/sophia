@@ -133,7 +133,7 @@ macro_rules! service_lock_provider {
     () => {{
         let lock_device = client_render_devices
             .as_ref()
-            .and_then(|devices| devices.shell_gpu_device().ok());
+            .and_then(|devices| devices.shell_gpu_device().ok().cloned());
         if !lock_provider_tried
             && let Some(namespace) = lock_namespace
             && let Some(snapshot) = wm_session.as_ref().and_then(|wm| wm.published_output_snapshot())

@@ -50,6 +50,36 @@ impl ShellComponentSession {
         })
     }
 
+    /// Retire only attempts whose direct grant changed. A missing device
+    /// suspends launches without counting a failure against the slot.
+    pub(crate) fn observe_gpu_device(
+        &mut self,
+        device: Option<&LiveRenderDeviceIdentitySnapshot>,
+    ) -> Result<()> {
+        for slot in 0..self.plans.len() {
+            if !self.plans[slot].gpu.replace_device(device) {
+                continue;
+            }
+            if let Some(key) = self.processes.attempt(slot)
+                && self.processes.phase(key)? != ComponentConnectionPhase::Revoked
+            {
+                self.stop(key)?;
+                crate::session_println!(
+                    "sophia_shell_component schema=1 status=gpu_grant_revoked slot={slot} connection_epoch={} content_grant_epoch={}",
+                    key.grant.connection_epoch,
+                    key.grant.content_grant_epoch,
+                );
+            }
+            #[cfg(feature = "experimental-shell-capture")]
+            {
+                self.capture_wait[slot] = None;
+                self.processes
+                    .grant_capture_device(slot, self.plans[slot].gpu.capture_device())?;
+            }
+        }
+        Ok(())
+    }
+
     /// At most one launch attempt per visit, alternating the first selection.
     /// The caller polls/reaps and settles exact runtime claims before this call.
     /// A denied or not-yet-prepared role does not block its neighbor.
@@ -73,7 +103,8 @@ impl ShellComponentSession {
         let count = self.plans.len();
         for offset in 0..count {
             let slot = (self.start_cursor + offset) % count;
-            if !role_ready(self.plans[slot].selection().role)
+            if !self.plans[slot].gpu.available()
+                || !role_ready(self.plans[slot].selection().role)
                 || self.retry_at[slot].is_some_and(|deadline| now < deadline)
             {
                 continue;

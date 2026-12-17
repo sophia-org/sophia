@@ -82,9 +82,9 @@ impl LiveRenderDeviceCoordinator {
             || !self.losses.is_empty()
     }
 
-    pub(super) fn shell_gpu_device(&self) -> Result<Identity, String> {
+    pub(super) fn shell_gpu_device(&self) -> Result<&Identity, &'static str> {
         if !self.active_available {
-            return Err("the active render device is unavailable".into());
+            return Err("the active render device is unavailable");
         }
         let mut matching = self
             .admitted
@@ -94,9 +94,9 @@ impl LiveRenderDeviceCoordinator {
             .next()
             .ok_or("the active render device is absent from the admitted inventory")?;
         if matching.next().is_some() {
-            return Err("the admitted inventory contains an ambiguous active render device".into());
+            return Err("the admitted inventory contains an ambiguous active render device");
         }
-        Ok(identity.identity.clone())
+        Ok(&identity.identity)
     }
 
     fn with_preparer(

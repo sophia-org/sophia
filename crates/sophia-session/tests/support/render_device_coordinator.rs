@@ -206,7 +206,9 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
     let now = Instant::now();
     let (frontend, commands) = mpsc::sync_channel(1);
     frontend.send(Command::StopAccepting).unwrap();
+    assert_eq!(coordinator.shell_gpu_device(), Ok(&identity(1)));
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
+    assert!(coordinator.shell_gpu_device().is_err());
     let deadline = Instant::now() + Duration::from_secs(2);
     while coordinator.install.is_none() {
         coordinator
@@ -224,6 +226,8 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
                 .acknowledgement
                 .is_none()
     );
+    // An opened replacement is still unavailable until the frontend accepts it.
+    assert!(coordinator.shell_gpu_device().is_err());
     assert!(matches!(commands.try_recv(), Ok(Command::StopAccepting)));
     let mut installed = Vec::new();
     let mut lost = Vec::new();
@@ -249,6 +253,7 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
         .poll(retry, FrontendService::new(&frontend))
         .unwrap();
     assert!(coordinator.dirty && commands.try_recv().is_err());
+    assert!(coordinator.shell_gpu_device().is_err());
     drive_until(
         &mut coordinator,
         retry + RETRY,
@@ -259,6 +264,7 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
         &mut lost,
     );
     assert_eq!(installed, [generation]);
+    assert_eq!(coordinator.shell_gpu_device(), Ok(&identity(2)));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 

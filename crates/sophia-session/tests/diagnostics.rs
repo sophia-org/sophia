@@ -906,6 +906,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_component schema=1 status=negotiated slot=1 role=application_launcher connection_epoch=2 content_grant_epoch=2 revision=7 gpu_mode=denied gpu_grant_epoch=0 device_major=0 device_minor=0",
         "sophia_shell_components_shutdown schema=1 status=quiescent",
         "sophia_shell_component schema=1 status=service_failed slot=1",
+        "sophia_shell_component schema=1 status=gpu_grant_revoked slot=0 connection_epoch=1 content_grant_epoch=1",
         "sophia_shell_component schema=1 status=process_retired slot=1 connection_epoch=2 content_grant_epoch=2 endpoint_released=true",
         "sophia_shell_component schema=1 status=process_failed slot=1 connection_epoch=2 content_grant_epoch=2",
         "sophia_shell_component_catalog schema=1 status=built generation=1 entries=12",

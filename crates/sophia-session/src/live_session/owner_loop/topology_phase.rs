@@ -63,12 +63,12 @@
             }
         }
         devices.poll(now, frontend_service_sender)?;
+        // Loss revokes immediately. Replacement waits for frontend acknowledgement.
         if let Some(shell) = metadata_shell.as_mut() {
-            // Only the coordinator's fully admitted active identity may replace
-            // the shell grant. An unavailable identity revokes immediately;
-            // replacement waits for the existing frontend acknowledgement.
-            let admitted = devices.shell_gpu_device().ok();
-            let _ = shell.observe_gpu_device(admitted)?;
+            shell.observe_gpu_device(devices.shell_gpu_device().ok())?;
+        }
+        if let Some(components) = shell_components.as_mut() {
+            components.observe_gpu_device(devices.shell_gpu_device().ok())?;
         }
         if now >= render_inventory_service_at {
             render_inventory_service_at = now + Duration::from_millis(250);

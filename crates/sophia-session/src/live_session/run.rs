@@ -423,7 +423,7 @@ pub(crate) fn run_persistent_xterm_session(
                     client_render_devices
                         .as_ref()
                         .ok_or("direct shell GPU access requires native client rendering")?
-                        .shell_gpu_device()?,
+                        .shell_gpu_device()?.clone(),
                 ),
             };
             if config.factotum.is_none() {
