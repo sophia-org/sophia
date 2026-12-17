@@ -36,6 +36,28 @@ fn dispatch_cursor_request(
                 Err(crate::XAnimCursorError::OverBudget) => error(XErrorCode::BadAlloc, cid, minor),
             }
         }
+        // Recorded by the connection once this answers nothing; here only
+        // the refusals.
+        XWireRequest::Xfixes(crate::XFixesRequest::XfixesSelectCursorInput { window, event_mask }) => {
+            let minor = crate::X_XFIXES_SELECT_CURSOR_INPUT_MINOR_OPCODE;
+            if event_mask & !1 != 0 {
+                error(XErrorCode::BadValue, event_mask, minor)
+            } else if let Err(refusal) = validate_window_or_root_access(runtime, context.namespace, window) {
+                XDispatchResult {
+                    response: None,
+                    outputs: vec![XClientOutput::Error(x_error_from_runtime(
+                        refusal,
+                        context.sequence,
+                        context.major_opcode,
+                        u16::from(minor),
+                        u32::try_from(window.local.raw()).unwrap_or(0),
+                    ))],
+                    metadata_candidates: Vec::new(),
+                }
+            } else {
+                done()
+            }
+        }
         XWireRequest::Xfixes(crate::XFixesRequest::XfixesGetCursorImage) => {
             let (x, y) = runtime.pointer_query_position(context.namespace).unwrap_or((0, 0));
             let cursor = runtime

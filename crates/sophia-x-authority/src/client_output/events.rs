@@ -523,6 +523,25 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             put_u32(byte_order, &mut out[16..20], time);
             put_u32(byte_order, &mut out[20..24], selection_time);
         }
+        XClientEvent::XfixesCursorNotify {
+            sequence,
+            window,
+            serial,
+            time,
+            name,
+        } => {
+            write_event_header(
+                byte_order,
+                &mut out,
+                crate::X_XFIXES_FIRST_EVENT + crate::X_XFIXES_CURSOR_NOTIFY_SUBEVENT,
+                0,
+                sequence,
+            );
+            put_resource(byte_order, &mut out[4..8], window);
+            put_u32(byte_order, &mut out[8..12], serial);
+            put_u32(byte_order, &mut out[12..16], time);
+            put_u32(byte_order, &mut out[16..20], name);
+        }
         XClientEvent::ClientMessage { sequence, bytes, .. } => {
             out = bytes.to_vec();
             put_u16(byte_order, &mut out[2..4], sequence);

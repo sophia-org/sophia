@@ -300,3 +300,66 @@ fn cursor_image_is_the_cursor_under_the_pointer_as_argb_words() {
         }
     }
 }
+
+fn xfixes_select_cursor_input_request(order: XByteOrder, window: u32, mask: u32) -> Vec<u8> {
+    let mut out = vec![X_XFIXES_MAJOR_OPCODE, X_XFIXES_SELECT_CURSOR_INPUT_MINOR_OPCODE];
+    push_u16(&mut out, order, 3);
+    push_u32(&mut out, order, window);
+    push_u32(&mut out, order, mask);
+    out
+}
+
+/// x0vncserver selects cursor input on the root (t353). The request's own
+/// refusals are here; who is told, and when, is the connection's.
+#[test]
+fn select_cursor_input_refuses_unknown_bits_and_windows() {
+    let minor = u16::from(X_XFIXES_SELECT_CURSOR_INPUT_MINOR_OPCODE);
+    let mut fixture = RenderFixture::new();
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let bytes = xfixes_select_cursor_input_request(order, X_SETUP_DEFAULT_ROOT, 1);
+        assert!(
+            matches!(
+                decode_x11_core_request(context(RenderFixture::NS, 992, order), &bytes),
+                Ok(XWireRequest::Xfixes(XFixesRequest::XfixesSelectCursorInput { window, event_mask: 1 }))
+                    if window == XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1)
+            ),
+            "{order:?}"
+        );
+    }
+    let accepted = fixture.send(&xfixes_select_cursor_input_request(RenderFixture::ORDER, X_SETUP_DEFAULT_ROOT, 1));
+    assert!(accepted.outputs.is_empty(), "{:?}", accepted.outputs);
+    let stopped = fixture.send(&xfixes_select_cursor_input_request(RenderFixture::ORDER, X_SETUP_DEFAULT_ROOT, 0));
+    assert!(stopped.outputs.is_empty(), "a zero mask stops watching");
+    let result = fixture.send(&xfixes_select_cursor_input_request(RenderFixture::ORDER, X_SETUP_DEFAULT_ROOT, 2));
+    assert_eq!(error_resource(&result), Some((XErrorCode::BadValue, 2, minor)));
+    let result = fixture.send(&xfixes_select_cursor_input_request(RenderFixture::ORDER, 0x0020_01fd, 1));
+    assert_eq!(error_resource(&result), Some((XErrorCode::BadWindow, 0x0020_01fd, minor)));
+}
+
+/// CursorNotify on the wire: XFIXES first event + 1, subtype DisplayCursor.
+#[test]
+fn cursor_notify_encodes_window_serial_time_and_name() {
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        let bytes = encode_x_client_event(
+            order,
+            XClientEvent::XfixesCursorNotify {
+                sequence: 9,
+                window: XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1),
+                serial: 0x0102_0304,
+                time: 0x0506_0708,
+                name: 0x0909,
+            },
+        );
+        let u32_at = |at: usize| match order {
+            XByteOrder::LittleEndian => u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()),
+            XByteOrder::BigEndian => u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()),
+        };
+        assert_eq!(bytes.len(), 32, "{order:?}");
+        assert_eq!((bytes[0], bytes[1]), (X_XFIXES_FIRST_EVENT + 1, 0), "{order:?}");
+        assert_eq!(
+            [u32_at(4), u32_at(8), u32_at(12), u32_at(16)],
+            [X_SETUP_DEFAULT_ROOT, 0x0102_0304, 0x0506_0708, 0x0909],
+            "{order:?}"
+        );
+    }
+}

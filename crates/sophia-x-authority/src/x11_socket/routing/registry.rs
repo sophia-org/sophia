@@ -44,6 +44,7 @@ struct XServerFrontendRouteRegistry {
     /// selection through different windows, so the window is part of the key
     /// rather than a value that the next subscription overwrites.
     xfixes_selection_subscriptions: XFixesSelectionSubscriptions,
+    xfixes_cursor_subscriptions: XFixesCursorSubscriptions,
     present_subscriptions:
         Arc<Mutex<BTreeMap<(AuthorityClientId, XResourceId), XPresentSubscription>>>,
     pending_presentations: Arc<XPendingPresentRegistry>,

@@ -364,6 +364,15 @@ pub enum XClientEvent {
         time: XTimestamp,
         selection_time: XTimestamp,
     },
+    /// XFIXES `CursorNotify` (DisplayCursor): the shown cursor changed. Serial
+    /// and name are what `GetCursorImage` and `GetCursorName` answer.
+    XfixesCursorNotify {
+        sequence: u16,
+        window: XResourceId,
+        serial: u32,
+        time: XTimestamp,
+        name: u32,
+    },
     /// `ShapeNotify`: one of a window's shapes changed.
     ///
     /// `shaped` reports whether the kind is set at all, not whether the

@@ -99,8 +99,15 @@ The work is in two phases.
   `sophia x-authority-cursor-capture-smoke` (ffmpeg `x11grab -draw_mouse 1`),
   which asked for it on every frame and got `BadImplementation` before; kept
   at `~/.local/state/sophia-x11-gaps/ws1-cursor-capture/`.
-- `GetCursorImageAndName`, and `SelectCursorInput` with CursorNotify: still
-  waiting for a client trace.
+- `SelectCursorInput` with CursorNotify: landed. The trace is x0vncserver,
+  which selected it on the root and got `BadImplementation`. The same trace
+  also shows XKB `GetKbdByName` refused (t355) and an `OpenFont` `BadName`
+  for a font Sophia does not carry.
+- `GetCursorImageAndName`: still waiting for a client trace.
+- `HideCursor`/`ShowCursor` and `AddTraps`: of the installed binaries, only
+  window managers (xfwm4, mutter, kwin) call the first, and only x11perf
+  calls the second. Neither is a client Sophia admits, so both stay
+  `BadImplementation`.
 
 **Known limit until Phase B: an animated cursor shows only frame 0.** The
 frames and their delays are kept, but nothing advances them, so a busy cursor

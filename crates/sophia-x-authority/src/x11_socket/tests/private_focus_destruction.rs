@@ -694,3 +694,94 @@ fn the_pointer_cursor_is_answered_once_per_change_and_never_stale_under_a_grab()
 fn runtime_of(fixture: &Fixture) -> &Mutex<XAuthorityRuntime> {
     &fixture.state.runtime
 }
+
+/// XFIXES CursorNotify follows the cursor the Session is told to show
+/// (t353): once per change of cursor, to the watchers of the namespace whose
+/// window shows it, carrying the serial GetCursorImage reports and the name
+/// SetCursorName gave. A retired client hears nothing more.
+#[test]
+fn cursor_watchers_hear_each_change_of_the_shown_cursor_in_their_namespace() {
+    let fixture = destruction_fixture();
+    let registry = &fixture.private.broker.registry;
+    let runtime = &fixture.state.runtime;
+    let ns = namespace();
+    let root = XResourceId::new(u64::from(crate::X_SETUP_DEFAULT_ROOT), 1);
+    let top = XResourceId::new(0x200280, 1);
+    let surface = SurfaceId::new(0x280, 1);
+    {
+        let mut runtime = runtime.lock().unwrap();
+        let response = runtime.apply(crate::XAuthorityRequestPacket {
+            transaction: TransactionId::from_raw(813),
+            namespace: ns,
+            kind: crate::XAuthorityRequestKind::CreateWindow {
+                window: top,
+                surface,
+                geometry: Rect { x: 0, y: 0, width: 100, height: 100 },
+                constraints: sophia_protocol::SurfaceConstraints { min_size: None, max_size: None },
+                generation: 1,
+            },
+        });
+        assert_eq!(response.outcome, crate::XAuthorityResponseOutcome::Accepted);
+        runtime.set_window_parent(ns, top, root).unwrap();
+    }
+    map_focus_test_window(runtime_of(&fixture), top);
+    registry.register_surface(client(), ns, surface, top).unwrap();
+    let (hand, plain) = (XResourceId::new(0x200283, 1), XResourceId::new(0x200284, 1));
+    {
+        let mut runtime = runtime.lock().unwrap();
+        let font = XResourceId::new(0x200282, 1);
+        runtime.open_named_font(ns, font, "cursor", 1).unwrap();
+        runtime.create_glyph_cursor(ns, hand, (font, Some(font)), (60, 61), 1).unwrap();
+        runtime.create_cursor(ns, plain, 1).unwrap();
+        runtime.cursor_object(ns, hand).unwrap().set_name(77, "hand2".to_owned());
+    }
+    let watcher = AuthorityClientId::from_raw(91);
+    let stranger = AuthorityClientId::from_raw(92);
+    let (_watch, watch_channels) = registry.register_client(watcher).unwrap();
+    let (_stranger, stranger_channels) = registry.register_client(stranger).unwrap();
+    registry.select_xfixes_cursor_input(watcher, ns, root, 1).unwrap();
+    registry.select_xfixes_cursor_input(stranger, NamespaceId::from_raw(4242), root, 1).unwrap();
+
+    let at = sophia_protocol::RoutedInputRequest {
+        serial: 1,
+        seat: sophia_protocol::SeatId::from_raw(1),
+        device: sophia_protocol::DeviceId::from_raw(1),
+        time_msec: 0,
+        target_surface: surface,
+        global_position: sophia_protocol::Point { x: 10.0, y: 10.0 },
+        local_position: sophia_protocol::Point { x: 10.0, y: 10.0 },
+        kind: sophia_protocol::InputEventKind::PointerMotion,
+    };
+    let show = |cursor: XResourceId| {
+        runtime.lock().unwrap().set_window_cursor(ns, top, u32::try_from(cursor.local.raw()).unwrap()).unwrap();
+        registry.mark_pointer_cursor_dirty();
+        registry.resolve_pointer_cursor(runtime).unwrap()
+    };
+    let serial = |cursor: XResourceId| runtime.lock().unwrap().cursor_object(ns, cursor).unwrap().identity().raw() as u32;
+
+    // A context with no cursor anywhere shows the Session's own: no notify.
+    registry.set_pointer_cursor_context(&at, 1).unwrap();
+    assert!(registry.resolve_pointer_cursor(runtime).unwrap().is_some());
+    assert!(watch_channels.protocol.try_recv().is_err());
+
+    assert!(show(hand).is_some());
+    assert!(matches!(
+        watch_channels.protocol.try_recv().unwrap(),
+        crate::XClientEvent::XfixesCursorNotify { window, serial: s, name: 77, .. }
+            if window == root && s == serial(hand)
+    ));
+    registry.mark_pointer_cursor_dirty();
+    assert!(registry.resolve_pointer_cursor(runtime).unwrap().is_none());
+    assert!(watch_channels.protocol.try_recv().is_err(), "the same cursor is not a change");
+
+    assert!(show(plain).is_some());
+    assert!(matches!(
+        watch_channels.protocol.try_recv().unwrap(),
+        crate::XClientEvent::XfixesCursorNotify { serial: s, name: 0, .. } if s == serial(plain)
+    ));
+    assert!(stranger_channels.protocol.try_recv().is_err(), "another namespace's watcher is never told");
+
+    registry.remove_xfixes_selection_client(watcher).unwrap();
+    assert!(show(hand).is_some());
+    assert!(watch_channels.protocol.try_recv().is_err(), "a retired client hears nothing more");
+}

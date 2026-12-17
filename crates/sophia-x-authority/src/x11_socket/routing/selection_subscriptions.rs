@@ -108,6 +108,11 @@ impl XServerFrontendRouteRegistry {
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .retain(|(candidate, _, _), _| *candidate != client);
+        // Cursor watchers retire with the same client.
+        self.xfixes_cursor_subscriptions
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .retain(|(candidate, _), _| *candidate != client);
         Ok(())
     }
 
@@ -119,6 +124,11 @@ impl XServerFrontendRouteRegistry {
             .lock()
             .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
             .retain(|(_, candidate, _), _| *candidate != window);
+        // And with the same window.
+        self.xfixes_cursor_subscriptions
+            .lock()
+            .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+            .retain(|(_, candidate), _| *candidate != window);
         Ok(())
     }
 }

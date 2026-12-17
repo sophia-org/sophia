@@ -683,8 +683,10 @@ explicit and evidence-driven:
   exit, and clean native teardown.
 - XFixes selection notifications are delivered (t063). Complete
   client-selected cursor-image presentation is not yet a general contract:
-  RENDER animated cursors and XFixes cursor names are served (t353), and an
-  animated cursor shows its first frame; frames do not yet advance.
+  RENDER animated cursors, XFixes cursor names, `GetCursorImage` and
+  `SelectCursorInput` with CursorNotify are served (t353). An animated cursor
+  shows its first frame; frames do not yet advance. CursorNotify goes only to
+  watchers in the namespace whose window shows the new cursor.
 - Large selection transfers through `INCR` and full Xdnd execution remain
   deferred behind the bounded clipboard reference flow.
 - Render is advertised at 0.10; the requests within it that are not
