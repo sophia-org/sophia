@@ -953,11 +953,15 @@ selection arguments are refused;
 ambient `SOPHIA_SHELL_CONFIG` is not inherited by explicitly selected components.
 
 If Session cannot admit a render device at startup, it skips components
-that request direct GPU access. If an admitted device later disappears or
-changes identity, Session revokes each affected component's connection and
-requests process shutdown. CPU-only components keep their connections.
-After the frontend accepts a replacement, each affected component must
-launch under a fresh grant, even if the device path is unchanged.
+that request direct GPU access. If Session skips the bar, it leaves frame
+transactions disabled. CPU-only components can still start.
+
+If an admitted device disappears or changes identity, Session revokes each
+affected component's connection and requests process shutdown. CPU-only
+components keep their connections. A device that disappears during frontend
+installation needs a fresh installation even if it returns under the same
+identity before the frontend replies. Once the frontend accepts a replacement,
+each affected component must launch under a fresh grant.
 
 The executable paths and private configuration belong to the selected clients.
 Sophia validates the declared roles, capabilities and authority grants; it does

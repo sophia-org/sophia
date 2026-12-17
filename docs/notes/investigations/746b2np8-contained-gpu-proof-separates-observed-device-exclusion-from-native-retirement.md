@@ -17,13 +17,46 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+The [startup and replacement tests](#startup-and-replacement-december-17)
+cover a refused direct bar and a device that disappears and returns
+before the frontend acknowledges installation.
+
 The [offline replay](#proof-preflight-december-17) verifies the two
 existing observations separately. The next run must follow the same
 authenticated child and grant from device admission through native release.
 
+## Startup and replacement, December 17
+
+At `6eb96e5bf` Session removed a direct bar when it could not admit
+a GPU, then tried to enable frame transactions on the remaining CPU
+launcher. That error aborted startup. At `b6ca03f6d` the frame option
+applies only if the bar survives admission. The parser still checks the
+original selection. The [preparation test](../../../crates/sophia-session/tests/support/component_desktop_preparation.rs)
+sets the frame option directly in a readback build. Only the launcher endpoint exists
+and neither component has a process or grant.
+
+The [coordinator test](../../../crates/sophia-session/tests/support/render_device_coordinator.rs)
+held the frontend reply for generation 2, removed its device and returned
+the same identity. The old coordinator exposed the device on that reply.
+At `aaa355ed2` Session remembers the loss, accounts for the late install,
+revokes generation 2 and waits for generation 3. Adding a different device
+while the original stays present still admits generation 2.
+
+These checks use supplied inventories and frontend replies. See
+`~/.local/state/t331/t097-frame-refusal-bIUb1zru/` on crunch for the
+two failing cases in `before.log` and `before-return.log` and the
+coordinator results in `combined.log`. The all-feature Session suite
+passed, with 1,277 library tests passed and 75 ignored. The default
+workspace suite, layout, formatting and strict Session Clippy checks
+passed too. The GPU and component admission models and their negative
+controls passed. The coordinator tests cover the order of device
+observations and acknowledgements that the models omit.
+
+## Component revocation, December 17
+
 On December 17, review of `c67541f09` found that Session followed render
 device changes for the legacy shell and lock provider, but independent
-components kept the identity captured at startup. The working tree now
+components kept the identity captured at startup. Session now
 closes each affected 9P connection and requests process shutdown on loss or
 replacement. The `gpu_grant_revoked` record identifies the slot and both
 epochs. A missing device suspends retries. Readmission requires a fresh
