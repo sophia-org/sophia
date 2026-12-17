@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[control repeatability diagnostic](#control-repeatability-december-16).
+[placement diagnostic](#placement-diagnostic-december-16).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -23,10 +23,11 @@ PID requires live pidfs identity on both sockets.
 Keep the socket default. The [owner and guest checks](#panel-checks-on-the-imported-sdks-december-16)
 passed. The [idle comparison](#idle-physical-results-december-16) passed combined CPU, both
 latency checks and the per-arm ceiling. Neither process separately
-cleared the registered 1% bound. The control-only launcher on crunch
-is `~/.local/state/t331/t351-aa-g5w6in3y/start`. It passed preflight.
-Check for an attempt before use. Review the receipts and sampler
-effect separately before planning another comparison. Preserve the
+cleared the registered 1% bound. The [control results](#control-results-december-16)
+show wide variation and a cost to extra sampling. Keep those probes
+out of qualification. The next control-only launcher on crunch is
+`~/.local/state/t331/t351-p-y29bdpmk/start`. Check for an attempt
+before use. Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
 (324.80 µs combined). Require all twelve pairs, the 128-shade proofs
@@ -2178,13 +2179,88 @@ are snapshots, system load includes the test, and worker threads can
 run elsewhere. Keep scheduler statistics, affinity and power policy
 unchanged. Treat any associations as exploratory.
 
-On crunch use SSH from the greeter with both panels connected.
-Run `~/.local/state/t331/t351-aa-g5w6in3y/start` once and keep local
-input idle through cleanup (about 28 minutes). The unprivileged
+The single-use run on crunch in `~/.local/state/t331/t351-aa-g5w6in3y/`
+is complete. The unprivileged
 preflight verified 24 plans and 437 pins without starting a session.
 See `~/.local/state/t331/t351-aa-prep-b4P7akaO/` for the checksums,
 probe smoke test and replay. All twelve archived control costs
 reproduced. Coverage tests used archived plane times with synthetic
 counters. Input checks classified all 28 launches from the earlier
-contaminated campaign. No physical repeatability result yet.
-Keep the diagnostic out of qualification and retain all attempts.
+contaminated campaign.
+
+## Control results December 16
+
+All 24 launches used the qualified control. Replay verified 437
+input pins, 672 checkpoint entries, one boot, idle input, consecutive
+refreshes, predecessor releases and clean teardown. Each launch
+measured 2,000 intervals. Means and pair gaps are in µs/frame.
+
+| Process | Ordinary mean | Sampled mean | Ordinary median absolute gap | Sampled median absolute gap | Sampled minus ordinary, 95% interval |
+|---|---:|---:|---:|---:|---:|
+| Session | 278.387 | 285.655 | 9.798 | 7.215 | +7.268 [−2.280, 16.816] |
+| Producer | 47.572 | 50.266 | 4.347 | 3.746 | +2.694 [−1.805, 7.194] |
+| Combined | 325.959 | 335.921 | 12.797 | 11.114 | +9.962 [0.695, 19.230] |
+
+The combined change was positive in all six blocks. It averaged
+4.46 with the ordinary pair first and 15.46 with that pair last.
+The reader itself spent 10.397 µs/frame inside probes. Its CPU is
+outside both process clocks. Subtracting it would understate the
+workload cost. Only sampled arm `d4` exceeded 350. Its combined
+CPU was 354.03 (297.43 plus 56.60), with a lower sampling bound
+of 353.90. Keep that arm and omit the extra probes from future timing.
+
+For ordinary pairs the median launch separation was 67.82 s.
+The standard deviations of second minus first were 6.89, 7.80
+and 6.66 µs/frame in table order. The second launch used 11.25
+less combined CPU on average. Five of six combined gaps were
+negative. Keep launch order visible. Process clock bracket half
+widths were at most 0.164 combined. All 24 traces recorded 1,800
+native wakes and zero deadline wakes over six complete five-second
+windows each.
+
+In all 940 measured snapshots the leaders shared an L3 cache.
+They occupied sibling threads of one core in 34 snapshots. Across
+six sampled pairs the correlation of combined CPU changes with
+Session clock readings was −0.79 and with producer readings −0.67.
+System busy time ranged from 0.308% to 0.353%. Arm `d4` had the
+lowest producer clock reading on average and the most involuntary
+Session leader switches. These few snapshots per second cannot
+identify a cause. The ordinary launches have no placement history.
+
+See `~/.local/state/t331/t351-aa-review-NUeFF1tD/` on crunch.
+`verify.log` records each pair and the independent block intervals.
+`variance.log`, `windows.log` and `sources.log` cover the associations,
+250-frame windows and owner counts. `receipts.sha256` identifies
+the inputs to replay. Keep these observations out of qualification.
+
+## Placement diagnostic December 16
+
+Test whether restricting placement makes consecutive costs more
+repeatable. Use six fresh pairs of the same qualified binaries
+without the extra probes. Keep the ordinary timing and custody
+checks. Limit the test runner and its Session descendants to logical
+CPUs 8–14, with the synthetic producer launched on CPU 15. These
+are distinct physical cores sharing the L3 cache where both leaders
+were seen in 920 of 940 snapshots. No cores are reserved. Leave
+the host power policy and existing processes alone. Check the
+topology at preflight and both leader masks during identity checks.
+This changes the runner's placement too, so any improvement would
+apply to the whole arrangement.
+
+Compare the median absolute gap, signed mean, standard deviation
+and root mean square gap with the six ordinary pairs above. Their
+root mean square gaps were 10.63, 7.61 and 12.79 µs/frame. Include
+the signed mean because a consistent order effect can leave the
+standard deviation small. Use the [precision figures](#control-repeatability-december-16)
+for planning only. Flag every arm above 350. The runs are separated
+in time. They cannot establish a causal gain or qualify an ordinary
+desktop. Retain the [registered comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+with fresh pairs, original limits and separate shade proofs.
+
+On crunch leave both panels connected at the greeter. From SSH run
+`~/.local/state/t331/t351-p-y29bdpmk/start` once. Keep input idle
+through cleanup (about 14 minutes). Preflight verified 12 plans
+and 270 pins. The tests checked child process masks and rejected
+wrong masks and stale process identities. Replay reproduced all
+twelve ordinary costs. See `~/.local/state/t331/t351-placement-prep-1izFWnIw/`.
+Physical placement results are pending.
