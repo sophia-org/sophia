@@ -48,6 +48,7 @@ struct PendingInstall {
     ticket: u64,
     prepared: PreparedBundle,
     acknowledgement: Option<Acknowledgement>,
+    lost: bool,
 }
 
 /// Device preparation and frontend acknowledgement have separate bounded stages.
@@ -164,6 +165,11 @@ impl LiveRenderDeviceCoordinator {
         self.desired = identities.to_vec();
         self.dirty = true;
         self.retry_at = now;
+        // A return under the same identity cannot revive the generation
+        // already sent to the frontend. Still collect its acknowledgement.
+        if let Some(install) = &mut self.install {
+            install.lost |= !identities.contains(&install.prepared.identity);
+        }
         if self.active_available && !self.desired.contains(&self.active_identity) {
             self.active_available = false;
             self.losses.entry(self.active_generation).or_insert(None);
@@ -205,6 +211,7 @@ impl LiveRenderDeviceCoordinator {
                                         ticket,
                                         prepared,
                                         acknowledgement: None,
+                                        lost: false,
                                     })
                                 }
                                 Ok(None) => self.dirty = false,
@@ -326,7 +333,8 @@ impl LiveRenderDeviceCoordinator {
                 Ok(Ok(())) => {
                     self.active_generation = install.prepared.bundle.generation();
                     self.active_identity = install.prepared.identity;
-                    self.active_available = self.desired.contains(&self.active_identity);
+                    self.active_available =
+                        !install.lost && self.desired.contains(&self.active_identity);
                     self.dirty = install.ticket != self.ticket || !self.active_available;
                     if !self.active_available {
                         self.losses.entry(self.active_generation).or_insert(None);

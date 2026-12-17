@@ -268,16 +268,17 @@ fn queue_and_bundle_capacity_preserve_the_prepared_candidate_for_retry() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
-    let mut coordinator = coordinator(prepared);
-    let now = Instant::now();
-    let (frontend, commands) = mpsc::sync_channel(4);
+fn hold_install(
+    coordinator: &mut LiveRenderDeviceCoordinator,
+    now: Instant,
+    frontend: &SyncSender<Command>,
+    commands: &Receiver<Command>,
+) -> SyncSender<Result<(), BundleError>> {
     coordinator.observe_inventory(&[identity(2)], now).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    let acknowledgement = loop {
+    loop {
         coordinator
-            .poll(now, FrontendService::new(&frontend))
+            .poll(now, FrontendService::new(frontend))
             .unwrap();
         match commands.try_recv() {
             Ok(Command::MarkDeviceGenerationUnavailable {
@@ -294,7 +295,15 @@ fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
             _ => panic!("unexpected command"),
         }
         assert!(Instant::now() < deadline);
-    };
+    }
+}
+
+#[test]
+fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
+    let mut coordinator = coordinator(prepared);
+    let now = Instant::now();
+    let (frontend, commands) = mpsc::sync_channel(4);
+    let acknowledgement = hold_install(&mut coordinator, now, &frontend, &commands);
     coordinator.observe_inventory(&[identity(3)], now).unwrap();
     acknowledgement.send(Ok(())).unwrap();
     coordinator
@@ -315,6 +324,53 @@ fn an_install_acknowledgement_after_device_loss_is_accounted_and_revoked() {
         }
         _ => panic!("installed but overtaken generation must be revoked"),
     }
+}
+
+#[test]
+fn a_returning_device_requires_a_fresh_install_even_when_its_identity_matches() {
+    let mut coordinator = coordinator(prepared);
+    let now = Instant::now();
+    let (frontend, commands) = mpsc::sync_channel(4);
+    let acknowledgement = hold_install(&mut coordinator, now, &frontend, &commands);
+    coordinator.observe_inventory(&[], now).unwrap();
+    coordinator.observe_inventory(&[identity(2)], now).unwrap();
+    acknowledgement.send(Ok(())).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
+    assert!(coordinator.shell_gpu_device().is_err());
+
+    let mut installed = Vec::new();
+    let mut lost = Vec::new();
+    drive_until(
+        &mut coordinator,
+        now,
+        &frontend,
+        &commands,
+        |state| !state.owner_work_pending(),
+        &mut installed,
+        &mut lost,
+    );
+    assert_eq!(lost, [2]);
+    assert_eq!(installed, [3]);
+    assert_eq!(coordinator.shell_gpu_device(), Ok(&identity(2)));
+}
+
+#[test]
+fn adding_a_neighbor_during_install_keeps_the_acknowledged_device() {
+    let mut coordinator = coordinator(prepared);
+    let now = Instant::now();
+    let (frontend, commands) = mpsc::sync_channel(4);
+    let acknowledgement = hold_install(&mut coordinator, now, &frontend, &commands);
+    coordinator
+        .observe_inventory(&[identity(2), identity(3)], now)
+        .unwrap();
+    acknowledgement.send(Ok(())).unwrap();
+    coordinator
+        .poll(now, FrontendService::new(&frontend))
+        .unwrap();
+    assert_eq!(coordinator.shell_gpu_device(), Ok(&identity(2)));
+    assert!(coordinator.losses.is_empty());
 }
 
 #[test]
