@@ -11,7 +11,7 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport` at the
-[Session comparison](#session-without-an-observer-december-16).
+[armed notification trial](#armed-notification-trial-december-17).
 The [t350 exit](#transport-teardown-december-16) covers 36 cases per SDK.
 Sophia `b190e9e99` imports Rust `7de7dd0` and C `6083023`.
 Both passed the separate pre-import and post-import comparisons.
@@ -39,10 +39,13 @@ frame after a switch still carries work from the previous path.
 Six separate guest pairs did not establish a producer or combined
 saving. Keep the patch outside the SDKs. With no observer connected,
 the feature added no identifiable recurring panel work. Both builds
-showed [extra panel wakeups](#extra-panel-wakeups). Next test whether
-the server can drain a late notification only when it previously
-armed the socket. Avoid an extra read for work queued before arming.
-Keep all custody checks, the timeout and the existing caller.
+showed [extra panel wakeups](#extra-panel-wakeups). Remembering the
+armed socket removed the fourth image check in two guest traces
+without a read for prequeued work. Six guest pairs showed no clear
+CPU saving. Keep the server unchanged. Next identify the two
+producer sends and intervening empty read by descriptor and request.
+Check whether both publications are ready together. Preserve fresh
+custody checks, wait and credit rules, timeouts and the caller.
 Preserve the
 [qualified panel baseline](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#immediate-critical-path-for-the-compositor-gap)
 of 276.51 compositor plus 48.29 producer µs per frame with history off
@@ -2957,3 +2960,75 @@ for the two boot orders. `late.log`, `bell.patch`, `trialTests.log`,
 reproduction, trial and original-server repeat. The temporary
 worktree was removed. `SHA256SUMS` covers 317 files. All ten
 physical and observer input hashes matched the original manifests.
+
+## Armed notification trial December 17
+
+The server can select the socket while the queue is empty, then
+select the local eventfd after the peer publishes. In a detached
+checkout of `aeefa4e34`, remember the socket selection per mapped
+connection until the next ready service. Use the existing nonblocking
+drain then. Leave the caller, validation and custody checks intact.
+The regression test failed on the original server. With the patch,
+the ordinary armed request and the late request each consumed one
+byte. A request queued before arming made no receive. A hint that
+arrives after the drain could still cause another wake.
+
+The default and ring-enabled 9P tests passed. The latter reported
+180 passes including the child. The separate external C metadata test
+passed too. Formatting and strict 9P Clippy passed after formatting
+the new assertion. Independent observer tests covered revocation and
+isolation. Both pinned SDK peers selected the ring with the patched
+experimental host and the socket on fresh connections to the rollback
+host.
+
+Build two ordinary release executables with experimental observer
+support. All 248 Cargo artifact profiles and feature sets matched.
+Keep the journal-fixed producer `ff5de9e9` and omit observer traffic.
+In two instrumented virtual display boots the main thread read two
+notification bytes after the first empty image check in every measured
+interval. Of 4,000 intervals, 3,972 had three empty image checks and
+24 empty polls. The other 28 had two and 19. None had four checks.
+The [previous traces](#extra-panel-wakeups) had 221 such intervals
+in 8,000 across both feature settings.
+
+For timing remove the main thread trace and snapshots. Keep the usual
+producer trace and guest CPU sampler. Use six fresh pairs, alternating
+launch order, with 120 warmups and 2,000 measured intervals per boot.
+The intervals below are two-sided 95% Student intervals over six
+paired differences, in µs per frame for CPU and µs for latency.
+
+| Guest metric | Original `85e0580b` | Trial `98ab69c3` | Trial minus original |
+| --- | ---: | ---: | ---: |
+| Session CPU | 378.58 | 377.26 | −1.32 [−8.11, +5.46] |
+| Main thread CPU | 319.64 | 316.94 | −2.70 [−8.89, +3.49] |
+| Producer CPU | 55.33 | 54.54 | −0.79 [−5.01, +3.44] |
+| Combined CPU | 433.91 | 431.80 | −2.11 [−8.75, +4.54] |
+| Terminal p99 | 16740.83 | 16724.83 | −16.00 [−58.12, +26.12] |
+| Fill p99 | 16561.67 | 16560.67 | −1.00 [−3.48, +1.48] |
+
+All 14 boots passed the producer work budget and joined 2,120
+presentations and 2,119 predecessor releases apiece with no missed
+refresh. The negative control failed as expected. Both guest latency
+upper limits were below 50 µs. The trial needed negative upper limits
+for owner and combined CPU to warrant further testing. Neither cleared
+zero. Keep the patch in evidence. No physical arm was added.
+
+In these 14 boots and the previous four instrumented controls, all
+36,000 measured producer intervals had two one-byte sends separated
+by one receive returning `EAGAIN`. The median gap between send returns
+was 3–4 µs per boot. In all six boots tracing both sides, Session made
+one two-byte receive per interval. Return values alone cannot identify
+the descriptors, establish which requests were pending together or
+justify suppressing a wake. Trace those operations before changing
+either SDK. Check split arrivals, partial credit and rearming.
+
+On crunch see `~/.local/state/t331/t351-armed-PA7nrOOV/`. The original
+physical control binary was missing. Recreate its checkout at
+`~/dev/sophia-cursor-turn` from signed `1c0dd2060` and rebuild with
+the archived profile and wrapper. The result matched `36177039`
+byte for byte by SHA-256. Keep this checkout for qualification.
+`restore.log` and `audit.log` verify all ten physical and observer
+inputs. See `armed.patch`, `red.log`, `green.log`, `traced.log` and
+`sdkcheck.log` for the trial. See `design.txt`, `profiles.log`,
+`diagnosticCheck.log`, `wholeResults.log` and `sends.log` for the
+comparisons. Removed both trial checkouts. `SHA256SUMS` covers 312 files.

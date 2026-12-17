@@ -188,6 +188,9 @@ occasionally made an extra visit. The experimental notification read
 removed that pattern in two boots but added a call for work queued
 before arming. Keep the existing server until both cases are covered
 and a separate comparison establishes a saving.
+The [armed notification trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#armed-notification-trial-december-17)
+covered both cases. Six guest pairs did not establish a CPU saving.
+Keep the server unchanged and the physical comparison open.
 
 First compare old and new paths device-free under idle, one-shot,
 bursty, continuous and slow-reader traffic. Count setup and resident
