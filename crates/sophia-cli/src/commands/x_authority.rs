@@ -71,6 +71,15 @@ pub(crate) fn try_run(args: &[String]) -> Result<bool, Box<dyn std::error::Error
         return Ok(true);
     }
 
+    if args
+        .iter()
+        .any(|arg| arg == "x-authority-busy-cursor-smoke")
+    {
+        let report = run_x_authority_busy_cursor_smoke()?;
+        print_external_probe_smoke_report("x-authority-busy-cursor-smoke", &report);
+        return Ok(true);
+    }
+
     if args.iter().any(|arg| arg == "x-authority-xmobar-smoke") {
         let report = run_x_authority_xmobar_smoke()?;
         print_external_probe_smoke_report("x-authority-xmobar-smoke", &report);
