@@ -17,6 +17,10 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+The [protected child](#mounted-render-node-december-17) now checks
+the mounted node against the original inventory before it reports
+the observation or starts the client.
+
 The [startup and replacement tests](#startup-and-replacement-december-17)
 cover a refused direct bar and a device that disappears and returns
 before the frontend acknowledges installation.
@@ -24,6 +28,28 @@ before the frontend acknowledges installation.
 The [offline replay](#proof-preflight-december-17) verifies the two
 existing observations separately. The next run must follow the same
 authenticated child and grant from device admission through native release.
+
+## Mounted render node, December 17
+
+Bubblewrap resolves the render path after the parent checks the device.
+At `14115c37a` the [protected proof test](../../../crates/sophia-cli/tests/gpu_proof_domain.rs)
+mounted `/dev/null` at `/dev/dri/renderD3` and supplied a different
+expected inode. The child started the client because the character
+device number still matched.
+
+At `7768a8c5f` the child also compares the mounted filesystem and inode
+with the parent's inventory. Changing either value or omitting the inode
+kept the client from running. With both values correct, the client received
+its original arguments and neither private variable. The observation
+format, SDKs and ordinary live launch path are unchanged.
+
+On crunch, `~/.local/state/t331/t097-proof-node-4oM2Bzpy/` holds the
+failing control in `before.log`, the 15 Session tests in `after.log` and
+the two CLI tests with the environment check in `final.log`. The default
+workspace suite passed in `default.log`, as did formatting, layout and
+strict Clippy checks for the affected targets. The tests used a private
+device namespace. They establish which node was mounted, without exercising
+a GPU or observing native retirement.
 
 ## Startup and replacement, December 17
 
