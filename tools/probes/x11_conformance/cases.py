@@ -475,6 +475,31 @@ def extension_errors(context):
                 c.sync()
 
 
+def xi2_passive_grab(context):
+    """GTK3 drag-and-drop's root keycode grab (t356): granted, refused to a
+    second client with BadAccess as the modifier status, released by an
+    ungrab. The event mask is a byte array in every byte order."""
+    with client(context) as a, peer_client(context) as b:
+        def grab(c):
+            op = c.query_extension('XInputExtension')[9]
+            body = c.pack('IIIIHHHBBBB2x', 0, c.root, 0, 9, 3, 1, 1, 1, 1, 1, 0)
+            reply = c.reply(op, body + (0x0c).to_bytes(4, 'little') + c.pack('I', 0), detail=54)
+            assert reply[1] == 54, reply[:8].hex()
+            count = c.u16(reply, 8)
+            return [(c.u32(reply, 32 + 8 * i), reply[36 + 8 * i]) for i in range(count)]
+
+        def ungrab(c):
+            op = c.query_extension('XInputExtension')[9]
+            c.send(op, c.pack('IIHHB3xI', c.root, 9, 3, 1, 1, 0), detail=55)
+            c.sync()
+
+        assert grab(a) == [], 'first passive grab was not granted'
+        assert grab(b) == [(0, 10)], 'a competing passive grab must fail its modifier'
+        ungrab(a)
+        assert grab(b) == [], 'released passive grab remained owned'
+        ungrab(b)
+
+
 def shape(context):
     with client(context) as c:
         op, wid = c.query_extension('SHAPE')[9], c.window()
@@ -1286,6 +1311,7 @@ def warp_pointer(context):
 
 
 CASES = {'setup': setup,
+         'xi2_passive_grab': xi2_passive_grab,
          'force_screen_saver': force_screen_saver,
          'colormap_static_answers': colormap_static_answers,
          'server_controls_round_trip': server_controls_round_trip,

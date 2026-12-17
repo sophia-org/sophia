@@ -334,6 +334,10 @@
     {
       "id": "fonts",
       "mandatory": true
+    },
+    {
+      "id": "xi2_passive_grab",
+      "mandatory": true
     }
   ],
   "features": [
@@ -576,6 +580,15 @@
       ],
       "cases": [
         "sync_counter"
+      ]
+    },
+    {
+      "name": "XI2 XIPassiveGrabDevice root keycode grab, conflict and XIPassiveUngrabDevice",
+      "accepted_core_opcodes": [
+        98
+      ],
+      "cases": [
+        "xi2_passive_grab"
       ]
     },
     {
@@ -1135,7 +1148,8 @@
         "extensions",
         "extension_discovery",
         "extension_errors",
-        "extension_versions"
+        "extension_versions",
+        "xi2_passive_grab"
       ],
       "coverage": "listed mandatory discovery/negotiation/error behaviors and selected stateful cases only; remaining extension requests are explicit coverage debt"
     },
