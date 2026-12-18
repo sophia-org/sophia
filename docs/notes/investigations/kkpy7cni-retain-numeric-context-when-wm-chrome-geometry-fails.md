@@ -163,13 +163,23 @@ Generic QEMU proof, recorded 2026-12-17 (fixture 663e71386 and ddc46f397):
   `~/.local/state/sophia-x11-gaps/kkpy7cni-qemu-01/` on crunch (README.txt).
   No binaries are kept.
 
-This proves the generic hint path, not Electron's.
+The guest exercised the generic hint path. On December 17 a separate
+Xvfb run on crunch found the same maximum on the 1280×720 main window of
+gomuks-desktop (Electron 44.5.1). The run used X11, a scratch profile,
+disabled GPU rendering and no network. The window properties and client
+hashes are in `~/.local/state/sophia-x11-gaps/ws10-gomuks/`. This establishes
+the input to the calculation. Xvfb does not exercise Sophia's WM snapshot.
+
+The installed release `niltempus-46d9a61cdf97118866fa` on crunch was built
+from `8c62e2d09`, which still uses checked addition for the maximum.
+Opening this window there risks ending the session.
 
 What remains:
 
-- The repair has not run on a live desktop, and Vesktop itself is unverified.
-  Vesktop is not installed on the build host. The next step is to launch it
-  against a private Session.
+- In a private Session containing `65ea5df39`, use a public WM with positive
+  chrome clearance. Check that the same maximum reaches the WM, the window
+  maps, and the Session keeps serving without a geometry failure. Gomuks
+  can exercise that path. Vesktop itself remains unverified.
 - An impossible minimum (for example `i32::MAX`) still fails the snapshot with
   `CoordinateOverflow`. Whether that failure may end the desktop is the
   separate question named above, and is unanswered.
