@@ -261,6 +261,10 @@ impl Drop for X11ControlOutputPriority {
 #[cfg(unix)]
 struct X11WirePermission {
     barred: AtomicBool,
+    /// Tests only: a writer of this wire reached the pending-control wait
+    /// while not told to stop.
+    #[cfg(all(test, unix))]
+    entered_control_wait: AtomicBool,
 }
 
 #[cfg(unix)]
@@ -269,6 +273,8 @@ impl X11WirePermission {
     fn open() -> Self {
         Self {
             barred: AtomicBool::new(false),
+            #[cfg(all(test, unix))]
+            entered_control_wait: AtomicBool::new(false),
         }
     }
 
@@ -315,10 +321,21 @@ fn enter_x11_wire<'a>(
 ///
 /// Returns false when the wait was cancelled.
 #[cfg(unix)]
-fn wait_for_x11_control_output(control_pending: &AtomicUsize, stop: Option<&AtomicBool>) -> bool {
+fn wait_for_x11_control_output(
+    control_pending: &AtomicUsize,
+    stop: Option<&AtomicBool>,
+    #[cfg(all(test, unix))] wire: &X11WirePermission,
+) -> bool {
+    #[cfg(all(test, unix))]
+    let mut entered = false;
     while control_pending.load(Ordering::Acquire) != 0 {
         if stop.is_some_and(|stop| stop.load(Ordering::Acquire)) {
             return false;
+        }
+        #[cfg(all(test, unix))]
+        if !entered {
+            entered = true;
+            wire.entered_control_wait.store(true, Ordering::Release);
         }
         std::thread::yield_now();
     }
@@ -339,7 +356,12 @@ fn lock_x11_non_control_output<'a>(
     stop: Option<&AtomicBool>,
 ) -> Result<Option<std::sync::MutexGuard<'a, X11ClientOutput>>, X11SetupSocketError> {
     loop {
-        if !wait_for_x11_control_output(control_pending, stop) {
+        if !wait_for_x11_control_output(
+            control_pending,
+            stop,
+            #[cfg(all(test, unix))]
+            wire,
+        ) {
             return Ok(None);
         }
         let stream = enter_x11_wire(stream, wire)?;

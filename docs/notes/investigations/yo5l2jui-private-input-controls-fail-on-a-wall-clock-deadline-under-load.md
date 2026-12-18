@@ -363,6 +363,35 @@ will fail at the recorded rate, but in milliseconds and by name.
       they wait on has finished. The output-lock test's start handshake uses
       `received` too. Lock ownership, ordering and joins are unchanged.
 
+      `a_cancelled_input_write_is_not_reported_as_flushed` never reached
+      the write it is named for. It selected only PointerMotion and sent a
+      key release, so the input writer waited in the keyboard-readiness
+      loop (up to 5 s) and the stop after the 200 ms window landed there.
+      With the Cancelled arm changed to report Flushed, it still passed 3
+      of 3. It now selects KeyRelease too. Both writer tests in
+      `routing_operation_work` (this one and
+      `a_writer_parked_on_control_output_still_stops_when_told`) now wait
+      on a per-wire test flag. The writer sets it inside the pending-control
+      wait, after its stop check, and the test waits on it with
+      `wait_until`, failing if the writer exits first. Each writer is put
+      under `X11ClientWriters` before the wait, so a failed wait still
+      stops and joins it. With each writer's start delayed by 600 ms, both
+      tests waited for the park and passed. The input test now fails 3 of 3
+      under the Flushed mutation. The old protocol test passed that delay
+      without its writer ever reaching the park.
+
+      The other eight sleeps (`routing_close_output` `:1164`,
+      `routing_stop_and_wire` `:157`, `:307`, `:1047` and `:1136`,
+      `routing_places_and_homes` `:378`, `routing_continuation_places`
+      `:1083`, and `routing_operation_work` `:598`) all passed with their
+      threads' starts delayed by 600 ms. That does not show they reach the
+      state they test. At normal speed, the old `:294` passed, even under
+      the Flushed mutation, without reaching its write. Only the delayed
+      start made it fail, with ClientDisconnected. `:598` asserts
+      afterwards that the writer is still running, but under a delay that
+      writer may not yet be blocked in its write. The others are not yet
+      checked for reach.
+
 ### Runtime supervisor exits, December 18
 
 Three supervisor tests missed exits during the Session and runtime

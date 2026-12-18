@@ -16,10 +16,11 @@ fn a_writer_parked_on_control_output_still_stops_when_told() {
     // another thread could ever satisfy.
     let pending = Arc::new(AtomicUsize::new(1));
     let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let wire = Arc::new(X11WirePermission::open());
     let writer = spawn_x11_protocol_event_writer(
         X11ClientOutput::shared(stream, 0),
         pending.clone(),
-        Arc::new(X11WirePermission::open()),
+        wire.clone(),
         XByteOrder::LittleEndian,
         Arc::new(AtomicU16::new(1)),
         client,
@@ -35,12 +36,7 @@ fn a_writer_parked_on_control_output_still_stops_when_told() {
             from_configure: false,
         })
         .expect("room");
-    // Give it time to take the event and park on the pending count.
-    let parked = std::time::Instant::now() + std::time::Duration::from_millis(200);
-    while std::time::Instant::now() < parked {
-        std::thread::yield_now();
-    }
-
+    // Owned before the wait, so a failed wait still stops and joins it.
     let mut writers = X11ClientWriters {
         input: None,
         control: None,
@@ -48,6 +44,12 @@ fn a_writer_parked_on_control_output_still_stops_when_told() {
         drain: None,
         transport: std::os::unix::net::UnixStream::pair().unwrap().0,
     };
+    wait_until(
+        "the writer parked on the pending control output",
+        || wire.entered_control_wait.load(Ordering::Acquire),
+        || writers.protocol.as_ref().is_none_or(|writer| writer.thread.is_finished()),
+        || format!("pending {}", pending.load(Ordering::Acquire)),
+    );
     let shutdown = writers.shut_down();
     assert_eq!(shutdown.joined, 1, "the join returned without a rescue");
     assert!(shutdown.outcome.is_ok(), "and stopping is not a failure");
@@ -209,7 +211,8 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
             height: 100,
         },
     );
-    selections.update(window, Some(1 << 6), None);
+    // KeyRelease selected, so the key goes past the readiness wait to the write.
+    selections.update(window, Some(1 << 6 | 1 << 1), None);
     let (deliveries, settled) = channel();
     let recovery = InputRecovery::new(4, Some(deliveries), Arc::default());
     recovery.register(client, None).expect("a fresh ledger");
@@ -218,12 +221,13 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
     // Control output is registered and nobody will clear it, so the writer
     // parks before touching the socket.
     let pending = Arc::new(AtomicUsize::new(1));
+    let wire = Arc::new(X11WirePermission::open());
     let writer = spawn_x11_input_event_writer(
         X11InputWriterState {
             input_watermark: None,
             stream: X11ClientOutput::shared(stream, 0),
             output_control_pending: pending.clone(),
-            output_wire: Arc::new(X11WirePermission::open()),
+            output_wire: wire.clone(),
             byte_order: XByteOrder::LittleEndian,
             sequence: Arc::new(AtomicU16::new(1)),
             focused_surface_window: Arc::new(AtomicU64::new(window.local.raw())),
@@ -291,11 +295,7 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         })
         .expect("room");
 
-    let parked = std::time::Instant::now() + std::time::Duration::from_millis(200);
-    while std::time::Instant::now() < parked {
-        std::thread::yield_now();
-    }
-
+    // Owned before the wait, so a failed wait still stops and joins it.
     let mut writers = X11ClientWriters {
         input: Some(writer),
         control: None,
@@ -303,6 +303,12 @@ fn a_cancelled_input_write_is_not_reported_as_flushed() {
         drain: None,
         transport: std::os::unix::net::UnixStream::pair().unwrap().0,
     };
+    wait_until(
+        "the input writer parked on the pending control output",
+        || wire.entered_control_wait.load(Ordering::Acquire),
+        || writers.input.as_ref().is_none_or(|writer| writer.thread.is_finished()),
+        || format!("pending {}", pending.load(Ordering::Acquire)),
+    );
     let shutdown = writers.shut_down();
     assert_eq!(shutdown.joined, 1, "the join returned without a rescue");
     assert_eq!(
