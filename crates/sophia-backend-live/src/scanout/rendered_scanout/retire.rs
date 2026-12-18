@@ -93,6 +93,18 @@ pub(super) fn retire_persistent_submission<D, Owner>(
 where
     D: LibdrmNativePrimaryPlaneResourceDevice,
 {
+    // from_bundle leaves the pool's framebuffer out of the removal list.
+    #[cfg(feature = "experimental-sustained-panel")]
+    if submission.primary_plane.resources.borrowed
+        && let Some(id) = submission.correlation.and_then(|c| c.native)
+    {
+        tracing::debug!(
+            target: "sophia_retirement",
+            "sophia_scanout_borrow schema=1 output={} head={} target_generation={} native_owner={} native_frame={} framebuffer={}",
+            id.output().raw(), id.head().raw(), id.target_generation(), id.owner(), id.frame(),
+            u32::from(submission.primary_plane.resources.framebuffer),
+        );
+    }
     let cleanup = LiveRenderedPrimaryPlaneScanoutCleanup {
         scanout_buffer: submission.scanout_buffer,
         correlation: submission.correlation,

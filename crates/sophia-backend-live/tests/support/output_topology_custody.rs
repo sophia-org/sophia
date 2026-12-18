@@ -250,7 +250,7 @@ fn retirement_trace_keeps_failed_removal_separate_from_flip_and_retry() {
         .collect();
     assert_eq!(
         rows.len(),
-        5 + usize::from(cfg!(feature = "experimental-sustained-panel")),
+        5 + 2 * usize::from(cfg!(feature = "experimental-sustained-panel")),
         "{log}"
     );
     let owner = rows[0]
@@ -272,9 +272,14 @@ fn retirement_trace_keeps_failed_removal_separate_from_flip_and_retry() {
         "native_frame=42 retry=true framebuffer=0 rmfb=skipped destroy=Destroyed released=true"
     ));
     #[cfg(feature = "experimental-sustained-panel")]
-    assert!(rows[5].ends_with(
-        "native_frame=43 retry=false framebuffer=0 rmfb=skipped destroy=Destroyed released=true"
-    ));
+    {
+        assert!(rows[5].ends_with(&format!(
+            "sophia_scanout_borrow schema=1 output=7 head=17 target_generation=3 native_owner={owner} native_frame=43 framebuffer=143"
+        )));
+        assert!(rows[6].ends_with(
+            "native_frame=43 retry=false framebuffer=0 rmfb=skipped destroy=Destroyed released=true"
+        ));
+    }
 }
 
 #[test]
