@@ -9,6 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[Two full software guests and 24 startup checks](#startup-ordering-december-18)
+kept the first panel grant. The failure in run 06 remains open. On
+recurrence, check for a panel receipt for generation 3 and a native
+binding for generation 4 before the failure.
+
 [Journal revocation](#journal-revocation-december-17) now preserves final
 custody when Session replaces an endpoint. Two software runs matched
 all seven panel presentations per run. The launcher still reports a
@@ -54,6 +59,37 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Startup ordering, December 18
+
+Two software KVM runs with two outputs compared the previous Session
+(`682eb42bbcee`) with `d52bf9c52` (`0a013b5a371c`). Both used panel
+`7d31e6787313`. Each run matched all seven Session and panel receipts.
+Both heads went black at lock and resumed with the exact earlier pixels.
+The panel committed action 13 before unplug. Removal and return settled
+on grants 3 and 5, then both guests shut down cleanly. Direct GPU access
+was disabled. See `01-proof` and `02-proof` in
+`~/.local/state/t331/t097-production-9v3oMQx6/`.
+
+In [run 06](#initial-panel-feedback-december-17), Session logged
+generation 3 on output 1. Before `ContentCandidate(Stale)` there was
+no matching panel receipt and no native binding for generation 4 on
+output 2. The bar retired before Session admitted launcher action 176.
+
+To vary that ordering, 24 short boots used the earlier guest's embedded
+panel. The first twelve sent the shortcut at desktop and launcher
+readiness on an intermediate build (`3df1ec128766`). All admitted it
+after generations 1 and 2. The second twelve (`third/`, `d52bf9c52`)
+sent it on observing the third native binding. By admission all twelve
+already had a fourth binding. In boots 08 and 11, Session had logged
+only presentations 1 through 3, as in run 06, but the panel had also
+logged receipt 3. Presentation order alone does not explain the failure.
+
+`compare-startup.py` matched all 96 initial presentations to native
+bindings and panel receipts on the first grant. No service failure or
+bar retirement appeared. These boots stopped after six panel receipts.
+They do not establish clean shutdown. Keep the strict startup check
+and collect the failing stage and per-output state on recurrence.
 
 ## Journal revocation, December 17
 

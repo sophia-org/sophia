@@ -17,6 +17,11 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+Each independent component with direct GPU access now
+[checks its mounted device](#direct-component-launch-december-18)
+before the client runs. Session binds that observation to the authenticated
+peer and negotiated grant. Two launches passed with a stand-in device.
+
 The [isolated proof](#isolated-retirement-december-17) now checks the exact
 charge held across disconnect and every outstanding content obligation
 after release. Its presentation outcomes remain synthetic. The recent
@@ -37,8 +42,47 @@ before the frontend acknowledges installation.
 
 The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
-The normal component path still needs the protected device observation
-that the isolated host supplies.
+Keep the full child and parent records for that run. Daily diagnostics
+omit process IDs and do not archive child output.
+
+## Direct component launch, December 18
+
+At `d52bf9c52` the [component launcher](../../../crates/sophia-session/src/live_session/metadata_shell/component_launch.rs)
+and the isolated proof share the [pre-exec check](../../../crates/sophia-session/src/live_session/metadata_shell/gpu/domain.rs).
+The observer checks the mounted node's filesystem, inode and device
+number, the device inventory, display exclusions and inherited descriptors.
+It removes its private variables and calls exec with the original arguments.
+The PID and authentication relay survive. CPU-only components keep their
+original launch specification. Descriptor and lock-provider launches are
+outside this change.
+
+For each attempt match `sophia_shell_gpu_domain` to
+`sophia_shell_component_gpu_domain` by observation ID, grant epoch and
+device numbers. The latter comes from the connected supervisor after
+negotiation. It identifies the slot, peer, supervisor and both content
+epochs. At `75794e1a0` the daily journal keeps the observation ID, device
+numbers, slot and epochs. The [reducer test](../../../crates/sophia-session/tests/diagnostics.rs)
+checks that process IDs, paths and malformed fields stay out. All 40
+diagnostics tests passed. The two CLI checks and the protected process
+tests for replacement and exact negotiation also passed.
+
+On crunch, a private adaptation of the authenticated component test used
+`/dev/null` in place of a render node and supplied its inventory. It ran
+the built Session observer (`0a013b5a371c`) and the SDK peer, then called
+the parent reporting method on each successful negotiation. Both attempts
+had matching observations and distinct process pairs. The first fixture
+lacked the required bar capabilities. Its child observed the domain but
+the parent recorded no binding. Altering the observation ID, minor number
+or either tested grant field failed the replay. See `join/` under
+`~/.local/state/t331/t097-production-9v3oMQx6/`. The stand-in changes were
+confined to the test mount.
+
+The [software guests](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#startup-ordering-december-18)
+used GPU-denied components. The remaining hardware check must join the
+selected adapter to this same grant, then match its output and candidate
+to the native owner, frame, flip and final framebuffer release. Capture
+removal and custody results as in the December 10 diagnostic build.
+Neither a domain observation nor a native binding proves release.
 
 ## Isolated retirement, December 17
 
@@ -191,9 +235,9 @@ a missing release and a different successor owner. The input hashes
 matched. See `~/.local/state/t331/t100-integrate-adVkk64u/offline.log`.
 
 Keep both as controls. The GPU trace supplied presentation outcomes and
-the physical trace used a CPU panel. The parent observation in
-`gpu_content_proof.rs` belongs to the isolated proof host. A normal
-component negotiation alone cannot establish the child's device inventory.
+the physical trace used a CPU panel. Both runs predate the
+[component observation](#direct-component-launch-december-18). A normal
+negotiation alone cannot establish the child's device inventory.
 
 For a contained run, pin one build, kernel, driver and client. Require
 the protected peer and supervisor, observation ID, GPU epoch, render
