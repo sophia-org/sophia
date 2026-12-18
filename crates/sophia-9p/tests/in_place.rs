@@ -495,7 +495,7 @@ fn a_receipt_cut_off_commits_nothing() {
 
 #[test]
 fn real_sockets_receive_in_place_across_split_writes() {
-    let (client, server_side) = UnixStream::pair().unwrap();
+    let (mut client, server_side) = UnixStream::pair().unwrap();
     let export = Staging::<true>::new();
     let ledger = Arc::clone(&export.ledger);
     let mut server = Server::new(export, limits()).unwrap();
@@ -513,39 +513,29 @@ fn real_sockets_receive_in_place_across_split_writes() {
         tgetattr(12, 1),
     ]
     .concat();
-    let writer = std::thread::spawn(move || {
-        let mut client = client;
-        for request in &setup {
-            client.write_all(request).unwrap();
-        }
-        // Splits inside a header, at its end, and inside the data, with the
-        // next request coalesced behind the first write's tail.
-        for piece in [
-            &stream[..10],
-            &stream[10..23],
-            &stream[23..2600],
-            &stream[2600..5100],
-            &stream[5100..],
-        ] {
-            client.write_all(piece).unwrap();
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        client
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut replies = Vec::new();
-        let mut buffer = [0; 4096];
-        while frames(&replies).len() < 7 {
-            let count = client.read(&mut buffer).unwrap();
-            assert!(count > 0, "the server closed");
-            replies.extend_from_slice(&buffer[..count]);
-        }
-        frames(&replies)
-    });
-    while !writer.is_finished() {
+    client.set_nonblocking(true).unwrap();
+    for request in &setup {
+        client.write_all(request).unwrap();
+    }
+    // Give the server each split before the next write can coalesce with it.
+    // A complete write buffered behind setup need not use the in-place path.
+    for piece in [
+        &stream[..10],
+        &stream[10..23],
+        &stream[23..2600],
+        &stream[2600..5100],
+        &stream[5100..],
+    ] {
+        client.write_all(piece).unwrap();
         server.turn(Some(Duration::from_millis(20))).unwrap();
     }
-    let replies = writer.join().unwrap();
+    let mut bytes = Vec::new();
+    assert_eq!(
+        client.read_to_end(&mut bytes).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let replies = frames(&bytes);
+    assert_eq!(replies.len(), 7);
     assert_eq!(replies[4].written(), 5000);
     assert_eq!(replies[5].written(), 4000);
     assert_eq!((replies[6].kind, replies[6].tag), (25, 12));
