@@ -25,6 +25,8 @@ acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-c
 leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
 prevents two grants claiming the last slot. The transport now
 [reuses a reply credit](#replacement-credit-december-18) on replacement.
+It also [waits for journal handoff](#grant-after-journal-handoff-december-18)
+when queued replies alone prevent a grant.
 Keep separate credits for late replies in the proposal. A
 [shared credit](#one-shared-rejection-december-18) delayed a valid
 candidate until expiry. The conservative 16-output case still
@@ -194,6 +196,48 @@ tests passed with all features (1,293 passed, 75 ignored). Clippy,
 formatting and layout passed. The pinned C and Rust clients exercised
 the existing stream paths. The nine-output case used the raw peer.
 No SDK, record, revision or stale-permit rule changed.
+
+## Grant after journal handoff, December 18
+
+At `081450a84` the Session regression in `component_reconnect/budget.rs`
+lost a component connection on the first service visit. The client
+uploaded 59 one-pixel images and read their acceptance replies.
+Each image still needed a release. The client then requested frames
+on two outputs. The two demands raised the count to 61 of 64 credits.
+Granting the first left 63 charged, including the queued grant.
+The second needed two more. Session attempted it before handing the
+first reply to the journal and revoked the connection.
+
+In `21782cdd4`, when a grant would fail with replies queued,
+`next_content_demand` checks the same record and byte limits again
+without those replies. If the grant would fit, it leaves the demand
+in place and ends that grant loop before Session assigns an ID.
+Session can still process candidates and acknowledgements. After
+handoff, 62 credits remain charged and the second grant fits.
+The regression checks the connection, resources, demands and permits
+after each visit and reads permit IDs 1 and 2 in order.
+
+The [full journal test](#shared-reply-budget-december-18) supplies
+demands for base, persistent catalog and native launcher.
+With room for five credits, one acknowledgement allows the first
+grant to enter the journal and makes the second demand eligible.
+With four, the remaining promises alone prevent a second grant.
+The selector still exposes that case and the grant still returns
+`ContentQueueSaturated`. Neither case changes the journal deadline,
+wire revision or SDK. This reproduces a capacity failure independently
+of the unexplained startup failure in run 06.
+
+I built the same Session test with the three runtime files from
+`081450a84`. The connection was `Revoked` where the test expected
+`Connected`. The repaired test passed ten consecutive runs. Both
+runtime feature sets passed, as did the Session library with all
+features (1,294 passed, 75 ignored). Neither SDK owns the scheduling
+decision. Both continue to read the existing permit record.
+
+The device-hidden workspace check passed with `umask 022` and
+verified all six scanout archives. It skipped the two live graphics
+proofs. The comparison and earlier attempts are in
+`~/.local/state/t331/t100-grant-6nAFd7ok/` on crunch.
 
 ## Replacement credit, December 18
 
@@ -395,10 +439,11 @@ then succeeds with two live permits and five records charged.
 The test limits either the record count or the reserved bytes. It
 uses 256 bytes per control for base and persistent catalog and 512
 for native launcher. It supplies the profile and demands directly.
-It checks transport custody only. Both the [base owner](../../../crates/sophia-session/src/live_session/metadata_shell/content.rs)
+It checks transport custody only. At that revision the [base owner](../../../crates/sophia-session/src/live_session/metadata_shell/content.rs)
 and [native owner](../../../crates/sophia-session/src/live_session/metadata_shell/content/native_service.rs)
-advance the permit ID before granting and propagate a failed grant.
-Neither retries this way today. A temporary one-credit check failed
+advanced the permit ID before granting and propagated a failed grant.
+The [later repair](#grant-after-journal-handoff-december-18) checks
+eligibility before that step. A temporary one-credit check failed
 the test because the refused grant had already created a second permit.
 
 In a separate store experiment, I accepted one-pixel resources and

@@ -118,6 +118,11 @@ for each role, including output transitions, resource releases and
 input obligations. Decline negotiation if it cannot fit. Keep the
 current limits on existing revisions.
 
+The [current selector](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#grant-after-journal-handoff-december-18)
+already defers a grant when draining queued replies alone would let
+it fit. It still exposes saturation when outstanding promises prevent
+the grant even with an empty queue.
+
 In the proposed revision, leave the demand pending when transient
 pressure prevents a grant. Check capacity before advancing the permit
 ID. End the grant loop for that visit and continue servicing candidates,
