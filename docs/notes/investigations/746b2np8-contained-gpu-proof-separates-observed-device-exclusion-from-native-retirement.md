@@ -17,13 +17,11 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
-At `8815626cb` the [panel lock runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
-used software rendering. The separate offline recheck on crunch verified
-all five saved hashes, accepted the two reference traces and rejected
-four device or grant changes and three retirement changes. See
-`~/.local/state/t331/t100-cover-t29BRcxS/offline/{controls.sha256,offline.log}`.
-The two traces still cannot establish one continuous GPU lifecycle.
-
+The [isolated proof](#isolated-retirement-december-17) now checks the exact
+charge held across disconnect and every outstanding content obligation
+after release. Its presentation outcomes remain synthetic. The recent
+[two-output runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#journal-revocation-december-17)
+used software rendering.
 
 After device loss, [late presentation](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#late-presentation-after-revocation-december-17)
 now settles the disconnected grant's candidate. Its backing stays
@@ -37,9 +35,43 @@ The [startup and replacement tests](#startup-and-replacement-december-17)
 cover a refused direct bar and a device that disappears and returns
 before the frontend acknowledges installation.
 
-The [offline replay](#proof-preflight-december-17) verifies the two
-existing observations separately. The next run must follow the same
+The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
+The normal component path still needs the protected device observation
+that the isolated host supplies.
+
+## Isolated retirement, December 17
+
+At `00e5bea14` the [proof host](../../../crates/sophia-session/src/live_session/metadata_shell/gpu_content_proof.rs)
+checks the GPU launch epoch against the negotiated connection and both
+content epochs against the proof profile. After disconnect it compares
+the remaining charge and backing with the bytes of each distinct resource
+in the last renderer-held bundle. If the renderer holds no pixels, both
+charges must be zero. Dropping the bundle must leave the same grant with
+no outstanding content, snapshots, input or replies.
+
+Only then does the host emit `sophia_shell_gpu_content_retirement` before
+completion. Match its observation ID and epochs to admission, and its
+generation to the final render. A failed final render must retain the
+render's byte count in both `held_bytes` and `held_backing_bytes`.
+`quiescent=true` describes the subsequent release. The record always
+says `native_presentation=false`.
+
+The [protected C peer](../../../crates/sophia-session/tests/support/metadata_shell_gpu_content_proof.rs)
+used a stand-in device identity. Generation 2 retained 8,192 bytes and
+the same backing charge. The old host emitted no retirement record.
+The host refused a wrong GPU epoch before accepting any renders. An early
+exit produced no completion. Accounting tests rejected missing or excess
+charges, changed grant identity and a pending reply with zero bytes.
+
+With host devices hidden, the all-feature Session suite passed 1,288
+tests with 75 ignored. Both proof-domain tests passed. The default
+workspace suite passed 6,435 tests with 113 ignored.
+See `red`, `session`, `cli`, `workspace` and `offline/` in
+`~/.local/state/t331/t097-resume-J0InCynN/` on crunch. The separate
+replay verified five input hashes, accepted both historical traces and
+rejected all seven changes. Neither historical trace contains the new
+record. No GPU was opened for this check.
 
 ## Mounted render node, December 17
 
@@ -122,6 +154,12 @@ used supplied outcomes. The physical replacement below used a CPU panel.
 Neither establishes how quickly an exiting child releases an open GPU file.
 
 ## Proof preflight, December 17
+
+At `8815626cb` the [panel lock runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
+used software rendering. The separate offline recheck on crunch verified
+all five saved hashes, accepted the two reference traces and rejected
+four device or grant changes and three retirement changes. See
+`~/.local/state/t331/t100-cover-t29BRcxS/offline/{controls.sha256,offline.log}`.
 
 At `1a51cd1bc` the native build creates scanout resources directly
 when panel borrowing is disabled. With borrowing enabled, it still
