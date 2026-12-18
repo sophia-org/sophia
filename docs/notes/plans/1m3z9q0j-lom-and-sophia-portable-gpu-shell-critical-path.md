@@ -416,6 +416,11 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [delayed flip regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#independent-output-progress-december-18)
+checks that one panel stream can reuse its credit while the other
+awaits completion. Two software guests also removed opposite monitors
+after the first presentations and committed a panel click on return.
+
 The [journal revocation regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#journal-revocation-december-17)
 checks both replies when an endpoint retires with a pending record
 and submit. Two software guests covered replacement after unlock.

@@ -283,6 +283,15 @@ fn submit(
 
 #[test]
 fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
+    two_output_receipts(false);
+}
+
+#[test]
+fn first_output_presents_again_while_second_output_awaits_its_flip() {
+    two_output_receipts(true);
+}
+
+fn two_output_receipts(delay_fourth: bool) {
     let mut h = Harness::new();
     let heads = panel_heads();
     h.backend = SessionContentFixture::new(&heads).unwrap();
@@ -318,15 +327,26 @@ fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut presented = Vec::new();
     let mut released = Vec::new();
+    let mut offers = Vec::new();
     let mut sent = 0;
-    let mut completed = 0;
+    let mut submitted = 0;
+    let mut fourth_held = false;
+    let frames = if delay_fourth { 5 } else { 4 };
     loop {
         assert!(
             Instant::now() < deadline,
-            "sent={sent} completed={completed} presented={presented:?} released={released:?}"
+            "sent={sent} submitted={submitted} fourth_held={fourth_held} presented={presented:?} released={released:?}"
         );
-        if completed != 3 {
+        if submitted != 3 {
             peer.poll_io().unwrap();
+            // A free ring slot does not free its producer offer record.
+            offers.retain(|&offer| {
+                if peer.image_ring_offer(offer).unwrap().state != RingOfferState::Settled {
+                    return true;
+                }
+                peer.image_forget(offer).unwrap();
+                false
+            });
         }
         for failure in h.owner.processes.turn_connected() {
             assert!(failure.is_none(), "{failure:?}");
@@ -351,28 +371,47 @@ fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
                 let both = outputs
                     .iter()
                     .all(|o| t.next_content_submission_for(|a| a == *o).is_some());
-                if (completed != 2 || both)
+                if (submitted != 2 || both)
                     && let Some((output, generation)) =
-                        t.next_content_submission_for(|o| o == outputs[(completed % 2) as usize])
+                        t.next_content_submission_for(|o| o == outputs[(submitted % 2) as usize])
                 {
-                    assert_eq!(generation, completed + 1);
+                    assert_eq!(generation, submitted + 1);
                     let bundle = t.begin_content_submission(output, generation, now).unwrap();
                     prepare_on(&mut bar.content, t, &mut h.backend, &heads, bundle);
                     let id = OutputId::from_raw(output.id);
                     h.backend.simulate_submit(id);
-                    h.backend.simulate_completion(id);
+                    submitted = generation;
+                    // Hold the second output until the first reuses its returned credit.
+                    if delay_fourth && generation == 4 {
+                        fourth_held = true;
+                    } else {
+                        h.backend.simulate_completion(id);
+                        assert!(bar.observe_presentation(t, h.backend.runtime()).unwrap());
+                    }
+                }
+                if fourth_held && presented.len() == 4 && released.len() == 2 {
+                    assert_eq!(presented, [1, 2, 3, 5]);
+                    assert!(streams[0].has_credit());
+                    assert!(!streams[1].has_credit());
+                    assert_eq!(h.backend.copied_backings(), 3);
+                    h.backend.simulate_completion(heads[1].id);
                     assert!(bar.observe_presentation(t, h.backend.runtime()).unwrap());
-                    completed = generation;
+                    assert!(!bar.observe_presentation(t, h.backend.runtime()).unwrap());
+                    fourth_held = false;
                 }
                 t.poll_io().unwrap();
             })
             .unwrap();
-        if completed != 3 {
+        if submitted != 3 {
             while let Some(event) = peer.take_frame().unwrap() {
                 let output = match &event {
                     ShellFrameRecord::Opened { key, .. } => key.output,
                     ShellFrameRecord::Outcome { outcome, .. } => {
                         assert_eq!(outcome.kind, 2);
+                        assert_eq!(
+                            outcome.output,
+                            outputs[((outcome.candidate_generation - 1) % 2) as usize]
+                        );
                         presented.push(outcome.candidate_generation);
                         outcome.output
                     }
@@ -387,7 +426,8 @@ fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
                     ShellContentRecord::ResourceReleased(r) => {
                         assert_eq!((r.grant, r.reason), (key.grant, 0));
                         assert_eq!(r.resource.generation, RESOURCE.generation);
-                        assert!(completed >= r.resource.id + 2);
+                        assert!(submitted >= r.resource.id + 2);
+                        assert!(!fourth_held || r.resource.id != 2);
                         released.push(r.resource.id);
                     }
                     ShellContentRecord::ResourceStatus(s) => assert_eq!(s.status, 2),
@@ -395,13 +435,13 @@ fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
                 }
             }
         }
-        if presented.len() == 4 && released.len() == 2 {
+        if presented.len() == frames && released.len() == frames - 2 && offers.is_empty() {
             break;
         }
-        if (sent == completed || sent == 3)
-            && sent < 4
+        if (sent == submitted || sent == 3)
+            && sent < frames as u64
             && streams[(sent % 2) as usize].has_credit()
-            && (sent < 2 || presented.len() == 2)
+            && (sent < 2 || presented.len() >= 2)
             && ring_ready(&mut peer)
         {
             let retire = (sent >= 2).then(|| ShellFrameRetire {
@@ -411,19 +451,25 @@ fn second_output_keeps_its_frame_while_first_receipt_is_unread() {
                     ..RESOURCE
                 },
             });
-            submit(
+            offers.push(submit(
                 &mut peer,
                 &mut streams[(sent % 2) as usize],
                 sent + 1,
                 retire,
-            );
+            ));
             sent += 1;
         }
         std::thread::yield_now();
     }
-    assert_eq!(presented, [1, 2, 3, 4]);
     released.sort_unstable();
-    assert_eq!(released, [1, 2]);
+    if delay_fourth {
+        assert_eq!(presented, [1, 2, 3, 5, 4]);
+        assert_eq!(released, [1, 2, 3]);
+    } else {
+        assert_eq!(presented, [1, 2, 3, 4]);
+        assert_eq!(released, [1, 2]);
+    }
     assert!(streams.iter().all(FrameStream::has_credit));
+    assert_eq!(h.backend.copied_backings(), 2);
     h.owner.with_service(launcher, |_, _| ()).unwrap();
 }

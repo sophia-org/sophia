@@ -9,11 +9,19 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[A delayed flip and two early unplug runs](#independent-output-progress-december-18)
+kept the other output moving and allowed a click after return. The
+strict startup check stays in place.
+
 [Run 07](#pending-event-read-december-18) traced all three launcher
 errors to pending event reads. Revoking an idle export reproduces
-that reply. The separate [panel startup failure](#unread-panel-receipt-december-18)
-remains open. Collect the service stage and both outputs' state on
-recurrence.
+that reply. The separate [panel startup failure](#startup-ordering-december-18)
+remains open. On recurrence, match `candidate_stale` to `panel_feedback`
+by slot and both epochs. Check the service stage, the receipt for
+generation 3 and the native binding for generation 4. Physical
+multi-monitor acceptance remains open.
+
+## Earlier recovery checks
 
 The [retirement trace](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#native-retirement-tracing-december-18)
 matched all seven panel presentations through release on two virtual
@@ -74,6 +82,43 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Independent output progress, December 18
+
+The Session test `first_output_presents_again_while_second_output_awaits_its_flip`
+extends the [unread receipt test](#unread-panel-receipt-december-18).
+Withhold completion of generation 4 on output 2. Output 1 regains
+credit, replaces generation 3 with 5 and gets images 1 and 3 back.
+Output 2 still has no credit. Its old and submitted images plus the
+displayed image on output 1 account for three backend copies. Completing
+4 once returns image 2 and restores both credits. Two copies remain.
+The panel receives generations 1, 2, 3, 5, 4 on one grant.
+
+The fixture forgets settled producer offers as the panel does. A free
+ring slot alone left the fifth upload blocked by four offer records.
+The test passed 50 consecutive runs. Forcing early completion of 4
+failed on premature release of image 2. The fixture supplies projection
+and flip completion. The transport, producer and Session owners run
+their usual code.
+
+In separate software KVM boots, request removal as soon as Session
+reports a presentation on each head. Run 01 removed `Console_1` and
+02 removed `Console_0`. In each run the panel presented twice on
+grant 1, once on 3 and four times on 5. Each presentation matched
+a panel receipt, kernel completion and framebuffer removal. Both
+transitions drained without abandoned scanouts. On return the first
+click committed action 13 on output 1 and both panel bands changed.
+
+The launcher reported stale streams on retiring epochs 2 and 4 in
+01 and epoch 2 in 02. Both logged a stale stream on epoch 6 at
+shutdown. Run 02 also logged `PeerClosed` on the panel indicator
+then. Both Sessions reached quiescence and clean shutdown. These
+logs do not identify the failed launcher request. Neither boot
+reached generation 3 on grant 1, so the original [startup failure](#startup-ordering-december-18)
+remains open. Physical multi-monitor acceptance is separate.
+
+On crunch see `~/.local/state/t331/t100-late-PpaxPYrg/` for `README`,
+`verify.py`, `01-proof`, `02-proof` and `EVIDENCE.SHA256SUMS`.
 
 ## Pending event read, December 18
 
