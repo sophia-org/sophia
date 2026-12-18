@@ -131,13 +131,18 @@ cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/qemu_reroot.c" \
 cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/probes/dri3_layout.c" \
     -o "$GUEST_TOOLS/sophia-qemu-dri3-layout" \
     $(pkg-config --cflags --libs xcb xcb-dri3 xcb-present gbm)
+# Its generic kkpy7cni client: a managed window whose WM_NORMAL_HINTS state
+# the largest maximum, held through the action once the WM has placed it.
+cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/probes/extreme_hints.c" \
+    -o "$GUEST_TOOLS/sophia-qemu-extreme-hints" $(pkg-config --cflags --libs xcb)
 (cd "$GUEST_TOOLS" && sha256sum sophia-qemu-lock-provider sophia-qemu-line-stamp \
-    sophia-qemu-generic-wm sophia-qemu-reroot sophia-qemu-dri3-layout > SHA256SUMS)
+    sophia-qemu-generic-wm sophia-qemu-reroot sophia-qemu-dri3-layout \
+    sophia-qemu-extreme-hints > SHA256SUMS)
 # What the guest tools were built from, recorded beside their hashes.
 {
     echo "sdk=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT_DIR/vendor/c-desktop-sdk/source/compatibility.json" | head -1)"
     echo "sdk_upstream=$(sha256sum "$ROOT_DIR/vendor/c-desktop-sdk/upstream.commit" | cut -d' ' -f1) (upstream.commit)"
-    echo "sources=$(cd "$ROOT_DIR" && sha256sum tools/qemu_lock_provider_standin.c tools/qemu_lock_provider_service.h tools/qemu_line_stamp.c tools/qemu_generic_wm.c tools/qemu_reroot.c tools/probes/dri3_layout.c | tr '\n' ' ')"
+    echo "sources=$(cd "$ROOT_DIR" && sha256sum tools/qemu_lock_provider_standin.c tools/qemu_lock_provider_service.h tools/qemu_line_stamp.c tools/qemu_generic_wm.c tools/qemu_reroot.c tools/probes/dri3_layout.c tools/probes/extreme_hints.c | tr '\n' ' ')"
     echo "bwrap=/usr/bin/bwrap $(/usr/bin/bwrap --version) sha256=$(sha256sum /usr/bin/bwrap | cut -d' ' -f1)"
 } > "$GUEST_TOOLS/FIXTURE.txt"
 XTEST_SELECTION_DRIVER="$TARGET_DIR/release/examples/xtest_selection_driver"
@@ -178,6 +183,7 @@ extra_includes=(
     --include "$GUEST_TOOLS/sophia-qemu-generic-wm" /usr/bin/sophia-qemu-generic-wm
     --include "$GUEST_TOOLS/sophia-qemu-reroot" /usr/bin/sophia-qemu-reroot
     --include "$GUEST_TOOLS/sophia-qemu-dri3-layout" /usr/bin/sophia-qemu-dri3-layout
+    --include "$GUEST_TOOLS/sophia-qemu-extreme-hints" /usr/bin/sophia-qemu-extreme-hints
     --include "$ROOT_DIR/examples/pam.d/sophia-lock" /usr/share/sophia/pam.d/sophia-lock
 )
 if [[ "$CPU_PGO" == panel ]]; then
@@ -206,6 +212,7 @@ required_guest_paths=(
     /usr/bin/sophia-qemu-generic-wm
     /usr/bin/sophia-qemu-reroot
     /usr/bin/sophia-qemu-dri3-layout
+    /usr/bin/sophia-qemu-extreme-hints
     /usr/bin/umount
     /usr/share/sophia/pam.d/sophia-lock
     /usr/lib/security/pam_unix.so

@@ -20,7 +20,12 @@
  *
  * It reports on stderr only on state changes and once per second at most.
  *
- * With the one argument --hold-shift only (the controlled-repaint
+ * With --frame N (1 to 64, the extreme-hints fixture) its Configuration
+ * enables a frame N pixels wide, so Session's snapshot constraints add a
+ * positive chrome clearance; it fails if the chrome capability was not
+ * negotiated. Without it the chrome stays off.
+ *
+ * With the argument --hold-shift (the controlled-repaint
  * comparison; the protection domain clears the environment), it also requires
  * actions and registers one, "hold-shift". Each Action Cycle naming it moves
  * the placements on every output 8 pixels further right, so Session
@@ -54,6 +59,7 @@ static uint64_t profile_generation, projections, rejected, cycles, reported;
 #define HOLD_SHIFT_ACTION 1u
 #define HOLD_SHIFT_PIXELS 8
 static int hold_shift;     /* the controlled-repaint opt-in */
+static uint32_t frame_width; /* the extreme-hints opt-in: chrome clearance */
 static int32_t hold_offset; /* HOLD_SHIFT_PIXELS per committed shift */
 
 static uint64_t now_ms(void) {
@@ -144,6 +150,14 @@ static void configure(void) {
   r.header.kind = SOPHIA_WF_CONFIGURATION;
   r.value.configuration.transaction = next_transaction();
   r.value.configuration.generation = profile_generation;
+  if (frame_width) {
+    if (!(sophia_ws_capabilities(session) & SOPHIA_WF_CAP_CHROME))
+      die("frame without chrome");
+    r.value.configuration.style_bits = 2; /* frame enabled, focus ring off */
+    r.value.configuration.frame_width = frame_width;
+    r.value.configuration.frame_focused_rgb = 0x70b7ff;
+    r.value.configuration.frame_unfocused_rgb = 0x303030;
+  }
   if (hold_shift) {
     struct sophia_wf_snapshot_action action;
     memset(&action, 0, sizeof action);
@@ -296,9 +310,19 @@ int main(int argc, char **argv) {
   void *storage;
   size_t bytes;
   int fd;
-  if (argc > 2 || (argc == 2 && strcmp(argv[1], "--hold-shift")))
-    die("usage: sophia-qemu-generic-wm [--hold-shift]");
-  hold_shift = argc == 2;
+  for (int i = 1; i < argc; ++i) {
+    char *end = NULL;
+    if (!strcmp(argv[i], "--hold-shift") && !hold_shift) {
+      hold_shift = 1;
+    } else if (!strcmp(argv[i], "--frame") && i + 1 < argc && !frame_width) {
+      unsigned long width = strtoul(argv[++i], &end, 10);
+      if (*end || width < 1 || width > 64)
+        die("usage: sophia-qemu-generic-wm [--hold-shift] [--frame 1..64]");
+      frame_width = (uint32_t)width;
+    } else {
+      die("usage: sophia-qemu-generic-wm [--hold-shift] [--frame 1..64]");
+    }
+  }
   if (!path || strlen(path) >= sizeof address.sun_path)
     die("socket path");
   memset(&address, 0, sizeof address);
@@ -388,6 +412,10 @@ int main(int argc, char **argv) {
         if (e->value.configuration_outcome.outcome != 1)
           die("configuration rejected");
         report("configured");
+        /* Session committed this frame: its snapshots now add the clearance. */
+        if (frame_width)
+          fprintf(stderr, "sophia_qemu_wm schema=1 status=chrome frame_width=%u\n",
+                  (unsigned)frame_width);
         break;
       case SOPHIA_WF_CYCLE:
         ++cycles;

@@ -92,10 +92,20 @@ if [[ "$SCENARIO" == output-unplug ]]; then
     esac
     # dri3 adds a client that presents one DMA-BUF frame and then holds its
     # window still, so the removal meets content with no next frame.
+    # extreme-hints adds the generic kkpy7cni client: a managed window whose
+    # WM_NORMAL_HINTS state a 2147483647 maximum, which only the WM's policy
+    # path reads, so it runs under the WM only.
     case "${SOPHIA_QEMU_UNPLUG_CLIENT:-none}" in
         none) ;;
         dri3) unplug_cmdline+=" sophia.unplug_client=dri3" ;;
-        *) echo "SOPHIA_QEMU_UNPLUG_CLIENT must be none or dri3" >&2; exit 1 ;;
+        extreme-hints)
+            [[ "${SOPHIA_QEMU_UNPLUG_WM:-0}" == 1 ]] || {
+                echo "SOPHIA_QEMU_UNPLUG_CLIENT=extreme-hints requires SOPHIA_QEMU_UNPLUG_WM=1" >&2
+                exit 1
+            }
+            unplug_cmdline+=" sophia.unplug_client=extreme-hints"
+            ;;
+        *) echo "SOPHIA_QEMU_UNPLUG_CLIENT must be none, dri3 or extreme-hints" >&2; exit 1 ;;
     esac
     case "${SOPHIA_QEMU_UNPLUG_KMSG:-0}" in
         0) ;;
@@ -720,6 +730,18 @@ if [[ "$SCENARIO" == output-unplug ]]; then
             outcome=$(unplug_wait_for "$EVIDENCE_FILE" 600 "$QEMU_PID" static_barrier_ready)
             [[ "$outcome" == ready ]] || unplug_failed "static_barrier_$outcome"
             echo "sophia_qemu_unplug schema=1 status=static_barrier present=retired client=holding" | tee -a "$EVIDENCE_FILE"
+        elif [[ "${SOPHIA_QEMU_UNPLUG_CLIENT:-none}" == extreme-hints ]]; then
+            # The kkpy7cni client's barrier: its hints were read back, it was
+            # mapped, the WM placed it off its start, and it now holds. A
+            # failure record ends the wait as early as the holding one.
+            extreme_hints_settled() {
+                grep -qE '^sophia_qemu_extreme_hints schema=1 status=(holding|failed) ' "$EVIDENCE_FILE"
+            }
+            outcome=$(unplug_wait_for "$EVIDENCE_FILE" 600 "$QEMU_PID" extreme_hints_settled)
+            [[ "$outcome" == ready ]] || unplug_failed "extreme_hints_barrier_$outcome"
+            grep -qE '^sophia_qemu_extreme_hints schema=1 status=holding ' "$EVIDENCE_FILE" \
+                || unplug_failed extreme_hints_client
+            echo "sophia_qemu_unplug schema=1 status=extreme_hints_barrier client=holding" | tee -a "$EVIDENCE_FILE"
         fi
         # Controlled repaint: no head is taken away. Twenty F9 presses, one
         # a second over one QMP connection, each followed by its cadence

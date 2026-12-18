@@ -113,6 +113,7 @@ for arg in $cmdline; do
         sophia.unplug_kmsg=1) unplug_kmsg=true ;;
         sophia.unplug_wm=1) unplug_wm=true ;;
         sophia.unplug_client=dri3) unplug_client=dri3 ;;
+        sophia.unplug_client=extreme-hints) unplug_client=extreme-hints ;;
         # Diagnostic: the stamper requests SysRq w on the first hard stall.
         sophia.sysrq_on_hard_stall=1) stamp_args="--sysrq-on-hard-stall" ;;
     esac
@@ -407,6 +408,11 @@ elif [ "$scenario" = "output-unplug" ]; then
         echo "sophia_qemu_guest schema=1 status=failed reason=controlled_repaint_fixture scenario=$scenario"
         poweroff -f
     fi
+    # The kkpy7cni client's hints are read only on the WM's policy path.
+    if [ "$unplug_client" = extreme-hints ] && [ "$unplug_wm" != true ]; then
+        echo "sophia_qemu_guest schema=1 status=failed reason=extreme_hints_fixture scenario=$scenario"
+        poweroff -f
+    fi
     input_devices=""
     # Records written through tracing then carry no colour in the evidence.
     export NO_COLOR=1
@@ -479,6 +485,15 @@ CONTROLLED_REPAINT_PROFILE
         if [ "$unplug_mode" = input-return ]; then
             set -- "$@" --client-arg=--report-keys --require-client-normal-exit
         fi
+    fi
+    if [ "$unplug_client" = extreme-hints ]; then
+        # A managed window whose WM_NORMAL_HINTS state a 2147483647 maximum
+        # (kkpy7cni). It holds 30 s from its placement, through the action,
+        # and must then exit 0 before the bounded session completes. The WM
+        # enables a 4-pixel frame, so the maximum meets a positive clearance.
+        set -- "$@" --client=/usr/bin/sophia-qemu-extreme-hints \
+            --client-arg=--hold-ms --client-arg=30000 --require-client-normal-exit \
+            --wm-process-arg=--frame --wm-process-arg=4
     fi
     echo "sophia_qemu_unplug schema=1 status=running mode=$unplug_mode wm=$unplug_wm client=${unplug_client:-none}"
 else

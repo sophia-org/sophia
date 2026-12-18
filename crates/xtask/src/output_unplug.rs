@@ -448,6 +448,16 @@ pub fn verify(log: &str, mode: Mode) -> Result<Vec<String>, String> {
     if !two_probes && mode != Mode::InputReturn && records[running].get("client") == Some("dri3") {
         summary.push(verify_static_client(&records, first_off, last_action)?);
     }
+    if records[running].get("client") == Some("extreme-hints") {
+        if records[running].get("wm") != Some("true") {
+            return Err("extreme hints: was not run with the WM".to_owned());
+        }
+        summary.push(verify_extreme_hints_client(
+            &records,
+            first_off,
+            last_action,
+        )?);
+    }
     clean_exit(&records)?;
     Ok(summary)
 }
@@ -567,6 +577,105 @@ fn published_and_settled(records: &[Record], outputs: u32) -> Option<(&str, &str
             .map(|status| (transition, status))
     })
     .flatten()
+}
+
+/// The generic kkpy7cni client: a managed window whose WM_NORMAL_HINTS state
+/// a 2147483647 maximum in each axis. Its hints were read back before its map,
+/// the WM placed it off its start (so Session's policy path took the surface
+/// and its constraints) after committing a frame of positive width (so the
+/// maximum met a positive clearance), it held before the first removal, and it completed
+/// its hold after the last action. No geometry failure is allowed anywhere; a
+/// failure record of the client is refused with every other failure marker.
+fn verify_extreme_hints_client(
+    records: &[Record],
+    first_off: usize,
+    last_action: usize,
+) -> Result<String, String> {
+    const NAME: &str = "sophia_qemu_extreme_hints";
+    const EXTREME: &str = "2147483647";
+    if let Some(failure) = records
+        .iter()
+        .find(|record| record.name == "sophia_wm_geometry_failure")
+    {
+        return Err(format!(
+            "extreme hints: geometry failure operation={} failure_code={}",
+            failure.get("operation").unwrap_or("none"),
+            failure.get("failure_code").unwrap_or("none")
+        ));
+    }
+    let only = |status: &str| -> Result<usize, String> {
+        let mut found = records
+            .iter()
+            .enumerate()
+            .filter(|(_, record)| record.is(NAME, status));
+        match (found.next(), found.next()) {
+            (Some((index, _)), None) => Ok(index),
+            (None, _) => Err(format!("extreme hints: no {status} record")),
+            (Some(_), Some(_)) => Err(format!("extreme hints: more than one {status} record")),
+        }
+    };
+    let (start, hints, mapped, placed, holding, complete) = (
+        only("start")?,
+        only("hints_set")?,
+        only("mapped")?,
+        only("placed")?,
+        only("holding")?,
+        only("complete")?,
+    );
+    if records[hints].get("flags") != Some("32")
+        || records[hints].get("max_width") != Some(EXTREME)
+        || records[hints].get("max_height") != Some(EXTREME)
+    {
+        return Err(
+            "extreme hints: the read-back hints are not PMaxSize 2147483647 by 2147483647"
+                .to_owned(),
+        );
+    }
+    // Both coordinates, as the signed 16-bit numbers X gives, or no proof.
+    let position = |index: usize, what: &str| -> Result<(i16, i16), String> {
+        let coordinate = |axis: &str| {
+            records[index]
+                .get(axis)
+                .and_then(|value| value.parse::<i16>().ok())
+                .ok_or_else(|| format!("extreme hints: its {what} record has no numeric {axis}"))
+        };
+        Ok((coordinate("x")?, coordinate("y")?))
+    };
+    let (from, to) = (position(start, "start")?, position(placed, "placed")?);
+    if from == to {
+        return Err("extreme hints: the WM did not move the window off its start".to_owned());
+    }
+    if !(start < hints && hints < mapped.min(placed) && mapped.max(placed) < holding) {
+        return Err("extreme hints: its records are out of order".to_owned());
+    }
+    let barrier = records
+        .iter()
+        .position(|record| record.is("sophia_qemu_unplug", "extreme_hints_barrier"))
+        .ok_or("extreme hints: no barrier before the removal")?;
+    // The WM's committed frame is what gives the maximum a positive clearance.
+    let chrome = records
+        .iter()
+        .position(|record| {
+            record.is("sophia_qemu_wm", "chrome")
+                && record
+                    .get("frame_width")
+                    .and_then(|width| width.parse::<u32>().ok())
+                    .is_some_and(|width| width > 0)
+        })
+        .ok_or("extreme hints: the WM committed no frame, so no clearance")?;
+    if chrome > barrier {
+        return Err("extreme hints: the WM committed its frame after the barrier".to_owned());
+    }
+    if !(holding < barrier && barrier < first_off) {
+        return Err("extreme hints: the removal did not follow its hold".to_owned());
+    }
+    if complete < last_action {
+        return Err("extreme hints: the client did not hold through the last action".to_owned());
+    }
+    Ok(format!(
+        "sophia_qemu_output_unplug_verdict schema=1 status=extreme_hints_held max_width={EXTREME} max_height={EXTREME} placed_x={} placed_y={}",
+        to.0, to.1
+    ))
 }
 
 /// The static DMA-BUF client (t306): one Present, captured, promoted and

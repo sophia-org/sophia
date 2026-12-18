@@ -121,6 +121,16 @@ fn generic_test_wm_guest_build_refuses_without_launch_authentication() {
     );
 }
 
+/// --frame N reaches Session as an enabled frame N wide, the positive
+/// clearance the extreme-hints fixture needs; without it the chrome is off.
+#[test]
+fn generic_test_wm_frame_option_configures_a_positive_clearance() {
+    assert_eq!(launch(&[]).configuration.chrome.clearance(), 0);
+    let framed = launch(&["--frame", "4"]).configuration.chrome;
+    assert!(framed.frame.enabled && !framed.focus_ring.enabled);
+    assert_eq!((framed.frame.width, framed.clearance()), (4, 4));
+}
+
 /// Starts the WM with `args`, answers its Configuration with a commit, and
 /// returns once it is ready for its first Cycle.
 fn launch(args: &[&str]) -> Launched {
