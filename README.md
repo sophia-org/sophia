@@ -78,7 +78,7 @@ The drawing below shows the target, including the planned 9P application fronten
 
 Administration, the metadata broker and portals now have separate exports on the shared 9P core. Sophia retired their old socket protocols in November. The 9P application frontend and the common interface between the two frontends and Engine are still planned.
 
-The Linux panel can already exchange 9P requests and replies through [shared-memory rings](docs/sophia-control-ring.md). Sophia is testing [queues modeled on Redox's rings](docs/notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md) for other local clients. Each connection that negotiates this transport gets its own pair of queues and keeps its socket for setup and liveness. Clients can still use the socket alone. Access to the queues grants no access to images.
+On 64-bit Linux, the SDKs automatically select [queues modeled on Redox's rings](docs/notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md) when opening a snapshot on an [eligible inspection connection](docs/namespace-client-guide.md#automatic-inspection-transport). Each connection that switches gets its own pair of queues and keeps its socket for setup and liveness. Clients can still use the socket alone. Access to the queues grants no access to images. The Linux panel keeps its [existing control ring](docs/sophia-control-ring.md).
 
 ## Design
 

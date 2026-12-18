@@ -15,7 +15,7 @@ const MAX_AUTHENTICATED_CONNECTIONS: usize = 4;
 
 pub struct InspectionConnection {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -106,7 +106,7 @@ fn adopt(
         .map_err(|_| io::Error::other("inspection authentication installation"))?;
     Ok(InspectionConnection {
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -122,7 +122,7 @@ impl InspectionConnection {
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
         let fds = self.server.poll_fds();
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -151,7 +151,7 @@ impl InspectionConnection {
             return live.map(|_| false);
         }
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -165,7 +165,7 @@ impl InspectionConnection {
     }
     fn visit(&mut self) -> io::Result<bool> {
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -193,7 +193,7 @@ impl InspectionConnection {
         self.server.wake().stop();
         let _ = self.server.turn(Some(Duration::ZERO));
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -214,7 +214,7 @@ impl Drop for InspectionConnection {
 }
 
 #[cfg(all(
-    feature = "experimental-observer-transport",
+    feature = "observer-transport",
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]

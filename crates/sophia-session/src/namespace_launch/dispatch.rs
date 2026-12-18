@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
 #[cfg(all(
-    feature = "experimental-observer-transport",
+    feature = "observer-transport",
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]
@@ -22,7 +22,7 @@ mod transport;
 
 enum Owner {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -42,7 +42,7 @@ impl Owner {
         match self {
             Self::Inspection(owner) => owner.is_live(),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -58,7 +58,7 @@ impl Owner {
         match self {
             Self::Inspection(owner) => owner.adopt(stream, factory).map(Connection::Inspection),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -215,7 +215,7 @@ pub(super) fn serve_grant(
     objects: &Arc<PortalObjectRecipient>,
     wake: &sophia_wake::Notifier,
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -226,7 +226,7 @@ pub(super) fn serve_grant(
 ) -> Result<Vec<DispatchWorker>, String> {
     let owner = Owner::Inspection(acceptor.clone());
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -336,14 +336,14 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
     let mut connections: Vec<Connection> = Vec::new();
     let mut accept_ready = true;
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
     let mut channel_ready = false;
     while !stop.load(Ordering::Acquire) && owner.is_live() {
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -362,7 +362,7 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
         };
         connections.retain_mut(|connection| connection.poll().unwrap_or(false));
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -396,7 +396,7 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
             rustix::event::PollFd::new(&listener.endpoint.listener, rustix::event::PollFlags::IN)
         }));
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]
@@ -418,7 +418,7 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
             .iter()
             .any(|fd| !fd.revents().is_empty());
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]

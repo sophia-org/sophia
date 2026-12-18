@@ -250,6 +250,50 @@ impl Attempt {
 }
 
 #[test]
+fn mapped_inspection_wakes_for_requests_on_either_side_of_arming() {
+    use super::wire::*;
+    use rustix::event::{Timespec, poll};
+    use std::io::{Read, Write};
+    let pool = Pool::default();
+    for queued_first in [true, false] {
+        let mut trial = Attempt::new(&pool);
+        let endpoint = trial.ready();
+        assert_eq!(body(&trial.call(&read(5, 1, 1, 1))), b"R");
+        let mut peer =
+            sophia_ring_transport::RingStream::local(endpoint, trial.peer.try_clone().unwrap())
+                .unwrap();
+        peer.write_all(&clunk(6, 1)).unwrap();
+        trial.server.turn(Some(Duration::ZERO)).unwrap();
+        trial.visit().unwrap();
+        assert!(trial.server.export().switch.as_ref().unwrap().active());
+        let mut ack = [0; 7];
+        peer.read_exact(&mut ack).unwrap();
+        assert_eq!(&ack[4..], &[121, 6, 0]);
+
+        let request = walk(7, 2, b"snapshot");
+        if queued_first {
+            peer.write_all(&request).unwrap();
+        }
+        let mut fds = trial.server.poll_fds();
+        if !queued_first {
+            assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 0);
+            peer.write_all(&request).unwrap();
+        }
+        // The cursor recheck or the bell must wake the owner without its idle tick.
+        assert_eq!(poll(&mut fds, Some(&Timespec::default())).unwrap(), 1);
+        trial.server.visit_ring(trial.id).unwrap();
+        let mut reply = [0; 7 + 2 + 13];
+        peer.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply[4..9], &[111, 7, 0, 1, 0]);
+        assert_eq!(
+            poll(&mut trial.server.poll_fds(), Some(&Timespec::default())).unwrap(),
+            0
+        );
+    }
+    assert_eq!(pool.reservations(), 0);
+}
+
+#[test]
 fn a_truncated_confirmation_a_foreign_clunk_and_a_regular_request_never_activate() {
     use super::wire::*;
     use std::io::Write;

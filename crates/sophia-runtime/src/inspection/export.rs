@@ -24,7 +24,7 @@ pub(super) enum Node {
     Events,
     OutputStatus,
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -33,7 +33,7 @@ pub(super) enum Node {
 
 pub(super) enum Handle {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -58,7 +58,7 @@ pub(super) struct InspectionExport {
     base_qid: u64,
     pub(super) attached: Option<ConnectionId>,
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -92,7 +92,7 @@ impl InspectionExport {
         if !shared.valid(generation) {
             return Err(InspectionError::Fenced);
         }
-        let base_qid = shared.qids(if cfg!(feature = "experimental-observer-transport") {
+        let base_qid = shared.qids(if cfg!(feature = "observer-transport") {
             7
         } else {
             6
@@ -104,7 +104,7 @@ impl InspectionExport {
             base_qid,
             attached: None,
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -148,7 +148,7 @@ impl InspectionExport {
                 Node::Events => 4,
                 Node::OutputStatus => 5,
                 #[cfg(all(
-                    feature = "experimental-observer-transport",
+                    feature = "observer-transport",
                     target_pointer_width = "64",
                     target_has_atomic = "64"
                 ))]
@@ -184,7 +184,7 @@ impl Export for InspectionExport {
     type Handle = Handle;
 
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -193,7 +193,7 @@ impl Export for InspectionExport {
     }
 
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -246,7 +246,7 @@ impl Export for InspectionExport {
             WalkName::Child(b"events") => Ok(Node::Events),
             WalkName::Child(b"output-status") => Ok(Node::OutputStatus),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -266,7 +266,7 @@ impl Export for InspectionExport {
             Some(Handle::Bytes { qid, bytes }) => (*qid, bytes.len() as u64),
             Some(Handle::Snapshot(s)) => (s.qid, s.bytes.len() as u64),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -292,7 +292,7 @@ impl Export for InspectionExport {
         match node {
             Node::Root => Ok(Handle::Directory),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -367,7 +367,7 @@ impl Export for InspectionExport {
         let bytes: &[u8] = match handle {
             Handle::Directory => return Err(Errno::EISDIR),
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -475,7 +475,7 @@ impl Export for InspectionExport {
     }
     fn release(&mut self, _: Node, handle: Option<Handle>) {
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]

@@ -51,7 +51,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
-experimental-observer-transport = ["panel-control-ring", "sophia-runtime/experimental-observer-transport"]
+observer-transport = ["sophia-runtime/observer-transport"]
 panel-control-ring = ["sophia-runtime/panel-control-ring"]
 experimental-native-frame-transaction = ["sophia-runtime/experimental-native-frame-transaction"]
 experimental-native-frame-readback = ["experimental-native-frame-transaction"]
@@ -62,7 +62,7 @@ experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-j
 # Gate 4 C3b: the diagnostic combined witness (specifications 03/04). Records
 # only under the combined feature set; never a default and never an ABBA arm.
 diagnostic-combined-witness = ["sophia-runtime/diagnostic-combined-witness", "sophia-backend-live?/diagnostic-combined-witness"]
-default = []
+default = ["observer-transport"]
 native-session = [
     "dep:sophia-linux-peer",
     "dep:zbus",

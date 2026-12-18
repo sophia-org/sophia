@@ -207,14 +207,14 @@ fn independent_observer_child() {
     assert_eq!(settle("renew", id).1["status"], "done");
     let directory = result["directory"].as_str().unwrap();
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
     swapped_channels(directory, &relay, generation);
     let (mut admitted, event_offset) = status(directory, relay);
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -230,7 +230,7 @@ fn independent_observer_child() {
     let pending = admitted.role.read(events, event_offset, 4096).unwrap();
     admitted.role.poll().unwrap();
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -306,7 +306,7 @@ fn independent_observer_child() {
 }
 
 #[cfg(all(
-    feature = "experimental-observer-transport",
+    feature = "observer-transport",
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]

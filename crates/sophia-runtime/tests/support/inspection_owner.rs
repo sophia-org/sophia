@@ -18,7 +18,7 @@ mod authenticated;
 mod output_status;
 
 #[cfg(all(
-    feature = "panel-control-ring",
+    any(feature = "panel-control-ring", feature = "observer-transport"),
     target_pointer_width = "64",
     target_has_atomic = "64"
 ))]

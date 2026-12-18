@@ -139,7 +139,7 @@ impl Drop for Reservation {
 
 pub(crate) struct Life {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -163,7 +163,7 @@ impl Life {
         Self {
             peer,
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
@@ -226,7 +226,7 @@ impl Life {
     pub fn revoke(&self) {
         // Serialize revocation with the bounded observer visit, never its wait.
         #[cfg(all(
-            feature = "experimental-observer-transport",
+            feature = "observer-transport",
             target_pointer_width = "64",
             target_has_atomic = "64"
         ))]

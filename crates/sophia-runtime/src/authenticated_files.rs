@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// identity across reset and must not wait on a peer or another owner thread.
 pub trait FileAuthentication: Send {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -221,7 +221,7 @@ impl<E> AuthenticatedFiles<E> {
         }
     }
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]

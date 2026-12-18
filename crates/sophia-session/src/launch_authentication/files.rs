@@ -25,7 +25,7 @@ const ENDPOINT_TRANSPORTS: usize = 8;
 
 struct Global {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -66,7 +66,7 @@ impl Drop for Permit {
 }
 impl TransportBudget {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
@@ -81,7 +81,7 @@ impl TransportBudget {
         Self(
             Arc::new(Global {
                 #[cfg(all(
-                    feature = "experimental-observer-transport",
+                    feature = "observer-transport",
                     target_pointer_width = "64",
                     target_has_atomic = "64"
                 ))]
@@ -315,7 +315,7 @@ impl Drop for RoleFileAuthentication {
 }
 impl FileAuthentication for RoleFileAuthentication {
     #[cfg(all(
-        feature = "experimental-observer-transport",
+        feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]

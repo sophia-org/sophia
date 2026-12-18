@@ -131,21 +131,27 @@ silently reconnect to a same-named service or retry a possibly submitted side
 effect. An unrelated grant can remain usable after one endpoint is revoked.
 Authentication failure has no unauthenticated fallback.
 
-### Isolated inspection transport trial
+### Automatic inspection transport
 
-Session builds with `experimental-observer-transport` can publish a
-private `transport` socket for an independently issued inspection grant
-on 64-bit Linux. The feature is off by default. Supervised observers,
+On 64-bit Linux the native Session offers a private `transport` socket
+for an independently issued inspection grant. Supervised observers,
 the provisioning relay and the portal stay on their existing streams.
-The [trial contract](local-9p-transport-trial.md) defines the switch.
+The [local transport contract](local-9p-transport-trial.md) defines
+eligibility and the switch.
 
-After authenticated attach, use the granted directory and the same
-role stream with Rust `Namespace::inspection_channel` or C
-`sophia_ns_inspection_channel`. Absence returns `None` or `ENOENT`.
-Continue on the attached socket in that case. On success keep both
-sockets, complete an ordinary file round trip, then pass the side
-descriptor to `Pipeline::discover_local_transport` or
-`sophia_9p_local_begin`. Service both interests until the decision.
+After authenticated attach, call Rust `Namespace::open_inspection_snapshot`
+or C `sophia_ns_inspection_open` once on a worker. Supply the pinned
+directory, idle role connection and its sole root fid. In C, supply a
+zeroed local object at a stable address. Keep it until the connection
+ends. The opener takes up to three seconds. It returns a read-only
+snapshot fid on the same connection. No client flag is needed.
+Missing discovery, a clean refusal or a two-fid limit keeps the socket.
+
+Rust callers keep driving the pipeline. C callers with `local.wire`
+set use `sophia_9p_local_interest` and `sophia_9p_local_service`, then
+`sophia_9p_local_end` before closing the stream. Otherwise they keep
+using the ordinary client. Existing socket-only callers need no changes.
+
 The [Rust peer](../vendor/rust-desktop-sdk/source/crates/sophia-namespace-client/examples/provision_peer.rs)
 and [C peer](../vendor/c-desktop-sdk/source/src/tests/provision_peer.c)
 open a snapshot before discovery and read that fid afterwards.
@@ -159,8 +165,11 @@ Session's PID, the clients require matching live pidfs identities.
 An ambiguous transfer or failed identity check ends the attempt.
 Retire the connection without replay.
 
-For rollback, use a Session build with the observer transport disabled
-that still supports independent grants. Check that the paired CLI
+For rollback, use a prior socket release with independent grants.
+The library control builds `sophia-session` with
+`--no-default-features --features native-session`. The standard
+`sophia-cli` `native-session` feature enables `observer-transport`
+explicitly. Check that the paired CLI
 supports `sophia grants` and `sophia run --recipe`. Older panel benchmarks
 can predate both commands. Start a fresh issuer, request a new grant
 and authenticate a new connection. Verify that the same client can read

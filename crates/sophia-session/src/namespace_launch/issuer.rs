@@ -138,7 +138,7 @@ impl Office {
             objects,
             &self.wake,
             #[cfg(all(
-                feature = "experimental-observer-transport",
+                feature = "observer-transport",
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]

@@ -23,7 +23,7 @@ pub mod image_channel;
 #[cfg(target_os = "linux")]
 pub mod inspection;
 #[cfg(all(
-    feature = "panel-control-ring",
+    any(feature = "panel-control-ring", feature = "observer-transport"),
     target_os = "linux",
     target_pointer_width = "64",
     target_has_atomic = "64"
