@@ -53,6 +53,103 @@ fn late_presentation_settles_only_the_revoked_candidate_and_keeps_its_backing() 
 }
 
 #[test]
+fn gpu_reconnect_at_the_retained_byte_limit_keeps_the_old_frame_until_replaced() {
+    const MIB: u64 = 1 << 20;
+    let device = identity();
+    let mut h = Harness::with_panel_device(true, Some(device.clone()));
+    let (old, mut peer, pixels) = h.connect(0);
+    let (launcher, _launcher_peer) = wire::connect(&mut h.owner, 1);
+    let (dock, _dock_peer) = wire::connect(&mut h.owner, 2);
+    // A 17 MiB role needs 16 MiB to restart. This lease plus the submitted
+    // pixel fills the remaining MiB exactly. A second pixel exceeds it.
+    let mut owner = wire::Component(&mut h.owner, old);
+    let held = wire::upload_sealed(
+        &mut owner,
+        &mut peer,
+        OUTPUT,
+        ContentResourceId { id: 2, ..RESOURCE },
+        1,
+        (511, 513),
+        &vec![0; 511 * 513 * 4],
+    );
+    let extra = wire::upload_id(
+        &mut owner,
+        &mut peer,
+        ContentResourceId { id: 3, ..RESOURCE },
+    );
+    h.candidate(old, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    drop(pixels);
+    h.owner.observe_gpu_device(None).unwrap();
+    drop(peer);
+    h.service();
+    let before = h.owner.collect();
+    assert_eq!(before.candidates, 1);
+    assert_eq!(before.memory.backing, MIB + 4);
+    assert_eq!(h.backend.copied_backings(), 1);
+    h.owner.observe_gpu_device(Some(&device)).unwrap();
+    let error = h.owner.start(0).unwrap_err();
+    assert_eq!(
+        crate::component_start_cause::classify(&error.to_string()).as_str(),
+        "content_budget"
+    );
+    assert_eq!(h.owner.attempt(0), Some(old));
+    assert_eq!(h.owner.collect(), before);
+
+    drop(extra);
+    assert_eq!(h.owner.collect().memory.backing, MIB);
+    let (fresh, mut peer) = wire::connect(&mut h.owner, 0);
+    assert_ne!(fresh.grant, old.grant);
+    let admitted = h.owner.collect();
+    assert_eq!(admitted.active_epochs, 3);
+    assert_eq!(admitted.reserved_bytes, 51 * MIB + admitted.source_bytes);
+    assert_eq!(
+        admitted.reserved_backing_bytes,
+        39 * MIB + admitted.source_bytes
+    );
+    assert!(admitted.reserved_bytes <= 64 * MIB);
+    drop(held);
+    assert_eq!(h.owner.collect().memory.backing, 4);
+    h.backend.simulate_completion(output().id);
+    let heads = [output()];
+    let facts = scale::publish(&mut h, fresh, &mut peer, &heads, None);
+    let late = h.owner.collect();
+    assert_eq!(late.candidates, 0);
+    assert_eq!(late.retired_epochs, 1);
+    assert_eq!(late.memory.backing, 4);
+    assert_eq!(h.backend.copied_backings(), 1);
+    let request = wire::panel_request(fresh.grant, OUTPUT, 1);
+    assert_eq!(
+        scale::allocate(&mut h, fresh, &mut peer, &heads, &request).status,
+        1
+    );
+    h.submit_panel(fresh, &mut peer, &heads, OUTPUT, 1, facts.facts_generation);
+    // The old source has no readers, but its displayed copy still awaits the flip.
+    let queued = h.owner.collect();
+    assert_eq!(queued.retired_epochs, 0);
+    assert_eq!(queued.memory.backing, 4);
+    assert_eq!(h.backend.copied_backings(), 2);
+    h.complete(fresh, &mut peer, 1);
+    assert_eq!(h.backend.copied_backings(), 1);
+    for key in [launcher, dock] {
+        h.owner.with_service(key, |_, _| ()).unwrap();
+    }
+    h.owner.request_shutdown().unwrap();
+    h.owner
+        .settle_revocations(Some(h.backend.runtime_mut()))
+        .unwrap();
+    h.backend.teardown();
+    assert_eq!(h.backend.copied_backings(), 0);
+    let backend = std::mem::replace(&mut h.backend, SessionContentFixture::new(&heads).unwrap());
+    let (settled, accounting) = h
+        .owner
+        .finish_after_backend_drop(backend)
+        .unwrap_or_else(|_| panic!("backend still active"));
+    assert_eq!(settled, 0);
+    assert!(accounting.quiescent());
+}
+
+#[test]
 fn device_loss_during_negotiation_revokes_the_attempt_before_readmission() {
     let device = identity();
     let mut h = Harness::with_panel_device(false, Some(device.clone()));

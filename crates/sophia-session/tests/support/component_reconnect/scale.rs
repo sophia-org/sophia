@@ -1,6 +1,6 @@
 use super::*;
 
-fn publish(
+pub(super) fn publish(
     h: &mut Harness,
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,
@@ -37,7 +37,7 @@ fn publish(
         .unwrap()
 }
 
-fn allocate(
+pub(super) fn allocate(
     h: &mut Harness,
     key: ComponentConnectionKey,
     peer: &mut ShellConnection,

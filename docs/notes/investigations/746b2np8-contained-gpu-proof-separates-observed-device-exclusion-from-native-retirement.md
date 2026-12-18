@@ -17,14 +17,12 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
-The [attended run](#console-check-december-18) now checks its console
-trace automatically. The software trace passed the retirement checks
-and failed the hardware checks as expected. The physical run is pending.
-
+The [reconnect test](#reconnect-at-the-byte-limit-december-18)
+checks both sides of the panel's budget limit across device loss.
+The [attended run](#console-check-december-18) checks each presentation
+against its grant and reconciles reduced allowances when reported.
 The [two-monitor preflight](#two-monitor-preflight-december-18)
-now pins a revision 10 panel. A software guest confirmed the clock
-kept updating through output removal and return. The direct GPU run
-still requires an operator at the machine.
+still pins the revision 10 panel. The physical run is pending.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -59,6 +57,43 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Reconnect at the byte limit, December 18
+
+The [Session test](../../../crates/sophia-session/tests/support/component_reconnect/gpu.rs)
+keeps the launcher and dock connected while the panel loses its supplied
+device after submission. With three roles, each nominal envelope is
+17 MiB and a new panel needs at least 16 MiB. Holding 1 MiB plus four
+bytes from the old panel refuses its replacement with `content_budget`.
+The refusal preserves the previous attempt, its outstanding submission
+and the registry's charges. Releasing one four-byte lease admits a
+fresh grant before the old frame completes.
+
+The three roles and the predecessor then reserve 51 MiB for resources
+and 39 MiB for backing, plus producer source storage in each budget.
+The late completion settles the old candidate. When the replacement
+is submitted, its predecessor's last source reader has gone. The
+fixture still holds two scanout copies until the replacement flip,
+then one until teardown. Final accounting is quiescent.
+
+The test uses the real private transport, sealed image worker, admission
+and retirement owners. It supplies device identity, projection and
+completion. It passed 32 repeats. Adding four bytes to the predecessor
+charge in an isolated test build refused the valid restart. Subtracting
+four let the over-budget attempt reach the device check. Both changes
+failed the test. No physical memory limit or driver behavior follows
+from these results.
+
+On crunch, `~/.local/state/t331/t097-boundary-jiuQ2gUu/` holds the
+two changes, test logs and replay. Only the checker changed in the
+seat manifest. For the pinned single bar, each reported backing charge
+must equal staging plus resident plus retiring bytes. The checker
+validates each reported reduction against predecessor charges and
+uses the resulting limits for that grant. It cannot distinguish a
+missing reduction record from a full grant using the console alone.
+All 85 software presentations and both reduced grants reconciled.
+The expanded replay rejected 36 alterations, including an incorrect
+charge and a consistent sum over a grant limit.
 
 ## Console check, December 18
 
