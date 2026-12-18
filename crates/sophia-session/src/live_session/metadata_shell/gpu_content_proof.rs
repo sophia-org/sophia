@@ -27,11 +27,10 @@ use sophia_runtime::{
     ShellTransportConnection, ShellTransportError, SupervisedProcessKind, SupervisorCommand,
     SupervisorEvent,
 };
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-mod domain;
+use super::gpu::domain::{self, FILE_SOCKET_ENV, RETIRED_SOCKET_ENV, validate_input};
 mod parameters;
 pub use domain::exec_client;
 pub use parameters::{
@@ -73,11 +72,6 @@ impl CandidateIntake {
 
 type Inventory = Vec<LiveRenderDeviceIdentitySnapshot>;
 
-/// The client's only endpoint: a `sophia_shell_fs_v1` export over 9P2000.L.
-pub(super) const FILE_SOCKET_ENV: &str = "SOPHIA_SHELL_9P_SOCKET";
-/// The retired socket wire's variable. The proof refuses it rather than
-/// ignoring it, so an operator cannot believe that wire was exercised.
-pub(super) const RETIRED_SOCKET_ENV: &str = "SOPHIA_SHELL_SOCKET";
 /// The wire named in the completion record, which verifiers check.
 const WIRE: &str = "9p2000.L";
 
@@ -139,45 +133,29 @@ fn run_with_inventory(
     let mut epochs =
         ContentEpochRegistry::new(64 * 1024 * 1024).map_err(ShellTransportError::from)?;
     let socket = owner.socket_path().to_path_buf();
-    let mut observation = [0_u8; 16];
-    if rustix::rand::getrandom(&mut observation, rustix::rand::GetRandomFlags::empty())?
-        != observation.len()
-    {
-        return Err("GPU proof observation identity was incomplete".into());
-    }
-    let observation = observation
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
     let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::MetadataShell])?
         .path(ProtectionPath::read_only(
             socket.parent().ok_or("shell socket lacks a parent")?,
-        ))?
-        .path(ProtectionPath::read_only(&proof.client))?;
+        ))?;
     if let Some(config) = &proof.config {
         domain = domain.path(ProtectionPath::read_only(config))?;
     }
-    let mut base = ProcessLaunchSpec::new(std::env::current_exe()?)
-        .arg("sophia-shell-gpu-proof-exec")
-        .arg(prefixed("--client=", proof.client.as_os_str()));
-    for argument in &proof.client_args {
-        base = base.arg(prefixed("--client-arg=", argument));
-    }
-    base = base
-        .env(domain::OBSERVATION_ENV, &observation)
-        .env(domain::NODE_DEV_ENV, device.device.to_string())
-        .env(domain::NODE_INO_ENV, device.inode.to_string())
+    let mut base = ProcessLaunchSpec::new(&proof.client)
         .env(FILE_SOCKET_ENV, &socket)
         .env(
             "SOPHIA_SHELL_BAR_THICKNESS",
             proof.surface.thickness().to_string(),
         );
+    base.args.clone_from(&proof.client_args);
     if let Some(config) = &proof.config {
         base = base.env("SOPHIA_SHELL_CONFIG", config);
     }
     let base = base.process_group().protection_domain(domain);
     let policy = ShellGpuLaunchPolicy::new(ShellGpuMode::Direct, Some((**device).clone()))?;
-    let (spec, gpu) = policy.prepare(&base, 1)?;
+    let (spec, gpu) = policy.prepare_observed(&base, 1)?;
+    let observation = domain::observation(&spec)
+        .ok_or("missing GPU observation")?
+        .to_owned();
     let gpu = gpu.ok_or("direct proof produced no GPU grant evidence")?;
     require_expected_device(&gpu, proof.expected_device.as_deref())?;
     use crate::launch_authentication::startup::{Recipe, Startup};
@@ -633,12 +611,6 @@ fn refuse_retired_socket(present: bool) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-fn prefixed(prefix: &str, value: &std::ffi::OsStr) -> OsString {
-    let mut argument = OsString::from(prefix);
-    argument.push(value);
-    argument
-}
-
 fn edge_name(edge: sophia_config::ShellComponentEdge) -> &'static str {
     match edge {
         sophia_config::ShellComponentEdge::Top => "top",
@@ -666,13 +638,6 @@ fn require_expected_device(
     );
     if expected.is_some_and(|expected| expected != actual) {
         return Err("GPU proof selected device differs from the pinned expectation".into());
-    }
-    Ok(())
-}
-
-fn validate_input(path: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    if !path.is_absolute() || !path.is_file() {
-        return Err(format!("{name} must be an absolute file").into());
     }
     Ok(())
 }

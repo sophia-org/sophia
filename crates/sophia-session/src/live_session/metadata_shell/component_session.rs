@@ -301,6 +301,40 @@ impl ShellComponentSession {
         Ok((self.plans[key.slot].selection().role, gpu.as_ref()))
     }
 
+    /// Correlate the pre-exec inventory with the supervisor that actually
+    /// negotiated this grant. Child output alone cannot establish custody.
+    pub(in crate::live_session) fn record_gpu_binding(
+        &self,
+        key: ComponentConnectionKey,
+        gpu: &ComponentGpuLaunchEvidence,
+    ) -> Result<()> {
+        if gpu.epoch != key.grant.connection_epoch {
+            return Err("GPU grant differs from the connected attempt".into());
+        }
+        let process = self
+            .processes
+            .authenticated_supervisor(key)
+            .ok_or("missing authenticated GPU component")?;
+        let protection = process
+            .protection_evidence()
+            .ok_or("missing GPU component custody")?;
+        let observation = super::gpu::domain::observation(process.launch_spec())
+            .ok_or("missing GPU component observation")?;
+        crate::session_println!(
+            "sophia_shell_component_gpu_domain schema=1 status=bound protected=true slot={} connection_epoch={} content_grant_epoch={} observation_id={} grant_epoch={} device_major={} device_minor={} peer_pid={} supervisor_pid={}",
+            key.slot,
+            key.grant.connection_epoch,
+            key.grant.content_grant_epoch,
+            observation,
+            gpu.epoch,
+            gpu.major,
+            gpu.minor,
+            protection.peer_pid,
+            protection.supervisor_pid,
+        );
+        Ok(())
+    }
+
     pub fn attempt(&self, slot: usize) -> Option<ComponentConnectionKey> {
         self.processes.attempt(slot)
     }

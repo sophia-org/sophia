@@ -39,10 +39,57 @@ fn revalidated(major: u32, minor: u32) -> RevalidatedGpuDevice {
 #[test]
 fn denied_policy_carries_no_device_or_grant_environment() {
     let policy = ShellGpuLaunchPolicy::new(ShellGpuMode::Denied, None).unwrap();
-    let (prepared, evidence) = policy.prepare(&base(), 7).unwrap();
+    let original = base().arg("--serve");
+    let (prepared, evidence) = policy.prepare_observed(&original, 7).unwrap();
+    assert_eq!(prepared, original);
     assert_eq!(evidence, None);
     assert!(prepared.environment.is_empty());
     assert!(prepared.protection_domain.unwrap().devices().is_empty());
+}
+
+#[test]
+fn direct_component_rechecks_the_bound_node_before_exec_on_every_attempt() {
+    let device = identity(Path::new("/dev/null"));
+    let mut directory = base();
+    directory.program = "/usr".into();
+    assert!(domain::prepare(directory, &device).is_err());
+    let policy = ShellGpuLaunchPolicy::new(ShellGpuMode::Direct, Some(device.clone())).unwrap();
+    let launch = |epoch| {
+        let (spec, _) = policy
+            .prepare_with_revalidation(&base().arg("--serve"), epoch, |_| Ok(revalidated(1, 3)))
+            .unwrap();
+        domain::prepare(spec, &device).unwrap()
+    };
+    let first = launch(9);
+    let next = launch(10);
+    let id = domain::observation(&first).unwrap();
+    assert_eq!(id.len(), 32);
+    assert_ne!(domain::observation(&next).unwrap(), id);
+    for (spec, epoch) in [(&first, 9), (&next, 10)] {
+        assert_eq!(spec.program, std::env::current_exe().unwrap());
+        assert_eq!(
+            spec.args,
+            [
+                "sophia-shell-gpu-proof-exec",
+                "--client=/bin/true",
+                "--client-arg=--serve"
+            ]
+        );
+        let domain = spec.protection_domain.as_ref().unwrap();
+        assert!(
+            domain
+                .paths()
+                .iter()
+                .any(|p| p.destination == Path::new("/bin/true"))
+        );
+        for (key, value) in [
+            (GPU_GRANT_EPOCH_ENV, epoch.to_string()),
+            ("SOPHIA_GPU_PROOF_NODE_DEV", device.device.to_string()),
+            ("SOPHIA_GPU_PROOF_NODE_INO", device.inode.to_string()),
+        ] {
+            assert!(spec.environment.contains(&(key.into(), value.into())));
+        }
+    }
 }
 
 #[test]

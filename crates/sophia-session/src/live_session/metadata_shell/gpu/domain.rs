@@ -1,5 +1,7 @@
-//! Proof-only observation immediately before exec in the admitted namespace.
+//! Check the mounted device before a direct component or isolated peer runs.
 
+use sophia_backend_live::LiveRenderDeviceIdentitySnapshot;
+use sophia_runtime::{ProcessLaunchSpec, ProtectionPath};
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write as _;
@@ -7,17 +9,72 @@ use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 
-use super::super::gpu;
+use super as gpu;
 
 const INVENTORY_BOUND: usize = 64;
-pub(super) const OBSERVATION_ENV: &str = "SOPHIA_GPU_PROOF_OBSERVATION_ID";
-pub(super) const NODE_DEV_ENV: &str = "SOPHIA_GPU_PROOF_NODE_DEV";
-pub(super) const NODE_INO_ENV: &str = "SOPHIA_GPU_PROOF_NODE_INO";
+const OBSERVATION_ENV: &str = "SOPHIA_GPU_PROOF_OBSERVATION_ID";
+const NODE_DEV_ENV: &str = "SOPHIA_GPU_PROOF_NODE_DEV";
+const NODE_INO_ENV: &str = "SOPHIA_GPU_PROOF_NODE_INO";
+pub(crate) const FILE_SOCKET_ENV: &str = "SOPHIA_SHELL_9P_SOCKET";
+pub(crate) const RETIRED_SOCKET_ENV: &str = "SOPHIA_SHELL_SOCKET";
 
-/// This replaces the probe with the shell client, executed with exactly the
-/// proof's client arguments: its PID, namespace and grant stay intact.
+pub(crate) fn validate_input(path: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    if !path.is_absolute() || !path.is_file() {
+        return Err(format!("{name} must be an absolute file").into());
+    }
+    Ok(())
+}
+
+/// Bubblewrap binds the command it runs. Keep the original executable
+/// available read-only when the command becomes the Session's observer.
+pub(super) fn prepare(
+    mut spec: ProcessLaunchSpec,
+    device: &LiveRenderDeviceIdentitySnapshot,
+) -> Result<ProcessLaunchSpec, Box<dyn std::error::Error>> {
+    // The supervisor will validate the observer as its program. Do not
+    // turn an invalid client directory into a read-only tree mount.
+    validate_input(Path::new(&spec.program), "shell client")?;
+    let mut id = [0_u8; 16];
+    if rustix::rand::getrandom(&mut id, rustix::rand::GetRandomFlags::empty())? != id.len() {
+        return Err("GPU observation identity was incomplete".into());
+    }
+    let client = std::mem::replace(&mut spec.program, std::env::current_exe()?.into_os_string());
+    let domain = spec
+        .protection_domain
+        .take()
+        .ok_or("missing GPU protection domain")?
+        .path(ProtectionPath::read_only(&client))?;
+    let args = std::mem::take(&mut spec.args);
+    spec = spec
+        .protection_domain(domain)
+        .arg("sophia-shell-gpu-proof-exec")
+        .arg(prefixed("--client=", client))
+        .env(OBSERVATION_ENV, format!("{:032x}", u128::from_be_bytes(id)))
+        .env(NODE_DEV_ENV, device.device.to_string())
+        .env(NODE_INO_ENV, device.inode.to_string());
+    for arg in args {
+        spec = spec.arg(prefixed("--client-arg=", arg));
+    }
+    Ok(spec)
+}
+
+fn prefixed(prefix: &str, value: OsString) -> OsString {
+    let mut argument = OsString::from(prefix);
+    argument.push(value);
+    argument
+}
+
+pub(crate) fn observation(spec: &ProcessLaunchSpec) -> Option<&str> {
+    spec.environment
+        .iter()
+        .find(|(name, _)| name == OBSERVATION_ENV)?
+        .1
+        .to_str()
+}
+
+/// Exec preserves the protected PID, namespace and authentication relay.
 pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
-    super::validate_input(client, "shell client")?;
+    validate_input(client, "shell client")?;
     let observation = std::env::var(OBSERVATION_ENV)?;
     if observation.len() != 32
         || !observation
@@ -56,11 +113,10 @@ pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::
     }
     // The client's one endpoint is the 9P export; the retired socket variable
     // is refused rather than ignored, so no client can select that wire here.
-    if std::env::var_os(super::RETIRED_SOCKET_ENV).is_some() {
+    if std::env::var_os(RETIRED_SOCKET_ENV).is_some() {
         return Err("GPU proof child was given the retired shell socket".into());
     }
-    if !std::env::var_os(super::FILE_SOCKET_ENV).is_some_and(|path| Path::new(&path).is_absolute())
-    {
+    if !std::env::var_os(FILE_SOCKET_ENV).is_some_and(|path| Path::new(&path).is_absolute()) {
         return Err("GPU proof child lacks its absolute 9P shell endpoint".into());
     }
     // This locator is not an authentication verdict. The client must still
@@ -78,6 +134,7 @@ pub fn exec_client(client: &Path, args: &[OsString]) -> Result<(), Box<dyn std::
     std::io::stdout().flush()?;
     Err(std::process::Command::new(client)
         .args(args)
+        .env_remove(OBSERVATION_ENV)
         .env_remove(NODE_DEV_ENV)
         .env_remove(NODE_INO_ENV)
         .exec()

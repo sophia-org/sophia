@@ -364,6 +364,7 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     };
     let bar = f.owner.start(0, prepare, policy).unwrap();
     let menu = f.owner.start(1, prepare, policy).unwrap();
+    assert!(f.owner.authenticated_supervisor(bar).is_none());
     assert_ne!(bar.grant, menu.grant);
     assert!(f.owner.process_retained(bar) && f.owner.process_retained(menu));
     // A spawned but still negotiating component is not in steady service.
@@ -374,6 +375,11 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert_eq!(f.owner.steady_supervisors().count(), 0);
     let bar_pixels = f.receive_resource(bar, &reports);
     let menu_pixels = f.receive_resource(menu, &reports);
+    let supervisor = f.owner.authenticated_supervisor(bar).unwrap();
+    assert!(supervisor.protection_evidence().is_some());
+    let mut wrong = bar;
+    wrong.grant.content_grant_epoch += 1;
+    assert!(f.owner.authenticated_supervisor(wrong).is_none());
     assert_eq!(bar_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
     assert_eq!(f.owner.steady_supervisors().count(), 2);
     let bar_source = image_source_bytes() + BAR_CONTROL_BYTES;
@@ -383,6 +389,7 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     assert_eq!(both.source_bytes, bar_source + menu_source);
     assert_eq!(both.reserved_bytes, 48 * MIB + bar_source + menu_source);
     f.owner.request_stop(menu).unwrap();
+    assert!(f.owner.authenticated_supervisor(menu).is_none());
     // The stopped component leaves steady service before it has exited.
     assert_eq!(f.owner.steady_supervisors().count(), 1);
     assert!(f.owner.start(1, prepare, policy).is_err());
@@ -405,6 +412,8 @@ fn two_protected_processes_retain_independent_stop_and_replacement_custody() {
     let replacement = f.owner.start(1, prepare, policy).unwrap();
     assert_ne!(replacement.grant, menu.grant);
     let replacement_pixels = f.receive_resource(replacement, &reports);
+    assert!(f.owner.authenticated_supervisor(menu).is_none());
+    assert!(f.owner.authenticated_supervisor(replacement).is_some());
     assert_eq!(replacement_pixels.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
     let limits = f
         .owner

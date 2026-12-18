@@ -22,7 +22,7 @@ fn protected_proof_exec_checks_exclusions_before_releasing_the_client() {
         &client,
         format!(
             "#!/bin/sh\n\
-             test -z \"${{SOPHIA_GPU_PROOF_NODE_DEV+x}}${{SOPHIA_GPU_PROOF_NODE_INO+x}}\" || set -- leaked\n\
+             test -z \"${{SOPHIA_GPU_PROOF_NODE_DEV+x}}${{SOPHIA_GPU_PROOF_NODE_INO+x}}${{SOPHIA_GPU_PROOF_OBSERVATION_ID+x}}\" || set -- leaked\n\
              printf '%s\\n' \"$@\" > '{}'\n",
             marker.display()
         ),

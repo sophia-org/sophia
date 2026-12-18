@@ -232,7 +232,7 @@ pub fn run_shell_gpu_content_proof(
     live_session::metadata_shell::gpu_content_proof::run(proof)
 }
 
-/// Proof-only pre-exec observation inside the admitted protection domain;
+/// Pre-exec observation inside a direct component or proof domain.
 /// on success the process becomes `client` with exactly `args`.
 #[cfg(feature = "native-session")]
 pub fn exec_shell_gpu_proof_client(

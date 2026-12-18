@@ -58,6 +58,22 @@ impl ComponentAuthentication {
 }
 
 impl ShellComponentProcesses {
+    pub(crate) fn authenticated_supervisor(
+        &self,
+        key: ComponentConnectionKey,
+    ) -> Option<&ProcessSupervisor> {
+        let slot = self.slots.get(key.slot)?;
+        let auth = slot.authentication.as_ref()?;
+        if slot.key != Some(key)
+            || auth.stopping
+            || auth.registration.is_none()
+            || !self.steady(key)
+        {
+            return None;
+        }
+        slot.process.as_ref()
+    }
+
     /// Session-selected policy, fixed before the first attempt. Replacements
     /// reuse the endpoint budget but always reserve a fresh launch generation.
     pub(crate) fn authenticate(

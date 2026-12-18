@@ -91,7 +91,7 @@ impl ShellComponentLaunch {
             self.selection.config.as_deref(),
             &self.bubblewrap,
         )?;
-        Ok(self.gpu.prepare(&base, key.grant.connection_epoch)?)
+        self.gpu.prepare_observed(&base, key.grant.connection_epoch)
     }
 }
 

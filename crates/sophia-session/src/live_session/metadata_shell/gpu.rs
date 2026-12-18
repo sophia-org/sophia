@@ -4,6 +4,7 @@ use sophia_runtime::{ProcessLaunchSpec, ProtectionDevice, ProtectionDeviceIdenti
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
+pub(super) mod domain;
 mod sysfs;
 use sysfs::RevalidatedGpuDevice;
 
@@ -58,6 +59,21 @@ impl ShellGpuLaunchPolicy {
         epoch: u64,
     ) -> Result<(ProcessLaunchSpec, Option<ShellGpuLaunchEvidence>), String> {
         self.prepare_with_revalidation(base, epoch, revalidate_identity)
+    }
+
+    /// Direct components and the isolated proof use the same pre-exec check.
+    pub(super) fn prepare_observed(
+        &self,
+        base: &ProcessLaunchSpec,
+        epoch: u64,
+    ) -> Result<(ProcessLaunchSpec, Option<ShellGpuLaunchEvidence>), Box<dyn std::error::Error>>
+    {
+        let (spec, evidence) = self.prepare(base, epoch)?;
+        let spec = match &self.device {
+            Some(device) => domain::prepare(spec, device)?,
+            None => spec,
+        };
+        Ok((spec, evidence))
     }
 
     fn prepare_with_revalidation(

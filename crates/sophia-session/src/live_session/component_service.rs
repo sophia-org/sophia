@@ -138,6 +138,12 @@ pub(super) fn service_components(
                             "error:negotiation",
                             components.launch_evidence(key)
                         )?;
+                        if let Some(gpu) = gpu
+                            && let Err(error) = components.record_gpu_binding(key, gpu)
+                        {
+                            components.fail_service(key, &error)?;
+                            continue;
+                        }
                         if welcome.capabilities
                             & sophia_protocol::shell_files::SHELL_FRAME_CAPABILITY
                             != 0
