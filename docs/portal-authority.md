@@ -223,3 +223,27 @@ Sockets ran first in every pair. Logs and the fixture diff are in
 `~/.local/state/t331/t358-3eyI8skX/`. These are development checks.
 Keep the ordinary build on sockets pending the authenticated recipient,
 SDK parity, idle and release checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).
+
+## Typed transfers and first reads, December 18
+
+An adapter can register a typed clipboard or copy handler with the
+coordinator. The handler looks up the source's ordered offer for the
+exact request. The owner retains that offer with the grant until it
+hands the selected bytes to the recipient. The selected type must
+match an offered type exactly. The handler admits at most 16 concrete
+media types, accepts only UTF-8 for text and checks the byte count.
+Version 1 still carries one selection and at most 64 KiB. The desktop
+clipboard adapter continues to register its existing text handler.
+
+The [coordinator tests](../crates/sophia-portal/tests/support/typed_offer.rs)
+use supplied adapters and the real 9P owner. They deliver the second
+of three types, including zeros and non-UTF-8 binary bytes. Refused,
+stale and incomplete replacements leave the previous object intact.
+A recipient that sees an installation notice early now waits on the
+same fence as the effect before checking acceptance. The tests fail
+if the owner discards the offer or checks acceptance before the fence.
+
+No SDK packet or file changed. X target negotiation, independent SDK
+selection, streaming beyond the cap and a live drag remain open under
+[t359](notes/plans/queue-16-portals-and-confined-applications.md#t359)
+and [t361](notes/plans/queue-16-portals-and-confined-applications.md#t361).

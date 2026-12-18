@@ -120,11 +120,12 @@ impl PortalAccessLease {
     /// one nonblocking transport write, but must not wait or call back into
     /// the same fence or source.
     pub fn with_access<T>(&self, read: impl FnOnce() -> T) -> Option<T> {
-        if !self.accepted.load(Ordering::Acquire) {
-            return None;
-        }
         self.fence
             .execute(self.revision, self.grant.deadline_msec, || {
+                // A recipient can see its notification before execute returns.
+                if !self.accepted.load(Ordering::Acquire) {
+                    return None;
+                }
                 let mut read = Some(read);
                 let mut result = None;
                 let current = self.source.with_generation(

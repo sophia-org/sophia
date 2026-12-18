@@ -102,6 +102,8 @@ pub struct PortalRequesterAdmission {
 /// executes it. The recipient must recheck its own source/recipient identity
 /// and report the actual outcome through `settle_execution` exactly once.
 pub struct PortalFileExecution {
+    /// The selected type is in the request. The full offer stays with its owner.
+    pub offered_types: Option<std::sync::Arc<[String]>>,
     pub request: PortalRequest,
     pub grant: PortalGrant,
     pub payload: Vec<u8>,
@@ -144,7 +146,7 @@ struct Connection {
     acknowledged: u64,
     staging: Option<Staging>,
     submitted: bool,
-    terminal: BTreeMap<PortalTransferId, ()>,
+    terminal: BTreeMap<PortalTransferId, Option<std::sync::Arc<[String]>>>,
 }
 
 pub struct PortalFileExport<A> {

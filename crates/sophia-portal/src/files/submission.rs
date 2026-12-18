@@ -46,6 +46,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         });
         let mut events = vec![receipt];
         let mut new_grant = None;
+        let mut offer = None;
         let mut admitted_request = None;
         let mut completed = None;
         let mut new_upload = None;
@@ -87,7 +88,9 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                 if valid_new {
                     if self.permissions(t.source_namespace, t.target_namespace, t.kind)
                         && self.authority.allow(&request)
+                        && let Ok(bound) = self.authority.payload_handler().bind_offer(&request)
                     {
+                        offer = bound;
                         new_grant = Some(PortalGrant {
                             transfer: t.transfer,
                             source_namespace: t.source_namespace,
@@ -215,7 +218,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             self.retained += 1;
         }
         if let Some(grant) = new_grant {
-            c.terminal.insert(grant.transfer, ());
+            c.terminal.insert(grant.transfer, offer);
         }
         if let Some((transfer, total)) = new_upload {
             self.upload = Some(Upload {
@@ -231,6 +234,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             if execute {
                 let upload = self.upload.take().unwrap();
                 self.execution = Some(PortalFileExecution {
+                    offered_types: c.terminal.get_mut(&transfer).and_then(Option::take),
                     request: self
                         .lifecycle
                         .request(transfer)

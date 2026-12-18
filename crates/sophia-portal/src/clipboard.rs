@@ -25,9 +25,30 @@ impl ClipboardPortal {
     pub fn prepare_import(
         request: &ClipboardTransferRequest,
     ) -> Result<PortalTransfer, PortalError> {
-        validate_request(request)?;
+        validate_identity(request)?;
+        if request.target.as_str() != "TARGETS" && !request.target.is_text() {
+            return Err(PortalError::UnsupportedTarget);
+        }
+        Ok(Self::transfer_for(request))
+    }
 
-        let transfer = PortalTransfer {
+    /// Typed imports require an explicit selection from the source offer.
+    pub fn prepare_offered_import(
+        request: &ClipboardTransferRequest,
+        offered: &[String],
+    ) -> Result<PortalTransfer, PortalError> {
+        validate_identity(request)?;
+        let ClipboardTarget::Mime(selected) = &request.target else {
+            return Err(PortalError::UnsupportedTarget);
+        };
+        if !crate::handlers::valid_selection(offered, selected) {
+            return Err(PortalError::UnsupportedTarget);
+        }
+        Ok(Self::transfer_for(request))
+    }
+
+    fn transfer_for(request: &ClipboardTransferRequest) -> PortalTransfer {
+        PortalTransfer {
             transfer: request.transfer,
             source_namespace: request.source_namespace,
             target_namespace: request.target_namespace,
@@ -36,9 +57,7 @@ impl ClipboardPortal {
             byte_size: request.byte_size,
             decision: PortalDecision::Pending,
             generation: request.generation,
-        };
-
-        Ok(transfer)
+        }
     }
 
     pub fn deny(&mut self, transfer: PortalTransferId) -> Result<PortalCommand, PortalError> {
@@ -73,17 +92,13 @@ impl ClipboardPortal {
         self.transfers.get(&transfer)
     }
 }
-fn validate_request(request: &ClipboardTransferRequest) -> Result<(), PortalError> {
+fn validate_identity(request: &ClipboardTransferRequest) -> Result<(), PortalError> {
     if !request.transfer.is_valid() {
         return Err(PortalError::InvalidTransfer);
     }
 
     if !request.source_namespace.is_valid() || !request.target_namespace.is_valid() {
         return Err(PortalError::InvalidNamespace);
-    }
-
-    if request.target.as_str() != "TARGETS" && !request.target.is_text() {
-        return Err(PortalError::UnsupportedTarget);
     }
 
     Ok(())

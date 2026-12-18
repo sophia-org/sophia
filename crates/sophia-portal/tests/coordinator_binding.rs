@@ -350,3 +350,73 @@ fn unregistered_family_handlers_cannot_collect_or_install_a_payload() {
     assert_eq!(f.recipient.effects.load(Ordering::Acquire), 0);
     assert_eq!(f.recipient.objects.current(), Err(Errno::ENOENT));
 }
+
+#[path = "support/typed_offer.rs"]
+mod typed_offer;
+
+#[test]
+fn first_read_observes_the_installation_result_even_when_notified_early() {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    struct Installing {
+        notice: mpsc::SyncSender<PortalAccessLease>,
+        release: Mutex<mpsc::Receiver<bool>>,
+    }
+    impl PortalRecipient for Installing {
+        fn execute(&self, _: &PortalFileExecution, lease: PortalAccessLease) -> bool {
+            self.notice.send(lease).unwrap();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+        }
+        fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
+    }
+    let f = Fixture::new();
+    let (notice, notified) = mpsc::sync_channel(1);
+    let (release, decision) = mpsc::sync_channel(1);
+    let coordinator = PortalTransferCoordinator::start(
+        f.policy.clone(),
+        f.source.clone(),
+        Arc::new(Installing {
+            notice,
+            release: Mutex::new(decision),
+        }),
+        Arc::new(ClipboardPayloadHandler),
+        PortalExecutionFence::default(),
+        PortalFileLimits::defaults(1),
+    )
+    .unwrap();
+    for (id, accept) in [(1, true), (2, false)] {
+        let completion = coordinator.enqueue(PortalTransfer {
+            transfer: PortalTransferId::from_raw(id),
+            source_namespace: NamespaceId::from_raw(1),
+            target_namespace: NamespaceId::from_raw(2),
+            kind: PortalTransferKind::Clipboard,
+            mime_type: Some("UTF8_STRING".into()),
+            byte_size: 6,
+            decision: PortalDecision::Pending,
+            generation: 9,
+        });
+        let lease = notified.recv_timeout(Duration::from_secs(3)).unwrap();
+        let (started, ready) = mpsc::sync_channel(0);
+        let (send, read) = mpsc::sync_channel(1);
+        let reader = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            send.send(lease.with_access(|| ())).unwrap();
+        });
+        ready.recv_timeout(Duration::from_secs(3)).unwrap();
+        let early = read.recv_timeout(Duration::from_millis(50));
+        release.send(accept).unwrap();
+        reader.join().unwrap();
+        assert_eq!(early, Err(RecvTimeoutError::Timeout));
+        assert_eq!(read.try_recv().unwrap(), accept.then_some(()));
+        assert_eq!(
+            completion
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .is_ok(),
+            accept
+        );
+    }
+}

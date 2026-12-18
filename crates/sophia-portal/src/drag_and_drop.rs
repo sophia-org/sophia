@@ -11,25 +11,41 @@ impl DragAndDropPortal {
         Self::default()
     }
 
+    /// The live adapter keeps the full offer and chooses a type before it
+    /// requests a grant. No compatibility-ledger entry is created here.
+    pub fn prepare_copy(
+        request: &DragAndDropTransferRequest,
+        selected: &str,
+    ) -> Result<PortalTransfer, PortalError> {
+        validate_drag_and_drop_request(request)?;
+        if !crate::handlers::valid_selection(&request.offered_types, selected) {
+            return Err(PortalError::UnsupportedTarget);
+        }
+        Ok(Self::transfer_for(request, selected))
+    }
+
     pub fn request_handoff(
         &mut self,
         request: DragAndDropTransferRequest,
     ) -> Result<PortalCommand, PortalError> {
         validate_drag_and_drop_request(&request)?;
 
-        let transfer = PortalTransfer {
+        let transfer = Self::transfer_for(&request, &request.offered_types[0]);
+        self.transfers.insert(transfer.clone())?;
+        Ok(PortalCommand::PromptDragAndDropTransfer(transfer))
+    }
+
+    fn transfer_for(request: &DragAndDropTransferRequest, selected: &str) -> PortalTransfer {
+        PortalTransfer {
             transfer: request.transfer,
             source_namespace: request.source_namespace,
             target_namespace: request.target_namespace,
             kind: PortalTransferKind::DragAndDrop,
-            mime_type: request.offered_types.first().cloned(),
+            mime_type: Some(selected.to_owned()),
             byte_size: request.byte_size,
             decision: PortalDecision::Pending,
             generation: request.generation,
-        };
-
-        self.transfers.insert(transfer.clone())?;
-        Ok(PortalCommand::PromptDragAndDropTransfer(transfer))
+        }
     }
 
     pub fn deny(&mut self, transfer: PortalTransferId) -> Result<PortalCommand, PortalError> {
