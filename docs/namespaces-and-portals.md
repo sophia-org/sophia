@@ -972,8 +972,22 @@ The lower bound, each write and the total must fit 64 KiB. A single
 oversized property write returns `BadAlloc` to the source. The proxy
 reports overflow, a malformed header or a total below the declared
 minimum to the collector immediately. Chunks never extend the collection
-deadline. Larger transfers, recipient-side `INCR` and broader target
-conversion remain open.
+deadline. Larger transfers and broader target conversion remain open.
+
+The recipient adapter can serve text through `INCR` above 262,116
+bytes, the maximum request length less the ChangeProperty header.
+Every v1 payload fits below that threshold. Only the
+`test-clipboard-incr` feature lets tests lower it.
+
+For a chunked delivery, the owner records completion when the
+executor installs the header. The header carries the size in the
+recipient's byte order. Each delete by the original client requests
+up to 16 KiB under the original access lease. An empty property
+marks the end. If authority lapses, the adapter stops writing.
+It cannot send a second selection result to retract the header.
+Replacing the property, a foreign delete and destruction of the
+requestor window retire the delivery. One worker checks up to 16
+deliveries every 100 ms while any remain.
 
 ## Invariants
 

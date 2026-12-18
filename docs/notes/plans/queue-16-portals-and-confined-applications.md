@@ -129,9 +129,11 @@ a foreign writer and a change of owner. The coordinator tests in
 `clipboard_files.rs` deliver text to an X recipient for both selections.
 They also check lock, overflow and expiry while chunks keep arriving.
 
-This covers one direction of the text adapter. The recipient still
-receives a single property. The larger binary and MIME cases, selection
-of a non-first offer and the other portal paths above remain open.
+That proof covers the X source. The [recipient tests](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
+exercise both selections at a reduced threshold. The production v1
+limit keeps each reply in one property. The [typed offer tests](../../portal-authority.md#typed-transfers-and-first-reads-december-18)
+cover a second, binary choice with supplied adapters. Desktop MIME
+negotiation and larger transfers still need separate evidence.
 
 ## December 18 implementation and acceptance
 
