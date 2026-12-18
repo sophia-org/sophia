@@ -18,6 +18,13 @@ join placement and focus to the surviving peer and retained consumers
 once [t100](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 clears. Physical desktop acceptance remains separate.
 
+Use the [covered panel case](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
+with the backlogged launcher above. Hold one bar submission, cancel the
+next under lock and revoke just the launcher before it acknowledges.
+Check focus restoration on unlock, an unchanged bar grant and reservation,
+and one late completion for the held frame. The guest unplug case retired
+both grants together, so it cannot establish that isolation.
+
 ## Two-client pressure, December 17
 
 At `65523eed3` a [private 9P launcher](../../../crates/sophia-session/tests/support/component_raw_files.rs)

@@ -9,6 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[Lock coverage](#panel-cancellation-under-lock-december-17) now cancels
+unsubmitted bar and dock candidates. In two software guests, both clients
+kept their grants until unplug. The panel resumed on both outputs after
+unlock. A submitted frame still needs real feedback or teardown.
+
 An output can now [queue its next frame request](#standing-demands-december-17)
 while it holds a permit. Other outputs with room can proceed.
 
@@ -40,6 +45,54 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Panel cancellation under lock, December 17
+
+At `8815626cb` Session uses the candidate's reserved reply to return
+`Cancelled` once for a ready panel frame while locked. This returns its
+credit even if an earlier submission blocks the queue. The previous
+presentation still owns its reservation. The renderer keeps every submitted
+lease until completion or teardown.
+
+The [private connection test](../../../crates/sophia-session/tests/support/component_reconnect/lock.rs)
+left generation 2 pending after two service passes on the old tree.
+Now 2 is cancelled once
+and generations 1 and 3 finish on the same grant. The bundled image test
+observed one release of the abandoned copy and no preparation or presentation.
+
+External KVM evidence on crunch is in
+`~/.local/state/t331/t100-cover-t29BRcxS/`. Run 01 exposed a client
+that exited on reason 11. Lom `787ac34` coalesces retries per output
+for one second. Run 02 sent an application key while the launcher still
+held focus. Runs 03 and 04 logged all generations and used Escape before
+testing application input when the launcher survived.
+
+Both used guest image `b7e338ae2761`, Sophia `6c111fcebfbca` and
+Lom `8805b6d77217` with two 1280 × 800 virtual outputs, r13 and no GPU
+grant. See `03.sha256`, `04.sha256` and `pair.sha256` for full hashes.
+
+- Run 03 held the lock for nine seconds before authentication, beyond
+  the five-second client timeout. Grant 1 resumed on both outputs and
+  launcher 2 retained focus until Escape. The next key reached the app.
+- Run 04 removed and returned a monitor under lock. The original grants
+  retired at removal. No replacement negotiated until unlock. Bar 3
+  presented on both outputs. Launcher 4 inherited no menu or binding.
+
+Both one-return checks passed with clean shutdown. `check-pair.py`
+matched 146 and 75 presentations one for one by connection, grant, output,
+generation and presentation epoch. All nine covered samples were black.
+The check rejected the earlier startup failure and five altered traces
+per run. See `paired-check.log`. Clients still reported endpoint errors
+at topology revocation and recovered on replacement grants. Neither run
+proves a pre-lock submission can finish under prolonged coverage or
+establishes physical acceptance.
+
+On crunch the device-hidden workspace run reported 6,433 passes and
+113 ignored. The all-feature Session and runtime run reported 2,899
+passes and 149 ignored. The four shell content peer checks, both Go
+oracle checks, strict workspace Clippy, formatting, layout and the
+client's `tools/check.sh` also passed. See `workspace.log`, `full.log`,
+`peers.log`, `oracle.log`, `clippy.log`, `layout.log` and `lom-check.log`.
 
 ## Standing demands, December 17
 

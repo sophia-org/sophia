@@ -416,6 +416,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [covered panel regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
+checks cancellation behind a submitted frame. Two software guest runs
+compare unlock with the original grants and unlock after output loss.
+
 The [reconnect regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#reservation-after-output-return-december-17)
 checks the work area when a returning display has a different attachment
 generation under the next grant.

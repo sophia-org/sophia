@@ -17,6 +17,14 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+At `8815626cb` the [panel lock runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
+used software rendering. The separate offline recheck on crunch verified
+all five saved hashes, accepted the two reference traces and rejected
+four device or grant changes and three retirement changes. See
+`~/.local/state/t331/t100-cover-t29BRcxS/offline/{controls.sha256,offline.log}`.
+The two traces still cannot establish one continuous GPU lifecycle.
+
+
 After device loss, [late presentation](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#late-presentation-after-revocation-december-17)
 now settles the disconnected grant's candidate. Its backing stays
 charged while any consumer holds the image.
