@@ -219,8 +219,11 @@ the pool and asserting ring selection inside the coordinator.
 In 35 device-hidden debug runs on crunch, median time from connect
 through settlement for 32 bytes was 0.92 ms on sockets and 1.36 ms
 on rings. For 64 KiB the medians were 4.76 and 6.34 ms respectively.
-Sockets ran first in every pair. Logs and the fixture diff are in
-`~/.local/state/t331/t358-3eyI8skX/`. These are development checks.
+In 35 more pairs with an optimized build, the socket and ring medians
+were 0.70 and 0.96 ms for 32 bytes, and 3.63 and 3.73 ms for 64 KiB.
+Sockets ran first in every pair. The fixture diff and logs, including
+`optbenchlog`, are in `~/.local/state/t331/t358-3eyI8skX/`.
+These are development checks.
 Keep the ordinary build on sockets pending SDK parity and release
 checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).
 
@@ -254,9 +257,14 @@ pending watch twice in 250 ms, with no reply. It lost access on
 revocation. The peer diff, binary hashes and logs are in
 `~/.local/state/t331/t358-3eyI8skX/` (`pair.diff` and `pairlog`).
 
+Those figures used a debug server. With an optimized server and
+the same C peer, six more alternating pairs gave medians of 23.5 ms
+over sockets and 51 ms over rings (`optimized`). The watch and
+revocation checks passed in all twelve runs.
+
 Both peers use existing low-level calls and explicitly select the
-transport. The trials used debug servers and supplied pixels. They
-establish neither idle CPU cost nor release performance. The SDKs
+transport. The trials used supplied pixels. They measure neither
+idle CPU cost nor capture time on a physical display. The SDKs
 still need matching automatic recipient openers and compatibility
 checks before adoption. No SDK pin, installed release or socket
 default changed in this trial.

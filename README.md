@@ -1,6 +1,6 @@
 # Sophia
 
-Sophia is a secure Linux desktop inspired by Plan 9, with atomic display transactions, a namespace for every client, and a native X11 server written in Rust. Engine owns the input devices and the display, and it commits each window's geometry and pixels together. The X server, the window manager, the shell and the portals that move data between applications all run as separate processes.
+Sophia is a Linux desktop inspired by Plan 9, with atomic display transactions, a namespace for every client and a native X11 server written in Rust. Engine owns the input devices and the display. It commits each window's geometry and pixels together. The window manager and shell run in separate processes.
 
 Window managers and shells talk to Sophia through small file trees served by one shared 9P2000.L core. Each role keeps its own endpoint and its own permissions. You can write one in whatever language you like without touching the compositor.
 
@@ -23,7 +23,7 @@ Sophia has five main parts:
 - **The X server** (`sophia-x-authority`) accepts X11 connections, manages resources, enforces protocol rules, and turns client requests into Engine transactions.
 - **The window manager** proposes layout and focus. It handles workspaces and key bindings using anonymous layout nodes and surface handles, and never sees titles, process IDs or pixels. [Hagia](https://github.com/sophia-org/hagia) is the reference window manager.
 - **Shells** supply panels, launchers and switchers, and can reserve space along a screen edge. They receive window metadata only after the broker has filtered it. A shell can describe UI elements for Engine to draw or, with permission, submit its own pixels; either way Engine decides placement, presentation and input. [Narthex](https://github.com/sophia-org/narthex) is the reference shell for the first model.
-- **Portals** move data between namespaces: clipboard, drag-and-drop and screen capture. Each transfer needs a grant for one specific recipient.
+- **Portals** authorize transfers between namespaces. Each grant covers one operation for a specific recipient. Clipboard transfers and screen capture work today.
 
 All public roles share one 9P implementation but keep separate exports and permissions; the [one-core decision](docs/notes/decisions/zsx0tk4k-serve-every-public-role-from-one-9p-core-with-namespaces-as-composed-trees-and-portals-as-binds.md) explains why. The session builds each client's socket directory and file trees from the identity it proved and the grants it holds, and the server keeps checking those grants on files the client already has open. The window manager, lock, output and shell now authenticate when they connect; the [factotum guide](docs/factotum-launch-authentication.md) spells out what that does and doesn't prove. Per-client namespaces and an authorized developer launcher are described in the [namespace client guide](docs/namespace-client-guide.md). The [delivery plan](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#first-deliverable-and-dependency-order) gives the order of the remaining work; the native application frontend and input driving come later, as separate pieces.
 
@@ -88,7 +88,34 @@ The session builds each identity's socket directory and discovery file from trus
 
 The roles share file operations, not a record format. Small commands and discovery use lines of text; window-manager and shell traffic keeps compact binary records. Sophia borrows Plan 9's namespaces and file interface but not its draw protocol, because Engine already does the drawing.
 
-The portal service decides whether a transfer may happen, from a few fixed facts, and the receiving frontend carries it out. A 9P client gets one object bound into its tree, and if the grant is revoked, its open files go stale. An X client gets ordinary X semantics. Screen capture is the first portal: a frame record and the screenshot bytes for one authorized output. File descriptors travel on a separate channel, never in the 9P stream, and a capture grant never lets anyone inject input.
+### How a paste crosses namespaces
+
+Suppose you copy text in a confined browser and paste it into a terminal in another namespace. Both applications speak X11. The X authority translates the selection request into a private 9P request. [Sophia's portal service](docs/portal-authority.md) checks the source, recipient and direction. If it grants the transfer, the X authority delivers the text as an ordinary X selection. Pasting in the other direction needs a separate grant.
+
+#### Target portal architecture
+
+```text
+X11 applications                   Native applications
+        │                                  │
+   X authority                       C or Rust SDK
+        │                                  │
+        └───────────────┬──────────────────┘
+                        │
+              9P2000.L role files
+        over local rings or a socket
+                        │
+                  sophia-portal
+            admission · policy · grants
+           custody · revocation · audit
+                        │
+        ┌───────────────┼──────────────────┐
+        │               │                  │
+   X authority     9P recipient     Trusted providers
+```
+
+The two branches use separate roles on the shared 9P core. A native recipient can read a granted object in its own file tree. Revocation stops further reads, even through an open file. File descriptors travel on a separate channel. The window manager never sees the payload.
+
+**Today** the X clipboard and screen capture use 9P over sockets. Negotiated local rings for portals are under test. Changing the transport leaves permissions intact. The [portal plan](docs/notes/plans/queue-16-portals-and-confined-applications.md#t046) covers larger transfers, drag-and-drop, file and URI handoff, trusted prompts and notifications. The general native application frontend is still planned.
 
 ### Geometry and pixels together
 
