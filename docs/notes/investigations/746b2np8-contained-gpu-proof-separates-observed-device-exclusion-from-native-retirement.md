@@ -17,6 +17,9 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+The [two-monitor preflight](#two-monitor-preflight-december-18)
+passed with a direct GPU panel. The hardware run remains unattempted.
+
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
 Two software runs each matched seven panel receipts to kernel
@@ -50,6 +53,28 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Two-monitor preflight, December 18
+
+The private run directory on crunch is
+`~/.local/state/t331/t097-seat-XnBfdhrI/`. Its manifest pins the
+Sophia binary from retirement run 03, Lom `7d31e6787313`, Hagia,
+the release's preflight and authentication helpers, the session
+wrapper and both display settings. The profile selects direct access
+for the bar and no other component. Offline checks accepted the
+profile, the WM policy fragment, the panel and theme, and the assembled
+launch arguments with the wrapper's prepared environment. The entry
+point refused a nonterminal invocation before creating run state.
+
+The 45-second observation requires an attended local text login on
+tty4 and both DP-2 and HDMI-A-2 connected at the start. Leave DP-2
+connected throughout. Observe the moving clock on both outputs,
+remove HDMI, observe the remaining clock and restore HDMI. Keep the
+console trace in the private run directory and verify the child,
+supervisor, selected adapter and grants against native retirement
+before claiming any hardware result. If a pinned input changes, stage
+a fresh candidate. Neither this preflight nor a zero exit establishes
+GPU acceptance or saturation behavior.
 
 ## Native retirement tracing, December 18
 

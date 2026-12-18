@@ -9,6 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[Launcher stream state](#launcher-stream-state-december-18) is now
+visible on service failure. Two software runs recorded five stale
+streams. The launcher negotiated a new connection after each output
+change. These observations leave the original startup failure open.
+
 The [retirement trace](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#native-retirement-tracing-december-18)
 matched all seven panel presentations through release on two virtual
 outputs in runs 02 and 03. Both committed action 13 after unlock and replaced
@@ -68,6 +73,28 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Launcher stream state, December 18
+
+On crunch, runs 04 and 05 used the same Sophia and panel binaries
+as [retirement run 03](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#native-retirement-tracing-december-18)
+with Bemenu `5949ced` (binary `a08871f861d9`). The client now reports
+the connection epoch and whether the C SDK returned `SOPHIA_SS_STALE`.
+Its failure exit and disposal policy are unchanged. The executable
+test distinguishes ESTALE from EIO on an acknowledgement.
+
+Run 04 reported a stale stream during removal and shutdown, on
+epochs 2 and 6. Run 05 also reported one on epoch 4 during return.
+Each transition released the previous endpoint before the successor
+negotiated. All five reports were on retiring connections. The precise
+request and server action remain unknown. Both runs committed the
+post-unlock panel click, matched all seven panel receipts to framebuffer
+removals and shut down cleanly.
+
+See `epochs`, `04-joined`, `05-joined` and `client-gate` under
+`~/.local/state/t331/t100-launcher-DndG8lZk/`. For each run, changing
+the stale flag, epoch or endpoint release failed replay. No physical
+acceptance or installed launcher change follows from these runs.
 
 ## Startup ordering, December 18
 
