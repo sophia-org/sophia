@@ -612,6 +612,27 @@ pub(super) fn candidate_on(
     facts_generation: u64,
     resource: ContentResourceId,
 ) -> ContentRenderBundle {
+    pending_candidate_on(
+        transport,
+        peer,
+        generation,
+        output,
+        facts_generation,
+        resource,
+    );
+    transport
+        .begin_content_submission(output, generation, content_now_msec())
+        .unwrap()
+}
+
+pub(super) fn pending_candidate_on(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    generation: u64,
+    output: ContentOutputId,
+    facts_generation: u64,
+    resource: ContentResourceId,
+) {
     let grant = transport.content_grant().unwrap();
     let allocations = transport.content_allocation_snapshots();
     let panel = allocations.iter().find(|a| a.output == output).unwrap();
@@ -698,9 +719,10 @@ pub(super) fn candidate_on(
             .unwrap(),
         3
     );
-    transport
-        .begin_content_submission(output, generation, content_now_msec())
-        .unwrap()
+    assert_eq!(
+        transport.next_content_submission(),
+        Some((output, generation))
+    );
 }
 
 pub(super) fn outcome(

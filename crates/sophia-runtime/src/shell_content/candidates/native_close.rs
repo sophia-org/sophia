@@ -83,19 +83,7 @@ impl ContentCandidateStore {
                 0,
             );
         }
-        if let Some(candidate) = self.pending.remove(&output) {
-            self.response_credits -= 2;
-            self.outcome(
-                candidate.transaction,
-                candidate.begin.candidate_generation,
-                output,
-                3,
-                ContentReason::Cancelled,
-                0,
-                0,
-                0,
-            );
-        }
+        self.reject_pending(output, ContentReason::Cancelled);
         // Submitted leases, their Prepared/Presented credits and existing FIFO
         // events remain with their real owners. Repeated close emits no copies.
         Ok(())

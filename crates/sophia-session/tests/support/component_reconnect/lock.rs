@@ -1,6 +1,67 @@
 use super::*;
 use crate::live_session::LiveIndicatorAdmission;
 
+fn cover(h: &mut Harness, active: bool) {
+    let lock = active.then(|| {
+        sophia_engine::SessionLockCover::fill(
+            sophia_engine::SessionLockEpoch::from_raw(1).unwrap(),
+            sophia_engine::CompositorRgb8 {
+                red: 0,
+                green: 0,
+                blue: 0,
+            },
+        )
+    });
+    h.backend
+        .runtime_mut()
+        .set_session_lock(lock, &LiveProductionCpuScene::new(output().size), None)
+        .unwrap();
+}
+
+#[test]
+fn lock_cancels_only_unsubmitted_panel_work_and_preserves_the_grant() {
+    let mut h = Harness::new();
+    let (key, mut peer, _lease) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    cover(&mut h, true);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::pending_candidate_on(t, &mut peer, 2, OUTPUT, 1, RESOURCE);
+        })
+        .unwrap();
+    h.service_with_cover(&[output()], true);
+    h.service_with_cover(&[output()], true);
+    h.owner
+        .with_service(key, |_, t| {
+            assert_eq!(t.next_content_submission(), None);
+            let (_, ShellContentRecord::CandidateOutcome(cancel)) = wire::read(t, &mut peer) else {
+                panic!("expected cancellation");
+            };
+            assert_eq!(
+                cancel,
+                ContentCandidateOutcome {
+                    grant: key.grant,
+                    output: OUTPUT,
+                    candidate_generation: 2,
+                    kind: 3,
+                    reason: ContentReason::Cancelled as u16,
+                    presentation_epoch: 0,
+                    work_area_generation: 0,
+                    wm_commit_generation: 0,
+                }
+            );
+        })
+        .unwrap();
+    assert!(h.owner.work_area_bands().is_empty());
+    cover(&mut h, false);
+    h.complete(key, &mut peer, 1);
+    h.candidate(key, &mut peer, 3);
+    h.backend.simulate_submit(output().id);
+    h.complete(key, &mut peer, 3);
+    assert_eq!(h.owner.work_area_bands().len(), 1);
+}
+
 #[test]
 fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
     use ShellIndicatorActivationStatus::{Accepted, Stale};

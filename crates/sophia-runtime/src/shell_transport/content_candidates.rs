@@ -614,7 +614,24 @@ impl ShellComponentTransport {
     }
 }
 
-// Legacy single-shell facade, delegating to the same shared registry path.
+impl super::ShellTransportConnection<'_> {
+    /// Cancel complete candidates before renderer commitment. Submitted frames
+    /// and their presentation credits stay with the renderer.
+    pub fn cancel_pending_content(&mut self, now_msec: u64) -> Result<(), ShellTransportError> {
+        let candidates = self
+            .content_epochs
+            .active_candidates_mut(self.state.store_grant)
+            .ok_or(ShellTransportError::MissingCapability)?;
+        if candidates.pending_candidate_count() == 0 {
+            return Ok(());
+        }
+        while let Some((output, _)) = candidates.next_pending_candidate() {
+            candidates.reject_pending(output, sophia_protocol::ContentReason::Cancelled);
+        }
+        self.state
+            .flush_content_completion_events(self.content_epochs, Some(now_msec))
+    }
+}
 
 // The owned legacy and borrowed Session façades share forwarding, not policy.
 macro_rules! transport_facade {

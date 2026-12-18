@@ -422,6 +422,13 @@ impl LiveContentSession {
         } else {
             transport.service_content_candidates(&contexts, now)?;
         }
+        // Covered heads cannot present desktop content. Return the reserved
+        // terminal before submission, even behind an earlier in-flight frame.
+        if runtime.session_lock().is_some() {
+            transport.cancel_pending_content(now)?;
+            self.stage = ContentServiceStage::Idle;
+            return Ok(());
+        }
         while let Some((output, generation)) = transport.next_content_submission_for(|output| {
             !self.pending.iter().any(|pending| pending.output == output)
         }) {

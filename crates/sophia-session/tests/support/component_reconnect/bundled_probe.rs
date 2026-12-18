@@ -4,6 +4,15 @@ use sophia_shell_client::{FrameStream, RingOfferState, RingUpload};
 
 #[test]
 fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() {
+    bundled_copy(false);
+}
+
+#[test]
+fn cancelled_bundled_copy_returns_credit_and_releases_its_unpresented_image() {
+    bundled_copy(true);
+}
+
+fn bundled_copy(cancel: bool) {
     let mut h = Harness::new();
     h.owner.enable_frame_transactions(false, false).unwrap();
     let (key, mut peer) = wire::connect_revision(&mut h.owner, 0, 13);
@@ -119,6 +128,8 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
     let mut wire_services = 0;
     let mut prepared = 0;
     let mut presented = 0;
+    let mut cancelled = 0;
+    let mut released = 0;
     let mut accepted = 0;
     let mut submitted = false;
     let mut admitted = false;
@@ -144,6 +155,13 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
                 )
                 .unwrap();
                 if !admitted && t.next_content_submission() == Some((OUTPUT, 1)) {
+                    if cancel {
+                        t.cancel_pending_content(now).unwrap();
+                        t.cancel_pending_content(now).unwrap();
+                        assert_eq!(t.next_content_submission(), None);
+                        t.poll_io().unwrap();
+                        return;
+                    }
                     let bundle = t.begin_content_submission(OUTPUT, 1, now).unwrap();
                     let ShellComponentService::Bar(bar) = service else {
                         panic!("bar required")
@@ -174,6 +192,11 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
                 match outcome.kind {
                     1 => prepared += 1,
                     2 => presented += 1,
+                    3 if cancel => {
+                        assert_eq!(outcome.reason, ContentReason::Cancelled as u16);
+                        assert_eq!(outcome.presentation_epoch, 0);
+                        cancelled += 1;
+                    }
                     _ => panic!("unexpected outcome: {outcome:?}"),
                 }
             } else {
@@ -181,6 +204,15 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
             }
         }
         while let Some((_, event)) = peer.take_content().unwrap() {
+            if let ShellContentRecord::ResourceReleased(value) = &event {
+                assert!(cancel);
+                assert_eq!(
+                    (value.grant, value.resource, value.reason),
+                    (key.grant, RESOURCE, 0)
+                );
+                released += 1;
+                continue;
+            }
             assert!(
                 matches!(&event, ShellContentRecord::ResourceStatus(status) if status.status == 2 && status.resource == RESOURCE),
                 "{event:?}"
@@ -193,7 +225,9 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
             h.backend.simulate_completion(output().id);
             submitted = true;
         }
-        if presented == 1 && peer.image_ring_offer(offer).unwrap().state == RingOfferState::Settled
+        if presented + cancelled == 1
+            && released == cancelled
+            && peer.image_ring_offer(offer).unwrap().state == RingOfferState::Settled
         {
             break;
         }
@@ -203,12 +237,20 @@ fn bundled_copy_preserves_source_and_frame_credit_through_component_transport() 
         );
         std::thread::yield_now();
     }
-    assert_eq!((prepared, presented, accepted), (1, 1, 1));
+    assert_eq!(accepted, 1);
+    assert_eq!(
+        (prepared, presented, cancelled),
+        if cancel { (0, 0, 1) } else { (1, 1, 0) }
+    );
     assert!(stream.has_credit());
     h.owner
         .with_service(key, |_, t| {
-            let lease = t.lease_content_resource(key.grant, RESOURCE).unwrap();
-            assert_eq!(lease.cpu_bytes().unwrap(), &[1, 2, 3, 255]);
+            let lease = t.lease_content_resource(key.grant, RESOURCE);
+            if cancel {
+                assert!(lease.is_err());
+            } else {
+                assert_eq!(lease.unwrap().cpu_bytes().unwrap(), &[1, 2, 3, 255]);
+            }
         })
         .unwrap();
     peer.image_forget(offer).unwrap();

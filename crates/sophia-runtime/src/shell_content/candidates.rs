@@ -877,20 +877,25 @@ impl ContentCandidateStore {
             .filter_map(|(output, candidate)| (now >= candidate.deadline).then_some(*output))
             .collect();
         for output in expired_pending {
-            let candidate = self.pending.remove(&output).expect("selected pending");
+            self.reject_pending(output, ContentReason::Timeout);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reject_pending(&mut self, output: ContentOutputId, reason: ContentReason) {
+        if let Some(candidate) = self.pending.remove(&output) {
             self.response_credits -= 2;
             self.outcome(
                 candidate.transaction,
                 candidate.begin.candidate_generation,
                 output,
                 3,
-                ContentReason::Timeout,
+                reason,
                 0,
                 0,
                 0,
             );
         }
-        Ok(())
     }
 
     /// Revocation kills authority and emits no records to a dead peer. Submitted
