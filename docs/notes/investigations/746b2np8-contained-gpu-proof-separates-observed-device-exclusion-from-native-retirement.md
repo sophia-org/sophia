@@ -21,13 +21,17 @@ The [reconnect test](#reconnect-at-the-byte-limit-december-18)
 checks both sides of the panel's budget limit across device loss.
 The [current console check](#reservation-evidence-december-18) requires
 an explicit reservation for every grant. Two software guests passed.
-The attended run on both physical monitors is pending.
+On crunch, the [attended runs](#physical-hdmi-december-18) matched both
+outputs to kernel completions. Only DP-2 showed a picture in the second
+run. Establish a working HDMI signal and automatic reconnection outside
+Sophia before repeating the physical test.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
 Two software runs each matched seven panel receipts to kernel
-completions and framebuffer removals. The direct GPU run still needs
-the selected adapter and authenticated grant in that same trace.
+completions and framebuffer removals. The physical runs identified the
+adapter and initial grant. Retirement and fresh grants across removal
+and return still need a physical trace.
 
 Each independent component with direct GPU access now
 [checks its mounted device](#direct-component-launch-december-18)
@@ -57,11 +61,35 @@ authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
 
+## Physical HDMI, December 18
+
+Both runs used the [pinned candidate](#reservation-evidence-december-18)
+under `~/.local/state/t331/t097-grants-IWnEDfMN/`. Each bound one
+authenticated grant to renderD128 and recorded the reservation. Lom
+selected the Radeon RX 7900 GRE through Vulkan. Both sessions exited
+cleanly. Neither exercised a replacement grant.
+
+In `seat/run`, 44 panel frames per head matched kernel completions.
+The operator unplugged and reconnected the iGPU cable. Sophia observed
+zero hotplug events and the verifier rejected the run. The boot command
+line forced HDMI-A-2 on and supplied a 1080p EDID. Outside Sophia,
+`hdmi-events-Wnwpd5Ob` recorded no change. After clearing the force
+with `detect`, `hdmi-events-9QOvFsD4` and its state log recorded a
+disconnect on card1 (Raphael, 0000:16:00.0). The connector still read
+disconnected after reconnection and another probe.
+
+Restoring `on` brought back the configured mode. In `startup/run` both
+cables stayed connected. During the session HDMI-A-2 reported enabled
+and On at 1920×1080, 60 Hz. Each output had 45 distinct panel frames
+matched by grant and candidate to a native binding, then by output,
+owner and frame to a kernel completion. The operator saw a picture
+only on DP-2. The HDMI signal and visible pixels remain unverified.
+Keep `seat-first-run.sha256` and `startup/run.sha256` with the logs.
+
 ## Reservation evidence, December 18
 
-On crunch, use `~/.local/state/t331/t097-grants-IWnEDfMN/seat/start`
-for the next attended run. The earlier console packages below describe
-previous checks. The new package pins Sophia `c3f35b5d5` (binary SHA-256
+The one-shot `seat/start` package has already run. Preserve its evidence.
+The package pins Sophia `c3f35b5d5` (binary SHA-256
 prefix `6c75ec753cc1`) and the same revision 10 panel (`88f734a08da3`).
 Offline profile and launch checks passed. A remote invocation stopped
 before creating a run directory.
