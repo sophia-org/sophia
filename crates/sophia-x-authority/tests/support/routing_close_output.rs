@@ -1144,28 +1144,30 @@ fn a_stop_set_while_waiting_for_the_output_is_seen_before_taking_custody() {
 
     // The parent takes the output, so the owner's serving step blocks on it.
     //
-    // A COARSE RENDEZVOUS, AND NAMED AS ONE. The thread signals before calling
-    // serve_one and the sleep only makes it likely the step is already blocked
-    // on the mutex; a descheduled thread could still be at the entry check
-    // when the stop is set, in which case this exercises that check instead.
-    // Either way the required answer is the same, which is why it is asserted
-    // here -- but this does not establish WHICH check saw it.
+    // The wire records the step passing the entry check and the shared wait
+    // with no stop, on its way to this held output. A stop set after that can
+    // only be seen by the check under the acquired guard. Reach is read before
+    // the stop is set; the stop, release and join happen whatever it says, so
+    // a failure here never leaves the server behind the held output.
     let held = output.lock().expect("the connection's own output");
     let serving_stop = stop.clone();
-    let (started, wait) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        started.send(()).expect("started");
         let step = owner.serve_one(XByteOrder::LittleEndian, 7);
         (step, owner)
     });
-    wait.recv().expect("the serving thread started");
-    // It is now either about to take the lock or blocked on it. Setting the
-    // stop here can only be observed by a check under the acquired guard.
-    std::thread::sleep(Duration::from_millis(50));
+    waited_for(|| wire.passed_control_wait.load(Ordering::Acquire) || server.is_finished());
+    let reached = wire.passed_control_wait.load(Ordering::Acquire);
+    let finished_first = server.is_finished();
     serving_stop.store(true, Ordering::Release);
     drop(held);
+    let joined = server.join();
+    assert!(
+        reached && !finished_first,
+        "the serving step reached the output acquisition before the stop: \
+         reached {reached}, finished first {finished_first}"
+    );
 
-    let (step, owner) = server.join().expect("the serving thread finished");
+    let (step, owner) = joined.expect("the serving thread finished");
     assert!(
         matches!(step, X11OrderedServeStep::Stopped),
         "a stop set while waiting for output is seen before custody is taken, got {step:?}"

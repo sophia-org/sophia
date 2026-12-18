@@ -162,6 +162,9 @@ struct PrivateWakeState {
     /// handle, which is asked separately and wins.
     #[cfg_attr(not(test), allow(dead_code))] // Read by the worker, which is not landed.
     started: bool,
+    /// Tests only: the worker has reached its permit wait. One-way.
+    #[cfg(all(test, unix))]
+    entered_permit_wait: bool,
 }
 
 /// One connection's waitable notice.
@@ -186,6 +189,8 @@ impl PrivateOrderedWake {
                 senders: 1,
                 gone: false,
                 started: false,
+                #[cfg(all(test, unix))]
+                entered_permit_wait: false,
             }),
             ready: std::sync::Condvar::new(),
         }

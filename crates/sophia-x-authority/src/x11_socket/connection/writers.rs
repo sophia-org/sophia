@@ -265,6 +265,10 @@ struct X11WirePermission {
     /// while not told to stop.
     #[cfg(all(test, unix))]
     entered_control_wait: AtomicBool,
+    /// Tests only: a writer of this wire passed the pending-control wait
+    /// without being told to stop, and went on to acquire the output.
+    #[cfg(all(test, unix))]
+    passed_control_wait: AtomicBool,
 }
 
 #[cfg(unix)]
@@ -275,6 +279,8 @@ impl X11WirePermission {
             barred: AtomicBool::new(false),
             #[cfg(all(test, unix))]
             entered_control_wait: AtomicBool::new(false),
+            #[cfg(all(test, unix))]
+            passed_control_wait: AtomicBool::new(false),
         }
     }
 
@@ -364,6 +370,8 @@ fn lock_x11_non_control_output<'a>(
         ) {
             return Ok(None);
         }
+        #[cfg(all(test, unix))]
+        wire.passed_control_wait.store(true, Ordering::Release);
         let stream = enter_x11_wire(stream, wire)?;
         // Recheck after acquisition: a control may have registered while this
         // writer was waiting on a request, input, or protocol-event write.

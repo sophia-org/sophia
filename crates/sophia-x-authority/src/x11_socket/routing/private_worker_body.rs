@@ -435,6 +435,10 @@ impl PrivateWorkerBody<'_> {
                 // stops waiting; what is on the queue is still on the queue.
                 return PrivateWorkerStart::Disappeared;
             }
+            #[cfg(all(test, unix))]
+            {
+                state.entered_permit_wait = true;
+            }
             state = match self.wake.ready.wait(state) {
                 Ok(state) => state,
                 Err(_) => return PrivateWorkerStart::NoticeUnreadable,

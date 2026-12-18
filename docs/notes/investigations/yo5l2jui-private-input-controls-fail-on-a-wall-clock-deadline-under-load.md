@@ -434,6 +434,32 @@ will fail at the recorded rate, but in milliseconds and by name.
       syscall when the socket was shut, or that any current protocol writer
       blocks.
 
+      Two of the six timing-dependent tests now wait on a test-only record of
+      reach instead of a sleep. Each record is per instance and set under
+      `cfg(all(test, unix))`.
+      - `routing_continuation_places` `:1083`: the body sets
+        `entered_permit_wait` on its wake state just before its permit wait,
+        under the lock that wait releases. The test waits for it with
+        `try_lock` and `wait_until`, failing with the last readable state
+        if the body exits first. The stopper still ends the body on failure.
+      - `routing_close_output` `:1164`: the wire's `passed_control_wait` is
+        set when a writer passes the pending-control wait without a stop,
+        just before it acquires the output. The started signal and its
+        unbounded `recv` are gone. The test polls with `waited_for`, records
+        whether the flag was reached and whether the server finished first,
+        then always sets the stop, releases the output and joins before
+        asserting that record. A stop set after the flag can only be seen
+        by the check under the acquired guard.
+      With each thread's start delayed by 600 ms, both tests waited and
+      passed. Their screen mutations (guard recheck disabled; permit wait
+      skipped) now fail 3 of 3 at normal speed and under the delay, where
+      the old tests passed them under the delay. The permit-wait mutation is
+      caught by the reach wait itself, because the body takes the work
+      without parking. An early exit forced before each reach point fails in
+      0.01 s, naming the goal. `routing_stop_and_wire` `:157`, `:1047` and
+      `:1136`, and `routing_places_and_homes` `:378` remain
+      timing-dependent.
+
 ### Runtime supervisor exits, December 18
 
 Three supervisor tests missed exits during the Session and runtime

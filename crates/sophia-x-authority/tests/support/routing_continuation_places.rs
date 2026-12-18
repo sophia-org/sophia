@@ -1075,12 +1075,20 @@ fn an_unpermitted_body_serves_nothing_until_it_is_permitted() {
             .run()
         });
         let _stopper = PrivateWorkerStopper(&f.stop, &f.wake);
-        // A WINDOW, AND ONLY A WINDOW. There is work in front of this body and
-        // a budget to serve it with, so one that never asked for a permit had
-        // every opportunity here and took none. It does NOT establish that the
-        // body has reached its startup wait -- that wait consumes no level a
-        // handshake could use, and a sleep cannot say where a thread is.
-        std::thread::sleep(Duration::from_millis(100));
+        // There is work in front of this body and a budget to serve it with.
+        // The notice records the body reaching its permit wait, set under the
+        // lock it releases only by sleeping there, so by the time this sees it
+        // the body has passed every check before that wait and served nothing.
+        // A failure unwinds with no lock held, and the stopper ends the body.
+        wait_until(
+            "the body reached its permit wait",
+            || f.wake.state.try_lock().is_ok_and(|state| state.entered_permit_wait),
+            || worker.is_finished() || exit.left(),
+            || match f.wake.state.try_lock() {
+                Ok(state) => format!("{:?}", *state),
+                Err(error) => format!("notice not readable: {error}"),
+            },
+        );
         assert!(cell.answer().is_none(), "it served nothing");
         assert!(!exit.left(), "and is still waiting to be allowed to");
 
