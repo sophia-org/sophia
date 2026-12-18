@@ -9,6 +9,10 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[An idle panel now accepts a fresh click after unlock](#idle-panel-input-after-unlock-december-17)
+without a new frame. The cover breaks pointer continuity even when the
+same presentation returns.
+
 [Lock coverage](#panel-cancellation-under-lock-december-17) now cancels
 unsubmitted bar and dock candidates. In two software guests, both clients
 kept their grants until unplug. The panel resumed on both outputs after
@@ -45,6 +49,49 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Idle panel input after unlock, December 17
+
+The compositor gave an unchanged panel a new presentation epoch when
+the cover cleared. Session still expected the epoch sent to the client,
+so it dropped clicks until the panel submitted another frame. At
+`25d4f1ac2` the admitted candidate keeps its original receipt. Session
+checks the exact current pointer target before issuing an action.
+
+The [private 9P tests](../../../crates/sophia-session/tests/support/component_reconnect/lock.rs)
+queue both cover and restoration through the compositor with simulated
+device completion. The old tree dropped a fresh click. Keeping the epoch
+alone let a pre-lock target through. Both cases now pass, including
+refusal before the cover's first flip. An earlier submitted panel frame
+can retire before the deferred cover without publishing its cancelled
+successor. See `before.log`, `receipt.log` and `all.log` under
+`~/.local/state/t331/t100-resume-5Dw3eaeg/` on crunch.
+
+In software KVM run 02, the clock showed only the hour to keep the panel
+idle. Both 1280 × 800 displays were black under lock and returned to their
+exact pre-lock pixels. No new candidate preceded the click. The client
+acknowledged event 1 on grant 1, output 1, generation 1, presentation 4.
+The WM committed action 13. The guest then removed and restored the second
+monitor and exited cleanly. See `02.sha256`, `02-guest.log` and `idle.log`.
+
+Run 01 committed the click but missed the monitor return. The scratch
+guest lacked `touch`, so the test driver timed out waiting for its marker.
+The earlier panel cancellation runs 03 and 04 below also reached hotplug
+on that timeout. The corrected driver writes a marker with shell redirection.
+
+With Sophia `682eb42bbcee` and Lom `8805b6d77217` the corrected runs
+03 and 04 also passed. Run 03 restored the launcher until Escape and
+removed a monitor after application input resumed. Run 04 removed and
+returned the monitor while covered. The old menu stayed gone on unlock.
+The client and Session matched 78 and 89 presentations respectively.
+All nine covered samples were black. The checker rejected the old startup
+failure and five altered traces per run. See `pair.log`. The clients
+still reported endpoint errors on topology revocation.
+
+Device-hidden tests passed for Session and the live backend with all
+features (3,137 passed, 114 ignored) and for the native Session reconnect
+suite (23 passed). Strict Clippy, formatting and layout passed. No direct
+GPU grant or physical display was exercised.
 
 ## Panel cancellation under lock, December 17
 
