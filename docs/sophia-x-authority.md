@@ -687,8 +687,10 @@ explicit and evidence-driven:
   `SelectCursorInput` with CursorNotify are served (t353). An animated cursor
   shows its first frame; frames do not yet advance. CursorNotify goes only to
   watchers in the namespace whose window shows the new cursor.
-- Large selection transfers through `INCR` and full Xdnd execution remain
-  deferred behind the bounded clipboard reference flow.
+- Cross-namespace `PRIMARY` and `CLIPBOARD` accept text from an X source
+  through `INCR` within the [portal limit](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
+  of 64 KiB. The X recipient still gets one property. Larger transfers,
+  recipient-side `INCR` and full Xdnd execution remain open.
 - Render is advertised at 0.10; the requests within it that are not
   implemented are declined by name, as the compatibility matrix lists. Sync
   advertises 3.1 with its own error base (188: Counter, Alarm, Fence; t357)

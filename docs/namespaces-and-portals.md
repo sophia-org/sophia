@@ -946,9 +946,9 @@ transfer kind, normalized target/MIME, bounded size facts, and generation.
 
 After an allowed grant, the frontend allocates an authority-private proxy XID
 below every client allocation range and delivers a normal `SelectionRequest`
-to the source owner. Only clients in that source namespace may write the proxy
-property or return its `SelectionNotify`. The frontend captures and deletes
-that property, emits only the correlated bounded bytes to runtime, and keeps
+to the source owner. Only the bound source client in that namespace may write
+the proxy property or return its `SelectionNotify`. The frontend captures
+and deletes that property, supplies the bounded payload to the runtime and keeps
 the broker connection open until the target executor succeeds or fails. The
 target executor rechecks grant state, namespaces, and owner generation before
 installing the requestor property and routing `SelectionNotify`.
@@ -960,8 +960,20 @@ targets, or executor failure becomes normal X11 selection failure through
 `SelectionNotify(property = None)`. The session is never frozen while policy is
 pending.
 
-Large `INCR` transfers and broader target conversion remain compatibility work
-after the bounded reference flow is proven.
+For text, the source can reply in one property or use ICCCM `INCR`. The
+proxy reads one 32-bit lower bound in the source's byte order. Deleting
+the header and each nonempty chunk asks for the next chunk. Each chunk
+must have format 8 and the requested type. The proxy checks the owner
+generation on every chunk. An empty chunk ends the transfer. The X
+recipient gets one property after the executor validates the assembled
+UTF-8. The frontend answers `TARGETS` locally.
+
+The lower bound, each write and the total must fit 64 KiB. A single
+oversized property write returns `BadAlloc` to the source. The proxy
+reports overflow, a malformed header or a total below the declared
+minimum to the collector immediately. Chunks never extend the collection
+deadline. Larger transfers, recipient-side `INCR` and broader target
+conversion remain open.
 
 ## Invariants
 

@@ -117,3 +117,18 @@ generic bind seam while preserving current X clipboard execution; it does not
 wait for clipboard support through a future 9P application frontend. This
 t046 row retains the later executor gaps and their per-recipient acceptance,
 without making them prerequisites for the first screenshot.
+
+### Bounded text from an X source, December 18
+
+`65df29ff4` reports a refused source reply to the collector immediately.
+`f3cbbacea` accepts incremental text from the bound X source under the
+64 KiB limit in `docs/namespaces-and-portals.md`. The `x11_wire` tests
+in `clipboard_source_incr.rs` cover both byte orders, a split UTF-8
+character, exactly 64 KiB, overflow by one byte, malformed headers,
+a foreign writer and a change of owner. The coordinator tests in
+`clipboard_files.rs` deliver text to an X recipient for both selections.
+They also check lock, overflow and expiry while chunks keep arriving.
+
+This covers one direction of the text adapter. The recipient still
+receives a single property. The larger binary and MIME cases, selection
+of a non-first offer and the other portal paths above remain open.
