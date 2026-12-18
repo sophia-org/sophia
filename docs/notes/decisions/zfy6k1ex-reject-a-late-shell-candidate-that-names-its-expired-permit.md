@@ -100,14 +100,21 @@ and assemblies. Pending and submitted frames can outlive those slots.
   resource releases and other independent obligations.
 * Enforce the bound before accepting new work that could keep a
   credit until another frame arrives. Include obligations the grant
-  itself may leave behind on the next visit. At 16 outputs the
-  minimum of 34 leaves only 30 of the default 64 records for **all**
-  other work. Decline the new revision if the role cannot protect
-  that space. Never take back a promised reply.
+  itself may leave behind on the next visit. Never take back a
+  promised reply.
 * Allow settlement against an existing credit even at capacity.
   A valid retirement can use its reserved release. Wait for the
   last renderer lease and journal transfer before reclaiming backing
   bytes. A refusal needing a new reply still requires its own credit.
+
+The [role calculation](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#reply-capacity-by-role-december-18)
+allows seven records for a launcher opening and twelve for a stable
+two-output bar or dock, before other owners. At 16 outputs the
+conservative allowance reaches 66. The current 64-record limit cannot
+guarantee that allowance. Do not offer the proposed revision on the
+strength of the default limits alone. Require a tighter demonstrated
+bound or an explicit admission budget for each role, including
+output transitions, resource releases and input obligations.
 
 In the proposed revision, leave the demand pending when transient
 pressure prevents a grant. Check capacity before advancing the permit

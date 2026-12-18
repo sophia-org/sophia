@@ -22,10 +22,10 @@ to confirm its cause. On a spontaneous recurrence, use the
 [permit trace](#permit-trace-december-18) to identify the first rejected
 Begin. Keep the strict startup check and physical multi-monitor
 acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
-leaves current revisions unchanged. [Retirement at capacity](#retirement-at-capacity-december-18)
-returned a credit when the release entered the journal. A delayed
-flip on the other output still needed its own reply. Bound overlapping
-work for each role before adopting the proposed reserve.
+leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
+prevents two grants claiming the last slot. The [role bounds](#reply-capacity-by-role-december-18)
+still exceed 64 records in the conservative 16-output case. Keep
+the expiry proposal open until admission protects independent progress.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -159,6 +159,92 @@ On crunch, `~/.local/state/t331/t100-expiry-pgrpFqOR/` contains
 `budget.py`, `budget`, `late-mutant`, `late-clean`, `late-repeat`,
 `late-native`, `late-all`
 and `EVIDENCE.SHA256SUMS`.
+
+## Pending slot ownership, December 18
+
+On `03426b0cc`, seven pending candidates left one of eight slots.
+The [candidate store](../../../crates/sophia-runtime/src/shell_content/candidates.rs)
+issued two more permits before either candidate finished. Both
+completed, leaving nine pending. This store reproduction used empty
+frames. There is no evidence of slot exhaustion in run 06.
+
+In `53a88e965`, a permit, assembly and pending candidate use one
+slot in succession. The [stream path](../../../crates/sophia-runtime/src/shell_content/candidates/credits.rs)
+claims its slot at Begin. An idle stream holds no pending slot.
+Superseding a pending candidate on its own output reuses the slot.
+Submission frees it even while the renderer retains the frame.
+The two open slots and the reply budget remain separate limits.
+
+With the default limits and a private 9P peer, seven queued frames
+plus permit eight made demand nine immediately eligible on the old
+code. After the repair, it waited through completion of frame eight.
+Submitting frame one let frame nine finish with eight pending and
+one submitted. The peer supplied output contexts and submitted empty
+scenes. The check stops before rendering.
+
+The [demand](../../../crates/sophia-runtime/tests/shell_content_candidates.rs)
+and [mixed stream](../../../crates/sophia-runtime/tests/shell_content_standing_credit.rs)
+regressions both failed on the old store and passed on the repair.
+They cover expiry, cancellation and replacement at a one-slot limit.
+Runtime tests passed with default and all features. Session library
+tests passed with all features (1,293 passed, 75 ignored). Clippy,
+formatting and layout passed. The pinned C and Rust clients exercised
+the existing stream paths. The nine-output case used the raw peer.
+No SDK, record, revision or stale-permit rule changed.
+
+## Reply capacity by role, December 18
+
+Count demand-paced grants after queued replies drain, with stable
+outputs and no streams. For N outputs the proposal needs room for
+N saved IDs, N demands and two additional records for one grant.
+Each permit, assembly or pending candidate holds two replies.
+At most P = min(N, 8) such slots can be occupied. At the next
+ordinary [Session grant loop](../../../crates/sophia-session/src/live_session/metadata_shell/content.rs),
+each earlier successful [submission](../../../crates/sophia-session/src/live_session/metadata_shell/content/submission.rs)
+has reached Prepared and can still owe one terminal reply.
+
+The conservative sum is **3N + 2P + 2**. It includes replacement
+because the transport checks two free records before superseding.
+For an idle target, at most N − 1 other outputs can hold submissions
+and at most seven pending slots can be occupied. The figures below
+exclude all other owners. They combine separate maxima without
+assuming that a client can reach them together.
+
+| Role and stable outputs | Idle target | Including replacement | Room left from 64 after replacement allowance |
+| --- | ---: | ---: | ---: |
+| Native launcher, one opening | 4 | 7 | 57 |
+| Bar or dock, two outputs | 9 | 12 | 52 |
+| Bar or dock, eight outputs | 39 | 42 | 22 |
+| Bar or dock, sixteen outputs | 63 | 66 | Short by 2 |
+
+The [launcher](../../../crates/sophia-session/src/live_session/metadata_shell/content/native_service.rs)
+serves one output. [Reopening](../../../crates/sophia-session/src/live_session/metadata_shell/content/native_service/closing.rs)
+waits for pixel removal, outstanding presentations and local settlement.
+For bar and dock, changing facts under a submitted or presented
+frame fails publication. Unchanged outputs can keep their submissions.
+Across changes count the slots still occupied by older permits and
+assemblies against the same eight. Using the new head count alone
+can understate that charge.
+
+The [shared limit](../../../crates/sophia-runtime/src/shell_transport/control_budget.rs)
+also covers the following obligations.
+
+* An accepted resource retains a release credit. A transfer can
+  still need two replies. Count both within the same resource pool.
+  Session resolves allocation requests before granting demands.
+* Bar and dock can owe up to 16 action cancellations, plus one
+  indicator or catalog response respectively. The [launcher](../../../crates/sophia-runtime/src/shell_transport/native_launcher/control/state.rs)
+  counts opening, focus, deferred Accept and activation response.
+  Accept also uses one of the 16 shared input slots, so cancellations
+  and those four claims together cost at most 19.
+* The 65,536 reserved bytes cover 64 credits at either 256 bytes
+  (bar and dock) or 512 bytes (launcher). Smaller limits and queued
+  bulk records can reduce the room. Never infer free credits from
+  the output count alone.
+
+On crunch, `~/.local/state/t331/t100-pending-si1unaiG/`
+contains `ceiling-old`, `paired-tests`, `wire.rs`, `paired`, `role.py`,
+`role`, `gates`, `session-all` and `EVIDENCE.SHA256SUMS`.
 
 ## Retirement at capacity, December 18
 
