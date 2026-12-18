@@ -67,13 +67,17 @@ impl XAuthorityRuntime {
              .and_then(|record| record.owner)
      }
 
-     pub(crate) fn set_pending_clipboard_byte_order(
+     /// Records the requesting client's byte order and identity; an INCR
+     /// delivery may only ever be advanced by this client.
+     pub(crate) fn set_pending_clipboard_requestor(
          &mut self,
          transfer: sophia_protocol::PortalTransferId,
          byte_order: XByteOrder,
+         client: u64,
      ) {
          if let Some(pending) = self.pending_clipboard.get_mut(&transfer) {
              pending.byte_order = byte_order;
+             pending.client = Some(client);
          }
      }
  
@@ -215,26 +219,36 @@ impl XAuthorityRuntime {
          atoms: &mut XAtomTable,
          properties: &mut XPropertyTable,
      ) -> Result<ClipboardSelectionExecutionOutcome, ClipboardSelectionExecutionError> {
-         self.execute_clipboard_payload_inner(transfer, grant, payload, atoms, properties, false)
+         self.execute_clipboard_payload_inner(transfer, grant, payload, atoms, properties, None)
      }
 
+     /// `recipient` is the requesting client, given only when it still owns
+     /// the requestor window; without it the reply stays one property.
+     /// `start_sweep` runs before an INCR header is written.
      pub(crate) fn execute_admitted_clipboard_payload(&mut self,
          work: &sophia_portal::files::PortalFileExecution,
          lease: &sophia_portal::coordinator::PortalAccessLease,
+         recipient: Option<u64>,
+         start_sweep: &mut dyn FnMut() -> bool,
          atoms: &mut XAtomTable, properties: &mut XPropertyTable,
      ) -> Result<ClipboardSelectionExecutionOutcome, ClipboardSelectionExecutionError> {
          if lease.grant() != &work.grant {
              return Err(ClipboardSelectionExecutionError::Denied);
          }
          self.execute_clipboard_payload_inner(work.grant.transfer, &work.grant,
-             &work.payload, atoms, properties, true)
+             &work.payload, atoms, properties, Some((lease, recipient, start_sweep)))
      }
 
      fn execute_clipboard_payload_inner(&mut self,
          transfer: sophia_protocol::PortalTransferId, grant: &sophia_protocol::PortalGrant,
          payload: &[u8], atoms: &mut XAtomTable, properties: &mut XPropertyTable,
-         admitted: bool,
+         admission: Option<ClipboardRecipientAdmission<'_>>,
      ) -> Result<ClipboardSelectionExecutionOutcome, ClipboardSelectionExecutionError> {
+         let admitted = admission.is_some();
+         // A delivering INCR transfer installs once; its chunks follow deletes.
+         if self.pending_clipboard.get(&transfer).is_some_and(|pending| pending.delivering) {
+             return Err(ClipboardSelectionExecutionError::UnknownTransfer);
+         }
          let pending = self
              .pending_clipboard
              .remove(&transfer)
@@ -289,6 +303,10 @@ impl XAuthorityRuntime {
              return Ok(fail(ClipboardSelectionExecutionError::UnsupportedTarget));
          }
          let target_name = pending.portal_request.request.target.as_str();
+         let key = (pending.namespace, failure.requestor, pending.portal_request.property);
+         // Any new reply on this property ends an older delivery to it.
+         self.drop_clipboard_recipient_incr(key);
+         let mut incr = None;
          let (property_type, format, bytes) = match target_name {
              "TARGETS" => {
                  let targets = ["TARGETS", "UTF8_STRING", "text/plain;charset=utf-8"];
@@ -309,7 +327,37 @@ impl XAuthorityRuntime {
                  if core::str::from_utf8(payload).is_err() {
                      return Ok(fail(ClipboardSelectionExecutionError::InvalidUtf8));
                  }
-                 (failure.target, 8, payload.to_vec())
+                 match admission.filter(|_| payload.len() > self.clipboard_incr_threshold) {
+                     None => (failure.target, 8, payload.to_vec()),
+                     Some((lease, recipient, start_sweep)) => {
+                         // Never one oversized property on a window its requester lost.
+                         let Some(client) = recipient else {
+                             return Ok(fail(ClipboardSelectionExecutionError::ExecutorFailure));
+                         };
+                         if let Err(error) = self.admit_clipboard_recipient_incr(start_sweep) {
+                             return Ok(fail(error));
+                         }
+                         let incr_atom = atoms
+                             .intern("INCR", false)
+                             .map_err(|_| ClipboardSelectionExecutionError::Property)?
+                             .expect("intern without only-if-exists returns an atom");
+                         let size = u32::try_from(payload.len())
+                             .map_err(|_| ClipboardSelectionExecutionError::PayloadTooLarge)?;
+                         let header = match pending.byte_order {
+                             XByteOrder::LittleEndian => size.to_le_bytes(),
+                             XByteOrder::BigEndian => size.to_be_bytes(),
+                         };
+                         incr = Some(ClipboardRecipientIncr {
+                             transfer,
+                             client,
+                             target: failure.target,
+                             bytes: payload.to_vec(),
+                             offset: 0,
+                             lease: lease.clone(),
+                         });
+                         (incr_atom, 32, header.to_vec())
+                     }
+                 }
              }
              _ => return Ok(fail(ClipboardSelectionExecutionError::UnsupportedTarget)),
          };
@@ -329,12 +377,17 @@ impl XAuthorityRuntime {
          {
              return Ok(fail(ClipboardSelectionExecutionError::Property));
          }
+         let property = pending.portal_request.property;
+         if let Some(incr) = incr {
+             self.clipboard_recipient_incr.insert(key, incr);
+             self.pending_clipboard.insert(transfer, PendingClipboardSelection { delivering: true, ..pending });
+         }
          Ok(ClipboardSelectionExecutionOutcome::Handoff(
              ClipboardSelectionHandoff {
                  transfer,
                  property: ClipboardTextProperty {
                      requestor: failure.requestor,
-                     property: pending.portal_request.property,
+                     property,
                      target: failure.target,
                      bytes,
                  },
@@ -343,7 +396,7 @@ impl XAuthorityRuntime {
                      requestor: failure.requestor,
                      selection: failure.selection,
                      target: failure.target,
-                     property: pending.portal_request.property,
+                     property,
                  },
              },
          ))
@@ -354,6 +407,11 @@ impl XAuthorityRuntime {
          transfer: sophia_protocol::PortalTransferId,
          error: ClipboardSelectionExecutionError,
      ) -> Result<ClipboardSelectionExecutionOutcome, ClipboardSelectionExecutionError> {
+         // The requestor already holds an INCR header; a late failure notice
+         // would contradict it. The delivery ends through its own cleanup.
+         if self.pending_clipboard.get(&transfer).is_some_and(|pending| pending.delivering) {
+             return Err(ClipboardSelectionExecutionError::UnknownTransfer);
+         }
          let pending = self
              .pending_clipboard
              .remove(&transfer)

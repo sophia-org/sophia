@@ -16,6 +16,8 @@ pub struct X11CoreSocketServerState {
     legacy_device_formats: Arc<std::sync::OnceLock<Vec<crate::AuthorityDmaBufImportFormat>>>,
     devices: Arc<Mutex<X11DeviceBundles>>,
     connection_device: Option<Option<Arc<crate::XServerFrontendDeviceBundle>>>,
+    /// Whether any admitted payload can exceed the recipient INCR threshold.
+    clipboard_incr_reachable: Arc<AtomicBool>,
 }
 
 #[cfg(unix)]
@@ -91,6 +93,7 @@ impl Default for X11CoreSocketServerState {
             legacy_device_formats: Default::default(),
             devices: Default::default(),
             connection_device: None,
+            clipboard_incr_reachable: Default::default(),
         }
     }
 }
@@ -219,6 +222,22 @@ impl X11CoreSocketServerState {
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
             .set_policy_map_deferred(deferred);
         Ok(())
+    }
+
+    fn set_clipboard_incr_threshold(&self, threshold: usize) -> Result<(), X11SetupSocketError> {
+        self.runtime
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
+            .set_clipboard_incr_threshold(threshold);
+        self.clipboard_incr_reachable.store(
+            threshold < crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES,
+            Ordering::Release,
+        );
+        Ok(())
+    }
+
+    fn clipboard_incr_reachable(&self) -> bool {
+        self.clipboard_incr_reachable.load(Ordering::Acquire)
     }
 
     fn set_client_toplevel_placement(&self, client_places: bool) -> Result<(), X11SetupSocketError> {

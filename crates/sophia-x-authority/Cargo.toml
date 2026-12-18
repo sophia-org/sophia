@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# Lets tests lower the X recipient INCR threshold; never enable in builds.
+test-clipboard-incr = []
+
 [dependencies]
 sophia-wake = { path = "../sophia-wake" }
 miniz_oxide.workspace = true

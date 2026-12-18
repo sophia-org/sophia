@@ -134,11 +134,25 @@ impl XServerFrontendClipboardExecutor {
         work: &sophia_portal::files::PortalFileExecution,
         lease: &sophia_portal::coordinator::PortalAccessLease,
     ) -> Result<crate::ClipboardSelectionExecutionOutcome, X11SetupSocketError> {
+        // An INCR delivery needs the requesting client to still own the
+        // requestor window. The pending snapshot's guard ends with its own
+        // statement, before the client lease lock is taken.
+        let pending = if self.state.clipboard_incr_reachable() {
+            let runtime = self.state.runtime.lock()
+                .map_err(|_| X11SetupSocketError::new("runtime lock poisoned"))?;
+            runtime.pending_clipboard_recipient(work.grant.transfer)
+        } else {
+            None
+        };
+        let recipient = pending.and_then(|(window, client)| {
+            client.filter(|client| self.owns_recipient_window(window, *client))
+        });
         let outcome = {
             let mut runtime = self.state.runtime.lock().map_err(|_| X11SetupSocketError::new("runtime lock poisoned"))?;
             let mut atoms = self.state.atoms.lock().map_err(|_| X11SetupSocketError::new("atom lock poisoned"))?;
             let mut properties = self.state.properties.lock().map_err(|_| X11SetupSocketError::new("property lock poisoned"))?;
-            runtime.execute_admitted_clipboard_payload(work, lease, &mut atoms, &mut properties)
+            runtime.execute_admitted_clipboard_payload(work, lease, recipient,
+                &mut || self.start_recipient_incr_sweep(), &mut atoms, &mut properties)
                 .map_err(|_| X11SetupSocketError::new("admitted clipboard effect refused"))?
         };
         if let Err(error) = self.route_outcome(&outcome) {

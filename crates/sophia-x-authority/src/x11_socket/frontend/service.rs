@@ -77,6 +77,9 @@ impl XServerFrontend {
         state.install_configured_device_bundle(&mut config)?;
         state.set_policy_map_deferred(config.policy_map_deferred())?;
         state.set_client_toplevel_placement(config.client_toplevel_placement())?;
+        if let Some(threshold) = config.clipboard_incr_threshold {
+            state.set_clipboard_incr_threshold(threshold)?;
+        }
         state.latch_pixmap_texture_support()?;
         let (worker_completion_sender, worker_completions) = std::sync::mpsc::channel();
         let (worker_admission_event_sender, worker_admission_events) = std::sync::mpsc::channel();

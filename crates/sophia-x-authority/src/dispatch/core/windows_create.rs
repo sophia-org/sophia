@@ -291,7 +291,7 @@ fn dispatch_window_creation_request(
                         };
                     let response = runtime.apply(packet);
                     if let XAuthorityRequestKind::RequestSelection { transfer, .. } = &kind {
-                        runtime.set_pending_clipboard_byte_order(*transfer, context.byte_order);
+                        runtime.set_pending_clipboard_requestor(*transfer, context.byte_order, context.client_id);
                     }
                     if response.outcome == XAuthorityResponseOutcome::Accepted
                         && let XAuthorityRequestKind::SetSelectionOwner { selection, owner: Some(_), .. } = &kind

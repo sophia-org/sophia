@@ -18,6 +18,7 @@ const DEFAULT_MAX_CONCURRENT_CLIENTS: NonZeroUsize = match NonZeroUsize::new(16)
 #[derive(Clone)]
 pub struct XServerFrontendConfig {
     pub(crate) clipboard_portal: Option<crate::XClipboardPortal>,
+    pub(crate) clipboard_incr_threshold: Option<usize>,
     pub(crate) service_wake: Option<sophia_wake::WakeSlot>,
     pub(crate) owner_wake: sophia_wake::WakeSlot,
     socket_path: PathBuf,
@@ -120,6 +121,7 @@ impl XServerFrontendConfig {
         }
         Ok(Self {
             clipboard_portal: None,
+            clipboard_incr_threshold: None,
             service_wake: None,
             owner_wake: sophia_wake::WakeSlot::default(),
             socket_path,
@@ -146,6 +148,16 @@ impl XServerFrontendConfig {
     /// Enable the private file requester with an explicit owner policy.
     pub fn with_clipboard_portal(mut self, portal: crate::XClipboardPortal) -> Self {
         self.clipboard_portal = Some(portal);
+        self
+    }
+
+    /// Test plumbing only (feature `test-clipboard-incr`). Lowers the size
+    /// above which an X recipient receives clipboard text through ICCCM INCR,
+    /// so the bounded payload can exercise it. Production keeps the
+    /// maximum-request threshold, which no payload under the portal cap reaches.
+    #[cfg(feature = "test-clipboard-incr")]
+    pub fn with_clipboard_incr_threshold_for_tests(mut self, bytes: usize) -> Self {
+        self.clipboard_incr_threshold = Some(bytes);
         self
     }
 

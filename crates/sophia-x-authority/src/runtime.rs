@@ -23,6 +23,7 @@ use crate::{
 };
 
 include!("runtime/clipboard.rs");
+include!("runtime/clipboard_recipient_incr.rs");
 include!("runtime/clipboard_incr.rs");
 include!("runtime/color.rs");
 include!("runtime/drawing.rs");
@@ -217,6 +218,9 @@ pub struct XAuthorityRuntime {
     external_clipboard_offers: BTreeMap<crate::XAtom, crate::XPortalSelectionOffer>,
     pending_clipboard: BTreeMap<sophia_protocol::PortalTransferId, PendingClipboardSelection>,
     clipboard_proxies: BTreeMap<crate::XResourceId, ClipboardSelectionProxy>,
+    clipboard_recipient_incr: BTreeMap<ClipboardRecipientKey, ClipboardRecipientIncr>,
+    clipboard_incr_threshold: usize,
+    clipboard_incr_sweeping: bool,
     clipboard_incr: BTreeMap<crate::XResourceId, ClipboardIncr>,
     next_clipboard_proxy: u32,
     software_buffers: XSoftwareBufferStore,
@@ -380,6 +384,9 @@ impl Default for XAuthorityRuntime {
             external_clipboard_offers: Default::default(),
             pending_clipboard: Default::default(),
             clipboard_proxies: Default::default(),
+            clipboard_recipient_incr: Default::default(),
+            clipboard_incr_threshold: X_CLIPBOARD_INCR_THRESHOLD_BYTES,
+            clipboard_incr_sweeping: false,
             clipboard_incr: Default::default(),
             next_clipboard_proxy: 0,
             software_buffers: Default::default(),
@@ -837,6 +844,8 @@ impl XAuthorityRuntime {
                                 portal_request,
                                 byte_order: XByteOrder::LittleEndian,
                                 external_source: external.is_some(),
+                                delivering: false,
+                                client: None,
                             },
                         );
                         if let Some(command) = XAuthorityPortalCommand::from_portal_command(command)

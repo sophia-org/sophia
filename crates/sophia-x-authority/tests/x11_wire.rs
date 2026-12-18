@@ -76,6 +76,9 @@ include!("x11_wire/xfixes_namespace_isolation.rs");
 include!("x11_wire/clipboard_frontend.rs");
 #[path = "x11_wire/clipboard_files.rs"]
 mod clipboard_files;
+#[cfg(feature = "test-clipboard-incr")]
+#[path = "x11_wire/clipboard_recipient_incr.rs"]
+mod clipboard_recipient_incr;
 #[path = "x11_wire/clipboard_source_incr.rs"]
 mod clipboard_source_incr;
 #[path = "x11_wire/clipboard_source_replies.rs"]

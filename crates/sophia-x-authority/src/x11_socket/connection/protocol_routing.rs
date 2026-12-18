@@ -8,6 +8,7 @@ fn route_x11_dispatch_protocol_outputs(
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
     capture_clipboard_proxy_payload(state, routing, namespace, client, byte_order, output)?;
+    advance_clipboard_recipient_incr(state, routing, namespace, client, output)?;
     route_sent_events(state, routing, client, output)?;
     route_selection_event(state, routing, client, output)?;
     route_property_events(routing, client, output)?;

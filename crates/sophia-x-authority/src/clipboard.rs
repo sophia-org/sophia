@@ -61,6 +61,11 @@ pub struct PendingClipboardSelection {
     pub portal_request: ClipboardSelectionPortalRequest,
     pub byte_order: crate::XByteOrder,
     pub external_source: bool,
+    /// Installed as an INCR header and still delivering chunks. The entry
+    /// keeps answering for its source generation and cannot be installed again.
+    pub delivering: bool,
+    /// The client that sent ConvertSelection, once dispatch records it.
+    pub client: Option<u64>,
 }
 
 /// Trusted owner registration, not an X selection owner or a grant. The

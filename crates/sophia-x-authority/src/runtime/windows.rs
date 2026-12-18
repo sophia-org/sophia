@@ -718,6 +718,7 @@ impl XAuthorityRuntime {
              crate::XSelectionChangeKind::SelectionWindowDestroyed,
          );
          self.retired_selection_ownerships.extend(cleared);
+         self.retire_clipboard_recipient_window(namespace, window);
          self.cancel_window_prepared_presents(window);
          self.retire_pixmap_export_drawable(window);
          self.windows
