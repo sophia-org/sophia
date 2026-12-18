@@ -14,6 +14,9 @@ mod frame_responses;
 #[path = "shell_frame_negotiation.rs"]
 mod frame_negotiation;
 
+#[path = "shell_permit_replacement.rs"]
+mod permit_replacement;
+
 fn attach_files(transport: &mut ShellSessionTransport) -> Peer {
     Peer::attach(
         &mut transport.state,

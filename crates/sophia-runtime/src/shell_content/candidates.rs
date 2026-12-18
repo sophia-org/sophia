@@ -435,6 +435,12 @@ impl ContentCandidateStore {
             && (!self.pending_slots_full() || self.pending.contains_key(&output))
     }
 
+    /// Grant, possible Prepared and terminal. Supersession or expiry spends
+    /// one of this output's pending pair and frees the other during the grant.
+    pub(crate) fn additional_permit_credits(&self, output: ContentOutputId) -> usize {
+        3 - usize::from(self.pending.contains_key(&output))
+    }
+
     /// Install one Engine-issued, one-use permit. The caller owns demand
     /// coalescing; this method owns the permit's freshness and slot credit.
     pub fn grant_permit(
@@ -463,13 +469,9 @@ impl ContentCandidateStore {
         if open >= self.limits.max_open_candidates_total as usize {
             return Err(ContentCandidateError::Budget);
         }
-        // One immediate grant, one possible Prepared and one terminal result.
-        // Replacing pending work consumes one of its two reserved records for
-        // Superseded and releases the other before reserving the new pair.
-        let replacing = self.pending.contains_key(&output);
-        let occupied = self.events.len() + self.response_credits - usize::from(replacing) * 2;
-        let needed = 3 + usize::from(replacing);
-        if occupied + needed > self.limits.max_control_records as usize {
+        if self.control_occupancy() + self.additional_permit_credits(output)
+            > self.limits.max_control_records as usize
+        {
             return Err(ContentCandidateError::Budget);
         }
         let deadline = now

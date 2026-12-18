@@ -74,7 +74,13 @@ impl ShellComponentTransport {
         if self.content_limits.is_none() {
             return Err(ShellTransportError::MissingCapability);
         }
-        if !self.control_capacity_available(epochs, 2) {
+        let candidates = epochs
+            .active_candidates(self.store_grant)
+            .ok_or(ShellTransportError::MissingCapability)?;
+        // The standing demand already owns one reply.
+        if !self
+            .control_capacity_available(epochs, candidates.additional_permit_credits(output) - 1)
+        {
             return Err(ShellTransportError::ContentQueueSaturated);
         }
         epochs
@@ -99,7 +105,10 @@ impl ShellComponentTransport {
         if self.content_limits.is_none() {
             return Err(ShellTransportError::MissingCapability);
         }
-        if !self.control_capacity_available(epochs, 3) {
+        let candidates = epochs
+            .active_candidates(self.store_grant)
+            .ok_or(ShellTransportError::MissingCapability)?;
+        if !self.control_capacity_available(epochs, candidates.additional_permit_credits(output)) {
             return Err(ShellTransportError::ContentQueueSaturated);
         }
         epochs
