@@ -9,11 +9,13 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-[An expired permit reproduced run 06's failure sequence](#startup-permit-expiry-december-18).
-The historical cause remains unconfirmed. Use the [permit trace](#permit-trace-december-18)
-on the next diagnostic boot. Match `candidate_stale` and `panel_feedback`
-to the rejected record before changing the contract under t262. Keep
-the strict startup check and physical multi-monitor acceptance open.
+[Pausing Session in the guest](#startup-recovery-december-18) reproduced
+run 06's failure sequence twice with an unmodified release build.
+The panel recovered on both outputs. Run 06 lacks the timestamps needed
+to confirm its cause. On a spontaneous recurrence, use the
+[permit trace](#permit-trace-december-18) to identify the first rejected
+Begin. Keep the strict startup check and physical multi-monitor
+acceptance open. Changes to stale-permit revocation belong to t262.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -80,6 +82,43 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Startup recovery, December 18
+
+Four software KVM boots of `02ad72a52` with two 1280 × 800 outputs
+kept the initial panel grant. The next 16 boots used the same release
+binary (`5ac6a495f8d0`) and panel overlay as those four. A guest helper
+watched for permit 4 on output 2. It either let Session continue or
+paused Session alone, leaving the panel running. Sometimes Session
+had already accepted Begin by the time the helper acted.
+
+The [permit trace](#permit-trace-december-18) identified six expired
+permits. The first such boot stopped after one replacement receipt.
+In the five later failures, the replacement panel negotiated revision
+13 on grant 3 and reported two distinct presentations per output.
+Action 176 committed in all five. Recovery still fails the strict
+requirement to retain the first grant.
+
+| Recovery boot | First stale Begin | Age on Session clock | Output 1 at rejection |
+| --- | --- | ---: | --- |
+| 04 | 4 on output 2 | 388 ms | 3 presented |
+| 05 | 4 on output 2 | 359 ms | 3 pending |
+| 06 | 3 on output 1 | 280 ms | 1 presented |
+| 07 | 4 on output 2 | 384 ms | 3 presented |
+| 08 | 4 on output 2 | 359 ms | 3 pending |
+
+Output 2 still showed generation 2 in all five. In 04 and 07, Session
+reported generation 3 with 491,520 resident bytes. No panel receipt
+for 3 or native binding for 4 preceded the refusal. Session retired
+the endpoint before admitting action 176, as in the
+[original run 06](#startup-ordering-december-18). In recovery boot 06,
+Session issued permits 3 and 4 at the same owner time. Begin 3 failed
+first even though the helper watched for permit 4.
+
+On crunch, see `~/.local/state/t331/t100-startup-trace-23OHZwzA/` for
+`verify.py`, `results`, `recovery/boot-04.log` and `EVIDENCE.SHA256SUMS`.
+The guests stopped after startup observations. These runs establish
+neither clean shutdown nor the cause of the original delay.
 
 ## Permit trace, December 18
 
