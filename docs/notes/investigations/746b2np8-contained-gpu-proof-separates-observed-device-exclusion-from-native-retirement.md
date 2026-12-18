@@ -115,6 +115,20 @@ Neither establishes how quickly an exiting child releases an open GPU file.
 
 ## Proof preflight, December 17
 
+At `1a51cd1bc` the native build creates scanout resources directly
+when panel borrowing is disabled. With borrowing enabled, it still
+creates resources only when the panel supplies no framebuffer.
+Snapshot validation and GL readback use the same reservation length.
+Both backend configurations passed their device-hidden tests.
+The software guest matched 20 presentations across both outputs,
+four per output before lock and six after unlock. The panel timed
+out under lock and reconnected on grant 3. All five locked samples
+were black. No old launcher binding or pixels survived unlock.
+See `presentation.log` and `verification.jsonl` under
+`~/.local/state/t331/t097-scanout-DRn1hIHF/` on crunch. The guest
+exercised the ordinary scanout path. Physical GPU release and the
+experimental borrowed framebuffer were outside this run.
+
 The [two-output guest recheck](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#stale-panel-feedback-december-17)
 at `d8ff17614` matched all 20 panel presentations across two grants.
 The guest used software graphics and denied direct GPU access. The
