@@ -75,6 +75,25 @@ fn client_export_has_no_unauthenticated_root_or_coordinator_authority() {
 }
 
 #[test]
+fn binary_transfer_preserves_the_last_bytes_and_stops_at_the_cap() {
+    let f = support::Fixture::binary();
+    let mut files = admitted(&f);
+    let data = files
+        .lookup(&Node::Root, WalkName::Child(b"transfer"))
+        .unwrap();
+    let mut handle = files.open(&data, OpenFlags(0)).unwrap();
+    assert_eq!(files.describe(&data, Some(&handle)).size, 65536);
+    assert_eq!(
+        files.read(&data, &mut handle, 65533, 8).unwrap(),
+        ReadOutcome::Ready(vec![2, 1, 0])
+    );
+    assert_eq!(
+        files.read(&data, &mut handle, 65536, 8).unwrap(),
+        ReadOutcome::Ready(vec![])
+    );
+}
+
+#[test]
 fn common_grants_govern_data_metadata_and_waiting_watch_reads() {
     for boundary in ["generation", "lock", "binding"] {
         let f = support::Fixture::new();

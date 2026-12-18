@@ -300,7 +300,7 @@ fn main() {
     }
     if mode.starts_with("sdk-transfer") {
         let absent = mode == "sdk-transfer-absent";
-        let revoked = mode == "sdk-transfer-revoke";
+        let revoked = mode.ends_with("-revoke");
         let mut storage = vec![0xa5; 65536];
         let pointer = storage.as_ptr();
         let now = start.elapsed().as_millis() as u64;
@@ -359,11 +359,18 @@ fn main() {
             assert!(!revoked || paused);
         } else {
             let (role, bytes) = transfer.finish().unwrap();
-            assert_eq!(bytes, b"granted");
             assert_eq!(bytes.as_ptr(), pointer);
+            if mode == "sdk-transfer-binary" {
+                assert_eq!(bytes.len(), 65536);
+                for (i, byte) in bytes.iter().enumerate() {
+                    assert_eq!(*byte, (i ^ (i >> 8)) as u8);
+                }
+            } else {
+                assert_eq!(bytes, b"granted");
+                assert!(storage[7..].iter().all(|b| *b == 0xa5));
+            }
             assert_eq!(role.pipeline.fid_count(), 1);
             assert!(role.pipeline.is_quiescent());
-            assert!(storage[7..].iter().all(|b| *b == 0xa5));
         }
         std::fs::write(
             std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap(),

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "https://github.com/sophia-org/sophia-desktop-sdk-rs",
-  "revision": "88dc2c780c319aebdd41cf530bda6ea848eebbfc",
+  "revision": "f600271efdaad7aeac7829fa24c4af08ea184a93",
   "files": {
     ".gitignore": "44c92e3a70ad3307b7056871c2bdb096d8bfa9373f5bf06a79bb6324a20ff2fb",
     "ADMIN-CLIENT.md": "da27923c47c8a3c3ecb437c8fbb775409c8382f3ab80457e15d3a5edd2f7edeb",
@@ -18,7 +18,7 @@
     "OUTPUT-CLIENT.md": "82dee8ba42d58d1372ad891b91c05ea2f4a9901f308f7a374ae57cea7bbb9516",
     "OUTPUT-PARITY.md": "70cd715fa1be1f7b7c908870e4b68e4802ddc0febb21f0efed9f6671cf3ca34d",
     "PLATFORMS.md": "b98bf88defc04ac2ab1f59ed20a73377d68f6ede559e3b4cd7d03fd077c0835a",
-    "PORTAL-PARITY.md": "e0d5c858bf1cbe855c74975ae8bf84b4d4d30c559885d0176a3548a27ec6283f",
+    "PORTAL-PARITY.md": "c2031ac1e2b6272847513b2c838d9c53e2dc7e6966f1f2302680f0f627593ae9",
     "PROVENANCE.md": "983548f7bf26691d432b74a3be5f25e888ed058415a87973473cbe143cc969e3",
     "README.md": "b40059cefda33d29c276bf04803c6645eddad01b71c6296d0263e172b9bd5e9c",
     "RELEASE-QUALIFICATION.md": "9a8803aca197c80baf03f484e8ae90a3b7f1379f9ba6b8f25bfa539cec19e271",
@@ -208,8 +208,8 @@
     "crates/sophia-output-protocol/tests/output_files.rs": "2304957018433422487fc5bb9e7894197e17468408460164b9892864a703e682",
     "crates/sophia-output-protocol/tests/support/file_schema.rs": "ce1e8d9403cd5352001e0a5ccfe902b3509a77c2bf9dc4873ca8044939214e2b",
     "crates/sophia-portal-client/Cargo.toml": "da8aa40120060a068aa8ce53c124ce03564ff33c80f91ebad12a4d2346c848cf",
-    "crates/sophia-portal-client/examples/portal_authenticated_peer.rs": "de62e3babf3776dbc05f07cf53563b84a0434caecdac9d56b9673bf7eb237cf2",
-    "crates/sophia-portal-client/examples/requester_peer.rs": "6fcd5195d27f77cbd4fb25f240a10e14d9de4f34dcbc6458fe1203462d2c214b",
+    "crates/sophia-portal-client/examples/portal_authenticated_peer.rs": "a390506434953d01ced5d7171108eafecab7897dac6b288ba607d02447e8c7b4",
+    "crates/sophia-portal-client/examples/requester_peer.rs": "dc1ed8a598beba27f0535456692eb64c102a2690c59bef649599604e3ca6f474",
     "crates/sophia-portal-client/src/capture.rs": "7809210a68ddf74a2357b1b27ff328dd0112a65a0a908d952c64b020e9deef9d",
     "crates/sophia-portal-client/src/capture_request.rs": "57f756084e9a3484f0e3b0ba1919ba33e6764f21962190808bf03183581825fe",
     "crates/sophia-portal-client/src/capture_request/exchange.rs": "6e4584e5b78fec590c41df0308262c59c6a3713186bff3277e54e0eb12628ea6",

@@ -1,5 +1,23 @@
 # Portal SDK parity
 
+## Binary clipboard checks, 2026-12-18
+
+The trusted requester can name a MIME type in a version 1 transfer.
+The portal checks it against the selection owner's retained offer.
+The recipient can read the approved bytes. It has no requester rights
+and cannot enumerate the owner's clipboard through `portal-client`.
+
+The `requester_peer` test program accepts an optional MIME argument
+after the mode and length. Sophia tests the second of three offered
+types, an unoffered type and the transfer lifecycle at zero and
+65,536 bytes. An offered type at 65,537 bytes gets a denial. The
+`refuse-v2` case requires an explicit refusal after the requester
+asks a version 1 host for revision 2 alone. Separately,
+`portal_authenticated_peer` checks every
+byte of a 65,536-byte transfer and checks that revocation during
+the read leaves no completed result. Both programs use the existing
+SDK operations. These checks use supplied offers and data.
+
 ## Recipient transport
 
 The provisioned recipient can open `api` with Rust
@@ -60,10 +78,10 @@ root returned by launch authentication. Keep the launch relay alive separately.
 | Inspect failure | `error`, `wire_error` fields and function results | `error` | Original protocol/remote/transport distinctions retained; no automatic reconnect or replay. Partial results hidden; custody remains inspectable. |
 | Return idle role or close | `finish`, `close` | `finish`, `close` | Finish requires all work/results released and returns the same opening; close ends the role. C caller closes its fd; Rust drops its owned socket. Paired root-only completion and terminal-failure tests. |
 
-The recipient production suite has passed 22 cases with each independent SDK,
+The recipient production suite has passed 24 cases with each independent SDK,
 including real namespace authentication, capture refusal/custody, retained frame
 and transfer reads, revocation, watch cancellation and shared foreground work.
-The requester suite has passed thirteen cases per SDK. These test-owned exports
+The requester suite has passed 28 cases per SDK. These test-owned exports
 and executors do not establish physical capture or application execution.
 The [requester map](#requester-api-comparison) and
 [recovery audit](#foreign-binding-and-recovery-audit) below state its controls.

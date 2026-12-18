@@ -79,6 +79,12 @@ fn external_sdk_portal_transfer_delivery() {
     run_boundary("sdk-transfer");
 }
 #[test]
+#[ignore = "requires SOPHIA_PORTAL_AUTH_PEER with binary transfer checks"]
+fn external_sdk_portal_binary_delivery_and_revocation() {
+    run_boundary("sdk-transfer-binary");
+    run_boundary("sdk-transfer-binary-revoke");
+}
+#[test]
 #[ignore = "requires SOPHIA_PORTAL_AUTH_PEER naming an independently built SDK peer"]
 fn external_sdk_portal_transfer_absence() {
     run_boundary("sdk-transfer-absent");
@@ -155,7 +161,8 @@ fn run_boundary(boundary: &str) {
     let watch_absent = boundary == "sdk-watch-absent";
     let sdk_transfer = boundary.starts_with("sdk-transfer");
     let transfer_absent = boundary == "sdk-transfer-absent";
-    let transfer_revoke = boundary == "sdk-transfer-revoke";
+    let binary = boundary.starts_with("sdk-transfer-binary");
+    let transfer_revoke = sdk_transfer && boundary.ends_with("-revoke");
     let sdk_request = boundary.starts_with("sdk-request");
     let locked_request = boundary == "sdk-request-refused";
     let occupied_request = matches!(boundary, "sdk-request-busy" | "sdk-request-stale");
@@ -189,14 +196,13 @@ fn run_boundary(boundary: &str) {
         "namespace-recipe 1\nmount portal roles/portal\n",
     )
     .unwrap();
-    let objects = objects::Fixture::new();
-    if sdk_session {
-        objects.transfer(1);
-    }
-    if sdk_transfer && !transfer_absent {
-        objects.transfer(1);
-    }
-    if sdk_watch && !watch_absent {
+    let objects = if binary {
+        objects::Fixture::binary()
+    } else {
+        objects::Fixture::new()
+    };
+    if sdk_session || (sdk_transfer && !binary && !transfer_absent) || (sdk_watch && !watch_absent)
+    {
         objects.transfer(1);
     }
     let capture = is_capture.then(|| capture_fixture::Fixture::new(width, height));

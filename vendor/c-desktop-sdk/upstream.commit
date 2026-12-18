@@ -1,14 +1,14 @@
-tree e63e50923153a0583fd67d2095712cc79a12d8f5
-parent 3d162431f9f4b620e0fa0875a754a906d534afa8
-author Mason Green <mason@greenm01.net> 1797617878 -0500
-committer Mason Green <mason@greenm01.net> 1797617878 -0500
+tree 7a9b404fd04781d9b3be94bd2ad4260641951d8a
+parent 479f5a0a3d0de483d94494370936c48dead4b208
+author Mason Green <mason@greenm01.net> 1797621384 -0500
+committer Mason Green <mason@greenm01.net> 1797621587 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayV41hsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLm5AD+NoTqtvB4dtGnF1XYL+bR
- nbhEPQMadGv0I2LSLHQ2SZEA+gJlIMyJMrxce7KeE0vVhbuOagsn98FkxP1twytR
- cfAE
- =ggu+
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayWHUxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLf5QD+PxWFVNogrLKPxex6j1La
+ 3DJ/Pqdu+sIBVNWYDruARzQA/jGkiZTHBwSoYxVUsEZddKalZjjW+fEOOOvbbET7
+ hA8I
+ =YaTg
  -----END PGP SIGNATURE-----
 
-Negotiate the recipient transport when opening portal-client api (t358)
+Check MIME choice, binary reads and explicit portal refusals (t359)

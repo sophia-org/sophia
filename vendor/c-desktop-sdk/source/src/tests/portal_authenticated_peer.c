@@ -111,7 +111,8 @@ int main(void) {
   if (transfer_mode) {
     struct sophia_pt transfer;
     int absent = !strcmp(mode, "sdk-transfer-absent");
-    int revoked = !strcmp(mode, "sdk-transfer-revoke");
+    int revoked = !strcmp(mode, "sdk-transfer-revoke") ||
+                  !strcmp(mode, "sdk-transfer-binary-revoke");
     unsigned char *storage = malloc(65536);
     const void *result;
     size_t length, i;
@@ -159,9 +160,16 @@ int main(void) {
              (!revoked || paused));
     } else {
       assert(!sophia_pt_finish(&transfer, &result, &length));
-      assert(length == 7 && result == storage && !memcmp(result, "granted", 7));
+      assert(result == storage);
+      if (!strcmp(mode, "sdk-transfer-binary")) {
+        assert(length == 65536);
+        for (i = 0; i < length; ++i)
+          assert(storage[i] == (unsigned char)(i ^ (i >> 8)));
+      } else {
+        assert(length == 7 && !memcmp(result, "granted", 7));
+      }
       assert(sophia_po_ready(&opening) && role.fid_count == 1);
-      for (i = 7; i < 65536; ++i)
+      for (i = length; i < 65536; ++i)
         assert(storage[i] == 0xa5);
     }
     free(storage);

@@ -12,17 +12,19 @@ static uint64_t now(void) {
   assert(!clock_gettime(CLOCK_MONOTONIC, &t));
   return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
-static void pump_budget(struct sophia_pqr *s, size_t budget) {
+static int pump_budget(struct sophia_pqr *s, size_t budget) {
   uint64_t time = now();
-  int e;
-  assert(!sophia_pqr_dispatch(s, time, budget));
+  int e = sophia_pqr_dispatch(s, time, budget);
+  if (e)
+    return e;
   while (sophia_pqr_event(s))
     assert(!sophia_pqr_consume(s, time));
   e = sophia_pqr_acknowledge(s, time);
   assert(!e || e == SOPHIA_PQS_BUSY);
   sched_yield();
+  return 0;
 }
-static void pump(struct sophia_pqr *s) { pump_budget(s, 65536); }
+static void pump(struct sophia_pqr *s) { assert(!pump_budget(s, 65536)); }
 static void wait_reply(struct sophia_9p_client *wire,
                        struct sophia_9p_reply *reply) {
   do {
@@ -44,15 +46,17 @@ int main(int argc, char **argv) {
   size_t length, storage_length = sophia_9p_storage_bytes(4096, 8);
   void *storage = malloc(storage_length);
   int e, denied, cancel, completed;
-  assert(argc == 3 && storage);
+  assert((argc == 3 || argc == 4) && storage);
   alarm(9);
   length = (size_t)strtoul(argv[2], NULL, 10);
-  assert(length <= sizeof payload);
   denied = !strcmp(argv[1], "denied");
+  assert(length <= sizeof payload || denied);
+  uint16_t revision = !strcmp(argv[1], "refuse-v2") ? 2 : 1;
   cancel = !strcmp(argv[1], "cancel") || !strcmp(argv[1], "cancel-partial");
   completed = !strcmp(argv[1], "completed");
-  assert(denied || cancel || completed || !strcmp(argv[1], "revoked") ||
-         !strcmp(argv[1], "disconnect") || !strcmp(argv[1], "lost-outcome"));
+  assert(revision == 2 || denied || cancel || completed ||
+         !strcmp(argv[1], "revoked") || !strcmp(argv[1], "disconnect") ||
+         !strcmp(argv[1], "lost-outcome"));
   /* The owner supplies and admits stdin; this peer opens no endpoint. */
   assert(!sophia_9p_init(&wire, 0, 4096, 8, 16, storage, storage_length));
   assert(!sophia_9p_version(&wire, &handle));
@@ -66,16 +70,24 @@ int main(int argc, char **argv) {
     assert(!sophia_pqo_dispatch(&opening, now(), 65536));
     sched_yield();
   }
-  assert(!sophia_pqr_init(&session, &opening, 1, 1, deadline));
-  while (!sophia_pqr_transaction_ready(&session))
-    pump(&session);
+  assert(!sophia_pqr_init(&session, &opening, revision, revision, deadline));
+  while (!sophia_pqr_transaction_ready(&session)) {
+    e = pump_budget(&session, 65536);
+    if (e) {
+      assert(revision == 2 && e == SOPHIA_PQR_REFUSED);
+      close(0);
+      free(storage);
+      return 0;
+    }
+  }
+  assert(revision == 1);
   request.transfer = 1;
   request.source = 1;
   request.target = 2;
   request.kind = SOPHIA_PQ_CLIPBOARD;
   request.mime_present = 1;
-  request.mime = "UTF8_STRING";
-  request.mime_length = 11;
+  request.mime = argc == 4 ? argv[3] : "UTF8_STRING";
+  request.mime_length = strlen(request.mime);
   request.byte_size = length;
   request.generation = 9;
   request.deadline_msec = 10000;
@@ -86,7 +98,12 @@ int main(int argc, char **argv) {
     assert(sophia_pqr_transfer(&session, id)->state == SOPHIA_PQF_DENIED);
   } else {
     assert(sophia_pqr_transfer(&session, id)->state == SOPHIA_PQF_ALLOWED);
-    memset(payload, 17, length);
+    if (argc == 4) {
+      for (size_t i = 0; i < length; ++i)
+        payload[i] = (unsigned char)(i ^ (i >> 8));
+    } else {
+      memset(payload, 17, length);
+    }
     {
       uint64_t time = now();
       assert(sophia_pqr_begin(&session, id, payload, length, time, time));
@@ -96,7 +113,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "cancel-partial")) {
       size_t written = 0;
       do {
-        pump_budget(&session, 1);
+        assert(!pump_budget(&session, 1));
         assert(!sophia_pqr_upload_written(&session, id, &written));
       } while (!written || !sophia_pqr_transaction_ready(&session));
       assert(written > 0 && written < length);

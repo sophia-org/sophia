@@ -16,13 +16,13 @@ use std::{
 };
 
 fn pump(s: &mut Session, start: Instant) {
-    pump_budget(s, start, 65536);
+    pump_budget(s, start, 65536).unwrap();
 }
 
-fn pump_budget(s: &mut Session, start: Instant, budget: usize) {
+fn pump_budget(s: &mut Session, start: Instant, budget: usize) -> Result<(), Error> {
     assert!(start.elapsed() < Duration::from_secs(8));
     let now = start.elapsed().as_millis() as u64;
-    s.dispatch(now, budget).unwrap();
+    s.dispatch(now, budget)?;
     while s.event().is_some() {
         s.consume(now).unwrap();
     }
@@ -31,12 +31,14 @@ fn pump_budget(s: &mut Session, start: Instant, budget: usize) {
         result => panic!("{result:?}"),
     }
     std::thread::yield_now();
+    Ok(())
 }
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let mode = args[1].as_str();
     let length: usize = args[2].parse().unwrap();
+    let mime = args.get(3).map(String::as_str);
     assert!(matches!(
         mode,
         "completed"
@@ -46,8 +48,9 @@ fn main() {
             | "disconnect"
             | "lost-outcome"
             | "cancel-partial"
+            | "refuse-v2"
     ));
-    assert!(length <= 65536);
+    assert!(length <= 65536 || mode == "denied");
     // This executable owns stdin exclusively; no ambient endpoint is opened.
     let stream = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
     let mut wire =
@@ -68,10 +71,16 @@ fn main() {
         std::thread::yield_now();
     }
     let opened = opening.into_opened().unwrap();
-    let mut session = Session::new(opened, 1, 1, 8000).unwrap();
+    let revision = if mode == "refuse-v2" { 2 } else { 1 };
+    let mut session = Session::new(opened, revision, revision, 8000).unwrap();
     while !session.transaction_ready() {
-        pump(&mut session, start);
+        if let Err(error) = pump_budget(&mut session, start, 65536) {
+            assert_eq!(mode, "refuse-v2");
+            assert_eq!(error, Error::Refused);
+            return;
+        }
     }
+    assert_ne!(mode, "refuse-v2");
     let id = session
         .request(
             TransferRequest {
@@ -79,7 +88,7 @@ fn main() {
                 source: 1,
                 target: 2,
                 kind: TransferKind::Clipboard,
-                mime: Some("UTF8_STRING"),
+                mime: Some(mime.unwrap_or("UTF8_STRING")),
                 byte_size: length as u64,
                 generation: 9,
                 deadline_msec: 10000,
@@ -96,6 +105,11 @@ fn main() {
     } else {
         assert_eq!(session.transfer(id).unwrap().state(), State::Allowed);
         let mut bytes = vec![17; length];
+        if mime.is_some() {
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = (i ^ (i >> 8)) as u8;
+            }
+        }
         let pointer = bytes.as_ptr();
         let now = start.elapsed().as_millis() as u64;
         assert!(session.begin_buffer(id, &mut bytes, now, now).is_err());
@@ -106,7 +120,7 @@ fn main() {
             .unwrap();
         if mode == "cancel-partial" {
             while session.upload_written(id) == Some(0) || !session.transaction_ready() {
-                pump_budget(&mut session, start, 1);
+                pump_budget(&mut session, start, 1).unwrap();
             }
             let written = session.upload_written(id).unwrap();
             assert!(written > 0 && written < length);

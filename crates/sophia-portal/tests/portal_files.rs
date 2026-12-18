@@ -17,6 +17,7 @@ mod requester_sdk;
 mod capacity;
 
 struct Authority {
+    handler: Box<dyn sophia_portal::handlers::PortalPayloadHandler>,
     revision: u64,
     rights: bool,
     allow: bool,
@@ -25,6 +26,9 @@ struct Authority {
     generation: u64,
 }
 impl PortalFileAuthority for Authority {
+    fn payload_handler(&self) -> &dyn sophia_portal::handlers::PortalPayloadHandler {
+        self.handler.as_ref()
+    }
     fn revision(&self) -> u64 {
         self.revision
     }
@@ -91,6 +95,7 @@ impl Fixture {
     fn new(limits: PortalFileLimits) -> Self {
         let mut export = PortalFileExport::new(
             Authority {
+                handler: Box::new(sophia_portal::handlers::ClipboardPayloadHandler),
                 revision: 1,
                 rights: true,
                 allow: true,
