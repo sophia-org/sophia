@@ -1,5 +1,55 @@
 use super::*;
 
+#[test]
+fn final_flip_after_shutdown_retires_without_reopening_the_panel() {
+    shutdown_with_submission(true);
+    shutdown_with_submission(false);
+}
+
+fn shutdown_with_submission(completed: bool) {
+    let mut h = Harness::new();
+    let (key, mut peer, pixels) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    drop(pixels);
+
+    // Session stops component admission before draining the last native flip.
+    h.owner.request_shutdown().unwrap();
+    h.owner
+        .settle_revocations(Some(h.backend.runtime_mut()))
+        .unwrap();
+    assert_eq!(h.owner.collect().candidates, 1);
+    if completed {
+        h.backend.simulate_completion(output().id);
+    }
+    assert_eq!(
+        h.backend
+            .runtime()
+            .shell_content_presentation_epoch(output().id, key.grant, 1)
+            .is_some(),
+        completed
+    );
+    assert!(h.owner.with_service(key, |_, _| ()).is_err());
+    h.backend.teardown();
+    h.backend.runtime_mut().shutdown_presentations().unwrap();
+    h.owner
+        .settle_revocations(Some(h.backend.runtime_mut()))
+        .unwrap();
+    // Only a submission without feedback needs the backend-drop fallback.
+    let unresolved = usize::from(!completed);
+    assert_eq!(h.owner.collect().candidates, unresolved);
+    let backend = std::mem::replace(
+        &mut h.backend,
+        SessionContentFixture::new(&[output()]).unwrap(),
+    );
+    let (settled, accounting) = h
+        .owner
+        .finish_after_backend_drop(backend)
+        .unwrap_or_else(|_| panic!("backend still active"));
+    assert_eq!(settled, unresolved);
+    assert!(accounting.quiescent());
+}
+
 #[cfg(feature = "experimental-native-frame-transaction")]
 #[test]
 fn expired_permit_retires_only_its_grant_while_another_output_awaits_completion() {

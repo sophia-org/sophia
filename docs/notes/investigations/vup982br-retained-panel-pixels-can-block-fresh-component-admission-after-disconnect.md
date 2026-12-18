@@ -30,6 +30,8 @@ when queued replies alone prevent a grant.
 The [output growth test](#permit-progress-under-pressure-december-18)
 now reaches 16 outputs on the original grant. Session leaves room for
 a ready permit and accepts cancellation at full capacity.
+The [shutdown test](#last-flip-after-revocation-december-18) separates
+settlement of a late flip from delivery of a receipt to the panel.
 Keep separate credits for late replies in the proposal. A
 [shared credit](#one-shared-rejection-december-18) delayed a valid
 candidate until expiry. The conservative 16-output case still
@@ -184,6 +186,27 @@ output. Only the second passed the full receipt check.
   at shutdown. The unchanged checker rejected 69 altered or mismatched
   inputs. Both runs used software rendering with panel GPU access
   denied. The first run remains incomplete.
+
+### Last flip after revocation, December 18
+
+The [owner loop](../../../crates/sophia-session/src/live_session/owner_loop/completion.rs)
+revokes component connections before draining native scanout. A flip
+can land during that drain. The [outer cleanup](../../../crates/sophia-session/src/live_session/component_lifecycle.rs)
+then settles retired submissions against the runtime before dropping
+the backend. The old connection can no longer read a receipt.
+
+The [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
+keeps the peer open and shuts down Session with one submission in
+flight. With a simulated completion after revocation, cleanup accounts
+for the frame and leaves zero submissions for backend drop. Without
+completion, exactly one survives until that drop. Both paths reach
+quiescence. Omitting `settle_retired_presentations` in a private build
+left one submission in the first case and failed the test.
+
+This order can explain the missing receipt in run 01. The trace does
+not timestamp revocation, so it cannot establish that order for frame
+76. Keep the receipt check unchanged. Test logs are on crunch under
+`~/.local/state/t331/t100-shutdown-M6FJcAtx/`.
 
 ## Acceptance review, December 18
 
