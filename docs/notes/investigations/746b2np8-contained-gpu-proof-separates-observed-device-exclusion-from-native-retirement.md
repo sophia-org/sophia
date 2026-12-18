@@ -23,8 +23,9 @@ The [current console check](#reservation-evidence-december-18) requires
 an explicit reservation for every grant. Two software guests passed.
 On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
-run. Establish a working HDMI signal and automatic reconnection outside
-Sophia before repeating the physical test.
+run. Reseating HDMI restored the picture in a later installed session.
+Verify automatic removal and return outside Sophia before repeating
+the physical test.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -85,6 +86,16 @@ matched by grant and candidate to a native binding, then by output,
 owner and frame to a kernel completion. The operator saw a picture
 only on DP-2. The HDMI signal and visible pixels remain unverified.
 Keep `seat-first-run.sha256` and `startup/run.sha256` with the logs.
+
+The operator then started the installed desktop through greetd
+(`niltempus-46d9a61cdf97118866fa`, Sophia `8c62e2d09`, session
+`00000001797630578515-8ac15ef9-e8f0-44c6-9886-51517f021409`).
+HDMI was blank at first. Unplugging and reconnecting it during the
+session restored the picture. The forced mode and EDID remained in
+place. Through event 596 the managed log showed both heads ready at
+startup, a single topology application and one bar grant. No second
+topology application or bar grant accompanied the visible recovery.
+The cause of the initial blank display remains unknown.
 
 ## Reservation evidence, December 18
 
