@@ -375,15 +375,18 @@ impl LiveProductionVisualRuntime {
                 .filter(|old| same_content_binding(Some(old), Some(binding)))
                 .map_or(projection.epoch.max(1), |old| old.presentation_epoch);
             if binding.authority_current
-                && let Some(epoch) = self.shell_content.values().find_map(|owned| {
-                    (owned.frame.content_output == binding.output
+                && let Some(owned) = self.shell_content.values_mut().find(|owned| {
+                    owned.frame.output == output
+                        && owned.frame.content_output == binding.output
                         && owned.frame.grant == binding.grant
-                        && owned.frame.candidate_generation == binding.candidate_generation)
-                        .then_some(owned.retained_content_epoch)
-                        .flatten()
+                        && owned.frame.candidate_generation == binding.candidate_generation
                 })
             {
-                binding.presentation_epoch = epoch;
+                // Repainting the same candidate restores its receipt. A new
+                // press still needs the continuity minted above.
+                binding.presentation_epoch = *owned
+                    .retained_content_epoch
+                    .get_or_insert(binding.presentation_epoch);
             }
             for target in &mut binding.targets {
                 target.presentation_epoch = binding.presentation_epoch;

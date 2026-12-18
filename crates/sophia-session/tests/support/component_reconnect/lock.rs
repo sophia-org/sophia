@@ -1,21 +1,58 @@
 use super::*;
 use crate::live_session::LiveIndicatorAdmission;
 
-fn cover(h: &mut Harness, active: bool) {
-    let lock = active.then(|| {
-        sophia_engine::SessionLockCover::fill(
-            sophia_engine::SessionLockEpoch::from_raw(1).unwrap(),
-            sophia_engine::CompositorRgb8 {
-                red: 0,
-                green: 0,
-                blue: 0,
-            },
+fn lock_cover() -> sophia_engine::SessionLockCover {
+    sophia_engine::SessionLockCover::fill(
+        sophia_engine::SessionLockEpoch::from_raw(1).unwrap(),
+        sophia_engine::CompositorRgb8 {
+            red: 0,
+            green: 0,
+            blue: 0,
+        },
+    )
+}
+
+#[test]
+fn idle_panel_after_unlock_accepts_fresh_input_on_its_original_receipt() {
+    let mut h = Harness::new();
+    let (key, mut peer, _lease) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.complete(key, &mut peer, 1);
+    let before = h.backend.runtime().input_projections()[0].content[0].targets[0].clone();
+    let bands = h.owner.work_area_bands();
+    let issue_old = |h: &mut Harness| {
+        component_service::issue_component_activation(
+            &mut h.owner,
+            before.clone(),
+            h.backend.runtime(),
+            &mut h.catalog,
         )
-    });
-    h.backend
-        .runtime_mut()
-        .set_session_lock(lock, &LiveProductionCpuScene::new(output().size), None)
-        .unwrap();
+        .unwrap()
+    };
+    h.backend.queue_lock(Some(lock_cover()));
+    // The old frame is still visible while the cover waits for its flip.
+    assert_eq!(issue_old(&mut h), None);
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    h.service_with_cover(&[output()], true);
+    assert!(
+        h.backend.runtime().input_projections()[0]
+            .content
+            .is_empty()
+    );
+    assert_eq!(h.owner.work_area_bands(), bands);
+
+    h.backend.queue_lock(None);
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    let after = &h.backend.runtime().input_projections()[0].content[0].targets[0];
+    assert!(!sophia_engine::content_target_continues(&before, after));
+    assert_eq!(after.presentation_epoch, before.presentation_epoch);
+    assert_eq!(issue_old(&mut h), None);
+    let action = h.issue_current(key, &mut peer);
+    assert_eq!(action.presentation_epoch, before.presentation_epoch);
+    assert_eq!(action.candidate_generation, 1);
 }
 
 #[test]
@@ -24,7 +61,7 @@ fn lock_cancels_only_unsubmitted_panel_work_and_preserves_the_grant() {
     let (key, mut peer, _lease) = h.connect(0);
     h.candidate(key, &mut peer, 1);
     h.backend.simulate_submit(output().id);
-    cover(&mut h, true);
+    h.backend.queue_lock(Some(lock_cover()));
     h.owner
         .with_service(key, |_, t| {
             wire::pending_candidate_on(t, &mut peer, 2, OUTPUT, 1, RESOURCE);
@@ -54,8 +91,20 @@ fn lock_cancels_only_unsubmitted_panel_work_and_preserves_the_grant() {
         })
         .unwrap();
     assert!(h.owner.work_area_bands().is_empty());
-    cover(&mut h, false);
+    // The earlier submission retires before the deferred cover. Only its
+    // own completion can publish generation 1.
     h.complete(key, &mut peer, 1);
+    assert!(h.backend.retry().unwrap());
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    assert!(
+        h.backend.runtime().input_projections()[0]
+            .content
+            .is_empty()
+    );
+    h.backend.queue_lock(None);
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
     h.candidate(key, &mut peer, 3);
     h.backend.simulate_submit(output().id);
     h.complete(key, &mut peer, 3);

@@ -841,6 +841,10 @@ fixed before the peer connected.
   request. On a frame stream the terminal returns credit and the owner
   releases the cancelled frame's private copy. Its predecessor stays current.
   Source settlement and resource release are independent.
+- When unlock restores the same candidate, its original `Presented` epoch
+  still identifies it. The client receives no second outcome. A fresh
+  click can use that epoch without a repaint from the client. A press
+  that began before the cover cannot activate a target after unlock.
 - A `Candidate` whose `pacing_permit` is not the output's current unconsumed
   permit (missing, wrong, cancelled or expired) is a stale record, handled
   like the stale cancel above: it gets `Submitted` custody, no

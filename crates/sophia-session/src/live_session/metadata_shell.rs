@@ -41,6 +41,22 @@ use reference::LiveReferenceSession;
 pub(super) use revoked_content_grants::{RevokedContentGrantLedger, RevokedContentGrantSettlement};
 use tabs::LiveTabSession;
 
+/// A retained candidate keeps its Presented receipt across a lock. Its old
+/// pointer target lost continuity when the cover replaced the desktop.
+pub(super) fn current_content_target(
+    runtime: &LiveProductionVisualRuntime,
+    target: &sophia_engine::PresentedContentTarget,
+) -> bool {
+    runtime.session_lock().is_none()
+        && target.continuity.is_some()
+        && runtime.input_projections().iter().any(|projection| {
+            projection
+                .content
+                .iter()
+                .any(|binding| binding.authority_current && binding.targets.contains(target))
+        })
+}
+
 /// A shell observation: which surface it names, on which output, at which
 /// generation. Absent when the shell has nothing to report.
 type ShellSurfaceObservation = Option<(Option<SurfaceId>, sophia_protocol::OutputId, u64)>;

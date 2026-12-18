@@ -649,6 +649,9 @@ pub(super) fn issue_component_activation(
     runtime: &LiveProductionVisualRuntime,
     catalog: &mut component_catalog::ComponentCatalog,
 ) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    if !metadata_shell::current_content_target(runtime, &target) {
+        return Ok(None);
+    }
     let Some((key, _role)) = components
         .connected_roles()
         .into_iter()

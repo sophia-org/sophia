@@ -516,6 +516,9 @@ impl super::super::LiveMetadataShell {
         target: PresentedContentTarget,
         runtime: &sophia_backend_live::LiveProductionVisualRuntime,
     ) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+        if !super::super::current_content_target(runtime, &target) {
+            return Ok(None);
+        }
         let next = &mut self.next_transaction;
         self.content.issue_presented_activation(
             &mut self.transport.connection(),

@@ -59,6 +59,14 @@ impl SessionContentFixture {
             .queue_retained_projection(&self.scene, &mut self.target)
     }
 
+    pub fn queue_lock(&mut self, cover: Option<sophia_engine::SessionLockCover>) {
+        assert!(
+            self.runtime
+                .set_session_lock_on(cover, &self.scene, Some(&mut self.target))
+                .unwrap()
+        );
+    }
+
     pub fn claims(&self) -> Vec<(OutputId, LiveShellContentLayer, ContentGrant)> {
         self.runtime
             .retained_projection_retirements
