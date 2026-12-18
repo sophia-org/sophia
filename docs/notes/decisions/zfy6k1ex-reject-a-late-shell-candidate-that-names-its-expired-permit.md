@@ -63,8 +63,8 @@ Bound saved IDs by output capacity. For N outputs, budget at least
 events drain, N saved IDs and N standing demands can occupy 2N records.
 [Granting a demand](../../../crates/sophia-runtime/src/shell_content/candidates/demands.rs)
 trades its one credit for a grant event and two reserved replies.
-That takes two more slots. Refuse negotiation if the limits cannot
-support progress.
+That takes two more slots. Two consecutive grants before either
+event drains need four extra slots.
 
 A [small capacity check](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#response-capacity-december-18)
 found a stalled state with two outputs and five records even when the
@@ -76,9 +76,24 @@ total queued bytes. The [grant path](../../../crates/sophia-runtime/src/shell_tr
 checks two additional slots for a standing demand and three for a
 direct permit. Today a failed check returns `ContentQueueSaturated`.
 
+Protect that minimum throughout admission. Checking the negotiated
+limits once cannot guarantee progress. An accepted resource keeps a
+credit for release even after the client acknowledges acceptance.
+In a [transport check](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#shared-reply-budget-december-18),
+62 such credits and one standing demand prevented a grant with an
+empty FIFO. Waiting for acknowledgements cannot free those credits.
+
+Before adoption, show how much capacity other owners can hold until
+the next frame. At 16 outputs the proposed rule needs 34 of the
+64 default records to guarantee one grant after replies drain.
+That leaves 30 for those other obligations. Check the byte limits
+as well. If the role cannot preserve that room, revise its limits
+or decline the new revision. Keep existing release obligations intact.
+
 In the proposed revision, leave the demand pending when transient
-pressure prevents a grant. Resume after capacity returns. Do not spin
-on the same demand or block delivery of the replies that free space.
+pressure prevents a grant. Check capacity before advancing the permit
+ID. End the grant loop for that visit and continue servicing candidates,
+releases and acknowledgements. Resume after capacity returns.
 A full journal must retain ordered replies without reapplying the
 candidate. Disconnect ends delivery without transferring any credit
 or reply to a successor.

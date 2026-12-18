@@ -22,7 +22,9 @@ to confirm its cause. On a spontaneous recurrence, use the
 [permit trace](#permit-trace-december-18) to identify the first rejected
 Begin. Keep the strict startup check and physical multi-monitor
 acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
-leaves current revisions unchanged.
+leaves current revisions unchanged. The [shared reply budget](#shared-reply-budget-december-18)
+can prevent a grant even with an empty queue. Before adopting the
+proposal, account for credits that other owners hold until a new frame.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -156,6 +158,52 @@ On crunch, `~/.local/state/t331/t100-expiry-pgrpFqOR/` contains
 `budget.py`, `budget`, `late-mutant`, `late-clean`, `late-repeat`,
 `late-native`, `late-all`
 and `EVIDENCE.SHA256SUMS`.
+
+## Shared reply budget, December 18
+
+The [transport regression](../../../crates/sophia-runtime/tests/support/shell_control_budget.rs)
+in `0e9e0fa99` starts with two standing demands. Granting one leaves
+four records charged. The first permit owns two future replies and
+one queued grant. The second demand owns one reply. With room for
+five records and a full 256-record file journal, granting the second
+would require six. The transport returns `ContentQueueSaturated` and
+preserves the demand, transaction and accounting. One acknowledgement
+lets the journal take the first grant. Retrying the same permit ID
+then succeeds with two live permits and five records charged.
+
+The test limits either the record count or the reserved bytes. It
+uses 256 bytes per control for base and persistent catalog and 512
+for native launcher. It supplies the profile and demands directly.
+It checks transport custody only. Both the [base owner](../../../crates/sophia-session/src/live_session/metadata_shell/content.rs)
+and [native owner](../../../crates/sophia-session/src/live_session/metadata_shell/content/native_service.rs)
+advance the permit ID before granting and propagate a failed grant.
+Neither retries this way today. A temporary one-credit check failed
+the test because the refused grant had already created a second permit.
+
+In a separate store experiment, I accepted one-pixel resources and
+removed each acceptance event. Each resource still held a credit for
+[release](../../../crates/sophia-runtime/src/shell_content/resources.rs).
+With the default 64 records, 61 resources and one demand left exactly
+two free. The grant succeeded. With 62 resources it failed, even with
+an empty FIFO. This experiment bypassed client uploads and Session.
+There is no evidence of this pressure in the startup failure.
+
+For the proposed expiry rule, I checked 85,272 combinations of output
+count, standing demands, saved IDs and other credits for each control
+size. The check starts with no live permits, assemblies, pending
+candidates or queued events. With 16 outputs, 16 saved IDs and 16
+demands, 30 other credits leave room for one grant. At 31 the first
+grant stalls. At 28 both open slots can fill before either grant
+drains. These are accounting bounds. The check does not establish
+which combinations a client can reach or how quickly releases arrive.
+
+The runtime library passed 181 tests with default features and 290
+with all features. The runs skipped one and two ignored tests
+respectively. The file transport and candidate discard suites passed
+all 12 tests. Evidence on crunch is in
+`~/.local/state/t331/t262-credits-Ybp2PJR6/`
+under `final-focused`, `final-negative`, `resources-final`, `pressure.py`,
+`pressure`, `gates`, `file-integration` and `EVIDENCE.SHA256SUMS`.
 
 ## Startup recovery, December 18
 
