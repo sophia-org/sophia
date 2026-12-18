@@ -17,6 +17,10 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+The [attended run](#console-check-december-18) now checks its console
+trace automatically. The software trace passed the retirement checks
+and failed the hardware checks as expected. The physical run is pending.
+
 The [two-monitor preflight](#two-monitor-preflight-december-18)
 now pins a revision 10 panel. A software guest confirmed the clock
 kept updating through output removal and return. The direct GPU run
@@ -55,6 +59,29 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Console check, December 18
+
+On crunch, `~/.local/state/t331/t097-seat-XnBfdhrI/start` preserves the
+wrapper's exit status in `run/exit`. After a zero exit it runs the pinned
+`verify.py` on the private console log. Exit 2 at that stage means the
+trace needs review. Keep the whole run, including incomplete traces.
+
+The check follows the bar through two heads, one head and both heads
+again. For each grant it matches the child device inventory and
+exclusions to the supervisor binding, the negotiated device and the
+panel's Vulkan selection. It checks endpoint replacement, per-output
+receipts, native completion timestamps, backing charges and framebuffer
+removal through shutdown. The console mixes untrusted client output
+with Session records. A consistent trace still requires independent
+review and confirmation of visible clock changes on the physical heads.
+
+Replay in `~/.local/state/t331/t097-replay-nz7Zh8VK/` matched all 85
+presentations in clock run 03. Peak reported backing was 491,520 bytes.
+Synthetic device records exercised the three grant matches. The checker
+rejected 24 negative controls, including the unmodified software log
+as a hardware run. See `exercise.py`, `results` and `SHA256SUMS`. Direct
+GPU admission and saturation remain open.
 
 ## Two-monitor preflight, December 18
 
