@@ -906,6 +906,52 @@ fn a_record_the_export_refuses_is_refused_and_the_lane_moves_on() {
 
 // ---- 6. revocation ----
 
+#[test]
+fn revoking_an_idle_export_answers_the_waiting_event_read_with_estale() {
+    let mut live = Live::connect(Role::Bar(INDICATORS));
+    live.transport
+        .publish_indicators(&live.registry, tx(5), &snapshot(4))
+        .unwrap();
+    assert_eq!(
+        live.next(ShellConnection::take_indicators),
+        (tx(5), snapshot(4))
+    );
+    let sequence = live
+        .tap
+        .seen
+        .iter()
+        .find_map(|seen| match seen {
+            Seen::Event {
+                sequence,
+                published: Some(_),
+                ..
+            } => Some(*sequence),
+            _ => None,
+        })
+        .unwrap();
+    live.until(|live| live.tap.acks().contains(&sequence) && live.tap.lone_event_read().is_some());
+    // Give the export an ordinary turn to answer a stale offset before revocation.
+    let (tag, offset) = live.tap.lone_event_read().unwrap();
+    live.turn().unwrap();
+    assert_eq!(live.tap.lone_event_read(), Some((tag, offset)));
+    live.tap.seen.clear();
+    live.revoke();
+    live.tap.pump();
+    assert_eq!(
+        live.tap.seen,
+        [Seen::EventReadError {
+            tag,
+            offset,
+            errno: ESTALE
+        }]
+    );
+    live.client.poll_io().unwrap();
+    assert!(matches!(
+        live.client.io_interest(),
+        Err(ShellClientError::PeerClosed)
+    ));
+}
+
 /// Let the record reach staging before revoking the queued submit.
 #[test]
 fn a_revocation_answering_the_issued_submit_leaves_it_unknown() {

@@ -9,10 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-[Launcher stream state](#launcher-stream-state-december-18) is now
-visible on service failure. Two software runs recorded five stale
-streams. The launcher negotiated a new connection after each output
-change. These observations leave the original startup failure open.
+[Run 07](#pending-event-read-december-18) traced all three launcher
+errors to pending event reads. Revoking an idle export reproduces
+that reply. The separate [panel startup failure](#unread-panel-receipt-december-18)
+remains open. Collect the service stage and both outputs' state on
+recurrence.
 
 The [retirement trace](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#native-retirement-tracing-december-18)
 matched all seven panel presentations through release on two virtual
@@ -73,6 +74,48 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Pending event read, December 18
+
+Software guest 07 used the same Session and panel as runs 04 and 05.
+For this run only, Bemenu `b82ab9f` was linked with an observer that
+matched the reply handle to the outstanding SDK request before dispatch.
+On removal, return and shutdown (epochs 2, 4 and 6), the launcher got
+`ESTALE` on its events read at byte 512. The sequence, consumed and
+acknowledged counters were all 7. Only epochs 4 and 6 also logged a
+service failure. Both replacements released the old endpoint before
+the next negotiation. All seven panel presentations matched native
+retirement. Lock covered both heads, unlock restored their pixels and
+the next panel click committed action 13.
+
+The runtime test `revoking_an_idle_export_answers_the_waiting_event_read_with_estale`
+holds a valid read across an ordinary service turn after acknowledging
+an indicator update. Disconnect answers that exact tag and offset with
+`ESTALE`. The Rust client reports `PeerClosed` on its next interest check.
+Session closes the connection before requesting process termination.
+This explains how a waiting read can fail during normal revocation.
+The guest trace identifies the request only. A stale journal offset
+can also return this error. Keep unexpected failures visible.
+
+On crunch see `~/.local/state/t331/t100-events-VovzExeM/` for `README`,
+`observe.c`, `07-events`, `07-proof`, `07-joined` and `EVIDENCE.SHA256SUMS`.
+Replay rejected changes to operation, epoch, acknowledgement, offset
+and errno.
+
+## Unread panel receipt, December 18
+
+The Session test `second_output_keeps_its_frame_while_first_receipt_is_unread`
+uses two revision 13 streams on one panel connection and a separate
+launcher. It consumes presentations 1 and 2, admits replacements 3
+and 4, then completes 3 while 4 is still in the candidate store. The
+next owner turn can submit and complete 4 before the panel reads 3.
+The panel receives all four outcomes in order, regains both credits
+and gets both old images back. The launcher stays connected.
+
+The file transport and ring copies are real. The fixture supplies
+projection and native completion. This ordering passed 80 consecutive
+trials. It does not explain [run 06](#startup-ordering-december-18),
+where the log cannot establish how far generation 4 progressed.
 
 ## Launcher stream state, December 18
 

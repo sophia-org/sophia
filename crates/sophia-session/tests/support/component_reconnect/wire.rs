@@ -226,13 +226,8 @@ pub(super) fn connect_revision(
     connect_capabilities(owner, slot, revision, 0)
 }
 
-/// G3-5b: the lean lane's peer, r13 requiring the frame stream, its
-/// terminal-only option and lean; the owner must have permitted both.
-#[cfg(all(
-    feature = "experimental-combined-frame-job",
-    feature = "experimental-native-frame-transaction",
-    feature = "native-session"
-))]
+/// Revision 13 peer requiring terminal-only outcomes and lean frames.
+#[cfg(feature = "experimental-native-frame-transaction")]
 pub(super) fn connect_lane(
     owner: &mut ShellComponentSession,
     slot: usize,

@@ -50,6 +50,11 @@ pub enum Seen {
     },
     /// An acknowledgement the client wrote.
     Ack(u64),
+    EventReadError {
+        tag: u16,
+        offset: u64,
+        errno: u32,
+    },
     /// One whole `events` record the transport returned.
     Event {
         sequence: u64,
@@ -292,6 +297,15 @@ impl Tap {
             .collect()
     }
 
+    pub fn lone_event_read(&self) -> Option<(u16, u64)> {
+        let (&tag, request) = self.requests.iter().next()?;
+        (self.requests.len() == 1
+            && self.to_up.is_empty()
+            && request.kind == TREAD
+            && request.node == "events")
+            .then_some((tag, request.offset))
+    }
+
     /// Every `Submitted` the journal returned for `submission_id`.
     pub fn submitted(&self, submission_id: u64) -> usize {
         self.seen
@@ -461,6 +475,13 @@ impl Tap {
                 Seen::SubmitReply { tag, reply }
             } else {
                 Seen::RecordReply(reply)
+            });
+        }
+        if request.kind == TREAD && request.node == "events" && kind == RLERROR {
+            self.seen.push(Seen::EventReadError {
+                tag,
+                offset: request.offset,
+                errno: u32_at(body, 0),
             });
         }
         if request.kind != TREAD || kind != RREAD {
