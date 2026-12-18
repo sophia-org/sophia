@@ -9,6 +9,15 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+The [retirement trace](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#native-retirement-tracing-december-18)
+matched all seven panel presentations through release on two virtual
+outputs in runs 02 and 03. Both committed action 13 after unlock and replaced
+bar grant 1 with 3 and then 5. The launcher reported a phase 3 service
+failure during both transitions. Grants 4 and 6 negotiated afterward.
+Run 03 also logged that failure at shutdown, before native drain.
+Both Sessions reached quiescence and clean shutdown. Neither log
+identifies the launcher's stream error.
+
 [Two full software guests and 24 startup checks](#startup-ordering-december-18)
 kept the first panel grant. The failure in run 06 remains open. On
 recurrence, check for a panel receipt for generation 3 and a native

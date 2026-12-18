@@ -17,6 +17,12 @@ closure is authorized by this checkpoint.
 
 ## Current resumption
 
+[Native retirement tracing](#native-retirement-tracing-december-18)
+now covers flip replacement, topology handoff and cleanup retries.
+Two software runs each matched seven panel receipts to kernel
+completions and framebuffer removals. The direct GPU run still needs
+the selected adapter and authenticated grant in that same trace.
+
 Each independent component with direct GPU access now
 [checks its mounted device](#direct-component-launch-december-18)
 before the client runs. Session binds that observation to the authenticated
@@ -44,6 +50,50 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Native retirement tracing, December 18
+
+At `44a26f283` a contained run can use
+`RUST_LOG=info,sophia_retirement=debug` with the Session console captured.
+The extra records stay out of the daily journal. Keep the normal binding
+and completion records, the child and supervisor observations, and the
+panel receipts. The December 10 source patch is no longer needed.
+
+Match the two grant epochs, output and candidate generation in the
+presentation to `sophia_shell_native_binding`. Follow its native owner
+and frame on that output to `sophia_shell_native_completion`. Check for
+a monotonic kernel timestamp. For a flip,
+[`sophia_scanout_replacement`](../../../crates/sophia-backend-live/src/scanout/rendered_scanout/custody.rs)
+names both identities and says whether a serial was present. Check the
+successor's completion too. A blocking topology change can retire the
+old frame without a successor flip. Keep that case separate.
+
+[`sophia_scanout_retirement`](../../../crates/sophia-backend-live/src/scanout/rendered_scanout/retire.rs)
+records the framebuffer held at the start of each cleanup attempt.
+Use the exact output, head, target generation, native owner and frame.
+Framebuffer numbers can repeat, even across cards. A first-attempt
+removal needs a nonzero framebuffer, `retry=false rmfb=removed` and
+`destroy=Destroyed released=true`. A borrowed framebuffer or a retry
+after a successful removal has no handle to remove and reports
+`framebuffer=0 rmfb=skipped`. A failed mode blob cleanup can retain
+custody after RmFB. The [test](../../../crates/sophia-backend-live/tests/support/output_topology_custody.rs)
+exercises both failure orders and the borrowed case.
+
+On crunch, software KVM run 02 used Sophia `dbd317c7e10d`. Run 03
+used a fresh build at `a1174ba9a` (`09a1d1e05124`). Both used panel
+`7d31e6787313`. In each, all seven candidates had matching receipts, kernel
+completions and first-attempt removals. Four had successor flips. Two
+retired during removal and one during return, between the corresponding
+input transition and drained topology record. The final component
+[quiescence check](../../../crates/sophia-runtime/src/shell_content/accounting.rs)
+requires zero outstanding bytes and obligations. Ten alterations per
+run failed replay. See `02-joined`, `03-joined`, the matching proofs
+and SHA-256 manifests in
+`~/.local/state/t331/t097-retirement-4ydT5uzM/`.
+
+This verifies software scanout and compositor accounting. The guest
+denied direct GPU access. It cannot establish the hardware adapter,
+driver memory release or physical connector behavior.
 
 ## Direct component launch, December 18
 
@@ -80,8 +130,8 @@ confined to the test mount.
 The [software guests](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#startup-ordering-december-18)
 used GPU-denied components. The remaining hardware check must join the
 selected adapter to this same grant, then match its output and candidate
-to the native owner, frame, flip and final framebuffer release. Capture
-removal and custody results as in the December 10 diagnostic build.
+to the native owner, frame, flip and final framebuffer release. Use the
+[retirement records](#native-retirement-tracing-december-18) above.
 Neither a domain observation nor a native binding proves release.
 
 ## Isolated retirement, December 17
