@@ -72,7 +72,7 @@ impl NativeCompositionSnapshot {
         rgba: Vec<u8>,
         reservation: SnapshotReservation,
     ) -> Option<Self> {
-        if reservation.bytes != rgba.len() {
+        if reservation.byte_len() != rgba.len() {
             return None;
         }
         (Self::byte_len(width, height)? == rgba.len()).then(|| Self {
