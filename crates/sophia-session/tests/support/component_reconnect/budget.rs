@@ -2,6 +2,94 @@
 use super::*;
 
 #[test]
+fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
+    let mut h = Harness::new();
+    let heads: Vec<_> = (1..=16)
+        .map(|id| HeadlessOutput {
+            id: OutputId::from_raw(id),
+            ..output()
+        })
+        .collect();
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    scale::publish(&mut h, key, &mut peer, &heads[..1], None);
+    let request = wire::panel_request(key.grant, OUTPUT, 1);
+    scale::allocate(&mut h, key, &mut peer, &heads[..1], &request);
+    // These releases survive the topology change. Accepting all 16
+    // demands at once would leave only one credit for the first grant.
+    for id in 1..=47 {
+        wire::upload_id(
+            &mut wire::Component(&mut h.owner, key),
+            &mut peer,
+            ContentResourceId { id, ..RESOURCE },
+        );
+    }
+    let facts = scale::publish(&mut h, key, &mut peer, &heads, None);
+    let last = facts.outputs.last().unwrap().output;
+    let demand = |output, demand_id, reason| {
+        ShellContentRecord::FrameDemand(ContentFrameDemand {
+            grant: key.grant,
+            output,
+            allocation: ContentAllocationId::default(),
+            demand_id,
+            reason,
+        })
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            for item in facts.outputs {
+                wire::send(t, &mut peer, demand(item.output, item.output.id, 1));
+            }
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    let read = |t: &mut ShellTransportConnection<'_>, peer: &mut ShellConnection| {
+        let (_, ShellContentRecord::FramePermit(p)) = wire::read(t, peer) else {
+            panic!("expected a permit record")
+        };
+        assert_eq!(p.grant, key.grant);
+        (p.output, p.demand_id, p.permit_id, p.state)
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            assert_eq!(read(t, &mut peer), (OUTPUT, 1, 1, 1));
+        })
+        .unwrap();
+    // The deferred demand now fills the last slot. Replacing it with
+    // withdrawal and cancelling permit 1 both use existing credits.
+    h.service_on(&heads);
+    h.owner
+        .with_service(key, |_, t| {
+            assert_eq!(t.content_accounting().response_records, 64);
+            wire::send(t, &mut peer, demand(last, 17, 3));
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::FrameDemandCancel(ContentFrameDemandCancel {
+                    grant: key.grant,
+                    output: OUTPUT,
+                    demand_id: 1,
+                    permit_id: 1,
+                }),
+            );
+        })
+        .unwrap();
+    h.service_on(&heads);
+    h.owner
+        .with_service(key, |_, t| {
+            assert_eq!(read(t, &mut peer), (OUTPUT, 1, 1, 3));
+            assert_eq!(read(t, &mut peer), (last, 17, 2, 1));
+        })
+        .unwrap();
+    let a = h.owner.accounting();
+    assert_eq!((a.resources, a.permits, a.demands), (47, 1, 14));
+}
+
+#[test]
 fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection() {
     two_demands(59);
 }

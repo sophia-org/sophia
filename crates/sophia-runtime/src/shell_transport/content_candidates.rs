@@ -23,9 +23,6 @@ impl ShellComponentTransport {
             .ok_or(ShellTransportError::MissingCapability)?;
         let mut processed = 0;
         while processed < limits.max_frames_per_service_tick as usize {
-            if !self.control_capacity_available(epochs, 1) {
-                break;
-            }
             let Some((transaction, record)) = self.poll_content_demand_record(epochs)? else {
                 break;
             };
@@ -612,6 +609,31 @@ impl ShellComponentTransport {
         epochs: &mut crate::ContentEpochRegistry,
     ) -> Result<Option<(TransactionId, ShellContentRecord)>, ShellTransportError> {
         self.poll_io(epochs)?;
+        // A new demand costs one credit and issuing an existing one costs
+        // at most two more. Coalescing and cancellation use existing credit.
+        if !self.control_capacity_available(epochs, 3)
+            && let Some((_, ShellContentRecord::FrameDemand(next))) =
+                self.peek_content(ContentWant::Demand)?
+        {
+            let candidates = epochs
+                .active_candidates(self.store_grant)
+                .ok_or(ShellTransportError::MissingCapability)?;
+            if !candidates.has_demand(next.output) {
+                if !self.control_capacity_available(epochs, 1) {
+                    return Ok(None);
+                }
+                // Let Session issue a ready grant before taking the last
+                // credit it needs. Leave the next request in wire order.
+                if let Some((_, ready)) = candidates.next_demand() {
+                    let cost = candidates.additional_demand_credits(ready.output);
+                    if self.control_capacity_available(epochs, cost)
+                        && !self.control_capacity_available(epochs, cost + 1)
+                    {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
         let taken = self.take_content(ContentWant::Demand)?;
         self.admit_client_record(taken)
     }

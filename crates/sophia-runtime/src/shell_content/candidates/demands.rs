@@ -9,6 +9,10 @@ pub(super) struct StandingDemand {
 }
 
 impl ContentCandidateStore {
+    pub(crate) fn has_demand(&self, output: ContentOutputId) -> bool {
+        self.demands.contains_key(&output)
+    }
+
     /// Coalesce one client request per output. A withdrawal cannot be replaced
     /// by lower-priority dirty or animation work.
     pub fn demand(
@@ -32,7 +36,7 @@ impl ContentCandidateStore {
         {
             return Err(ContentCandidateError::Stale);
         }
-        let replacing = self.demands.contains_key(&request.output);
+        let replacing = self.has_demand(request.output);
         if !replacing
             && self.events.len() + self.response_credits + 1
                 > self.limits.max_control_records as usize
