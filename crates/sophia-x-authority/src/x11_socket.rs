@@ -176,6 +176,7 @@ include!("x11_socket/connection/private_service.rs");
 #[cfg(unix)]
 include!("x11_socket/connection/timed_present.rs");
 include!("x11_socket/connection/protocol_routing.rs");
+include!("x11_socket/connection/clipboard_capture.rs");
 include!("x11_socket/connection/colormap_routing.rs");
 include!("x11_socket/connection/lifetime.rs");
 include!("x11_socket/connection/pixmap_publication.rs");

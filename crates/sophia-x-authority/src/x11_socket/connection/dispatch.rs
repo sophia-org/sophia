@@ -3286,6 +3286,7 @@ fn serve_x11_core_socket_client_with_trace_observer_and_input(
                     routing,
                     namespace,
                     client,
+                    setup.byte_order,
                     output,
                 )?;
 

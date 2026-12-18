@@ -63,6 +63,76 @@ enum Mode {
     SourceDisconnected,
     MissingPayload,
     Late,
+    IncrPass,
+    IncrLock,
+    IncrTrickle,
+    IncrOversized,
+}
+
+/// An ICCCM INCR source: header, "files", "-path", then the empty end.
+fn incr_source(
+    owner: &mut std::os::unix::net::UnixStream,
+    mode: Mode,
+    fence: &PortalExecutionFence,
+    event: &[u8; 32],
+    utf8: u32,
+    incr: u32,
+) {
+    let order = XByteOrder::LittleEndian;
+    let field = |at: usize| read_u32(order, &event[at..at + 4]);
+    let (proxy, property) = (field(12), field(24));
+    let change = |owner: &mut std::os::unix::net::UnixStream, kind, format, bytes: &[u8]| {
+        owner
+            .write_all(&change_property_request(
+                order,
+                XPropertyMode::Replace,
+                proxy,
+                property,
+                kind,
+                format,
+                bytes,
+            ))
+            .unwrap();
+    };
+    let deleted = |owner: &mut std::os::unix::net::UnixStream| {
+        while !matches!(read_x_record(owner), record if record[0] == 28 && record[16] == 1) {}
+    };
+    owner
+        .write_all(&change_window_event_mask_request(order, proxy, 1 << 22))
+        .unwrap();
+    change(owner, incr, 32, &10u32.to_le_bytes());
+    owner
+        .write_all(&send_selection_notify_request(
+            order,
+            proxy,
+            field(4),
+            field(16),
+            utf8,
+            property,
+        ))
+        .unwrap();
+    deleted(owner);
+    let oversized = vec![b'x'; 65_537];
+    let chunks: &[&[u8]] = if mode == Mode::IncrOversized {
+        &[&oversized]
+    } else {
+        &[b"files", b"-path", b""]
+    };
+    for (step, &chunk) in chunks.iter().enumerate() {
+        if mode == Mode::IncrLock && step == 1 {
+            fence.block();
+            fence.unblock();
+        }
+        // Each gap is well inside the 2 s deadline; together they pass it.
+        if mode == Mode::IncrTrickle && step > 0 {
+            std::thread::sleep(Duration::from_millis(1100));
+        }
+        change(owner, utf8, 8, chunk);
+        if !chunk.is_empty() && mode != Mode::IncrOversized && (mode == Mode::IncrPass || step == 0)
+        {
+            deleted(owner);
+        }
+    }
 }
 
 fn joined(selection_name: &str, mode: Mode) {
@@ -153,6 +223,7 @@ fn joined(selection_name: &str, mode: Mode) {
     let text_utf8 = atom("text/plain;charset=utf-8");
     let selection = atom(selection_name);
     let property = atom("PORTAL_FILES_TEST");
+    let incr = atom("INCR");
     owner
         .write_all(&set_selection_owner_request(
             XByteOrder::LittleEndian,
@@ -273,7 +344,12 @@ fn joined(selection_name: &str, mode: Mode) {
                     ))
                     .unwrap();
             }
-            if mode == Mode::SourceDisconnected {
+            if matches!(
+                mode,
+                Mode::IncrPass | Mode::IncrLock | Mode::IncrTrickle | Mode::IncrOversized
+            ) {
+                incr_source(&mut owner, mode, &fence, &event, utf8, incr);
+            } else if mode == Mode::SourceDisconnected {
                 owner.shutdown(std::net::Shutdown::Both).unwrap();
             } else {
                 if mode != Mode::MissingPayload {
@@ -312,7 +388,10 @@ fn joined(selection_name: &str, mode: Mode) {
         );
         assert_eq!(
             read_u32(XByteOrder::LittleEndian, &notify[20..24]),
-            if matches!(mode, Mode::Pass | Mode::InspectProxy | Mode::Targets) {
+            if matches!(
+                mode,
+                Mode::Pass | Mode::InspectProxy | Mode::Targets | Mode::IncrPass
+            ) {
                 property
             } else {
                 0
@@ -330,7 +409,7 @@ fn joined(selection_name: &str, mode: Mode) {
             ))
             .unwrap();
         let reply = read_x_reply(&mut requestor, XByteOrder::LittleEndian);
-        if matches!(mode, Mode::Pass | Mode::InspectProxy) {
+        if matches!(mode, Mode::Pass | Mode::InspectProxy | Mode::IncrPass) {
             assert_eq!(
                 &reply[32..42],
                 b"files-path",
@@ -440,4 +519,25 @@ fn files_coordinator_refuses_clipboard_reply_without_payload() {
 #[test]
 fn files_coordinator_refuses_primary_reply_without_payload() {
     joined("PRIMARY", Mode::MissingPayload);
+}
+
+#[test]
+fn files_coordinator_assembles_an_incr_source() {
+    joined("CLIPBOARD", Mode::IncrPass);
+    joined("PRIMARY", Mode::IncrPass);
+}
+
+#[test]
+fn files_coordinator_lock_cancels_a_partial_incr_source() {
+    joined("CLIPBOARD", Mode::IncrLock);
+}
+
+#[test]
+fn files_coordinator_incr_chunks_do_not_extend_the_deadline() {
+    joined("CLIPBOARD", Mode::IncrTrickle);
+}
+
+#[test]
+fn files_coordinator_refuses_an_oversized_incr_chunk_to_the_recipient() {
+    joined("CLIPBOARD", Mode::IncrOversized);
 }

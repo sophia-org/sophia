@@ -23,6 +23,7 @@ use crate::{
 };
 
 include!("runtime/clipboard.rs");
+include!("runtime/clipboard_incr.rs");
 include!("runtime/color.rs");
 include!("runtime/drawing.rs");
 include!("runtime/graphics_contexts.rs");
@@ -216,6 +217,7 @@ pub struct XAuthorityRuntime {
     external_clipboard_offers: BTreeMap<crate::XAtom, crate::XPortalSelectionOffer>,
     pending_clipboard: BTreeMap<sophia_protocol::PortalTransferId, PendingClipboardSelection>,
     clipboard_proxies: BTreeMap<crate::XResourceId, ClipboardSelectionProxy>,
+    clipboard_incr: BTreeMap<crate::XResourceId, ClipboardIncr>,
     next_clipboard_proxy: u32,
     software_buffers: XSoftwareBufferStore,
     raster_store: XAuthorityRasterStore,
@@ -378,6 +380,7 @@ impl Default for XAuthorityRuntime {
             external_clipboard_offers: Default::default(),
             pending_clipboard: Default::default(),
             clipboard_proxies: Default::default(),
+            clipboard_incr: Default::default(),
             next_clipboard_proxy: 0,
             software_buffers: Default::default(),
             raster_store: Default::default(),

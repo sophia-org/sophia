@@ -131,6 +131,7 @@ impl XAuthorityRuntime {
              transfer: grant.transfer,
              namespace: grant.source_namespace,
              owner,
+             generation: grant.source_generation,
              requestor: crate::XResourceId::new(u64::from(raw), 1),
              selection,
              target,
@@ -167,6 +168,7 @@ impl XAuthorityRuntime {
              .clipboard_proxies
              .remove(&requestor)
              .ok_or(ClipboardSelectionExecutionError::UnknownTransfer)?;
+         self.clipboard_incr.remove(&requestor);
          let record = (property != X_ATOM_NONE && property == proxy.property)
              .then(|| properties.get(proxy.namespace, proxy.requestor, property).cloned());
          properties.remove_window(proxy.namespace, proxy.requestor);
@@ -196,6 +198,9 @@ impl XAuthorityRuntime {
              .collect::<Vec<_>>();
          self.clipboard_proxies
              .retain(|_, proxy| proxy.transfer != transfer);
+         for (_, requestor) in &removed {
+             self.clipboard_incr.remove(requestor);
+         }
          removed
      }
  

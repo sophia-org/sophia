@@ -78,6 +78,8 @@ pub struct ClipboardSelectionProxy {
     pub transfer: PortalTransferId,
     pub namespace: sophia_protocol::NamespaceId,
     pub owner: XResourceId,
+    /// The owner generation the grant admitted; a later owner's chunk is stale.
+    pub generation: u64,
     pub requestor: XResourceId,
     pub selection: XAtom,
     pub target: XAtom,

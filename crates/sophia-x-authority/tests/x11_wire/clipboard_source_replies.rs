@@ -21,9 +21,12 @@ pub(super) struct Harness {
     transfers: mpsc::Receiver<PortalTransferId>,
     pub owner: UnixStream,
     pub order: XByteOrder,
+    pub owner_window: u32,
     pub selection: u32,
     pub utf8: u32,
     requestor: UnixStream,
+    /// Another client in the source's namespace.
+    pub intruder: UnixStream,
     requestor_window: u32,
     property: u32,
     source: NamespaceId,
@@ -65,7 +68,7 @@ impl Harness {
         let config = XServerFrontendConfig::new_with_namespace_context(&path, source)
             .unwrap()
             .with_admission_policy(Arc::new(SequencedXAdmissionPolicy {
-                namespaces: vec![source, target],
+                namespaces: vec![source, target, source],
                 next_client: std::sync::atomic::AtomicU64::new(0),
                 revoked: std::sync::Mutex::new(Vec::new()),
             }))
@@ -92,7 +95,7 @@ impl Harness {
                 }
                 Ok(None)
             });
-            for _ in 0..2 {
+            for _ in 0..3 {
                 frontend
                     .serve_next_concurrently_routed_traced(&broker, observer.clone())
                     .unwrap();
@@ -145,15 +148,18 @@ impl Harness {
             XByteOrder::LittleEndian,
             "SOURCE_REPLY_TEST",
         );
+        let (intruder, _) = connect(XByteOrder::LittleEndian);
         Self {
             executor,
             payloads,
             transfers,
             owner,
             order,
+            owner_window,
             selection,
             utf8,
             requestor,
+            intruder,
             requestor_window,
             property,
             source: source.id,
@@ -178,16 +184,32 @@ impl Harness {
         }
     }
 
-    /// Ask for UTF8_STRING across namespaces and grant it; the source then
-    /// holds a SelectionRequest naming the proxy.
     pub fn convert(&mut self) -> Conversion {
+        self.convert_to("UTF8_STRING")
+    }
+
+    /// Ask for `target` across namespaces and grant it; the source then
+    /// holds a SelectionRequest naming the proxy.
+    pub fn convert_to(&mut self, target: &str) -> Conversion {
         self.next_time += 1;
+        self.requestor
+            .write_all(&intern_atom_request(
+                XByteOrder::LittleEndian,
+                false,
+                target,
+            ))
+            .unwrap();
+        // Earlier transfers may have left SelectionNotify events queued.
+        let reply = std::iter::repeat_with(|| read_x_record(&mut self.requestor))
+            .find(|record| record[0] == 1)
+            .unwrap();
+        let target = read_u32(XByteOrder::LittleEndian, &reply[8..12]);
         self.requestor
             .write_all(&convert_selection_request(
                 XByteOrder::LittleEndian,
                 self.requestor_window,
                 self.selection,
-                self.utf8,
+                target,
                 self.property,
                 self.next_time,
             ))
@@ -234,10 +256,75 @@ impl Harness {
             .unwrap();
     }
 
+    /// Select PropertyNotify on the proxy, as an INCR source must.
+    pub fn subscribe(&mut self, at: Conversion) {
+        self.owner
+            .write_all(&change_window_event_mask_request(
+                self.order,
+                at.proxy,
+                1 << 22,
+            ))
+            .unwrap();
+    }
+
+    pub fn incr_header(&mut self, at: Conversion, lower_bound: u32) {
+        let incr = self.intern("INCR");
+        let bound = match self.order {
+            XByteOrder::LittleEndian => lower_bound.to_le_bytes(),
+            XByteOrder::BigEndian => lower_bound.to_be_bytes(),
+        };
+        self.change(at, incr, 32, &bound);
+        self.notify(at, at.property);
+    }
+
+    pub fn intern(&mut self, name: &str) -> u32 {
+        self.owner
+            .write_all(&intern_atom_request(self.order, false, name))
+            .unwrap();
+        read_u32(self.order, &read_x_record(&mut self.owner)[8..12])
+    }
+
+    /// Round-trip the source and return the events and errors it received
+    /// before the reply.
+    pub fn sync(&mut self) -> Vec<[u8; 32]> {
+        self.owner
+            .write_all(&resource_request(self.order, 23, self.selection))
+            .unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let record = read_x_record(&mut self.owner);
+            if record[0] == 1 {
+                return seen;
+            }
+            seen.push(record);
+        }
+    }
+
+    /// How many deletes of the proxy property the source has been told of.
+    pub fn deletes(&self, seen: &[[u8; 32]], at: Conversion) -> usize {
+        seen.iter()
+            .filter(|record| {
+                record[0] == 28
+                    && read_u32(self.order, &record[4..8]) == at.proxy
+                    && read_u32(self.order, &record[8..12]) == at.property
+                    && record[16] == 1
+            })
+            .count()
+    }
+
     pub fn payload(&self) -> ClipboardSourcePayload {
         self.payloads
             .recv_timeout(Duration::from_secs(5))
             .expect("the source reply must reach the collector")
+    }
+
+    pub fn no_payload(&self) {
+        assert!(
+            self.payloads
+                .recv_timeout(Duration::from_millis(200))
+                .is_err(),
+            "nothing may reach the collector yet"
+        );
     }
 }
 
@@ -246,6 +333,7 @@ impl Drop for Harness {
         self.stop.store(true, Ordering::Release);
         let _ = self.owner.shutdown(std::net::Shutdown::Both);
         let _ = self.requestor.shutdown(std::net::Shutdown::Both);
+        let _ = self.intruder.shutdown(std::net::Shutdown::Both);
         if let Some(server) = self.server.take() {
             let result = server.join();
             if !std::thread::panicking() {

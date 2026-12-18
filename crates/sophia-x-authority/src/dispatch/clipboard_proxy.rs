@@ -50,6 +50,15 @@ fn dispatch_clipboard_proxy(
         minor_code: 0,
         major_code: context.major_opcode,
     })]);
+    // Xorg's answer to a property it cannot hold. The capture router turns
+    // this refusal into the transfer's PayloadTooLarge.
+    let too_large = || result(vec![XClientOutput::Error(crate::XClientError {
+        code: XErrorCode::BadAlloc,
+        sequence: context.sequence,
+        resource_id: window.local.raw() as u32,
+        minor_code: 0,
+        major_code: context.major_opcode,
+    })]);
     if proxy.namespace != context.namespace || proxy.client != Some(context.client_id) {
         return refuse();
     }
@@ -95,7 +104,7 @@ fn dispatch_clipboard_proxy(
             };
             if retained.checked_add(change.bytes.len())
                 .is_none_or(|size| size > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES) {
-                return refuse();
+                return too_large();
             }
             return Unhandled(request);
         }
@@ -107,7 +116,8 @@ fn dispatch_clipboard_proxy(
         }
         XWireRequest::Core(Core::SendSelectionNotify { event: XClientEvent::SelectionNotify {
             requestor, selection, target, time, property, ..
-        }, event_mask: 0, .. }) if *requestor == window && *selection == proxy.selection
+        }, event_mask: 0, .. }) if !runtime.is_clipboard_incr(window)
+            && *requestor == window && *selection == proxy.selection
             && *target == proxy.target && *time == proxy.time
             && (*property == proxy.property || *property == X_ATOM_NONE) => {
                 return Unhandled(request);

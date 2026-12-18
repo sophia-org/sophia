@@ -4,9 +4,10 @@ fn route_x11_dispatch_protocol_outputs(
     routing: &XServerFrontendRouteRegistry,
     namespace: NamespaceId,
     client: AuthorityClientId,
+    byte_order: XByteOrder,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
-    capture_clipboard_proxy_payload(state, routing, namespace, output)?;
+    capture_clipboard_proxy_payload(state, routing, namespace, client, byte_order, output)?;
     route_sent_events(state, routing, client, output)?;
     route_selection_event(state, routing, client, output)?;
     route_property_events(routing, client, output)?;
@@ -675,70 +676,6 @@ fn route_x11_present_configure_with_control(
         }
     }
     Ok(local_events)
-}
-
-#[cfg(unix)]
-fn capture_clipboard_proxy_payload(
-    state: &X11CoreSocketServerState,
-    routing: &XServerFrontendRouteRegistry,
-    namespace: NamespaceId,
-    output: &mut XDispatchResult,
-) -> Result<(), X11SetupSocketError> {
-    let Some((index, requestor, property)) =
-        output
-            .outputs
-            .iter()
-            .enumerate()
-            .find_map(|(index, output)| match output {
-                crate::XClientOutput::Event(XClientEvent::SelectionNotify {
-                    requestor,
-                    property,
-                    ..
-                }) => Some((index, *requestor, *property)),
-                _ => None,
-            })
-    else {
-        return Ok(());
-    };
-    let mut runtime = state
-        .runtime
-        .lock()
-        .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
-    if !runtime.is_clipboard_proxy(namespace, requestor) {
-        return Ok(());
-    }
-    routing.remove_clipboard_event_window(requestor).map_err(|error| {
-        X11SetupSocketError::new(format!("clipboard subscription cleanup: {error}"))
-    })?;
-    let mut properties = state
-        .properties
-        .lock()
-        .map_err(|_| X11SetupSocketError::new("X11 property table lock poisoned"))?;
-    // A refused or malformed source reply fails this conversion, not the
-    // frontend: its error goes to the collector, which fails the requestor.
-    let Ok(payload) = runtime
-        .capture_clipboard_source_payload(requestor, property, &mut properties)
-    else {
-        properties.remove_window(namespace, requestor);
-        output.outputs.remove(index);
-        trace_selection_transfer("portal_source_captured", false);
-        return Ok(());
-    };
-    let captured = payload.bytes.is_ok();
-    routing
-        .source_payload_sender
-        .try_send(payload)
-        .map_err(|error| match error {
-            TrySendError::Full(_) => {
-                X11SetupSocketError::new("clipboard source payload queue is full")
-            }
-            TrySendError::Disconnected(_) => {
-                X11SetupSocketError::new("clipboard source payload queue is disconnected")
-            }
-        })?;
-    trace_selection_transfer("portal_source_captured", captured);
-    output.outputs.remove(index);
-    Ok(())
 }
 
 /// A SendEvent's ClientMessage goes to whoever it is for (t182): with no
