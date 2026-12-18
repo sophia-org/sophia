@@ -56,6 +56,7 @@ enum Mode {
     WrongType,
     WrongFormat,
     Targets,
+    Binary,
     Deny,
     MissingRights,
     LockCycle,
@@ -221,6 +222,7 @@ fn joined(selection_name: &str, mode: Mode) {
     let utf8 = atom("UTF8_STRING");
     let targets = atom("TARGETS");
     let text_utf8 = atom("text/plain;charset=utf-8");
+    let binary = atom("application/octet-stream");
     let selection = atom(selection_name);
     let property = atom("PORTAL_FILES_TEST");
     let incr = atom("INCR");
@@ -237,25 +239,34 @@ fn joined(selection_name: &str, mode: Mode) {
         .unwrap();
     assert_eq!(read_x_record(&mut owner)[0], 1);
     let (mut requestor, window) = setup(&target_path);
-    for round in 0..if matches!(mode, Mode::Pass | Mode::MissingPayload) {
+    for round in 0..if matches!(mode, Mode::Pass | Mode::MissingPayload | Mode::Targets) {
         2
     } else {
         1
     } {
         // A source capture failure must leave both clients and the files
         // coordinator usable for the following conversion.
-        let mode = if round == 1 { Mode::Pass } else { mode };
+        let mode = match (round, mode) {
+            (1, Mode::Targets) => Mode::Binary,
+            (1, _) => Mode::Pass,
+            _ => mode,
+        };
+        let target = match mode {
+            Mode::Targets => targets,
+            Mode::Binary => binary,
+            _ => utf8,
+        };
         requestor
             .write_all(&convert_selection_request(
                 XByteOrder::LittleEndian,
                 window,
                 selection,
-                if mode == Mode::Targets { targets } else { utf8 },
+                target,
                 property,
                 11,
             ))
             .unwrap();
-        if !matches!(mode, Mode::Deny | Mode::MissingRights | Mode::Targets) {
+        if !matches!(mode, Mode::Deny | Mode::MissingRights) {
             let event = read_x_record(&mut owner);
             assert_eq!(
                 event[0], 30,
@@ -352,7 +363,23 @@ fn joined(selection_name: &str, mode: Mode) {
             } else if mode == Mode::SourceDisconnected {
                 owner.shutdown(std::net::Shutdown::Both).unwrap();
             } else {
-                if mode != Mode::MissingPayload {
+                if mode == Mode::Targets {
+                    let offered: Vec<_> = [targets, text_utf8, binary, utf8]
+                        .into_iter()
+                        .flat_map(u32::to_le_bytes)
+                        .collect();
+                    owner
+                        .write_all(&change_property_request(
+                            XByteOrder::LittleEndian,
+                            XPropertyMode::Replace,
+                            proxy,
+                            proxy_property,
+                            X_ATOM_ATOM,
+                            32,
+                            &offered,
+                        ))
+                        .unwrap();
+                } else if mode != Mode::MissingPayload {
                     owner
                         .write_all(&change_property_request(
                             XByteOrder::LittleEndian,
@@ -362,10 +389,14 @@ fn joined(selection_name: &str, mode: Mode) {
                             if mode == Mode::WrongType {
                                 X_ATOM_ATOM
                             } else {
-                                utf8
+                                target
                             },
                             if mode == Mode::WrongFormat { 16 } else { 8 },
-                            b"files-path",
+                            if mode == Mode::Binary {
+                                &[0, 255, 0]
+                            } else {
+                                b"files-path"
+                            },
                         ))
                         .unwrap();
                 }
@@ -375,7 +406,7 @@ fn joined(selection_name: &str, mode: Mode) {
                         proxy,
                         read_u32(XByteOrder::LittleEndian, &event[4..8]),
                         selection,
-                        utf8,
+                        target,
                         proxy_property,
                     ))
                     .unwrap();
@@ -390,7 +421,7 @@ fn joined(selection_name: &str, mode: Mode) {
             read_u32(XByteOrder::LittleEndian, &notify[20..24]),
             if matches!(
                 mode,
-                Mode::Pass | Mode::InspectProxy | Mode::Targets | Mode::IncrPass
+                Mode::Pass | Mode::InspectProxy | Mode::Targets | Mode::Binary | Mode::IncrPass
             ) {
                 property
             } else {
@@ -437,16 +468,21 @@ fn joined(selection_name: &str, mode: Mode) {
                 read_u32(XByteOrder::LittleEndian, &reply[8..12]),
                 X_ATOM_ATOM
             );
-            assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[16..20]), 3);
-            let advertised: Vec<_> = reply[32..44]
+            assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[16..20]), 4);
+            let advertised: Vec<_> = reply[32..48]
                 .chunks_exact(4)
                 .map(|bytes| read_u32(XByteOrder::LittleEndian, bytes))
                 .collect();
             assert_eq!(
                 advertised,
-                [targets, utf8, text_utf8],
+                [targets, text_utf8, binary, utf8],
                 "the X recipient translates TARGETS through the files grant"
             );
+        } else if mode == Mode::Binary {
+            assert_eq!(reply[1], 8);
+            assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[8..12]), binary);
+            assert_eq!(read_u32(XByteOrder::LittleEndian, &reply[16..20]), 3);
+            assert_eq!(&reply[32..35], &[0, 255, 0]);
         } else {
             assert_eq!(
                 read_u32(XByteOrder::LittleEndian, &reply[8..12]),
@@ -476,8 +512,9 @@ fn files_coordinator_refuses_source_type_and_format_mismatches() {
     joined("PRIMARY", Mode::WrongFormat);
 }
 #[test]
-fn files_coordinator_translates_targets_without_fetching_source_bytes() {
+fn files_coordinator_translates_the_owners_targets_in_order() {
     joined("CLIPBOARD", Mode::Targets);
+    joined("PRIMARY", Mode::Targets);
 }
 #[test]
 fn files_coordinator_requires_policy() {

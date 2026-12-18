@@ -291,6 +291,7 @@ impl Delivery {
         payload: &[u8],
         source_chunk: Option<usize>,
     ) -> u32 {
+        let targets = target == "TARGETS";
         let target = self.recipient.atom(target);
         self.time += 1;
         let request = convert_selection_request(
@@ -302,11 +303,12 @@ impl Delivery {
             self.time,
         );
         self.recipient.stream.write_all(&request).unwrap();
-        if target == self.utf8 {
+        {
             let event = self.owner.event(30);
             let order = self.owner.order;
             let field = |at: usize| read_u32(order, &event[at..at + 4]);
             let (proxy, proxy_property) = (field(12), field(24));
+            assert_eq!(field(20), target);
             let change = |owner: &mut Client, kind, format, bytes: &[u8]| {
                 owner
                     .stream
@@ -334,8 +336,10 @@ impl Delivery {
                     XByteOrder::BigEndian => lower_bound.to_be_bytes(),
                 };
                 change(&mut self.owner, incr, 32, &header);
+            } else if targets {
+                change(&mut self.owner, X_ATOM_ATOM, 32, payload);
             } else {
-                change(&mut self.owner, self.utf8, 8, payload);
+                change(&mut self.owner, target, 8, payload);
             }
             self.owner
                 .stream
@@ -344,7 +348,7 @@ impl Delivery {
                     proxy,
                     field(4),
                     field(16),
-                    self.utf8,
+                    target,
                     proxy_property,
                 ))
                 .unwrap();
@@ -356,7 +360,7 @@ impl Delivery {
                             && read_u32(order, &record[4..8]) == proxy
                             && read_u32(order, &record[8..12]) == proxy_property
                     });
-                    change(&mut self.owner, self.utf8, 8, chunk);
+                    change(&mut self.owner, target, 8, chunk);
                 }
             }
         }
@@ -405,6 +409,10 @@ impl Delivery {
     /// Waits for the next chunk to appear, by event when subscribed or by
     /// polling otherwise, then reads and deletes it.
     fn chunk(&mut self, property: u32, subscribed: bool) -> Vec<u8> {
+        self.typed_chunk(property, subscribed, self.utf8)
+    }
+
+    fn typed_chunk(&mut self, property: u32, subscribed: bool, target: u32) -> Vec<u8> {
         if subscribed {
             self.recipient.new_value(property);
         }
@@ -414,8 +422,8 @@ impl Delivery {
             if kind != 0 {
                 assert_eq!(
                     (kind, format),
-                    (self.utf8, 8),
-                    "chunks carry the requested text"
+                    (target, 8),
+                    "chunks carry the requested type"
                 );
                 return bytes;
             }
@@ -559,6 +567,176 @@ fn malformed_final_source_chunk_leaves_the_previous_property_intact() {
             (d.utf8, 8, b"keep".to_vec())
         );
     }
+}
+
+const BINARY: &str = "application/octet-stream";
+
+impl Delivery {
+    fn offer(&mut self) -> u32 {
+        let property = self.recipient.atom("OFFER");
+        let names = ["TARGETS", "text/plain", BINARY, "image/png", "UTF8_STRING"];
+        let ids = names.map(|name| self.owner.atom(name));
+        let encode = |id: u32| match self.owner.order {
+            XByteOrder::LittleEndian => id.to_le_bytes(),
+            XByteOrder::BigEndian => id.to_be_bytes(),
+        };
+        let bytes: Vec<_> = ids.into_iter().flat_map(encode).collect();
+        assert_eq!(self.convert("TARGETS", property, &bytes), property);
+        let (kind, format, bytes) = self.recipient.get(property, true);
+        assert_eq!((kind, format), (X_ATOM_ATOM, 32));
+        let got: Vec<_> = bytes
+            .chunks_exact(4)
+            .map(|word| read_u32(self.recipient.order, word))
+            .collect();
+        assert_eq!(got, ids);
+        ids[2]
+    }
+
+    fn refused(&mut self, target: u32, property: u32) {
+        self.time += 1;
+        self.recipient
+            .stream
+            .write_all(&convert_selection_request(
+                self.recipient.order,
+                self.recipient.window,
+                self.selection,
+                target,
+                property,
+                self.time,
+            ))
+            .unwrap();
+        let event = self.recipient.event(31);
+        assert_eq!(read_u32(self.recipient.order, &event[20..24]), 0);
+        // A round trip exposes any unauthorized SelectionRequest ahead of its reply.
+        self.owner.atom("TARGETS");
+        assert!(!self.owner.events.iter().any(|e| e[0] == 30));
+    }
+}
+
+#[test]
+fn mime_second_choice_survives_both_incr_ends_and_mixed_orders() {
+    use XByteOrder::{BigEndian, LittleEndian};
+    let payload: Vec<_> = (0..=255_u8).cycle().take(65536).collect();
+    for selection in ["CLIPBOARD", "PRIMARY"] {
+        for (source, target) in [(LittleEndian, BigEndian), (BigEndian, LittleEndian)] {
+            let mut d = Delivery::with_orders(selection, Some(THRESHOLD), source, target);
+            let binary = d.offer();
+            let property = d.recipient.atom("BINARY");
+            d.recipient.select_property_changes();
+            assert_eq!(
+                d.serve(d.recipient.window, BINARY, property, &payload, Some(10001)),
+                property
+            );
+            assert_eq!(d.header(property), 65536);
+            for expected in payload.chunks(16384) {
+                assert!(d.typed_chunk(property, true, binary) == expected);
+            }
+            assert!(d.typed_chunk(property, true, binary).is_empty());
+            d.refused(binary, property);
+        }
+    }
+}
+
+#[test]
+fn mime_choice_requires_the_current_offer_and_recipient() {
+    let mut d = Delivery::new("CLIPBOARD", None, XByteOrder::BigEndian);
+    let binary = d.owner.atom(BINARY);
+    let property = d.recipient.atom("BINARY");
+    d.refused(binary, property);
+    d.offer();
+    let missing = d.owner.atom("image/jpeg");
+    d.refused(missing, property);
+    d.as_other(|d| d.refused(binary, property));
+    // Even naming the right window cannot spend a different client's offer.
+    d.time += 1;
+    d.other
+        .stream
+        .write_all(&convert_selection_request(
+            d.other.order,
+            d.recipient.window,
+            d.selection,
+            binary,
+            property,
+            d.time,
+        ))
+        .unwrap();
+    let refused = d.recipient.event(31);
+    assert_eq!(read_u32(d.recipient.order, &refused[20..24]), 0);
+    assert_eq!(d.convert(BINARY, property, &[0, 255, 0]), property);
+    d.refused(binary, property);
+    assert_eq!(
+        d.recipient.get(property, false),
+        (binary, 8, vec![0, 255, 0])
+    );
+    d.offer();
+    d.fence.block();
+    d.fence.unblock();
+    d.refused(binary, property);
+    d.offer();
+    d.time += 1;
+    d.owner
+        .stream
+        .write_all(&set_selection_owner_request(
+            d.owner.order,
+            d.owner.window,
+            d.selection,
+            d.time,
+        ))
+        .unwrap();
+    d.owner.atom("TARGETS");
+    d.refused(binary, property);
+    assert_eq!(
+        d.recipient.get(property, false),
+        (binary, 8, vec![0, 255, 0])
+    );
+}
+
+#[test]
+fn mime_offer_is_bounded_and_a_bad_refresh_cannot_leave_an_old_choice() {
+    let mut d = Delivery::new("PRIMARY", None, XByteOrder::LittleEndian);
+    let property = d.recipient.atom("OFFER");
+    let binary = d.offer();
+    let mut types = vec![binary];
+    types.extend((0..15).map(|i| d.owner.atom(&format!("application/type{i}"))));
+    let mut bytes: Vec<_> = types.into_iter().flat_map(u32::to_le_bytes).collect();
+    assert_eq!(d.convert("TARGETS", property, &bytes), property);
+    let previous = d.recipient.get(property, false);
+    assert_eq!(previous.2.len(), 17 * 4);
+    bytes.extend_from_slice(&d.owner.atom("image/png").to_le_bytes());
+    assert_eq!(d.convert("TARGETS", property, &bytes), 0);
+    d.refused(binary, property);
+    assert_eq!(d.recipient.get(property, false), previous);
+    assert_eq!(d.convert("TARGETS", property, &u32::MAX.to_le_bytes()), 0);
+    assert_eq!(d.recipient.get(property, false), previous);
+}
+
+#[test]
+fn full_offer_table_releases_stale_entries_after_a_lock_cycle() {
+    let mut d = Delivery::new("PRIMARY", None, XByteOrder::LittleEndian);
+    let property = d.recipient.atom("OFFER");
+    let bytes = d.owner.atom(BINARY).to_le_bytes();
+    let main = d.recipient.window;
+    for i in 1..=64 {
+        d.recipient.window = main + i;
+        d.recipient
+            .stream
+            .write_all(&create_window_request(
+                d.recipient.order,
+                d.recipient.window,
+                0,
+                0,
+                10,
+                10,
+            ))
+            .unwrap();
+        assert_eq!(d.convert("TARGETS", property, &bytes), property);
+    }
+    d.recipient.window = main;
+    assert_eq!(d.convert("TARGETS", property, &bytes), 0);
+    d.fence.block();
+    d.fence.unblock();
+    assert_eq!(d.convert("TARGETS", property, &bytes), property);
+    assert_eq!(d.convert(BINARY, property, &[0xff]), property);
 }
 
 #[test]

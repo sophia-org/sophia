@@ -11,6 +11,7 @@ rust-version.workspace = true
 test-clipboard-incr = []
 
 [dependencies]
+sophia-9p = { path = "../sophia-9p" }
 sophia-wake = { path = "../sophia-wake" }
 miniz_oxide.workspace = true
 rustix = { version = "1.1", default-features = false, features = ["event", "fs", "net", "std", "time"] }
@@ -24,7 +25,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 serde_json = "1"
-sophia-9p = { path = "../sophia-9p" }
 
 [lints]
 workspace = true

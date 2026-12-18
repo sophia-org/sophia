@@ -1,9 +1,8 @@
-/// Text targets a source may send in INCR chunks; the recipient executor
-/// accepts the same names. TARGETS and other targets stay single replies.
+/// These text targets need no earlier MIME offer.
 const CLIPBOARD_INCR_TEXT_TARGETS: [&str; 3] =
     ["UTF8_STRING", "text/plain", "text/plain;charset=utf-8"];
 
-/// A text conversion the source is sending in ICCCM INCR chunks. It lives only
+/// A conversion the source is sending in ICCCM INCR chunks. It lives only
 /// as long as its proxy, under the transfer's existing deadline.
 #[derive(Debug)]
 pub(crate) struct ClipboardIncr {
@@ -25,8 +24,7 @@ impl XAuthorityRuntime {
         self.clipboard_incr.contains_key(&window)
     }
 
-    /// Handles the source's SelectionNotify. An INCR header on a text target
-    /// starts chunked receipt; every other reply is captured whole.
+    /// Text and offered MIME data can arrive in chunks. TARGETS must be whole.
     pub(crate) fn receive_clipboard_source_reply(
         &mut self,
         requestor: crate::XResourceId,
@@ -39,12 +37,30 @@ impl XAuthorityRuntime {
             .clipboard_proxies
             .get(&requestor)
             .ok_or(ClipboardSelectionExecutionError::UnknownTransfer)?;
-        let header = (property != X_ATOM_NONE && property == proxy.property)
+        let record = (property != X_ATOM_NONE && property == proxy.property)
             .then(|| properties.get(proxy.namespace, requestor, property))
-            .flatten()
+            .flatten();
+        if atoms.name(proxy.target) == Some("TARGETS")
+            && let Some(record) = record
+            && record.property_type == X_ATOM_ATOM
+        {
+            let result = if record.format != 32 {
+                Err(ClipboardSelectionExecutionError::Property)
+            } else if !self.clipboard_proxy_owner_current(&proxy) {
+                Err(ClipboardSelectionExecutionError::StaleOwnerGeneration)
+            } else {
+                source_targets(atoms, byte_order, &record.bytes)
+            };
+            return Ok(self.end_clipboard_source(proxy, properties, result));
+        }
+        let header = record
             .filter(|record| atoms.name(record.property_type) == Some("INCR"))
             .map(|record| (record.format, record.bytes.clone()));
         let Some((format, bytes)) = header else {
+            if atoms.name(proxy.target) == Some("TARGETS") {
+                return Ok(self.end_clipboard_source(proxy, properties,
+                    Err(ClipboardSelectionExecutionError::UnsupportedTarget)));
+            }
             return self
                 .capture_clipboard_source_payload(requestor, property, properties)
                 .map(ClipboardSourceStep::Done);
@@ -60,7 +76,9 @@ impl XAuthorityRuntime {
         };
         let refusal = if !atoms
             .name(proxy.target)
-            .is_some_and(|name| CLIPBOARD_INCR_TEXT_TARGETS.contains(&name))
+            .is_some_and(|name| CLIPBOARD_INCR_TEXT_TARGETS.contains(&name)
+                || self.pending_clipboard.get(&proxy.transfer).is_some_and(|p|
+                    p.offer.is_some() && p.portal_request.failure.target == proxy.target))
         {
             Some(ClipboardSelectionExecutionError::UnsupportedTarget)
         } else if lower_bound > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES {

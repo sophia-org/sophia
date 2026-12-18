@@ -48,10 +48,19 @@ impl XAuthorityRuntime {
          {
              return None;
          }
-         self.selections
-             .owner(pending.portal_request.failure.selection, Some(retained.source_namespace))
-             .filter(|record| record.owner.is_some())
-             .map(|record| record.generation)
+         self.pending_source_generation(pending)
+     }
+
+     fn pending_source_generation(&self, pending: &PendingClipboardSelection) -> Option<u64> {
+         let retained = &pending.portal_request.request;
+         let selection = pending.portal_request.failure.selection;
+         // A newer owner in another namespace also supersedes the offer.
+         if (pending.offer.is_some() || retained.target.as_str() == "TARGETS")
+             && self.selections.current_owner_for_selection(selection)?.generation != retained.generation
+         {
+             return None;
+         }
+         self.clipboard_selection_generation(retained.source_namespace, selection)
      }
 
      /// Returns the core X11 selection owner visible inside one admitted
@@ -67,8 +76,7 @@ impl XAuthorityRuntime {
              .and_then(|record| record.owner)
      }
 
-     /// Records the requesting client's byte order and identity; an INCR
-     /// delivery may only ever be advanced by this client.
+     /// A refresh or typed choice spends this client's previous offer.
      pub(crate) fn set_pending_clipboard_requestor(
          &mut self,
          transfer: sophia_protocol::PortalTransferId,
@@ -78,6 +86,13 @@ impl XAuthorityRuntime {
          if let Some(pending) = self.pending_clipboard.get_mut(&transfer) {
              pending.byte_order = byte_order;
              pending.client = Some(client);
+             let failure = pending.portal_request.failure;
+             let key = (pending.namespace, failure.requestor, failure.selection);
+             if (pending.offer.is_some() || pending.portal_request.request.target.as_str() == "TARGETS")
+                 && self.clipboard_offers.get(&key).is_some_and(|offer| offer.client == client)
+             {
+                 self.clipboard_offers.remove(&key);
+             }
          }
      }
  
@@ -222,8 +237,7 @@ impl XAuthorityRuntime {
          self.execute_clipboard_payload_inner(transfer, grant, payload, atoms, properties, None)
      }
 
-     /// `recipient` is the requesting client, given only when it still owns
-     /// the requestor window; without it the reply stays one property.
+     /// Offers, MIME choices and INCR require continued requestor ownership.
      /// `start_sweep` runs before an INCR header is written.
      pub(crate) fn execute_admitted_clipboard_payload(&mut self,
          work: &sophia_portal::files::PortalFileExecution,
@@ -236,7 +250,7 @@ impl XAuthorityRuntime {
              return Err(ClipboardSelectionExecutionError::Denied);
          }
          self.execute_clipboard_payload_inner(work.grant.transfer, &work.grant,
-             &work.payload, atoms, properties, Some((lease, recipient, start_sweep)))
+             &work.payload, atoms, properties, Some((lease, recipient, start_sweep, work)))
      }
 
      fn execute_clipboard_payload_inner(&mut self,
@@ -277,20 +291,8 @@ impl XAuthorityRuntime {
                  offer.source_namespace == grant.source_namespace && offer.generation == grant.source_generation) {
                  return Ok(fail(ClipboardSelectionExecutionError::StaleOwnerGeneration));
              }
-         } else {
-          let Some(owner) = self
-             .selections
-             .owner(
-                 failure.selection,
-                 Some(pending.portal_request.request.source_namespace),
-             )
-             .filter(|record| record.owner.is_some())
-         else {
+         } else if self.pending_source_generation(&pending) != Some(grant.source_generation) {
              return Ok(fail(ClipboardSelectionExecutionError::StaleOwnerGeneration));
-         };
-         if owner.generation != pending.portal_request.request.generation {
-             return Ok(fail(ClipboardSelectionExecutionError::StaleOwnerGeneration));
-         }
          }
          if pending.portal_request.property == X_ATOM_NONE {
              return Ok(fail(ClipboardSelectionExecutionError::MissingProperty));
@@ -303,13 +305,50 @@ impl XAuthorityRuntime {
              return Ok(fail(ClipboardSelectionExecutionError::UnsupportedTarget));
          }
          let target_name = pending.portal_request.request.target.as_str();
+         if let Some(offer) = &pending.offer
+             && !admission.as_ref().is_some_and(|(_, recipient, _, work)| {
+                 *recipient == Some(offer.client)
+                     && pending.client == *recipient
+                     && work.authority_revision == offer.revision
+                     && work.offered_types.as_deref() == Some(offer.types.as_ref())
+                     && work.request.transfer.mime_type.as_deref() == Some(target_name)
+                     && offer.types.iter().any(|ty| ty == target_name)
+             })
+         {
+             return Ok(fail(ClipboardSelectionExecutionError::Denied));
+         }
          let key = (pending.namespace, failure.requestor, pending.portal_request.property);
          // Any new reply on this property ends an older delivery to it.
          self.drop_clipboard_recipient_incr(key);
          let mut incr = None;
+         let mut next_offer = None;
          let (property_type, format, bytes) = match target_name {
              "TARGETS" => {
-                 let targets = ["TARGETS", "UTF8_STRING", "text/plain;charset=utf-8"];
+                 let targets = if pending.external_source || !admitted {
+                     vec!["TARGETS", "UTF8_STRING", "text/plain;charset=utf-8"]
+                 } else {
+                     let Some((_, Some(client), _, work)) = admission.as_ref() else {
+                         return Ok(fail(ClipboardSelectionExecutionError::Denied));
+                     };
+                     let Some(targets) = clipboard_targets(payload) else {
+                         return Ok(fail(ClipboardSelectionExecutionError::Property));
+                     };
+                     let types: Arc<[String]> = targets.iter().filter(|t| t.contains('/'))
+                         .map(|t| (*t).to_owned()).collect();
+                     if !types.is_empty() {
+                         self.clipboard_offers.retain(|_, offer| offer.revision == work.authority_revision);
+                         if self.clipboard_offers.len() >= MAX_CLIPBOARD_OFFERS {
+                             return Ok(fail(ClipboardSelectionExecutionError::ExecutorFailure));
+                         }
+                         next_offer = Some(crate::clipboard::ClipboardMimeOffer {
+                             client: *client,
+                             generation: grant.source_generation,
+                             revision: work.authority_revision,
+                             types,
+                         });
+                     }
+                     targets
+                 };
                  let mut bytes = Vec::with_capacity(targets.len() * 4);
                  for name in targets {
                      let atom = atoms
@@ -323,13 +362,14 @@ impl XAuthorityRuntime {
                  }
                  (X_ATOM_ATOM, 32, bytes)
              }
-             "UTF8_STRING" | "text/plain" | "text/plain;charset=utf-8" => {
-                 if core::str::from_utf8(payload).is_err() {
+             name if pending.offer.is_some() || CLIPBOARD_INCR_TEXT_TARGETS.contains(&name) => {
+                 if (name == "UTF8_STRING" && core::str::from_utf8(payload).is_err())
+                     || sophia_portal::handlers::validate_mime_bytes(name, payload).is_err() {
                      return Ok(fail(ClipboardSelectionExecutionError::InvalidUtf8));
                  }
                  match admission.filter(|_| payload.len() > self.clipboard_incr_threshold) {
                      None => (failure.target, 8, payload.to_vec()),
-                     Some((lease, recipient, start_sweep)) => {
+                     Some((lease, recipient, start_sweep, _)) => {
                          // Never one oversized property on a window its requester lost.
                          let Some(client) = recipient else {
                              return Ok(fail(ClipboardSelectionExecutionError::ExecutorFailure));
@@ -378,6 +418,9 @@ impl XAuthorityRuntime {
              return Ok(fail(ClipboardSelectionExecutionError::Property));
          }
          let property = pending.portal_request.property;
+         if let Some(offer) = next_offer {
+             self.clipboard_offers.insert((pending.namespace, failure.requestor, failure.selection), offer);
+         }
          if let Some(incr) = incr {
              self.clipboard_recipient_incr.insert(key, incr);
              self.pending_clipboard.insert(transfer, PendingClipboardSelection { delivering: true, ..pending });

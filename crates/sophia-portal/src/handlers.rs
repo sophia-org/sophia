@@ -74,18 +74,29 @@ where
         if !self.supports(t.kind) || t.byte_size != payload.len() as u64 {
             return Err(Errno::EINVAL);
         }
-        let selected = t.mime_type.as_deref().ok_or(Errno::EINVAL)?;
-        if selected
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("text/"))
-        {
-            std::str::from_utf8(payload).map_err(|_| Errno::EINVAL)?;
-        }
-        Ok(())
+        validate_mime_bytes(t.mime_type.as_deref().ok_or(Errno::EINVAL)?, payload)
     }
 }
 
+/// Check content independently of whether the source knew its size at offer time.
+pub fn validate_mime_bytes(selected: &str, payload: &[u8]) -> Result<(), Errno> {
+    if selected
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("text/"))
+    {
+        std::str::from_utf8(payload).map_err(|_| Errno::EINVAL)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn valid_selection(types: &[String], selected: &str) -> bool {
+    types.len() <= crate::MAX_DRAG_AND_DROP_TYPES
+        && types.iter().any(|ty| ty == selected)
+        && types.iter().all(|ty| is_portal_mime_type(ty))
+}
+
+/// Protocol adapters may advertise only the concrete types the owner can bind.
+pub fn is_portal_mime_type(ty: &str) -> bool {
     fn concrete(part: &str) -> bool {
         part.as_bytes()
             .first()
@@ -94,18 +105,14 @@ pub(crate) fn valid_selection(types: &[String], selected: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b))
     }
-    types.len() <= crate::MAX_DRAG_AND_DROP_TYPES
-        && types.iter().any(|ty| ty == selected)
-        && types.iter().all(|ty| {
-            let (essence, parameter) = ty.split_once(';').unwrap_or((ty, ""));
-            ty.len() <= sophia_protocol::SOPHIA_PORTAL_MAX_MIME_TYPE_LEN
-                && essence.split_once('/').is_some_and(|(major, minor)| {
-                    concrete(major)
-                        && concrete(minor)
-                        && (ty == essence
-                            || (major.eq_ignore_ascii_case("text")
-                                && parameter.eq_ignore_ascii_case("charset=utf-8")))
-                })
+    let (essence, parameter) = ty.split_once(';').unwrap_or((ty, ""));
+    ty.len() <= sophia_protocol::SOPHIA_PORTAL_MAX_MIME_TYPE_LEN
+        && essence.split_once('/').is_some_and(|(major, minor)| {
+            concrete(major)
+                && concrete(minor)
+                && (ty == essence
+                    || (major.eq_ignore_ascii_case("text")
+                        && parameter.eq_ignore_ascii_case("charset=utf-8")))
         })
 }
 

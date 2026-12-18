@@ -10,7 +10,9 @@ use sophia_portal::{
     },
     execution_fence::PortalExecutionFence,
     files::PortalFileExecution,
-    handlers::ClipboardPayloadHandler,
+    handlers::{
+        ClipboardPayloadHandler, OfferedPayloadHandler, PortalPayloadHandler, validate_mime_bytes,
+    },
 };
 use sophia_protocol::{
     PortalGrant, PortalRequest, PortalTransferId, portal_files::PortalFileLimits,
@@ -59,7 +61,7 @@ impl PortalSource for XClipboardSource {
         grant: &PortalGrant,
         wait: &PortalCollection,
     ) -> Result<Vec<u8>, PortalTransferFailure> {
-        if request.transfer.mime_type.as_deref() == Some("TARGETS") {
+        if self.selection.is_some() && request.transfer.mime_type.as_deref() == Some("TARGETS") {
             return Ok(Vec::new());
         }
         let result = (|| {
@@ -113,6 +115,50 @@ impl PortalRecipient for XServerFrontendClipboardExecutor {
     }
 }
 
+struct SelectionHandler {
+    executor: XServerFrontendClipboardExecutor,
+    fence: PortalExecutionFence,
+}
+
+impl PortalPayloadHandler for SelectionHandler {
+    fn supports(&self, kind: sophia_protocol::PortalTransferKind) -> bool {
+        ClipboardPayloadHandler.supports(kind)
+    }
+
+    fn bind_offer(
+        &self,
+        request: &PortalRequest,
+    ) -> Result<Option<Arc<[String]>>, sophia_9p::Errno> {
+        let revision = self.fence.revision();
+        let offer = self.executor.clipboard_offer(request, revision)?;
+        if offer.is_none()
+            && matches!(
+                request.transfer.mime_type.as_deref(),
+                Some("TARGETS" | "UTF8_STRING" | "text/plain" | "text/plain;charset=utf-8")
+            )
+        {
+            return Ok(None);
+        }
+        OfferedPayloadHandler {
+            kind: sophia_protocol::PortalTransferKind::Clipboard,
+            lookup: |_: &PortalRequest| offer.clone(),
+        }
+        .bind_offer(request)
+    }
+
+    fn validate(&self, request: &PortalRequest, payload: &[u8]) -> Result<(), sophia_9p::Errno> {
+        match request.transfer.mime_type.as_deref() {
+            Some("TARGETS") => crate::runtime::clipboard_targets(payload)
+                .map(|_| ())
+                .ok_or(sophia_9p::Errno::EINVAL),
+            Some("UTF8_STRING") => ClipboardPayloadHandler.validate(request, payload),
+            // X supplies the exact byte count at PayloadBegin, after conversion.
+            Some(name) => validate_mime_bytes(name, payload),
+            None => Err(sophia_9p::Errno::EINVAL),
+        }
+    }
+}
+
 pub(crate) struct ClipboardFileCoordinator(PortalTransferCoordinator);
 impl ClipboardFileCoordinator {
     pub(crate) fn start(
@@ -127,8 +173,11 @@ impl ClipboardFileCoordinator {
                 payloads: Mutex::new(payloads),
                 selection: None,
             }),
-            Arc::new(executor),
-            Arc::new(ClipboardPayloadHandler),
+            Arc::new(executor.clone()),
+            Arc::new(SelectionHandler {
+                executor,
+                fence: settings.fence.clone(),
+            }),
             settings.fence,
             PortalFileLimits::defaults(settings.broker_generation),
         )

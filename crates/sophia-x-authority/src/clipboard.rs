@@ -66,6 +66,15 @@ pub struct PendingClipboardSelection {
     pub delivering: bool,
     /// The client that sent ConvertSelection, once dispatch records it.
     pub client: Option<u64>,
+    pub(crate) offer: Option<ClipboardMimeOffer>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ClipboardMimeOffer {
+    pub client: u64,
+    pub generation: u64,
+    pub revision: u64,
+    pub types: std::sync::Arc<[String]>,
 }
 
 /// Trusted owner registration, not an X selection owner or a grant. The
@@ -131,7 +140,8 @@ pub fn dispatch_clipboard_selection_request(
     transfer: PortalTransferId,
     portal: &mut ClipboardPortal,
 ) -> Result<ClipboardSelectionDispatch, ClipboardSelectionRequestError> {
-    let mut dispatch = prepare_clipboard_selection_request(request, monitor, windows, transfer)?;
+    let mut dispatch =
+        prepare_clipboard_selection_request(request, monitor, windows, transfer, None)?;
     if let ClipboardSelectionDispatch::CrossNamespace {
         portal_request,
         command,
@@ -149,6 +159,7 @@ pub(crate) fn prepare_clipboard_selection_request(
     monitor: &XSelectionMonitor,
     windows: &XWindowTable,
     transfer: PortalTransferId,
+    offer: Option<&ClipboardMimeOffer>,
 ) -> Result<ClipboardSelectionDispatch, ClipboardSelectionRequestError> {
     let requestor_namespace = windows
         .get(request.requestor)
@@ -176,11 +187,19 @@ pub(crate) fn prepare_clipboard_selection_request(
             },
         ));
     }
-    let portal_request =
+    let mut portal_request =
         clipboard_portal_request_from_selection_request(request, monitor, windows, transfer)?;
+    let req = &mut portal_request.request;
+    let import = if let Some(offer) = offer.filter(|offer| {
+        offer.generation == req.generation && offer.types.iter().any(|t| t == req.target.as_str())
+    }) {
+        req.target = ClipboardTarget::Mime(req.target.as_str().to_owned());
+        ClipboardPortal::prepare_offered_import(req, &offer.types)
+    } else {
+        ClipboardPortal::prepare_import(req)
+    };
     let command = PortalCommand::PromptClipboardTransfer(
-        ClipboardPortal::prepare_import(&portal_request.request)
-            .map_err(ClipboardSelectionRequestError::Portal)?,
+        import.map_err(ClipboardSelectionRequestError::Portal)?,
     );
 
     Ok(ClipboardSelectionDispatch::CrossNamespace {

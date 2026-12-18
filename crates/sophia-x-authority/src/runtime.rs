@@ -23,6 +23,7 @@ use crate::{
 };
 
 include!("runtime/clipboard.rs");
+include!("runtime/clipboard_targets.rs");
 include!("runtime/clipboard_recipient_incr.rs");
 include!("runtime/clipboard_incr.rs");
 include!("runtime/color.rs");
@@ -217,6 +218,7 @@ pub struct XAuthorityRuntime {
     selections: XSelectionMonitor,
     external_clipboard_offers: BTreeMap<crate::XAtom, crate::XPortalSelectionOffer>,
     pending_clipboard: BTreeMap<sophia_protocol::PortalTransferId, PendingClipboardSelection>,
+    clipboard_offers: BTreeMap<ClipboardRecipientKey, crate::clipboard::ClipboardMimeOffer>,
     clipboard_proxies: BTreeMap<crate::XResourceId, ClipboardSelectionProxy>,
     clipboard_recipient_incr: BTreeMap<ClipboardRecipientKey, ClipboardRecipientIncr>,
     clipboard_incr_threshold: usize,
@@ -383,6 +385,7 @@ impl Default for XAuthorityRuntime {
             selections: Default::default(),
             external_clipboard_offers: Default::default(),
             pending_clipboard: Default::default(),
+            clipboard_offers: Default::default(),
             clipboard_proxies: Default::default(),
             clipboard_recipient_incr: Default::default(),
             clipboard_incr_threshold: X_CLIPBOARD_INCR_THRESHOLD_BYTES,
@@ -780,6 +783,7 @@ impl XAuthorityRuntime {
                         });
                 }
                 self.external_clipboard_offers.remove(selection);
+                self.clipboard_offers.retain(|(_, _, s), _| s != selection);
             }
             XAuthorityRequestKind::RequestSelection {
                 requestor,
@@ -808,6 +812,9 @@ impl XAuthorityRuntime {
                         self.selection_owner(request.namespace, *selection)
                             .is_none()
                     });
+                let offer = self
+                    .clipboard_offers
+                    .get(&(request.namespace, *requestor, *selection));
                 let dispatch = if let Some(offer) = external {
                     self.prepare_external_clipboard_request(
                         request.namespace,
@@ -821,6 +828,7 @@ impl XAuthorityRuntime {
                         &self.selections,
                         &self.windows,
                         *transfer,
+                        offer,
                     )?
                 };
                 match dispatch {
@@ -837,6 +845,12 @@ impl XAuthorityRuntime {
                             )
                             .into());
                         }
+                        let offer = matches!(
+                            portal_request.request.target,
+                            sophia_portal::ClipboardTarget::Mime(_)
+                        )
+                        .then(|| offer.cloned())
+                        .flatten();
                         self.pending_clipboard.insert(
                             *transfer,
                             PendingClipboardSelection {
@@ -846,6 +860,7 @@ impl XAuthorityRuntime {
                                 external_source: external.is_some(),
                                 delivering: false,
                                 client: None,
+                                offer,
                             },
                         );
                         if let Some(command) = XAuthorityPortalCommand::from_portal_command(command)

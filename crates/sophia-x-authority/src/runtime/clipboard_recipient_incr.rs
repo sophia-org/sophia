@@ -14,6 +14,7 @@ pub(crate) type ClipboardRecipientAdmission<'a> = (
     &'a sophia_portal::coordinator::PortalAccessLease,
     Option<u64>,
     &'a mut dyn FnMut() -> bool,
+    &'a sophia_portal::files::PortalFileExecution,
 );
 
 /// The recipient property one delivery writes: namespace, window, property.
@@ -27,7 +28,7 @@ pub(crate) struct ClipboardRecipientDelivery {
     pub(crate) lease: sophia_portal::coordinator::PortalAccessLease,
 }
 
-/// Clipboard text an X recipient is reading in INCR chunks. Only the client
+/// Clipboard data an X recipient is reading in INCR chunks. Only the client
 /// that requested the conversion may advance it, and each chunk is written
 /// under the transfer's access lease.
 pub(crate) struct ClipboardRecipientIncr {
@@ -93,6 +94,11 @@ impl XAuthorityRuntime {
         namespace: NamespaceId,
         window: crate::XResourceId,
     ) {
+        self.clipboard_offers.retain(|(n, w, _), _| (*n, *w) != (namespace, window));
+        // A later window with the same XID cannot inherit a queued conversion.
+        self.pending_clipboard.retain(|_, pending| {
+            pending.namespace != namespace || pending.portal_request.failure.requestor != window
+        });
         let keys = self
             .clipboard_recipient_incr
             .keys()

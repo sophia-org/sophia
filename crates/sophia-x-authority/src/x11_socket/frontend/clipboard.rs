@@ -70,6 +70,11 @@ impl XServerFrontendClipboardExecutor {
         self.state.runtime.lock().ok()?.clipboard_source_generation(request)
     }
 
+    pub(crate) fn clipboard_offer(&self, request: &sophia_protocol::PortalRequest,
+        revision: u64) -> Result<Option<Arc<[String]>>, sophia_9p::Errno> {
+        self.state.runtime.lock().map_err(|_| sophia_9p::Errno::EIO)?.clipboard_offer(request, revision)
+    }
+
     pub fn request_source(
         &self,
         grant: &sophia_protocol::PortalGrant,
@@ -134,10 +139,9 @@ impl XServerFrontendClipboardExecutor {
         work: &sophia_portal::files::PortalFileExecution,
         lease: &sophia_portal::coordinator::PortalAccessLease,
     ) -> Result<crate::ClipboardSelectionExecutionOutcome, X11SetupSocketError> {
-        // An INCR delivery needs the requesting client to still own the
-        // requestor window. The pending snapshot's guard ends with its own
-        // statement, before the client lease lock is taken.
-        let pending = if self.state.clipboard_incr_reachable() {
+        // Release the runtime before checking window ownership under the client lease.
+        let pending = if self.state.clipboard_incr_reachable() || work.offered_types.is_some()
+            || work.request.transfer.mime_type.as_deref() == Some("TARGETS") {
             let runtime = self.state.runtime.lock()
                 .map_err(|_| X11SetupSocketError::new("runtime lock poisoned"))?;
             runtime.pending_clipboard_recipient(work.grant.transfer)
