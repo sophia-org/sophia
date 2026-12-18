@@ -25,7 +25,9 @@ On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
 run. Reseating HDMI restored the picture in a later installed session.
 Verify automatic removal and return outside Sophia before repeating
-the physical test.
+the physical test. Use a fresh build containing `77bb0d681` and the
+[borrow-aware replay](#borrowed-framebuffers-december-18). The earlier
+physical package cannot identify a borrowed primary framebuffer.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -61,6 +63,38 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Borrowed framebuffers, December 18
+
+The startup run matched 90 distinct panel candidates to their receipts,
+charges, native bindings and kernel completions. Peak observed backing
+was 860,160 bytes. Of the 90 releases, 46 removed a framebuffer and
+44 on HDMI reported `retry=false framebuffer=0 rmfb=skipped`. The
+original checker requires removal on every frame. The sustained panel
+[borrows the pool's primary framebuffer](../../../crates/sophia-backend-live/src/drm/panel_flip.rs)
+while alternating two strips. This explains how a frame can retire
+without removing a framebuffer. The old records cannot prove which
+framebuffer each of the 44 releases borrowed.
+
+With `sophia_retirement=debug`, `77bb0d681` records
+`sophia_scanout_borrow` before cleanup drops the borrowed handle from
+its removal list. Match the output, head, target generation, native
+owner and frame to the subsequent retirement. A skipped first removal
+requires one such record with a nonzero handle, successful destruction
+and release, and no retry. For a flip the record follows the replacement.
+An owned framebuffer still requires successful removal. The borrow
+record proves the submission's ownership status only. The pool releases
+its own buffers separately.
+
+Evidence in `~/.local/state/t331/t097-borrow-lgYQ0duv/` includes
+`inspect_startup.py` for the older run, `verify.py` for the next
+physical run and `exercise.py` for the two saved software traces.
+The focused test failed before the change and passed with and without
+the sustained panel feature. Backend tests with all features passed
+(1,266 passed, ten ignored). Each guest replay retained 88 matches
+and rejected 117 alterations, including missing or late borrow records,
+conflicting removals and explicit pool release failures. Borrow cases
+were synthetic. No physical session ran with the new trace.
 
 ## Physical HDMI, December 18
 
