@@ -104,6 +104,8 @@ For independent components, loss of the admitted device must revoke the
 affected connection even during negotiation. A replacement needs frontend
 acknowledgement and a fresh grant. See the [current evidence and remaining
 hardware check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption).
+The [attended check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#reservation-evidence-december-18)
+requires a reservation record for each grant, including full allowances.
 
 #### September checkpoints
 

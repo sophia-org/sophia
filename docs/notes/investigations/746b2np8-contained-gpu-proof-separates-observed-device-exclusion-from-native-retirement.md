@@ -19,10 +19,9 @@ closure is authorized by this checkpoint.
 
 The [reconnect test](#reconnect-at-the-byte-limit-december-18)
 checks both sides of the panel's budget limit across device loss.
-The [attended run](#console-check-december-18) checks each presentation
-against its grant and reconciles reduced allowances when reported.
-The [two-monitor preflight](#two-monitor-preflight-december-18)
-still pins the revision 10 panel. The physical run is pending.
+The [current console check](#reservation-evidence-december-18) requires
+an explicit reservation for every grant. Two software guests passed.
+The attended run on both physical monitors is pending.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -58,6 +57,49 @@ authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
 
+## Reservation evidence, December 18
+
+On crunch, use `~/.local/state/t331/t097-grants-IWnEDfMN/seat/start`
+for the next attended run. The earlier console packages below describe
+previous checks. The new package pins Sophia `c3f35b5d5` (binary SHA-256
+prefix `6c75ec753cc1`) and the same revision 10 panel (`88f734a08da3`).
+Offline profile and launch checks passed. A remote invocation stopped
+before creating a run directory.
+
+At an active local tty4 login with no desktop running, start with DP-2
+and HDMI-A-2 connected. During the 45 seconds, watch both clocks change,
+disconnect only HDMI, wait for the remaining clock to advance, then
+reconnect HDMI and confirm both clocks advance. Keep the entire run
+for review, including any exit 2 from the checker. The console carries
+untrusted client output. Review device exclusion, authenticated grants,
+Vulkan selection and native releases together with the visible result.
+
+With `sophia_retirement=debug`, Session emits one
+`sophia_shell_content_reservation` for each successful reservation. It
+records the slot, connection and grant epochs, predecessor bytes and
+the staging, resident and retiring limits. Admission and charges are
+unchanged. The regression test observes 16 admissions, a refusal and
+one more admission after release. It sees no reservation at info level.
+The checker now requires a matching reservation even at full allowance,
+and a separate reduction notice whenever predecessor bytes remain.
+
+Input revocation starts the hotplug debounce in
+[the topology loop](../../../crates/sophia-session/src/live_session/owner_loop/topology_phase.rs).
+The old output can still present until scanout drains. The checker
+requires two receipts per head before the notice. It also reconciles
+any later frames through kernel completion and framebuffer removal
+before the corresponding drain, which must precede endpoint retirement.
+
+Guest 01 omitted the reservation records in its log filter and failed
+the check. With the filter corrected, software guests 02 and 03 each
+matched 88 presentations to 83 flip replacements, three releases on
+topology changes and two at shutdown. Peak observed backing was 491,520
+bytes. Each replacement carried 122,880 predecessor bytes. All five
+image pairs per run changed only in the clock. Each replay rejected
+69 altered or mismatched inputs, including missing reservations and
+receipts after drain. The direct GPU cases in the replay use synthetic
+records. Both guests denied GPU access to the panel.
+
 ## Reconnect at the byte limit, December 18
 
 The [Session test](../../../crates/sophia-session/tests/support/component_reconnect/gpu.rs)
@@ -87,9 +129,9 @@ from these results.
 On crunch, `~/.local/state/t331/t097-boundary-jiuQ2gUu/` holds the
 two changes, test logs and replay. Only the checker changed in the
 seat manifest. For the pinned single bar, each reported backing charge
-must equal staging plus resident plus retiring bytes. The checker
-validates each reported reduction against predecessor charges and
-uses the resulting limits for that grant. It cannot distinguish a
+must equal staging plus resident plus retiring bytes. That checker
+validated each reported reduction against predecessor charges and
+used the resulting limits for that grant. It could not distinguish a
 missing reduction record from a full grant using the console alone.
 All 85 software presentations and both reduced grants reconciled.
 The expanded replay rejected 36 alterations, including an incorrect
