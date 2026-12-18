@@ -6,6 +6,10 @@ use std::os::unix::{fs::symlink, net::UnixListener};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+#[path = "support/inspection.rs"]
+mod inspection;
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {

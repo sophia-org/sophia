@@ -44,6 +44,27 @@ int sophia_ns_connect(int directory_fd, const struct sophia_ns_discovery *, cons
  * ENOENT keeps the admitted socket. Both arguments are borrowed. */
 int sophia_ns_inspection_channel(int directory_fd, int stream);
 
+struct sophia_9p_client;
+struct sophia_9p_local;
+/* Blocking worker call for a provisioned inspection stream that launch
+ * authentication has just made ready: root its only fid, no tag outstanding,
+ * room for a second fid. Without room for a third the socket is kept.
+ * Borrows directory_fd, the client and root. local must be zeroed and stay at
+ * a stable address. Where the build supports the local ring this opens the
+ * side channel itself, walks and opens "snapshot" read-only on the socket,
+ * then negotiates the switch to completion. A missing endpoint, an
+ * unsupported build or a clean host refusal keeps the socket; there is no
+ * transport flag. At most three seconds of CLOCK_MONOTONIC in total, the
+ * switch's own deadline included. On 0, *snapshot is the open fid and
+ * sophia_9p_local_active(local) reports the ring. While local->wire is set,
+ * drive it as sophia_9p_local.h describes and end it before closing the
+ * stream. Otherwise drive the client directly. ARGUMENT leaves the
+ * connection unchanged. All failures set *snapshot to NOFID if supplied.
+ * Retire the connection on any other failure. A refused snapshot carries
+ * the host's errno. Nothing is replayed. */
+int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *, uint32_t root,
+                              struct sophia_9p_local *, uint32_t *snapshot);
+
 #define SOPHIA_NS_ISSUER_ENV "SOPHIA_GRANT_ISSUER_FD"
 enum sophia_ns_operation { SOPHIA_NS_ISSUE=1, SOPHIA_NS_RENEW, SOPHIA_NS_REVOKE,
                            SOPHIA_NS_RESET, SOPHIA_NS_LIST };

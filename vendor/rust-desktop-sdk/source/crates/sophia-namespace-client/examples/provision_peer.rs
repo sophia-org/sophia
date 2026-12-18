@@ -51,43 +51,17 @@ fn main() {
     }
     let mut client = auth.into_authenticated().unwrap();
     let p = &mut client.role;
+    let fid = names.open_inspection_snapshot(p, client.root).unwrap();
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
-    let side = names.inspection_channel(p.as_fd()).unwrap();
-    let end = Instant::now() + Duration::from_secs(3);
-    let (tag, fid) = p.walk(client.root, &[b"snapshot"]).unwrap();
-    assert!(matches!(p.wait(tag,end),Ok(Reply::Walk(q)) if q.len()==1));
-    let tag = p.lopen(fid, 0).unwrap();
-    assert!(matches!(p.wait(tag, end), Ok(Reply::Lopen { .. })));
-    #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
-    if let Some(side) = side {
-        use rustix::event::{PollFd, PollFlags, poll};
-        p.discover_local_transport(client.root, side, Instant::now())
-            .unwrap();
-        while let Some(deadline) = p.control_deadline() {
-            let interest = p.io_interest().unwrap();
-            let mut events = PollFlags::IN;
-            if interest.writable {
-                events |= PollFlags::OUT;
-            }
-            let mut fds = [
-                PollFd::new(p, events),
-                PollFd::from_borrowed_fd(p.local_transport_source().unwrap(), p.control_interest()),
-            ];
-            if !interest.immediate {
-                let left = deadline
-                    .saturating_duration_since(Instant::now())
-                    .try_into()
-                    .unwrap();
-                poll(&mut fds, Some(&left)).unwrap();
-            }
-            p.poll().unwrap();
+    eprintln!(
+        "Rust provisioned observer selected {}",
+        if p.uses_control_ring() {
+            "ring"
+        } else {
+            "socket"
         }
-        assert!(p.uses_control_ring());
-        eprintln!("Rust provisioned observer selected ring");
-    } else {
-        assert!(!p.uses_control_ring());
-        eprintln!("Rust provisioned observer selected socket");
-    }
+    );
+    let end = Instant::now() + Duration::from_secs(3);
     let tag = p.read(fid, 0, 65000).unwrap();
     assert!(matches!(p.wait(tag,end),Ok(Reply::Read(bytes)) if !bytes.is_empty()));
     assert!(matches!(

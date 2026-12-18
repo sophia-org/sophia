@@ -1,15 +1,14 @@
-tree a90cf902cc168310a40b279a8411b13c2c08599b
-parent 60830238b1da057c2365d0719a0d4c044fdff5f6
-parent 96736e71710c3f7f32c6647efe24e2fb8b306655
-author Mason Green <mason@greenm01.net> 1797558281 -0500
-committer Mason Green <mason@greenm01.net> 1797558281 -0500
+tree 7ea5c313aac6a7735dcb69d908a9e6013e10aa00
+parent 2df37c717df964f9d2ce5062b6f7a785529f7567
+author Mason Green <mason@greenm01.net> 1797608269 -0500
+committer Mason Green <mason@greenm01.net> 1797608269 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaySQCRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLA0wD+MiCaZfIKEog/bxOvkVV9
- e6D5HCWqdWJR+WIA0F8lf4cA/Atoc+Y+AaIsHY9onXV6tWsq2Fb5269Nab3mTY9q
- dWEL
- =zGFR
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayVTTRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGL0fwD9EbIGSeDx5EvXR/HrMlap
+ xR334RVGpieEr/wYGWtQABwA/AyhdzpOIg/aNOJVt1J1ZwP8KdE9UPFhM5gXlpjk
+ XKkI
+ =XplQ
  -----END PGP SIGNATURE-----
 
-Keep the transport pin aligned with the shell contract (t100)
+Open the provisioned inspection snapshot over the negotiated transport (t351)

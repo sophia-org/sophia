@@ -492,17 +492,22 @@ impl ShellConnection {
     }
 
     /// Makes one bounded I/O pass, then waits at most `maximum` for readiness.
-    /// Drain received units before waiting: a retained unit returns immediately.
-    /// Processing a journal event also returns, including image-adapter events
-    /// that update queryable state without entering the content inbox.
+    /// Drain received units before waiting. A nonempty inbox, journal progress
+    /// (including image events) or a newly retained manual head returns immediately.
+    /// A head already held on entry allows waiting for a prefetched snapshot.
     /// Retry deadlines and unfinished bounded local work also shorten the wait.
     /// This never waits for writability on an idle file connection. A signal
     /// may return early; call `poll_io` (or a typed receive) after waking.
     pub fn wait_for_io(&mut self, maximum: Duration) -> Result<(), ShellClientError> {
         let handled = self.journal_progress().handled;
+        let had_head = self.journal_event().is_some();
         self.wire.arm_event_reads();
         self.poll_io()?;
-        if self.io_interest()?.immediate || self.journal_progress().handled != handled {
+        // Retaining a manual event leaves both the inbox and ACK cursor unchanged.
+        if self.io_interest()?.immediate
+            || self.journal_progress().handled != handled
+            || (!had_head && self.journal_event().is_some())
+        {
             return Ok(());
         }
         let maximum = self.wake_deadline().map_or(maximum, |deadline| {

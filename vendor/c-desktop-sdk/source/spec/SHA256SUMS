@@ -1,4 +1,4 @@
-2c54fecf31ee7ec0634bb57caa49b508ea65642deaaabeae7ac0a9b474bb2719  spec/factotum-launch-authentication.md
+5e82373a066e023b04e7b9ef77150cf437d0161807ddd668780357718b30aba4  spec/factotum-launch-authentication.md
 3e36d247d3f47a60509d15a99ee4c6fc8abb8b2a680748d8f4d7e278709f40e7  spec/golden/sophia-frame-transactions-v1.tsv
 b7bdc6723e1eceda94da0bbb13868571590c3d47cd0b7fc976c2393026da29d8  spec/golden/sophia-image-channel-v1.tsv
 590ecd61cc5eb1c4262f8f641108aef9e982160d7fa5040e3eb8c857fdfa4fe2  spec/golden/sophia-lock-files-v1.records
@@ -33,5 +33,5 @@ c0fbacd3611d783fb8d10e64fb45f98433db071fdbf28c9c40b303cd8423e80b  spec/sophia-co
 785931b0413ce1a5db52dcb1198ca5a155e008143a8f1092a15710a7b5364ef4  spec/sophia-provision-v1.kdl
 2d076e5ef4257d60fcc4ddc10667d4cdc926c1424e5d96ad3e34e2f9dfa0b7f5  spec/sophia-provision.md
 d063e26bcedc3f075de56c920107cb0fca82e2b2110ade53c7e6ceb799341c28  spec/sophia-local-transport-v1.kdl
-fe6adab184e7c34e33793ea304ea55f523caac9edaaef0244122366f56bf871a  spec/local-9p-transport-trial.md
+941c2c105c612971de2982dd9365a033ee9490c240a476dc4cbbb346aeb669ae  spec/local-9p-transport-trial.md
 b5d6ffe41bf4e72011d283e8a22a6a062733419f24650120a2c4a2c8db19ad49  spec/transport-v1.txt

@@ -70,6 +70,41 @@ fn other_journal_errors_are_still_protocol_failures() {
 }
 
 #[test]
+fn wait_returns_when_its_own_drive_retains_a_journal_head() {
+    let (mut connection, mut peer) = connect(bar(0));
+    connection.set_automatic_event_delivery(false).unwrap();
+    for _ in 0..8 {
+        connection.poll_io().unwrap();
+        peer.pump();
+    }
+    assert!(connection.journal_event().is_none());
+    assert!(peer.events_read.is_some());
+    connection.set_deferred_event_reads(true).unwrap();
+    let event = permit(&mut peer);
+    peer.push(event);
+    peer.flush_events();
+
+    let started = Instant::now();
+    connection.wait_for_io(Duration::from_secs(2)).unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "slept on a new head"
+    );
+    assert_eq!(connection.journal_event().unwrap().sequence, 3);
+    assert_eq!(connection.journal_progress().ack_limit, 2);
+
+    // A caller may keep the same head while waiting for a snapshot.
+    let started = Instant::now();
+    connection.wait_for_io(Duration::from_millis(25)).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(20));
+    assert!(connection.consume_journal_event().unwrap());
+    drive(&mut connection, &mut peer, |c, _| {
+        c.journal_progress().acknowledged == 3
+    })
+    .unwrap();
+}
+
+#[test]
 fn automatic_ack_coalesces_a_consumed_burst_before_yielding() {
     let (mut connection, mut peer) = connect(bar(0));
     let mut burst = Vec::new();

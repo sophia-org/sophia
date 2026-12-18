@@ -1,8 +1,9 @@
-# Local 9P transport trial, version 1
+# Local 9P transport, version 1
 
-**Accepted for isolated implementation on December 16, 2026.** niltempus
-approved the 72-byte handshake and transition rules. The trial does
-not enable discovery on installed hosts.
+On December 18, 2026, niltempus chose automatic selection for eligible
+inspection connections. This changes the rollout decision. The measured
+CPU limits remain unmet. The 72-byte handshake and transition rules
+approved on December 16 still apply.
 The [existing panel](sophia-control-ring.md) continues to negotiate on
 its authenticated image channel with its original five identities.
 See the [transport decision](notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md)
@@ -19,7 +20,22 @@ Provisioning, the relay, remote transports, other roles and unsupported
 hosts remain on sockets. No role or pixel right follows from transport
 selection.
 
-Only a currently admitted role connection may walk the trial name
+For an independently issued inspection grant, the SDK entry points
+are Rust `Namespace::open_inspection_snapshot` and C
+`sophia_ns_inspection_open`. Call once on a worker after authentication
+with the pinned directory and a quiescent role connection whose only
+fid is the attached root. The opener takes at most three seconds in
+total, including the existing switch deadline. It opens the dedicated
+channel first, then walks and opens `snapshot` read-only on the stream
+so Session can pair the channel before discovery. With only two fid
+slots it skips the channel and opens the snapshot on the stream.
+
+The caller gets the same open fid on either transport. No transport
+flag is needed. Keep the socket for liveness. A failed peer check,
+timeout or ambiguous switch ends the attempt. Retire the connection
+without replay. Existing clients that use only the socket still work.
+
+Only a currently admitted role connection may walk the name
 `transport-ring-v1` from its attached root. Use a dedicated read-only
 fid. Until the SDK has both an eligible endpoint and a separately
 authenticated descriptor path it stays on the socket. Old clients need
@@ -137,7 +153,7 @@ hints within the visit budget and consult cursors again. A hint never
 creates credit. Treat hangup and failed waits as terminal. Keep expiry,
 revocation and unrelated clients serviceable while a reader stalls.
 
-Proposed trial ceilings are one pending or active pair per connection,
+Allow one pending or active pair per connection,
 eight per grant and 32 per Session. Charge two page-rounded mappings
 per pair, 139,264 bytes on 4 KiB pages, or 4,456,448 bytes for 32 pairs.
 Allow at most one descriptor channel, two transient mapping descriptors,
@@ -154,4 +170,4 @@ Visit at most four fragments per direction per turn within the owner's
 existing work budget. Rotate ready peers. Park a full writer on returned
 credit without holding a lock or polling socket writability. Test
 progress with one stalled peer and a second ready peer. These numerical
-limits are trial parameters pending [resource and timing qualification](notes/plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351).
+limits still apply after the [rollout decision](notes/plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351).

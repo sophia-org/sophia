@@ -1,5 +1,15 @@
 # Provenance
 
+## Automatic inspection transport, 2026-12-18
+
+This coordinated export starts at Sophia `ebfaea6b7`, Rust `7138b61`
+and C `2df37c7`. The two SDKs carry the same December 18 selection
+rules in `spec/local-9p-transport-trial.md` and the same account of
+the retired broker and administration protocols in
+`spec/factotum-launch-authentication.md`. See `spec/SHA256SUMS` for
+the exact source bytes. The handshake, panel v1 and image authority
+are unchanged.
+
 ## Shell journal revocation, 2026-12-17
 
 Rust base `dc7c3b5` follows the existing stop rule in
@@ -8,6 +18,13 @@ Rust base `dc7c3b5` follows the existing stop rule in
 stream errors as stale. The C custody and events suites and a separate
 peer returning ESTALE on ACK confirmed terminal custody and ACK bounds.
 No wire, API or contract revision changed.
+
+## Manual journal wake, 2026-12-16
+
+The shell wait fix extends Rust `7de7dd0`. The t351 investigation in
+Sophia exposed the race during revision 13 frame settlement. A
+scripted file peer reproduces it without a ring. The pinned contracts,
+wire formats and acknowledgement rules are unchanged.
 
 ## Local observer transport trial, 2026-12-16
 

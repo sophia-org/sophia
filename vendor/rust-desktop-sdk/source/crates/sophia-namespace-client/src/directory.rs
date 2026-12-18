@@ -1,11 +1,16 @@
 use super::*;
 use rustix::fs::{Mode, OFlags};
+use sophia_9p_client::{
+    pipeline::{Pipeline, PipelineError, Reply},
+    records::Fid,
+};
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Component, Path};
+use std::time::{Duration, Instant};
 
 /// Pins the selected generation directory. No method changes working directory
 /// or follows a replacement `current` name after construction.
@@ -83,9 +88,81 @@ impl Namespace {
         self.connect_socket(path, None).map(UnixStream::from)
     }
 
+    /// Open a read-only snapshot on a freshly attached, provisioned inspection
+    /// connection. Call once on a worker, before other operations. The three
+    /// second budget includes transport selection. Missing discovery or a
+    /// clean refusal keeps the socket. On error retire the connection.
+    pub fn open_inspection_snapshot(
+        &self,
+        role: &mut Pipeline,
+        root: Fid,
+    ) -> Result<Fid, PipelineError> {
+        if !role.is_quiescent() || role.fid_count() != 1 || !role.owns_fid(root) {
+            return Err(PipelineError::Limit("expected a fresh inspection attach"));
+        }
+        let end = Instant::now() + Duration::from_secs(3);
+        #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+        let side = if role.limits().max_fids >= 3 {
+            match self.inspection_channel(std::os::fd::AsFd::as_fd(role)) {
+                Ok(side) => side,
+                Err(e) if e.kind() == io::ErrorKind::Unsupported => None,
+                Err(e) => return Err(PipelineError::Io(e.kind())),
+            }
+        } else {
+            None
+        };
+
+        // The ordinary round trip lets Session pair the side channel before discovery.
+        let (tag, fid) = role.walk(root, &[b"snapshot"])?;
+        match role.wait(tag, end)? {
+            Reply::Walk(qids) if qids.len() == 1 => {}
+            Reply::Error(e) => return Err(PipelineError::Remote(e)),
+            _ => return Err(PipelineError::Protocol("incomplete snapshot walk")),
+        }
+        let tag = role.lopen(fid, 0)?;
+        match role.wait(tag, end)? {
+            Reply::Lopen { .. } => {}
+            Reply::Error(e) => return Err(PipelineError::Remote(e)),
+            _ => return Err(PipelineError::Protocol("expected snapshot open")),
+        }
+        #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
+        if let Some(side) = side {
+            use rustix::event::{PollFd, PollFlags, poll};
+            role.discover_local_transport(root, side, Instant::now())?;
+            while let Some(deadline) = role.control_deadline() {
+                let left = end
+                    .min(deadline)
+                    .checked_duration_since(Instant::now())
+                    .ok_or(PipelineError::Timeout)?;
+                let interest = role.io_interest()?;
+                if !interest.immediate {
+                    let mut events = PollFlags::IN;
+                    if interest.writable {
+                        events |= PollFlags::OUT;
+                    }
+                    let side = role
+                        .local_transport_source()
+                        .ok_or(PipelineError::Protocol("missing inspection channel"))?;
+                    let mut fds = [
+                        PollFd::new(&*role, events),
+                        PollFd::from_borrowed_fd(side, role.control_interest()),
+                    ];
+                    let timeout = left.try_into().map_err(|_| PipelineError::Timeout)?;
+                    match poll(&mut fds, Some(&timeout)) {
+                        Ok(_) => {}
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(e) => return Err(PipelineError::Io(io::Error::from(e).kind())),
+                    }
+                }
+                role.poll()?;
+            }
+        }
+        Ok(fid)
+    }
+
     /// Call once on the admitted inspection stream before its first file
     /// operation. After that round trip pass the channel to local discovery.
-    /// A view without the trial listener stays on its original socket.
+    /// A view without the listener stays on its original socket.
     pub fn inspection_channel(&self, stream: BorrowedFd<'_>) -> io::Result<Option<OwnedFd>> {
         match self.connect_socket("transport", Some(stream)) {
             Ok(side) => Ok(Some(side)),

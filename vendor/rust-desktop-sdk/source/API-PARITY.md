@@ -1,5 +1,24 @@
 # C and Rust SDK API parity
 
+## Automatic inspection transport, 2026-12-18
+
+After a provisioned inspection attach, call
+`Namespace::open_inspection_snapshot` or `sophia_ns_inspection_open`
+once on a worker. Both borrow the pinned directory, quiescent stream
+and its sole root fid for up to three seconds. They return a read-only
+snapshot fid on the same connection. No transport flag is needed.
+Use `uses_control_ring` or `sophia_9p_local_active` to see the result.
+Rust owns the queues in the pipeline. In C keep the zero-initialized
+local object at a stable address and follow `sophia_9p_local.h` while
+it owns a wire. End it before closing the stream.
+
+Two fid slots suffice for the socket. A third permits discovery.
+Missing discovery and clean refusal preserve the open fid. Retire
+the connection on a setup error without replay. The directory tests
+cover a narrow budget, absent discovery, refusal, denial and timeout.
+The provision peer exercises the same opener with Session on either
+transport. The lower-level interfaces remain available for event loops.
+
 ## Shell journal revocation
 
 An `ESTALE` reply on `events` or `ack` ends that connection. Rust exposes
@@ -8,6 +27,19 @@ and retains the remote errno. Neither confirms the failed ACK or replays
 an uncertain submission. Object fetches retain their separate retry rules.
 The Rust journal tests also cover a final `Submitted` arriving in the same
 drain as the failed ACK and reject other journal errors as protocol failures.
+
+## Manual journal waits, 2026-12-16
+
+Rust `ShellConnection::wait_for_io` returns when its own dispatch
+retains a new head. Inspect `journal_event` before waiting again.
+An existing head can remain held while waiting for snapshot data.
+Only consumption permits the acknowledgement to advance.
+
+C `6083023` leaves the sleep to the caller. Check `sophia_ss_event`
+after driving the session and before sleeping. The Rust regression
+in `file_wire_journal.rs` covers the quiet socket and the second
+wait. C's `whole_request_and_retained_event` covers delivery and the
+acknowledgement boundary. The C driver has no internal sleep to fix.
 
 ## Local observer transport trial, 2026-12-16
 

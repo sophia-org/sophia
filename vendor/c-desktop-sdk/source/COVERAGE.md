@@ -1,5 +1,20 @@
 # Desktop SDK coverage
 
+## Automatic inspection snapshot opener, 2026-12-18
+
+`inspection_open_test` runs in `make check` on Linux against a forked
+fake host. It covers seven cases: a missing endpoint, a refused
+snapshot, a silent host held to the three-second bound, ENOENT at
+discovery, a Prepare decline, a side channel served by another process,
+and room for only two fids. A missing endpoint and the two-fid case
+never send discovery, and the two-fid case never connects a side
+channel. Discovery always follows the snapshot round trips. The
+mismatch ends the stream before discovery. Every case returns the
+descriptor count to its starting value. Argument refusals check that
+nothing is sent. A socket-only build runs the first three cases. The
+full ring switch needs Sophia's inspection fixture: build
+`build/provision_peer`.
+
 ## Local observer transport trial, 2026-12-16
 
 The discovery fixture finishes a split Walk reply with a four-byte

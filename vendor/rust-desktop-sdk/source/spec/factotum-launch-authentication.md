@@ -23,14 +23,14 @@ checkpoints; this document does not claim a live installation.
 | Supervised WM, lock, output, descriptor shell, bar, launcher and dock | Factotum-correlated afid plus current Session launch custody and namespace admission. Expected-peer acceptance remains an availability filter. |
 | Private Session–Factotum control and provisioned child relay | Session-owned channels with their own fixed views; neither is an anonymously accessible role endpoint. |
 | Live portal requester | The approved protocol-authority socketpair custody model, bound to an adopted connection and exact namespace pair. No protected-process or afid claim. |
-| Metadata broker and administrative control | Existing protected-broker and HostDomain admission on legacy transports. Their file migrations remain t314 and t254 respectively. |
+| Metadata broker and administrative control | The broker's 9P export retains protected-broker admission (t314). The administrative export retains HostDomain admission (t254). Sophia retired both legacy protocols in t255. |
 | X11 applications | Existing X authority admission; t317 does not replace it with afids. |
 
 The [portal contract](sophia-portal-files.md#admission-and-functionality)
 does not yet integrate an out-of-process protected requester. Its generic
 protected-peer export tests do not establish such a live owner. The
 [delivery plan](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md)
-retains these separate migrations and namespace composition. Authentication
+records the separate migrations and namespace composition. Authentication
 of the supervised roles does not imply that every Sophia transport uses afids.
 
 ```text

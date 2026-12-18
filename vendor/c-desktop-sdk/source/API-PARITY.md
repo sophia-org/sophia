@@ -1,5 +1,36 @@
 # C and Rust SDK API parity
 
+## Automatic inspection snapshot opener, 2026-12-18
+
+C `sophia_ns_inspection_open` corresponds to Rust
+`open_inspection_snapshot`. Both are blocking calls for a provisioned
+inspection stream that launch authentication has just made ready. The
+attached root must be the only fid, with no tag outstanding. Room for
+one more fid opens the snapshot. Each call borrows the pinned directory,
+the client and the root. C also takes a zeroed `sophia_9p_local` at a
+stable address. Each returns the open read-only `snapshot` fid. There is
+no transport flag.
+
+Where the build can switch, the opener opens the inspection side
+channel itself. It then walks and opens `snapshot` on the socket, so the
+host has accepted the channel before discovery. Then it starts the
+switch and drives it to completion. The whole call is bounded at three
+seconds of `CLOCK_MONOTONIC`, including the switch's own two-second
+deadline. Several cases keep the socket and skip the side channel:
+a missing endpoint, an unsupported build, and no room for a third fid
+for discovery. A clean refusal during discovery or Prepare also keeps
+the socket, after the switch declines. The same-peer check stays
+terminal on a mismatch. Retire the connection on any setup failure.
+Nothing is replayed.
+
+On success, C reports the path through `sophia_9p_local_active`. While
+`local->wire` is set, drive and end it as described below. Otherwise
+drive the client directly. The low-level entry points are unchanged.
+The provision peer now selects through the opener and logs the path it
+selected. Rust revision `3eda0be854` has the corresponding opener.
+Both provision peers exercised the inspection export on rings and on
+a fresh socket-only Session. Neither change affects panel v1.
+
 ## Local observer transport trial, 2026-12-16
 
 The C setup driver can send the next discovery, barrier or confirmation

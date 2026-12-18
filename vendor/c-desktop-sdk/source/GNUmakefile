@@ -87,7 +87,7 @@ FILE_TESTS += portal_requester_transfer_test
 FILE_TESTS += portal_requester_upload_test
 ifeq ($(shell uname -s),Linux)
 FILE_TESTS += descriptor_kernel_test descriptor_lifecycle_test descriptor_custody_test
-FILE_TESTS += local_transport_test
+FILE_TESTS += local_transport_test inspection_open_test
 $(BUILD)/desktop_connection_test: WRAPS = -Wl,--wrap=getsockopt
 endif
 $(BUILD)/shell_image_test: LDLIBS += -pthread

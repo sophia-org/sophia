@@ -1,15 +1,14 @@
-tree 0cd46bf2cc60d518793ebd35129e931302a3bc66
-parent 3b330d00a159377e473fcd4a24fadb66d57e5519
-parent 613abd0035fcb011b77d84a2ccb8cf70be758315
-author Mason Green <mason@greenm01.net> 1797558281 -0500
-committer Mason Green <mason@greenm01.net> 1797558281 -0500
+tree 9e3dda534ae942b760fe72f6410cf643da697a28
+parent 3c0d31c8fba5a6717cbba02c2aefea7252923161
+author Mason Green <mason@greenm01.net> 1797608159 -0500
+committer Mason Green <mason@greenm01.net> 1797608222 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaySQCRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKkOQD9HFf/gwhfkwilN6p3iMNi
- NB1+8pSeTIGliqv6+QAoi1kBAN2dLSZQfxSMGe+yEcLXEJvY51LLeOGRXiW5ZzMM
- lDAJ
- =mGbn
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayVTHhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLAIAEA9LkgM8zmApKuAhonLL5u
+ KPeivi/5Nsocnv+xPhs1i4YBAJf7nEOaVOtyKBpl2R2SWx3mvIWIPNmN62LEmpdO
+ JXMB
+ =4T+Y
  -----END PGP SIGNATURE-----
 
-Keep the transport pin aligned with the shell contract (t100)
+Select the local transport when opening a provisioned inspection snapshot (t351)

@@ -56,7 +56,6 @@ int main(void) {
   struct sophia_9p_client role, relay;
   struct sophia_9p_handle tag;
   uint32_t fid;
-  const char *file = "snapshot";
   size_t n = sophia_9p_storage_bytes(65536, 2);
   void *a = malloc(n), *b = malloc(n);
   int root = sophia_ns_open(getenv(SOPHIA_NS_DIRECTORY_ENV), &names);
@@ -93,17 +92,10 @@ int main(void) {
     assert(now() < deadline && poll(f, 2, 10) >= 0);
     assert(!sophia_la_service(&auth, now(), 65536));
   }
-  int side = sophia_ns_inspection_channel(directory, fd);
-  assert(side >= 0 || errno == ENOENT);
-  assert(!sophia_9p_walk(&role, sophia_la_root(&auth), &file, 1, &tag, &fid) &&
-         answer(&role, 111));
-  assert(!sophia_9p_lopen(&role, fid, 0, &tag) && answer(&role, 13));
-  if (side >= 0) {
-    assert(!sophia_9p_local_begin(&local, &role, sophia_la_root(&auth), side, now()));
-    while (local.deadline) assert(!step(&role, local.deadline));
-    assert(sophia_9p_local_active(&local));
-    fprintf(stderr, "C provisioned observer selected ring\n");
-  } else fprintf(stderr, "C provisioned observer selected socket\n");
+  assert(!sophia_ns_inspection_open(directory, &role, sophia_la_root(&auth),
+                                    &local, &fid));
+  fprintf(stderr, "C provisioned observer selected %s\n",
+          sophia_9p_local_active(&local) ? "ring" : "socket");
   assert(!sophia_9p_read(&role, fid, 0, 65000, &tag) && answer(&role, 117));
   assert(!sophia_ns_provision_borrowed(root, 0, SOPHIA_NS_REVOKE, NULL, grant,
                                        &r));
