@@ -9,6 +9,9 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+An output can now [queue its next frame request](#standing-demands-december-17)
+while it holds a permit. Other outputs with room can proceed.
+
 Session now accounts for [late presentations](#late-presentation-after-revocation-december-17)
 on disconnected grants before backend shutdown.
 
@@ -37,6 +40,53 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Standing demands, December 17
+
+The [shell contract](../../sophia-shell-files.md#native-launcher-lifecycle-and-clocks-normative)
+allows one standing demand alongside one permit or unfinished candidate
+per output. At `0ed76ab57`, a panel holding a permit on the left
+requested withdrawal there and a new frame on the right. Session tried
+to grant a second left permit. The store refused it as stale and Session
+revoked the panel before the right output could proceed.
+
+The candidate store now selects only outputs with room for a permit.
+Withdrawal keeps priority among those outputs. Requests wait when the
+grant has no open slots. Each keeps its reserved reply. Losing the
+output or allocation cancels a waiting demand with permit ID zero.
+The wire format, SDKs and checks on client identities are unchanged.
+
+The [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/scale.rs)
+observed a permit on the right, the exact cancellation of the first
+left permit and then a permit for the waiting withdrawal. Removing the
+right display and releasing the left allocation cancelled the respective
+queued requests. The [store test](../../../crates/sophia-runtime/tests/shell_content_candidates.rs)
+covers an unfinished candidate, three outputs sharing two slots, expiry
+and resumption. On crunch, `~/.local/state/t331/t100-startup-UoliHfEo/`
+contains the original revocation in `demand-before.log`, the intermediate
+failure to cancel in `removed-before.log` and the repair in `target.log`.
+
+Before this change, twelve software KVM boots on the release binary
+from `1a51cd1bc` kept grant 1 through the launcher action. Session
+and the panel agreed on 68 presentations across the two outputs.
+The startup check rejected the old run 06. QMP ended each new guest
+after startup, before unplug monitoring, so the full unplug harness
+correctly returned 1 each time. See `summary` and `startup-validation.log`.
+Run 06 did not record the failed operation. Its cause remains unknown.
+
+At `073db7942` the complete software guest run passed startup,
+monitor loss and return under lock, resumed input and clean shutdown.
+All 20 panel presentations matched. The panel still timed out under
+lock and resumed on a fresh grant after unlock. All five locked
+samples were black. No old launcher bindings or pixels survived unlock.
+See `final/presentation.log` and `final/verification.jsonl`.
+
+The default workspace run passed 6,433 tests with 113 ignored.
+The all-feature Session library and runtime suites, strict workspace
+Clippy, layout, formatting, offline metadata, four independent C
+conformance tests and two Go oracle checks passed. The 9P regression
+supplies the authentication verdict and uses a simulated backend.
+Physical acceptance remains open.
 
 ## Stale panel feedback, December 17
 
