@@ -27,6 +27,10 @@ pub struct LibdrmNativePrimaryPlaneResourceCleanup {
 
 #[cfg(feature = "libdrm-events")]
 impl LibdrmNativePrimaryPlaneResourceCleanup {
+    pub(crate) fn pending_framebuffer(&self) -> Option<u32> {
+        self.framebuffer.map(u32::from)
+    }
+
     pub const fn from_bundle(resources: LibdrmNativePrimaryPlaneResourceBundle) -> Self {
         Self {
             #[cfg(feature = "experimental-sustained-panel")]

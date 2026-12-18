@@ -86,6 +86,24 @@ pub struct LiveRenderedPrimaryPlaneScanoutCleanupResult<Owner> {
 }
 
 #[cfg(feature = "libdrm-events")]
+pub(super) fn retire_persistent_submission<D, Owner>(
+    device: &D,
+    submission: LiveRenderedPrimaryPlaneScanoutSubmission<Owner>,
+) -> LiveRenderedPrimaryPlaneScanoutCleanupResult<Owner>
+where
+    D: LibdrmNativePrimaryPlaneResourceDevice,
+{
+    let cleanup = LiveRenderedPrimaryPlaneScanoutCleanup {
+        scanout_buffer: submission.scanout_buffer,
+        correlation: submission.correlation,
+        primary_plane: LibdrmNativePrimaryPlaneResourceCleanup::from_bundle(
+            submission.primary_plane.resources,
+        ),
+    };
+    cleanup_rendered_scanout(device, cleanup, false)
+}
+
+#[cfg(feature = "libdrm-events")]
 pub fn retry_rendered_primary_plane_scanout_cleanup<D, Owner>(
     device: &D,
     cleanup: LiveRenderedPrimaryPlaneScanoutCleanup<Owner>,
@@ -93,18 +111,50 @@ pub fn retry_rendered_primary_plane_scanout_cleanup<D, Owner>(
 where
     D: LibdrmNativePrimaryPlaneResourceDevice,
 {
+    cleanup_rendered_scanout(device, cleanup, true)
+}
+
+#[cfg(feature = "libdrm-events")]
+fn cleanup_rendered_scanout<D: LibdrmNativePrimaryPlaneResourceDevice, Owner>(
+    device: &D,
+    cleanup: LiveRenderedPrimaryPlaneScanoutCleanup<Owner>,
+    retry: bool,
+) -> LiveRenderedPrimaryPlaneScanoutCleanupResult<Owner> {
+    let correlation = cleanup.correlation;
     let owner = cleanup.scanout_buffer;
     let report = cleanup.primary_plane.retry(device);
-    let cleanup = report
+    let remaining = report
         .cleanup
         .map(|primary_plane| LiveRenderedPrimaryPlaneScanoutCleanup {
             scanout_buffer: owner,
-            correlation: cleanup.correlation,
+            correlation,
             primary_plane,
         });
 
+    if let Some(id) = correlation.and_then(|c| c.native) {
+        // Borrowed buffers and retries after successful RmFB have no handle to remove.
+        let fb = cleanup.primary_plane.pending_framebuffer();
+        let rmfb = if fb.is_none() {
+            "skipped"
+        } else if report
+            .cleanup
+            .and_then(|c| c.pending_framebuffer())
+            .is_some()
+        {
+            "failed"
+        } else {
+            "removed"
+        };
+        tracing::debug!(
+            target: "sophia_retirement",
+            "sophia_scanout_retirement schema=1 output={} head={} target_generation={} native_owner={} native_frame={} retry={retry} framebuffer={} rmfb={rmfb} destroy={:?} released={}",
+            id.output().raw(), id.head().raw(), id.target_generation(), id.owner(), id.frame(),
+            fb.unwrap_or(0), report.status, remaining.is_none(),
+        );
+    }
+
     LiveRenderedPrimaryPlaneScanoutCleanupResult {
         destroy: report.status,
-        cleanup,
+        cleanup: remaining,
     }
 }

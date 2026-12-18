@@ -58,6 +58,7 @@ fn submission(
 #[derive(Default)]
 struct Device {
     fail: Cell<bool>,
+    fail_blob_once: Cell<bool>,
     destroyed: RefCell<Vec<u32>>,
 }
 impl LibdrmNativePrimaryPlaneResourceDevice for Device {
@@ -100,8 +101,12 @@ impl LibdrmNativePrimaryPlaneResourceDevice for Device {
         self.destroyed.borrow_mut().push(fb.into());
         Ok(())
     }
-    fn destroy_mode_blob(&self, _: u64) -> io::Result<()> {
-        unreachable!()
+    fn destroy_mode_blob(&self, blob: u64) -> io::Result<()> {
+        assert_eq!(blob, 23);
+        if self.fail_blob_once.replace(false) {
+            return Err(io::Error::from_raw_os_error(16));
+        }
+        Ok(())
     }
 }
 
@@ -160,6 +165,116 @@ fn capture_is_unavailable_until_matching_native_presentation_and_dies_with_custo
     assert!(custody.capture_for(replacement).is_none());
     custody.retire_displayed(&device).unwrap();
     assert!(custody.capture_for(identity).is_none());
+}
+
+#[test]
+#[ignore = "runs with its own tracing subscriber in the retirement trace test"]
+fn retirement_trace_child() {
+    sophia_runtime::init_tracing(sophia_runtime::TraceLevel::Info).unwrap();
+    let pool = Rc::new(RefCell::new(LiveRendererFrameSlotPool::new()));
+    let device = Device::default();
+    let owner = crate::NativeFrameOwner::new();
+    let frame = |number| {
+        let id = owner.frame(
+            sophia_protocol::OutputId::from_raw(7),
+            sophia_engine::RenderHeadId::from_raw(17),
+            3,
+            number,
+        );
+        let mut payload = submission(&pool, u32::try_from(number).unwrap() + 100);
+        payload.correlation = Some(crate::LiveRendererFrameCorrelation {
+            native: Some(id),
+            request: None,
+            trace: None,
+            direct_scanout: None,
+        });
+        (id, payload)
+    };
+    let (_, first) = frame(41);
+    let (new, mut second) = frame(42);
+    second.primary_plane.resources.mode_blob = Some(23);
+    let mut custody = PersistentScanoutCustody::default();
+    custody.adopt_displayed(first).unwrap();
+    custody.accept_submission(second).unwrap();
+    assert!(matches!(
+        custody.present(&device, &callback(3), Some(new)),
+        PersistentFlipOutcome::Waiting
+    ));
+    device.fail.set(true);
+    assert!(matches!(
+        custody.present(&device, &callback(4), Some(new)),
+        PersistentFlipOutcome::Presented { .. }
+    ));
+    assert!(custody.cleanup_pending());
+    device.fail.set(false);
+    assert!(custody.retry_cleanup(&device).unwrap().released);
+    device.fail_blob_once.set(true);
+    let cleanup = custody.retire_replaced_displayed(&device).unwrap().unwrap();
+    assert!(
+        crate::retry_rendered_primary_plane_scanout_cleanup(&device, cleanup)
+            .cleanup
+            .is_none()
+    );
+    #[cfg(feature = "experimental-sustained-panel")]
+    {
+        let (_, mut borrowed) = frame(43);
+        borrowed.primary_plane.resources.borrowed = true;
+        custody.adopt_displayed(borrowed).unwrap();
+        custody.retire_displayed(&device).unwrap();
+    }
+    assert_eq!(*device.destroyed.borrow(), [141, 142]);
+}
+
+#[test]
+fn retirement_trace_keeps_failed_removal_separate_from_flip_and_retry() {
+    let run = |filter| {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--nocapture", "retirement_trace_child"])
+            .env("RUST_LOG", filter)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8(child.stdout).unwrap();
+        assert!(
+            child.status.success() && log.contains("1 passed"),
+            "{log} {:?}",
+            child.stderr
+        );
+        log
+    };
+    assert!(!run("info").contains("sophia_scanout_"));
+    let log = run("info,sophia_retirement=debug");
+    let rows: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("sophia_scanout_"))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        5 + usize::from(cfg!(feature = "experimental-sustained-panel")),
+        "{log}"
+    );
+    let owner = rows[0]
+        .split_once("native_owner=")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    assert!(rows[0].ends_with(&format!("target_generation=3 native_owner={owner} native_frame=41 next_output=7 next_head=17 next_target_generation=3 next_owner={owner} next_frame=42 serial=4 serial_present=true")));
+    assert!(rows[1].ends_with("native_frame=41 retry=false framebuffer=141 rmfb=failed destroy=FramebufferDestroyFailed released=false"));
+    assert!(rows[2].ends_with(
+        "native_frame=41 retry=true framebuffer=141 rmfb=removed destroy=Destroyed released=true"
+    ));
+    assert!(rows[3].ends_with(
+        "native_frame=42 retry=false framebuffer=142 rmfb=removed destroy=ModeBlobDestroyFailed released=false"
+    ));
+    assert!(rows[4].ends_with(
+        "native_frame=42 retry=true framebuffer=0 rmfb=skipped destroy=Destroyed released=true"
+    ));
+    #[cfg(feature = "experimental-sustained-panel")]
+    assert!(rows[5].ends_with(
+        "native_frame=43 retry=false framebuffer=0 rmfb=skipped destroy=Destroyed released=true"
+    ));
 }
 
 #[test]

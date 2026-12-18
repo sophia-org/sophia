@@ -169,19 +169,7 @@ impl PersistentScanoutCustody {
         let Some(submission) = self.displayed.take() else {
             return Ok(None);
         };
-        let LiveRenderedPrimaryPlaneScanoutSubmission {
-            scanout_buffer,
-            correlation,
-            primary_plane,
-            ..
-        } = submission;
-        Ok(primary_plane.retire(device).cleanup.map(|primary_plane| {
-            LiveRenderedPrimaryPlaneScanoutCleanup {
-                scanout_buffer,
-                correlation,
-                primary_plane,
-            }
-        }))
+        Ok(super::retire_persistent_submission(device, submission).cleanup)
     }
 
     pub(crate) fn can_retire_displayed(&self) -> bool {
@@ -238,6 +226,15 @@ impl PersistentScanoutCustody {
             panel.readback("presented");
         }
         let previous_cleanup = self.displayed.replace(submission).map(|previous| {
+            if let (Some(old), Some(new)) = (previous.correlation().and_then(|c| c.native), expected) {
+                tracing::debug!(
+                    target: "sophia_retirement",
+                    "sophia_scanout_replacement schema=1 output={} head={} target_generation={} native_owner={} native_frame={} next_output={} next_head={} next_target_generation={} next_owner={} next_frame={} serial={} serial_present={}",
+                    old.output().raw(), old.head().raw(), old.target_generation(), old.owner(), old.frame(),
+                    new.output().raw(), new.head().raw(), new.target_generation(), new.owner(), new.frame(),
+                    callback.event.frame_serial.unwrap_or(0), callback.event.frame_serial.is_some(),
+                );
+            }
             self.retiring[slot] = Some(Retiring::Submission(previous));
             self.retry_slot(device, slot)
         });
@@ -363,38 +360,22 @@ impl PersistentScanoutCustody {
     ) -> ScanoutCleanupOutcome {
         // Failed attempts advance too: one stuck framebuffer cannot starve a sibling owner.
         self.cleanup_cursor = (slot + 1) % CLEANUP_CAPACITY;
-        let (correlation, destroy, cleanup) =
-            match self.retiring[slot].take().expect("owned cleanup") {
-                Retiring::Reserved => unreachable!("submitted frame owns its cleanup reservation"),
-                Retiring::Submission(submission) => {
-                    let LiveRenderedPrimaryPlaneScanoutSubmission {
-                        scanout_buffer,
-                        correlation,
-                        primary_plane,
-                        ..
-                    } = submission;
-                    let result = primary_plane.retire(device);
-                    let cleanup = result.cleanup.map(|primary_plane| {
-                        LiveRenderedPrimaryPlaneScanoutCleanup {
-                            scanout_buffer,
-                            correlation,
-                            primary_plane,
-                        }
-                    });
-                    (correlation, result.status, cleanup)
-                }
-                Retiring::Cleanup(cleanup) => {
-                    let correlation = cleanup.correlation();
-                    let result =
-                        crate::retry_rendered_primary_plane_scanout_cleanup(device, cleanup);
-                    (correlation, result.destroy, result.cleanup)
-                }
-            };
-        let released = cleanup.is_none();
-        self.retiring[slot] = cleanup.map(Retiring::Cleanup);
+        let (correlation, result) = match self.retiring[slot].take().expect("owned cleanup") {
+            Retiring::Reserved => unreachable!("submitted frame owns its cleanup reservation"),
+            Retiring::Submission(submission) => (
+                submission.correlation(),
+                super::retire_persistent_submission(device, submission),
+            ),
+            Retiring::Cleanup(cleanup) => (
+                cleanup.correlation(),
+                crate::retry_rendered_primary_plane_scanout_cleanup(device, cleanup),
+            ),
+        };
+        let released = result.cleanup.is_none();
+        self.retiring[slot] = result.cleanup.map(Retiring::Cleanup);
         ScanoutCleanupOutcome {
             correlation,
-            destroy,
+            destroy: result.destroy,
             released,
         }
     }
