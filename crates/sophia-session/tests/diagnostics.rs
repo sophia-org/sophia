@@ -900,6 +900,29 @@ fn allocation_shutdown_capture_preserves_bounded_disposition_and_reason() {
 }
 
 #[test]
+fn component_gpu_binding_keeps_the_host_observation_without_process_ids() {
+    let binding = "sophia_shell_component_gpu_domain schema=1 status=bound protected=true slot=2 connection_epoch=7 content_grant_epoch=8 observation_id=0123456789abcdef0123456789abcdef grant_epoch=7 device_major=226 device_minor=129";
+    assert_eq!(
+        reduced_record(&format!(
+            "{binding} peer_pid=42 supervisor_pid=41 path=/private"
+        )),
+        Some(binding.into())
+    );
+    for invalid in [
+        "observation_id=0123456789abcdef0123456789abcde",
+        "observation_id=0123456789abcdef0123456789abcdef0",
+        "observation_id=0123456789abcdef0123456789ABCDEG",
+        "status=negotiated protected=private slot=3",
+        "grant_epoch=18446744073709551616 device_minor=4294967296",
+    ] {
+        assert_eq!(
+            reduced_record(&format!("sophia_shell_component_gpu_domain {invalid}")),
+            Some("sophia_shell_component_gpu_domain".into())
+        );
+    }
+}
+
+#[test]
 fn independent_component_evidence_is_bounded_and_payload_free() {
     for record in [
         "sophia_shell_component schema=1 status=negotiated slot=0 role=bar connection_epoch=1 content_grant_epoch=1 revision=6 gpu_mode=direct gpu_grant_epoch=1 device_major=226 device_minor=129",

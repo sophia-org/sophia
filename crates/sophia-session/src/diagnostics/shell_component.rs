@@ -3,6 +3,7 @@ pub(super) fn record(name: &str) -> bool {
     matches!(
         name,
         "sophia_shell_component"
+            | "sophia_shell_component_gpu_domain"
             | "sophia_shell_component_catalog"
             | "sophia_native_launcher"
             | "sophia_catalog_launch"
@@ -36,6 +37,18 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         return value == "1";
     }
     match (record, key) {
+        ("sophia_shell_component_gpu_domain", "status") => value == "bound",
+        ("sophia_shell_component_gpu_domain", "protected") => value == "true",
+        ("sophia_shell_component_gpu_domain", "observation_id") => {
+            value.len() == 32
+                && value
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        }
+        (
+            "sophia_shell_component_gpu_domain",
+            "grant_epoch" | "connection_epoch" | "content_grant_epoch",
+        ) => number(u64::MAX),
         ("sophia_catalog_placement", "status") => {
             matches!(value, "attributed" | "origin_unavailable" | "committed")
         }
@@ -88,7 +101,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
         ("sophia_shell_component", "active_capacity") => number(3),
         ("sophia_shell_component", "epoch_capacity") => number(16),
         ("sophia_shell_component", "endpoint_released") => matches!(value, "true" | "false"),
-        ("sophia_shell_component", "slot") => {
+        ("sophia_shell_component" | "sophia_shell_component_gpu_domain", "slot") => {
             number((sophia_config::MAX_SHELL_COMPONENTS - 1) as u64)
         }
         (
@@ -111,7 +124,10 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
             number(16)
         }
         ("sophia_shell_component", "revision") => number(u16::MAX.into()),
-        ("sophia_shell_component", "device_major" | "device_minor") => number(u32::MAX.into()),
+        (
+            "sophia_shell_component" | "sophia_shell_component_gpu_domain",
+            "device_major" | "device_minor",
+        ) => number(u32::MAX.into()),
         (
             "sophia_shell_component",
             "connection_epoch" | "content_grant_epoch" | "gpu_grant_epoch",
