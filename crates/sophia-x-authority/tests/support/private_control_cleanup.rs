@@ -140,6 +140,30 @@ fn drive_control(service: &MaintainedService, turns: usize) {
     }
 }
 
+/// Drive at most `turns` steps, stopping once `settled` holds.
+///
+/// Only for a stable positive state that nothing after it depends on the
+/// remaining steps to disprove: a later absence check needs the whole window,
+/// so it keeps `drive_control`. `settled` must be a read that consumes nothing.
+fn drive_control_until(
+    service: &MaintainedService,
+    turns: usize,
+    goal: &str,
+    mut settled: impl FnMut() -> bool,
+) {
+    let mut last = None;
+    for _ in 0..turns {
+        if settled() {
+            return;
+        }
+        last = Some(super::final_custody_step(service));
+    }
+    assert!(
+        settled(),
+        "{goal}: not reached in {turns} maintenance steps; last step {last:?}"
+    );
+}
+
 #[test]
 fn actual_partial_configure_cleanup_uses_original_removal_and_returns_its_credit() {
     let (service, source, token, custody) = interrupted_configure();
@@ -162,7 +186,9 @@ fn actual_partial_configure_cleanup_uses_original_removal_and_returns_its_credit
             .is_empty()
     );
     assert!(service.acks.try_recv().is_err());
-    drive_control(&service, 50);
+    drive_control_until(&service, 50, "every credit returned", || {
+        service.owner.store.reserved() == Some(0)
+    });
     assert_eq!(service.owner.store.reserved(), Some(0));
     drop(custody);
     service.finish();
@@ -184,7 +210,14 @@ fn partial_configure_withheld_source_removal_keeps_original_record_and_credit() 
     assert!(service.owner.store.reserved().unwrap() > 0);
     assert_eq!(service.owner.custodies_kept(), 1);
     source.teardown.lock().unwrap().removed = Some(actual);
-    drive_control(&service, 800);
+    drive_control_until(&service, 800, "the original record retired", || {
+        service
+            .registry
+            .control_completion()
+            .unwrap()
+            .state_of(token)
+            == ControlRecordState::Retired
+    });
     assert_eq!(
         service
             .registry
@@ -218,7 +251,9 @@ fn partial_configure_foreign_source_cannot_retire_an_identically_numbered_operat
     drive_control(&first, 400);
     assert_eq!(completion.state_of(token), ControlRecordState::Outstanding);
     execution.lock().unwrap().source = original;
-    drive_control(&first, 800);
+    drive_control_until(&first, 800, "the original record retired", || {
+        completion.state_of(token) == ControlRecordState::Retired
+    });
     assert_eq!(completion.state_of(token), ControlRecordState::Retired);
     first.finish();
     foreign.finish();
@@ -239,7 +274,14 @@ fn partial_configure_missing_teardown_publication_keeps_native_removal_separate(
     );
     assert!(source.teardown.lock().unwrap().removed.is_some());
     source.teardown.lock().unwrap().finished = true;
-    drive_control(&service, 800);
+    drive_control_until(&service, 800, "the original record retired", || {
+        service
+            .registry
+            .control_completion()
+            .unwrap()
+            .state_of(token)
+            == ControlRecordState::Retired
+    });
     assert_eq!(
         service
             .registry
@@ -282,7 +324,14 @@ fn partial_configure_replacement_removal_receipt_cannot_answer_original_source()
         .unwrap()
         .endpoint
         .registration = actual_registration;
-    drive_control(&service, 800);
+    drive_control_until(&service, 800, "the original record retired", || {
+        service
+            .registry
+            .control_completion()
+            .unwrap()
+            .state_of(token)
+            == ControlRecordState::Retired
+    });
     assert_eq!(
         service
             .registry

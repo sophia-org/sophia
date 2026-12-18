@@ -293,6 +293,57 @@ will fail at the recorded rate, but in milliseconds and by name.
 
       B2, D, E and the other files listed above stay open.
 
+      **The rest of the row, 2026-12-18.**
+
+      Files the row named:
+      - `tests/connection_wait.rs` has no wall-clock wait. Its 50 ms
+        deadline is the behaviour under test (`Deadline`, one poll round).
+        The positive `woke()` calls follow a wake that was written
+        synchronously, and the negative one is an absence check. Its 5 s
+        deadlines back wakes that already happened, or the deliberate
+        120 ms half-close wake, whose two poll rounds load cannot change.
+      - `m3_acceptance_c.rs` has four real cross-thread waits on the
+        service runner, each bounded at 5 s, and each already failing at
+        once on a dropped sender. Their bounds are unchanged; their failures
+        now say whether nothing arrived or the sender went first.
+      - The desktop comparison `workload.rs` was deleted in `2d69924a9`.
+      - The xterm command (`sophia-cli` `x_authority/xterm.rs`) and the
+        shell launcher (most likely Session's `metadata_shell/launcher.rs`
+        or its execution tests; the survey recorded no path) are production
+        code, outside this test-only work, and stay open.
+
+      The fixed-step class is wider than its named test. The private tests
+      hold 61 `for _ in 0..N` loops, which sort into four kinds:
+      - **Polls that sleep or yield and stop early.** These are already
+        attempt-capped waits.
+      - **Synchronous runner pumps of 2 to 16 steps on the test's own
+        thread.** These are not waits. The named
+        `state_only_frozen_release_...` belongs here. Pinning its unasserted
+        steps would record scheduling, not a specified invariant, so it is
+        left alone.
+      - **Maintained-service pumps followed by an absence check.** About 14
+        of these assert `Outstanding` or `!completed` after N steps. The N
+        is the window under test.
+      - **Maintained-service pumps followed by a positive state.** Each
+        `final_custody_step` asks the maintenance thread for a step, waits
+        up to 3 s for its reply, and sleeps 17 ms when it yielded. So a
+        pump of N steps is a hidden clock, and it always spends all N.
+
+      Most of the positive pumps also end in a proof that nothing more
+      arrived, such as `acks.try_recv().is_err()`, which needs the whole
+      window. Those stay as they are: cleanup `:149`, effect groups `:280`
+      and `:419`, control peers `:122`, and control protocol `:271`/`:278`.
+
+      Five `private_control_cleanup.rs` sites assert only a stable positive
+      state: a retired record, or credits back to zero. They now use
+      `drive_control_until`, which:
+      - keeps the same N;
+      - stops once that state holds, read without consuming anything;
+      - fails with the goal and the last `ObservedStep`.
+
+      The 3 s step reply and the 3 s `finish` and `Drop` waits keep their
+      bounds.
+
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 
 ## Connections

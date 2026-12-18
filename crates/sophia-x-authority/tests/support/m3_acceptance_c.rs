@@ -122,10 +122,24 @@ fn receipt_for(
                 other.delivery
             ),
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                panic!("the delivery channel closed before a receipt for delivery {delivery}")
+            }
         }
     }
-    panic!("the actual writer published a receipt for delivery {delivery}");
+    panic!("no receipt for delivery {delivery} within 5 s");
+}
+
+/// One value from the service's runner thread, within the existing 5 s.
+///
+/// Fails naming which way it failed: nothing within the bound, or a sender
+/// dropped first, which `recv_timeout` reports at once.
+fn answered<T>(goal: &str, from: &Receiver<T>) -> T {
+    from.recv_timeout(Duration::from_secs(5))
+        .unwrap_or_else(|error| match error {
+            RecvTimeoutError::Timeout => panic!("{goal}: nothing arrived within 5 s"),
+            RecvTimeoutError::Disconnected => panic!("{goal}: its sender was dropped first"),
+        })
 }
 
 /// One real press and release through a leased producer.
@@ -547,9 +561,7 @@ fn c_capacity() {
                 queued_after,
                 in_turn,
                 current,
-            ) = reported
-                .recv_timeout(Duration::from_secs(5))
-                .expect("the actual step and turn reported");
+            ) = answered("the actual step and turn report", &reported);
             let stepped = stepped.expect("the production step decided its item");
 
             // THE DISCRIMINATOR, and it is a state that actually existed: one
@@ -963,9 +975,7 @@ fn admission_of(service: &LifecycleService) -> Arc<SharedAdmission> {
                 .expect("the case is waiting for this handle");
         }),
     );
-    taken
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the actual service's own admission")
+    answered("the actual service's own admission", &taken)
 }
 
 /// Poison one lock and nothing else, through a caught unwind.
@@ -1235,9 +1245,7 @@ fn c_exact_origin() {
                 found.send(refusal).expect("the case is waiting");
             }),
         );
-        taken
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the actual runner answered a foreign lease")
+        answered("the actual runner's answer to a foreign lease", &taken)
     };
     assert!(
         foreign_turn_refusal.contains("ForeignServiceOwner"),
