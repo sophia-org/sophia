@@ -27,6 +27,9 @@ prevents two grants claiming the last slot. The transport now
 [reuses a reply credit](#replacement-credit-december-18) on replacement.
 It also [waits for journal handoff](#grant-after-journal-handoff-december-18)
 when queued replies alone prevent a grant.
+The [output growth test](#permit-progress-under-pressure-december-18)
+now reaches 16 outputs on the original grant. Session leaves room for
+a ready permit and accepts cancellation at full capacity.
 Keep separate credits for late replies in the proposal. A
 [shared credit](#one-shared-rejection-december-18) delayed a valid
 candidate until expiry. The conservative 16-output case still
@@ -97,6 +100,90 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Permit progress under pressure, December 18
+
+Two private 9P tests in
+[the Session budget suite](../../../crates/sophia-session/tests/support/component_reconnect/budget.rs)
+reproduced two ways to lose a panel before any permit expired.
+
+* At `1784042e5`, 60 acknowledged images still owed release. Two
+  demands and the first grant filled the 64 records. Even after the
+  grant entered the journal, its two future replies left only one
+  credit free. Session tried to issue the next permit and revoked
+  the connection. In `53ce830dc` the selector waits while an earlier
+  permit, assembly, pending frame or submission can settle. Cancelling
+  permit 1 lets Session issue permit 2 to the other output. The
+  [runtime test](../../../crates/sophia-runtime/tests/support/shell_control_budget.rs)
+  also checks expiry with a full journal and limits in records or
+  bytes. A direct attempt without room still fails. Two standing
+  demands and three credits still produce a hard refusal.
+* With 47 images held across growth from one output to 16, taking all
+  16 demands left only one credit and no frame in flight. The first
+  repair still revoked the connection. With 46 images it advanced.
+  In `ca988deeb` the [demand reader](../../../crates/sophia-runtime/src/shell_transport/content_candidates.rs)
+  leaves the last new request on the wire when taking it would prevent
+  a ready grant. After handoff the final demand can stand alongside
+  permit 1. All 64 credits are then occupied. The peer replaces
+  demand 16 with withdrawal 17 and cancels permit 1. Both operations
+  use credit already held. The peer reads the cancellation before
+  permit 2 for withdrawal 17. Fourteen demands and all 47 images remain.
+
+The three pressure cases passed 20 consecutive runs. The fixture uses
+one-pixel sealed images and logical outputs. Both SDKs continue to
+send and receive the same records. The changes affect when Session
+takes a request or issues a grant. They grant no extra time to a
+late candidate and add no queue space. There is no evidence that
+these capacity failures caused startup run 06.
+
+### A limit for the proposed expiry change
+
+The proposed saved IDs keep credit after the timeout reaches the
+journal. The current revision frees that credit. Consider a component
+with 31 persistent obligations and 15 saved IDs. Sixteen demands
+bring its total to 62. Grant the output without a saved ID first.
+After handoff, one more demand for that output fits alongside its
+permit. Let the permit expire unused. After the timeout drains, 16
+saved IDs and 16 demands still occupy 32 credits. Together with the
+original 31 that leaves one free, with no earlier frame to settle.
+
+In the count model, 30 persistent obligations leave two credits free
+after settlement for every output count up to 16. Count outstanding
+releases across attachment changes. Sizing for one output at startup
+would allow 60 persistent obligations and could strand a later output.
+This bound assumes the journal drains and outstanding frames settle.
+It says nothing about their deadlines or a stalled renderer. The
+earlier 65-record estimate concerns granting during overlap.
+
+On crunch, `~/.local/state/t331/t100-capacity-tWLnWeYt/` holds the
+before and after logs, `sixteen.rs`, the count model `growth.py` and
+the software guest evidence. The model checks 85,272 combinations of
+counts. Its saved IDs are hypothetical. The Session tests use existing
+revisions and exercise no new protocol.
+
+### Startup and shutdown on the release build
+
+Four software KVM boots of `ca988deeb` (SHA-256 prefix `fb55cf799351`)
+kept panel grant 1 on both outputs and committed launcher action 176.
+The ages of permits 3 and 4 at Begin ranged from 0 to 19 ms. These
+boots stopped after startup. None delayed Session deliberately.
+
+Two longer runs on the same binary completed monitor removal,
+return and shutdown. Both showed clock changes on each active
+output. Only the second passed the full receipt check.
+
+* In `final/clock/01-guest.log` lines 659–665, Session bound
+  candidate 68 on output 2 of grant 3. The kernel completed native
+  frame 76 and Session removed framebuffer 42 before reporting a
+  drained suspend. Neither Session nor the panel reported a
+  presentation for 68. The other 86 bindings matched. Quiescence
+  and cleanup passed. A kernel completion during shutdown does
+  not establish delivery of a presentation receipt.
+* In `final/clock/02-guest.log`, all 85 bindings matched. There were
+  80 retirements on replacement, three on topology changes and two
+  at shutdown. The unchanged checker rejected 69 altered or mismatched
+  inputs. Both runs used software rendering with panel GPU access
+  denied. The first run remains incomplete.
 
 ## Acceptance review, December 18
 

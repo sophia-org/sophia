@@ -118,10 +118,19 @@ for each role, including output transitions, resource releases and
 input obligations. Decline negotiation if it cannot fit. Keep the
 current limits on existing revisions.
 
-The [current selector](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#grant-after-journal-handoff-december-18)
-already defers a grant when draining queued replies alone would let
-it fit. It still exposes saturation when outstanding promises prevent
-the grant even with an empty queue.
+The [current scheduler](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#permit-progress-under-pressure-december-18)
+already protects a ready grant from a new demand and can wait for
+earlier frame work or journal handoff. It still reports saturation
+when neither can help.
+
+Size the proposed reserve for the largest topology allowed during
+the grant. With 16 outputs, 16 saved IDs and 16 demands, at most 30
+other credits may remain tied up after settlement if one grant must
+fit within 64 records. Include releases owed to older attachments.
+Checking only at startup misses growth. A saved ID for an invalidated
+output must also stay gone if its unused permit expires later.
+Test both cases before admitting this revision. The bound after
+settlement does not guarantee progress during overlap.
 
 In the proposed revision, leave the demand pending when transient
 pressure prevents a grant. Check capacity before advancing the permit

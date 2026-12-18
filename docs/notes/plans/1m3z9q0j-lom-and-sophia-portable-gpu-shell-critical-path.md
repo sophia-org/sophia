@@ -418,6 +418,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [pressure regressions](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#permit-progress-under-pressure-december-18)
+cover cancellation at capacity and growth from one to 16 outputs.
+The proposed treatment of expired permits still needs separate admission.
+
 The [acceptance review](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#acceptance-review-december-18)
 links each transition to its evidence and remaining limits. A private
 9P regression now joins expiry, late presentation, output loss and
