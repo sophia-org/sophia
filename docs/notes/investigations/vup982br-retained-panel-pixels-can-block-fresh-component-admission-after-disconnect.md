@@ -9,13 +9,20 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[The reconnect test](#expiry-with-a-flip-outstanding-december-18) now
+follows an expired permit through output loss and return, a late
+presentation after reconnect and collection of the old
+grant. The [acceptance review](#acceptance-review-december-18)
+separates this evidence from the remaining hardware checks.
+
 [Pausing Session in the guest](#startup-recovery-december-18) reproduced
 run 06's failure sequence twice with an unmodified release build.
 The panel recovered on both outputs. Run 06 lacks the timestamps needed
 to confirm its cause. On a spontaneous recurrence, use the
 [permit trace](#permit-trace-december-18) to identify the first rejected
 Begin. Keep the strict startup check and physical multi-monitor
-acceptance open. Changes to stale-permit revocation belong to t262.
+acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
+leaves current revisions unchanged.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -82,6 +89,73 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Acceptance review, December 18
+
+The [t100 exit](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100)
+requires exact obligations across transitions. The following evidence
+covers complementary parts of the path.
+
+| Transition | Evidence | Remaining limit |
+| --- | --- | --- |
+| Startup and retry | [Pausing Session](#startup-recovery-december-18) reproduced the failure and the replacement grant presented on both heads. | The initial grant still fails in that case. Run 06 cannot establish permit age. |
+| Reconnect and retirement | [Expiry with a flip outstanding](#expiry-with-a-flip-outstanding-december-18) checks the undeliverable result, reservations and retained bytes through replacement. | Native completion is simulated. Physical accounting depends on [t097](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption). |
+| Topology and scale | [Attachment reuse](#returning-output-identity-december-17), [scale replacement](#scale-and-allocation-replacement-december-17) and [virtual head removal](#virtual-output-loss-december-17) cover stale identities and return. | Verify the same transitions with real scanout and retirement. |
+| Progress and input | [Independent output progress](#independent-output-progress-december-18) and [post-lock input](#idle-panel-input-after-unlock-december-17) cover delayed feedback and activation. | They cannot establish physical VT recovery or driver progress. |
+
+Before changing the wire, review the [expiry proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
+against the full journal and shared control budget. Recovery on the
+current revision still needs strict startup and hardware qualification.
+
+## Expiry with a flip outstanding, December 18
+
+The [Session regression](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
+`expired_permit_retires_only_its_grant_while_another_output_awaits_completion`
+uses the revision 13 SDK over private 9P with sealed images. Both outputs
+present. Output 1 submits a replacement. The peer transfers the next
+candidate for output 2 into file custody and the test supplies its exact
+permit deadline at intake.
+
+The owner returns Stale. The test passes that error to Session's
+`fail_service_at`. One submitted candidate remains after revocation.
+While the panel is disconnected, the Session service sees output 2
+disappear and return. Only output 1 retains a reservation.
+
+The replacement connects before output 1 completes its old flip.
+The next revocation pass settles that candidate without changing
+the remaining reservation. Neither old target can activate the
+successor. The two old images still cost eight bytes. The new grant
+reuses candidate numbers 1 and 2, replaces both reservations and
+leaves eight bytes charged with no retired epoch. The old key fails
+and the launcher stays live.
+
+Removing the production call to `settle_retired_presentations` left
+one candidate outstanding after the flip. The test supplies protection
+evidence, failure dispatch, topology, owner time and completion.
+The [guest runs](#startup-recovery-december-18) cover automatic
+failure dispatch.
+
+## Response capacity, December 18
+
+For the [proposed expiry rule](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md),
+I enumerated standing demands, unused live permits, saved expiry IDs
+and the number of queued replies on one through four outputs. A grant
+costs two additional records after removing the demand. With two
+outputs, each can hold a saved expiry ID and a new demand. Five
+records then leave just one free. Neither demand can advance even
+after the queue drains.
+
+For each output count N, the check found this stall at 2N + 1 records.
+At 2N + 2, every state with a standing demand, no live permits and an
+empty reply queue allowed at least one grant. The check collapses a
+successful candidate into two replies. It omits journal order, other
+control traffic, rendering, identity checks and scheduling. It sets a
+minimum for the proposal and makes no claim about current limits.
+
+On crunch, `~/.local/state/t331/t100-expiry-pgrpFqOR/` contains
+`budget.py`, `budget`, `late-mutant`, `late-clean`, `late-repeat`,
+`late-native`, `late-all`
+and `EVIDENCE.SHA256SUMS`.
 
 ## Startup recovery, December 18
 

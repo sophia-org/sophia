@@ -416,6 +416,11 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [acceptance review](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#acceptance-review-december-18)
+links each transition to its evidence and remaining limits. A private
+9P regression now joins expiry, late presentation, output loss and
+return, and replacement on both outputs.
+
 An [expired permit](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#startup-recovery-december-18)
 reproduced the startup failure twice on an unmodified Session build
 when the guest paused Session. The replacement panel presented on both

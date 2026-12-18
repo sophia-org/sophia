@@ -11,6 +11,7 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
+| [Late shell candidates](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md) | Proposed 2026-12-18 | Reject one candidate naming an exact unused expired permit under a future revision. Existing revisions still revoke the component. |
 | [Shell content capabilities](../decisions/6ndjwffd-content-capability-design-for-sophia_shell_v1.md) | Proposed 2026-09-12 | [Content surfaces](../../sophia-shell-files.md) have bounded grants and a candidate lifecycle. The accepted GPU decision below separates device permission from presentation. |
 | [Native frame transactions](../decisions/dwm37bn6-submit-native-frames-as-bounded-transactions-over-the-existing-shell-transport.md) | Proposed 2026-11-04 | [SFT](../../native-frame-transactions.md) is implemented for opt-in workloads. Measurements apply to the tested configuration. |
 | [Output file records](../decisions/vkkjmufd-use-native-records-for-the-separate-output-file-role.md) | Proposed | [Revision 1](../../sophia-output-files.md) serves native 9P records. The old output socket has been retired. |
