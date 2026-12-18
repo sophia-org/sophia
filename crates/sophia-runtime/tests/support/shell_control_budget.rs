@@ -363,6 +363,79 @@ fn all_store_credits_and_fifo_frames_share_one_capacity() {
 }
 
 #[test]
+fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
+    use crate::ContentStoreProfile::{Legacy, NativeLauncher, PersistentCatalog};
+
+    let catalog = SOPHIA_SHELL_CAPABILITY_APPLICATION_CATALOG
+        | SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT;
+    let dock = catalog
+        | SOPHIA_SHELL_CAPABILITY_PERSISTENT_CATALOG
+        | SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION;
+    let launcher = catalog | SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER;
+    for (records, bytes, profile, capabilities) in [
+        (5, 65536, Legacy, 0),
+        (64, 5 * 256, Legacy, 0),
+        (64, 5 * 256, PersistentCatalog, dock),
+        (64, 5 * 512, NativeLauncher, launcher),
+    ] {
+        let mut fixture = Fixture::new(records);
+        let t = &mut fixture.transport;
+        t.state.capabilities |= capabilities;
+        t.state
+            .content_limits
+            .as_mut()
+            .unwrap()
+            .reserved_control_queue_bytes = bytes;
+        let mut peer = Peer::attach(&mut t.state, Some(profile));
+        let grant = t.state.content_grant.unwrap();
+        let outputs = [1, 2].map(|id| ContentOutputId { id, generation: 1 });
+        let store = t
+            .content_epochs
+            .active_candidates_mut(t.state.store_grant)
+            .unwrap();
+        for output in outputs {
+            store
+                .demand(
+                    TransactionId::from_raw(output.id),
+                    ContentFrameDemand {
+                        grant,
+                        output,
+                        allocation: ContentAllocationId::default(),
+                        demand_id: output.id,
+                        reason: 1,
+                    },
+                    &outputs,
+                    &[],
+                )
+                .unwrap();
+        }
+        let (tx, first) = t.next_content_demand().unwrap();
+        t.grant_content_demand(tx, first.output, 1, 0).unwrap();
+        let record = t.state.output.front().unwrap().record.clone();
+        assert_eq!(Peer::fill_journal(&mut t.state, &record), 256);
+        assert!(!Peer::drain(&mut t.state));
+        let (tx, second) = t.next_content_demand().unwrap();
+        let before = t.content_accounting();
+        assert_eq!(before.response_records, 4);
+        assert!(matches!(
+            t.grant_content_demand(tx, second.output, 2, 0),
+            Err(ShellTransportError::ContentQueueSaturated)
+        ));
+        assert_eq!(t.content_accounting(), before);
+        assert_eq!(t.next_content_demand(), Some((tx, second.clone())));
+
+        // One acknowledgement lets the journal take the first grant.
+        peer.expect(&mut t.state, &record);
+        assert!(Peer::drain(&mut t.state));
+        t.grant_content_demand(tx, second.output, 2, 0).unwrap();
+        assert_eq!(t.next_content_demand(), None);
+        let after = t.content_accounting();
+        assert_eq!(after.epochs.permits, 2);
+        assert_eq!(after.response_records, 5);
+    }
+}
+
+#[test]
 fn byte_budget_can_exhaust_before_record_budget_and_bulk_cannot_spend_it() {
     let mut fixture = Fixture::new(64);
     let transport = &mut fixture.transport;
