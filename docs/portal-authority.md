@@ -223,9 +223,9 @@ In 35 more pairs with an optimized build, the socket and ring medians
 were 0.70 and 0.96 ms for 32 bytes, and 3.63 and 3.73 ms for 64 KiB.
 Sockets ran first in every pair. The fixture diff and logs, including
 `optbenchlog`, are in `~/.local/state/t331/t358-3eyI8skX/`.
-These are development checks.
-Keep the ordinary build on sockets pending SDK parity and release
-checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).
+These are development checks. See the
+[idle and journal checks](#idle-workers-and-pending-reads-december-18)
+for the two rollout decisions.
 
 ## Authenticated recipient transport trial, December 18
 
@@ -305,6 +305,59 @@ establish a performance advantage.
 Logs, peer hashes and the C fixture are in
 `~/.local/state/t331/t358-sdk-N6A2p7cn/`. These checks used isolated
 builds. The ordinary Session build still offers sockets for portals.
+
+## Idle workers and pending reads, December 18
+
+The private requester could wait until its deadline even though the
+owner had recorded the outcome. A 9P poll timeout alone does not retry
+a pending read. Since `68cc16fb9`, settlement or revocation tells the
+worker to retry readers through the shared server before it waits again.
+This also covers expiry during a ring admission check. The worker
+skips the flush when no outcome or revocation needs it.
+
+The [requester tests](../crates/sophia-portal/tests/support/portal_journal.rs)
+withhold the decision ACK and fill the journal by record count or by
+bytes. On each transport, a second submission gets `EAGAIN`. The first
+grant expires before or after the reader arms its wait. Its reserved
+outcome arrives without another request. After the ACK, the identical
+submission succeeds. Revocation also ends a read on an empty journal.
+Removing the fix lost the expiry wake on both transports and left a
+revoked socket read waiting. Removing one terminal credit broke the
+pressure check.
+
+On crunch, six alternating pairs per role gave these medians for a
+200 ms idle interval in optimized, device-hidden builds. The private
+worker held a grant before upload. The Session dispatch worker served
+an independent C recipient with a watch pending after a 4K frame read.
+
+| Worker | Socket CPU | Ring CPU | Times scheduled, socket / ring |
+| --- | ---: | ---: | ---: |
+| Private requester service | 444 µs | 420 µs | 40 / 40 |
+| Recipient dispatch | 200 µs | 196 µs | 10 / 10 |
+
+These are per-thread Linux `schedstat` observations. The CPU ranges
+overlapped in both comparisons. Counts include timer checks and say
+nothing about total desktop CPU. Each C run verified all 33,177,600
+bytes and EOF. Median read time was 23.5 ms on sockets and 50.5 ms on
+rings. The interval included the status check and frame open through
+verified EOF. Revocation ended the watch in every run.
+
+In three repeated runs per fixture, the requester process and the
+recipient's Session host each returned to four open descriptors and
+zero memfd mappings. Counts include the descriptor used to enumerate
+`/proc/self/fd`. The first Session check sampled too soon. Four extra
+descriptors were still open when the launch slot became available.
+All three reruns reached baseline within a millisecond of that sample.
+This checks eventual cleanup and sets no timing requirement.
+
+Keep sockets as the default for both portal connections. The private
+requester pays setup cost on each short transfer. For the recipient,
+the 4K read took over twice as long on rings. Neither comparison showed
+an idle saving that warrants the change. Both pairs remain available
+under `portal-transport`. Inspection keeps its own automatic selection.
+
+The C peer, temporary test patches, commands, hashes and logs are in
+`~/.local/state/t331/t358-qual-ABB0zPhZ/`.
 
 ## Typed transfers and first reads, December 18
 

@@ -170,9 +170,13 @@ cover both recipient openers, the previous socket clients and a
 requester stalled after Prepare. Keep the two rollout decisions
 separate. The [requester](../../portal-authority.md#private-requester-transport-trial-december-18)
 and [recipient](../../portal-authority.md#authenticated-recipient-transport-trial-december-18)
-measurements show higher median costs with rings. The 250 ms idle
-reader check measured only client CPU. Check Session idle cost,
-wakeups and journal progress under pressure before a default change.
+measurements show higher median costs with rings. The
+[idle and journal checks](../../portal-authority.md#idle-workers-and-pending-reads-december-18)
+found similar idle costs and a missing wake on both transports.
+`68cc16fb9` fixed that wake. The private requester keeps the socket
+default because it opens a connection per transfer. The recipient
+keeps it because the optimized 4K read took over twice as long on
+rings. Both SDKs can still negotiate with a trial host.
 Installed capture acceptance covers the socket path.
 
 ### t359
