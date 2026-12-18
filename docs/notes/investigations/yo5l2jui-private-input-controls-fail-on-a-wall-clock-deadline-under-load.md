@@ -387,10 +387,52 @@ will fail at the recorded rate, but in milliseconds and by name.
       threads' starts delayed by 600 ms. That does not show they reach the
       state they test. At normal speed, the old `:294` passed, even under
       the Flushed mutation, without reaching its write. Only the delayed
-      start made it fail, with ClientDisconnected. `:598` asserts
-      afterwards that the writer is still running, but under a delay that
-      writer may not yet be blocked in its write. The others are not yet
-      checked for reach.
+      start made it fail, with ClientDisconnected.
+
+      A reach screen then checked all eight on 462963987. Temporary probes
+      recorded which stop exit answered and whether the held lock was
+      contended. There was one mutation of the guarded code per test where a
+      small one exists, and each test ran 3 times at normal speed and 3
+      times with its thread's start delayed by 600 ms.
+      - Six reach their state at normal speed and lose it under the delay.
+        At normal speed they fail their mutation 3 of 3; under the delay the
+        mutation passes, because the other thread arrives after the stop or
+        release. They are `routing_close_output` `:1164`,
+        `routing_stop_and_wire` `:157` and `:1136`,
+        `routing_places_and_homes` `:378` and `routing_continuation_places`
+        `:1083`, plus `routing_stop_and_wire` `:1047`. That last one is an
+        absence window with no mutation; its home was contended at normal
+        speed and free under the delay. These remain timing-dependent.
+      - `routing_stop_and_wire` `:307` reaches the recheck under the guard
+        in both modes and fails its mutation 3 of 3 in both. Under the delay
+        the lock is not contended, so "blocked on the lock" is not
+        established, but the assertions do not depend on it.
+      - `routing_operation_work` `:598`, `a_writer_blocked_in_a_write_is_still_joined`,
+        never reached a blocked write. The protocol writer admits into the
+        bounded nonblocking spill (`output_spill.rs`, 16 MiB) and took the
+        output lock for all 20,000 events within the window. No thread was
+        in a write syscall afterwards; the writer waited in futex, and the
+        test passed because the idle writer saw its stop. The spill
+        (2593f1a56) postdates the test (80dfca25a). With the grace fallback
+        shutdown removed, the old test still passed 3 of 3 in 0.31 s.
+
+      That test is replaced by
+      `a_cohort_shutdown_ends_a_write_no_stop_flag_reaches`. A test-only
+      stand-in owned by `X11ClientWriters` writes raw bytes to a real
+      UnixStream whose peer never reads:
+      - the send side is prefilled nonblocking until WouldBlock, then made
+        blocking again with a 10 s write timeout as a rescue;
+      - the cohort has an independent clone;
+      - the stand-in signals readiness before the write and never reads its
+        stop flag; the readiness wait is bounded;
+      - the test requires the write to end with BrokenPipe, one join, a
+        successful outcome, and a return within the existing 5 s bound, with
+        the peer still open.
+      It passes in 0.25 s. With the grace fallback shutdown removed it fails
+      3 of 3 after about 10 s, because the write ended in WouldBlock on the rescue
+      timeout. It does not show that the thread was already inside the
+      syscall when the socket was shut, or that any current protocol writer
+      blocks.
 
 ### Runtime supervisor exits, December 18
 

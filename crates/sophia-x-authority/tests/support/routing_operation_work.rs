@@ -570,59 +570,66 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
 }
 
 #[test]
-fn a_writer_blocked_in_a_write_is_still_joined() {
-    let client = AuthorityClientId::from_raw(340);
-    let (events, receiver) = channel();
-    let (stream, peer) = std::os::unix::net::UnixStream::pair().unwrap();
-    let transport = stream.try_clone().expect("an independent handle");
-    let writer = spawn_x11_protocol_event_writer(
-        X11ClientOutput::shared(stream, 0),
-        Arc::new(AtomicUsize::new(0)),
-        Arc::new(X11WirePermission::open()),
-        XByteOrder::LittleEndian,
-        Arc::new(AtomicU16::new(1)),
-        client,
-        receiver,
-    )
-    .expect("a writer");
-
-    // Nobody reads the peer, so the socket fills and the writer blocks inside
-    // a write. No stop flag reaches it there.
-    for sequence in 0..20_000 {
-        if events
-            .send(XClientEvent::UnmapNotify {
-                sequence,
-                event: XResourceId::new(0x200252, 1),
-                window: XResourceId::new(0x200252, 1),
-                from_configure: false,
-            })
-            .is_err()
-        {
-            break;
+fn a_cohort_shutdown_ends_a_write_no_stop_flag_reaches() {
+    // A stand-in, because the protocol writer admits into a nonblocking spill
+    // and no longer blocks in a write; the cohort's guarantee still covers one.
+    let (stream, peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    stream.set_nonblocking(true).expect("a nonblocking send side");
+    let mut filled = 0usize;
+    loop {
+        match (&stream).write(&[0u8; 4096]) {
+            Ok(0) => panic!("the unread socket took nothing without refusing"),
+            Ok(written) => filled += written,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+            Err(error) => panic!("prefilling the unread socket: {error}"),
         }
     }
-    let filling = std::time::Instant::now() + std::time::Duration::from_millis(300);
-    while std::time::Instant::now() < filling {
-        std::thread::yield_now();
-    }
-    assert!(
-        !writer.thread.is_finished(),
-        "the writer is inside a write that cannot complete"
-    );
+    assert!(filled > 0, "the send side took bytes before it was full");
+    stream.set_nonblocking(false).expect("a blocking send side again");
+    // A rescue, not the mechanism: only reached if the shutdown never comes,
+    // and then the write ends in a timeout rather than a broken pipe.
+    stream
+        .set_write_timeout(Some(std::time::Duration::from_secs(10)))
+        .expect("a finite write timeout");
+    let transport = stream.try_clone().expect("an independent handle for the cohort");
 
+    let stop = Arc::new(AtomicBool::new(false));
+    let (ready, about_to_write) = sync_channel(1);
+    let (report, written) = sync_channel(1);
+    let thread = std::thread::spawn(move || {
+        // Signalled before the write is attempted, so the shutdown may come
+        // before or during it. Either way only the shutdown ends it: the stop
+        // flag is never read.
+        ready.send(()).expect("readiness");
+        let result = (&stream).write_all(&[0u8; 4096]).map_err(|error| error.kind());
+        report.send(result).expect("the write's outcome");
+        Ok(())
+    });
+    // Owned before the wait, so a failed wait still shuts the socket and joins.
     let mut writers = X11ClientWriters {
         input: None,
         control: None,
-        protocol: Some(writer),
+        protocol: Some(X11ProtocolEventWriter { wake: None, stop, thread }),
         drain: None,
         transport,
     };
+    received("the stand-in is about to write", &about_to_write, || {
+        writers.protocol.as_ref().is_none_or(|writer| writer.thread.is_finished())
+    });
+
     let started = std::time::Instant::now();
     let shutdown = writers.shut_down();
+    let elapsed = started.elapsed();
+    assert_eq!(
+        written.try_recv().expect("the stand-in reported its write"),
+        Err(std::io::ErrorKind::BrokenPipe),
+        "the write ended because the cohort shut the socket, not on the rescue timeout"
+    );
     assert_eq!(shutdown.joined, 1, "the join returned");
+    assert!(shutdown.outcome.is_ok(), "and stopping is not a failure");
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "and returned bounded, without the peer ever reading"
+        elapsed < std::time::Duration::from_secs(5),
+        "and returned bounded, without the peer ever reading: {elapsed:?}"
     );
     drop(peer);
 }
