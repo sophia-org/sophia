@@ -344,6 +344,22 @@ will fail at the recorded rate, but in milliseconds and by name.
       The 3 s step reply and the 3 s `finish` and `Drop` waits keep their
       bounds.
 
+### Runtime supervisor exits, December 18
+
+Three supervisor tests missed exits during the Session and runtime
+all-features run on crunch. All 44 supervisor tests passed alone.
+The three failures each used 100 polls with a 1 ms sleep for a
+placeholder child. None checks exit latency.
+
+In a private mount namespace, substituting a 400 ms sleeper for
+the placeholder reproduced all three failures. The revised tests
+stop on the observed event, keeping each broker's first result and
+all authority health observations. They share the exit-status
+helper's polling interval with a ceiling of 5,000 retries. All three
+passed with the delayed placeholder. A 12 s sleeper exhausted the
+ceiling in all three and each diagnostic named the missing exit.
+Production supervision and termination deadlines are unchanged.
+
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 
 ## Connections

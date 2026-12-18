@@ -1,15 +1,24 @@
 use super::*;
 
-fn reap_for_exit_status(supervisor: &mut ProcessSupervisor) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if supervisor.poll().unwrap().is_some() {
-            assert_eq!(supervisor.child_id(), None);
+fn wait_for_exits(goal: &str, mut observed: impl FnMut() -> bool) {
+    const POLLS: usize = 5_000;
+    for _ in 0..POLLS {
+        if observed() {
             return;
         }
-        assert!(std::time::Instant::now() < deadline, "child did not exit");
         std::thread::sleep(Duration::from_millis(1));
     }
+    assert!(observed(), "missing {goal} after {POLLS} retries");
+}
+
+fn reap_for_exit_status(supervisor: &mut ProcessSupervisor) {
+    let mut exit = None;
+    wait_for_exits("child exit", || {
+        exit = supervisor.poll().unwrap();
+        exit.is_some()
+    });
+    assert_eq!(exit, Some(SupervisorEvent::ProcessExited));
+    assert_eq!(supervisor.child_id(), None);
 }
 
 #[test]
@@ -180,16 +189,7 @@ fn process_supervisor_spawns_and_observes_process_exit() {
         .unwrap();
     assert_eq!(event, Some(SupervisorEvent::ProcessStarted));
     assert!(supervisor.child_id().is_some());
-    let mut observed = None;
-    for _ in 0..100 {
-        observed = supervisor.poll().unwrap();
-        if observed.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(observed, Some(SupervisorEvent::ProcessExited));
-    assert_eq!(supervisor.child_id(), None);
+    reap_for_exit_status(&mut supervisor);
 }
 
 #[test]
@@ -203,17 +203,14 @@ fn runtime_broker_supervisors_start_and_observe_placeholder_exits() {
     assert_eq!(report.metadata_start, Some(SupervisorEvent::ProcessStarted));
     let mut portal_exit = report.portal_poll;
     let mut metadata_exit = report.metadata_poll;
-    for _ in 0..100 {
-        if portal_exit == Some(SupervisorEvent::ProcessExited)
-            && metadata_exit == Some(SupervisorEvent::ProcessExited)
-        {
-            break;
+    wait_for_exits("portal or metadata broker exit", || {
+        if portal_exit.is_none() || metadata_exit.is_none() {
+            let (portal, metadata) = supervisors.poll_all().unwrap();
+            portal_exit = portal_exit.or(portal);
+            metadata_exit = metadata_exit.or(metadata);
         }
-        let (portal, metadata) = supervisors.poll_all().unwrap();
-        portal_exit = portal_exit.or(portal);
-        metadata_exit = metadata_exit.or(metadata);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        portal_exit.is_some() && metadata_exit.is_some()
+    });
     assert_eq!(portal_exit, Some(SupervisorEvent::ProcessExited));
     assert_eq!(metadata_exit, Some(SupervisorEvent::ProcessExited));
     assert_eq!(supervisors.portal.child_id(), None);
@@ -240,15 +237,14 @@ fn runtime_authority_supervisor_reports_reduced_x_authority_health() {
     let mut runtime = SessionRuntimeLoop::default();
     let mut observations = report.observations;
     let mut exit = report.poll;
-    for _ in 0..100 {
-        if exit == Some(SupervisorEvent::ProcessExited) {
-            break;
+    wait_for_exits("X authority exit", || {
+        if exit.is_none() {
+            let (event, next_observations) = supervisor.poll().expect("poll should succeed");
+            exit = event;
+            observations.extend(next_observations);
         }
-        let (event, next_observations) = supervisor.poll().expect("poll should succeed");
-        exit = exit.or(event);
-        observations.extend(next_observations);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        exit.is_some()
+    });
     runtime
         .step_observations(observations.clone())
         .expect("authority health should be accepted");
