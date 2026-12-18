@@ -576,3 +576,12 @@ fn security_revision_change_fences_queued_work_even_when_live_again() {
         Err(Errno::ESTALE)
     ));
 }
+
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "support/portal_transport.rs"]
+mod transport;

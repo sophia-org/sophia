@@ -49,6 +49,57 @@ pub struct PortalFileClient {
 }
 
 impl PortalFileClient {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub fn uses_local_ring(&self) -> bool {
+        self.pipeline.uses_control_ring()
+    }
+
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn upgrade(mut self, side: std::os::fd::OwnedFd) -> Result<Self> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let p = &mut self.pipeline;
+        p.discover_local_transport(self.root, side, Instant::now())?;
+        while let Some(end) = p.control_deadline() {
+            let left = self
+                .deadline
+                .min(end)
+                .checked_duration_since(Instant::now())
+                .ok_or(PipelineError::Timeout)?;
+            let interest = p.io_interest()?;
+            if !interest.immediate {
+                let mut flags = PollFlags::IN;
+                if interest.writable {
+                    flags |= PollFlags::OUT;
+                }
+                let mut fds = [
+                    PollFd::new(&*p, flags),
+                    PollFd::from_borrowed_fd(
+                        p.local_transport_source()
+                            .ok_or(Protocol("missing transport channel"))?,
+                        p.control_interest(),
+                    ),
+                ];
+                let timeout = left.try_into().map_err(|_| PipelineError::Timeout)?;
+                match poll(&mut fds, Some(&timeout)) {
+                    Ok(_) => {}
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(e) => return Err(PipelineError::Io(std::io::Error::from(e).kind()).into()),
+                }
+            }
+            p.poll()?;
+        }
+        Ok(self)
+    }
     pub fn over(stream: UnixStream, epoch: u64, budget: Duration) -> Result<Self> {
         let deadline = Instant::now()
             .checked_add(budget)

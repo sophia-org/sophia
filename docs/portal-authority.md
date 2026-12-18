@@ -198,3 +198,28 @@ December 18. Each passed 22 cases, including lock cancellation of queued
 and active captures and revocation during a read. The capture CLI also
 read a supplied 3840×2160 frame within the grant deadline. These tests
 ran without access to the desktop or a physical display.
+
+## Private requester transport trial, December 18
+
+With Session's `portal-transport` feature, the live X clipboard policy
+shares the Session mapping pool with inspection. The service creates
+both socketpairs for one registered requester and binds the side
+channel to its admission. After file negotiation the worker attempts
+the [standard switch](local-9p-transport-trial.md) before requesting
+a grant. It keeps the original deadline and journal. A full pool or
+missing kernel support leaves the socket usable. A failed switch
+retires the connection. A later connection cannot reuse a transfer ID.
+
+The [requester tests](../crates/sophia-portal/tests/support/portal_transport.rs)
+exercise both transports, revocation before use and during an active
+grant, an unused offer, saturation of all 32 slots and recovery. All
+18 X clipboard file tests passed with a temporary fixture supplying
+the pool and asserting ring selection inside the coordinator.
+
+In 35 device-hidden debug runs on crunch, median time from connect
+through settlement for 32 bytes was 0.92 ms on sockets and 1.36 ms
+on rings. For 64 KiB the medians were 4.76 and 6.34 ms respectively.
+Sockets ran first in every pair. Logs and the fixture diff are in
+`~/.local/state/t331/t358-3eyI8skX/`. These are development checks.
+Keep the ordinary build on sockets pending the authenticated recipient,
+SDK parity, idle and release checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).

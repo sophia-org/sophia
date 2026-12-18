@@ -25,6 +25,13 @@ use crate::{PortalPolicyDecision, PortalRequestGrantLifecycle};
 mod filesystem;
 mod submission;
 mod tests;
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+pub(crate) mod transport;
 pub use filesystem::{PortalFileHandle, PortalFileNode};
 
 const EBUSY: Errno = Errno(16);
@@ -33,6 +40,20 @@ const EALREADY: Errno = Errno(114);
 /// Trusted owner facts, never decoded from a requester record. Implementations
 /// consult live namespace authority, and make a policy decision without payload.
 pub trait PortalFileAuthority {
+    /// Live Session owners serialize final reply writes with lock transitions.
+    fn delivery_fence(&self) -> Option<&crate::execution_fence::PortalExecutionFence> {
+        None
+    }
+    /// Only the registering owner may supply the Session-wide mapping budget.
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn transport_pool(&self) -> Option<&sophia_runtime::local_transport::Pool> {
+        None
+    }
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext>;
     /// Correlate the retained frontend request with its actual current source.
     /// A namespace alone is insufficient: PRIMARY and CLIPBOARD have separate
@@ -102,6 +123,13 @@ struct Accepted {
 }
 
 struct Connection {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    transport: Option<Box<sophia_runtime::local_transport::Switch>>,
     admission: PortalRequesterAdmission,
     authority_revision: u64,
     base: u64,
@@ -186,9 +214,16 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         {
             return Err(Errno::EACCES);
         }
-        let base = self.allocate_qids(9)?;
+        let base = self.allocate_qids(10)?;
         self.last_epoch = admission.epoch;
         self.connection = Some(Connection {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            transport: None,
             admission,
             authority_revision: self.authority.revision(),
             base,

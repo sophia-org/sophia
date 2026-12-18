@@ -301,7 +301,12 @@ pub(crate) fn run_persistent_xterm_session(
     }).collect::<Result<Vec<_>, &str>>()?;
     frontend_config = frontend_config.with_clipboard_portal(sophia_x_authority::XClipboardPortal {
         broker_generation: session_generation,
-        policy: Arc::new(x_frontend::portal::LiveClipboardPolicy { registry: namespace_registry.clone(), pairs }),
+        policy: Arc::new(x_frontend::portal::LiveClipboardPolicy {
+            registry: namespace_registry.clone(),
+            pairs,
+            #[cfg(all(feature = "portal-transport", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
+            rings: authenticated_launches.portal_rings(),
+        }),
         fence: portal_fence.clone(),
     });
     for (listener, path, context) in group_listeners {

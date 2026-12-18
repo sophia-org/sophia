@@ -308,6 +308,13 @@ fn clipboard_pair_policy_does_not_compose_rules_or_allow_reverse_flow() {
         .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::ALL)
         .id;
     let policy = x_frontend::portal::LiveClipboardPolicy {
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        rings: Default::default(),
         registry: Arc::new(Mutex::new(registry)),
         pairs: vec![(a, b), (b, c)],
     };

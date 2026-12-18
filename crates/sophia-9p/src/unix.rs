@@ -320,6 +320,14 @@ impl<E: Export> Server<E> {
         Ok(())
     }
 
+    /// Drop one failed admission without stopping the owner or its other peers.
+    pub fn retire_connection(&mut self, id: ConnectionId) {
+        self.invalidate();
+        if let Some(index) = self.slots.iter().position(|s| s.connection.id() == id) {
+            self.slots.remove(index).connection.close(&mut self.export);
+        }
+    }
+
     /// Serve until [`Wake::stop`].
     pub fn run(&mut self) -> io::Result<()> {
         while self.turn(None)? {}

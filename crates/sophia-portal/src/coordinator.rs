@@ -2,7 +2,6 @@
 //! contains no X identities, fids or client paths. Adapters retain those facts.
 use crate::{
     execution_fence::PortalExecutionFence,
-    file_client::PortalFileClient,
     file_service::SessionPortalFileService,
     files::{PortalFileAuthority, PortalFileExecution},
     handlers::PortalPayloadHandler,
@@ -22,6 +21,15 @@ use std::{
 };
 
 pub trait PortalPolicy: Send + Sync {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn transport_pool(&self) -> Option<&sophia_runtime::local_transport::Pool> {
+        None
+    }
     /// Owner-derived facts only. Security changes must advance the shared
     /// execution fence before removing or replacing these facts, so a later
     /// re-admission cannot revive a lease from the earlier interval.
@@ -178,6 +186,18 @@ struct Authority {
     fence: PortalExecutionFence,
 }
 impl PortalFileAuthority for Authority {
+    fn delivery_fence(&self) -> Option<&PortalExecutionFence> {
+        Some(&self.fence)
+    }
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn transport_pool(&self) -> Option<&sophia_runtime::local_transport::Pool> {
+        self.policy.transport_pool()
+    }
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
         self.policy.namespace(id)
     }
@@ -315,12 +335,9 @@ impl PortalTransferCoordinator {
                                 work.revision,
                             )
                             .map_err(|_| PortalTransferFailure::Transport)?;
-                        let mut client = PortalFileClient::over(
-                            connection.stream,
-                            connection.epoch,
-                            wait.remaining()?,
-                        )
-                        .map_err(|_| PortalTransferFailure::Transport)?;
+                        let mut client = connection
+                            .into_client(wait.remaining()?)
+                            .map_err(|_| PortalTransferFailure::Transport)?;
                         let PortalBrokerResponseDecision::Allowed(grant) = client
                             .request(request.clone())
                             .map_err(|_| PortalTransferFailure::Transport)?

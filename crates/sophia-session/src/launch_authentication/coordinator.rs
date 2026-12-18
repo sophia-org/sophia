@@ -63,6 +63,16 @@ pub struct LaunchCoordinator {
 }
 
 impl LaunchCoordinator {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    pub(crate) fn portal_rings(&self) -> sophia_runtime::local_transport::Pool {
+        self.transports.rings()
+    }
+
     pub fn relay_deadline(&self) -> Option<Instant> {
         self.current.as_ref()?.book.relay_deadline()
     }

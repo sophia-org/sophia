@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+portal-transport = ["sophia-runtime/observer-transport", "rustix/net"]
+
 [dependencies]
 rustix = { workspace = true, features = ["event"] }
 sophia-9p = { path = "../sophia-9p" }

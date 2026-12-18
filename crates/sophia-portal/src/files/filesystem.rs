@@ -14,6 +14,13 @@ pub enum PortalFileNode {
     Ack,
     Upload,
     Slot,
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Transport,
 }
 use PortalFileNode as Node;
 const ENTRIES: [(&[u8], Node); 7] = [
@@ -31,6 +38,13 @@ pub struct PortalFileHandle {
     kind: Handle,
 }
 enum Handle {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Transport,
     Plain,
     Transaction,
     Upload,
@@ -47,6 +61,38 @@ fn slice(bytes: &[u8], offset: u64, count: u32) -> Vec<u8> {
 impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
     type Node = Node;
     type Handle = PortalFileHandle;
+
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn dispatch_paused(&self) -> bool {
+        self.switch().is_some_and(|s| s.paused())
+    }
+
+    fn guard_read_delivery(&self, _: &Node) -> bool {
+        true
+    }
+    fn with_delivery<T>(
+        &mut self,
+        access: &Access<'_, Node>,
+        deliver: impl FnOnce() -> T,
+    ) -> Result<T, Errno> {
+        self.check(access)?;
+        let revision = self
+            .connection
+            .as_ref()
+            .ok_or(Errno::ESTALE)?
+            .authority_revision;
+        match self.authority.delivery_fence() {
+            Some(fence) => fence
+                .execute(revision, u64::MAX, deliver)
+                .ok_or(Errno::ESTALE),
+            None => Ok(deliver()),
+        }
+    }
 
     fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
         let c = self.live()?;
@@ -78,6 +124,17 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         match (directory, name) {
             (Node::Root, WalkName::Parent) | (Node::Upload, WalkName::Parent) => Ok(Node::Root),
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Root, WalkName::Child(b"transport-ring-v1"))
+                if self.switch().is_some_and(|s| s.discoverable()) =>
+            {
+                Ok(Node::Transport)
+            }
             (Node::Root, WalkName::Child(name)) => ENTRIES
                 .iter()
                 .find(|(n, _)| *n == name)
@@ -92,6 +149,13 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
         let base = self.connection.as_ref().map_or(0, |c| c.base);
         let qid_path = handle.map_or(base + *node as u64, |h| h.qid);
         let size = match (node, handle.map(|h| &h.kind)) {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Transport, _) => 72,
             (_, Some(Handle::Snapshot(bytes))) => bytes.len() as u64,
             (Node::Api, _) => {
                 portal_file_api_line(self.connection.as_ref().map_or(0, |c| c.admission.epoch))
@@ -143,6 +207,20 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
         let c = self.connection.as_ref().unwrap();
         let mut qid = c.base + *node as u64;
         let kind = match node {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::Transport => {
+                self.live()?
+                    .transport
+                    .as_mut()
+                    .ok_or(Errno::ESTALE)?
+                    .open()?;
+                Handle::Transport
+            }
             Node::Api => Handle::Snapshot(portal_file_api_line(c.admission.epoch).into_bytes()),
             Node::Limits => Handle::Snapshot(
                 encode_portal_file_limits(c.admission.epoch, &self.limits)
@@ -194,6 +272,19 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
     ) -> Result<ReadOutcome, Errno> {
         let c = self.live()?;
         let bytes = match (node, &handle.kind) {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Transport, Handle::Transport) => {
+                return c
+                    .transport
+                    .as_mut()
+                    .ok_or(Errno::ESTALE)?
+                    .read(offset, count);
+            }
             (Node::Api | Node::Limits, Handle::Snapshot(bytes)) => slice(bytes, offset, count),
             (Node::Events, _) => return c.journal.read(offset, count),
             (Node::Transaction, Handle::Transaction) => slice(
@@ -294,6 +385,19 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
             return;
         };
         match handle.kind {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Handle::Transport => {
+                if let Some(c) = &mut self.connection
+                    && c.transport.as_mut().is_some_and(|s| s.release())
+                {
+                    c.transport = None;
+                }
+            }
             Handle::Transaction => {
                 if let Some(c) = &mut self.connection
                     && c.staging.as_ref().is_some_and(|s| s.handle == handle.qid)

@@ -19,6 +19,33 @@ static NEXT_REGISTRATION: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 pub struct PortalRequesterConnection {
     pub stream: UnixStream,
     pub epoch: u64,
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    side: Option<std::os::fd::OwnedFd>,
+}
+impl PortalRequesterConnection {
+    pub fn into_client(
+        self,
+        budget: Duration,
+    ) -> Result<crate::file_client::PortalFileClient, crate::file_client::PortalFileClientError>
+    {
+        use crate::file_client::PortalFileClient;
+        let client = PortalFileClient::over(self.stream, self.epoch, budget)?;
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some(side) = self.side {
+            return client.upgrade(side);
+        }
+        Ok(client)
+    }
 }
 struct Connect {
     source: NamespaceId,
@@ -149,7 +176,25 @@ impl SessionPortalFileService {
                                 server.export_mut().revoke();
                                 return Err(Errno::ESTALE);
                             }
-                            Ok(PortalRequesterConnection { stream, epoch })
+                            #[cfg(all(
+                                feature = "portal-transport",
+                                target_os = "linux",
+                                target_pointer_width = "64",
+                                target_has_atomic = "64"
+                            ))]
+                            let side =
+                                transport::bind(&mut server, connection, registration.get())?;
+                            Ok(PortalRequesterConnection {
+                                stream,
+                                epoch,
+                                #[cfg(all(
+                                    feature = "portal-transport",
+                                    target_os = "linux",
+                                    target_pointer_width = "64",
+                                    target_has_atomic = "64"
+                                ))]
+                                side,
+                            })
                         })();
                         let _ = request.reply.try_send(result);
                     }
@@ -177,6 +222,20 @@ impl SessionPortalFileService {
                         Some(Duration::from_millis(5))
                     };
                     tests::before_wait!(probe, "portal-files", timeout);
+                    #[cfg(all(
+                        feature = "portal-transport",
+                        target_os = "linux",
+                        target_pointer_width = "64",
+                        target_has_atomic = "64"
+                    ))]
+                    if let Some(id) = active
+                        && server.export().switch().is_some()
+                    {
+                        if transport::visit(&mut server, id, timeout).is_err() {
+                            server.retire_connection(id);
+                        }
+                        continue;
+                    }
                     if !matches!(server.turn(timeout), Ok(true)) {
                         break;
                     }
