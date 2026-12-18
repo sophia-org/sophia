@@ -219,6 +219,25 @@ full queues, missing acknowledgements, revocation and a surviving peer. No test
 may substitute an unrelated host-only policy implementation. Native completion
 remains separately labelled.
 
+### First integration test after t100
+
+Start with `component_reconnect/reservations.rs`. It already holds
+one head's submission across panel replacement and checks late
+completion while a launcher stays connected. Start with an application
+focused, then present the launcher and check its focus lease. Use two
+unequally scaled heads with one origin left of zero. Press on one
+head and release on the other, then remove the target head while an
+old image is held. Check the surviving reservation, the exact focus
+recipient and that no stale release activates a replacement target.
+
+Repeat dismissal by outside click and Escape with the receipt queue
+full. Reuse the acknowledgement and expiry cases in
+`native_launcher_input_owner.rs`. Check focus restoration once,
+the surviving peer's next accepted input and final release after
+completion. The [unread panel receipt](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#unread-panel-receipt-december-18)
+test covers independent frame progress. It leaves this input and
+placement test open.
+
 ## t107
 
 **Deliver developer examples and a joined conformance gate.**
