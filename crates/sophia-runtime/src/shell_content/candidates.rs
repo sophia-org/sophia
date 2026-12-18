@@ -441,6 +441,11 @@ impl ContentCandidateStore {
         3 - usize::from(self.pending.contains_key(&output))
     }
 
+    pub(crate) fn additional_demand_credits(&self, output: ContentOutputId) -> usize {
+        // The standing demand already owns one reply.
+        self.additional_permit_credits(output) - 1
+    }
+
     /// Install one Engine-issued, one-use permit. The caller owns demand
     /// coalescing; this method owns the permit's freshness and slot credit.
     pub fn grant_permit(

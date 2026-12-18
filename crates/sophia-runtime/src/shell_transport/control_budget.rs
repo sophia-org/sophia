@@ -1,6 +1,7 @@
 use sophia_protocol::shell_files::SHELL_FILE_HEADER_BYTES;
 
 use super::outbound::{Admitted, OutboundRecord};
+use super::outbox::ShellOutbox;
 use super::{ShellComponentTransport, ShellTransportError};
 
 /// The byte charge of one control credit. Every fixed r5 lifecycle response
@@ -99,18 +100,39 @@ impl ShellComponentTransport {
         epochs: &crate::ContentEpochRegistry,
         additional: usize,
     ) -> bool {
+        self.control_capacity_with_output(epochs, additional, &self.output)
+    }
+
+    /// A journal handoff can free queued replies, never an outstanding
+    /// promise. Only defer work that the handoff alone can make admissible.
+    pub(super) fn waiting_for_output_drain(
+        &self,
+        epochs: &crate::ContentEpochRegistry,
+        additional: usize,
+    ) -> bool {
+        !self.fifo_is_empty()
+            && !self.control_capacity_available(epochs, additional)
+            && self.control_capacity_with_output(epochs, additional, &ShellOutbox::default())
+    }
+
+    fn control_capacity_with_output(
+        &self,
+        epochs: &crate::ContentEpochRegistry,
+        additional: usize,
+        output: &ShellOutbox,
+    ) -> bool {
         let Some(limits) = &self.content_limits else {
             return false;
         };
         let (bulk_records, bulk_bytes) = epochs.bulk_occupancy(self.store_grant);
         let reserved = self.reserved_credits(epochs);
-        let controls = reserved - bulk_records + self.fifo_controls() + additional;
-        let records = reserved + self.fifo_records() + additional;
+        let controls = reserved - bulk_records + output.controls() + additional;
+        let records = reserved + output.records() + additional;
         records <= limits.max_control_records as usize
             && controls.saturating_mul(self.control_record_bytes())
                 <= limits.reserved_control_queue_bytes as usize
             && bulk_bytes
-                .saturating_add(self.fifo_bulk_bytes())
+                .saturating_add(output.bulk_bytes())
                 .saturating_add(controls.saturating_mul(self.control_record_bytes()))
                 <= limits.max_output_queue_bytes as usize
     }

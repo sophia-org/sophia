@@ -477,7 +477,9 @@ fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
         | SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION;
     let launcher = catalog | SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER;
     for (records, bytes, profile, capabilities) in [
+        (4, 65536, Legacy, 0),
         (5, 65536, Legacy, 0),
+        (64, 4 * 256, Legacy, 0),
         (64, 5 * 256, Legacy, 0),
         (64, 5 * 256, PersistentCatalog, dock),
         (64, 5 * 512, NativeLauncher, launcher),
@@ -518,19 +520,38 @@ fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
         let record = t.state.output.front().unwrap().record.clone();
         assert_eq!(Peer::fill_journal(&mut t.state, &record), 256);
         assert!(!Peer::drain(&mut t.state));
-        let (tx, second) = t.next_content_demand().unwrap();
+        // Inspect the standing demand even when the grant loop must yield.
+        let (tx, second) = t
+            .content_epochs
+            .active_candidates(grant)
+            .unwrap()
+            .next_demand()
+            .unwrap();
         let before = t.content_accounting();
         assert_eq!(before.response_records, 4);
+        let drain_suffices = records >= 5 && bytes >= 5 * t.state.control_record_bytes() as u32;
+        let selected = (!drain_suffices).then_some((tx, second.clone()));
+        assert_eq!(t.next_content_demand(), selected);
         assert!(matches!(
             t.grant_content_demand(tx, second.output, 2, 0),
             Err(ShellTransportError::ContentQueueSaturated)
         ));
         assert_eq!(t.content_accounting(), before);
-        assert_eq!(t.next_content_demand(), Some((tx, second.clone())));
+        assert_eq!(t.next_content_demand(), selected);
 
         // One acknowledgement lets the journal take the first grant.
         peer.expect(&mut t.state, &record);
         assert!(Peer::drain(&mut t.state));
+        assert_eq!(t.next_content_demand(), Some((tx, second.clone())));
+        if !drain_suffices {
+            // With four slots, draining leaves three promises and one free.
+            assert!(matches!(
+                t.grant_content_demand(tx, second.output, 2, 0),
+                Err(ShellTransportError::ContentQueueSaturated)
+            ));
+            assert_eq!(t.content_accounting().response_records, 3);
+            continue;
+        }
         t.grant_content_demand(tx, second.output, 2, 0).unwrap();
         assert_eq!(t.next_content_demand(), None);
         let after = t.content_accounting();

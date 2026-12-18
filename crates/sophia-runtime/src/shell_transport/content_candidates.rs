@@ -54,13 +54,20 @@ impl ShellComponentTransport {
         Ok(processed)
     }
 
+    /// Leave a demand in place before Session assigns a permit ID if the
+    /// current FIFO is all that prevents the grant. Owner turns drain it.
     pub fn next_content_demand(
         &self,
         epochs: &crate::ContentEpochRegistry,
     ) -> Option<(TransactionId, sophia_protocol::ContentFrameDemand)> {
-        epochs
-            .active_candidates(self.store_grant)
-            .and_then(|candidates| candidates.next_demand())
+        let candidates = epochs.active_candidates(self.store_grant)?;
+        let (transaction, demand) = candidates.next_demand()?;
+        if self
+            .waiting_for_output_drain(epochs, candidates.additional_demand_credits(demand.output))
+        {
+            return None;
+        }
+        Some((transaction, demand))
     }
 
     pub fn grant_content_demand(
@@ -77,10 +84,7 @@ impl ShellComponentTransport {
         let candidates = epochs
             .active_candidates(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?;
-        // The standing demand already owns one reply.
-        if !self
-            .control_capacity_available(epochs, candidates.additional_permit_credits(output) - 1)
-        {
+        if !self.control_capacity_available(epochs, candidates.additional_demand_credits(output)) {
             return Err(ShellTransportError::ContentQueueSaturated);
         }
         epochs

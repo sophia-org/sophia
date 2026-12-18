@@ -2,6 +2,70 @@
 use super::*;
 
 #[test]
+fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection() {
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    let outputs = [OUTPUT, ContentOutputId { id: 2, ..OUTPUT }];
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    scale::publish(&mut h, key, &mut peer, &heads, None);
+    let request = wire::panel_request(key.grant, OUTPUT, 1);
+    let allocation = scale::allocate(&mut h, key, &mut peer, &heads, &request);
+    assert_eq!(allocation.status, 1);
+
+    // Each accepted image still owns its release after the status was read.
+    for id in 1..=59 {
+        wire::upload_id(
+            &mut wire::Component(&mut h.owner, key),
+            &mut peer,
+            ContentResourceId { id, ..RESOURCE },
+        );
+    }
+    h.owner
+        .with_service(key, |_, t| {
+            assert_eq!(t.content_accounting().response_records, 59);
+            for output in outputs {
+                wire::send(
+                    t,
+                    &mut peer,
+                    ShellContentRecord::FrameDemand(ContentFrameDemand {
+                        grant: key.grant,
+                        output,
+                        allocation: ContentAllocationId::default(),
+                        demand_id: output.id,
+                        reason: 1,
+                    }),
+                );
+            }
+        })
+        .unwrap();
+    for (index, output) in outputs.into_iter().enumerate() {
+        h.service_on(&heads);
+        assert_eq!(
+            h.owner.phase(key).unwrap(),
+            ComponentConnectionPhase::Connected
+        );
+        let held = h.owner.accounting();
+        assert_eq!(
+            (held.resources, held.permits, held.demands),
+            (59, index + 1, 1 - index)
+        );
+        h.owner
+            .with_service(key, |_, t| {
+                let (_, ShellContentRecord::FramePermit(p)) = wire::read(t, &mut peer) else {
+                    panic!("expected a permit")
+                };
+                assert_eq!((p.grant, p.output), (key.grant, output));
+                assert_eq!(
+                    (p.demand_id, p.permit_id, p.state),
+                    (output.id, output.id, 1)
+                );
+            })
+            .unwrap();
+    }
+}
+
+#[test]
 fn repeated_reduced_successors_keep_every_predecessor_until_its_consumer_ends() {
     let mut h = Harness::new();
     let (neighbor, _neighbor_peer, _neighbor_pixels) = h.connect(1);
