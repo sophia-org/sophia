@@ -206,6 +206,10 @@ fn assert_retained(peer: &mut UnixStream) {
 }
 
 fn assert_released(peer: &mut UnixStream) {
+    // A parallel test's child can hold the close-on-exec copy until exec.
+    peer.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    peer.set_nonblocking(false).unwrap();
     assert_eq!(peer.read(&mut [0]).unwrap(), 0);
 }
 
