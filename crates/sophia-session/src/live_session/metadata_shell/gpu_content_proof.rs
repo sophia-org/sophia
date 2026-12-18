@@ -300,12 +300,15 @@ fn serve(
     };
     let mut transport = owner.connection(epochs);
     let grant = transport.content_grant().ok_or("content was not granted")?;
+    if grant != limits.grant || gpu.epoch != grant.connection_epoch {
+        return Err("GPU proof negotiated a different grant".into());
+    }
     // validate() checked the geometry against this profile; refuse if the
     // transport ever negotiates another one.
     let negotiated = transport
         .content_limits()
         .ok_or("content limits were not negotiated")?;
-    if *negotiated != sophia_protocol::ContentLimits::prototype(negotiated.grant) {
+    if *negotiated != limits {
         return Err("negotiated content limits differ from the limits the proof validated".into());
     }
     // Environment fields correlate observations; only this protected-peer
@@ -345,7 +348,7 @@ fn serve(
     let mut presentations = 0_u64;
     let mut last_generation = 0_u64;
     let mut verified = 0_usize;
-    let mut retained: Option<ContentRenderBundle> = None;
+    let mut retained = None;
     let mut stopped = false;
     let mut ended = false;
     while Instant::now() < deadline {
@@ -495,7 +498,7 @@ fn serve(
                     // The final failed render stays renderer-owned so the
                     // disconnect below must retain its lease.
                     if index == renders {
-                        retained = Some(bundle);
+                        retained = Some((bundle, u64::try_from(bytes)?));
                     }
                 }
             }
@@ -551,18 +554,23 @@ fn serve(
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    epochs.collect();
-    if let Some(bundle) = retained.take() {
-        if owner.connection(epochs).content_reserved_bytes() == 0 {
-            return Err("disconnect failed to retain the renderer-owned content lease".into());
-        }
-        drop(bundle);
-        epochs.collect();
-    }
-    let settled = owner.connection(epochs);
-    if settled.content_reserved_bytes() != 0 || settled.content_backing_reserved_bytes() != 0 {
-        return Err("content lease or backing survived the proof's end".into());
-    }
+    // Only this proof's final renderer can still hold resources. A source
+    // reservation alone cannot stand in for its accepted pixel backing.
+    let held = owner.collect_content_accounting(epochs).epochs;
+    let expected = retained.as_ref().map_or(0, |(_, bytes)| *bytes);
+    drop(retained);
+    let settled = owner.collect_content_accounting(epochs);
+    verify_retirement(grant, expected, held, settled)?;
+    crate::session_println!(
+        "sophia_shell_gpu_content_retirement schema=1 observation_id={} grant_epoch={} connection_epoch={} content_grant_epoch={} generation={} held_bytes={} held_backing_bytes={} quiescent=true native_presentation=false",
+        observation,
+        gpu.epoch,
+        grant.connection_epoch,
+        grant.content_grant_epoch,
+        last_generation,
+        held.reserved_bytes,
+        held.reserved_backing_bytes,
+    );
     // Completion: the protected grant, the geometry and the pixel
     // pattern checked. native_presentation stays false because every
     // outcome here is synthetic; GPU origin of the pixels is not
@@ -587,6 +595,30 @@ fn serve(
         proof.discrete_input,
         proof.end.record_name(),
     );
+    Ok(())
+}
+
+fn verify_retirement(
+    grant: sophia_protocol::ContentGrant,
+    expected: u64,
+    held: sophia_runtime::ContentEpochAccounting,
+    settled: sophia_runtime::ShellContentAccounting,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if held.grant != grant
+        || held.active_epochs != 0
+        || held.retired_epochs != usize::from(expected != 0)
+        || held.source_bytes != 0
+        || held.reserved_bytes != expected
+        || held.reserved_backing_bytes != expected
+        || held.memory.backing != expected
+    {
+        return Err(
+            format!("GPU proof expected {expected} retained bytes, observed {held:?}").into(),
+        );
+    }
+    if settled.epochs.grant != grant || !settled.quiescent() {
+        return Err(format!("GPU proof failed to settle grant {grant:?}: {settled:?}").into());
+    }
     Ok(())
 }
 

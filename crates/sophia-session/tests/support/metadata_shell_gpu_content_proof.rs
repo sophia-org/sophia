@@ -275,6 +275,7 @@ fn serve_with_c_peer(
     name: &str,
     thickness: u32,
     mutation: u32,
+    gpu_epoch: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let scratch =
         std::env::temp_dir().join(format!("gpu-proof-serve-{}-{name}", std::process::id()));
@@ -327,7 +328,7 @@ fn serve_with_c_peer(
     // serve configures the image channel; this only installs the afid owner.
     owner.authorize_authenticated_peer(&protection, Box::new(authority::Factory))?;
     let stand_in = super::super::gpu::ShellGpuLaunchEvidence {
-        epoch: 1,
+        epoch: gpu_epoch,
         major: 0,
         minor: 0,
         render_node: "/absent/renderD128".into(),
@@ -350,6 +351,36 @@ fn serve_with_c_peer(
     result
 }
 
+#[test]
+fn retirement_requires_the_same_grant_exact_backing_and_no_pending_replies() {
+    let grant = sophia_protocol::ContentGrant {
+        connection_epoch: 1,
+        content_grant_epoch: 1,
+    };
+    let mut settled = sophia_runtime::ShellContentAccounting::default();
+    settled.epochs.grant = grant;
+    let mut held = settled.epochs;
+    verify_retirement(grant, 0, held, settled).unwrap();
+    held.retired_epochs = 1;
+    held.reserved_bytes = 8192;
+    held.reserved_backing_bytes = 8192;
+    held.memory.backing = 8192;
+    verify_retirement(grant, 8192, held, settled).unwrap();
+    assert!(verify_retirement(grant, 4096, held, settled).is_err());
+    assert!(verify_retirement(grant, 8192, settled.epochs, settled).is_err());
+    let mut missing = held;
+    missing.reserved_backing_bytes = 0;
+    assert!(verify_retirement(grant, 8192, missing, settled).is_err());
+    missing = held;
+    missing.memory.backing = 0;
+    assert!(verify_retirement(grant, 8192, missing, settled).is_err());
+    settled.epochs.grant.content_grant_epoch += 1;
+    assert!(verify_retirement(grant, 8192, held, settled).is_err());
+    settled.epochs.grant = grant;
+    settled.response_records = 1;
+    assert!(verify_retirement(grant, 8192, held, settled).is_err());
+}
+
 /// Prepared then Presented for the first render, RendererFailed for the last;
 /// the client retires and exits, and the renderer-held lease must survive the
 /// disconnect before settling to zero reserved and backing bytes.
@@ -358,12 +389,18 @@ fn the_proof_loop_serves_a_protected_independent_file_peer() {
     if isolated_capture_test("the_proof_loop_serves_a_protected_independent_file_peer") {
         return;
     }
-    serve_with_c_peer("valid", 32, 0).unwrap();
+    serve_with_c_peer("valid", 32, 0, 1).unwrap();
     let records = RECORDS.lock().unwrap().clone();
-    let completion = records
+    let retirement = records
         .iter()
-        .find(|line| line.starts_with("sophia_shell_gpu_content_proof "))
-        .expect("completion record");
+        .position(|line| line.starts_with("sophia_shell_gpu_content_retirement "))
+        .expect("retirement record");
+    assert_eq!(
+        records[retirement],
+        "sophia_shell_gpu_content_retirement schema=1 observation_id=0123456789abcdef0123456789abcdef grant_epoch=1 connection_epoch=1 content_grant_epoch=1 generation=2 held_bytes=8192 held_backing_bytes=8192 quiescent=true native_presentation=false"
+    );
+    let completion = &records[retirement + 1];
+    assert!(completion.starts_with("sophia_shell_gpu_content_proof "));
     for field in [
         "status=complete",
         "protected=true",
@@ -388,13 +425,27 @@ fn the_proof_loop_serves_a_protected_independent_file_peer() {
     }
 }
 
+#[test]
+fn the_proof_loop_refuses_a_different_gpu_epoch_before_rendering() {
+    if isolated_capture_test("the_proof_loop_refuses_a_different_gpu_epoch_before_rendering") {
+        return;
+    }
+    let error = serve_with_c_peer("epoch", 32, 0, 2).unwrap_err();
+    assert_eq!(error.to_string(), "GPU proof negotiated a different grant");
+    assert!(!RECORDS.lock().unwrap().iter().any(|line| {
+        line.starts_with("sophia_shell_gpu_content_render ")
+            || line.starts_with("sophia_shell_gpu_content_retirement ")
+            || line.starts_with("sophia_shell_gpu_content_proof ")
+    }));
+}
+
 /// Red control: the peer asks for a thinner surface than the parameters name.
 #[test]
 fn the_proof_loop_refuses_a_peer_that_changes_the_surface() {
     if isolated_capture_test("the_proof_loop_refuses_a_peer_that_changes_the_surface") {
         return;
     }
-    let error = serve_with_c_peer("thin", 16, 0).unwrap_err().to_string();
+    let error = serve_with_c_peer("thin", 16, 0, 1).unwrap_err().to_string();
     assert!(
         error.contains("client allocation request differs"),
         "{error}"
@@ -408,7 +459,13 @@ fn the_proof_loop_refuses_a_peer_that_leaves_before_its_last_render() {
     if isolated_capture_test("the_proof_loop_refuses_a_peer_that_leaves_before_its_last_render") {
         return;
     }
-    let error = serve_with_c_peer("early", 32, 3).unwrap_err().to_string();
+    let error = serve_with_c_peer("early", 32, 3, 1)
+        .unwrap_err()
+        .to_string();
+    assert!(!RECORDS.lock().unwrap().iter().any(|line| {
+        line.starts_with("sophia_shell_gpu_content_retirement ")
+            || line.starts_with("sophia_shell_gpu_content_proof ")
+    }));
     assert!(
         error.contains("NotConnected") || error.contains("client exited after 1 of 2"),
         "{error}"
