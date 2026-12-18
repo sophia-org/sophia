@@ -142,10 +142,34 @@ Evidence, recorded 2026-12-17:
   `sophia-backend-live/src/drm/native_scanout/prepare.rs:305`.
 - **Workspace.** The workspace check, fmt and the source-layout audit pass.
 
+Generic QEMU proof, recorded 2026-12-17 (fixture 663e71386 and ddc46f397):
+
+- **Fixture.** `SOPHIA_QEMU_UNPLUG_CLIENT=extreme-hints` under the generic WM
+  (`SOPHIA_QEMU_UNPLUG_WM=1`, which runs it with `--frame 4`, a positive
+  clearance). The client (`tools/probes/extreme_hints.c`) sets
+  WM_NORMAL_HINTS PMaxSize 2147483647 by 2147483647 before its map and reads
+  it back. It must be placed by the WM off its 137,91 start and hold through
+  the head removal and return. The verifier also refuses any
+  `sophia_wm_geometry_failure`.
+- **Matched pair.** Software guest, output-unplug one-return, same images
+  apart from `usr/bin/sophia`. Both binaries were built on 0ed76ab57 with the
+  fixture, the negative with only the `outset_max_size` call reverted to
+  `outset_size`. The repaired build passed: the window was placed at 4,4 and
+  held. The reverted build failed at Session startup, before the window was
+  placed, with `failure_code=chrome_coordinate_overflow
+  operation=snapshot_constraints clearance=4 max_width=2147483647
+  max_height=2147483647`. A WM=1 run with no client also passed.
+- **Evidence.** Logs, binary and image hashes and the revert diff are in
+  `~/.local/state/sophia-x11-gaps/kkpy7cni-qemu-01/` on crunch (README.txt).
+  No binaries are kept.
+
+This proves the generic hint path, not Electron's.
+
 What remains:
 
-- The repair has not run on a live desktop. Vesktop is not installed on the
-  build host, and the next step is to launch it against a private Session.
+- The repair has not run on a live desktop, and Vesktop itself is unverified.
+  Vesktop is not installed on the build host. The next step is to launch it
+  against a private Session.
 - An impossible minimum (for example `i32::MAX`) still fails the snapshot with
   `CoordinateOverflow`. Whether that failure may end the desktop is the
   separate question named above, and is unanswered.
