@@ -25,6 +25,8 @@ Two software guests passed.
 On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
 run. Reseating HDMI restored the picture in a later installed session.
+At the [next installed login](#installed-login-december-18) both
+monitors showed the desktop without reseating the cable.
 Verify automatic removal and return outside Sophia before repeating
 the physical test. The earlier physical package cannot identify
 a borrowed primary framebuffer.
@@ -159,6 +161,35 @@ place. Through event 596 the managed log showed both heads ready at
 startup, a single topology application and one bar grant. No second
 topology application or bar grant accompanied the visible recovery.
 The cause of the initial blank display remains unknown.
+
+## Installed login, December 18
+
+At 18:34 EST on crunch, the operator logged in through greetd and
+confirmed that both monitors displayed correctly without reseating HDMI.
+Session `00000001797636881246-c95cb07a-ba76-4ff6-857e-6ee45fec33ae`
+ran `niltempus-55fbe93a5e61065eacc5` (integration `9664a48c5`, Sophia
+`fc04fb1b8`). The running executable matched the tested package. The
+desktop profile changed only in its release paths.
+
+Session opened both cards and committed two independent outputs.
+DP-2 and HDMI-A-2 were enabled. The shell mapped outputs of
+2560×1440 and 1920×1080. The revision
+13 bar negotiated a direct grant on renderD128. The kernel still
+forced HDMI-A-2 on and supplied its EDID. This login establishes
+visible startup on this boot. The earlier blank display remains
+unexplained. No cable removal, return or grant replacement was tested.
+
+The launcher in slot 1 failed its first negotiation and succeeded
+3,136 ms later. The bar kept its original grant. Of 21 retained sessions
+since December 5, 18 recorded a launcher negotiation. Ten first attempts
+failed, all 5,498–5,576 ms after the first Session startup record.
+All ten recovered. The [five-second negotiation deadline](../../../crates/sophia-session/src/shell_component_processes/authentication.rs)
+starts after authentication. The managed records omit its start time
+and the failure reason, so the timing alone cannot establish a timeout.
+
+See `~/.local/state/t331/master-live-Zv9tSZGE/` on crunch. The
+installed checks, live process and output records, operator observation
+and launcher timing tables are covered by `INSTALLED.SHA256SUMS`.
 
 ## Reservation evidence, December 18
 
