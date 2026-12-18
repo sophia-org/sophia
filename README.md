@@ -114,7 +114,7 @@ Agents can load the context for a task with `zk context task t319` (or `cargo-sl
 
 Sophia is a research prototype, though it runs my desktop every day. X11 is the only application protocol so far, and the Rust X server implements part of it. Application compatibility and end-to-end testing are still in progress.
 
-The window manager, shell, output service, screen lock, Factotum and inspection tools also use the shared core. Sophia supports authenticated connections and per-client namespaces. The [portal decision files](docs/sophia-portal-files.md) drive the session's X clipboard. That path still needs a test on an installed desktop.
+The window manager, shell, output service, screen lock, Factotum and inspection tools also use the shared core. Sophia supports authenticated connections and per-client namespaces. The [portal decision files](docs/sophia-portal-files.md) drive the session's X clipboard. In an [installed desktop test](docs/notes/milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md), pasting from a confined browser into a shared terminal worked through both X selections. The portal refused the reverse clipboard transfer.
 
 Screen capture works on both physical displays. Locking the screen or changing a display revokes old grants on time. In an [installed session with mirrored displays](docs/notes/investigations/hok3zvgt-deliver-the-admitted-observer-output-status-and-capture-path.md#current-resumption), all 32 captures succeeded. The session ran for more than five minutes, too briefly to judge long-term stability.
 

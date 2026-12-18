@@ -150,23 +150,51 @@ Revocation prevents future authorized reads or effects; it cannot retract bytes
 an application has already read. X property delivery is a copied effect, not a
 promise to erase the application's memory later.
 
-## All portal kinds share authority, not identical payloads
+## What Session can deliver
 
 Clipboard, drag-and-drop, file handoff, screen capture, screen recording, URI
 open and notification share the request/grant lifecycle and custody rules.
 Family handlers own semantic validation and supported execution forms.
 
-The current live upload handler supports bounded clipboard text and TARGETS.
-Unsupported handlers fail closed. A stream, notification or descriptor handoff
-does not become a byte-upload operation merely to reuse the coordinator, and
-descriptors never travel as bytes on the 9P stream. Adding a kind's executor
-requires its own meaningful end-to-end witness, while reusing common authority.
+Session has two live paths.
+
+* The [X clipboard](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
+  handles `TARGETS` and up to 64 KiB of UTF-8 text. The source can send
+  chunks with `INCR`. The recipient receives one property.
+* An [approved observer](portal-client-files.md#output-capture-bindings)
+  can request a completed output image. The coordinator validates a
+  64-byte description. The recipient reads the separately retained RGBA
+  frame under the same grant, up to 64 MiB.
+
+Drag-and-drop, file handoff, URI opening and notifications have request
+and decision logic. They still need live delivery and provider tests,
+including trusted prompt attribution. Unsupported operations fail closed.
+Screen recording and descriptor handoff also need their own delivery
+paths. Descriptors never travel as bytes on the 9P stream.
 
 ## Evidence and limits
 
-The [t142 investigation](notes/investigations/rd9nia0s-several-x-listeners-and-confined-application-launch-validation.md)
-records the candidate, executed checks, controls and remaining acceptance.
-Device-free joins distinguish supplied admission/source bytes from production
-codec, shared-core transport, custody and adapter execution. They do not prove
-physical input, scanout, or a particular browser's UI. The attended confined
-browser to shared terminal paste check remains required.
+The [installed clipboard check](notes/milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md)
+passed for confined Firefox to shared Kitty using both `CLIPBOARD` and
+`PRIMARY`. The reverse `CLIPBOARD` transfer failed as intended. This
+check predates [incremental receipt](notes/plans/queue-16-portals-and-confined-applications.md#bounded-text-from-an-x-source-december-18),
+which has wire and coordinator tests only.
+
+The [installed mirror check](notes/investigations/hok3zvgt-deliver-the-admitted-observer-output-status-and-capture-path.md#current-resumption)
+completed 32 captures of the 2560×1440 primary. The session ran for
+just over five minutes. Sustained recording remains untested.
+
+The [requester test](../crates/sophia-portal/tests/support/requester_sdk.rs)
+exercises the production file export with a supplied policy. Both
+the C and Rust SDKs passed 13 cases each on December 18. They include
+partial upload cancellation and a disconnect after execution starts.
+The latter checks that the requester reports the missing outcome
+and the owner executes the transfer only once. This test supplies
+the recipient effect. It cannot establish delivery to a desktop app.
+
+The separate [Session tests](../crates/sophia-session/tests/support/namespace_portal_dispatch.rs)
+ran with independently built peers from the pinned C and Rust SDKs on
+December 18. Each passed 22 cases, including lock cancellation of queued
+and active captures and revocation during a read. The capture CLI also
+read a supplied 3840×2160 frame within the grant deadline. These tests
+ran without access to the desktop or a physical display.
