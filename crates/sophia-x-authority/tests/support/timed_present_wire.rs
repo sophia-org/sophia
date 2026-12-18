@@ -699,10 +699,13 @@ fn disconnect_before_publication_cancels_both_kinds_without_clock_or_feedback_de
         drop(client);
         f.release();
         assert!(waited_for(|| {
-            let runtime = f.state.runtime.lock().unwrap();
-            runtime.prepared_present_count() == 0 && runtime.prepared_msc_notify_count() == 0
+            // Disconnect clears prepared work and routing reservations under separate locks.
+            let cleared = {
+                let runtime = f.state.runtime.lock().unwrap();
+                runtime.prepared_present_count() == 0 && runtime.prepared_msc_notify_count() == 0
+            };
+            cleared && no_reservations(&f) && f.clock.admissions().unwrap().is_empty()
         }));
-        assert!(no_reservations(&f));
     }
 }
 
