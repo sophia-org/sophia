@@ -9,6 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+[Journal revocation](#journal-revocation-december-17) now preserves final
+custody when Session replaces an endpoint. Two software runs matched
+all seven panel presentations per run. The launcher still reports a
+service failure on a stale stream.
+
 [An idle panel now accepts a fresh click after unlock](#idle-panel-input-after-unlock-december-17)
 without a new frame. The cover breaks pointer continuity even when the
 same presentation returns.
@@ -49,6 +54,55 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Journal revocation, December 17
+
+Stopping a shell export answers waiting reads with `ESTALE`. Rust SDK
+`4b899f1` treats that reply on events or ack as closure, just as it
+already did for submit. Previously an unexpected-reply error interrupted
+the drain. A failed ACK confirms nothing. A final Submitted in the same
+drain still settles custody. Other journal errors remain fatal and the
+object fetch retry rules are unchanged.
+
+The [live export test](../../../crates/sophia-runtime/tests/shell_client_b6c_live.rs)
+used to assume the record reached staging before revocation. The client
+now pipelines record and submit. The tap checks both replies. With a
+confirmed record and a revoked submit, custody remains Unknown. If both
+writes return ESTALE, the incomplete assembly cannot gain custody and
+the existing paired writer reports DroppedUnsent. Neither case retries.
+The queued successor stays unsent.
+
+The signed SDK masters are Rust `613abd0` and C `96736e7`. Sophia
+keeps its existing transport branch ancestry at Rust `7138b61` and
+C `2df37c7`. Both contract copies now match Sophia `a2d794087` for
+standing demand, lock cancellation and restored input. C already
+exposed stale streams. Its custody and events tests and a separate
+stale ACK peer confirmed that behavior. The imported Rust suite passed
+1,043 tests. Both independent startup peers passed against the export.
+
+Sophia `369888e7d` passed the device-hidden workspace suite with 6,435
+passes and 113 ignored. The first complete build exposed a timing
+assumption in the 9P split-write fixture. After `805312fac` gave each
+fragment a server turn, the fixture passed 100 consecutive runs and
+all 13 in-place tests passed with all features. See `workspace2`,
+`workspace3`, `repeat`, `split-all` and `startup` in the evidence directory.
+
+Evidence on crunch is in `~/.local/state/t331/t100-revoke-ygBz89w0/`.
+The two software guests held Sophia fixed at binary `682eb42bbcee` and
+used Lom `302c1f0` with binary `7d31e6787313`. Both restored the exact
+pre-lock pixels, committed action 13 before unplug, replaced bar grant
+1 with 3 and then 5, and reached quiescence. Neither logged the old
+unexpected events reply. Run 03 presented the two heads at epochs 3
+and 4. The old scratch check assumed 4 for both. The corrected check
+matches each click to its own pre-lock receipt and rejects four altered
+identities per run. See `matched.log`.
+
+In run 02 the launcher reported phase 3 on removal, return and exit.
+Run 03 used a separate diagnostic build of launcher source `f73a3b8`.
+Its one such report showed `SOPHIA_SS_STALE` on grant 4 during monitor
+return. Grant 6 negotiated afterward. This identifies that run's stream
+state only. The launcher keeps its terminal failure policy. No client
+was installed and these guests did not exercise direct GPU grants.
 
 ## Idle panel input after unlock, December 17
 

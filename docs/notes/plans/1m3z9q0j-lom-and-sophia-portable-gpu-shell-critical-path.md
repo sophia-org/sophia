@@ -416,6 +416,10 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [journal revocation regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#journal-revocation-december-17)
+checks both replies when an endpoint retires with a pending record
+and submit. Two software guests covered replacement after unlock.
+
 The [covered panel regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
 checks cancellation behind a submitted frame. Two software guest runs
 compare unlock with the original grants and unlock after output loss.
