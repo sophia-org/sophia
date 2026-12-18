@@ -180,6 +180,15 @@ struct Delivery {
 
 impl Delivery {
     fn new(selection_name: &str, threshold: Option<usize>, order: XByteOrder) -> Self {
+        Self::with_orders(selection_name, threshold, XByteOrder::LittleEndian, order)
+    }
+
+    fn with_orders(
+        selection_name: &str,
+        threshold: Option<usize>,
+        source_order: XByteOrder,
+        order: XByteOrder,
+    ) -> Self {
         let serial_guard = SERIAL
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -229,7 +238,7 @@ impl Delivery {
         let sink = std::thread::spawn(move || while receive.recv().is_ok() {});
         wait_for_socket(&path);
         wait_for_socket(&target_path);
-        let mut owner = Client::connect(&path, XByteOrder::LittleEndian);
+        let mut owner = Client::connect(&path, source_order);
         let utf8 = owner.atom("UTF8_STRING");
         let selection = owner.atom(selection_name);
         let owner_window = owner.window;
@@ -271,6 +280,17 @@ impl Delivery {
     /// As `convert`, with the recipient naming `requestor`, which belongs to
     /// either the recipient or the other client.
     fn convert_into(&mut self, requestor: u32, target: &str, property: u32, payload: &[u8]) -> u32 {
+        self.serve(requestor, target, property, payload, None)
+    }
+
+    fn serve(
+        &mut self,
+        requestor: u32,
+        target: &str,
+        property: u32,
+        payload: &[u8],
+        source_chunk: Option<usize>,
+    ) -> u32 {
         let target = self.recipient.atom(target);
         self.time += 1;
         let request = convert_selection_request(
@@ -284,24 +304,43 @@ impl Delivery {
         self.recipient.stream.write_all(&request).unwrap();
         if target == self.utf8 {
             let event = self.owner.event(30);
-            let field = |at: usize| read_u32(XByteOrder::LittleEndian, &event[at..at + 4]);
+            let order = self.owner.order;
+            let field = |at: usize| read_u32(order, &event[at..at + 4]);
             let (proxy, proxy_property) = (field(12), field(24));
-            self.owner
-                .stream
-                .write_all(&change_property_request(
-                    XByteOrder::LittleEndian,
-                    XPropertyMode::Replace,
-                    proxy,
-                    proxy_property,
-                    self.utf8,
-                    8,
-                    payload,
-                ))
-                .unwrap();
+            let change = |owner: &mut Client, kind, format, bytes: &[u8]| {
+                owner
+                    .stream
+                    .write_all(&change_property_request(
+                        order,
+                        XPropertyMode::Replace,
+                        proxy,
+                        proxy_property,
+                        kind,
+                        format,
+                        bytes,
+                    ))
+                    .unwrap();
+            };
+            if source_chunk.is_some() {
+                let incr = self.owner.atom("INCR");
+                self.owner
+                    .stream
+                    .write_all(&change_window_event_mask_request(order, proxy, 1 << 22))
+                    .unwrap();
+                // INCR declares a lower bound. Reversing 65,535 exceeds the cap.
+                let lower_bound = (payload.len() as u32).saturating_sub(1);
+                let header = match order {
+                    XByteOrder::LittleEndian => lower_bound.to_le_bytes(),
+                    XByteOrder::BigEndian => lower_bound.to_be_bytes(),
+                };
+                change(&mut self.owner, incr, 32, &header);
+            } else {
+                change(&mut self.owner, self.utf8, 8, payload);
+            }
             self.owner
                 .stream
                 .write_all(&send_selection_notify_request(
-                    XByteOrder::LittleEndian,
+                    order,
                     proxy,
                     field(4),
                     field(16),
@@ -309,6 +348,17 @@ impl Delivery {
                     proxy_property,
                 ))
                 .unwrap();
+            if let Some(size) = source_chunk {
+                for chunk in payload.chunks(size).chain([&[][..]]) {
+                    self.owner.event_where(|record| {
+                        record[0] == 28
+                            && record[16] == 1
+                            && read_u32(order, &record[4..8]) == proxy
+                            && read_u32(order, &record[8..12]) == proxy_property
+                    });
+                    change(&mut self.owner, self.utf8, 8, chunk);
+                }
+            }
         }
         let notified = if requestor == self.recipient.window {
             &mut self.recipient
@@ -448,6 +498,65 @@ fn recipient_incr_assembles_text_for_both_selections_and_byte_orders() {
             delivery.recipient.new_values(property),
             0,
             "nothing follows the end"
+        );
+    }
+}
+
+#[test]
+fn both_incr_ends_preserve_the_full_text_at_the_v1_limit() {
+    use XByteOrder::{BigEndian, LittleEndian};
+    let mut payload = text(65_536);
+    // Different boundaries split UTF-8 on each leg. Embedded zeros are data.
+    for boundary in [10_001, 16_384] {
+        payload[boundary - 1..boundary + 2].copy_from_slice("é\0".as_bytes());
+    }
+    for selection in ["CLIPBOARD", "PRIMARY"] {
+        for (source, target) in [(LittleEndian, BigEndian), (BigEndian, LittleEndian)] {
+            let mut d = Delivery::with_orders(selection, Some(THRESHOLD), source, target);
+            d.recipient.select_property_changes();
+            let property = d.recipient.atom("BOTH_INCR");
+            assert_eq!(
+                d.serve(
+                    d.recipient.window,
+                    "UTF8_STRING",
+                    property,
+                    &payload,
+                    Some(10_001)
+                ),
+                property
+            );
+            assert_eq!(d.header(property), payload.len() as u32);
+            for expected in payload.chunks(16_384) {
+                let received = d.chunk(property, true);
+                assert_eq!(received.len(), expected.len());
+                assert!(received == expected, "chunk content changed");
+            }
+            assert!(d.chunk(property, true).is_empty());
+        }
+    }
+}
+
+#[test]
+fn malformed_final_source_chunk_leaves_the_previous_property_intact() {
+    for selection in ["CLIPBOARD", "PRIMARY"] {
+        let mut d = Delivery::new(selection, Some(THRESHOLD), XByteOrder::BigEndian);
+        let property = d.recipient.atom("RETAINED");
+        assert_eq!(d.convert("UTF8_STRING", property, b"keep"), property);
+        let mut invalid = text(THRESHOLD + 1);
+        invalid[THRESHOLD] = 0xff;
+        assert_eq!(
+            d.serve(
+                d.recipient.window,
+                "UTF8_STRING",
+                property,
+                &invalid,
+                Some(THRESHOLD)
+            ),
+            0
+        );
+        assert_eq!(
+            d.recipient.get(property, false),
+            (d.utf8, 8, b"keep".to_vec())
         );
     }
 }

@@ -189,6 +189,22 @@ both byte orders and both ends of INCR. Keep v1 at 64 KiB. Negotiate
 larger transfers separately with bounded chunks, total size, credit,
 deadline, cancellation and an explicit refusal on unsupported peers.
 
+On December 18 the [joined X tests](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
+sent 64 KiB through the 9P coordinator with INCR at both ends. For
+CLIPBOARD and PRIMARY, the peers used opposite byte orders, then
+swapped them. Source chunks of 10,001 bytes and recipient chunks of
+16 KiB split different UTF-8 characters. All bytes, including embedded
+zeros, arrived intact. An invalid final byte caused refusal and left
+the previous property intact. Only the test lowers the recipient
+threshold. The production v1 limit still fits in one reply.
+
+The next gap is the source offer. The X adapter currently answers
+`TARGETS` from a fixed text list. Before accepting a binary choice,
+bind the owner's ordered offer to the selection and generation, then
+pass it through the [typed handler](../../portal-authority.md#typed-transfers-and-first-reads-december-18).
+An X client naming a MIME atom cannot establish that the source
+offered it.
+
 ### t360
 
 Admit an independent policy provider through t109 and t324. Display
