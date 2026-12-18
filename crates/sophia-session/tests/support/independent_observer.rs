@@ -31,6 +31,22 @@ fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
     let mut f = Fixture::new();
     f.auth.coordinator.configure_issuers(1).unwrap();
     let (_service, assignment) = observer(&f);
+    #[cfg(all(
+        feature = "portal-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let (assignment, capture) = {
+        let mut assignment = assignment;
+        let target = &mut assignment.recipes.get_mut("inspect").unwrap().1;
+        let capture = super::super::portal_dispatch::capture_fixture::Fixture::for_target(
+            target.context.id,
+            3840,
+            2160,
+        );
+        target.portal.1 = capture.objects.clone();
+        (assignment, capture)
+    };
     let mut request = f.request();
     let bootstrap;
     let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
@@ -121,6 +137,12 @@ exit 0"#,
 
     loop {
         assert!(Instant::now() < deadline, "independent observer timeout");
+        #[cfg(all(
+            feature = "portal-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        capture.service();
         f.auth.tick();
         let supervisor = running.supervisor.as_mut().unwrap();
         supervisor.poll().unwrap();
@@ -212,6 +234,12 @@ fn independent_observer_child() {
         target_has_atomic = "64"
     ))]
     swapped_channels(directory, &relay, generation);
+    #[cfg(all(
+        feature = "portal-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let (mut portal, frame) = recipient_ring(directory, relay.try_clone().unwrap());
     let (mut admitted, event_offset) = status(directory, relay);
     #[cfg(all(
         feature = "observer-transport",
@@ -235,57 +263,59 @@ fn independent_observer_child() {
         target_has_atomic = "64"
     ))]
     {
-        use rustix::event::{PollFd, PollFlags, poll};
+        switch(&mut admitted, side);
         let role = &mut admitted.role;
-        role.discover_local_transport(admitted.root, side, Instant::now())
-            .unwrap();
-        while let Some(end) = role.control_deadline() {
-            let interest = role.io_interest().unwrap();
-            if !interest.immediate {
-                let mut flags = PollFlags::IN;
-                if interest.writable {
-                    flags |= PollFlags::OUT;
-                }
-                let timeout = end
-                    .saturating_duration_since(Instant::now())
-                    .try_into()
-                    .unwrap();
-                let mut fds = [
-                    PollFd::new(role, flags),
-                    PollFd::from_borrowed_fd(
-                        role.local_transport_source().unwrap(),
-                        role.control_interest(),
-                    ),
-                ];
-                poll(&mut fds, Some(&timeout)).unwrap();
-            }
-            role.poll().unwrap();
-        }
-        assert!(role.uses_control_ring());
-        for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
-            let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
-            assert!(
-                matches!(role.wait(tag, Instant::now() + Duration::from_secs(1)), Ok(Reply::Error(e)) if e.0 == 2)
-            );
-        }
         assert_eq!(role.outstanding(), 1);
         eprintln!("Fresh observer switched with pending read and denied foreign names");
     }
 
+    #[cfg(all(
+        feature = "portal-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let watching = {
+        let role = &mut portal.role;
+        let watch = open(role, portal.root, b"watch");
+        let watching = role.read(watch, 0, 1).unwrap();
+        let tag = role.read(frame, 0, 256).unwrap();
+        assert!(
+            matches!(role.wait(tag, Instant::now() + Duration::from_secs(2)),
+            Ok(Reply::Read(bytes)) if bytes == [17; 256])
+        );
+        assert_eq!(role.outstanding(), 1);
+        watching
+    };
     assert_eq!(settle("revoke", id).1["status"], "done");
-    assert_eq!(settle("renew", id).1["status"], "unknown");
-    match admitted
-        .role
-        .wait(pending, Instant::now() + Duration::from_secs(5))
+    #[cfg(all(
+        feature = "portal-transport",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
     {
-        Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
-        Err(sophia_9p_client::pipeline::PipelineError::Io(
-            std::io::ErrorKind::UnexpectedEof
-            | std::io::ErrorKind::ConnectionReset
-            | std::io::ErrorKind::BrokenPipe,
-        )) => {}
-        other => panic!("revoked inspection read returned {other:?}"),
+        let role = &mut portal.role;
+        let end = Instant::now() + Duration::from_secs(2);
+        let watch = role.wait(watching, end);
+        let closed = watch.is_err();
+        assert_revoked(watch);
+        let next = role
+            .read(frame, 256, 256)
+            .and_then(|tag| role.wait(tag, end));
+        if closed {
+            assert!(matches!(
+                next,
+                Err(sophia_9p_client::pipeline::PipelineError::Poisoned)
+            ));
+        } else {
+            assert_revoked(next);
+        }
     }
+    assert_eq!(settle("renew", id).1["status"], "unknown");
+    assert_revoked(
+        admitted
+            .role
+            .wait(pending, Instant::now() + Duration::from_secs(5)),
+    );
 
     let (second, result) = settle("issue", None);
     assert_eq!(result["status"], "granted", "{result}");
@@ -303,6 +333,18 @@ fn independent_observer_child() {
     drop(third);
     assert_eq!(settle("renew", Some(third_id)).1["status"], "unknown");
     delegation::passed_channel();
+}
+
+fn assert_revoked(result: Result<Reply, sophia_9p_client::pipeline::PipelineError>) {
+    match result {
+        Ok(Reply::Error(errno)) => assert_eq!(errno.0, 116),
+        Err(sophia_9p_client::pipeline::PipelineError::Io(
+            std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe,
+        )) => {}
+        other => panic!("revoked role read returned {other:?}"),
+    }
 }
 
 #[cfg(all(
@@ -357,6 +399,142 @@ fn swapped_channels(directory: &str, relay: &UnixStream, grant: u64) {
         assert_eq!(rustix::io::read(fd, &mut [0; 1][..]).unwrap(), 0);
     }
     eprintln!("Two same-grant observer admissions rejected both swapped Offers");
+}
+
+#[cfg(all(
+    feature = "observer-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+fn switch(admitted: &mut sophia_launch_client::Authenticated, side: std::os::fd::OwnedFd) {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let role = &mut admitted.role;
+    role.discover_local_transport(admitted.root, side, Instant::now())
+        .unwrap();
+    while let Some(end) = role.control_deadline() {
+        let interest = role.io_interest().unwrap();
+        if !interest.immediate {
+            let mut flags = PollFlags::IN;
+            if interest.writable {
+                flags |= PollFlags::OUT;
+            }
+            let timeout = end
+                .saturating_duration_since(Instant::now())
+                .try_into()
+                .unwrap();
+            let mut fds = [
+                PollFd::new(role, flags),
+                PollFd::from_borrowed_fd(
+                    role.local_transport_source().unwrap(),
+                    role.control_interest(),
+                ),
+            ];
+            poll(&mut fds, Some(&timeout)).unwrap();
+        }
+        role.poll().unwrap();
+    }
+    assert!(role.uses_control_ring());
+    for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
+        let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
+        assert!(
+            matches!(role.wait(tag, Instant::now() + Duration::from_secs(1)), Ok(Reply::Error(e)) if e.0 == 2)
+        );
+    }
+}
+
+#[cfg(all(
+    feature = "portal-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+fn recipient_ring(
+    directory: &str,
+    relay: UnixStream,
+) -> (sophia_launch_client::Authenticated, Fid) {
+    use std::os::fd::AsFd;
+    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
+    let mut client = sophia_launch_client::Client::over(
+        names.connect("roles/portal").unwrap(),
+        relay,
+        NAMESPACE_CLIENT_UNAME,
+        b"portal-client",
+    )
+    .unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    while !client.ready() {
+        assert!(Instant::now() < end);
+        client.poll().unwrap();
+        client.wait_for_io(Duration::from_millis(20)).unwrap();
+    }
+    let mut admitted = client.into_authenticated().unwrap();
+    let side = names
+        .inspection_channel(admitted.role.as_fd())
+        .unwrap()
+        .unwrap();
+    let api = open(&mut admitted.role, admitted.root, b"api");
+    switch(&mut admitted, side);
+    let tag = admitted.role.read(api, 0, 256).unwrap();
+    assert!(
+        matches!(admitted.role.wait(tag, end), Ok(Reply::Read(bytes)) if bytes.starts_with(b"sophia-portal-client version=1 "))
+    );
+    let (tag, _) = admitted.role.walk(admitted.root, &[b"snapshot"]).unwrap();
+    assert!(matches!(admitted.role.wait(tag, end), Ok(Reply::Error(e)) if e.0 == 2));
+    let frame = read_frame(&mut admitted);
+    (admitted, frame)
+}
+
+#[cfg(all(
+    feature = "portal-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+fn read_frame(admitted: &mut sophia_launch_client::Authenticated) -> Fid {
+    use sophia_protocol::output_capture_request::{
+        OutputCaptureRequest, OutputCaptureState, OutputCaptureStatus,
+    };
+    let end = Instant::now() + Duration::from_secs(3);
+    let role = &mut admitted.role;
+    let (tag, ctl) = role.walk(admitted.root, &[b"capture"]).unwrap();
+    assert!(matches!(role.wait(tag, end), Ok(Reply::Walk(_))));
+    let tag = role.lopen(ctl, 1).unwrap();
+    assert!(matches!(role.wait(tag, end), Ok(Reply::Lopen { .. })));
+    let request = OutputCaptureRequest {
+        serial: 1,
+        output: sophia_protocol::OutputId::from_raw(7),
+    };
+    let tag = role.write(ctl, 0, &request.encode().unwrap()).unwrap();
+    assert!(matches!(role.wait(tag, end), Ok(Reply::Write(24))));
+    loop {
+        assert!(Instant::now() < end);
+        let status = open(role, admitted.root, b"capture-status");
+        let tag = role.read(status, 0, 32).unwrap();
+        let Reply::Read(bytes) = role.wait(tag, end).unwrap() else {
+            panic!("missing capture status")
+        };
+        let state = OutputCaptureStatus::decode(&bytes).unwrap();
+        assert_eq!(state.request, Some(request));
+        let tag = role.clunk(status).unwrap();
+        assert!(matches!(role.wait(tag, end), Ok(Reply::Clunk)));
+        if state.state.terminal() {
+            assert_eq!(state.state, OutputCaptureState::Ready);
+            break;
+        }
+    }
+    let frame = open(role, admitted.root, b"frame");
+    let mut offset = 0;
+    loop {
+        let tag = role.read(frame, offset, 65000).unwrap();
+        let Reply::Read(bytes) = role.wait(tag, end).unwrap() else {
+            panic!("capture read at {offset}")
+        };
+        if bytes.is_empty() {
+            break;
+        }
+        assert!(bytes.iter().all(|&b| b == 17));
+        offset += bytes.len() as u64;
+    }
+    assert_eq!(offset, 3840 * 2160 * 4);
+    frame
 }
 
 fn status(directory: &str, relay: UnixStream) -> (sophia_launch_client::Authenticated, u64) {

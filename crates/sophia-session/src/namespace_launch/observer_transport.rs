@@ -15,12 +15,18 @@ pub(super) struct Listener {
     pub(super) life: Arc<Life>,
     pool: Pool,
     grant: EndpointGrantLease,
+    #[cfg(feature = "portal-transport")]
+    pub(super) portal: EndpointGrantLease,
+    #[cfg(feature = "portal-transport")]
+    pub(super) objects: Arc<PortalObjectRecipient>,
 }
 
 impl Listener {
     pub(super) fn bind(
         endpoints: &[ClientEndpoint],
         inspection: &ApprovedEndpoint,
+        #[cfg(feature = "portal-transport")] portal: &ApprovedEndpoint,
+        #[cfg(feature = "portal-transport")] objects: &Arc<PortalObjectRecipient>,
         (life, pool): (Arc<Life>, Pool),
     ) -> io::Result<Self> {
         let endpoint = endpoints
@@ -28,6 +34,15 @@ impl Listener {
             .find(|e| e.grant.endpoint().service == inspection.service)
             .ok_or(io::ErrorKind::NotFound)?;
         let directory = fs::File::open(endpoint.view.directory())?;
+        #[cfg(feature = "portal-transport")]
+        let recipient = endpoints
+            .iter()
+            .find(|e| {
+                e.grant.endpoint().service == portal.service
+                    && e.grant.endpoint().scope.namespace == objects.namespace()
+                    && e.view.directory() == endpoint.view.directory()
+            })
+            .ok_or(io::ErrorKind::NotFound)?;
         let path = format!("/proc/self/fd/{}/transport", directory.as_raw_fd());
         let socket = net::socket_with(
             AddressFamily::UNIX,
@@ -47,11 +62,15 @@ impl Listener {
             life,
             pool,
             grant: endpoint.grant.clone(),
+            #[cfg(feature = "portal-transport")]
+            portal: recipient.grant.clone(),
+            #[cfg(feature = "portal-transport")]
+            objects: objects.clone(),
         })
     }
 
     pub(super) fn accept(&self, connections: &mut [Connection]) -> io::Result<()> {
-        // There are at most four inspection connections. Never retain an
+        // Across all connections sharing this granted directory, never retain an
         // unmatched channel or let a stream of attempts monopolize a turn.
         for _ in 0..4 {
             let (side, addr) = match net::acceptfrom_with(
@@ -68,14 +87,27 @@ impl Listener {
             let Some(name) = addr.abstract_name() else {
                 continue;
             };
-            let mut matching = connections.iter_mut().filter_map(|c| match c {
-                Connection::Inspection(c) if c.matches_transport(name) => Some(c),
-                _ => None,
+            let mut matching = connections.iter_mut().filter(|c| match c {
+                Connection::Inspection(c) => c.matches_transport(name),
+                #[cfg(feature = "portal-transport")]
+                Connection::Portal(c) => c.matches_transport(name),
+                #[cfg(not(feature = "portal-transport"))]
+                Connection::Portal(_) => false,
             });
             if let Some(connection) = matching.next()
                 && matching.next().is_none()
             {
-                let _ = connection.bind_transport(&self.pool, &self.grant, side);
+                match connection {
+                    Connection::Inspection(c) => {
+                        let _ = c.bind_transport(&self.pool, &self.grant, side);
+                    }
+                    #[cfg(feature = "portal-transport")]
+                    Connection::Portal(c) => {
+                        let _ = c.bind_transport(&self.pool, &self.portal, side);
+                    }
+                    #[cfg(not(feature = "portal-transport"))]
+                    Connection::Portal(_) => {}
+                }
             }
         }
         Ok(())

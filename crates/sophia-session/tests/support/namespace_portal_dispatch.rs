@@ -7,7 +7,7 @@ use sophia_9p_client::records::Fid;
 #[path = "../../../sophia-cli/src/commands/capture.rs"]
 mod capture_cli;
 #[path = "namespace_capture_fixture.rs"]
-mod capture_fixture;
+pub(super) mod capture_fixture;
 #[path = "../../../sophia-portal/tests/support/client_object_fixture.rs"]
 mod objects;
 

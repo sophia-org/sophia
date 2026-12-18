@@ -46,17 +46,39 @@ impl Owner {
                 target_pointer_width = "64",
                 target_has_atomic = "64"
             ))]
-            Self::Provisioned(owner, _) => owner.is_live(),
+            Self::Provisioned(owner, _listener) => {
+                #[cfg(feature = "portal-transport")]
+                if _listener.portal.is_live() {
+                    return true;
+                }
+                owner.is_live()
+            }
             Self::Portal { .. } => true,
         }
     }
     fn adopt(
         &self,
+        _service: &ServiceReference,
         stream: std::os::unix::net::UnixStream,
         factory: Box<dyn FileAuthenticationFactory>,
     ) -> std::io::Result<Connection> {
         match self {
             Self::Inspection(owner) => owner.adopt(stream, factory).map(Connection::Inspection),
+            #[cfg(all(
+                feature = "portal-transport",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Self::Provisioned(_, listener) if *_service == listener.portal.endpoint().service => {
+                PortalClientConnection::adopt(
+                    stream,
+                    listener.objects.namespace(),
+                    listener.objects.clone(),
+                    _service.generation,
+                    factory,
+                )
+                .map(Connection::Portal)
+            }
             #[cfg(all(
                 feature = "observer-transport",
                 target_pointer_width = "64",
@@ -224,19 +246,40 @@ pub(super) fn serve_grant(
         sophia_runtime::local_transport::Pool,
     ),
 ) -> Result<Vec<DispatchWorker>, String> {
+    if !endpoints
+        .iter()
+        .any(|e| e.listener.endpoint.endpoint.service == portal.service)
+    {
+        return Err("portal service absent from grant".into());
+    }
     let owner = Owner::Inspection(acceptor.clone());
     #[cfg(all(
         feature = "observer-transport",
         target_pointer_width = "64",
         target_has_atomic = "64"
     ))]
-    let owner = match transport::Listener::bind(&endpoints, inspection, transport) {
+    let owner = match transport::Listener::bind(
+        &endpoints,
+        inspection,
+        #[cfg(feature = "portal-transport")]
+        portal,
+        #[cfg(feature = "portal-transport")]
+        objects,
+        transport,
+    ) {
         Ok(listener) => Owner::Provisioned(acceptor.clone(), listener),
         Err(_) => owner,
     };
-    let workers = vec![
-        start_role(&mut endpoints, &inspection.service, owner, wake.clone())?,
-        start_role(
+    // One directory has one descriptor listener. Pair against both roles
+    // in one bounded dispatch turn under the same grant revocation guard.
+    let mut workers = vec![start_role(
+        &mut endpoints,
+        &inspection.service,
+        owner,
+        wake.clone(),
+    )?];
+    if !endpoints.is_empty() {
+        workers.push(start_role(
             &mut endpoints,
             &portal.service,
             Owner::Portal {
@@ -244,8 +287,8 @@ pub(super) fn serve_grant(
                 epoch: portal.service.generation,
             },
             wake.clone(),
-        )?,
-    ];
+        )?);
+    }
     if !endpoints.is_empty() {
         return Err("unclaimed grant endpoint".into());
     }
@@ -297,7 +340,16 @@ fn start_role(
     let mut listeners = Vec::new();
     let mut index = 0;
     while index < endpoints.len() {
-        if endpoints[index].listener.endpoint.endpoint.service != *service {
+        let candidate = &endpoints[index].listener.endpoint.endpoint.service;
+        let selected = candidate == service;
+        #[cfg(all(
+            feature = "portal-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        let selected = selected
+            || matches!(&owner, Owner::Provisioned(_, l) if candidate == &l.portal.endpoint().service);
+        if !selected {
             index += 1;
             continue;
         }
@@ -377,9 +429,11 @@ fn run(mut listeners: Vec<Listener>, owner: Owner, stop: Arc<AtomicBool>) -> std
             for listener in &listeners {
                 match listener.endpoint.listener.accept() {
                     Ok((stream, _)) => {
-                        if let Ok(connection) =
-                            owner.adopt(stream, Box::new(listener.factory.clone()))
-                        {
+                        if let Ok(connection) = owner.adopt(
+                            &listener.grant.endpoint().service,
+                            stream,
+                            Box::new(listener.factory.clone()),
+                        ) {
                             connections.push(connection);
                         }
                     }

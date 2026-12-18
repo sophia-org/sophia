@@ -2,6 +2,8 @@
 //! There is no listener here. A role must authenticate both channels before
 //! creating this state and hold its own delivery guard across every write.
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+#[cfg(feature = "observer-transport")]
+pub mod grant;
 use sophia_9p::{ConnectionId, Errno, Export, ReadOutcome, unix::Server};
 use sophia_ring_transport::{
     Endpoint, Local, RingStream,

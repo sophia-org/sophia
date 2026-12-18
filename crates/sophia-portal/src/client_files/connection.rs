@@ -2,6 +2,16 @@
 use super::*;
 use sophia_9p::{Limits, unix::Server};
 use sophia_runtime::authenticated_files::{AuthenticatedFiles, FileAuthenticationFactory};
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+use sophia_runtime::local_transport::{
+    self,
+    grant::{self, Binding, GrantFiles},
+};
 use std::{
     io,
     os::unix::net::UnixStream,
@@ -13,10 +23,60 @@ pub struct PortalClientConnection {
     factory: Box<dyn FileAuthenticationFactory>,
     closed: bool,
 }
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+impl GrantFiles for PortalClientFiles {
+    const AUDIENCE: u64 = 4;
+    fn live_connection(&self) -> Option<ConnectionId> {
+        self.connection.filter(|_| self.attached)
+    }
+    fn binding(&self) -> Option<&Binding> {
+        self.transport.as_ref()
+    }
+    fn binding_slot(&mut self) -> &mut Option<Binding> {
+        &mut self.transport
+    }
+}
+
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+impl PortalClientConnection {
+    pub fn matches_transport(&self, name: &[u8]) -> bool {
+        !self.closed && grant::matches(&self.server, name)
+    }
+    pub fn bind_transport(
+        &mut self,
+        pool: &local_transport::Pool,
+        grant: &sophia_runtime::EndpointGrantLease,
+        side: std::os::fd::OwnedFd,
+    ) -> io::Result<()> {
+        grant::bind(&mut self.server, pool, grant, side)
+    }
+}
 impl PortalClientConnection {
     /// Borrow the common driver's readiness set; this conveys no authority.
     pub fn poll_fds(&self) -> Vec<rustix::event::PollFd<'_>> {
-        self.server.poll_fds()
+        let fds = self.server.poll_fds();
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some((_, switch)) = &self.server.export().files().transport {
+            let mut fds = fds;
+            fds.extend(switch.poll_source());
+            return fds;
+        }
+        fds
     }
     pub fn adopt(
         stream: UnixStream,
@@ -58,13 +118,43 @@ impl PortalClientConnection {
             self.close();
             return Ok(false);
         }
-        self.server.wake().wake();
-        let result = self.server.turn(Some(Duration::ZERO));
+        let result = self.visit();
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();
             return result.map(|_| false);
         }
         Ok(true)
+    }
+    fn visit(&mut self) -> io::Result<bool> {
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if let Some((_, switch)) = &self.server.export().files().transport {
+            let id = self
+                .server
+                .export()
+                .files()
+                .live_connection()
+                .ok_or(io::ErrorKind::PermissionDenied)?;
+            let live = if switch.active() {
+                self.server.visit_ring(id)?
+            } else {
+                self.server.wake().wake();
+                self.server.turn(Some(Duration::ZERO))?
+            };
+            if live
+                && self.server.connection_count() != 0
+                && self.server.export().files().transport.is_some()
+            {
+                local_transport::progress(&mut self.server, id)?;
+            }
+            return Ok(live);
+        }
+        self.server.wake().wake();
+        self.server.turn(Some(Duration::ZERO))
     }
     fn close(&mut self) {
         if self.closed {
@@ -73,6 +163,15 @@ impl PortalClientConnection {
         self.closed = true;
         self.server.wake().stop();
         let _ = self.server.turn(Some(Duration::ZERO));
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            self.server.export_mut().files_mut().transport = None;
+        }
         if let Some(owner) = self.server.export_mut().retire(Instant::now()) {
             let _ = self.factory.retire(owner);
         }

@@ -12,15 +12,34 @@ pub use connection::PortalClientConnection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PortalClientNode {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    Transport,
     Root,
     Api,
     Status,
     Capture,
     CaptureStatus,
-    Transfer { object: u64, qid: u64 },
-    FrameInfo { object: u64, qid: u64 },
-    Frame { object: u64, qid: u64 },
-    Watch { object: u64, qid: u64 },
+    Transfer {
+        object: u64,
+        qid: u64,
+    },
+    FrameInfo {
+        object: u64,
+        qid: u64,
+    },
+    Frame {
+        object: u64,
+        qid: u64,
+    },
+    Watch {
+        object: u64,
+        qid: u64,
+    },
 }
 use PortalClientNode as Node;
 pub enum PortalClientHandle {
@@ -30,6 +49,13 @@ pub enum PortalClientHandle {
 use PortalClientHandle as Handle;
 
 pub struct PortalClientFiles {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    transport: Option<sophia_runtime::local_transport::grant::Binding>,
     objects: Arc<PortalObjectRecipient>,
     epoch: u64,
     connection: Option<ConnectionId>,
@@ -53,7 +79,18 @@ impl PortalClientFiles {
             epoch,
             connection: None,
             attached: false,
-            next_qid: 6,
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            transport: None,
+            next_qid: if cfg!(feature = "portal-transport") {
+                7
+            } else {
+                6
+            },
             binding: None,
         })
     }
@@ -137,6 +174,15 @@ impl ProtectedFiles for PortalClientFiles {
 }
 
 impl Export for PortalClientFiles {
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    fn dispatch_paused(&self) -> bool {
+        self.transport.as_ref().is_some_and(|(_, s)| s.paused())
+    }
     type Node = Node;
     type Handle = Handle;
     fn guard_read_delivery(&self, node: &Node) -> bool {
@@ -178,6 +224,20 @@ impl Export for PortalClientFiles {
             return Err(Errno::ENOTDIR);
         }
         match name {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            WalkName::Child(b"transport-ring-v1")
+                if self
+                    .transport
+                    .as_ref()
+                    .is_some_and(|(_, s)| s.discoverable()) =>
+            {
+                Ok(Node::Transport)
+            }
             WalkName::Parent => Ok(Node::Root),
             WalkName::Child(b"api") => Ok(Node::Api),
             WalkName::Child(b"status") => Ok(Node::Status),
@@ -227,6 +287,13 @@ impl Export for PortalClientFiles {
                 Node::Status => (3, 0),
                 Node::Capture => (4, 0),
                 Node::CaptureStatus => (5, 0),
+                #[cfg(all(
+                    feature = "portal-transport",
+                    target_os = "linux",
+                    target_pointer_width = "64",
+                    target_has_atomic = "64"
+                ))]
+                Node::Transport => (6, 72),
                 Node::Transfer { object, qid } | Node::FrameInfo { object, qid } => {
                     (*qid, self.objects.size(*object).unwrap_or(0))
                 }
@@ -258,6 +325,16 @@ impl Export for PortalClientFiles {
         }
         self.checked(node)?;
         let bytes = match node {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            Node::Transport => {
+                self.transport.as_mut().ok_or(Errno::ESTALE)?.1.open()?;
+                return Ok(Handle::Plain);
+            }
             Node::Api => format!(
                 "sophia-portal-client version=1 epoch={} request={} fd_transfer=none\n",
                 self.epoch,
@@ -306,6 +383,18 @@ impl Export for PortalClientFiles {
     ) -> Result<ReadOutcome, Errno> {
         self.checked(node)?;
         match (node, handle) {
+            #[cfg(all(
+                feature = "portal-transport",
+                target_os = "linux",
+                target_pointer_width = "64",
+                target_has_atomic = "64"
+            ))]
+            (Node::Transport, Handle::Plain) => self
+                .transport
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .1
+                .read(offset, count),
             (Node::Root, _) => Err(Errno::EISDIR),
             (Node::Api | Node::Status | Node::CaptureStatus, Handle::Snapshot { bytes, .. }) => {
                 let start = usize::try_from(offset)
@@ -402,5 +491,18 @@ impl Export for PortalClientFiles {
         }
         Ok(entries)
     }
-    fn release(&mut self, _: Node, _: Option<Handle>) {}
+    fn release(&mut self, _node: Node, _handle: Option<Handle>) {
+        #[cfg(all(
+            feature = "portal-transport",
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if _node == Node::Transport
+            && _handle.is_some()
+            && self.transport.as_mut().is_some_and(|(_, s)| s.release())
+        {
+            self.transport = None;
+        }
+    }
 }

@@ -10,19 +10,21 @@ use sophia_protocol::{
     *,
 };
 use std::{sync::Arc, time::Duration};
-struct Policy;
+struct Policy(NamespaceId);
 impl PortalPolicy for Policy {
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
         let caps = match id.raw() {
             1 => NamespaceCapabilities::NONE.with_publish(NamespacePortalCapability::ScreenCapture),
-            2 => NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture),
+            _ if id == self.0 => {
+                NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture)
+            }
             _ => return None,
         };
         NamespaceContext::new(id, NamespaceProfile::Confined, caps)
     }
     fn allow(&self, request: &PortalRequest) -> bool {
         request.transfer.source_namespace.raw() == 1
-            && request.transfer.target_namespace.raw() == 2
+            && request.transfer.target_namespace == self.0
             && request.transfer.kind == PortalTransferKind::ScreenCapture
     }
 }
@@ -48,12 +50,14 @@ impl Fixture {
             .unwrap();
     }
     pub fn new(width: u32, height: u32) -> Self {
+        Self::for_target(NamespaceId::from_raw(2), width, height)
+    }
+    pub fn for_target(target: NamespaceId, width: u32, height: u32) -> Self {
+        assert_ne!(target.raw(), 1);
         let fence = PortalExecutionFence::default();
         let queue = Arc::new(CaptureRequestQueue::new(fence.clone()));
-        let objects = Arc::new(
-            PortalObjectRecipient::new(NamespaceId::from_raw(2))
-                .with_capture_requests(queue.clone()),
-        );
+        let objects =
+            Arc::new(PortalObjectRecipient::new(target).with_capture_requests(queue.clone()));
         let source = Arc::new(OutputCaptureSource::new(OutputId::from_raw(7), 9).unwrap());
         let image = CaptureRetentionBudget::default()
             .reserve(OutputCaptureFrameInfo {
@@ -68,7 +72,7 @@ impl Fixture {
             .unwrap();
         assert!(source.publish(Arc::new(image)));
         let coordinator = PortalTransferCoordinator::start(
-            Arc::new(Policy),
+            Arc::new(Policy(target)),
             source,
             objects.clone(),
             Arc::new(OutputCapturePayloadHandler),
@@ -91,7 +95,7 @@ impl Fixture {
                     PortalTransfer {
                         transfer: PortalTransferId::from_raw(work.request().serial),
                         source_namespace: NamespaceId::from_raw(1),
-                        target_namespace: NamespaceId::from_raw(2),
+                        target_namespace: self.objects.namespace(),
                         kind: PortalTransferKind::ScreenCapture,
                         mime_type: Some(OUTPUT_CAPTURE_MIME.into()),
                         byte_size: OUTPUT_CAPTURE_RECORD_LEN as u64,

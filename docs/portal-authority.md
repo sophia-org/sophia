@@ -221,8 +221,45 @@ through settlement for 32 bytes was 0.92 ms on sockets and 1.36 ms
 on rings. For 64 KiB the medians were 4.76 and 6.34 ms respectively.
 Sockets ran first in every pair. Logs and the fixture diff are in
 `~/.local/state/t331/t358-3eyI8skX/`. These are development checks.
-Keep the ordinary build on sockets pending the authenticated recipient,
-SDK parity, idle and release checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).
+Keep the ordinary build on sockets pending SDK parity and release
+checks in [t358](notes/plans/queue-16-portals-and-confined-applications.md#t358).
+
+## Authenticated recipient transport trial, December 18
+
+For an independent observer grant, the same feature lets the recipient
+and inspection roles share the directory's descriptor listener. One
+worker services both endpoints under the grant revocation guard. Each
+stream still needs its own authenticated root and matching channel.
+The worker checks the exact endpoint, namespace, live admission and
+audience (4 for portal, 5 for inspection). Each connection that switches
+uses its own pair of queues. The existing object lease guards each
+frame read, including delivery. A client may stay on the socket.
+
+The [Session test](../crates/sophia-session/tests/support/independent_observer.rs)
+uses the Rust SDK at `3eda0be8548b8d62cfb244c16970d02b1480b074`. It
+requests a supplied 3840×2160 frame, checks all 33,177,600 bytes and EOF,
+then starts another read with a watch pending. Revoking the grant
+ends the watch and denies the next read. Inspection has its own pending
+read. A portal client cannot walk to the inspection snapshot.
+Substituting the inspection grant for the portal grant in a temporary
+build prevented the recipient switch. The same test passed again
+with the correct grant.
+
+An independent peer built against the C SDK at
+`3d162431f9f4b620e0fa0875a754a906d534afa8` checked the frame and EOF
+in six alternating pairs on crunch. From the capture write reply
+through status, open and verified EOF, the median was 194 ms over
+sockets and 362 ms over rings. In every run the peer serviced its
+pending watch twice in 250 ms, with no reply. It lost access on
+revocation. The peer diff, binary hashes and logs are in
+`~/.local/state/t331/t358-3eyI8skX/` (`pair.diff` and `pairlog`).
+
+Both peers use existing low-level calls and explicitly select the
+transport. The trials used debug servers and supplied pixels. They
+establish neither idle CPU cost nor release performance. The SDKs
+still need matching automatic recipient openers and compatibility
+checks before adoption. No SDK pin, installed release or socket
+default changed in this trial.
 
 ## Typed transfers and first reads, December 18
 
