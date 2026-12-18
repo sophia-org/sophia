@@ -26,6 +26,8 @@ the wire's terminal value and errno. A teardown is recognized only when all
 of them agree with one of:
 
   estale  the closing lock service answered ESTALE; the wire is intact
+          (wire=0), or already closed (wire=-3, SOPHIA_9P_CLOSED), as an
+          authenticated provider's wire is when Session revokes it at its end
   closed  the service closed the connection: a clean end of stream
   io      the service closed it under a send or receive: EPIPE or
           ECONNRESET, as the controls show a closed peer produces
@@ -57,7 +59,7 @@ COMPLETE = re.compile(r"^sophia_live_session schema=[0-9]+ status=bounded_comple
 # errno means something only for io; a pass may end a receive on EAGAIN
 # before it fails another way.
 TEARDOWN = {
-    "estale": re.compile(r"state=failed step=service client=3 remote=116 refusal=0 service_rc=-1 wire=0 errno=\d+"),
+    "estale": re.compile(r"state=failed step=service client=3 remote=116 refusal=0 service_rc=-1 wire=(0|-3) errno=\d+"),
     "closed": re.compile(r"state=failed step=service client=4 remote=0 refusal=0 service_rc=-3 wire=-3 errno=\d+"),
     "io": re.compile(r"state=failed step=service client=4 remote=0 refusal=0 service_rc=-2 wire=-2 errno=(32|104)"),
 }

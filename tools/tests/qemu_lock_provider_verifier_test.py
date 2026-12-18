@@ -23,11 +23,14 @@ PASS = "state=failed step=service client={client} remote={remote} refusal=0 serv
 # controls' real EPIPE and ECONNRESET passes).
 TEARDOWNS = {
     "estale": PASS.format(client=3, remote=116, rc=-1, wire=0, errno=11),
+    # The authenticated stand-in's end of session: ESTALE on a closed wire
+    # (lock-provider-01 baseline and flood).
+    "estale_closed": PASS.format(client=3, remote=116, rc=-1, wire=-3, errno=0),
     "closed": PASS.format(client=4, remote=0, rc=-3, wire=-3, errno=0),
     "io_epipe": PASS.format(client=4, remote=0, rc=-2, wire=-2, errno=32),
     "io_reset": PASS.format(client=4, remote=0, rc=-2, wire=-2, errno=104),
 }
-COUNTED = {"estale": "estale", "closed": "closed", "io_epipe": "io", "io_reset": "io"}
+COUNTED = {"estale": "estale", "estale_closed": "estale", "closed": "closed", "io_epipe": "io", "io_reset": "io"}
 # The sq1 flood-6 line, from before the stand-in recorded its pass.
 SQ1 = "state=failed step=service client=4 remote=0 refusal=0"
 
@@ -135,7 +138,14 @@ class VerifierTest(unittest.TestCase):
             "closed_with_remote": PASS.format(client=4, remote=5, rc=-3, wire=-3, errno=0),
             "closed_refused": PASS.format(client=4, remote=0, rc=-3, wire=-3, errno=0).replace(
                 "refusal=0", "refusal=1"),
-            "estale_with_wire": PASS.format(client=3, remote=116, rc=-1, wire=-3, errno=0),
+            # ESTALE allows only an intact (0) or closed (-3) wire.
+            "estale_wire_io": PASS.format(client=3, remote=116, rc=-1, wire=-2, errno=32),
+            "estale_wire_invalid": PASS.format(client=3, remote=116, rc=-1, wire=-1, errno=0),
+            "estale_wire_argument": PASS.format(client=3, remote=116, rc=-1, wire=-4, errno=0),
+            "estale_wire_unsigned": PASS.format(client=3, remote=116, rc=-1, wire=3, errno=0),
+            "estale_wire_longer": PASS.format(client=3, remote=116, rc=-1, wire="-30", errno=0),
+            "estale_closed_rc": PASS.format(client=3, remote=116, rc=-3, wire=-3, errno=0),
+            "estale_closed_client": PASS.format(client=4, remote=116, rc=-1, wire=-3, errno=0),
             "other_remote": PASS.format(client=3, remote=5, rc=-1, wire=0, errno=0),
             "other_step": TEARDOWNS["closed"].replace("step=service", "step=connection"),
             "missing_pass": "state=failed step=service client=3 remote=116 refusal=0",
@@ -148,7 +158,8 @@ class VerifierTest(unittest.TestCase):
 
     def test_a_second_teardown_fails_whatever_its_kind(self):
         for first, second in (("estale", "estale"), ("estale", "closed"), ("closed", "io_epipe"),
-                              ("io_reset", "estale")):
+                              ("io_reset", "estale"), ("estale_closed", "estale_closed"),
+                              ("estale", "estale_closed"), ("estale_closed", "closed")):
             with self.subTest(first=first, second=second):
                 pairs = evidence("baseline", first)
                 pairs.insert(index(pairs, CLEANUP), (True, provider("baseline", TEARDOWNS[second])))
