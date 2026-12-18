@@ -300,9 +300,7 @@ where
             cleanup: None,
         }
     });
-    #[cfg(not(feature = "experimental-sustained-panel"))]
-    let cached = None;
-    let resources = cached.unwrap_or_else(|| match (policy.allow_modeset, plane_fds) {
+    let create_resources = || match (policy.allow_modeset, plane_fds) {
         (true, Some(plane_fds)) => create_native_primary_plane_resources_from_dma_bufs(
             device, selected, descriptor, plane_fds,
         ),
@@ -323,7 +321,11 @@ where
                 .as_ref()
                 .expect("validated descriptor should produce a buffer"),
         ),
-    });
+    };
+    #[cfg(feature = "experimental-sustained-panel")]
+    let resources = cached.unwrap_or_else(create_resources);
+    #[cfg(not(feature = "experimental-sustained-panel"))]
+    let resources = create_resources();
     let Some(resource_bundle) = resources.resources else {
         let mut result = LibdrmNativePrimaryPlaneScanoutPrepareResult::from_descriptor(
             LibdrmNativePrimaryPlaneScanoutPrepareStatus::ResourceCreationUnavailable,
