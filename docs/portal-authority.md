@@ -388,7 +388,29 @@ They also cover a foreign client naming the same window, replay,
 replacement, lock and a refused refresh. The recipient threshold is
 lowered only for tests.
 
-No SDK packet or file changed. Independent SDK
-selection, streaming beyond the cap and a live drag remain open under
+## Independent clipboard peers, December 18
+
+The [requester tests](../crates/sophia-portal/tests/support/requester_sdk.rs)
+admit an independently built C or Rust program on one private socket.
+The host supplies an ordered offer of `text/plain`,
+`application/octet-stream` and `image/png`. The requester names the
+second type. At execution the host checks the exact choice, the full
+offer in order and every byte. The requester cannot add a type by
+naming it. Both programs saw a denial for `image/jpeg` even with
+policy set to allow. Adding JPEG to the offer broke that check.
+
+The [recipient tests](../crates/sophia-session/tests/support/namespace_portal_dispatch.rs)
+run separately. Session authenticates the program at launch. The
+coordinator installs bytes from a supplied source, and the program
+reads the `transfer` file through EOF. Both programs detected a
+changed final byte at 65,536 bytes. When the test locked and unlocked
+after a partial read, both received `ESTALE` and exposed no completed
+result. The recipient has no access to the private requester export.
+
+Each SDK ran 28 requester cases and 24 recipient cases. The two
+boundary cases distinguish a denied 65,537-byte request for an offered
+type from a refusal to negotiate revision 2 alone. A transport error
+fails the latter check. No SDK operation or wire record changed.
+Streaming beyond the cap and a live drag remain open under
 [t359](notes/plans/queue-16-portals-and-confined-applications.md#t359)
 and [t361](notes/plans/queue-16-portals-and-confined-applications.md#t361).

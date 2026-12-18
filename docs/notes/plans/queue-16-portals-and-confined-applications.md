@@ -212,11 +212,23 @@ offer could use the space again. The [X conformance suite](../../../tools/probes
 passed all 164 cases. Local logs and controls are in
 `~/.local/state/t331/t359-mime-iI5oVTgM/`.
 
-Next, prove offer selection with independent Rust and C clients.
-Keep v1 at 64 KiB. A larger transfer needs a negotiated limit,
-bounded credit, cancellation on lock or expiry and an explicit
-refusal from an older peer. The X tests cover neither SDK
-interoperability nor an installed desktop.
+The [independent SDK checks](../../portal-authority.md#independent-clipboard-peers-december-18)
+in `9362b92b9` use Rust `f600271` and C `8018d89`. Each requester
+selected the second type and each authenticated recipient read
+65,536 binary bytes. The two roles ran separately with supplied
+data. No installed desktop was involved. Controls changed the last
+byte and admitted an otherwise unoffered type. Logs and hashes are
+in `~/.local/state/t331/t359-sdk-lperkmIF/`.
+
+Next, negotiate streaming. Both requesters already distinguish an
+explicit revision 2 refusal from a denial at 65,537 bytes under v1.
+Keep those controls against a v1 host. The [requester contract](../../sophia-portal-files.md#requests-grants-and-payload-custody)
+caps the whole upload, and the [recipient contract](../../portal-client-files.md)
+caps the whole object. Smaller writes alone cannot lift either cap.
+Define how each peer advertises its limit and how much data may be
+outstanding. Test cancellation on lock, expiry, disconnect and owner
+replacement before exposing a larger object. Preserve the previous
+value on failure. Keep the installed and device-free checks separate.
 
 ### t360
 
