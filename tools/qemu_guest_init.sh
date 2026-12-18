@@ -441,9 +441,16 @@ CONTROLLED_REPAINT_PROFILE
             echo 'schema 1' > /run/sophia-qemu-unplug/desktop.kdl
         fi
         chmod 600 /run/sophia-qemu-unplug/desktop.kdl
+        # A public WM launches only through the Session authenticator, which
+        # starts only on a root-owned PAM stack; written here, as root.
+        umask 022
+        mkdir -p /etc/pam.d
+        cp /usr/share/sophia/pam.d/sophia-lock /etc/pam.d/sophia-lock
+        export USER=root LOGNAME=root
         set -- "$@" --desktop-profile=/run/sophia-qemu-unplug/desktop.kdl \
             --wm-process=/usr/bin/sophia-qemu-generic-wm \
-            --wm-interface=sophia_wm_v1 --wm-transport=9p2000.L
+            --wm-interface=sophia_wm_v1 --wm-transport=9p2000.L \
+            --factotum-agent=/usr/bin/sophia-factotum --factotum-pam-helper=/usr/bin/sophia-factotum-pam
         # The protection domain clears the WM's environment, so the opt-in is
         # its one argument.
         if [ "$unplug_mode" = controlled-repaint ]; then

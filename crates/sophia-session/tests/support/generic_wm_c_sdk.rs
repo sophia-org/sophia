@@ -5,6 +5,11 @@
 //! surface of each Cycle output at that output's work-area origin, at its own
 //! size bounded by the work area, unassigned surfaces on the active output,
 //! and the newest of the active output focused.
+//!
+//! The guest build authenticates over its launch channel before opening the
+//! WM session. Here the test is the adapter, supplied unauthenticated, so the
+//! WM is built with SOPHIA_QEMU_WM_UNAUTHENTICATED_TEST, the define only this
+//! file sets; the guest build's refusal without a channel is checked apart.
 use super::super::super::startup::tests::profile;
 use super::super::{NinePPolicyAdapter, WmFileLimits, WmQids};
 use super::{
@@ -12,6 +17,7 @@ use super::{
 };
 use sophia_protocol::*;
 use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -48,26 +54,82 @@ struct Launched {
     _scratch: process::Scratch,
 }
 
+const GENERIC_WM: &str = "../../../../tools/qemu_generic_wm.c";
+
+/// The WM built for this test's unauthenticated adapter: a scratch source that
+/// sets the test-only define and includes the guest source unchanged.
+fn compile_unauthenticated(scratch: &Path) -> PathBuf {
+    let source = scratch.join("generic_wm_unauthenticated_test.c");
+    let guest = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/support")
+        .join(GENERIC_WM);
+    std::fs::write(
+        &source,
+        format!(
+            "#define SOPHIA_QEMU_WM_UNAUTHENTICATED_TEST 1\n#include \"{}\"\n",
+            guest.display()
+        ),
+    )
+    .unwrap();
+    process::compile(
+        scratch,
+        &["nine_p", "wm_files", "wm_session"],
+        source.to_str().unwrap(),
+    )
+}
+
+/// Spawns `binary` with SOPHIA_WM_9P_SOCKET and no launch channel.
+fn spawn_wm(binary: &Path, socket: &Path, args: &[&str], scratch: &Path) -> process::Process {
+    let mut command = Command::new("/usr/bin/env");
+    command
+        .args(["-u", "SOPHIA_LAUNCH_AUTH_FD"])
+        .arg(format!("SOPHIA_WM_9P_SOCKET={}", socket.display()))
+        .arg(binary)
+        .args(args);
+    process::Process::spawn(&mut command, scratch, "wm")
+}
+
+/// The guest build with no launch channel exits on authentication; it never
+/// opens a WM session.
+#[test]
+fn generic_test_wm_guest_build_refuses_without_launch_authentication() {
+    let scratch = process::Scratch::new();
+    let binary = process::compile(
+        &scratch.0,
+        &["nine_p", "wm_files", "wm_session", "launch_auth"],
+        GENERIC_WM,
+    );
+    let socket = scratch.0.join("wm.sock");
+    // Kept open and never accepted: a connect still succeeds into the backlog,
+    // and the bound holds whether the WM refuses before or after it.
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    let wm = spawn_wm(&binary, &socket, &[], &scratch.0);
+    while !wm.exited() {
+        assert!(
+            Instant::now() < until,
+            "WM kept running: {}",
+            wm.diagnostic()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let diagnostic = wm.diagnostic();
+    assert!(
+        diagnostic
+            .contains("sophia_qemu_wm schema=1 status=failed step=auth reason=launch_channel"),
+        "{diagnostic}"
+    );
+}
+
 /// Starts the WM with `args`, answers its Configuration with a commit, and
 /// returns once it is ready for its first Cycle.
 fn launch(args: &[&str]) -> Launched {
     let scratch = process::Scratch::new();
-    let binary = process::compile(
-        &scratch.0,
-        &["nine_p", "wm_files", "wm_session"],
-        "../../../../tools/qemu_generic_wm.c",
-    );
+    let binary = compile_unauthenticated(&scratch.0);
     let socket = scratch.0.join("wm.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
-    // The fixture clears the environment; env(1) sets the one variable Session
-    // gives a protected WM launch.
-    let mut command = Command::new("/usr/bin/env");
-    command
-        .arg(format!("SOPHIA_WM_9P_SOCKET={}", socket.display()))
-        .arg(&binary)
-        .args(args);
-    let wm = process::Process::spawn(&mut command, &scratch.0, "wm");
+    let wm = spawn_wm(&binary, &socket, args, &scratch.0);
     let until = Instant::now() + Duration::from_secs(5);
     let stream = loop {
         match listener.accept() {

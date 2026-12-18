@@ -284,6 +284,27 @@ pub fn verify(log: &str, mode: Mode) -> Result<Vec<String>, String> {
             "fixture unreached: the removal came after the session began to stop".to_owned(),
         );
     }
+    // The authenticated generic WM exits cleanly when Session revokes its wire
+    // at the end; revoked before Session began to stop, or before it had
+    // projected, it was a lost WM.
+    if let Some(revoked) = records
+        .iter()
+        .position(|record| record.is("sophia_qemu_wm", "revoked"))
+    {
+        let stopping = records
+            .iter()
+            .position(|record| record.is("sophia_live_session_quiescence", "started"));
+        let projected = records[revoked]
+            .get("projections")
+            .and_then(|count| count.parse::<u64>().ok())
+            .is_some_and(|count| count > 0);
+        if stopping.is_none_or(|stopping| revoked < stopping) || !projected {
+            return Err(
+                "the WM was revoked before the session began to stop or before it projected"
+                    .to_owned(),
+            );
+        }
+    }
     let loss_end = ons.first().copied().unwrap_or(records.len());
 
     let mut summary = vec![format!(

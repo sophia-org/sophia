@@ -10,7 +10,13 @@
  * generation, then answers every Cycle with a complete projection over the
  * Cycle's outputs. Session operations are not requested by this policy; an
  * outcome that asks for one is a failure. Session starts it in the WM
- * protection domain with SOPHIA_WM_9P_SOCKET.
+ * protection domain with SOPHIA_WM_9P_SOCKET and its launch channel at the
+ * descriptor SOPHIA_LAUNCH_AUTH_FD names. It authenticates as
+ * wm/spatial-policy over that channel and opens the WM session on the exact
+ * authenticated wire and root; without the channel, or if authentication
+ * fails, it exits. When Session revokes the wire (ESTALE) it exits 0. Only the Session test that plays the
+ * adapter itself builds it with SOPHIA_QEMU_WM_UNAUTHENTICATED_TEST, which
+ * opens the wire without authentication; a guest image never does.
  *
  * It reports on stderr only on state changes and once per second at most.
  *
@@ -25,7 +31,11 @@
  * lines. */
 #define _GNU_SOURCE
 #include "sophia_wm_session.h"
+#ifndef SOPHIA_QEMU_WM_UNAUTHENTICATED_TEST
+#include "sophia_launch_auth.h"
+#endif
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -60,6 +70,8 @@ static void die(const char *step) {
   exit(1);
 }
 
+static void report(const char *status);
+
 /* One poll and one dispatch pass. */
 static void step(void) {
   struct pollfd p = {sophia_ws_poll_fd(session), sophia_ws_poll_events(session), 0};
@@ -68,11 +80,18 @@ static void step(void) {
     timeout = 100;
   if (poll(&p, 1, timeout) < 0 && errno != EINTR)
     die("poll");
-  if (sophia_ws_dispatch(session, p.revents, 65536, now_ms()))
+  int dispatched = sophia_ws_dispatch(session, p.revents, 65536, now_ms());
+  /* Session revokes an authenticated WM's wire (ESTALE) when it ends, as the
+   * SDK's authenticated peer expects; Session's own records judge whether
+   * that end was early. */
+  if (sophia_ws_state(session) == SOPHIA_WS_STALE) {
+    report("revoked");
+    exit(0);
+  }
+  if (dispatched)
     die("dispatch");
   switch (sophia_ws_state(session)) {
   case SOPHIA_WS_CLOSED:
-  case SOPHIA_WS_STALE:
   case SOPHIA_WS_FAILED:
     die("connection");
   default:
@@ -273,6 +292,7 @@ int main(int argc, char **argv) {
   const char *path = getenv("SOPHIA_WM_9P_SOCKET");
   struct sockaddr_un address;
   struct sophia_ws_config config;
+  struct sophia_ws *opening;
   void *storage;
   size_t bytes;
   int fd;
@@ -297,11 +317,53 @@ int main(int argc, char **argv) {
   config.offer.optional = SOPHIA_WF_CAP_CHROME | SOPHIA_WF_CAP_POLICY_DIRTY;
   config.bootstrap_deadline_ms = now_ms() + 20000;
   bytes = sophia_ws_storage_bytes(config.msize);
-  session = malloc(sophia_ws_state_bytes());
+  /* die() reads the session's state, so it is published only once open. */
+  opening = malloc(sophia_ws_state_bytes());
   storage = malloc(bytes);
-  if (!session || !storage ||
-      sophia_ws_open_fd(session, fd, &config, storage, bytes, now_ms()))
+  if (!opening || !storage)
     die("open");
+#ifdef SOPHIA_QEMU_WM_UNAUTHENTICATED_TEST
+  if (sophia_ws_open_fd(opening, fd, &config, storage, bytes, now_ms()))
+    die("open");
+#else
+  {
+    /* Both wires and the auth client live as long as the session borrows them. */
+    static struct sophia_9p_client wire, relay;
+    static struct sophia_la_client auth;
+    const char *channel = getenv("SOPHIA_LAUNCH_AUTH_FD");
+    char *end = NULL;
+    long relay_fd = channel ? strtol(channel, &end, 10) : -1;
+    size_t wire_bytes = sophia_9p_storage_bytes(config.msize, 16);
+    void *wire_storage = malloc(wire_bytes), *relay_storage = malloc(wire_bytes);
+    if (!channel || !*channel || *end || relay_fd < 3 || relay_fd > INT_MAX) {
+      fprintf(stderr, "sophia_qemu_wm schema=1 status=failed step=auth reason=launch_channel\n");
+      exit(1);
+    }
+    if (!wire_storage || !relay_storage ||
+        sophia_9p_init(&wire, fd, config.msize, 16, 32, wire_storage, wire_bytes) ||
+        sophia_9p_init(&relay, (int)relay_fd, config.msize, 16, 32, relay_storage, wire_bytes) ||
+        sophia_la_init(&auth, &wire, &relay, "wm", "spatial-policy", now_ms())) {
+      fprintf(stderr, "sophia_qemu_wm schema=1 status=failed step=auth reason=begin\n");
+      exit(1);
+    }
+    /* sophia_la_service fails closed at its own five-second deadline. */
+    while (!sophia_la_ready(&auth)) {
+      struct pollfd peers[2] = {
+          {fd, POLLIN | (sophia_9p_wants_write(&wire) ? POLLOUT : 0), 0},
+          {(int)relay_fd, POLLIN | (sophia_9p_wants_write(&relay) ? POLLOUT : 0), 0}};
+      if (poll(peers, 2, 5) < 0 || sophia_la_service(&auth, now_ms(), 65536)) {
+        fprintf(stderr,
+                "sophia_qemu_wm schema=1 status=failed step=auth reason=service remote=%u\n",
+                sophia_la_remote_error(&auth));
+        exit(1);
+      }
+    }
+    if (sophia_ws_open_attached(opening, &wire, sophia_la_root(&auth), &config,
+                                storage, bytes, now_ms()))
+      die("open");
+  }
+#endif
+  session = opening;
   for (;;) {
     const struct sophia_wf_record *e;
     uint64_t now;

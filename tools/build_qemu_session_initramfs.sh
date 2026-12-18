@@ -122,6 +122,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/qemu_line_stamp.c" \
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$SDK_SOURCE" \
     "$ROOT_DIR/tools/qemu_generic_wm.c" \
     "$SDK_SOURCE"/wm_files/*.c "$SDK_SOURCE"/wm_session/*.c "$SDK_SOURCE"/nine_p/*.c \
+    "$SDK_SOURCE"/launch_auth/*.c \
     -o "$GUEST_TOOLS/sophia-qemu-generic-wm"
 cc -std=c11 -O2 -Wall -Wextra -Werror "$ROOT_DIR/tools/qemu_reroot.c" \
     -o "$GUEST_TOOLS/sophia-qemu-reroot"
