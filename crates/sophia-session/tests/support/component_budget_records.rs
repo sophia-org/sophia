@@ -22,6 +22,55 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
 }
 
 #[test]
+#[ignore = "isolated tracing subscriber for the reservation test"]
+fn reservation_trace_child() {
+    sophia_runtime::init_tracing(sophia_runtime::TraceLevel::Info).unwrap();
+    actual_reservations_emit_reduced_and_count_refused_inventory_once();
+}
+
+#[test]
+fn retirement_trace_names_every_successful_reservation_including_full_grants() {
+    let run = |filter| {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--nocapture",
+                "budget_records::reservation_trace_child",
+            ])
+            .env("RUST_LOG", filter)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8(child.stdout).unwrap();
+        assert!(
+            child.status.success() && log.contains("1 passed"),
+            "{log} {:?}",
+            child.stderr
+        );
+        log
+    };
+    let name = "sophia_shell_content_reservation schema=1 ";
+    assert!(!run("info").contains(name));
+    let log = run("info,sophia_retirement=debug");
+    let records: Vec<_> = log.lines().filter(|line| line.contains(name)).collect();
+    assert_eq!(records.len(), 17, "{log}");
+    // Attempt 17 was refused. Releasing one lease lets 18 reuse its allowance.
+    for (line, epoch) in records.iter().zip((1..=16).chain([18])) {
+        let held = 4 * (epoch - 1).min(15);
+        assert_eq!(field(line, "slot"), "0");
+        assert_eq!(field(line, "connection_epoch"), epoch.to_string());
+        assert_eq!(field(line, "content_grant_epoch"), epoch.to_string());
+        assert_eq!(field(line, "own_retired_bytes"), held.to_string());
+        assert_eq!(field(line, "staging_bytes"), "4194304");
+        assert_eq!(field(line, "resident_bytes"), "12582912");
+        assert_eq!(
+            field(line, "retiring_bytes"),
+            (8_388_608 - held).to_string()
+        );
+    }
+}
+
+#[test]
 fn actual_reservations_emit_reduced_and_count_refused_inventory_once() {
     install_session_output(SessionOutput::new(|_| {}, capture)).unwrap();
     let mut h = Harness::new();

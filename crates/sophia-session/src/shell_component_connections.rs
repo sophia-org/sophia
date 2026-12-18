@@ -419,6 +419,17 @@ impl ShellComponentConnections {
             });
         match result {
             Ok(limits) => {
+                // A missing reduction notice must not look like a full reservation.
+                tracing::debug!(
+                    target: "sophia_retirement",
+                    "sophia_shell_content_reservation schema=1 slot={slot} connection_epoch={} content_grant_epoch={} own_retired_bytes={} staging_bytes={} resident_bytes={} retiring_bytes={}",
+                    grant.connection_epoch,
+                    grant.content_grant_epoch,
+                    budget.own_retired_bytes,
+                    limits.max_staging_bytes,
+                    limits.max_resident_bytes,
+                    limits.max_retiring_bytes,
+                );
                 if limits != nominal {
                     record_reconnect_budget(
                         slot,
