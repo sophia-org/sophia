@@ -103,16 +103,24 @@ already covers it.
 
 ## t039
 
-Stabilize the minimum `sophia_shell_v1` lifecycle only after CP-15.1 and
-CP-15.2; require signed installed Narthex evidence and preserve metadata
-separation from the blind WM.
+After CP-15.1 and CP-15.2, verify the minimum shell lifecycle on the
+[9P descriptor contract](../../sophia-shell-files.md). The former
+`sophia_shell_v1` transport has retired.
 
 The [descriptor migration](../investigations/1lty2tzb-what-ipc-code-remains-after-the-desktop-moved-to-9p2000-l.md)
 proved the 9P contract offline. The [t252 run](jlftaw00-migrate-desktop-roles-to-a-daily-driver-9p-control-bus.md#t252--join-and-accept-the-shell-path)
 exercised whole-release rollback without selecting Narthex. Neither
-discharges the signed installed requirement here. Reconcile that
-requirement against the [separate reference session](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md)
-before proposing a closure or a change of scope.
+discharges the signed installed requirement here. The
+[December check](../investigations/4l5bntke-critical-desktop-exits-require-separate-device-tab-and-workload-evidence.md#installed-descriptor-client-december-18)
+identifies an installed executable that authenticates in isolation.
+
+In the [separate reference session](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md),
+bind the release, selected profile, executable hash and signed source
+revisions to one session. Observe descriptor negotiation, revocation,
+retirement and recovery at a fresh epoch. Verify that the WM receives
+no shell metadata. A t018 reference run or t101 rollback can supply
+matching observations if it actually selects that signed installation.
+Each retains its own exit.
 
 
 ## t040

@@ -37,7 +37,7 @@ parallel checks gates starting t081.
 
 | Check | Smallest useful observation |
 | --- | --- |
-| [t062](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md) | Confirm continued Brave interaction across repeated clicks and explicit grabs on a build containing `bed135eaa`. Login alone proves little. |
+| [t062](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md) | Confirm continued Brave interaction across repeated clicks and explicit grabs on a build containing `bed135eaa`. Check for repeated rejection of the client's own grab. |
 | [t060](knjco01f-pointer-queries-must-share-admitted-namespace-state.md) | Check visible menu placement and a drag. Namespace coordinates were observed. Record any missing pixels separately. |
 | [t061](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md) | Thunar menu opening and dismissal were observed on September 7. Check submenu and sidebar pixels and dialog reuse. If blank areas recur, capture the mapped popup before deciding on a rendering repair. |
 | [t041](bwffe5lv-triad-floating-regressions-and-child-launch-origins.md) | Allow two outputs and more time. Launch a fresh child from Kitty while switching away. Check origin on return, then parented dialog geometry, stacking and focus on both outputs. |
@@ -45,6 +45,41 @@ parallel checks gates starting t081.
 The [input survey](wq3n8fkz-which-physical-acceptance-rows-a-virtual-device-could-drive.md)
 describes shared input needs. It does not merge these acceptance
 criteria. The linked investigations retain the full checks.
+
+The [installed menu check](37xvg0y7-qt-menus-fail-to-open-while-pointer-leases-are-rejected.md)
+on `8316414f` covered input delivery and dismissal. It left placement,
+drag and Thunar's remaining pixel checks unobserved. The
+[December Brave check](lv26isrv-application-cursor-shapes-do-not-follow-hyperlink-hover.md)
+on `niltempus-ce87c9a756beab5e0769` covered link hover and cursor
+restoration. It did not exercise the click and grab sequence.
+
+## Installed descriptor client, December 18
+
+The [October comparison](lvlbjomq-qualify-the-shell-file-path-against-current-owners-and-independent-clients.md#authenticated-clients-and-current-pair-october-15)
+found that packaged Narthex `56d513fa` failed authentication.
+On crunch, release `niltempus-46d9a61cdf97118866fa` now contains the
+[authenticated successor](../milestones/k4f1hsl4-authenticated-launch-admission-meets-the-t317-exit.md#sdk-and-client-integration)
+`11eb0332`. The release checksum list passed. Its manifest and the
+lockfile at integration `f9b201f4f` agree on Narthex and Sophia
+`8c62e2d09`. All three source signatures verified. The installed
+Narthex SHA-256 is
+`9ec637d5f7b4d152e4767e6681a9e63b7aedef354d82c7d76c7cf8d54507ddfa`.
+
+I ran Session's `supplied_descriptor_client_authenticates_and_recovers`
+twice with that binary, hiding devices, network, home and the running
+session.
+The test Session authenticated two fresh epochs in each run, checked
+idle liveness, revoked authority and reaped both children. The client
+logged `stale code=-1` at shutdown. The repeat logged revision 8
+readiness at both epochs. The fixture checks cleanup without requiring
+a successful voluntary client exit.
+
+The fixture used the Session test build at `21782cdd4`. It runs
+no WM and checks no presentation. The
+[t039 installed check](../plans/queue-14-native-wm-and-shell-product.md#t039)
+still needs a selected reference session. Evidence on crunch is in
+`~/.local/state/t331/t039-reference-WFVD6bHc/` under `identity`, `fixture`,
+`repeat` and `EVIDENCE.SHA256SUMS`.
 
 ## Question
 
