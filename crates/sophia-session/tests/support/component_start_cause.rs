@@ -178,6 +178,37 @@ fn an_unrecognised_refusal_is_other_rather_than_a_wrong_code() {
     assert_eq!(classify(""), StartCause::Other);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn negotiation_keeps_the_failed_step_without_peer_details() {
+    use sophia_runtime::{PolicyPeerIdentity, RoleEndpointError, ShellTransportError as Error};
+    let peer = PolicyPeerIdentity { uid: 1, pid: 2 };
+    for (error, code) in [
+        (
+            Error::Endpoint(RoleEndpointError::AcceptTimedOut),
+            "accept_timeout",
+        ),
+        (Error::AttachTimedOut, "attach_timeout"),
+        (Error::HelloTimedOut, "hello_timeout"),
+        (Error::RefusalAckTimedOut, "refusal_ack_timeout"),
+        (
+            Error::Endpoint(RoleEndpointError::UnauthorizedPeer {
+                expected: peer,
+                actual: PolicyPeerIdentity { pid: 3, ..peer },
+            }),
+            "peer_identity",
+        ),
+        (Error::Io("private AcceptTimedOut".into()), "wire_io"),
+        (
+            Error::Endpoint(RoleEndpointError::Io("private".into())),
+            "wire_io",
+        ),
+        (Error::WrongTransaction, "other"),
+    ] {
+        assert_eq!(super::negotiation(&error).as_str(), code);
+    }
+}
+
 #[test]
 fn every_variant_appears_in_the_admitted_token_list() {
     let variants = [
@@ -191,6 +222,12 @@ fn every_variant_appears_in_the_admitted_token_list() {
         StartCause::GpuDomain,
         StartCause::Evidence,
         StartCause::Process,
+        StartCause::AcceptTimeout,
+        StartCause::AttachTimeout,
+        StartCause::HelloTimeout,
+        StartCause::RefusalAckTimeout,
+        StartCause::PeerIdentity,
+        StartCause::WireIo,
         StartCause::Other,
     ];
     assert_eq!(

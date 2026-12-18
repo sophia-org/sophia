@@ -418,6 +418,10 @@ impl ShellFiles {
         self.connection = Some(connection);
     }
 
+    pub(in crate::shell_transport) fn attached(&self) -> bool {
+        self.attached
+    }
+
     /// The next unused logical qid, for the component's following epoch.
     pub(in crate::shell_transport) fn next_qid(&self) -> u64 {
         self.next_qid

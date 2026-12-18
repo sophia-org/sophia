@@ -181,10 +181,11 @@ pub(super) fn service_components(
                         );
                     }
                     Err(error) => crate::session_eprintln!(
-                        "sophia_shell_component schema=1 status=negotiation_failed slot={} connection_epoch={} content_grant_epoch={} reason={error}",
+                        "sophia_shell_component schema=1 status=negotiation_failed slot={} connection_epoch={} content_grant_epoch={} cause={} reason={error}",
                         key.slot,
                         key.grant.connection_epoch,
                         key.grant.content_grant_epoch,
+                        crate::component_start_cause::negotiation(&error).as_str(),
                     ),
                 }
             }

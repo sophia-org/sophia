@@ -12,7 +12,8 @@
 //! distinguishes a GPU identity change from a missing protection domain from a
 //! launch specification a profile got wrong.
 //!
-//! Classification is by message because the errors arrive as `Box<dyn Error>`
+//! Negotiation retains typed errors. Earlier launch failures are classified
+//! by message because the errors arrive as `Box<dyn Error>`
 //! from several layers, and a typed cause would have to be threaded through
 //! every one of them. The accompanying test pins every literal the start path
 //! can produce, so an error added without a code fails rather than silently
@@ -51,6 +52,12 @@ pub(crate) enum StartCause {
     /// anything, and from `LaunchSpec`, which is a specification a profile got
     /// wrong. This is the layer that owns the child refusing to make one.
     Process,
+    AcceptTimeout,
+    AttachTimeout,
+    HelloTimeout,
+    RefusalAckTimeout,
+    PeerIdentity,
+    WireIo,
     /// Anything the codes above do not name. A record carrying this is a gap
     /// in this table, not a kind of failure.
     Other,
@@ -70,12 +77,18 @@ impl StartCause {
             Self::GpuDomain => "gpu_domain",
             Self::Evidence => "evidence",
             Self::Process => "process",
+            Self::AcceptTimeout => "accept_timeout",
+            Self::AttachTimeout => "attach_timeout",
+            Self::HelloTimeout => "hello_timeout",
+            Self::RefusalAckTimeout => "refusal_ack_timeout",
+            Self::PeerIdentity => "peer_identity",
+            Self::WireIo => "wire_io",
             Self::Other => "other",
         }
     }
 
     /// Every admitted token, for the reduction allowlist and its test.
-    pub(crate) const ALL: [&'static str; 11] = [
+    pub(crate) const ALL: [&'static str; 17] = [
         "content_budget",
         "presentation",
         "attempt_owned",
@@ -86,8 +99,28 @@ impl StartCause {
         "gpu_domain",
         "evidence",
         "process",
+        "accept_timeout",
+        "attach_timeout",
+        "hello_timeout",
+        "refusal_ack_timeout",
+        "peer_identity",
+        "wire_io",
         "other",
     ];
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn negotiation(error: &sophia_runtime::ShellTransportError) -> StartCause {
+    use sophia_runtime::{RoleEndpointError as Endpoint, ShellTransportError as Transport};
+    match error {
+        Transport::Endpoint(Endpoint::AcceptTimedOut) => StartCause::AcceptTimeout,
+        Transport::AttachTimedOut => StartCause::AttachTimeout,
+        Transport::HelloTimedOut => StartCause::HelloTimeout,
+        Transport::RefusalAckTimedOut => StartCause::RefusalAckTimeout,
+        Transport::Endpoint(Endpoint::UnauthorizedPeer { .. }) => StartCause::PeerIdentity,
+        Transport::Io(_) | Transport::Endpoint(Endpoint::Io(_)) => StartCause::WireIo,
+        _ => StartCause::Other,
+    }
 }
 
 /// Classify a refusal the component start path raised.

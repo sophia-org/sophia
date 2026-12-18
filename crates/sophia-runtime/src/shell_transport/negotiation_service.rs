@@ -156,6 +156,15 @@ impl ShellComponentTransport {
         Ok(())
     }
 
+    /// Expire an unfinished handshake at a peer barrier without a timed sleep.
+    #[cfg(feature = "test-support")]
+    pub fn expire_negotiation_for_test(&mut self) {
+        self.negotiation
+            .as_mut()
+            .expect("pending handshake")
+            .deadline = Instant::now();
+    }
+
     /// At most one accept. A positive budget runs bounded 9P server turns.
     /// Zero performs no I/O, but still checks the deadline.
     /// None means pending. Welcome is returned exactly once after output
@@ -184,7 +193,17 @@ impl ShellComponentTransport {
             .as_mut()
             .ok_or(ShellTransportError::NotConnected)?;
         if Instant::now() >= pending.deadline {
-            return Err(RoleEndpointError::AcceptTimedOut.into());
+            // One deadline spans accept, attach and the file handshake.
+            return Err(match &pending.stage {
+                Stage::Waiting => RoleEndpointError::AcceptTimedOut.into(),
+                Stage::Files(_) if pending.refusal.is_some() => {
+                    ShellTransportError::RefusalAckTimedOut
+                }
+                Stage::Files(wire) if wire.export().attached() => {
+                    ShellTransportError::HelloTimedOut
+                }
+                Stage::Accepted(_) | Stage::Files(_) => ShellTransportError::AttachTimedOut,
+            });
         }
         if budget == 0 {
             return Ok(None);

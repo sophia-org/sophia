@@ -374,6 +374,44 @@ fn deadline_and_explicit_disconnect_release_pending_owner() {
     );
     assert!(host.server.content_accounting(&registry).quiescent());
 }
+#[cfg(feature = "test-support")]
+#[test]
+fn deadline_after_accept_identifies_the_unfinished_file_step() {
+    use ShellTransportError::{AttachTimedOut, HelloTimedOut, RefusalAckTimedOut};
+
+    for expected in [AttachTimedOut, HelloTimedOut, RefusalAckTimedOut] {
+        let mut registry = ContentEpochRegistry::new(64 * 1024 * 1024).unwrap();
+        let mut host = Host::new(&mut registry, 1, ShellContentAdmissionPolicy::Denied);
+        let mut peer = Peer::connect(host.server.socket_path());
+        host.turn(&mut registry, 65536).unwrap();
+        if expected != AttachTimedOut {
+            let refuse = expected == RefusalAckTimedOut;
+            let worker = std::thread::spawn(move || {
+                peer.setup();
+                if refuse {
+                    peer.submit_acknowledged(&offer(1), 1);
+                    decode_shell_file_refused(&peer.next_event()).unwrap();
+                }
+                peer
+            });
+            let deadline = Instant::now() + WAIT;
+            while !worker.is_finished() {
+                host.turn(&mut registry, 65536).unwrap();
+                assert!(Instant::now() < deadline, "peer never reached {expected:?}");
+                std::thread::yield_now();
+            }
+            peer = worker.join().unwrap();
+        }
+        host.server.expire_negotiation_for_test();
+        assert_eq!(
+            host.server.poll_negotiation(&mut registry, 0),
+            Err(expected)
+        );
+        assert!(host.server.content_accounting(&registry).quiescent());
+        drop(peer);
+    }
+}
+
 #[test]
 fn content_refusal_waits_for_the_exact_peer_ack_before_terminal_error() {
     let mut registry = ContentEpochRegistry::new(64 * 1024 * 1024).unwrap();

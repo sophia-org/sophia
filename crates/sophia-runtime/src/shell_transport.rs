@@ -91,6 +91,12 @@ pub use content_admission::ShellContentAdmissionPolicy;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ShellTransportError {
     Endpoint(RoleEndpointError),
+    /// The peer was accepted but held no attached 9P root at expiry.
+    AttachTimedOut,
+    /// The root was attached but no Negotiate record had been processed.
+    HelloTimedOut,
+    /// A refusal was still awaiting acknowledgement at expiry.
+    RefusalAckTimedOut,
     Io(String),
     Codec(BinaryCodecError),
     UnsupportedRevision,

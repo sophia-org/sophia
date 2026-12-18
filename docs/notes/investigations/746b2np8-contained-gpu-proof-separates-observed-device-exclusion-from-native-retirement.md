@@ -27,6 +27,8 @@ outputs to kernel completions. Only DP-2 showed a picture in the second
 run. Reseating HDMI restored the picture in a later installed session.
 At the [next installed login](#installed-login-december-18) both
 monitors showed the desktop without reseating the cable.
+For the [launcher retry](#launcher-handshake-december-18), check
+`cause` on the next failed negotiation after the diagnostic ships.
 Verify automatic removal and return outside Sophia before repeating
 the physical test. The earlier physical package cannot identify
 a borrowed primary framebuffer.
@@ -183,13 +185,55 @@ The launcher in slot 1 failed its first negotiation and succeeded
 3,136 ms later. The bar kept its original grant. Of 21 retained sessions
 since December 5, 18 recorded a launcher negotiation. Ten first attempts
 failed, all 5,498–5,576 ms after the first Session startup record.
-All ten recovered. The [five-second negotiation deadline](../../../crates/sophia-session/src/shell_component_processes/authentication.rs)
-starts after authentication. The managed records omit its start time
-and the failure reason, so the timing alone cannot establish a timeout.
+All ten recovered. Session [starts the five-second handshake](../../../crates/sophia-session/src/shell_component_processes/authentication.rs)
+when it holds the supervised process and launch registration. The
+client still has to authenticate and attach its 9P root. The managed
+records omit the start of negotiation and the failure reason, so the
+timing alone cannot establish a timeout.
 
 See `~/.local/state/t331/master-live-Zv9tSZGE/` on crunch. The
 installed checks, live process and output records, operator observation
 and launcher timing tables are covered by `INSTALLED.SHA256SUMS`.
+
+## Launcher handshake, December 18
+
+The [transport](../../../crates/sophia-runtime/src/shell_transport/negotiation_service.rs)
+used to report `AcceptTimedOut` whenever the shared deadline expired,
+even after accepting the socket. In two-display software guests the
+installed binary gave that answer both when the launcher waited
+5.2 seconds before exec and when a peer connected but withheld attach.
+Unmodified launches on one and two vCPUs succeeded on the first try.
+So did a 3.9-second delay.
+
+The new build keeps the deadline and retry policy. Session retains a
+fixed `cause` on `negotiation_failed` and still drops free text.
+Read the following as the server's state when it checked the deadline.
+
+| Cause | What Session had yet to do |
+| --- | --- |
+| `accept_timeout` | Accept the peer socket. |
+| `attach_timeout` | Obtain an attached 9P root for the accepted peer. |
+| `hello_timeout` | Process the attached client's Negotiate record. |
+| `refusal_ack_timeout` | Observe acknowledgement of a refusal. |
+
+The same two guest faults now gave `accept_timeout` and `attach_timeout`
+respectively. In all four fault runs the launcher recovered on epoch 3
+within 1.50–1.55 seconds of failure. The bar kept epoch 1. The
+[socket tests](../../../crates/sophia-runtime/tests/shell_negotiation_service.rs)
+also expired the deadline after attach and during refusal. These
+experiments establish two ways to produce the retry. Neither identifies
+the cause of the installed incidents.
+
+One lead if `accept_timeout` recurs is font discovery. The installed
+launcher scans system fonts before connecting. In a private namespace
+on crunch it connected to a disposable listener in 1.27 and 1.22 seconds
+with all fonts visible. Between those runs it took 0.58 seconds with
+the Nerd Fonts directory hidden. This measured time to connect only.
+No one flushed the system caches. None of these runs reached the deadline.
+
+On crunch, see `~/.local/state/t331/launcher-start-bf9c9S4a/` for the
+nine guest logs, binary hashes, `results.tsv`, `verify.py` and
+`font-times`. No installed release changed during the experiment.
 
 ## Reservation evidence, December 18
 

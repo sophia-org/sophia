@@ -930,6 +930,10 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_components_shutdown schema=1 status=quiescent",
         "sophia_shell_component schema=1 status=retired_presentation connection_epoch=3 content_grant_epoch=3 output=2 output_generation=1 presented_generation=68",
         "sophia_shell_component schema=1 status=service_failed slot=1",
+        "sophia_shell_component schema=1 status=negotiation_failed slot=1 connection_epoch=2 content_grant_epoch=2 cause=accept_timeout",
+        "sophia_shell_component schema=1 status=negotiation_failed slot=1 cause=attach_timeout",
+        "sophia_shell_component schema=1 status=negotiation_failed slot=1 cause=hello_timeout",
+        "sophia_shell_component schema=1 status=negotiation_failed slot=1 cause=refusal_ack_timeout",
         "sophia_shell_component schema=1 status=gpu_grant_revoked slot=0 connection_epoch=1 content_grant_epoch=1",
         "sophia_shell_component schema=1 status=process_retired slot=1 connection_epoch=2 content_grant_epoch=2 endpoint_released=true",
         "sophia_shell_component schema=1 status=process_failed slot=1 connection_epoch=2 content_grant_epoch=2",
@@ -950,6 +954,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
     for fields in [
         "status=private",
         "stage=private",
+        "cause=private",
         "source=private",
         "pending_generation=-1",
         "presented_generation=18446744073709551616",
