@@ -174,12 +174,12 @@ fn final_collection_refuses_a_live_file_wire_even_without_a_content_epoch() {
     assert!(report.accounting.quiescent());
 }
 
-#[test]
-fn all_store_credits_and_fifo_frames_share_one_capacity() {
-    let mut fixture = Fixture::new(6);
-    let transport = &mut fixture.transport;
-    let mut peer = attach_files(transport);
+fn accept_pixel(transport: &mut ShellSessionTransport) -> ContentResourceId {
     let grant = transport.state.content_grant.unwrap();
+    let resource = ContentResourceId {
+        id: 1,
+        generation: 1,
+    };
     let store = transport
         .content_epochs
         .resources_mut(transport.state.store_grant)
@@ -189,10 +189,7 @@ fn all_store_credits_and_fifo_frames_share_one_capacity() {
         TransactionId::from_raw(1),
         ContentResourceBegin {
             grant,
-            resource: ContentResourceId {
-                id: 1,
-                generation: 1,
-            },
+            resource,
             width_px: 1,
             height_px: 1,
             rendered_scale_numerator: 1,
@@ -204,6 +201,15 @@ fn all_store_credits_and_fifo_frames_share_one_capacity() {
         &[0; 4],
         0,
     );
+    resource
+}
+
+#[test]
+fn all_store_credits_and_fifo_frames_share_one_capacity() {
+    let mut fixture = Fixture::new(6);
+    let transport = &mut fixture.transport;
+    let mut peer = attach_files(transport);
+    accept_pixel(transport);
     transport
         .content_epochs
         .active_candidates_mut(transport.state.store_grant)
@@ -360,6 +366,101 @@ fn all_store_credits_and_fifo_frames_share_one_capacity() {
             .state
             .control_capacity_available(&transport.content_epochs, 2)
     );
+}
+
+#[test]
+fn retirement_at_capacity_frees_a_grant_only_when_the_release_enters_the_journal() {
+    let mut fixture = Fixture::new(3);
+    let t = &mut fixture.transport;
+    let mut peer = attach_files(t);
+    let grant = t.state.content_grant.unwrap();
+    let resource = accept_pixel(t);
+    let store = t.content_epochs.resources(t.state.store_grant).unwrap();
+    let renderer = store.lease(grant, resource).unwrap();
+    let event = store.pending_event().unwrap();
+    let status = OutboundRecord::Content(event.transaction, event.record.clone());
+    let output = ContentOutputId {
+        id: 1,
+        generation: 1,
+    };
+    let tx = TransactionId::from_raw(2);
+    peer.submit(&mut t.state, ShellFileKind::FrameDemand, |header| {
+        encode_shell_file_transaction(
+            header,
+            &ShellFileTransactionRecord {
+                transaction: tx,
+                record: ShellContentRecord::FrameDemand(ContentFrameDemand {
+                    grant,
+                    output,
+                    allocation: ContentAllocationId::default(),
+                    demand_id: 1,
+                    reason: 1,
+                }),
+            },
+        )
+        .unwrap()
+    });
+    assert_eq!(t.service_content_demands(&[output], &[]).unwrap(), 1);
+    let retire = TransactionId::from_raw(3);
+    peer.submit(&mut t.state, ShellFileKind::ResourceRetire, |header| {
+        encode_shell_file_resource_retire(
+            header,
+            &ShellFileTransactionRecord {
+                transaction: retire,
+                record: ShellContentRecord::ResourceRetire(ContentResourceRetire {
+                    grant,
+                    resource,
+                }),
+            },
+        )
+        .unwrap()
+    });
+    let fillers = Peer::fill_journal(&mut t.state, &status);
+
+    // Status, release and demand occupy every credit. Retirement already owns its reply.
+    assert_eq!(t.content_accounting().response_records, 3);
+    assert_eq!(t.service_content_resources(0).unwrap(), 1);
+    assert_eq!(t.content_accounting().epochs.memory.retiring, 4);
+    assert_eq!(t.state.fifo_records(), 1);
+    drop(renderer);
+    t.service_content_resources(0).unwrap();
+    assert_eq!(t.state.fifo_records(), 2);
+
+    peer.expect(&mut t.state, &status);
+    t.state.poll_io(&mut t.content_epochs).unwrap();
+    let release = t.state.output.front().unwrap().record.clone();
+    assert!(matches!(
+        &release,
+        OutboundRecord::Content(id, ShellContentRecord::ResourceReleased(r))
+            if *id == retire && r.resource == resource
+    ));
+    assert_eq!(t.content_accounting().epochs.memory.backing, 4);
+    assert!(matches!(
+        t.grant_content_demand(tx, output, 1, 0),
+        Err(ShellTransportError::ContentQueueSaturated)
+    ));
+
+    peer.expect(&mut t.state, &status);
+    t.state.poll_io(&mut t.content_epochs).unwrap();
+    let released = t.content_accounting();
+    assert_eq!(released.epochs.memory.backing, 0);
+    assert_eq!(released.response_records, 1);
+    t.grant_content_demand(tx, output, 1, 0).unwrap();
+    assert_eq!(t.content_accounting().response_records, 3);
+    let permit = t.state.output.front().unwrap().record.clone();
+    assert!(
+        matches!(&permit, OutboundRecord::Content(id, ShellContentRecord::FramePermit(p))
+        if *id == tx && p.output == output && p.permit_id == 1)
+    );
+
+    // Two fillers were acknowledged and the real acceptance followed the rest.
+    for _ in 0..fillers - 1 {
+        peer.expect(&mut t.state, &status);
+    }
+    t.state.poll_io(&mut t.content_epochs).unwrap();
+    peer.expect(&mut t.state, &release);
+    peer.expect(&mut t.state, &permit);
+    peer.quiet(&mut t.state);
 }
 
 #[test]
