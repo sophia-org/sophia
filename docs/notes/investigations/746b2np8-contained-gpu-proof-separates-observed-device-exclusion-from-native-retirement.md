@@ -18,7 +18,9 @@ closure is authorized by this checkpoint.
 ## Current resumption
 
 The [two-monitor preflight](#two-monitor-preflight-december-18)
-passed with a direct GPU panel. The hardware run remains unattempted.
+now pins a revision 10 panel. A software guest confirmed the clock
+kept updating through output removal and return. The direct GPU run
+still requires an operator at the machine.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -58,13 +60,32 @@ omit process IDs and do not archive child output.
 
 The private run directory on crunch is
 `~/.local/state/t331/t097-seat-XnBfdhrI/`. Its manifest pins the
-Sophia binary from retirement run 03, Lom `7d31e6787313`, Hagia,
+Sophia binary from retirement run 03, Lom `88f734a08da3`, Hagia,
 the release's preflight and authentication helpers, the session
 wrapper and both display settings. The profile selects direct access
 for the bar and no other component. Offline checks accepted the
 profile, the WM policy fragment, the panel and theme, and the assembled
 launch arguments with the wrapper's prepared environment. The entry
 point refused a nonterminal invocation before creating run state.
+
+Offline checks do not negotiate the panel protocol. In a software
+guest with the staged Session arguments, the original panel
+`7d31e6787313` requested revision 13. Session refused the frame
+capability (`262144`) because the launch omitted frame transactions.
+The default build of Lom `302c1f0` negotiated revision 10 with the
+same arguments. The seat manifest now pins that build.
+
+Evidence on crunch is in
+`~/.local/state/t331/t097-remote-qSmVxe1L/clock/`. Run 02 records
+the refusal. Run 03 used the replacement panel. Screenshot pairs
+showed changes confined to the clock on both heads before removal,
+the surviving head during removal and both heads after return.
+The retiring panel reported `PeerClosed` on removal. Session released
+the endpoint and its replacement presented. All 85 receipts matched
+kernel completions and framebuffer releases. Of those releases, 80
+followed flips, three occurred during topology changes and two during
+shutdown. The guest used a CPU panel and virtual outputs. It exercised
+neither direct GPU admission nor the physical connectors.
 
 The 45-second observation requires an attended local text login on
 tty4 and both DP-2 and HDMI-A-2 connected at the start. Leave DP-2
