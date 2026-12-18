@@ -888,9 +888,7 @@ fn a_writer_applies_a_control_and_its_credit_is_released_once() {
         Arc::new(AtomicUsize::new(0)),
     );
 
-    let ack = acks
-        .recv_timeout(std::time::Duration::from_secs(1))
-        .expect("the acknowledgement");
+    let ack = received("the acknowledgement", &acks, || writer.thread.is_finished());
     assert_eq!(ack.acknowledgement.transaction, TransactionId::from_raw(71001));
     assert_eq!(ack.acknowledgement.outcome, AuthorityControlOutcome::Delivered);
     // The effect, not a description of one.
@@ -967,9 +965,9 @@ fn a_claimed_control_is_not_cancelled_out_from_under_its_writer() {
 
     // Released, the same writer finishes the operation it claimed.
     drop(held);
-    let answered = acks
-        .recv_timeout(std::time::Duration::from_millis(500))
-        .expect("the writer's own outcome");
+    let answered = received("the writer's own outcome", &acks, || {
+        writer.thread.is_finished()
+    });
     assert_eq!(
         answered.acknowledgement.transaction,
         TransactionId::from_raw(73001)
@@ -1043,9 +1041,11 @@ fn a_writer_refused_the_claim_produces_no_effect_and_no_outcome() {
         Arc::new(AtomicUsize::new(0)),
     );
 
-    let sentinel = acks
-        .recv_timeout(std::time::Duration::from_secs(1))
-        .expect("the sentinel, so the two before it were reached");
+    let sentinel = received(
+        "the sentinel, so the two before it were reached",
+        &acks,
+        || writer.thread.is_finished(),
+    );
     assert_eq!(
         sentinel.acknowledgement.transaction,
         TransactionId::from_raw(74003)

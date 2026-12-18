@@ -134,6 +134,35 @@ fn wait_until(
     panic!("{goal}: {why}; last seen: {}", seen());
 }
 
+/// Receive what another thread sends, through `wait_until`.
+///
+/// For a sender on another thread only: a message already sent is a plain
+/// `try_recv`, and needs no wait.
+fn received<T>(
+    goal: &str,
+    from: &std::sync::mpsc::Receiver<T>,
+    lost: impl FnMut() -> bool,
+) -> T {
+    let got = std::cell::Cell::new(None);
+    let last = std::cell::Cell::new(None);
+    wait_until(
+        goal,
+        || match from.try_recv() {
+            Ok(value) => {
+                got.set(Some(value));
+                true
+            }
+            Err(error) => {
+                last.set(Some(error));
+                false
+            }
+        },
+        lost,
+        || format!("{:?}", last.get()),
+    );
+    got.into_inner().expect("wait_until returns only once a value arrived")
+}
+
 /// Whether a body left because this control cancelled it.
 ///
 /// TWO LEGAL ANSWERS, and which one a run gives is the scheduler's. A body

@@ -257,7 +257,41 @@ will fail at the recorded rate, but in milliseconds and by name.
       - 30 runs of the seven touched controls, pinned to two CPUs beside
         four spinners, all passed.
 
-      B2, C, D, E and the other files listed above stay open.
+      **C sorted, 2026-12-18.** Of the 30 short `recv_timeout`s, I first
+      read four as absence checks and left them unchanged. I screened the
+      other 26 by setting each to zero and running their 18 tests 20 times,
+      single threaded, and then read every site that passed. They sort into
+      three groups:
+      - The four absence checks, which belong in D, not screened:
+        `handover_endpoints` "a fence waits", `notice_passes` "no answer
+        yet", `control_outcomes` "no outcome is invented", and
+        `unreadable_endings`, whose timeout means "nothing published".
+      - 21 sites in 14 tests read a message the test's own thread had
+        already caused to be sent, or that a thread sent before being
+        joined. They passed 20 of 20 at zero, and need no wait.
+      - Five sites in four tests are real waits on another thread. They
+        failed 20 of 20 at zero:
+        - `a_writer_applies_a_control_and_its_credit_is_released_once`
+          (1 s);
+        - `a_claimed_control_is_not_cancelled_out_from_under_its_writer`
+          (500 ms);
+        - `a_writer_refused_the_claim_produces_no_effect_and_no_outcome`
+          (1 s);
+        - `pending_control_gets_the_next_output_lock` (2 × 1 s).
+
+      Those five now go through `received`, which receives through
+      `wait_until` and fails at once when the sending thread has finished.
+      With a temporary 1.2 s delay before a writer emits its
+      acknowledgement and before the control thread's send, the old
+      timeouts failed all four tests and `received` passed them. A forced
+      wait on two finished senders failed at once, reading "the thread it
+      depends on finished first; last seen: Some(Disconnected)".
+
+      `pending_control_gets_the_next_output_lock` keeps an unbounded spin on
+      `control_pending`. It has no clock to replace, so it is out of this
+      row.
+
+      B2, D, E and the other files listed above stay open.
 
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 

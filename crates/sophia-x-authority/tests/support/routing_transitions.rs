@@ -41,11 +41,11 @@ fn pending_control_gets_the_next_output_lock() {
     drop(held);
 
     assert_eq!(
-        order_receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
+        received("the first output owner", &order_receiver, || control.is_finished()),
         "control"
     );
     assert_eq!(
-        order_receiver.recv_timeout(Duration::from_secs(1)).unwrap(),
+        received("the second output owner", &order_receiver, || normal.is_finished()),
         "normal"
     );
     control.join().expect("control owner");
