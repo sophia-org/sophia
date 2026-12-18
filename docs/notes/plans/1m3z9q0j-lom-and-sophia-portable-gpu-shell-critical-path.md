@@ -416,6 +416,11 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+An [expired permit](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#startup-permit-expiry-december-18)
+reproduced the startup panel failure in software. Run 06 lacks the
+owner timestamps needed to confirm its cause. The permit contract
+remains unchanged.
+
 The [delayed flip regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#independent-output-progress-december-18)
 checks that one panel stream can reuse its credit while the other
 awaits completion. Two software guests also removed opposite monitors

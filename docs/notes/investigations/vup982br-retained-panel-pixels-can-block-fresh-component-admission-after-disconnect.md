@@ -9,17 +9,16 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-[A delayed flip and two early unplug runs](#independent-output-progress-december-18)
-kept the other output moving and allowed a click after return. The
-strict startup check stays in place.
+[An expired permit reproduced run 06's failure sequence](#startup-permit-expiry-december-18).
+The historical cause remains unconfirmed. On recurrence capture permit
+issue and intake times on the same owner clock, including output, grant
+and permit IDs. Match `candidate_stale` and `panel_feedback` to the
+rejected record before changing the contract under t262. Keep the
+strict startup check and physical multi-monitor acceptance open.
 
-[Run 07](#pending-event-read-december-18) traced all three launcher
-errors to pending event reads. Revoking an idle export reproduces
-that reply. The separate [panel startup failure](#startup-ordering-december-18)
-remains open. On recurrence, match `candidate_stale` to `panel_feedback`
-by slot and both epochs. Check the service stage, the receipt for
-generation 3 and the native binding for generation 4. Physical
-multi-monitor acceptance remains open.
+[Independent stream progress](#independent-output-progress-december-18)
+and [launcher revocation](#pending-event-read-december-18) have separate
+coverage.
 
 ## Earlier recovery checks
 
@@ -82,6 +81,48 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Startup permit expiry, December 18
+
+The original [run 06](#startup-ordering-december-18) guest overlay
+contained panel `90a99e287a82`. With the same overlay and 1280 × 24
+CPU panels, the intake trace shows Begin, Chunk and End for generations
+3 and 4. Revision 13 permits this path. The bundled frame test below
+exercises a different path.
+
+In a temporary Session build, pause immediately after issuing permit
+4 for output 2 on the first grant. With 0, 120 and 200 ms pauses the
+panel continued. At 300 and 360 ms Session rejected Begin 4 as stale.
+At 380 ms Begin 3 failed first.
+
+A 355 ms replay matched the key sequence in run 06. Session bound
+generation 3 on output 1, issued permit 4 at owner time 658 ms, then
+reported presentation 3 with 491,520 resident bytes. Begin 4 arrived
+at owner time 1,013 ms. Session rejected it at `stage=candidates` and
+reported presented generations 3 and 2 with neither pending. No panel
+receipt for 3 or native binding for 4 appeared before revocation.
+The panel released its endpoint before Session admitted action 176.
+The first two receipts arrived in reverse order in the replay.
+
+A separate two-output 9P fixture supplied the owner time after queueing
+the same three records. At age 249 ms Session accepted all three.
+At 250 and 381 ms it returned `ContentCandidate(Stale)`. The store
+[expires the permit](../../../crates/sophia-runtime/src/shell_content/candidates.rs)
+before [checking Begin](../../../crates/sophia-runtime/src/shell_content/candidates/admission.rs).
+An expired permit [revokes the component](../../sophia-shell-files.md).
+Changing that rule belongs to t262.
+
+In run 06 the host wrote the two desktop screenshots 381 ms apart.
+The clock changed only on the first display by the menu screenshots.
+The write interval does not measure permit age. Forty short boots
+without a delay at grant, including twenty with whole-VM pauses, kept
+the panel through generation 4. Run 06 lacks issue and intake times,
+so the replay establishes a sufficient cause only.
+
+On crunch see `~/.local/state/t331/t100-phase-wpxghD6j/` for `README`,
+`results`, `replay/boot-01.log`, `wire-run` and `EVIDENCE.SHA256SUMS`.
+Boots stopped after startup observations. The injected delay and
+fixture stayed outside the source tree.
 
 ## Independent output progress, December 18
 
