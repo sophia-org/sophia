@@ -74,6 +74,7 @@ The drawing below shows the target, including the planned 9P application fronten
 
         Namespaces separate trust domains; either may contain both client types.
         Portals authorize specific transfers without joining the namespaces.
+        The X11 authority asks the portal service over the shared 9P core.
 ```
 
 Administration, the metadata broker and portals now have separate exports on the shared 9P core. Sophia retired their old socket protocols in November. The 9P application frontend and the common interface between the two frontends and Engine are still planned.
