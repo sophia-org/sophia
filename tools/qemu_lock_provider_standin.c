@@ -15,8 +15,11 @@
  *             the first event after it (the first typed key) starts that
  *             clock.
  *
- * Session starts it with SOPHIA_LOCK_9P_SOCKET; the mode is the first word of
- * the file named by SOPHIA_LOCK_CONFIG. Once a second it reports its counters
+ * Session starts it with SOPHIA_LOCK_9P_SOCKET and its launch channel at the
+ * descriptor SOPHIA_LAUNCH_AUTH_FD names; the mode is the first word of the
+ * file named by SOPHIA_LOCK_CONFIG. It authenticates as lock/lock-provider
+ * over that channel before anything else. A missing channel, or one that is
+ * not an open socket descriptor of at least 3, fails before it connects. Once a second it reports its counters
  * on stderr. It makes no timing claims; the scenario's verifier does. */
 #define _GNU_SOURCE
 #include "qemu_lock_provider_service.h"
@@ -24,6 +27,8 @@
 #include "sophia_lock_image.h"
 #include "sophia_launch_auth.h"
 #include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +78,24 @@ static void die(const char *step) {
   standin_failure(line, sizeof line, mode_name(), step, &client, &pass);
   fputs(line, stderr);
   exit(1);
+}
+
+/* The inherited launch channel: a descriptor of at least 3, as sophia-runtime's
+ * inherited_launch_channel requires, written in digits only and naming an open
+ * socket. Stricter than that reader, whose parse::<i32>() accepts a leading +. */
+static int launch_channel(void) {
+  const char *value = getenv("SOPHIA_LAUNCH_AUTH_FD");
+  char *end = NULL;
+  struct stat st;
+  long channel;
+  if (!value || *value < '0' || *value > '9')
+    return -1; /* digits only: no sign or leading space */
+  errno = 0;
+  channel = strtol(value, &end, 10);
+  if (errno || *end || channel < 3 || channel > INT_MAX ||
+      fstat((int)channel, &st) || !S_ISSOCK(st.st_mode))
+    return -1;
+  return (int)channel;
 }
 
 static enum mode read_mode(void) {
@@ -238,6 +261,9 @@ int main(void) {
   uint64_t transaction = 1, next_demand = 1, reported = 0, resource = 0;
   unsigned at = 0;
   mode = read_mode();
+  int relay_fd = launch_channel();
+  if (relay_fd < 0)
+    die("auth channel");
   if (!path || strlen(path) >= sizeof address.sun_path)
     die("socket path");
   memset(&address, 0, sizeof address);
@@ -250,12 +276,12 @@ int main(void) {
   if (!storage || sophia_9p_init(&wire, fd, 65536, 16, 32, storage, storage_bytes))
     die("wire");
   memset(&offer, 0, sizeof offer);
-  if (!relay_storage || sophia_9p_init(&relay, STDIN_FILENO, 65536, 16, 32, relay_storage, storage_bytes)) die("auth relay");
+  if (!relay_storage || sophia_9p_init(&relay, relay_fd, 65536, 16, 32, relay_storage, storage_bytes)) die("auth relay");
   auth_deadline = now_ms() + 10000;
   if (sophia_la_init(&auth, &wire, &relay, "lock", "lock-provider", now_ms())) die("auth begin");
   while (!sophia_la_ready(&auth)) {
     struct pollfd peers[2] = {{fd, POLLIN | (sophia_9p_wants_write(&wire) ? POLLOUT : 0), 0},
-      {STDIN_FILENO, POLLIN | (sophia_9p_wants_write(&relay) ? POLLOUT : 0), 0}};
+      {relay_fd, POLLIN | (sophia_9p_wants_write(&relay) ? POLLOUT : 0), 0}};
     if (now_ms() >= auth_deadline || poll(peers, 2, 5) < 0 || sophia_la_service(&auth, now_ms(), 65536)) die("auth service");
   }
   offer.minimum_revision = offer.maximum_revision = 2;
