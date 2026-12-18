@@ -1,14 +1,38 @@
 # Portal SDK parity
 
+## Recipient transport
+
+The provisioned recipient can open `api` with Rust
+`Namespace::open_portal_api` or C `sophia_ns_portal_open`. Call once
+on a worker with the pinned directory, attached root as the only fid
+and no outstanding requests. Keep the launch relay alive. The opener
+borrows the connection for up to three seconds, including negotiation.
+Two fid slots suffice for socket operation. A third permits discovery.
+Missing discovery and a clean decline preserve the open fid. Retire
+the connection on setup failure without replay.
+
+Rust drives either transport through the same pipeline. In C supply
+a zeroed, stable `sophia_9p_local`. While it holds the wire, use its
+interest and service functions and call `sophia_9p_local_end` before
+closing. Otherwise drive the ordinary client. Read and validate the
+returned file before using its capabilities. This is an alternative
+to starting the caller-driven metadata reader on a fresh root.
+
+Both directory suites cover missing discovery, a narrow fid budget,
+decline, denial and timeout. The provision peer reads the file and
+checks revocation with Session. Only a trial host offers recipient
+queues. The opener cannot grant capture or access requester files.
+
+## Recipient and requester sessions
+
 Revision 24, 2026-10-17. Both SDKs implement recipient sessions and the separate
 trusted requester role. Recipient sessions combine one retained watch with one
 snapshot, transfer, capture request or frame read. Requesters submit requests,
 track grants, upload, end or cancel transfers, and retain outcomes. Neither role
 acquires the other's authority.
 
-The recipient contract in `spec/portal-client-files.md` comes from Sophia
-`9b57fd040`, SHA-256
-`d5e2bceed3ecbd56c119ecd87547f9437ee43a813b591df1f638f404681a5b97`.
+The December 18 recipient contract in `spec/portal-client-files.md` has SHA-256
+`e61fb509b31e60cb0a44004b953c5b1d856a6787252bc0558372439daf0fa3a1`.
 Requester revision 1 uses `spec/sophia-portal-files.md`, SHA-256
 `81d8983fd05bc0efd0cf0d36cc82d2d7d89467b1fa105d758024e11008aa568b`.
 Historical installation claims in those contracts are not SDK evidence.

@@ -10,14 +10,32 @@ enum Case {
     Narrow,
     Refused,
     MissingWalk,
+    DeniedWalk,
     Declined,
     Silent,
 }
 
 fn check(case: Case) {
+    check_file(case, false);
+    check_file(case, true);
+}
+
+fn check_file(case: Case, portal: bool) {
+    let (path, name) = if portal {
+        ("roles/portal", b"api".as_slice())
+    } else {
+        ("roles/status", b"snapshot".as_slice())
+    };
     let f = Fixture::new();
-    let (dir, listener) = f.view("observer", 1, "roles/status");
+    let (dir, listener) = f.view("observer", 1, path);
     let ns = Namespace::open(&dir).unwrap();
+    let open = |role: &mut Pipeline, root| {
+        if portal {
+            ns.open_portal_api(role, root)
+        } else {
+            ns.open_inspection_snapshot(role, root)
+        }
+    };
     let side = net::socket_with(
         AddressFamily::UNIX,
         SocketType::SEQPACKET,
@@ -29,7 +47,7 @@ fn check(case: Case) {
         net::bind(&side, &SocketAddrUnix::new(dir.join("transport")).unwrap()).unwrap();
         net::listen(&side, 1).unwrap();
     }
-    let stream = ns.connect("roles/status").unwrap();
+    let stream = ns.connect(path).unwrap();
     let (mut host, _) = listener.accept().unwrap();
     let server = std::thread::spawn(move || {
         host.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
@@ -51,18 +69,23 @@ fn check(case: Case) {
         if case == Case::Silent {
             let mut buf = Vec::new();
             host.read_to_end(&mut buf).unwrap();
-            assert!(buf.ends_with(b"snapshot"));
+            assert!(buf.ends_with(name));
             return;
         }
         if case == Case::Refused {
-            exchange(110, 7, &13u32.to_le_bytes());
+            assert!(exchange(110, 7, &13u32.to_le_bytes()).ends_with(name));
             return;
         }
         let mut walk = [0; 15];
         walk[0] = 1;
-        assert!(exchange(110, 111, &walk).ends_with(b"snapshot"));
+        assert!(exchange(110, 111, &walk).ends_with(name));
         exchange(12, 13, &[0; 17]);
-        if case == Case::MissingWalk {
+        if case == Case::DeniedWalk {
+            assert!(exchange(110, 7, &13u32.to_le_bytes()).ends_with(b"transport-ring-v1"));
+            // Keep the peer alive so EOF cannot mask a mistaken fallback.
+            assert_eq!(host.read(&mut [0]).unwrap(), 0);
+            return;
+        } else if case == Case::MissingWalk {
             assert!(exchange(110, 7, &2u32.to_le_bytes()).ends_with(b"transport-ring-v1"));
         } else if case == Case::Declined {
             assert!(exchange(110, 111, &walk).ends_with(b"transport-ring-v1"));
@@ -79,18 +102,23 @@ fn check(case: Case) {
     let mut role = Pipeline::over(stream, limits, Duration::from_secs(2)).unwrap();
     let (tag, root) = role.attach(b"", b"").unwrap();
     assert!(matches!(
-        ns.open_inspection_snapshot(&mut role, root),
+        open(&mut role, root),
         Err(PipelineError::Limit(_))
     ));
     let until = || Instant::now() + Duration::from_secs(2);
     assert!(matches!(role.wait(tag, until()), Ok(Reply::Attach(_))));
-    let opened = ns.open_inspection_snapshot(&mut role, root);
+    let opened = open(&mut role, root);
     match case {
         Case::Refused => assert!(matches!(opened, Err(PipelineError::Remote(_)))),
+        Case::DeniedWalk => assert!(matches!(opened, Err(PipelineError::Limit(_))), "{opened:?}"),
         Case::Silent => assert_eq!(opened, Err(PipelineError::Timeout)),
         _ => {
             assert!(!role.uses_control_ring());
             assert_eq!(role.fid_count(), 2);
+            assert!(matches!(
+                open(&mut role, root),
+                Err(PipelineError::Limit(_))
+            ));
             if case == Case::Narrow {
                 assert_eq!(net::accept(&side).unwrap_err(), rustix::io::Errno::AGAIN);
             }
@@ -103,7 +131,7 @@ fn check(case: Case) {
 }
 
 #[test]
-fn automatic_inspection_keeps_the_same_socket_and_fid_on_clean_refusal() {
+fn automatic_openers_keep_the_same_socket_and_fid_on_clean_refusal() {
     for case in [
         Case::Absent,
         Case::Narrow,
@@ -115,7 +143,8 @@ fn automatic_inspection_keeps_the_same_socket_and_fid_on_clean_refusal() {
 }
 
 #[test]
-fn automatic_inspection_does_not_retry_denial_or_timeout() {
+fn automatic_openers_do_not_retry_denial_or_timeout() {
     check(Case::Refused);
+    check(Case::DeniedWalk);
     check(Case::Silent);
 }

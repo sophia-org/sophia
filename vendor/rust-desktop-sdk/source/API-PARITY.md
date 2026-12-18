@@ -1,5 +1,11 @@
 # C and Rust SDK API parity
 
+## Automatic portal recipient transport, 2026-12-18
+
+Use Rust `Namespace::open_portal_api` or C `sophia_ns_portal_open`
+for the read-only `api` file on a freshly authenticated portal-client
+root. See [recipient coverage](PORTAL-PARITY.md#recipient-transport).
+
 ## Automatic inspection transport, 2026-12-18
 
 After a provisioned inspection attach, call

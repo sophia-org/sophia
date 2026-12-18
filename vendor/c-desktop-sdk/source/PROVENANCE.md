@@ -1,5 +1,13 @@
 # Extraction and contract provenance
 
+## Portal recipient transport, 2026-12-18
+
+The t358 export starts from Sophia `1046d02bc`, Rust `3eda0be` and
+C `3d16243`. The coordinated changes to `portal-client-files.md` and
+`local-9p-transport-trial.md` describe the recipient opener. See
+`spec/SHA256SUMS` for the exact contract bytes. The handshake, file
+records, caller-driven startup and inspection policy are unchanged.
+
 ## Automatic inspection transport, 2026-12-18
 
 This coordinated export starts at Sophia `ebfaea6b7`, Rust `7138b61`

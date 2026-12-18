@@ -262,12 +262,49 @@ the same C peer, six more alternating pairs gave medians of 23.5 ms
 over sockets and 51 ms over rings (`optimized`). The watch and
 revocation checks passed in all twelve runs.
 
-Both peers use existing low-level calls and explicitly select the
-transport. The trials used supplied pixels. They measure neither
-idle CPU cost nor capture time on a physical display. The SDKs
-still need matching automatic recipient openers and compatibility
-checks before adoption. No SDK pin, installed release or socket
-default changed in this trial.
+Those measurements used low-level calls, explicit transport selection
+and supplied pixels. They measure neither idle CPU cost nor capture
+time on a physical display.
+
+## Automatic recipient openers, December 18
+
+Rust `88dc2c780c319aebdd41cf530bda6ea848eebbfc` and C
+`479f5a0a3d0de483d94494370936c48dead4b208` open the recipient's
+read-only `api` file and negotiate on the same stream. See the
+[opener contract](local-9p-transport-trial.md#eligibility-and-discovery).
+The caller keeps the launch relay alive. A missing discovery file
+keeps the socket. Permission denial ends the attempt. The separate
+caller-driven metadata reader still starts on a fresh root.
+
+Both independent provision peers authenticated, read their files
+and lost access on revocation in each Session build.
+
+| Session features with `native-session` | Inspection | Portal recipient |
+| --- | --- | --- |
+| No transport features | Socket | Socket |
+| `observer-transport` (default) | Ring | Socket |
+| `portal-transport` (trial) | Ring | Ring |
+
+The [Session fixture](../crates/sophia-session/tests/support/independent_observer.rs)
+now uses the Rust opener for the 4K read. A separate C peer used
+the C opener to verify all 33,177,600 supplied bytes and EOF. The
+two previous SDK pins (`3eda0be`, `3d16243`) and both new pins each
+passed the 22 authenticated recipient tests using the existing
+socket clients. The [requester test](../crates/sophia-portal/tests/support/portal_transport.rs)
+also stalls after Prepare with the side channel open. Session
+retires the connection at the setup deadline, releases the reservation
+and lets a fresh requester negotiate.
+
+After the frame read, a C recipient held a watch open for 250 ms in
+six alternating pairs. Every run took two service calls and received
+no reply before revocation. Median client process CPU time during
+that interval was 8.3 µs on sockets and 11.8 µs on rings. The ranges
+overlapped. This small sample excludes Session CPU and does not
+establish a performance advantage.
+
+Logs, peer hashes and the C fixture are in
+`~/.local/state/t331/t358-sdk-N6A2p7cn/`. These checks used isolated
+builds. The ordinary Session build still offers sockets for portals.
 
 ## Typed transfers and first reads, December 18
 

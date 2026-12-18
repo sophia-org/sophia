@@ -1,14 +1,14 @@
-tree 9e3dda534ae942b760fe72f6410cf643da697a28
-parent 3c0d31c8fba5a6717cbba02c2aefea7252923161
-author Mason Green <mason@greenm01.net> 1797608159 -0500
-committer Mason Green <mason@greenm01.net> 1797608222 -0500
+tree 07fc4064281a028e16cfd37b9d8c6fd1a6611c45
+parent 3eda0be8548b8d62cfb244c16970d02b1480b074
+author Mason Green <mason@greenm01.net> 1797617878 -0500
+committer Mason Green <mason@greenm01.net> 1797617878 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayVTHhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLAIAEA9LkgM8zmApKuAhonLL5u
- KPeivi/5Nsocnv+xPhs1i4YBAJf7nEOaVOtyKBpl2R2SWx3mvIWIPNmN62LEmpdO
- JXMB
- =4T+Y
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayV41hsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGL1pQEAydfaYWSRHOpiMD/iOMYe
+ un/rJjszx60BHS/NdhNvQawBANT//5cW/65F7UAyfQeGill7CW481mAKPshwasGF
+ oJMG
+ =MrAK
  -----END PGP SIGNATURE-----
 
-Select the local transport when opening a provisioned inspection snapshot (t351)
+Negotiate the recipient transport when opening portal-client api (t358)

@@ -1,6 +1,12 @@
 //! Protected test fixture. The supervisor passes the issuer on stdin.
 #[cfg(target_os = "linux")]
 fn main() {
+    check(false);
+    check(true);
+}
+
+#[cfg(target_os = "linux")]
+fn check(portal: bool) {
     use sophia_9p_client::pipeline::Reply;
     use sophia_namespace_client::{
         Namespace,
@@ -38,11 +44,16 @@ fn main() {
         Ok(ResultRecord::Done)
     ));
     let names = Namespace::open(&directory).unwrap();
+    let (path, service) = if portal {
+        ("roles/portal", "portal-client")
+    } else {
+        ("roles/status", "inspection")
+    };
     let mut auth = sophia_launch_client::Client::over(
-        names.connect("roles/status").unwrap(),
+        names.connect(path).unwrap(),
         relay,
         b"namespace-client",
-        b"inspection",
+        service.as_bytes(),
     )
     .unwrap();
     while !auth.ready() {
@@ -51,10 +62,15 @@ fn main() {
     }
     let mut client = auth.into_authenticated().unwrap();
     let p = &mut client.role;
-    let fid = names.open_inspection_snapshot(p, client.root).unwrap();
+    let fid = if portal {
+        names.open_portal_api(p, client.root)
+    } else {
+        names.open_inspection_snapshot(p, client.root)
+    }
+    .unwrap();
     #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
     eprintln!(
-        "Rust provisioned observer selected {}",
+        "Rust provisioned {service} selected {}",
         if p.uses_control_ring() {
             "ring"
         } else {
@@ -63,7 +79,13 @@ fn main() {
     );
     let end = Instant::now() + Duration::from_secs(3);
     let tag = p.read(fid, 0, 65000).unwrap();
-    assert!(matches!(p.wait(tag,end),Ok(Reply::Read(bytes)) if !bytes.is_empty()));
+    let Reply::Read(bytes) = p.wait(tag, end).unwrap() else {
+        panic!("missing initial file")
+    };
+    assert!(!bytes.is_empty());
+    if portal {
+        assert!(bytes.starts_with(b"sophia-portal-client version=1 "));
+    }
     assert!(matches!(
         call(Request::Revoke(grant)),
         Ok(ResultRecord::Done)

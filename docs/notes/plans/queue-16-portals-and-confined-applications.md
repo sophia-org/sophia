@@ -165,6 +165,16 @@ revocation and release of mappings and descriptors. Compare short
 transfers and idle readers before enabling automatic selection for each
 pair. Include capture revocation and 4K reads. Transport adds no rights.
 
+The [December 18 SDK checks](../../portal-authority.md#automatic-recipient-openers-december-18)
+cover both recipient openers, the previous socket clients and a
+requester stalled after Prepare. Keep the two rollout decisions
+separate. The [requester](../../portal-authority.md#private-requester-transport-trial-december-18)
+and [recipient](../../portal-authority.md#authenticated-recipient-transport-trial-december-18)
+measurements show higher median costs with rings. The 250 ms idle
+reader check measured only client CPU. Check Session idle cost,
+wakeups and journal progress under pressure before a default change.
+Installed capture acceptance covers the socket path.
+
 ### t359
 
 Preserve the complete ordered MIME offer until execution. Bind the chosen

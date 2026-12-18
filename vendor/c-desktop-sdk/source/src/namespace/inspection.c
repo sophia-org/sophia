@@ -27,7 +27,7 @@ static int clock_ms(uint64_t *out)
 }
 
 /* Fresh from launch authentication: root is the only fid and no tag is
- * outstanding. Room for the snapshot fid is enough. */
+ * outstanding. Room for the initial file fid is enough. */
 static int quiescent(const struct sophia_9p_client *c, uint32_t root)
 {
     unsigned i;
@@ -113,16 +113,15 @@ static int negotiate(struct sophia_9p_local *s, uint64_t end)
 }
 #endif
 
-int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *c, uint32_t root,
-                              struct sophia_9p_local *local, uint32_t *snapshot)
+static int open_initial_file(int directory_fd, struct sophia_9p_client *c, uint32_t root,
+                             struct sophia_9p_local *local, uint32_t *opened, const char *name)
 {
-    static const char *const name[] = {"snapshot"};
     struct sophia_9p_handle h;
     uint64_t start, end;
     uint32_t fid = SOPHIA_9P_NOFID;
     int rc, side = -1;
-    if (snapshot) *snapshot = SOPHIA_9P_NOFID;
-    if (directory_fd < 0 || !c || !local || !snapshot || root == SOPHIA_9P_NOFID ||
+    if (opened) *opened = SOPHIA_9P_NOFID;
+    if (directory_fd < 0 || !c || !local || !opened || root == SOPHIA_9P_NOFID ||
         local->wire || local->phase || local->deadline || !quiescent(c, root))
         return SOPHIA_9P_ARGUMENT;
     if (clock_ms(&start) || start > UINT64_MAX - TOTAL_MS) return SOPHIA_9P_IO;
@@ -134,9 +133,9 @@ int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *c, uint
         if (side < 0 && errno != ENOENT && errno != ENOTSUP) return SOPHIA_9P_IO;
     }
 #endif
-    /* Snapshot round trips on the socket come first: by the time the host
+    /* File round trips on the socket come first: by the time the host
      * answers them it has accepted the side channel, before discovery. */
-    rc = sophia_9p_walk(c, root, name, 1, &h, &fid);
+    rc = sophia_9p_walk(c, root, &name, 1, &h, &fid);
     if (!rc) rc = answer(c, h, 111, end);
     if (!rc) rc = sophia_9p_lopen(c, fid, 0, &h);
     if (!rc) rc = answer(c, h, 13, end);
@@ -159,6 +158,18 @@ int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *c, uint
         if (rc) return rc;
     }
 #endif
-    *snapshot = fid;
+    *opened = fid;
     return 0;
+}
+
+int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *c, uint32_t root,
+                              struct sophia_9p_local *local, uint32_t *snapshot)
+{
+    return open_initial_file(directory_fd, c, root, local, snapshot, "snapshot");
+}
+
+int sophia_ns_portal_open(int directory_fd, struct sophia_9p_client *c, uint32_t root,
+                          struct sophia_9p_local *local, uint32_t *api)
+{
+    return open_initial_file(directory_fd, c, root, local, api, "api");
 }

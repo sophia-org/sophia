@@ -16,9 +16,10 @@ discovery. Selection is automatic in the SDK. The first eligible pair
 is a read-only inspection client and its Session export on Linux with
 compatible byte order and lock-free aligned 64-bit atomics. Both SDKs
 must keep the same file API, poll integration and observable errors.
-Provisioning, the relay, remote transports, other roles and unsupported
-hosts remain on sockets. No role or pixel right follows from transport
-selection.
+The portal recipient is eligible in Session's `portal-transport`
+trial. Provisioning, the relay, remote transports and unsupported
+hosts remain on sockets. No role or pixel right follows from
+transport selection.
 
 For an independently issued inspection grant, the SDK entry points
 are Rust `Namespace::open_inspection_snapshot` and C
@@ -29,6 +30,15 @@ total, including the existing switch deadline. It opens the dedicated
 channel first, then walks and opens `snapshot` read-only on the stream
 so Session can pair the channel before discovery. With only two fid
 slots it skips the channel and opens the snapshot on the stream.
+
+For an independently granted `portal-client` root, Rust
+`Namespace::open_portal_api` and C `sophia_ns_portal_open` use the
+same sequence and deadline with the read-only `api` file in place
+of `snapshot`. A directory may serve both roles through one listener.
+Each stream needs its own channel, grant and switch. A host that
+offers queues only for inspection must keep the portal file readable
+over its original socket. Only the role's own admission can authorize
+discovery. Neither opener requests a capture or reads a payload.
 
 The caller gets the same open fid on either transport. No transport
 flag is needed. Keep the socket for liveness. A failed peer check,

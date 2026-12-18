@@ -97,8 +97,30 @@ impl Namespace {
         role: &mut Pipeline,
         root: Fid,
     ) -> Result<Fid, PipelineError> {
-        if !role.is_quiescent() || role.fid_count() != 1 || !role.owns_fid(root) {
-            return Err(PipelineError::Limit("expected a fresh inspection attach"));
+        self.open_initial_file(role, root, b"snapshot")
+    }
+
+    /// Open the read-only `api` file on a freshly authenticated portal-client
+    /// root. Same worker, deadline and fallback rules as
+    /// [Self::open_inspection_snapshot]. Keep the launch relay alive.
+    pub fn open_portal_api(&self, role: &mut Pipeline, root: Fid) -> Result<Fid, PipelineError> {
+        self.open_initial_file(role, root, b"api")
+    }
+
+    fn open_initial_file(
+        &self,
+        role: &mut Pipeline,
+        root: Fid,
+        name: &[u8],
+    ) -> Result<Fid, PipelineError> {
+        if !role.is_quiescent()
+            || role.fid_count() != 1
+            || !role.owns_fid(root)
+            || role.limits().max_fids < 2
+        {
+            return Err(PipelineError::Limit(
+                "expected a fresh role attach and a free fid",
+            ));
         }
         let end = Instant::now() + Duration::from_secs(3);
         #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
@@ -113,17 +135,17 @@ impl Namespace {
         };
 
         // The ordinary round trip lets Session pair the side channel before discovery.
-        let (tag, fid) = role.walk(root, &[b"snapshot"])?;
+        let (tag, fid) = role.walk(root, &[name])?;
         match role.wait(tag, end)? {
             Reply::Walk(qids) if qids.len() == 1 => {}
             Reply::Error(e) => return Err(PipelineError::Remote(e)),
-            _ => return Err(PipelineError::Protocol("incomplete snapshot walk")),
+            _ => return Err(PipelineError::Protocol("incomplete initial walk")),
         }
         let tag = role.lopen(fid, 0)?;
         match role.wait(tag, end)? {
             Reply::Lopen { .. } => {}
             Reply::Error(e) => return Err(PipelineError::Remote(e)),
-            _ => return Err(PipelineError::Protocol("expected snapshot open")),
+            _ => return Err(PipelineError::Protocol("expected initial open")),
         }
         #[cfg(all(target_pointer_width = "64", target_has_atomic = "64"))]
         if let Some(side) = side {
@@ -142,7 +164,7 @@ impl Namespace {
                     }
                     let side = role
                         .local_transport_source()
-                        .ok_or(PipelineError::Protocol("missing inspection channel"))?;
+                        .ok_or(PipelineError::Protocol("missing transport channel"))?;
                     let mut fds = [
                         PollFd::new(&*role, events),
                         PollFd::from_borrowed_fd(side, role.control_interest()),

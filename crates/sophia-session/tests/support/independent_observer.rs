@@ -433,6 +433,16 @@ fn switch(admitted: &mut sophia_launch_client::Authenticated, side: std::os::fd:
         }
         role.poll().unwrap();
     }
+    check_switched_role(admitted);
+}
+
+#[cfg(all(
+    feature = "observer-transport",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+fn check_switched_role(admitted: &mut sophia_launch_client::Authenticated) {
+    let role = &mut admitted.role;
     assert!(role.uses_control_ring());
     for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
         let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
@@ -451,7 +461,6 @@ fn recipient_ring(
     directory: &str,
     relay: UnixStream,
 ) -> (sophia_launch_client::Authenticated, Fid) {
-    use std::os::fd::AsFd;
     let names = sophia_namespace_client::Namespace::open(std::path::Path::new(directory)).unwrap();
     let mut client = sophia_launch_client::Client::over(
         names.connect("roles/portal").unwrap(),
@@ -467,12 +476,10 @@ fn recipient_ring(
         client.wait_for_io(Duration::from_millis(20)).unwrap();
     }
     let mut admitted = client.into_authenticated().unwrap();
-    let side = names
-        .inspection_channel(admitted.role.as_fd())
-        .unwrap()
+    let api = names
+        .open_portal_api(&mut admitted.role, admitted.root)
         .unwrap();
-    let api = open(&mut admitted.role, admitted.root, b"api");
-    switch(&mut admitted, side);
+    check_switched_role(&mut admitted);
     let tag = admitted.role.read(api, 0, 256).unwrap();
     assert!(
         matches!(admitted.role.wait(tag, end), Ok(Reply::Read(bytes)) if bytes.starts_with(b"sophia-portal-client version=1 "))

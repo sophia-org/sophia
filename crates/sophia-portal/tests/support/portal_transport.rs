@@ -113,6 +113,69 @@ fn one_private_grant_per_connection_on_both_transports() {
 }
 
 #[test]
+fn stalled_prepare_retires_the_requester_and_releases_its_reservation() {
+    use sophia_9p_client::pipeline::{Pipeline, PipelineError, PipelineLimits, Reply};
+    use std::io::ErrorKind;
+    let pool = Pool::default();
+    let service = SessionPortalFileService::spawn(
+        Owner {
+            pool: Some(pool.clone()),
+            revision: Arc::new(AtomicU64::new(1)),
+        },
+        PortalFileLimits::defaults(1),
+        |_| panic!("no transfer was submitted"),
+    )
+    .unwrap();
+    let connect = || {
+        service
+            .connect(NamespaceId::from_raw(1), NamespaceId::from_raw(2), 1)
+            .unwrap()
+    };
+    let start = Instant::now();
+    // Leave the side channel open without sending Offer. A peer close
+    // would release the reservation without exercising the setup deadline.
+    let first = connect();
+    let end = start + Duration::from_secs(5);
+    let mut p = Pipeline::over(
+        first.stream,
+        PipelineLimits::default(),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let (tag, root) = p.attach(b"", b"").unwrap();
+    assert!(matches!(p.wait(tag, end), Ok(Reply::Attach(_))));
+    let (tag, fid) = p.walk(root, &[b"transport-ring-v1"]).unwrap();
+    assert!(matches!(p.wait(tag, end), Ok(Reply::Walk(_))));
+    let tag = p.lopen(fid, 0).unwrap();
+    assert!(matches!(p.wait(tag, end), Ok(Reply::Lopen { .. })));
+    let tag = p.read(fid, 0, 72).unwrap();
+    assert!(matches!(
+        p.wait(tag, end),
+        Ok(Reply::Read(bytes)) if bytes.len() == 72 && &bytes[4..8] == b"T1PR"
+    ));
+    assert_eq!(pool.reservations(), 1);
+    while pool.reservations() != 0 {
+        assert!(Instant::now() < end, "stalled Prepare retained its mapping");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(start.elapsed() >= Duration::from_secs(2));
+    let stale = p
+        .walk(root, &[b"limits"])
+        .and_then(|(tag, _)| p.wait(tag, end));
+    assert!(
+        matches!(
+            stale,
+            Err(PipelineError::Io(
+                ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+            ))
+        ),
+        "expired requester returned {stale:?}"
+    );
+    let fresh = connect().into_client(Duration::from_secs(2)).unwrap();
+    assert!(fresh.uses_local_ring());
+}
+
+#[test]
 fn exhaustion_keeps_the_admitted_socket_then_recovers() {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
     use std::os::unix::net::UnixStream;

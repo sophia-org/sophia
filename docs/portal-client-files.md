@@ -9,12 +9,15 @@ select another recipient.
 This is separate from the [portal coordinator files](sophia-portal-files.md).
 The `portal-requester` admission contract still belongs to trusted protocol
 authorities. A namespace client cannot upload payloads, approve transfers or
-claim executor custody through this endpoint. Client-originated requests are
-available unless the trusted owner supplies a capture request queue: otherwise
-`api` and `status` report `request=unavailable`. The optional request files below
-exist; Session supplies them for explicitly capture-approved observer recipes.
-The integration and admitted CLI are under t319 qualification and have not
-been installed. Physical/performance evidence remains required.
+claim executor custody through this endpoint. Session supplies a capture
+request queue only for explicitly approved observer recipes. Otherwise
+`api` and `status` report `request=unavailable`.
+
+After authentication a worker can use the namespace SDK to open
+`api` and [negotiate local transport](local-9p-transport-trial.md#eligibility-and-discovery)
+in one call. Keep the relay and the original role stream alive. A
+successful open provides the same read-only fid over either transport.
+Only the trial Session build offers queues for this role.
 
 ```text
 Session-selected recipe / endpoint grant
@@ -54,12 +57,13 @@ authenticated role remains available. Endpoint-grant or launch revocation
 instead retires the role itself.
 
 Queued `transfer`, `frame-info` and `frame` replies retain their original
-object identity. Each nonblocking socket write holds the recipient lease,
+object identity. Each socket write or ring publication holds the recipient lease,
 source-generation guard and lock barrier. Revocation therefore prevents any
-further bytes from entering the socket. If a queued reply loses authority,
+further bytes from entering either transport. If a queued reply loses authority,
 the server closes the connection and drops its unsent bytes; it cannot replace
 a partly sent reply with an error. Fresh stale reads still answer `ESTALE`.
-Bytes already accepted by the kernel before revocation cannot be recalled.
+Bytes already accepted by the kernel or published to a ring before
+revocation cannot be recalled.
 
 Only read-only opens are accepted except for the optional `capture` request file.
 Unknown control names are absent. No

@@ -64,6 +64,11 @@ struct sophia_9p_local;
  * the host's errno. Nothing is replayed. */
 int sophia_ns_inspection_open(int directory_fd, struct sophia_9p_client *, uint32_t root,
                               struct sophia_9p_local *, uint32_t *snapshot);
+/* Once after portal-client authentication, open the read-only "api" fid.
+ * Keep the launch relay alive. The same worker, ownership, deadline,
+ * fallback and failure rules apply as for sophia_ns_inspection_open. */
+int sophia_ns_portal_open(int directory_fd, struct sophia_9p_client *, uint32_t root,
+                          struct sophia_9p_local *, uint32_t *api);
 
 #define SOPHIA_NS_ISSUER_ENV "SOPHIA_GRANT_ISSUER_FD"
 enum sophia_ns_operation { SOPHIA_NS_ISSUE=1, SOPHIA_NS_RENEW, SOPHIA_NS_REVOKE,

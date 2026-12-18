@@ -1,4 +1,4 @@
-/* sophia_ns_inspection_open against a forked fake host. The full ring
+/* Inspection and portal openers against a forked fake host. The full ring
  * switch needs a real Session; provision_peer covers it there. */
 #define _GNU_SOURCE
 #include "nine_p/ring.h"
@@ -26,7 +26,7 @@
 #define RING 0
 #endif
 
-enum scenario { ABSENT, DISCOVERY_ENOENT, DECLINE, MISMATCH, SNAPSHOT_REFUSED, SILENT, NARROW };
+enum scenario { ABSENT, DISCOVERY_ENOENT, DENIED, DECLINE, MISMATCH, FILE_REFUSED, SILENT, NARROW };
 
 static uint64_t now(void)
 {
@@ -92,7 +92,8 @@ static void host(int fd, int log, enum scenario s)
         switch (m[4]) {
         case 104: reply(fd, 105, m + 5, zero, 13); break;
         case 110:
-            if (strstr(line, "snapshot") && s == SNAPSHOT_REFUSED) error(fd, m + 5, EACCES);
+            if (s == FILE_REFUSED || (s == DENIED && strstr(line, "transport-ring-v1")))
+                error(fd, m + 5, EACCES);
             else if (strstr(line, "transport-ring-v1") && s == DISCOVERY_ENOENT)
                 error(fd, m + 5, ENOENT);
             else reply(fd, 111, m + 5, walk, sizeof walk);
@@ -118,14 +119,14 @@ static int listener(const char *directory)
 }
 
 /* Attach so root is the stream's only fid, as launch authentication leaves it. */
-static uint32_t attach(struct sophia_9p_client *c)
+static uint32_t attach(struct sophia_9p_client *c, int portal)
 {
     struct sophia_9p_handle h;
     struct sophia_9p_reply r;
     uint32_t root;
     uint64_t end = now() + 2000;
     c->phase = 2; /* Ordinary version negotiation is outside this fixture. */
-    assert(!sophia_9p_attach(c, "namespace-client", "inspection", &h, &root));
+    assert(!sophia_9p_attach(c, "namespace-client", portal ? "portal-client" : "inspection", &h, &root));
     for (;;) {
         struct pollfd f = {c->fd, POLLIN | POLLOUT, 0};
         assert(now() < end && poll(&f, 1, 10) >= 0);
@@ -143,7 +144,7 @@ struct run {
     char seen[512];
 };
 
-static struct run scenario(enum scenario s)
+static struct run scenario(enum scenario s, int portal)
 {
     struct run out;
     struct sophia_9p_client c;
@@ -184,11 +185,12 @@ static struct run scenario(enum scenario s)
     /* Room for root and snapshot only leaves no fid for discovery. */
     assert(!sophia_9p_init(&c, stream[0], 4096, 1, s == NARROW ? 2 : 4, storage,
                            sizeof storage));
-    root = attach(&c);
+    root = attach(&c, portal);
     directory_fd = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     assert(directory_fd >= 0);
     start = now();
-    out.rc = sophia_ns_inspection_open(directory_fd, &c, root, &local, &out.snapshot);
+    out.rc = portal ? sophia_ns_portal_open(directory_fd, &c, root, &local, &out.snapshot)
+                    : sophia_ns_inspection_open(directory_fd, &c, root, &local, &out.snapshot);
     out.error = errno;
     out.took = now() - start;
     out.active = sophia_9p_local_active(&local);
@@ -250,57 +252,64 @@ static void refusals(void)
     close(stream[1]);
 }
 
-int main(void)
+static void check_opener(int portal)
 {
     struct run r;
-    signal(SIGPIPE, SIG_IGN);
-    refusals();
+    const char *walk = portal ? "walk api\n" : "walk snapshot\n";
 
     /* No endpoint: the socket is kept and discovery is never attempted. */
-    r = scenario(ABSENT);
+    r = scenario(ABSENT, portal);
     assert(!r.rc && r.snapshot != SOPHIA_9P_NOFID && !r.active && !r.wired);
-    assert(strstr(r.seen, "walk snapshot") && !strstr(r.seen, "transport-ring-v1"));
+    assert(strstr(r.seen, walk) && !strstr(r.seen, "transport-ring-v1"));
 
-    /* A refused snapshot fails before any switch begins. */
-    r = scenario(SNAPSHOT_REFUSED);
+    /* A refused file fails before any switch begins. */
+    r = scenario(FILE_REFUSED, portal);
     assert(r.rc == SOPHIA_9P_INVALID && r.error == EACCES && r.snapshot == SOPHIA_9P_NOFID);
     assert(!r.wired && !strstr(r.seen, "transport-ring-v1"));
 
     /* A silent host meets the three-second bound. */
-    r = scenario(SILENT);
+    r = scenario(SILENT, portal);
     assert(r.rc == SOPHIA_9P_INVALID && r.error == ETIMEDOUT && !r.wired);
     assert(r.took >= 2900 && r.took < 3500);
 #if RING
     /* The host withholds discovery: the switch ends on the socket. */
-    r = scenario(DISCOVERY_ENOENT);
+    r = scenario(DISCOVERY_ENOENT, portal);
+    assert(r.connected);
     assert(!r.rc && r.snapshot != SOPHIA_9P_NOFID && !r.active && r.wired && r.side < 0);
     {
-        const char *a = strstr(r.seen, "walk snapshot");
+        const char *a = strstr(r.seen, walk);
         const char *b = strstr(r.seen, "walk transport-ring-v1");
         assert(a && b && a < b); /* Snapshot round trips precede discovery. */
     }
 
+    /* A permission error at discovery must never select the socket. */
+    r = scenario(DENIED, portal);
+    assert(r.rc == SOPHIA_9P_INVALID && r.snapshot == SOPHIA_9P_NOFID && !r.wired);
+    assert(strstr(r.seen, "walk transport-ring-v1"));
+
     /* A clean Prepare refusal declines and clunks, keeping the socket. */
-    r = scenario(DECLINE);
+    r = scenario(DECLINE, portal);
     assert(!r.rc && r.snapshot != SOPHIA_9P_NOFID && !r.active && r.wired && r.side < 0);
     assert(strstr(r.seen, "walk transport-ring-v1") && strstr(r.seen, "type 116") &&
            strstr(r.seen, "type 120"));
 
     /* A side channel served by another process stays terminal, before discovery. */
-    r = scenario(MISMATCH);
+    r = scenario(MISMATCH, portal);
     assert(r.rc == SOPHIA_9P_INVALID && r.snapshot == SOPHIA_9P_NOFID && !r.wired);
-    assert(strstr(r.seen, "walk snapshot") && !strstr(r.seen, "transport-ring-v1"));
+    assert(strstr(r.seen, walk) && !strstr(r.seen, "transport-ring-v1"));
     /* Endpoint present but no third fid: no side channel, no discovery. */
-    r = scenario(NARROW);
+    r = scenario(NARROW, portal);
     assert(!r.rc && r.snapshot != SOPHIA_9P_NOFID && !r.active && !r.wired && !r.connected);
-    assert(strstr(r.seen, "walk snapshot") && !strstr(r.seen, "transport-ring-v1"));
-
-    /* With a third fid the same endpoint is connected. */
-    r = scenario(DISCOVERY_ENOENT);
-    assert(r.connected);
-    fprintf(stderr, "inspection opener: 7 scenarios passed (ring build)\n");
-#else
-    fprintf(stderr, "inspection opener: 3 scenarios passed (socket-only build)\n");
+    assert(strstr(r.seen, walk) && !strstr(r.seen, "transport-ring-v1"));
 #endif
+}
+
+int main(void)
+{
+    signal(SIGPIPE, SIG_IGN);
+    refusals();
+    check_opener(0);
+    check_opener(1);
+    fprintf(stderr, "inspection and portal openers: %d scenarios each passed\n", RING ? 8 : 3);
     return 0;
 }
