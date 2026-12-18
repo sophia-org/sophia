@@ -76,7 +76,9 @@ The drawing below shows the target, including the planned 9P application fronten
         Portals authorize specific transfers without joining the namespaces.
 ```
 
-Administration now uses the shared core by default, with the old transport retained for explicit rollback. The live metadata broker also uses the shared core; its old transport remains for comparison while performance qualification is unfinished. The 9P application frontend and the shared contract between frontends and Engine are planned; the drawing doesn't show them as finished.
+Administration, the metadata broker and portals now have separate exports on the shared 9P core. Sophia retired their old socket protocols in November. The 9P application frontend and the common interface between the two frontends and Engine are still planned.
+
+The Linux panel can already exchange 9P requests and replies through [shared-memory rings](docs/sophia-control-ring.md). Sophia is testing [queues modeled on Redox's rings](docs/notes/decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md) for other local clients. Each connection that negotiates this transport gets its own pair of queues and keeps its socket for setup and liveness. Clients can still use the socket alone. Access to the queues grants no access to images.
 
 ## Design
 
@@ -112,9 +114,11 @@ Agents can load the context for a task with `zk context task t319` (or `cargo-sl
 
 Sophia is a research prototype, though it runs my desktop every day. X11 is the only application protocol so far, and the Rust X server implements part of it. Application compatibility and end-to-end testing are still in progress.
 
-The window-manager, shell, output, lock, factotum, inspection and portal roles all run on the shared core. The portal decision files drive the session's X clipboard, though they still need testing on real hardware. Authenticated connections and per-client namespaces have landed. Screen capture works on both physical displays, and locking the screen or changing a display revokes old grants on time; capture of mirrored displays is still being tested under [t319](docs/notes/investigations/hok3zvgt-deliver-the-admitted-observer-output-status-and-capture-path.md#current-resumption).
+The window manager, shell, output service, screen lock, Factotum and inspection tools also use the shared core. Sophia supports authenticated connections and per-client namespaces. The [portal decision files](docs/sophia-portal-files.md) drive the session's X clipboard. That path still needs a test on an installed desktop.
 
-The output role goes only to a protected output process named in the profile; without one, the session applies the profile itself and nobody else gets the role. [Read-only window-manager inspection](docs/sophia-wm-inspection.md) has its own permission and endpoint. Administration, the metadata broker, the shared contract between frontends and Engine, and the 9P application frontend are unfinished. The [delivery plan](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md) keeps their implementation and acceptance separate.
+Screen capture works on both physical displays. Locking the screen or changing a display revokes old grants on time. In an [installed session with mirrored displays](docs/notes/investigations/hok3zvgt-deliver-the-admitted-observer-output-status-and-capture-path.md#current-resumption), all 32 captures succeeded. The session ran for more than five minutes, too briefly to judge long-term stability.
+
+Only a protected output process named in the profile can take the output role. Without one, the session applies the profile itself. [Read-only window-manager inspection](docs/sophia-wm-inspection.md) has its own permission and endpoint. The [delivery plan](docs/notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md) lists what each role must prove.
 
 Wayland is possible but off the roadmap. Someone could write a compatibility layer as a client of the planned 9P application frontend, carrying its clients as separate identities, once that frontend exists. Agents use the same interfaces as every other client; observer, operator and driver are independent sets of grants, not special agent privileges.
 
