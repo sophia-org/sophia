@@ -132,8 +132,8 @@ They also check lock, overflow and expiry while chunks keep arriving.
 That proof covers the X source. The [recipient tests](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
 exercise both selections at a reduced threshold. The production v1
 limit keeps each reply in one property. The [typed offer tests](../../portal-authority.md#typed-transfers-and-first-reads-december-18)
-cover a second, binary choice with supplied adapters. Desktop MIME
-negotiation and larger transfers still need separate evidence.
+cover a second, binary choice with supplied adapters. The
+[X tests](#t359) exercise the same choice with the selection owner.
 
 ## December 18 implementation and acceptance
 
@@ -198,12 +198,25 @@ zeros, arrived intact. An invalid final byte caused refusal and left
 the previous property intact. Only the test lowers the recipient
 threshold. The production v1 limit still fits in one reply.
 
-The next gap is the source offer. The X adapter currently answers
-`TARGETS` from a fixed text list. Before accepting a binary choice,
-bind the owner's ordered offer to the selection and generation, then
-pass it through the [typed handler](../../portal-authority.md#typed-transfers-and-first-reads-december-18).
-An X client naming a MIME atom cannot establish that the source
-offered it.
+In `71a66141c`, the [X adapter](../../namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
+asks the selection owner for `TARGETS` under one grant. Choosing a
+MIME type takes a second grant. The 9P owner retains the ordered
+offer through execution. Dropping that offer before execution made
+the [binary paste test](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_files.rs)
+fail. On both selections, the joined tests transferred 65,536 bytes
+of the second type through both ends of INCR, including every byte
+value. They refused a foreign client naming the same window, a
+second use, a stale owner and a choice after a lock cycle. Filling
+all 64 slots refused the next offer. After a lock cycle, a fresh
+offer could use the space again. The [X conformance suite](../../../tools/probes/x11_conformance)
+passed all 164 cases. Local logs and controls are in
+`~/.local/state/t331/t359-mime-iI5oVTgM/`.
+
+Next, prove offer selection with independent Rust and C clients.
+Keep v1 at 64 KiB. A larger transfer needs a negotiated limit,
+bounded credit, cancellation on lock or expiry and an explicit
+refusal from an older peer. The X tests cover neither SDK
+interoperability nor an installed desktop.
 
 ### t360
 

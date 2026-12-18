@@ -569,8 +569,8 @@ The normative broker and grant lifecycle is in
 owns namespace-keyed selection state. The session broker, bounded
 policy-provider IPC, expiry/revocation lifecycle, and first concrete
 cross-namespace `CLIPBOARD`/`PRIMARY` source-proxy executor are complete for
-`TARGETS`, `UTF8_STRING`, and bounded UTF-8 `text/plain`. Other portal kinds
-still require their own evidence-driven executors.
+`TARGETS`, `UTF8_STRING`, bounded UTF-8 text and offered MIME bytes.
+Other portal kinds still require their own evidence-driven executors.
 
 Selections, clipboard, drag-and-drop, URI open, notifications, screenshots, and
 file handoff are protocol-specific inputs to Sophia Portals.
@@ -687,8 +687,9 @@ explicit and evidence-driven:
   `SelectCursorInput` with CursorNotify are served (t353). An animated cursor
   shows its first frame; frames do not yet advance. CursorNotify goes only to
   watchers in the namespace whose window shows the new cursor.
-- Cross-namespace `PRIMARY` and `CLIPBOARD` accept text from an X source
-  through `INCR` within the [portal limit](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
+- Cross-namespace `PRIMARY` and `CLIPBOARD` accept text and offered MIME
+  data from an X source through `INCR` within the
+  [portal limit](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
   of 64 KiB. That limit keeps every v1 reply in one property. The
   [recipient tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
   lower the threshold to exercise chunk delivery and revocation.

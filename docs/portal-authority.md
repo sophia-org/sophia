@@ -159,7 +159,7 @@ Family handlers own semantic validation and supported execution forms.
 Session has two live paths.
 
 * The [X clipboard](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
-  handles `TARGETS` and up to 64 KiB of UTF-8 text. The source can send
+  handles `TARGETS` and up to 64 KiB of text or binary data. The source can send
   chunks with `INCR`. The recipient receives one property.
 * An [approved observer](portal-client-files.md#output-capture-bindings)
   can request a completed output image. The coordinator validates a
@@ -367,8 +367,9 @@ exact request. The owner retains that offer with the grant until it
 hands the selected bytes to the recipient. The selected type must
 match an offered type exactly. The handler admits at most 16 concrete
 media types, accepts only UTF-8 for text and checks the byte count.
-Version 1 still carries one selection and at most 64 KiB. The desktop
-clipboard adapter continues to register its existing text handler.
+Version 1 still carries one selection and at most 64 KiB. The X
+adapter learns the size at conversion. The upload declares the exact
+length at PayloadBegin and the owner verifies it at PayloadEnd.
 
 The [coordinator tests](../crates/sophia-portal/tests/support/typed_offer.rs)
 use supplied adapters and the real 9P owner. They deliver the second
@@ -378,7 +379,16 @@ A recipient that sees an installation notice early now waits on the
 same fence as the effect before checking acceptance. The tests fail
 if the owner discards the offer or checks acceptance before the fence.
 
-No SDK packet or file changed. X target negotiation, independent SDK
+The [X wire tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_files.rs)
+now ask the source for its offer under a separate grant and choose the
+second MIME type on both selections. The
+[INCR tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
+send every byte value through both ends with opposite byte orders.
+They also cover a foreign client naming the same window, replay,
+replacement, lock and a refused refresh. The recipient threshold is
+lowered only for tests.
+
+No SDK packet or file changed. Independent SDK
 selection, streaming beyond the cap and a live drag remain open under
 [t359](notes/plans/queue-16-portals-and-confined-applications.md#t359)
 and [t361](notes/plans/queue-16-portals-and-confined-applications.md#t361).

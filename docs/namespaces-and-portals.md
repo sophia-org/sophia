@@ -953,28 +953,48 @@ the broker connection open until the target executor succeeds or fails. The
 target executor rechecks grant state, namespaces, and owner generation before
 installing the requestor property and routing `SelectionNotify`.
 
-The first complete adapter supports `CLIPBOARD` and `PRIMARY` with `TARGETS`,
-`UTF8_STRING`, and bounded UTF-8 `text/plain` data. Approval is valid only for
+The X adapter supports `CLIPBOARD` and `PRIMARY` with `TARGETS`,
+`UTF8_STRING`, bounded UTF-8 text and offered MIME data. Approval is valid only for
 the observed owner generation. Denial, expiry, stale ownership, unsupported
 targets, or executor failure becomes normal X11 selection failure through
 `SelectionNotify(property = None)`. The session is never frozen while policy is
 pending.
 
-For text, the source can reply in one property or use ICCCM `INCR`. The
+For an X source, an admitted `TARGETS` request asks the owner for one
+format-32 `ATOM` property. The proxy decodes it in the owner's byte
+order. It keeps the first occurrence of each supported name in order,
+puts `TARGETS` first and omits unsupported X operations. The private
+adapter passes these names through the granted upload as newline-separated
+UTF-8. Only `TARGETS`, `UTF8_STRING` and up to 16 concrete MIME types
+are allowed. A bad atom or too many types fails the whole conversion.
+The recipient gets a format-32 atom list in its own byte order.
+
+The frontend retains up to 64 offers. Each belongs to one requesting
+client, window, namespace, selection, owner generation and lock
+revision. A lock cycle invalidates outstanding offers. The frontend
+reclaims their slots before admitting the next offer.
+Refreshing the offer or choosing a MIME type spends the previous offer.
+The choice needs its own grant. The portal retains the complete MIME
+list through execution and checks the selected name exactly. A client
+can still request `UTF8_STRING`, `text/plain` or
+`text/plain;charset=utf-8` directly. The adapter for a registered
+non-X source keeps its local text list.
+
+For data, the source can reply in one property or use ICCCM `INCR`. The
 proxy reads one 32-bit lower bound in the source's byte order. Deleting
 the header and each nonempty chunk asks for the next chunk. Each chunk
 must have format 8 and the requested type. The proxy checks the owner
 generation on every chunk. An empty chunk ends the transfer. The X
-recipient gets one property after the executor validates the assembled
-UTF-8. The frontend answers `TARGETS` locally.
+recipient gets one property after validation. Text must be UTF-8 after
+assembly. Binary data is copied byte for byte, including embedded zeros.
 
 The lower bound, each write and the total must fit 64 KiB. A single
 oversized property write returns `BadAlloc` to the source. The proxy
 reports overflow, a malformed header or a total below the declared
 minimum to the collector immediately. Chunks never extend the collection
-deadline. Larger transfers and broader target conversion remain open.
+deadline. Larger transfers still require separate negotiation.
 
-The recipient adapter can serve text through `INCR` above 262,116
+The recipient adapter can serve data through `INCR` above 262,116
 bytes, the maximum request length less the ChangeProperty header.
 Every v1 payload fits below that threshold. Only the
 `test-clipboard-incr` feature lets tests lower it.
