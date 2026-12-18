@@ -615,6 +615,39 @@ fn a_second_begin_during_assembly_is_stale_and_does_not_spend_its_identity() {
 }
 
 #[test]
+fn a_stream_and_a_permit_cannot_both_claim_the_last_pending_slot() {
+    let mut f = Fixture::new(64);
+    let mut limits = ContentLimits::prototype(grant());
+    limits.max_pending_candidates_total = 1;
+    *f.candidates() = ContentCandidateStore::new(limits).unwrap();
+    let other = ContentOutputId {
+        id: 3,
+        generation: 3,
+    };
+    f.open_drained();
+    let now = f.tick();
+    f.candidates()
+        .grant_permit(tx(9), other, 1, 1, now)
+        .unwrap();
+    assert_eq!(f.frame(1, 1, None), Err(Error::Budget));
+    f.candidates()
+        .cancel_demand(
+            tx(10),
+            ContentFrameDemandCancel {
+                grant: grant(),
+                output: other,
+                demand_id: 1,
+                permit_id: 1,
+            },
+        )
+        .unwrap();
+    f.frame(2, 1, None).unwrap();
+    f.frame(3, 2, None).unwrap();
+    assert_eq!(f.candidates().pending_candidate_count(), 1);
+    assert_eq!(f.candidates().next_pending_candidate(), Some((output(), 3)));
+}
+
+#[test]
 fn streams_and_legacy_permits_share_one_open_slot_ceiling() {
     let other = ContentOutputId {
         id: 3,

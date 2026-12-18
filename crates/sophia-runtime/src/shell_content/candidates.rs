@@ -423,11 +423,16 @@ impl ContentCandidateStore {
         }
     }
 
+    // Each permit or assembly can become pending without another admission check.
+    fn pending_slots_full(&self) -> bool {
+        self.pending.len() + self.permits.len() + self.assemblies.len()
+            >= self.limits.max_pending_candidates_total as usize
+    }
+
     fn permit_slot_available(&self, output: ContentOutputId) -> bool {
         !self.permits.contains_key(&output)
             && !self.assemblies.contains_key(&output)
-            && (self.pending.len() < self.limits.max_pending_candidates_total as usize
-                || self.pending.contains_key(&output))
+            && (!self.pending_slots_full() || self.pending.contains_key(&output))
     }
 
     /// Install one Engine-issued, one-use permit. The caller owns demand

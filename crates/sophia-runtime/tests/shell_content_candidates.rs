@@ -690,6 +690,51 @@ fn demands_coalesce_but_withdrawal_keeps_priority_until_permitted() {
 }
 
 #[test]
+fn a_demand_waits_while_another_output_owns_the_last_pending_slot() {
+    let mut limits = ContentLimits::prototype(grant());
+    limits.max_pending_candidates_total = 1;
+    let deadline = 4 + u64::from(limits.permit_timeout_ms);
+    let mut candidates = ContentCandidateStore::new(limits.clone()).unwrap();
+    let mut resources = ContentResourceStore::new(limits).unwrap();
+    upload(&mut resources, 1);
+    let waiting = ContentFrameDemand {
+        grant: grant(),
+        output: second_output(),
+        allocation: ContentAllocationId::default(),
+        demand_id: 2,
+        reason: 1,
+    };
+    candidates.grant_permit(tx(10), output(), 1, 1, 0).unwrap();
+    candidates
+        .demand(tx(20), waiting.clone(), &[output(), second_output()], &[])
+        .unwrap();
+    assert_eq!(candidates.next_demand(), None, "permit owns the slot");
+    candidates.begin(tx(11), begin(1), 1).unwrap();
+    assert_eq!(candidates.next_demand(), None, "assembly owns the slot");
+    candidates
+        .chunk(tx(12), chunk(1, resource_id(1)), 2)
+        .unwrap();
+    candidates
+        .end(tx(13), end(1), context(&[allocation()]), &resources, 3)
+        .unwrap();
+    assert_eq!(
+        candidates.next_demand(),
+        None,
+        "complete candidate owns the slot"
+    );
+
+    // Superseding on the same output reuses the slot until the new permit expires.
+    candidates.grant_permit(tx(14), output(), 3, 2, 4).unwrap();
+    assert_eq!(candidates.pending_candidate_count(), 0);
+    assert_eq!(candidates.next_demand(), None);
+    candidates.expire(deadline).unwrap();
+    assert_eq!(candidates.next_demand(), Some((tx(20), waiting)));
+    candidates
+        .grant_demand(tx(20), second_output(), 3, deadline)
+        .unwrap();
+}
+
+#[test]
 fn standing_demands_wait_for_assembly_and_shared_capacity_then_resume_in_priority_order() {
     let (mut candidates, _) = stores();
     let third = ContentOutputId {

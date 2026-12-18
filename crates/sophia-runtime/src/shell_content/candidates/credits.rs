@@ -277,8 +277,7 @@ impl ContentCandidateStore {
         self.last_candidate_generation = begin.candidate_generation;
         let replacing = self.pending.contains_key(&begin.output);
         let occupied = self.control_occupancy() - usize::from(replacing) * 2;
-        let budget = (self.pending.len() >= self.limits.max_pending_candidates_total as usize
-            && !replacing)
+        let budget = (self.pending_slots_full() && !replacing)
             || occupied + 2 + usize::from(replacing) > self.limits.max_control_records as usize;
         let deadline = now.checked_add(u64::from(self.limits.candidate_timeout_ms));
         let refusal = invalid.or_else(|| {
