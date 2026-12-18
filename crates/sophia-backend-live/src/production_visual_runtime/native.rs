@@ -198,9 +198,31 @@ impl LiveProductionVisualRuntime {
         outputs: &[sophia_engine::HeadlessOutput],
         timeout: Duration,
     ) -> Result<LiveProductionNativeSuspendReport, Box<dyn std::error::Error>> {
+        self.suspend_native_scanout_with_feedback(native_scanout, outputs, timeout, |_| {})
+    }
+
+    /// Observe completed presentations before detach invalidates every projection.
+    pub fn suspend_native_scanout_with_feedback(
+        &mut self,
+        native_scanout: &mut LiveProductionNativeScanout,
+        outputs: &[sophia_engine::HeadlessOutput],
+        timeout: Duration,
+        observe: impl FnOnce(&Self),
+    ) -> Result<LiveProductionNativeSuspendReport, Box<dyn std::error::Error>> {
         let drain = self.drain_native_scanout_until(native_scanout, timeout);
+        self.finish_native_drain(drain, Some(native_scanout), outputs, observe)
+    }
+
+    pub(super) fn finish_native_drain(
+        &mut self,
+        drain: Result<bool, Box<dyn std::error::Error>>,
+        native_scanout: Option<&mut LiveProductionNativeScanout>,
+        outputs: &[sophia_engine::HeadlessOutput],
+        observe: impl FnOnce(&Self),
+    ) -> Result<LiveProductionNativeSuspendReport, Box<dyn std::error::Error>> {
         finish_live_production_native_suspend(drain, |outcome| {
-            self.detach_native_scanout(Some(native_scanout), outputs, outcome)
+            observe(self);
+            self.detach_native_scanout(native_scanout, outputs, outcome)
         })
     }
 

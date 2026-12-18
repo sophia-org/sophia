@@ -67,8 +67,12 @@ if let Some(controller) = seat_controller.as_mut() {
                 let quiesced = if let (Some(runtime), Some(native)) =
                     (runtime.as_mut(), native_scanout.as_mut())
                 {
-                    runtime
-                        .suspend_native_scanout(native, &outputs, Duration::from_secs(2))
+                    runtime.suspend_native_scanout_with_feedback(
+                        native,
+                        &outputs,
+                        Duration::from_secs(2),
+                        metadata_shell::component_session::ShellComponentSession::before_detach(shell_components.as_mut()),
+                    )
                 } else {
                     Ok(Default::default())
                 };

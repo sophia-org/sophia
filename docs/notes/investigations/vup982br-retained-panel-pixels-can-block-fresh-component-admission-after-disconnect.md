@@ -30,8 +30,9 @@ when queued replies alone prevent a grant.
 The [output growth test](#permit-progress-under-pressure-december-18)
 now reaches 16 outputs on the original grant. Session leaves room for
 a ready permit and accepts cancellation at full capacity.
-The [shutdown test](#last-flip-after-revocation-december-18) separates
-settlement of a late flip from delivery of a receipt to the panel.
+The [shutdown test](#last-flip-after-revocation-december-18) now includes
+native detach. Session accounts for completed frames before it clears
+the projections. Keep the receipt check strict during topology changes.
 Keep separate credits for late replies in the proposal. A
 [shared credit](#one-shared-rejection-december-18) delayed a valid
 candidate until expiry. The conservative 16-output case still
@@ -191,22 +192,66 @@ output. Only the second passed the full receipt check.
 
 The [owner loop](../../../crates/sophia-session/src/live_session/owner_loop/completion.rs)
 revokes component connections before draining native scanout. A flip
-can land during that drain. The [outer cleanup](../../../crates/sophia-session/src/live_session/component_lifecycle.rs)
-then settles retired submissions against the runtime before dropping
-the backend. The old connection can no longer read a receipt.
+can land during that drain. The old connection can no longer read a
+receipt. The [outer cleanup](../../../crates/sophia-session/src/live_session/component_lifecycle.rs)
+settles retired submissions before dropping the backend, but by then
+[native detach](../../../crates/sophia-backend-live/src/production_visual_runtime/native.rs)
+has cleared the projections used to identify a presentation.
 
-The [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
-keeps the peer open and shuts down Session with one submission in
-flight. With a simulated completion after revocation, cleanup accounts
-for the frame and leaves zero submissions for backend drop. Without
-completion, exactly one survives until that drop. Both paths reach
-quiescence. Omitting `settle_retired_presentations` in a private build
-left one submission in the first case and failed the test.
+The first [private 9P test](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
+in `1089998e9` stopped the fixture without detaching. The test passed
+with the projection still readable. Adding detach left one completed
+submission for the backend-drop failure path. The original test logs
+are under `~/.local/state/t331/t100-shutdown-M6FJcAtx/` on crunch.
 
-This order can explain the missing receipt in run 01. The trace does
-not timestamp revocation, so it cannot establish that order for frame
-76. Keep the receipt check unchanged. Test logs are on crunch under
-`~/.local/state/t331/t100-shutdown-M6FJcAtx/`.
+Session now checks retired grants after the drain and before detach
+on shutdown, monitor changes and seat release.
+Only matching presentation evidence can settle the submission. The
+revised test simulates a completed frame with either a drained or a
+timed-out backend. Both leave zero submissions for backend drop.
+Without completion, exactly one survives until that drop. Every case
+ends with empty projections and no outstanding obligations. The old
+connection stays revoked. The SDKs and wire records are unchanged.
+
+On crunch, `~/.local/state/t331/t100-native-AYueFlaZ/` holds the failed
+control, the revised tests and two-output software KVM runs with
+release binary SHA-256 prefix `4fcab18437d4`. In `guest/02.log` and
+`guest/03.log` the guest paused Session for 2.4 seconds after binding
+candidate 4 on output 2 of grant 1. Kernel completion for native frame
+14 and 16 respectively preceded one `retired_presentation` record per
+run. Neither client received a presentation receipt for that frame.
+Both runs drained and cleaned up. In `guest/01.log` the pause came too
+late and the panel had already received the receipt.
+
+The diagnostic records settlement on a retired grant. It cannot prove
+which native frame carried the candidate or that the client saw it.
+The earlier trace for frame 76 lacks the ordering evidence needed to
+identify the cause of the missing receipt.
+
+In an unpaused run, `clock/01-guest.log` lines 203–213 show another
+boundary. During monitor return, native owner 2 bound frame 9 to
+candidate 6 on grant 2. There is no corresponding native completion
+in the log. Session recorded the retired presentation after publishing
+the replacement topology. Only 85 of 86 bindings matched both receipts.
+Keep this run incomplete even though the topology and pixel checks passed.
+
+In `clock/02-guest.log` all 87 bindings had Session receipts. The panel
+recorded 86. On removal, frame 25 on native owner 1 completed for
+candidate 15 on output 1, grant 1. Session presented it, but the panel
+did not log a receipt. The pixel check stopped at the unequal sets.
+Both unpaused runs used the first build, which observed shutdown only.
+
+The final build (`64369f6cf378`) observed all three detach paths.
+In `guest/04.log`, kernel completions for frames 13 and 14 preceded
+settlement of candidates 3 and 4 on the two outputs. Session drained
+and shut down cleanly. In `clock/03-guest.log`, removal and return
+settled and all five clock comparisons passed. Of 90 bindings, 89
+had both receipts. Lines 677–681 show native owner 3 binding frame 76,
+the kernel completion and settlement of candidate 68 on output 2
+under retired grant 3 at shutdown. The panel received no final
+receipt. The strict receipt check correctly failed. This run shows
+why settlement and delivery need separate evidence. It leaves the
+earlier frame 76 unexplained.
 
 ## Acceptance review, December 18
 

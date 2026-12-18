@@ -178,7 +178,12 @@
         pause_metadata_shell_presentation!("topology_rebuild");
         let mut retirement_mode = RetirementMode::Abandoned;
         if let (Some(runtime), Some(native)) = (runtime.as_mut(), native_scanout.as_mut()) {
-            match runtime.suspend_native_scanout(native, &outputs, Duration::from_secs(2)) {
+            match runtime.suspend_native_scanout_with_feedback(
+                native,
+                &outputs,
+                Duration::from_secs(2),
+                metadata_shell::component_session::ShellComponentSession::before_detach(shell_components.as_mut()),
+            ) {
                 Ok(report) => {
                     retirement_mode = RetirementMode::from_suspend(report.outcome);
                         native_evidence.observe_settlement(report.outcome.drained(), report.abandoned_scanouts);

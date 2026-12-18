@@ -87,6 +87,17 @@ impl SessionContentFixture {
     pub fn teardown(&mut self) {
         self.target.teardown();
     }
+
+    pub fn finish_drain(
+        &mut self,
+        drained: bool,
+        observe: impl FnOnce(&LiveProductionVisualRuntime),
+    ) -> LiveProductionNativeSuspendReport {
+        self.target.teardown();
+        self.runtime
+            .finish_native_drain(Ok(drained), None, &[], observe)
+            .unwrap()
+    }
 }
 
 /// G3-5d d-2b3d-2 F4-O (simulated completion), test-support only: the

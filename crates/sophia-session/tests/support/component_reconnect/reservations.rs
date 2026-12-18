@@ -2,11 +2,13 @@ use super::*;
 
 #[test]
 fn final_flip_after_shutdown_retires_without_reopening_the_panel() {
-    shutdown_with_submission(true);
-    shutdown_with_submission(false);
+    shutdown_with_submission(true, true);
+    // Another head can time out even though this one completed.
+    shutdown_with_submission(true, false);
+    shutdown_with_submission(false, false);
 }
 
-fn shutdown_with_submission(completed: bool) {
+fn shutdown_with_submission(completed: bool, drained: bool) {
     let mut h = Harness::new();
     let (key, mut peer, pixels) = h.connect(0);
     h.candidate(key, &mut peer, 1);
@@ -30,7 +32,17 @@ fn shutdown_with_submission(completed: bool) {
         completed
     );
     assert!(h.owner.with_service(key, |_, _| ()).is_err());
-    h.backend.teardown();
+    let report = h.backend.finish_drain(
+        drained,
+        ShellComponentSession::before_detach(Some(&mut h.owner)),
+    );
+    assert_eq!(report.outcome.drained(), drained);
+    assert_eq!(
+        h.backend
+            .runtime()
+            .shell_content_presentation_epoch(output().id, key.grant, 1),
+        None
+    );
     h.backend.runtime_mut().shutdown_presentations().unwrap();
     h.owner
         .settle_revocations(Some(h.backend.runtime_mut()))

@@ -479,9 +479,19 @@ impl ShellComponentProcesses {
                     runtime.shell_content_presentation_epoch(head.output, grant, generation)
                 {
                     // A stale match leaves the newer submission in custody.
-                    settled |= candidates
+                    if candidates
                         .presented(binding.output, generation, epoch, 1, 1)
-                        .is_ok();
+                        .is_ok()
+                    {
+                        settled = true;
+                        crate::session_println!(
+                            "sophia_shell_component schema=1 status=retired_presentation connection_epoch={} content_grant_epoch={} output={} output_generation={} presented_generation={generation}",
+                            grant.connection_epoch,
+                            grant.content_grant_epoch,
+                            binding.output.id,
+                            binding.output.generation,
+                        );
+                    }
                 }
             }
         }

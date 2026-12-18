@@ -857,6 +857,17 @@ impl ShellComponentSession {
                 service(&mut ready.service, transport, row)
             })?)
     }
+    /// A revoked peer cannot read an outcome, but its last flip can
+    /// still land while the native owner drains.
+    pub(in crate::live_session) fn before_detach(
+        owner: Option<&mut Self>,
+    ) -> impl FnOnce(&LiveProductionVisualRuntime) + '_ {
+        move |runtime| {
+            if let Some(components) = owner {
+                components.processes.settle_retired_presentations(runtime);
+            }
+        }
+    }
     pub fn settle_revocations(
         &mut self,
         runtime: Option<&mut LiveProductionVisualRuntime>,

@@ -132,7 +132,12 @@
         fatal_cleanup.native_heads_in_flight_before =
             native_scanout.head_scanout_in_flight_count();
         let mut detach_established = false;
-        match runtime.suspend_native_scanout(native_scanout, &outputs, Duration::from_secs(2)) {
+        match runtime.suspend_native_scanout_with_feedback(
+            native_scanout,
+            &outputs,
+            Duration::from_secs(2),
+            metadata_shell::component_session::ShellComponentSession::before_detach(shell_components.as_mut()),
+        ) {
             Ok(report) => {
                 detach_established = true;
                 fatal_cleanup.native_suspend_reported = true;

@@ -77,6 +77,7 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "service_failed"
                 | "candidate_stale"
                 | "panel_feedback"
+                | "retired_presentation"
                 | "input_failed"
                 | "input_rejected"
         ),
