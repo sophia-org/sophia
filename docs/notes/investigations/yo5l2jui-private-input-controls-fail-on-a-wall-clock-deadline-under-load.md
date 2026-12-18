@@ -456,9 +456,43 @@ will fail at the recorded rate, but in milliseconds and by name.
       the old tests passed them under the delay. The permit-wait mutation is
       caught by the reach wait itself, because the body takes the work
       without parking. An early exit forced before each reach point fails in
-      0.01 s, naming the goal. `routing_stop_and_wire` `:157`, `:1047` and
-      `:1136`, and `routing_places_and_homes` `:378` remain
-      timing-dependent.
+      0.01 s, naming the goal.
+
+      The other four now record reach the same way. Each record counts or
+      flags an attempt to take a held lock, not a kernel wait.
+      - `routing_stop_and_wire` `:1047` and `:1136` and
+        `routing_places_and_homes` `:378` hold one `PrivateOrderedHome`
+        lock. The home's `lock_attempts` counts callers reaching it through
+        `held` or `retaining`; poison handling is unchanged, and its other
+        lock sites are not counted. Each test reads a baseline with the lock
+        held, and only the thread under test touches that home before the
+        snapshot.
+      - `routing_stop_and_wire` `:157` waits on the wire's
+        `awaiting_exclusion`, set when an ending of a part-written frame goes
+        to acquire the output the writer inside still holds. Its holder-ready
+        wait is a flag with a bound instead of an unbounded `recv`.
+      Each test snapshots reach, early exit and its own while-held
+      observation. It then always releases and joins every thread it
+      started, and asserts reach, then the original claim, then that the
+      thread had not finished while the lock was held. For `:1047`, absence
+      means `TryRecvError::Empty`, and the report is read only after the
+      join. For `:1136`, the initial store check is asserted after the
+      release. The started signals and sleeps are gone.
+
+      With each waiting thread's start delayed by 600 ms (and the `:157`
+      holder's too), all four passed 3 of 3. The four screen mutations
+      failed 3 of 3 at normal speed and under the delay, each on the test's
+      own claim:
+      - ending without exclusion: "exclusion was claimed before the writer
+        already inside had finished";
+      - a bind and retain that do not wait for a held home: "a binding does
+        not complete", left `Ok(true)`;
+      - the reader holding the store: "the store stays available";
+      - the drive asking under the store: 0 of 8 acquisitions.
+      An early exit forced before each reach point failed 3 of 3 naming
+      reach. A forced `:157` holder exit failed with "the other writer held
+      the output first" after its release and joins. Under the delay, the
+      old `:1136` still passed its mutation.
 
 ### Runtime supervisor exits, December 18
 

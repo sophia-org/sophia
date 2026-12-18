@@ -269,6 +269,10 @@ struct X11WirePermission {
     /// without being told to stop, and went on to acquire the output.
     #[cfg(all(test, unix))]
     passed_control_wait: AtomicBool,
+    /// Tests only: a writer ending a part-written frame went to acquire the
+    /// output to establish exclusion.
+    #[cfg(all(test, unix))]
+    awaiting_exclusion: AtomicBool,
 }
 
 #[cfg(unix)]
@@ -281,6 +285,8 @@ impl X11WirePermission {
             entered_control_wait: AtomicBool::new(false),
             #[cfg(all(test, unix))]
             passed_control_wait: AtomicBool::new(false),
+            #[cfg(all(test, unix))]
+            awaiting_exclusion: AtomicBool::new(false),
         }
     }
 

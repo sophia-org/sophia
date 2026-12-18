@@ -86,6 +86,11 @@ struct PrivateOrderedHome {
     /// what may be done with this depends on its standing, and its standing is
     /// only interesting while there is something here.
     state: Mutex<PrivateOrderedHomeState>,
+    /// Tests only: callers that reached this home's lock through `held` or
+    /// `retaining`. Attempts, not proof of a wait; other lock sites here are
+    /// not counted.
+    #[cfg(all(test, unix))]
+    lock_attempts: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(unix)]
@@ -125,10 +130,14 @@ impl PrivateOrderedHome {
                 payload: None,
                 standing: PrivateHomeStanding::Live,
             }),
+            #[cfg(all(test, unix))]
+            lock_attempts: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, PrivateOrderedHomeState> {
+        #[cfg(all(test, unix))]
+        self.lock_attempts.fetch_add(1, Ordering::AcqRel);
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -273,6 +282,8 @@ impl PrivateOrderedHome {
     /// that is still owned and still unanswered, which is the one answer a
     /// caller must not be given.
     fn retaining(&self) -> Option<bool> {
+        #[cfg(all(test, unix))]
+        self.lock_attempts.fetch_add(1, Ordering::AcqRel);
         let held = self.state.lock().ok()?;
         Some(held.standing == PrivateHomeStanding::Retained && held.payload.is_some())
     }

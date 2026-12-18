@@ -353,12 +353,6 @@ fn the_drive_does_not_hold_the_store_while_it_waits_on_one_connections_home() {
     // Asking a home anything while holding the store is that edge reversed,
     // and a scan that did it put every other connection behind whichever home
     // happened to be contended.
-    //
-    // WHAT THIS ESTABLISHES: that with one connection's home held, the store
-    // itself stays acquirable while the drive is waiting on it. It does NOT
-    // establish where the driving thread has got to -- nothing here can say
-    // that -- and it is not a deadlock observation: the drive waits on that
-    // home either way, and what is asked is whether it waits holding the store.
     let durable = PrivateSettlementOwner::default();
     let client = AuthorityClientId::from_raw(8384);
     let (private, registration, _cell, _frames, _wire, _private_keeper) =
@@ -367,15 +361,16 @@ fn the_drive_does_not_hold_the_store_while_it_waits_on_one_connections_home() {
     drop((registration, private));
     assert_eq!(durable.continuations_retained(), Some(1));
 
+    // Only the drive touches this home here, so a count above the baseline
+    // means it went to ask the held home -- an attempt, not proof of a kernel
+    // wait. Read while held, asserted after the release and the join.
     let blocker = home.state.lock().expect("hold this connection's home");
+    let baseline = home.lock_attempts.load(Ordering::Acquire);
     let driving = durable.clone();
-    let (started, wait) = std::sync::mpsc::channel();
-    let driver = std::thread::spawn(move || {
-        started.send(()).expect("started");
-        driving.drive_ordered_continuations(4)
-    });
-    wait.recv().expect("the driving thread started");
-    std::thread::sleep(Duration::from_millis(50));
+    let driver = std::thread::spawn(move || driving.drive_ordered_continuations(4));
+    waited_for(|| home.lock_attempts.load(Ordering::Acquire) > baseline || driver.is_finished());
+    let reached = home.lock_attempts.load(Ordering::Acquire) > baseline;
+    let finished_first = driver.is_finished();
 
     // The store is taken and released here many times over while the drive is
     // waiting on a home it cannot have.
@@ -389,14 +384,20 @@ fn the_drive_does_not_hold_the_store_while_it_waits_on_one_connections_home() {
         }
         std::thread::yield_now();
     }
+
+    drop(blocker);
+    let joined = driver.join();
+    assert!(
+        reached,
+        "the drive went to ask the held home: reached {reached}, finished first {finished_first}"
+    );
     assert_eq!(
         acquired, 8,
         "a contended home must not hold the whole store behind it"
     );
-
-    drop(blocker);
+    assert!(!finished_first, "and the drive was still waiting on that home then");
     assert!(
-        driver.join().expect("the driving thread finished") > 0,
+        joined.expect("the driving thread finished") > 0,
         "and the drive takes it once the home is free"
     );
 }

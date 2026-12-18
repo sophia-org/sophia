@@ -849,6 +849,8 @@ impl X11OrderedServingOwner {
         // bar set while this holds the guard is seen by everyone after. That is
         // quiescence under the same boundary, not another unsynchronized check.
         let output = self.output.clone();
+        #[cfg(all(test, unix))]
+        self.wire.awaiting_exclusion.store(true, Ordering::Release);
         let Ok(socket) = output.lock() else {
             // Exclusion cannot be established, so it is not claimed, and
             // ending was never attempted -- which is a different fact from an

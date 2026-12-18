@@ -121,11 +121,12 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
     let holder_output = output.clone();
     let holder_left = Arc::new(AtomicBool::new(false));
     let holder_flag = holder_left.clone();
-    let (inside, resumed) = std::sync::mpsc::channel();
+    let inside = Arc::new(AtomicBool::new(false));
+    let holder_inside = inside.clone();
     let (release, wait_release) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
         let mut socket = holder_output.lock().expect("the connection's output");
-        inside.send(()).expect("inside");
+        holder_inside.store(true, Ordering::Release);
         wait_release.recv().expect("released");
         let wrote = (*socket).write_all(&[0xABu8; 32]).is_ok();
         // WHAT THIS FLAG WITNESSES, exactly: that this writer's write attempt
@@ -139,7 +140,8 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
         drop(socket);
         wrote
     });
-    resumed.recv().expect("the other writer holds the output");
+    waited_for(|| inside.load(Ordering::Acquire) || holder.is_finished());
+    let holder_was_inside = inside.load(Ordering::Acquire);
 
     // Told to stop, with control pending so the shared wait is the exit taken.
     pending.store(1, Ordering::Release);
@@ -147,17 +149,29 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
     let observed = holder_left.clone();
     let stepper = std::thread::spawn(move || {
         let step = owner.serve_one(XByteOrder::LittleEndian, 7);
-        // Read the instant the step decided, not after the join. The sleep
-        // above does not prove the stepper had reached acquisition, so this
-        // does not establish where it was waiting -- only that it did not
+        // Read the instant the step decided, not after the join: it did not
         // decide before the writer already inside had finished writing.
         let had_left = observed.load(Ordering::Acquire);
         (step, had_left, owner)
     });
-    std::thread::sleep(Duration::from_millis(100));
-    release.send(()).expect("let the inside writer go");
-    let _inside_wrote = holder.join().expect("the inside writer finished");
-    let (step, had_left, mut owner) = stepper.join().expect("the serving thread finished");
+    // The wire records the ending going to acquire the output for exclusion
+    // while the writer inside still holds it -- an attempt, not proof of a
+    // kernel wait. Read before the release; the release and both joins happen
+    // whatever it says, and only then is anything asserted.
+    waited_for(|| wire.awaiting_exclusion.load(Ordering::Acquire) || stepper.is_finished());
+    let reached = wire.awaiting_exclusion.load(Ordering::Acquire);
+    let finished_first = stepper.is_finished();
+    let released = release.send(()).is_ok();
+    let holder_joined = holder.join();
+    let stepper_joined = stepper.join();
+    assert!(holder_was_inside, "the other writer held the output first");
+    assert!(released, "and was let go");
+    assert!(
+        reached,
+        "the ending went to acquire the held output: reached {reached}, finished first {finished_first}"
+    );
+    let _inside_wrote = holder_joined.expect("the inside writer finished");
+    let (step, had_left, mut owner) = stepper_joined.expect("the serving thread finished");
     assert!(
         matches!(step, X11OrderedServeStep::Stopped),
         "the writer is leaving: {step:?}"
@@ -167,6 +181,7 @@ fn a_stop_mid_frame_leaves_the_wire_unusable_rather_than_yielding() {
         "exclusion was claimed before the writer already inside had finished: \
          a flag stops later admissions and retracts nothing from one already in"
     );
+    assert!(!finished_first, "and the ending did not finish while the output was held");
     let _ = &mut owner;
 
     // AND THE WIRE IS NOT LEFT FOR ANYONE ELSE.
@@ -999,11 +1014,12 @@ fn a_handover_waits_for_the_destination_reserved_for_it() {
     // holds that home, and that it completes once released. One owner, and a
     // handle is a way to ask rather than a way in.
     //
-    // It does NOT establish where the other thread has got to -- a signal
-    // before the attempt plus a sleep proves neither entry nor ordering -- and
-    // there is no longer any take to order against an acquisition: the payload
-    // goes into its home when the connection binds and is never anywhere
-    // else.
+    // The home counts callers reaching its lock, and only the binding thread
+    // touches it here, so a count above the baseline means the binding went to
+    // take the home while it was held. That is an attempt, not proof of a
+    // kernel wait. There is no take to order against an acquisition: the
+    // payload goes into its home when the connection binds and is never
+    // anywhere else.
     let record = {
         let held = durable.records_even_if_poisoned();
         let PrivateOrderedContinuationPlace::Taken(record) = &held.continuations[0] else {
@@ -1035,23 +1051,35 @@ fn a_handover_waits_for_the_destination_reserved_for_it() {
 
     // Held directly, because what is being established is that nothing else
     // gets at this home while a holder has it.
+    // Reach and absence are read while held, and asserted only after the
+    // release and the join.
     let blocker = record.state.lock().expect("hold the destination");
-    let (started, wait) = std::sync::mpsc::channel();
+    let baseline = record.lock_attempts.load(Ordering::Acquire);
     let (checked, report) = std::sync::mpsc::channel();
     let installer = std::thread::spawn(move || {
-        started.send(()).expect("started");
         assert_eq!(retain_into(slot, &mut source), PrivateContinuationCommit::Retained);
         checked.send(source.is_none()).expect("reported");
     });
-    wait.recv().expect("the binding thread started");
-    std::thread::sleep(Duration::from_millis(100));
+    waited_for(|| {
+        record.lock_attempts.load(Ordering::Acquire) > baseline || installer.is_finished()
+    });
+    let reached = record.lock_attempts.load(Ordering::Acquire) > baseline;
+    let finished_first = installer.is_finished();
+    let while_held = report.try_recv();
+    drop(blocker);
+    let joined = installer.join();
     assert!(
-        report.try_recv().is_err(),
+        reached,
+        "the binding went to take the held home: reached {reached}, finished first {finished_first}"
+    );
+    assert_eq!(
+        while_held,
+        Err(std::sync::mpsc::TryRecvError::Empty),
         "a binding does not complete while something holds the home"
     );
-    drop(blocker);
-    let took = report.recv().expect("the binding finished");
-    installer.join().expect("the binding thread finished");
+    assert!(!finished_first, "and the binding thread did not finish while it was held");
+    joined.expect("the binding thread finished");
+    let took = report.try_recv().expect("the binding reported once released");
     assert!(took, "and then it went in");
 
     assert_eq!(durable.continuations_retained(), Some(1));
@@ -1120,27 +1148,35 @@ fn reading_the_store_does_not_take_a_record_beneath_it() {
     };
 
     // The record is held, as a driver would hold it. The store must stay
-    // available to everyone else.
+    // available to everyone else. Only the reader touches the record here, so
+    // a count above the baseline means it went to read the held record -- an
+    // attempt, not proof of a kernel wait. Everything is read while held and
+    // asserted after the release and the join.
     let blocker = record.state.lock().expect("hold the record");
-    assert!(
-        durable.inner.try_lock().is_ok(),
-        "the store is not behind a record"
-    );
+    let store_free_before = durable.inner.try_lock().is_ok();
+    let baseline = record.lock_attempts.load(Ordering::Acquire);
     let reporting = durable.clone();
     let reader = std::thread::spawn(move || reporting.continuations_retained());
-    // The sleep does NOT establish that the reader reached the record lock --
-    // a descheduled thread may not have started. What this half asserts is the
-    // weaker fact that the store stays available while a reader is outstanding
-    // and the record is held; the stronger claim about that exact interval is
-    // not established here.
-    std::thread::sleep(Duration::from_millis(100));
+    waited_for(|| {
+        record.lock_attempts.load(Ordering::Acquire) > baseline || reader.is_finished()
+    });
+    let reached = record.lock_attempts.load(Ordering::Acquire) > baseline;
+    let finished_first = reader.is_finished();
+    let store_free_while_reading = durable.inner.try_lock().is_ok();
+    drop(blocker);
+    let joined = reader.join();
+    assert!(store_free_before, "the store is not behind a record");
     assert!(
-        durable.inner.try_lock().is_ok(),
+        reached,
+        "the reader went to read the held record: reached {reached}, finished first {finished_first}"
+    );
+    assert!(
+        store_free_while_reading,
         "the store stays available while a reader is outstanding"
     );
-    drop(blocker);
+    assert!(!finished_first, "and the reader was still outstanding then");
     assert_eq!(
-        reader.join().expect("the reader finished"),
+        joined.expect("the reader finished"),
         Some(1),
         "and it reports once the record is free"
     );
