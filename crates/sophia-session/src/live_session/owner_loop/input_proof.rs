@@ -157,6 +157,7 @@
         if config.inject_session_lock
             && !session_lock_proof_requested
             && physical_input_ready_at.is_some()
+            && lock_frames.ready_for_injected_lock(config.lock_provider.is_some())
         {
             session_lock_proof_requested = true;
             begin_session_lock!("proof");

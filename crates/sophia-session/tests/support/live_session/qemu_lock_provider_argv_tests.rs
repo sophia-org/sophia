@@ -8,6 +8,23 @@ use super::session_config_tests::isolated_session_config;
 use super::*;
 
 #[test]
+fn only_a_configured_proof_provider_must_have_a_current_connection() {
+    let mut frames = crate::session_lock_frames::SessionLockFrames::default();
+    assert!(frames.ready_for_injected_lock(false));
+    assert!(!frames.ready_for_injected_lock(true));
+    frames.connected(1);
+    assert!(frames.ready_for_injected_lock(true));
+    frames.provider_replaced();
+    assert!(!frames.ready_for_injected_lock(true));
+    frames.connected(2);
+    frames.disconnected(1);
+    assert!(frames.ready_for_injected_lock(true));
+    frames.disconnected(2);
+    assert!(!frames.ready_for_injected_lock(true));
+    assert!(frames.ready_for_injected_lock(false));
+}
+
+#[test]
 fn the_lock_provider_guest_argv_selects_wm_provider_and_injected_lock() {
     // The native-scanout opt-in is set in a child, as the guest sets it:
     // no process-global environment mutation and no device opens.

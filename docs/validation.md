@@ -582,6 +582,14 @@ rejected first attempt, an accepted second, unlocking, unlocked) and that
 neither password appears anywhere in the evidence. The binding itself and the
 attended checks (VT switch, hotplug, agent loss) are t297's.
 
+The `session-lock-provider` scenario also configures a renderer. Only the
+injected proof waits for Session to observe a negotiated provider connection
+before starting the lock. Real lock requests can cover the seat immediately,
+even if the renderer never connects. The verifier separately requires the
+stand-in to report its first event before the lock reaches `locked`. Run
+each of `baseline`, `flood` and `stall` via `SOPHIA_QEMU_LOCK_PROVIDER_MODE`
+to check unlock with a serving, busy or unresponsive renderer.
+
 ## X11 conformance profiles and XTS5
 
 ```sh

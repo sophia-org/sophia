@@ -282,6 +282,13 @@ impl SessionLockFrames {
         self.epoch.is_some_and(|epoch| epoch.raw() == lock_epoch)
     }
 
+    /// Only the injected proof waits for a configured provider to negotiate.
+    /// A real lock must always be able to cover the seat without a renderer.
+    #[cfg(feature = "native-session")]
+    pub(crate) fn ready_for_injected_lock(&self, provider_configured: bool) -> bool {
+        !provider_configured || self.connection.is_some()
+    }
+
     /// A provider connection began. Its predecessor's images, resources and
     /// demands are gone with it.
     pub fn connected(&mut self, connection_epoch: u64) -> bool {
