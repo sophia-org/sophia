@@ -19,15 +19,15 @@ closure is authorized by this checkpoint.
 
 The [reconnect test](#reconnect-at-the-byte-limit-december-18)
 checks both sides of the panel's budget limit across device loss.
-The [current console check](#reservation-evidence-december-18) requires
-an explicit reservation for every grant. Two software guests passed.
+The [current candidate](#recheck-december-18) requires an explicit
+reservation for every grant and identifies borrowed framebuffers.
+Two software guests passed.
 On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
 run. Reseating HDMI restored the picture in a later installed session.
 Verify automatic removal and return outside Sophia before repeating
-the physical test. Use a fresh build containing `77bb0d681` and the
-[borrow-aware replay](#borrowed-framebuffers-december-18). The earlier
-physical package cannot identify a borrowed primary framebuffer.
+the physical test. The earlier physical package cannot identify
+a borrowed primary framebuffer.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -63,6 +63,35 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Recheck, December 18
+
+The next attended package on crunch is
+`~/.local/state/t331/t097-recheck-nzzjsajP/seat/start`. It pins Sophia
+`e1bafd93f` (binary SHA-256 prefix `82ce68728cc9`) and the revision 10
+panel (`88f734a08da3`). It includes the
+[borrow trace and checker](#borrowed-framebuffers-december-18).
+The profile and launch checks passed with devices hidden. A remote
+launch stopped before creating a run directory. The installed desktop
+and the earlier physical evidence remain unchanged.
+
+With the desktop stopped, first check that HDMI-A-2 changes from
+connected to disconnected and back on its own when the cable is
+removed and returned. Capture both kernel and udev events. A forced
+connection can hide the transition. Once both changes work, use the
+[45-second procedure](#reservation-evidence-december-18) on tty4.
+Keep the full run and the operator's observations for review.
+
+Two software KVM runs of that binary each matched 90 receipts across
+three grants. Both drained removal and return without abandoning a
+scanout. Each run had 85 successor flips, three releases on topology
+changes and two at shutdown. Peak observed backing was 491,520 bytes.
+Each replacement reserved 122,880 bytes for its predecessor. All five
+image pairs per run differed only in the clock. Each replay rejected
+117 altered inputs. Both guests denied panel GPU access and recorded
+no borrowed framebuffers. The direct GPU and borrow cases in the replay
+remain synthetic. The package's `README.txt` documents replay and
+`EVIDENCE.SHA256SUMS` covers 71 retained files.
 
 ## Borrowed framebuffers, December 18
 
