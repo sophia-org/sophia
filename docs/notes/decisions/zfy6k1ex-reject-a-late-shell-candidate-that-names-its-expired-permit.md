@@ -83,12 +83,31 @@ In a [transport check](../investigations/vup982br-retained-panel-pixels-can-bloc
 62 such credits and one standing demand prevented a grant with an
 empty FIFO. Waiting for acknowledgements cannot free those credits.
 
-Before adoption, show how much capacity other owners can hold until
-the next frame. At 16 outputs the proposed rule needs 34 of the
-64 default records to guarantee one grant after replies drain.
-That leaves 30 for those other obligations. Check the byte limits
-as well. If the role cannot preserve that room, revise its limits
-or decline the new revision. Keep existing release obligations intact.
+### Protect progress across outputs
+
+For each proposed role, bound the reply credits it can still owe
+when a demand is eligible and all queued replies have drained.
+Count outstanding work across output generations, including frames
+held by the renderer. The limit of two open candidates counts permits
+and assemblies. Pending and submitted frames can outlive those slots.
+
+* Reserve N saved IDs, N standing demands and two credits to grant
+  one of them. Apply both record and byte limits.
+* Charge other work separately. An unprepared submission can still
+  need two replies. After Prepared reaches the journal it needs one.
+  On [two outputs with one delayed flip](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#retirement-at-capacity-december-18),
+  this raises the minimum from six records to seven before counting
+  resource releases and other independent obligations.
+* Enforce the bound before accepting new work that could keep a
+  credit until another frame arrives. Include obligations the grant
+  itself may leave behind on the next visit. At 16 outputs the
+  minimum of 34 leaves only 30 of the default 64 records for **all**
+  other work. Decline the new revision if the role cannot protect
+  that space. Never take back a promised reply.
+* Allow settlement against an existing credit even at capacity.
+  A valid retirement can use its reserved release. Wait for the
+  last renderer lease and journal transfer before reclaiming backing
+  bytes. A refusal needing a new reply still requires its own credit.
 
 In the proposed revision, leave the demand pending when transient
 pressure prevents a grant. Check capacity before advancing the permit

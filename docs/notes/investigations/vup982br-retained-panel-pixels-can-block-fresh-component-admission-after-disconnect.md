@@ -22,9 +22,10 @@ to confirm its cause. On a spontaneous recurrence, use the
 [permit trace](#permit-trace-december-18) to identify the first rejected
 Begin. Keep the strict startup check and physical multi-monitor
 acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
-leaves current revisions unchanged. The [shared reply budget](#shared-reply-budget-december-18)
-can prevent a grant even with an empty queue. Before adopting the
-proposal, account for credits that other owners hold until a new frame.
+leaves current revisions unchanged. [Retirement at capacity](#retirement-at-capacity-december-18)
+returned a credit when the release entered the journal. A delayed
+flip on the other output still needed its own reply. Bound overlapping
+work for each role before adopting the proposed reserve.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -158,6 +159,66 @@ On crunch, `~/.local/state/t331/t100-expiry-pgrpFqOR/` contains
 `budget.py`, `budget`, `late-mutant`, `late-clean`, `late-repeat`,
 `late-native`, `late-all`
 and `EVIDENCE.SHA256SUMS`.
+
+## Retirement at capacity, December 18
+
+The [regression](../../../crates/sophia-runtime/tests/support/shell_control_budget.rs)
+in `e7557f15f` gives the transport three controls. Acceptance of a
+one-pixel resource, its future release and a standing demand use all
+three. A private 9P peer submits the demand and retirement before the
+fixture fills the journal. The owner can process retirement at capacity
+because it already owes the release. The renderer still holds the pixels.
+
+After the last lease drops, both replies wait in the FIFO. The first
+acknowledgement makes room for acceptance. All four backing bytes stay
+charged and a grant still fails. The second lets the [journal take
+the release](../../../crates/sophia-runtime/src/shell_transport.rs).
+The backing charge falls to zero. The same demand and permit ID now
+fit. The peer reads the exact release before the permit and sees no
+extra event. The fixture supplies the resource directly and retries
+the grant itself. Session still propagates a refused grant.
+
+The test passed 20 repetitions. Charging an extra credit for valid
+retirement stopped the request from advancing. Skipping release
+confirmation left four backing bytes charged. Each change failed the
+test in a separate rebuild. Runtime library tests passed with default
+features (182 passed, one ignored) and all features (291 passed, two
+ignored). Six integration suites passed 48 tests.
+
+### A delayed flip on the other output
+
+In a separate transport check, a submitted frame retained one credit
+after its grant and Prepared entered the journal. Two standing demands
+then brought the total to three. At four records a grant for output 2
+failed. At five it succeeded while output 1 still awaited completion.
+The fixture selected output 2 directly and supplied the completion
+in both cases. Adding two proposed saved expiry IDs to these counts
+gives the six-record refusal and seven-record success in the model.
+
+I also enumerated two stable outputs with up to one saved expiry ID,
+one demand, one permit or pending frame and one submitted frame each.
+The table gives the smallest capacity that always left two free
+credits for the specified grant after queued replies drained. Each
+row excludes unrelated owners. One fewer credit produced a counterexample.
+
+| Work allowed while granting a demand | Records |
+| --- | ---: |
+| No other work beyond demands and saved IDs | 6 |
+| One prepared frame awaiting feedback on the other output | 7 |
+| Any modelled work on the other output, grant target idle | 10 |
+| Any eligible target, including replacement of pending work | 14 |
+
+The [grant check](../../../crates/sophia-runtime/src/shell_transport/content_candidates.rs)
+requires two free credits even when superseding pending work.
+The model allows either eligible demand to go first. It counts
+replies and covers neither scheduling nor the time to drain them.
+It omits output reuse, stream pacing and client behaviour. These
+figures illustrate the [proposed reserve](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md#protect-progress-across-outputs)
+and do not set negotiated limits.
+
+On crunch, `~/.local/state/t331/t262-release-zFUElNBs/`
+contains `final-controls`, `clean-final`, `repeat`, `flip`, `overlap.py`,
+`overlap`, `gates` and `EVIDENCE.SHA256SUMS`.
 
 ## Shared reply budget, December 18
 
