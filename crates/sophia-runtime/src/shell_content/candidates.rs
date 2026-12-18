@@ -350,11 +350,14 @@ impl ContentCandidateStore {
         if !self.streams.quiescent() {
             return false;
         }
-        self.permits.is_empty()
-            && self.demands.is_empty()
-            && self.assemblies.is_empty()
-            && self.pending.is_empty()
-            && self.submitted.is_empty()
+        self.demands.is_empty() && !self.has_frame_work()
+    }
+
+    pub(crate) fn has_frame_work(&self) -> bool {
+        !self.permits.is_empty()
+            || !self.assemblies.is_empty()
+            || !self.pending.is_empty()
+            || !self.submitted.is_empty()
     }
 
     fn time(&mut self, now: u64) -> Result<(), ContentCandidateError> {

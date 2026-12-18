@@ -54,16 +54,18 @@ impl ShellComponentTransport {
         Ok(processed)
     }
 
-    /// Leave a demand in place before Session assigns a permit ID if the
-    /// current FIFO is all that prevents the grant. Owner turns drain it.
+    /// Leave the demand and permit ID untouched while a previous frame
+    /// can settle or the FIFO can drain. Standing demands alone never
+    /// release credit, so keep reporting saturation in that case.
     pub fn next_content_demand(
         &self,
         epochs: &crate::ContentEpochRegistry,
     ) -> Option<(TransactionId, sophia_protocol::ContentFrameDemand)> {
         let candidates = epochs.active_candidates(self.store_grant)?;
         let (transaction, demand) = candidates.next_demand()?;
-        if self
-            .waiting_for_output_drain(epochs, candidates.additional_demand_credits(demand.output))
+        let additional = candidates.additional_demand_credits(demand.output);
+        if !self.control_capacity_available(epochs, additional)
+            && (candidates.has_frame_work() || self.fits_after_output_drain(epochs, additional))
         {
             return None;
         }

@@ -3,6 +3,15 @@ use super::*;
 
 #[test]
 fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection() {
+    two_demands(59);
+}
+
+#[test]
+fn two_demands_share_the_last_four_credits_by_settling_the_first_permit() {
+    two_demands(60);
+}
+
+fn two_demands(images: usize) {
     let mut h = Harness::new();
     let heads = panel_heads();
     let outputs = [OUTPUT, ContentOutputId { id: 2, ..OUTPUT }];
@@ -14,7 +23,7 @@ fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection()
     assert_eq!(allocation.status, 1);
 
     // Each accepted image still owns its release after the status was read.
-    for id in 1..=59 {
+    for id in 1..=images as u64 {
         wire::upload_id(
             &mut wire::Component(&mut h.owner, key),
             &mut peer,
@@ -23,7 +32,7 @@ fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection()
     }
     h.owner
         .with_service(key, |_, t| {
-            assert_eq!(t.content_accounting().response_records, 59);
+            assert_eq!(t.content_accounting().response_records, images);
             for output in outputs {
                 wire::send(
                     t,
@@ -40,6 +49,26 @@ fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection()
         })
         .unwrap();
     for (index, output) in outputs.into_iter().enumerate() {
+        let cancel_first = images == 60 && index == 1;
+        if cancel_first {
+            // Even after handoff, the first permit owns two future replies.
+            h.service_on(&heads);
+            h.owner
+                .with_service(key, |_, t| {
+                    assert_eq!(t.content_accounting().response_records, 63);
+                    wire::send(
+                        t,
+                        &mut peer,
+                        ShellContentRecord::FrameDemandCancel(ContentFrameDemandCancel {
+                            grant: key.grant,
+                            output: OUTPUT,
+                            demand_id: 1,
+                            permit_id: 1,
+                        }),
+                    );
+                })
+                .unwrap();
+        }
         h.service_on(&heads);
         assert_eq!(
             h.owner.phase(key).unwrap(),
@@ -48,10 +77,17 @@ fn two_demands_share_the_last_five_reply_credits_without_losing_the_connection()
         let held = h.owner.accounting();
         assert_eq!(
             (held.resources, held.permits, held.demands),
-            (59, index + 1, 1 - index)
+            (images, index + 1 - usize::from(cancel_first), 1 - index)
         );
         h.owner
             .with_service(key, |_, t| {
+                if cancel_first {
+                    let (_, ShellContentRecord::FramePermit(p)) = wire::read(t, &mut peer) else {
+                        panic!("expected the first permit's cancellation")
+                    };
+                    assert_eq!((p.grant, p.output), (key.grant, OUTPUT));
+                    assert_eq!((p.demand_id, p.permit_id, p.state), (1, 1, 3));
+                }
                 let (_, ShellContentRecord::FramePermit(p)) = wire::read(t, &mut peer) else {
                     panic!("expected a permit")
                 };

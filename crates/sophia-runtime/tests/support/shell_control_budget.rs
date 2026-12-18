@@ -477,6 +477,7 @@ fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
         | SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION;
     let launcher = catalog | SOPHIA_SHELL_CAPABILITY_NATIVE_LAUNCHER;
     for (records, bytes, profile, capabilities) in [
+        (3, 65536, Legacy, 0),
         (4, 65536, Legacy, 0),
         (5, 65536, Legacy, 0),
         (64, 4 * 256, Legacy, 0),
@@ -516,6 +517,14 @@ fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
                 .unwrap();
         }
         let (tx, first) = t.next_content_demand().unwrap();
+        if records == 3 {
+            // Neither demand can settle independently. Keep the hard refusal.
+            assert!(matches!(
+                t.grant_content_demand(tx, first.output, 1, 0),
+                Err(ShellTransportError::ContentQueueSaturated)
+            ));
+            continue;
+        }
         t.grant_content_demand(tx, first.output, 1, 0).unwrap();
         let record = t.state.output.front().unwrap().record.clone();
         assert_eq!(Peer::fill_journal(&mut t.state, &record), 256);
@@ -530,33 +539,31 @@ fn a_second_demand_needs_two_free_credits_and_survives_a_refused_grant() {
         let before = t.content_accounting();
         assert_eq!(before.response_records, 4);
         let drain_suffices = records >= 5 && bytes >= 5 * t.state.control_record_bytes() as u32;
-        let selected = (!drain_suffices).then_some((tx, second.clone()));
-        assert_eq!(t.next_content_demand(), selected);
+        assert_eq!(t.next_content_demand(), None);
         assert!(matches!(
             t.grant_content_demand(tx, second.output, 2, 0),
             Err(ShellTransportError::ContentQueueSaturated)
         ));
         assert_eq!(t.content_accounting(), before);
-        assert_eq!(t.next_content_demand(), selected);
+        assert_eq!(t.next_content_demand(), None);
 
         // One acknowledgement lets the journal take the first grant.
         peer.expect(&mut t.state, &record);
         assert!(Peer::drain(&mut t.state));
-        assert_eq!(t.next_content_demand(), Some((tx, second.clone())));
+        let mut now = 0;
         if !drain_suffices {
-            // With four slots, draining leaves three promises and one free.
-            assert!(matches!(
-                t.grant_content_demand(tx, second.output, 2, 0),
-                Err(ShellTransportError::ContentQueueSaturated)
-            ));
+            // Only expiry frees enough space for the next grant.
+            assert_eq!(t.next_content_demand(), None);
             assert_eq!(t.content_accounting().response_records, 3);
-            continue;
+            now = u64::from(t.content_limits().unwrap().permit_timeout_ms);
+            t.service_content_candidates(&[], now).unwrap();
         }
-        t.grant_content_demand(tx, second.output, 2, 0).unwrap();
+        assert_eq!(t.next_content_demand(), Some((tx, second.clone())));
+        t.grant_content_demand(tx, second.output, 2, now).unwrap();
         assert_eq!(t.next_content_demand(), None);
         let after = t.content_accounting();
-        assert_eq!(after.epochs.permits, 2);
-        assert_eq!(after.response_records, 5);
+        assert_eq!(after.epochs.permits, 1 + usize::from(drain_suffices));
+        assert_eq!(after.response_records, 4 + usize::from(drain_suffices));
     }
 }
 

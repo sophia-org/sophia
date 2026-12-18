@@ -103,15 +103,13 @@ impl ShellComponentTransport {
         self.control_capacity_with_output(epochs, additional, &self.output)
     }
 
-    /// A journal handoff can free queued replies, never an outstanding
-    /// promise. Only defer work that the handoff alone can make admissible.
-    pub(super) fn waiting_for_output_drain(
+    /// Could handing the FIFO to the journal alone make this grant fit?
+    pub(super) fn fits_after_output_drain(
         &self,
         epochs: &crate::ContentEpochRegistry,
         additional: usize,
     ) -> bool {
         !self.fifo_is_empty()
-            && !self.control_capacity_available(epochs, additional)
             && self.control_capacity_with_output(epochs, additional, &ShellOutbox::default())
     }
 
