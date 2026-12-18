@@ -18,19 +18,27 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t054
 
-XLibre provider integration until a measured native-X gap justifies its
-authority and maintenance cost.
+The [XLibre boundary](../../architecture.md#xlibre-boundary) requires a
+measured native-X gap that justifies a provider's authority and
+maintenance cost. This remains an admission rule. No provider was
+admitted or implemented through this review.
 
 
 ## t055
 
-Any new application protocol or compatibility frontend without a
-specification amendment backed by named product evidence.
+The [architectural limits](../../specification.md#hard-architectural-non-goals)
+and [translator criteria](../../specification.md#future-protocol-compatibility)
+require a specification amendment backed by named product evidence.
+Retiring the duplicate reminder leaves those requirements intact.
 
 
 ## t056
 
 VRR until physical hardware reports `vrr_capable=1`.
+
+The [adaptive fallback](../../configuration.md) disables an unsupported
+preference. That path provides no evidence of variable refresh on a
+capable connector. Retain the physical trigger above.
 
 
 ## t057
@@ -45,8 +53,11 @@ does not restrict that explicit assignment.
 
 ## t058
 
-Runtime effect plug-ins or a sandboxed effect host until the private
-build-linked provider proves a need and a safe lifecycle.
+The [effect provider contract](../../compositor-graphics.md#visual-policy-and-effect-extensibility)
+requires multiple build-linked providers to demonstrate the ABI,
+isolation, synchronization and failure behavior first. It retains
+the restriction on runtime plug-ins and sandboxed hosts. Neither
+design is admitted here.
 
 ## t096
 

@@ -7,6 +7,45 @@ tags: [investigation]
 ---
 # Critical desktop exits require separate device, tab and workload evidence
 
+## Evidence to collect together, December 18
+
+Review of the 33 IDs below t100 at `5a1ec4b65`. The
+[queue](../../../todo.md) owns priority. Eight of those IDs already
+contribute to critical work. No new prerequisite follows from sharing
+a machine or session.
+
+* [t097](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t097)
+  covers explicit shell GPU access and retirement. The component
+  desktop needs the exact t101 package before
+  [t081](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t081).
+  [t069](../plans/6tewvlbh-universal-device-negotiation-across-sophia-clients.md)
+  separately tests device choice by ordinary applications.
+* [t046](../plans/queue-16-portals-and-confined-applications.md#t046)
+  and t324 gate [t045](../plans/queue-16-portals-and-confined-applications.md#t045)
+  for confined daily use. The portal work exceeds the scope of a
+  launcher or panel check.
+* [t018](../plans/queue-06-4-exercise-real-development-workflows.md#t018)
+  requires the reference tab matrix. [t020 and t021](../plans/queue-07-5-close-milestone-14.md#t020)
+  require the wider development evidence review and milestone record.
+
+### Short installed checks
+
+With an approved installed candidate, record the release, session,
+outputs and observations once. Score each check independently. Keep
+interactive checks outside timed workload samples. None of these
+parallel checks gates starting t081.
+
+| Check | Smallest useful observation |
+| --- | --- |
+| [t062](744uylx4-explicit-pointer-grabs-must-replace-their-own-click-lease.md) | Confirm continued Brave interaction across repeated clicks and explicit grabs on a build containing `bed135eaa`. Login alone proves little. |
+| [t060](knjco01f-pointer-queries-must-share-admitted-namespace-state.md) | Check visible menu placement and a drag. Namespace coordinates were observed. Record any missing pixels separately. |
+| [t061](ce2b55uy-blank-thunar-menus-and-frozen-brave-need-separate-pixel-and-delivery-evidence.md) | Thunar menu opening and dismissal were observed on September 7. Check submenu and sidebar pixels and dialog reuse. If blank areas recur, capture the mapped popup before deciding on a rendering repair. |
+| [t041](bwffe5lv-triad-floating-regressions-and-child-launch-origins.md) | Allow two outputs and more time. Launch a fresh child from Kitty while switching away. Check origin on return, then parented dialog geometry, stacking and focus on both outputs. |
+
+The [input survey](wq3n8fkz-which-physical-acceptance-rows-a-virtual-device-could-drive.md)
+describes shared input needs. It does not merge these acceptance
+criteria. The linked investigations retain the full checks.
+
 ## Question
 
 Which observations can support the six critical tasks below t100 without

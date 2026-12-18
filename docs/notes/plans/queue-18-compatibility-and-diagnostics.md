@@ -21,9 +21,19 @@ Historical candidate identities in the details require revalidation before use.
 Keep XLibre+xmonad only as a direct external desktop-comparison reference;
 it never runs as Sophia policy and never connects to a Sophia endpoint.
 
+The [validation boundary](../../validation.md#native-only-surface-audit)
+places desktop comparisons in niltempus. Sophia removed the assembly
+tools in `2d69924a9`. The restriction above continues to apply to
+every comparison. It requires no separate implementation in Sophia.
+
 
 ## t052
 
 Retain physical `glxgears`, pc105 keyboard, exhaustive X11 reservation,
 Chromium fixture, and human-visible QEMU/RFB proofs only when they cover a
 promoted product change.
+
+A promoted Sophia change can still use a generic guest or client
+fixture here. Name the behavior it proves before scheduling a run.
+The [external desktop matrix](queue-20-cp-14-2-same-hardware-comparison.md#t053)
+has a separate owner and trigger.

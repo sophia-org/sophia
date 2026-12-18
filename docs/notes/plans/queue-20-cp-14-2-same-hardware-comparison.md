@@ -29,9 +29,14 @@ row-10 partial. These remain exact-candidate historical evidence, not a complete
 or passed comparison. A changed comparison candidate requires a fresh pinned
 run when this work is resumed; old rows cannot be relabelled for newer binaries.
 
-The [comparison contract](../../validation.md#deferred-same-hardware-comparison)
-and all existing tooling remain intact: clean signed preparation, executable
-and configuration hashes, raw visibility/resources/kernel-frame evidence,
-post-teardown sealing, exact complete matrix verification, and diagnostic
-`verdict=none`. The partial still blocks only its own run. Deferral does not
-waive validation or promote the failed attempt, and does not block CP-14.3.
+Sophia removed the tooling in `2d69924a9`. The
+[validation boundary](../../validation.md#native-only-surface-audit)
+places comparisons in niltempus (`crates/desktop-comparison`). Keep
+the selection decision here until the operator requests a run or
+explicitly retires it. Moving the harness did not transfer the task.
+
+On resumption, verify clean signed preparation, executable and
+configuration hashes, raw visibility, resource and kernel-frame
+evidence, sealing after teardown, the complete matrix and diagnostic
+`verdict=none`. The partial blocks only its own run. CP-14.3 can
+proceed independently.

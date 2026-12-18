@@ -18,6 +18,16 @@ Historical candidate identities in the details require revalidation before use.
 
 ## t035
 
+**Fixture retired, 2026-12-18.** The
+[current content criteria](../../content-shell.md#acceptance-and-remaining-design-work)
+replaced the Quickshell adapter with Lom. Retire the isolated
+Quickshell diagnosis without claiming a popup repair. The panel and
+popout workflow and the independent C client remain required under
+those criteria. This disposition supplies no acceptance evidence for
+either client.
+
+Original scope follows.
+
 Before admitting a content prototype, characterize Quickshell's retained
 popup-movement failure with an isolated display backend. After the CP-15
 coherence gates, separately admit one panel/popout workflow and require an
@@ -36,6 +46,12 @@ Previously completed evidence: [Implement the bounded session-owned control v1 e
 Optional short installed control smoke: discover, invoke a safe registered
 action, restart WM, and observe continued input/rendering. Automated endpoint
 and supervised-owner evidence is separate; do not restart the 36-row gate.
+
+The [October 15 installed smoke](../milestones/eh89zpqc-administrative-commands-accepted-on-the-shared-9p-core.md)
+on `niltempus-b7f017d6e4cdb2056faa` satisfies this exit. The retained
+catalog lists both commands. The safe action `focus-next` committed
+and `restart-wm` completed. The old WM exited, Session survived and
+niltempus confirmed continued desktop, keyboard and mouse operation.
 
 
 ## t037
@@ -78,12 +94,25 @@ Harden the implemented issuer-scoped action checks and reservation/work-area
 coordination only against a named remaining lifecycle gap; preserve existing
 offline conformance and distinguish it from signed physical acceptance.
 
+The [capability map](../../native-desktop-capabilities.md#what-a-developer-can-use)
+points here for issuer and reservation limits. A reference alone
+does not identify a defect. First name the failing transition and
+check whether [t106](ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
+already covers it.
+
 
 ## t039
 
 Stabilize the minimum `sophia_shell_v1` lifecycle only after CP-15.1 and
 CP-15.2; require signed installed Narthex evidence and preserve metadata
 separation from the blind WM.
+
+The [descriptor migration](../investigations/1lty2tzb-what-ipc-code-remains-after-the-desktop-moved-to-9p2000-l.md)
+proved the 9P contract offline. The [t252 run](jlftaw00-migrate-desktop-roles-to-a-daily-driver-9p-control-bus.md#t252--join-and-accept-the-shell-path)
+exercised whole-release rollback without selecting Narthex. Neither
+discharges the signed installed requirement here. Reconcile that
+requirement against the [separate reference session](../milestones/a3j8o6g0-desktop-acceptance-retargeted-to-lom-and-bemenu.md)
+before proposing a closure or a change of scope.
 
 
 ## t040
