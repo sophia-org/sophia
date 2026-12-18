@@ -833,6 +833,18 @@ fixed before the peer connected.
   record: the component's authority is revoked and nothing is journaled for it.
 - A new permit for an output supersedes that output's pending, not yet
   submitted candidate: `CandidateOutcome` kind 4, reason 10 (superseded).
+- While the lock cover is installed, Session rejects complete panel and dock
+  candidates awaiting renderer submission with `CandidateOutcome` kind 3,
+  reason 11 (Cancelled). The grant stays live. A submitted frame still needs
+  its own renderer result. Cancellation changes neither the presented targets
+  nor the work area. Release ordinary uploads through the usual retirement
+  request. On a frame stream the terminal returns credit and the owner
+  releases the cancelled frame's private copy. Its predecessor stays current.
+  Source settlement and resource release are independent.
+- When unlock restores the same candidate, its original `Presented` epoch
+  still identifies it. The client receives no second outcome. A fresh
+  click can use that epoch without a repaint from the client. A press
+  that began before the cover cannot activate a target after unlock.
 - A `Candidate` whose `pacing_permit` is not the output's current unconsumed
   permit (missing, wrong, cancelled or expired) is a stale record, handled
   like the stale cancel above: it gets `Submitted` custody, no
@@ -1033,11 +1045,11 @@ produces FramePermit state 2/reason 6; a candidate subsequently naming it follow
 the fatal stale-permit rule above. A client that judges a permit too old locally
 must not treat that judgement as a server cancellation or send a speculative
 cancel for it. It must wait for authoritative expiry/cancellation before asking
-for another permit when it leaves the old permit unused. A client must not send
-a new FrameDemand while that output has an outstanding permit or an assembling
-candidate: current Session propagates the resulting grant refusal as a fatal
-error. Grant refusal from saturated owner capacity is likewise fatal. These
-rules provide no guarantee that a candidate sent
+for another permit when it leaves the old permit unused. One standing demand
+can wait alongside an outstanding permit or assembling candidate. Session
+skips the output until a slot opens. If the output or named allocation is
+lost first, the cancellation names permit ID zero. These rules provide no
+guarantee that a candidate sent
 before a local deadline reaches the owner before expiry. Changing that failure
 policy or adding a usable issue timestamp is separate contract work (t262).
 

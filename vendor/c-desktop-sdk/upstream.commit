@@ -1,14 +1,15 @@
-tree 97b0866403fabfb54e0ae8e806991b1e28de150a
-parent 3c5cb109cc267d0d2e126dd17e941f79bf0ba719
-author Mason Green <mason@greenm01.net> 1797446640 -0500
-committer Mason Green <mason@greenm01.net> 1797446640 -0500
+tree a90cf902cc168310a40b279a8411b13c2c08599b
+parent 60830238b1da057c2365d0719a0d4c044fdff5f6
+parent 96736e71710c3f7f32c6647efe24e2fb8b306655
+author Mason Green <mason@greenm01.net> 1797558281 -0500
+committer Mason Green <mason@greenm01.net> 1797558281 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLb8BsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJrYwEA0ozkxMvznPN9SVyK2OFV
- kJ4vLHLfP8n4HdYkiST2BWcBAMKj4Ibwk0SD1CYG62soZtlQM4GDNNoee9ky+0G3
- wpoB
- =e1eP
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaySQCRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLA0wD+MiCaZfIKEog/bxOvkVV9
+ e6D5HCWqdWJR+WIA0F8lf4cA/Atoc+Y+AaIsHY9onXV6tWsq2Fb5269Nab3mTY9q
+ dWEL
+ =zGFR
  -----END PGP SIGNATURE-----
 
-Use an idle output pass for the next local 9P setup request
+Keep the transport pin aligned with the shell contract (t100)

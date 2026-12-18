@@ -1,14 +1,15 @@
-tree a91a412e4fc2bf85d1af3cbcc71a7056230c9794
-parent 8593eb5b78f7c3e2a5f4705ced36dc10873e163e
-author Mason Green <mason@greenm01.net> 1797444622 -0500
-committer Mason Green <mason@greenm01.net> 1797444622 -0500
+tree 0cd46bf2cc60d518793ebd35129e931302a3bc66
+parent 3b330d00a159377e473fcd4a24fadb66d57e5519
+parent 613abd0035fcb011b77d84a2ccb8cf70be758315
+author Mason Green <mason@greenm01.net> 1797558281 -0500
+committer Mason Green <mason@greenm01.net> 1797558281 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayLUDhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI0IwEA3cLrMPivv3/3MseA9KGw
- fXJ9N7b1QBndGU7vtmZb0/oA/230/5c0ZjwePfwFYsXi2kcqFDMjZBS18yCv/uFb
- 75sI
- =FaPN
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaySQCRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKkOQD9HFf/gwhfkwilN6p3iMNi
+ NB1+8pSeTIGliqv6+QAoi1kBAN2dLSZQfxSMGe+yEcLXEJvY51LLeOGRXiW5ZzMM
+ lDAJ
+ =mGbn
  -----END PGP SIGNATURE-----
 
-Wait on the local observer bell only when the mapped queues need it
+Keep the transport pin aligned with the shell contract (t100)

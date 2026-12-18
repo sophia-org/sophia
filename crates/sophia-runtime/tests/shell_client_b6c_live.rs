@@ -906,34 +906,44 @@ fn a_record_the_export_refuses_is_refused_and_the_lane_moves_on() {
 
 // ---- 6. revocation ----
 
-/// The transport revokes the epoch after the client issued its `submit`
-/// but before the transport served it: the revocation's own turns answer
-/// that submit `ESTALE`, so the unit's outcome is `Unknown`, and the unit
-/// queued behind it never left the client.
+/// Let the record reach staging before revoking the queued submit.
 #[test]
 fn a_revocation_answering_the_issued_submit_leaves_it_unknown() {
     let mut live = Live::connect(Role::Bar(0));
+    live.tap.hold_up_from_submit = true;
     let issued = enqueue_demand(&mut live, 1);
     let queued = enqueue_demand(&mut live, 2);
-    let deadline = Instant::now() + WAIT;
-    // Rounds without letting the transport serve a submit once issued.
-    while live.tap.submits().is_empty() {
-        live.tap.pump();
-        live.serve();
-        live.tap.pump();
-        live.client.poll_io().unwrap();
-        live.tap.pump();
-        assert!(Instant::now() < deadline, "the submit was never issued");
-    }
+    live.until(|live| live.tap.holding_up());
+    let bytes = live.tap.staged()[0].len() as u32;
+    live.until(|live| live.tap.seen.contains(&Seen::RecordReply(Ok(bytes))));
+    live.tap.release_up();
     assert!(live.tap.submit_replies().is_empty(), "not yet served");
     live.revoke();
     assert_eq!(live.settle(issued), Custody::Unknown);
+    assert!(matches!(
+        live.client.io_interest(),
+        Err(ShellClientError::PeerClosed)
+    ));
     assert_eq!(
         live.tap.submit_replies(),
         [Err(ESTALE)],
         "the transport saw it"
     );
     assert_eq!(live.custody(queued), Some(Custody::DroppedUnsent));
+}
+
+#[test]
+fn revocation_refusing_both_writes_rules_out_custody() {
+    let mut live = Live::connect(Role::Bar(0));
+    let issued = enqueue_demand(&mut live, 1);
+    let queued = enqueue_demand(&mut live, 2);
+    live.until(|live| !live.tap.submits().is_empty());
+    live.revoke();
+    assert_eq!(live.settle(issued), Custody::DroppedUnsent);
+    assert!(live.tap.seen.contains(&Seen::RecordReply(Err(ESTALE))));
+    assert_eq!(live.tap.submit_replies(), [Err(ESTALE)]);
+    assert_eq!(live.custody(queued), Some(Custody::DroppedUnsent));
+    assert_eq!(live.tap.submits().len(), 1);
 }
 
 /// The transport accepted the submit and journaled its `Submitted`, but the

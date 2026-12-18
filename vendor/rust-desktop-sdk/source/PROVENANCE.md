@@ -1,5 +1,14 @@
 # Provenance
 
+## Shell journal revocation, 2026-12-17
+
+Rust base `dc7c3b5` follows the existing stop rule in
+`spec/sophia-shell-files.md` for held journal operations. C revision
+`60830238b1da057c2365d0719a0d4c044fdff5f6` already classifies both
+stream errors as stale. The C custody and events suites and a separate
+peer returning ESTALE on ACK confirmed terminal custody and ACK bounds.
+No wire, API or contract revision changed.
+
 ## Local observer transport trial, 2026-12-16
 
 The observer wait and setup changes extend Rust `8593eb5` and C
@@ -1065,3 +1074,11 @@ The provisioning contract and packet layout come from signed Sophia
 `09eb4df70cbdd688af00d5888f62b6090cbf06ab`. The protected Session fixture supplies the
 issuer on stdin. Only explicit test launches opt in. No change to the panel
 wire, wake protocol or producer schedule.
+
+## Panel lifetime under lock and standing demand, 2026-12-17
+
+`spec/sophia-shell-files.md` copies the shell contract from signed Sophia
+`a2d794087b210ef03afbabe3853a26ec44a2cfeb`. It describes a queued demand
+beside an outstanding permit, cancellation before renderer submission
+under lock and fresh input on a restored presentation. These Session rules
+use existing records and keep the original presentation identity.

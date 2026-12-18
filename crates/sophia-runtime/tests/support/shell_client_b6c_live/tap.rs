@@ -37,10 +37,17 @@ const RWRITE: u8 = 119;
 pub enum Seen {
     /// A record the client staged in `transaction`.
     Staged(Vec<u8>),
+    RecordReply(Result<u32, u32>),
     /// A `submit` write the client issued, forwarded to the transport.
-    Submit { tag: u16, bytes: Vec<u8> },
+    Submit {
+        tag: u16,
+        bytes: Vec<u8>,
+    },
     /// The transport's answer to a `submit` write: `Ok(count)` or the errno.
-    SubmitReply { tag: u16, reply: Result<u32, u32> },
+    SubmitReply {
+        tag: u16,
+        reply: Result<u32, u32>,
+    },
     /// An acknowledgement the client wrote.
     Ack(u64),
     /// One whole `events` record the transport returned.
@@ -439,13 +446,22 @@ impl Tap {
                 reply,
             });
         }
-        if request.kind == TWRITE && request.node == "submit" {
+        if request.kind == TWRITE
+            && matches!(
+                request.node.as_str(),
+                "transaction" | "transaction-reuse" | "submit"
+            )
+        {
             let reply = match kind {
                 RWRITE => Ok(u32_at(body, 0)),
                 RLERROR => Err(u32_at(body, 0)),
-                other => panic!("submit answered with type {other}"),
+                other => panic!("write answered with type {other}"),
             };
-            self.seen.push(Seen::SubmitReply { tag, reply });
+            self.seen.push(if request.node == "submit" {
+                Seen::SubmitReply { tag, reply }
+            } else {
+                Seen::RecordReply(reply)
+            });
         }
         if request.kind != TREAD || kind != RREAD {
             return answers;

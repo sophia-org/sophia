@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::os::fd::{AsFd, BorrowedFd};
 
 use sophia_9p_client::pipeline::{IoBudget, PipelineError, Reply};
-use sophia_9p_records::Tag;
+use sophia_9p_records::{Errno, Tag};
 use sophia_shell_protocol::shell_files::{
     SHELL_FILE_ACK_BYTES, ShellFileAck, encode_shell_file_ack,
 };
@@ -361,6 +361,10 @@ impl FileWire {
                 self.event_buf.extend_from_slice(&data);
                 Ok(())
             }
+            Reply::Error(Errno::ESTALE) => {
+                self.peer_closed = true;
+                Ok(())
+            }
             _ => Err(ShellClientError::Protocol("unexpected events reply")),
         }
     }
@@ -370,6 +374,10 @@ impl FileWire {
         match reply {
             Reply::Write(count) if *count as usize == SHELL_FILE_ACK_BYTES => {
                 self.ack_confirmed = self.acked;
+                Ok(())
+            }
+            Reply::Error(Errno::ESTALE) => {
+                self.peer_closed = true;
                 Ok(())
             }
             _ => Err(ShellClientError::Protocol("unexpected ack reply")),

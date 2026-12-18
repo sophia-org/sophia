@@ -1,5 +1,74 @@
 use super::*;
 
+const ESTALE: u32 = 116;
+
+fn hold_ack(connection: &mut ShellConnection, peer: &mut Peer) -> u16 {
+    peer.hold_ack_replies = true;
+    let event = permit(peer);
+    peer.push(event);
+    drive(connection, peer, |_, peer| !peer.held_replies.is_empty()).unwrap();
+    peer.held_replies.pop().unwrap().1
+}
+
+#[test]
+fn revoked_events_end_the_connection_without_resolving_an_in_flight_submit() {
+    let (mut connection, mut peer) = connect(bar(0));
+    let ticket = enqueue_demand(&mut connection, 1);
+    let _held = submit(&mut connection, &mut peer);
+    let (tag, ..) = peer.events_read.take().unwrap();
+    peer.answer_error(tag, ESTALE);
+    connection.poll_io().unwrap();
+    assert!(matches!(
+        connection.io_interest(),
+        Err(ShellClientError::PeerClosed)
+    ));
+    assert_eq!(connection.custody(ticket), Some(Custody::Unknown));
+}
+
+#[test]
+fn revoked_ack_preserves_concurrent_submitted_without_confirming_the_ack() {
+    let (mut connection, mut peer) = connect(bar(0));
+    let ticket = enqueue_demand(&mut connection, 1);
+    let held = submit(&mut connection, &mut peer);
+    let (submission, kind) = staged(&peer, &held);
+    let tag = hold_ack(&mut connection, &mut peer);
+    let before = connection.journal_progress();
+    assert!(before.ack_pending);
+    peer.begin_batch();
+    peer.answer_error(tag, ESTALE);
+    let event = peer.submitted(submission, kind);
+    peer.push(event);
+    peer.flush_events();
+    peer.end_batch();
+    connection.poll_io().unwrap();
+    assert!(matches!(
+        connection.io_interest(),
+        Err(ShellClientError::PeerClosed)
+    ));
+    assert_eq!(connection.custody(ticket), Some(Custody::Submitted));
+    assert_eq!(
+        connection.journal_progress().acknowledged,
+        before.acknowledged
+    );
+}
+
+#[test]
+fn other_journal_errors_are_still_protocol_failures() {
+    for ack in [false, true] {
+        let (mut connection, mut peer) = connect(bar(0));
+        let tag = if ack {
+            hold_ack(&mut connection, &mut peer)
+        } else {
+            peer.events_read.take().unwrap().0
+        };
+        peer.answer_error(tag, EINVAL);
+        assert!(matches!(
+            connection.poll_io(),
+            Err(ShellClientError::Protocol(_))
+        ));
+    }
+}
+
 #[test]
 fn automatic_ack_coalesces_a_consumed_burst_before_yielding() {
     let (mut connection, mut peer) = connect(bar(0));
