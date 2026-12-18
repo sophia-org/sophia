@@ -83,6 +83,98 @@ fn release_left(
 }
 
 #[test]
+fn standing_withdrawal_waits_for_its_permit_without_blocking_another_output() {
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    let right = ContentOutputId { id: 2, ..OUTPUT };
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    let (key, mut peer) = wire::connect(&mut h.owner, 0);
+    publish(&mut h, key, &mut peer, &heads, None);
+    let unbound = ContentAllocationId::default();
+    let demand = |output, demand_id, reason, allocation| {
+        ShellContentRecord::FrameDemand(ContentFrameDemand {
+            grant: key.grant,
+            output,
+            allocation,
+            demand_id,
+            reason,
+        })
+    };
+    let permit = |h: &mut Harness, peer: &mut ShellConnection| {
+        let (_, ShellContentRecord::FramePermit(p)) = h
+            .owner
+            .with_service(key, |_, t| wire::read(t, peer))
+            .unwrap()
+        else {
+            panic!("expected a frame permit")
+        };
+        assert_eq!(p.grant, key.grant);
+        (p.output, p.demand_id, p.permit_id, p.state)
+    };
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, &mut peer, demand(OUTPUT, 1, 1, unbound))
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(permit(&mut h, &mut peer), (OUTPUT, 1, 1, 1));
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, &mut peer, demand(OUTPUT, 2, 3, unbound));
+            wire::send(t, &mut peer, demand(right, 3, 1, unbound));
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(
+        h.owner.phase(key).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    assert_eq!(permit(&mut h, &mut peer), (right, 3, 2, 1));
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::FrameDemandCancel(ContentFrameDemandCancel {
+                    grant: key.grant,
+                    output: OUTPUT,
+                    demand_id: 1,
+                    permit_id: 1,
+                }),
+            );
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(permit(&mut h, &mut peer), (OUTPUT, 1, 1, 3));
+    assert_eq!(permit(&mut h, &mut peer), (OUTPUT, 2, 3, 1));
+
+    // A queued request must not earn a permit after its output disappears.
+    h.owner
+        .with_service(key, |_, t| {
+            wire::send(t, &mut peer, demand(right, 4, 1, unbound))
+        })
+        .unwrap();
+    h.service_on(&heads);
+    assert_eq!(h.owner.accounting().demands, 1);
+    publish(&mut h, key, &mut peer, &heads[..1], None);
+    assert_eq!(h.owner.accounting().demands, 0);
+    assert_eq!(permit(&mut h, &mut peer), (right, 4, 0, 3));
+
+    let left = &heads[..1];
+    let request = wire::panel_request(key.grant, OUTPUT, 1);
+    let panel = allocate(&mut h, key, &mut peer, left, &request);
+    assert_eq!(panel.status, 1);
+    let waiting = demand(OUTPUT, 5, 1, panel.allocation);
+    h.owner
+        .with_service(key, |_, t| wire::send(t, &mut peer, waiting))
+        .unwrap();
+    h.service_on(left);
+    assert_eq!(h.owner.accounting().demands, 1);
+    release_left(&mut h, key, &mut peer, left, panel.allocation);
+    assert_eq!(permit(&mut h, &mut peer), (OUTPUT, 5, 0, 3));
+}
+
+#[test]
 fn stale_presentation_records_both_outputs_before_revocation() {
     const MODE: &str = "SOPHIA_TEST_STALE_PRESENTATION";
     if std::env::var_os(MODE).is_none() {

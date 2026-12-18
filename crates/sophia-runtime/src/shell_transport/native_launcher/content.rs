@@ -22,10 +22,11 @@ impl ShellComponentTransport {
             return Err(ShellTransportError::WrongContentGrant);
         }
         self.poll_io(epochs)?;
-        epochs
+        let candidates = epochs
             .active_candidates_mut(self.store_grant)
-            .ok_or(ShellTransportError::MissingCapability)?
-            .expire(now_msec)?;
+            .ok_or(ShellTransportError::MissingCapability)?;
+        candidates.expire(now_msec)?;
+        candidates.cancel_lost_demands(&[context.output], context.allocations)?;
         self.flush_content_candidate_events(epochs)?;
         self.flush_content_allocation_events(epochs)?;
         epochs

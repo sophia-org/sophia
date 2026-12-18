@@ -423,6 +423,13 @@ impl ContentCandidateStore {
         }
     }
 
+    fn permit_slot_available(&self, output: ContentOutputId) -> bool {
+        !self.permits.contains_key(&output)
+            && !self.assemblies.contains_key(&output)
+            && (self.pending.len() < self.limits.max_pending_candidates_total as usize
+                || self.pending.contains_key(&output))
+    }
+
     /// Install one Engine-issued, one-use permit. The caller owns demand
     /// coalescing; this method owns the permit's freshness and slot credit.
     pub fn grant_permit(
@@ -443,10 +450,7 @@ impl ContentCandidateStore {
             || output.generation == 0
             || demand_id == 0
             || permit_id <= self.last_permit_id
-            || self.permits.contains_key(&output)
-            || self.assemblies.contains_key(&output)
-            || (self.pending.len() >= self.limits.max_pending_candidates_total as usize
-                && !self.pending.contains_key(&output))
+            || !self.permit_slot_available(output)
         {
             return Err(ContentCandidateError::Stale);
         }

@@ -690,6 +690,42 @@ fn demands_coalesce_but_withdrawal_keeps_priority_until_permitted() {
 }
 
 #[test]
+fn standing_demands_wait_for_assembly_and_shared_capacity_then_resume_in_priority_order() {
+    let (mut candidates, _) = stores();
+    let third = ContentOutputId {
+        id: 4,
+        generation: 1,
+    };
+    let outputs = [output(), second_output(), third];
+    candidates.grant_permit(tx(1), output(), 1, 1, 0).unwrap();
+    candidates.begin(tx(2), begin(1), 1).unwrap();
+    for (output, demand_id, reason) in [(output(), 2, 3), (second_output(), 3, 1), (third, 4, 2)] {
+        let demand = ContentFrameDemand {
+            grant: grant(),
+            output,
+            allocation: ContentAllocationId::default(),
+            demand_id,
+            reason,
+        };
+        candidates
+            .demand(tx(demand_id), demand, &outputs, &[])
+            .unwrap();
+    }
+    assert_eq!(candidates.next_demand().unwrap().1.demand_id, 3);
+    candidates
+        .grant_demand(tx(3), second_output(), 2, 2)
+        .unwrap();
+    assert!(candidates.next_demand().is_none());
+    candidates.expire(10_000).unwrap();
+    assert_eq!(candidates.next_demand().unwrap().1.demand_id, 2);
+    candidates.grant_demand(tx(2), output(), 3, 10_000).unwrap();
+    assert_eq!(candidates.next_demand().unwrap().1.demand_id, 4);
+    candidates.grant_demand(tx(4), third, 4, 10_000).unwrap();
+    candidates.expire(20_000).unwrap();
+    assert!(candidates.quiescent());
+}
+
+#[test]
 fn demand_and_unconsumed_permit_cancellation_are_explicit_and_exact() {
     let (mut candidates, _) = stores();
     let request = ContentFrameDemand {

@@ -44,6 +44,13 @@ impl ShellComponentTransport {
             processed += 1;
             self.flush_content_candidate_events(epochs)?;
         }
+        if epochs
+            .active_candidates_mut(self.store_grant)
+            .ok_or(ShellTransportError::MissingCapability)?
+            .cancel_lost_demands(outputs, allocations)?
+        {
+            self.flush_content_candidate_events(epochs)?;
+        }
         Ok(processed)
     }
 

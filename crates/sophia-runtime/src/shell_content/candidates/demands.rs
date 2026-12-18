@@ -60,11 +60,47 @@ impl ContentCandidateStore {
         Ok(())
     }
 
+    /// A demand can outlive its output or allocation while waiting for a
+    /// slot. Return its reserved response before issuing any more permits.
+    pub(crate) fn cancel_lost_demands(
+        &mut self,
+        outputs: &[ContentOutputId],
+        allocations: &[ContentAllocationSnapshot],
+    ) -> Result<bool, ContentCandidateError> {
+        let mut cancelled = false;
+        while let Some(demand) = self.demands.values().find(|demand| {
+            let request = &demand.request;
+            !outputs.contains(&request.output)
+                || (request.allocation != ContentAllocationId::default()
+                    && !allocation(allocations, request.allocation)
+                        .is_ok_and(|a| a.output == request.output))
+        }) {
+            self.cancel_demand(
+                demand.transaction,
+                ContentFrameDemandCancel {
+                    grant: demand.request.grant,
+                    output: demand.request.output,
+                    demand_id: demand.request.demand_id,
+                    permit_id: 0,
+                },
+            )?;
+            cancelled = true;
+        }
+        Ok(cancelled)
+    }
+
+    /// A standing demand can coexist with a permit or assembly. Keep its
+    /// credit until the output is eligible, even for a priority withdrawal.
     pub fn next_demand(&self) -> Option<(TransactionId, ContentFrameDemand)> {
+        if self.demands.is_empty()
+            || self.open_candidate_slots() >= self.limits.max_open_candidates_total as usize
+        {
+            return None;
+        }
         self.demands
             .values()
-            .find(|demand| demand.request.reason == 3)
-            .or_else(|| self.demands.values().next())
+            .filter(|demand| self.permit_slot_available(demand.request.output))
+            .min_by_key(|demand| demand.request.reason != 3)
             .map(|demand| (demand.transaction, demand.request.clone()))
     }
 
