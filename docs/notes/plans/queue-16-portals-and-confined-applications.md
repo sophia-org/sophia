@@ -132,3 +132,85 @@ They also check lock, overflow and expiry while chunks keep arriving.
 This covers one direction of the text adapter. The recipient still
 receives a single property. The larger binary and MIME cases, selection
 of a non-first offer and the other portal paths above remain open.
+
+## December 18 implementation and acceptance
+
+Run the transport and clipboard work alongside the remaining physical
+GPU checks. Keep the [common transfer authority](../../portal-authority.md).
+The X adapter translates selections, properties and events. Session
+registers the authority and supplies policy. The 9P owner alone issues
+grants and records terminal outcomes. Neither the WM nor Engine receives
+portal payloads. Same-namespace X transfers keep ordinary X semantics.
+
+For each capability, exercise the actual owner and an independent generic
+peer. Require explicit directional permission, one execution per grant,
+rejection of stale and foreign actions, cancellation on lock, disconnect,
+owner replacement or expiry, and progress under bounded pressure. Retain
+negative controls and candidate identities. For public changes, specify
+wire fixtures, test both SDKs independently, refresh their signed pins
+together and prove compatibility with the previous release.
+
+### t358
+
+Qualify the short-lived private requester and authenticated recipient
+separately under the [local transport contract](../../local-9p-transport-trial.md).
+Use one Session budget and a dedicated descriptor channel per attempt.
+Check the exact admission across cutover and delivery. Retain socket
+setup and liveness. Clean decline preserves the socket, ambiguous
+cutover ends the connection without replay. Test queued work on both
+sides of arming, pending reads, journal credit, expiry during setup,
+revocation and release of mappings and descriptors. Compare short
+transfers and idle readers before enabling automatic selection for each
+pair. Include capture revocation and 4K reads. Transport adds no rights.
+
+### t359
+
+Preserve the complete ordered MIME offer until execution. Bind the chosen
+type and one paste to the recipient, transfer and selection generation.
+Require exact bytes for a non-first binary type, including embedded zeros.
+Preserve the previous value on failure. Exercise both X selections,
+both byte orders and both ends of INCR. Keep v1 at 64 KiB. Negotiate
+larger transfers separately with bounded chunks, total size, credit,
+deadline, cancellation and an explicit refusal on unsupported peers.
+
+### t360
+
+Admit an independent policy provider through t109 and t324. Display
+only owner-derived identity as trusted. Keep application labels untrusted.
+Resolve one pending request asynchronously by allow-once, denial or
+expiry. Recheck the original security interval before issuing a grant.
+A stalled prompt must leave input, rendering and unrelated decisions
+responsive. Keep credential entry separate.
+
+### t361
+
+Route Xdnd enter, position, status, leave, drop and finished through
+X authority. Bind copy to one source, current target, selection and
+negotiated type. Recheck on drop and delivery. Exercise a change of
+target during drag, cancellation and a non-first offer. Refuse move
+and link. A foreign window or arbitrary ClientMessage grants no access.
+
+### t362
+
+Exercise file open and save with explicit source and destination grants.
+Keep descriptors on an independently authenticated channel. Check links,
+directories, name collisions, bounds and cleanup after partial failure.
+Never interpret a remote path locally. Route http, https, mailto and tel
+through admitted handlers. Verify the actual effect and reject replay.
+
+### t363
+
+Admit bounded notification publication separately from policy prompts.
+Bind replacement, activation and dismissal to sender and generation.
+Test hostile text, queue and rate limits, spoofed labels, expired actions
+and provider replacement. Actions never execute caller-supplied commands.
+
+### Integrated t046 exit
+
+Require the six capability proofs above. Join X and 9P sources and
+recipients through the real coordinator, run generic software guest
+workflows and retain evidence for each transport. Reuse the installed
+t142 and t319 evidence within its scope. Record attended checks of
+changed workflows on an identified signed release before promotion
+under t045. Named application integration stays outside Sophia.
+Screen recording remains a separate capability.
