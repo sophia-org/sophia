@@ -84,7 +84,9 @@ impl PortalSource for XClipboardSource {
             loop {
                 let remaining = wait.remaining()?;
                 match payloads.recv_timeout(remaining.min(Duration::from_millis(10))) {
-                    Ok(payload) if payload.transfer == grant.transfer => return Ok(payload.bytes),
+                    Ok(payload) if payload.transfer == grant.transfer => {
+                        return payload.bytes.map_err(|_| PortalTransferFailure::Source);
+                    }
                     Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(_) => return Err(PortalTransferFailure::Source),
                 }

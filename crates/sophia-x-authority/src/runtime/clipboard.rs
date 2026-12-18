@@ -167,26 +167,21 @@ impl XAuthorityRuntime {
              .clipboard_proxies
              .remove(&requestor)
              .ok_or(ClipboardSelectionExecutionError::UnknownTransfer)?;
-         if property == X_ATOM_NONE || property != proxy.property {
-             properties.remove_window(proxy.namespace, proxy.requestor);
-             return Err(ClipboardSelectionExecutionError::ExecutorFailure);
-         }
-         let record = properties
-             .get(proxy.namespace, proxy.requestor, property)
-             .cloned();
+         let record = (property != X_ATOM_NONE && property == proxy.property)
+             .then(|| properties.get(proxy.namespace, proxy.requestor, property).cloned());
          properties.remove_window(proxy.namespace, proxy.requestor);
-         let record = record.ok_or(ClipboardSelectionExecutionError::MissingProperty)?;
-         if record.format != 8 || record.property_type != proxy.target {
-             return Err(ClipboardSelectionExecutionError::UnsupportedTarget);
-         }
-         let bytes = record.bytes;
-         if bytes.len() > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES {
-             return Err(ClipboardSelectionExecutionError::PayloadTooLarge);
-         }
-         Ok(ClipboardSourcePayload {
-             transfer: proxy.transfer,
-             bytes,
-         })
+         let bytes = match record {
+             None => Err(ClipboardSelectionExecutionError::ExecutorFailure),
+             Some(None) => Err(ClipboardSelectionExecutionError::MissingProperty),
+             Some(Some(record)) if record.format != 8 || record.property_type != proxy.target => {
+                 Err(ClipboardSelectionExecutionError::UnsupportedTarget)
+             }
+             Some(Some(record)) if record.bytes.len() > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES => {
+                 Err(ClipboardSelectionExecutionError::PayloadTooLarge)
+             }
+             Some(Some(record)) => Ok(record.bytes),
+         };
+         Ok(ClipboardSourcePayload { transfer: proxy.transfer, bytes })
      }
  
      pub fn discard_clipboard_proxies(

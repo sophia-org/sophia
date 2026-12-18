@@ -714,20 +714,17 @@ fn capture_clipboard_proxy_payload(
         .properties
         .lock()
         .map_err(|_| X11SetupSocketError::new("X11 property table lock poisoned"))?;
-    let payload = match runtime
+    // A refused or malformed source reply fails this conversion, not the
+    // frontend: its error goes to the collector, which fails the requestor.
+    let Ok(payload) = runtime
         .capture_clipboard_source_payload(requestor, property, &mut properties)
-    {
-        Ok(payload) => payload,
-        Err(_) => {
-            // A refused or malformed source reply fails this conversion, not
-            // the frontend. No payload reaches the executor; the coordinator's
-            // bounded wait reports failure to the original requestor.
-            properties.remove_window(namespace, requestor);
-            output.outputs.remove(index);
-            trace_selection_transfer("portal_source_captured", false);
-            return Ok(());
-        }
+    else {
+        properties.remove_window(namespace, requestor);
+        output.outputs.remove(index);
+        trace_selection_transfer("portal_source_captured", false);
+        return Ok(());
     };
+    let captured = payload.bytes.is_ok();
     routing
         .source_payload_sender
         .try_send(payload)
@@ -739,7 +736,7 @@ fn capture_clipboard_proxy_payload(
                 X11SetupSocketError::new("clipboard source payload queue is disconnected")
             }
         })?;
-    trace_selection_transfer("portal_source_captured", true);
+    trace_selection_transfer("portal_source_captured", captured);
     output.outputs.remove(index);
     Ok(())
 }

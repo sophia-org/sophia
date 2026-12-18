@@ -111,7 +111,7 @@ fn cross_namespace_executor_installs_property_and_notifies_requestor_for(selecti
             .recv_clipboard_source_payload_timeout(std::time::Duration::from_secs(2))
             .unwrap();
         assert_eq!(payload.transfer, transfer);
-        executor.execute(&grant, &payload.bytes).unwrap();
+        executor.execute(&grant, payload.bytes.as_deref().unwrap()).unwrap();
         frontend.wait_for_clients().unwrap();
     });
     wait_for_socket(&socket_path);

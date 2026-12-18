@@ -85,10 +85,12 @@ pub struct ClipboardSelectionProxy {
     pub time: XTimestamp,
 }
 
+/// One source conversion's result. A refused reply carries its error, so the
+/// collector ends the transfer at once instead of at its deadline.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClipboardSourcePayload {
     pub transfer: PortalTransferId,
-    pub bytes: Vec<u8>,
+    pub bytes: Result<Vec<u8>, ClipboardSelectionExecutionError>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
