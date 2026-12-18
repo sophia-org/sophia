@@ -7,6 +7,12 @@ tags: [investigation, rendering, drm, validation]
 ---
 # Rare QEMU native page-flip hard stall after successful unlock
 
+## Current resumption
+
+The [authenticated fixture](#authenticated-fixture-december-17) works again.
+Keep the 500 ms watchdog. The original stall remains unexplained. Follow
+the [recurrence plan](#t305) if it happens again.
+
 ## Question
 
 Why did one native output exceed the 500 ms page-flip watchdog in a QEMU lock
@@ -47,6 +53,31 @@ Later evidence must keep its cohorts distinct:
 Old images contained verified strip-g derivatives of pinned executables.
 The later fixture uses dracut --nostrip and checks exact in-image identities.
 Do not merge these cohorts into a matched failure-rate estimate.
+
+## Authenticated fixture, December 17
+
+The [QEMU lock scenario](../../validation.md#session-lock-in-qemu) now
+uses the provider's inherited launch channel (`f483a32aa`). Session waits
+for a configured renderer to negotiate only when injecting the proof
+lock (`06b432f95`). At `11a6f6e5a` the verifier recognizes one ESTALE
+with an intact or closed wire after bounded completion. It still requires
+a healthy post-unlock report, clean Session cleanup and guest completion.
+
+On crunch, `~/.local/state/sophia-x11-gaps/lock-provider-01/` preserves
+three failures with the repaired channel but late negotiation. In
+`lock-provider-02/` alongside it, one rebuilt software guest image
+(`3adf18c9a467`, Sophia `c5c70e8ca148`) passed baseline, flood, stall
+and provider-free lock. Baseline ended with ESTALE on a closed wire
+and flood with ESTALE on an intact wire. In stall, Session observed
+the connection before locking. The client reported negotiation during
+the transition, before coverage completed. Its counters stayed fixed
+through unlock and the connection ended afterward.
+
+Moving either the connection or negotiation record past its required
+boundary failed verification in each provider run. The original three
+late traces also failed. See `~/.local/state/t331/lock-proof-jUIXyjv6/`
+for the controls and Session tests. These runs check the fixture only.
+Keep them separate from the earlier page-flip cohorts.
 
 ## Finding and resolution
 
