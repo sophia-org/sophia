@@ -137,6 +137,7 @@ struct Connection {
     base: u64,
     attached: bool,
     revoked: bool,
+    retry_readers: bool,
     negotiated: bool,
     refused: bool,
     journal: Journal,
@@ -192,6 +193,12 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             && self.upload.is_none()
     }
 
+    pub(crate) fn take_reader_wake(&mut self) -> bool {
+        self.connection
+            .as_mut()
+            .is_some_and(|c| std::mem::take(&mut c.retry_readers))
+    }
+
     pub fn authority(&self) -> &A {
         &self.authority
     }
@@ -231,6 +238,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             base,
             attached: false,
             revoked: false,
+            retry_readers: false,
             negotiated: false,
             refused: false,
             journal: Journal::new(admission.epoch),
@@ -272,6 +280,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         }
         self.upload = None;
         if let Some(c) = &mut self.connection {
+            c.retry_readers |= !c.revoked;
             c.revoked = true;
             c.staging = None;
         }
@@ -456,6 +465,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             }
             .map_err(|_| EALREADY)?;
             prepared.commit();
+            c.retry_readers = true;
             c.terminal.remove(&id);
             self.start_ack_clock();
         } else {
@@ -500,6 +510,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             self.execution = None;
             self.upload = None;
             if let Some(c) = &mut self.connection {
+                c.retry_readers = true;
                 c.revoked = true;
             }
         }

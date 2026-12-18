@@ -209,6 +209,11 @@ impl SessionPortalFileService {
                             break;
                         }
                     }
+                    // Expiry and settlement can unblock a read without any peer traffic.
+                    if server.export_mut().take_reader_wake() && !matches!(server.flush(), Ok(true))
+                    {
+                        break;
+                    }
                     if stopping.load(Ordering::Acquire) {
                         break;
                     }

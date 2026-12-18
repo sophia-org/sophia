@@ -10,6 +10,16 @@ use std::collections::VecDeque;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
+#[cfg(all(
+    test,
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "../tests/support/portal_journal.rs"]
+mod journal_tests;
+
 #[derive(Debug)]
 pub enum PortalFileClientError {
     Transport(PipelineError),
