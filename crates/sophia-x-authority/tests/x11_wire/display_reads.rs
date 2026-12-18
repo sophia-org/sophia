@@ -1,6 +1,7 @@
 // Requests client traces showed refused: RANDR 1.0 GetScreenInfo and
-// VidMode GetGamma (t354, `xrandr --q1` and `xgamma`), and XKB Bell (t313,
-// `xwd` without -silent).
+// VidMode GetGamma (t354, `xrandr --q1` and `xgamma`), XKB Bell (t313,
+// `xwd` without -silent), and XKB GetIndicatorState (LibreOffice's X11
+// backend after key events).
 
 fn display_read_request(order: XByteOrder, major: u8, minor: u8, word: u32, len: usize) -> Vec<u8> {
     let mut out = vec![major, minor];
@@ -151,6 +152,59 @@ fn xkb_bell_is_silent_when_valid_and_refused_in_xorg_order() {
     for (bytes, (code, value)) in cases {
         assert_eq!(error_resource(&fixture.send(&bytes)), Some((code, value, minor)));
     }
+}
+
+fn xkb_get_indicator_state_request(order: XByteOrder, device: u16, len: usize) -> Vec<u8> {
+    let mut out = vec![X_KEYBOARD_MAJOR_OPCODE, X_KEYBOARD_GET_INDICATOR_STATE_MINOR_OPCODE];
+    push_u16(&mut out, order, u16::try_from(len / 4).unwrap());
+    push_u16(&mut out, order, device);
+    out.resize(len, 0);
+    out
+}
+
+/// XKB GetIndicatorState reports no indicator lit, matching the empty
+/// indicator map. A device other than the core keyboard is BadValue, as for
+/// GetCompatMap and GetIndicatorMap, which share `xkb_empty_device_reply`
+/// (Xorg answers XKB's Keyboard error).
+#[test]
+fn xkb_get_indicator_state_reports_no_indicator_lit() {
+    let minor = u16::from(X_KEYBOARD_GET_INDICATOR_STATE_MINOR_OPCODE);
+    let mut fixture = RenderFixture::new();
+    for order in [XByteOrder::LittleEndian, XByteOrder::BigEndian] {
+        for device in [0x0100u16, 3] {
+            let bytes = xkb_get_indicator_state_request(order, device, 8);
+            let request = decode_x11_core_request(context(RenderFixture::NS, 999, order), &bytes).unwrap();
+            assert_eq!(
+                request,
+                XWireRequest::Xkb(XkbRequest::XkbGetIndicatorState { device_spec: device }),
+                "{order:?}"
+            );
+            let result = dispatch_x11_wire_request(
+                dispatch_context(RenderFixture::NS, 6, order, X_KEYBOARD_MAJOR_OPCODE),
+                request,
+                &mut fixture.runtime,
+                &mut fixture.atoms,
+                &mut fixture.properties,
+            );
+            let [XClientOutput::Reply(reply)] = result.outputs.as_slice() else {
+                panic!("{order:?} device {device}: {:?}", result.outputs);
+            };
+            let out = encode_x_client_reply(order, reply.clone());
+            assert_eq!(out.len(), 32, "{order:?}");
+            assert_eq!((out[0], out[1], read_u16(order, &out[2..4])), (1, 3, 6), "{order:?}");
+            assert_eq!(read_u32(order, &out[4..8]), 0, "{order:?}: no trailing data");
+            assert!(out[8..].iter().all(|&byte| byte == 0), "{order:?}: no indicator lit");
+        }
+    }
+    let order = RenderFixture::ORDER;
+    assert_eq!(
+        error_resource(&fixture.send(&xkb_get_indicator_state_request(order, 9, 8))),
+        Some((XErrorCode::BadValue, 9, minor))
+    );
+    assert!(matches!(
+        decode_x11_core_request(context(RenderFixture::NS, 999, order), &xkb_get_indicator_state_request(order, 3, 12)),
+        Err(XWireParseError::InvalidLength { .. })
+    ));
 }
 
 /// `xinput list-props` (t356): no device here has properties, and a device

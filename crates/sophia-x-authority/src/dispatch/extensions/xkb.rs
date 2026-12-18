@@ -9,6 +9,7 @@ fn dispatch_xkb_request(
             XWireRequest::Xkb(crate::XkbRequest::XkbUseExtension { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetMap { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetCompatMap { .. })
+            | XWireRequest::Xkb(crate::XkbRequest::XkbGetIndicatorState { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetIndicatorMap { .. })
             | XWireRequest::Xkb(crate::XkbRequest::XkbGetState)
             | XWireRequest::Xkb(crate::XkbRequest::XkbLatchLockState { .. })
@@ -56,6 +57,15 @@ fn dispatch_xkb_request(
                     device_spec,
                     crate::X_KEYBOARD_GET_COMPAT_MAP_MINOR_OPCODE,
                     |sequence, device_id| XClientReply::XkbGetCompatMap {
+                        sequence,
+                        device_id,
+                    },
+                ),
+                XWireRequest::Xkb(crate::XkbRequest::XkbGetIndicatorState { device_spec }) => xkb_empty_device_reply(
+                    context,
+                    device_spec,
+                    crate::X_KEYBOARD_GET_INDICATOR_STATE_MINOR_OPCODE,
+                    |sequence, device_id| XClientReply::XkbGetIndicatorState {
                         sequence,
                         device_id,
                     },

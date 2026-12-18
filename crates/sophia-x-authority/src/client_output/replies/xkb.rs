@@ -7,6 +7,7 @@ fn encode_xkb_reply(
             XClientReply::XkbUseExtension { .. }
             | XClientReply::XkbGetMap { .. }
             | XClientReply::XkbGetCompatMap { .. }
+            | XClientReply::XkbGetIndicatorState { .. }
             | XClientReply::XkbGetIndicatorMap { .. }
             | XClientReply::XkbGetState { .. }
             | XClientReply::XkbGetControls { .. }
@@ -132,6 +133,16 @@ fn encode_xkb_reply(
                     write_reply_header(byte_order, &mut out, sequence, 4);
                     out[1] = device_id;
                     out[8] = 0x0f;
+                    out
+                }
+                // No indicator is lit: the indicator map is empty, so state stays 0.
+                XClientReply::XkbGetIndicatorState {
+                    sequence,
+                    device_id,
+                } => {
+                    let mut out = vec![0; X_CLIENT_OUTPUT_RECORD_LEN];
+                    write_reply_header(byte_order, &mut out, sequence, 0);
+                    out[1] = device_id;
                     out
                 }
                 XClientReply::XkbGetIndicatorMap {

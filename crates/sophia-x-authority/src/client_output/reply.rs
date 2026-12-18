@@ -439,6 +439,10 @@ pub enum XClientReply {
         sequence: u16,
         device_id: u8,
     },
+    XkbGetIndicatorState {
+        sequence: u16,
+        device_id: u8,
+    },
     XkbGetIndicatorMap {
         sequence: u16,
         device_id: u8,

@@ -12,6 +12,9 @@ pub enum XkbRequest {
     XkbGetCompatMap {
         device_spec: u16,
     },
+    XkbGetIndicatorState {
+        device_spec: u16,
+    },
     XkbGetIndicatorMap {
         device_spec: u16,
     },

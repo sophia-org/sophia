@@ -48,6 +48,12 @@ fn decode_x_keyboard(
                 device_spec: context.byte_order.u16(&bytes[4..6]),
             }))
         }
+        X_KEYBOARD_GET_INDICATOR_STATE_MINOR_OPCODE => {
+            require_exact_len(X_KEYBOARD_MAJOR_OPCODE, 8, bytes.len())?;
+            Ok(XWireRequest::Xkb(crate::XkbRequest::XkbGetIndicatorState {
+                device_spec: context.byte_order.u16(&bytes[4..6]),
+            }))
+        }
         X_KEYBOARD_GET_INDICATOR_MAP_MINOR_OPCODE => {
             require_exact_len(X_KEYBOARD_MAJOR_OPCODE, 12, bytes.len())?;
             Ok(XWireRequest::Xkb(crate::XkbRequest::XkbGetIndicatorMap {
