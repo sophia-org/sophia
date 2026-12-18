@@ -1,5 +1,123 @@
 use super::*;
 
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[test]
+fn expired_permit_retires_only_its_grant_while_another_output_awaits_completion() {
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    let right = ContentOutputId { id: 2, ..OUTPUT };
+    let outputs = [OUTPUT, right];
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    h.owner.enable_frame_transactions(false, false).unwrap();
+    let (launcher, _neighbor) = wire::connect(&mut h.owner, 1);
+    let present = |h: &mut Harness, key, peer: &mut ShellConnection, extent| {
+        h.owner
+            .with_service(key, |_, t| {
+                wire::allocate_outputs(t, peer, extent, &outputs)
+            })
+            .unwrap();
+        for (head, output) in heads.iter().zip(outputs) {
+            h.submit_panel(key, peer, &heads, output, output.id, 1);
+            h.backend.simulate_completion(head.id);
+            h.owner
+                .with_service(key, |service, t| {
+                    let ShellComponentService::Bar(bar) = service else {
+                        panic!("panel")
+                    };
+                    assert!(bar.observe_presentation(t, h.backend.runtime()).unwrap());
+                    wire::outcome(t, peer, output.id, 2);
+                })
+                .unwrap();
+        }
+    };
+    let (old, mut peer) = wire::connect_revision(&mut h.owner, 0, 13);
+    present(&mut h, old, &mut peer, 1);
+    assert_eq!(h.owner.work_area_bands().len(), 2);
+    h.submit_panel(old, &mut peer, &heads, OUTPUT, 3, 1);
+    let resource = ContentResourceId { id: 4, ..RESOURCE };
+    wire::upload_sealed(
+        &mut wire::Component(&mut h.owner, old),
+        &mut peer,
+        right,
+        resource,
+        1,
+        (1, 1),
+        &[1, 2, 3, 255],
+    );
+    let error = h
+        .owner
+        .with_service(old, |_, t| {
+            let deadline = wire::queue_candidate_on(t, &mut peer, 4, right, 1, resource);
+            let allocations = t.content_allocation_snapshots();
+            let context = ContentCandidateContext {
+                output: right,
+                facts_generation: 1,
+                interaction_generation: 1,
+                allocations: &allocations,
+            };
+            t.service_content_candidates(&[context], deadline)
+                .unwrap_err()
+        })
+        .unwrap();
+    assert_eq!(
+        error,
+        ShellTransportError::ContentCandidate(sophia_runtime::ContentCandidateError::Stale)
+    );
+    h.owner.fail_service_at(old, "bar", &error).unwrap();
+    assert_eq!(
+        h.owner.phase(old).unwrap(),
+        ComponentConnectionPhase::Revoked
+    );
+    drop(peer);
+    assert_eq!(
+        h.owner
+            .settle_revocations(Some(h.backend.runtime_mut()))
+            .unwrap(),
+        1
+    );
+    assert_eq!(h.owner.accounting().candidates, 1);
+
+    // Losing the right head while disconnected withdraws its reservation.
+    // Its return alone cannot restore the old panel's claim.
+    h.owner.retry_at[old.slot] = Some(Instant::now() + Duration::from_secs(60));
+    h.service_on(&heads[..1]);
+    let left = h.owner.work_area_bands();
+    assert_eq!(left.len(), 1);
+    assert_eq!((left[0].span.start, left[0].depth), (0, 1));
+    h.service_on(&heads);
+    assert_eq!(h.owner.work_area_bands(), left);
+
+    // Connect before the left flip. Its completion still belongs to the old grant.
+    let (fresh, mut peer) = wire::connect_revision(&mut h.owner, 0, 13);
+    assert_ne!(fresh.grant, old.grant);
+    assert!(h.owner.with_service(old, |_, _| ()).is_err());
+    assert_eq!(h.owner.accounting().candidates, 1);
+    h.backend.simulate_completion(heads[0].id);
+    assert_eq!(
+        h.owner
+            .settle_revocations(Some(h.backend.runtime_mut()))
+            .unwrap(),
+        0
+    );
+    assert_eq!(h.owner.work_area_bands(), left);
+    assert_no_activation(&mut h);
+    let shown = h.owner.collect();
+    assert_eq!(shown.candidates, 0);
+    assert_eq!(shown.retired_epochs, 1);
+    assert_eq!(shown.memory.backing, 8);
+
+    present(&mut h, fresh, &mut peer, 2);
+    h.owner.with_service(launcher, |_, _| ()).unwrap();
+    let bands = h.owner.work_area_bands();
+    assert_eq!(
+        bands.iter().map(|band| band.depth).collect::<Vec<_>>(),
+        [2, 2]
+    );
+    let replaced = h.owner.collect();
+    assert_eq!(replaced.retired_epochs, 0);
+    assert_eq!(replaced.memory.backing, 8);
+}
+
 #[test]
 fn replacement_preserves_each_output_until_its_own_presentation() {
     let mut h = Harness::new();
@@ -58,21 +176,7 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
             h.backend.simulate_completion(heads[1].id);
             assert_eq!(h.owner.work_area_bands(), before);
             assert!(h.owner.with_service(key, |_, _| ()).is_err());
-            let projections = h.backend.runtime().input_projections();
-            assert_eq!(projections.len(), 2);
-            for head in projections {
-                let target = head.content[0].targets[0].clone();
-                assert_eq!(
-                    component_service::issue_component_activation(
-                        &mut h.owner,
-                        target,
-                        h.backend.runtime(),
-                        &mut h.catalog
-                    )
-                    .unwrap(),
-                    None
-                );
-            }
+            assert_no_activation(&mut h);
         }
         h.owner.with_service(launcher, |_, _| ()).unwrap();
     }
@@ -98,4 +202,22 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
         .unwrap_or_else(|_| panic!("final fixture owner transfer"));
     assert_eq!(settled, 1);
     assert!(accounting.quiescent());
+}
+
+fn assert_no_activation(h: &mut Harness) {
+    let projections = h.backend.runtime().input_projections();
+    assert_eq!(projections.len(), 2);
+    for head in projections {
+        let target = head.content[0].targets[0].clone();
+        assert_eq!(
+            component_service::issue_component_activation(
+                &mut h.owner,
+                target,
+                h.backend.runtime(),
+                &mut h.catalog
+            )
+            .unwrap(),
+            None
+        );
+    }
 }

@@ -628,20 +628,65 @@ pub(super) fn pending_candidate_on(
     facts_generation: u64,
     resource: ContentResourceId,
 ) {
+    queue_candidate_on(
+        transport,
+        peer,
+        generation,
+        output,
+        facts_generation,
+        resource,
+    );
+    let allocations = transport.content_allocation_snapshots();
+    assert_eq!(
+        transport
+            .service_content_candidates(
+                &[ContentCandidateContext {
+                    output,
+                    facts_generation,
+                    interaction_generation: 1,
+                    allocations: &allocations,
+                }],
+                content_now_msec()
+            )
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        transport.next_content_submission(),
+        Some((output, generation))
+    );
+}
+
+/// Stop at file custody and return the permit deadline on the owner's clock.
+pub(super) fn queue_candidate_on(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    generation: u64,
+    output: ContentOutputId,
+    facts_generation: u64,
+    resource: ContentResourceId,
+) -> u64 {
     let grant = transport.content_grant().unwrap();
     let allocations = transport.content_allocation_snapshots();
     let panel = allocations.iter().find(|a| a.output == output).unwrap();
+    let issued = content_now_msec();
     transport
         .grant_content_permit(
             TransactionId::from_raw(3),
             output,
             generation,
             generation,
-            content_now_msec(),
+            issued,
         )
         .unwrap();
     transport.poll_io().unwrap();
-    read(transport, peer);
+    let (_, ShellContentRecord::FramePermit(permit)) = read(transport, peer) else {
+        panic!("expected a frame permit");
+    };
+    assert_eq!(
+        (permit.output, permit.permit_id, permit.state),
+        (output, generation, 1)
+    );
     let records = [
         ShellContentRecord::CandidateBegin(ContentCandidateBegin {
             grant,
@@ -700,24 +745,7 @@ pub(super) fn pending_candidate_on(
         .enqueue_content_group_tracked(TransactionId::from_raw(10), &records)
         .unwrap();
     flush(transport, peer, admission);
-    assert_eq!(
-        transport
-            .service_content_candidates(
-                &[ContentCandidateContext {
-                    output,
-                    facts_generation,
-                    interaction_generation: 1,
-                    allocations: &allocations,
-                }],
-                content_now_msec()
-            )
-            .unwrap(),
-        3
-    );
-    assert_eq!(
-        transport.next_content_submission(),
-        Some((output, generation))
-    );
+    issued + u64::from(permit.ttl_ms)
 }
 
 pub(super) fn outcome(
