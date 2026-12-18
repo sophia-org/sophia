@@ -23,9 +23,12 @@ to confirm its cause. On a spontaneous recurrence, use the
 Begin. Keep the strict startup check and physical multi-monitor
 acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
 leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
-prevents two grants claiming the last slot. The [role bounds](#reply-capacity-by-role-december-18)
-still exceed 64 records in the conservative 16-output case. Keep
-the expiry proposal open until admission protects independent progress.
+prevents two grants claiming the last slot. The transport now
+[reuses a reply credit](#replacement-credit-december-18) on replacement.
+Keep separate credits for late replies in the proposal. A
+[shared credit](#one-shared-rejection-december-18) delayed a valid
+candidate until expiry. The conservative 16-output case still
+exceeds 64 records. Admission across output changes remains open.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -192,7 +195,78 @@ formatting and layout passed. The pinned C and Rust clients exercised
 the existing stream paths. The nine-output case used the raw peer.
 No SDK, record, revision or stale-permit rule changed.
 
+## Replacement credit, December 18
+
+At `ddbc06b0b`, two Prepared submissions, two pending frames and two
+standing demands held eight credits. With 54 resource releases still
+owed, replacing a pending frame succeeded and raised the total from
+62 to 63. With 55 releases, the transport refused before reaching
+the candidate store. I used the store's one-pixel test helper,
+acknowledged every acceptance and held both render bundles.
+
+In `7714a7c56`, the [transport](../../../crates/sophia-runtime/src/shell_transport/content_candidates.rs)
+now uses the [store's calculation](../../../crates/sophia-runtime/src/shell_content/candidates.rs).
+A pending frame owns two replies. Superseded spends one and frees
+the other. If the frame expires during admission, Timeout makes
+the same exchange. A standing demand needs one further credit for
+replacement and a direct permit needs two. The
+[private file test](../../../crates/sophia-runtime/tests/support/shell_permit_replacement.rs)
+checks the old terminal before the new permit, insufficient room
+and reuse of an output ID with a different generation. It failed on
+the old owners with `ContentQueueSaturated`. In the two-output run
+after the repair, 55 releases allowed replacement at exactly 64
+records. At 56 the refusal preserved the demand and accounting.
+
+For the proposed expiry rule, let P be the maximum occupied slots
+for permits, assemblies and pending frames. With N stable outputs,
+P = min(N, 8). Count up to eight across changes. The
+[earlier calculation](#reply-capacity-by-role-december-18) falls by
+one to **3N + 2P + 1**. A replacement needs one free credit. A grant
+without replacement needs two but requires at least one free slot,
+so it starts with at most P − 1 occupied. The stable allowances for
+one, two, eight and sixteen outputs are 6, 11, 41 and 65. The idle
+target column still holds.
+
+For example, a two-output bar or dock could allow 23 for pacing
+across changes, 17 for input and indicator or catalog replies, eight
+for allocation requests and 16 for resources. Twelve live resources
+including four open transfers cost at most 16 because each transfer
+needs a second credit. That totals 64 records or 16,384 control
+bytes. One more live resource would exceed this allowance. This
+example sizes long-lived obligations after drain. It leaves no slack
+at the bound. It establishes neither a usable client profile nor
+progress through queued bulk records. No limits changed.
+
+## One shared rejection, December 18
+
+In a scratch test two candidates received file custody before their
+permits expired at 250 ms. I read both timeouts and the grant for
+output three, then submitted its candidate. I filled the 256-record
+journal with synthetic events. The test supplied the proposed stale
+decisions for the first two candidates. The private 9P export, reply
+queue, journal and third candidate's admission ran the runtime code.
+
+With one shared credit, the second rejection waited for the first
+to enter the journal. The third candidate followed it in
+[submission order](../../../crates/sophia-runtime/src/shell_transport/files/export/inbound.rs).
+With the next visit at 499 ms the third candidate reached pending.
+At 500 ms the owner expired its permit and returned Stale. With a
+credit per saved ID, both rejections queued and the third candidate
+reached pending at 250 ms in both runs. The peer then read the two
+rejections in order. Times came from the test clock. This isolates
+the cost of serializing rejections and says nothing about journal
+pressure in run 06.
+
+The runtime suites passed with default and all features. The Session
+library passed 1,293 tests with 75 ignored. Evidence on crunch is in
+`~/.local/state/t331/t262-shared-cBTr1eiR/`. See `README`, `pair2`,
+`after`, `compare.py`, `old-exact`, `new-exact`, `gates`, `finish`
+and `EVIDENCE.SHA256SUMS`.
+
 ## Reply capacity by role, December 18
+
+These figures describe `ddbc06b0b`, before the
+[replacement repair](#replacement-credit-december-18).
 
 Count demand-paced grants after queued replies drain, with stable
 outputs and no streams. For N outputs the proposal needs room for

@@ -63,8 +63,8 @@ Bound saved IDs by output capacity. For N outputs, budget at least
 events drain, N saved IDs and N standing demands can occupy 2N records.
 [Granting a demand](../../../crates/sophia-runtime/src/shell_content/candidates/demands.rs)
 trades its one credit for a grant event and two reserved replies.
-That takes two more slots. Two consecutive grants before either
-event drains need four extra slots.
+With no pending candidate to replace that takes two more slots.
+Two such grants before either event drains need four extra slots.
 
 A [small capacity check](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#response-capacity-december-18)
 found a stalled state with two outputs and five records even when the
@@ -74,7 +74,9 @@ This is a lower bound for granting one demand. The
 also charges other owners, FIFO records, reserved control bytes and
 total queued bytes. The [grant path](../../../crates/sophia-runtime/src/shell_transport/content_candidates.rs)
 checks two additional slots for a standing demand and three for a
-direct permit. Today a failed check returns `ContentQueueSaturated`.
+direct permit. When that exact output has a pending candidate, its
+terminal reply leaves one credit for reuse. Each check then needs
+one fewer slot. A failed check returns `ContentQueueSaturated`.
 
 Protect that minimum throughout admission. Checking the negotiated
 limits once cannot guarantee progress. An accepted resource keeps a
@@ -91,8 +93,8 @@ Count outstanding work across output generations, including frames
 held by the renderer. The limit of two open candidates counts permits
 and assemblies. Pending and submitted frames can outlive those slots.
 
-* Reserve N saved IDs, N standing demands and two credits to grant
-  one of them. Apply both record and byte limits.
+* Reserve N saved IDs, N standing demands and room for one grant.
+  Apply both record and byte limits.
 * Charge other work separately. An unprepared submission can still
   need two replies. After Prepared reaches the journal it needs one.
   On [two outputs with one delayed flip](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#retirement-at-capacity-december-18),
@@ -107,14 +109,14 @@ and assemblies. Pending and submitted frames can outlive those slots.
   last renderer lease and journal transfer before reclaiming backing
   bytes. A refusal needing a new reply still requires its own credit.
 
-The [role calculation](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#reply-capacity-by-role-december-18)
-allows seven records for a launcher opening and twelve for a stable
+The [revised calculation](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#replacement-credit-december-18)
+allows six records for a launcher opening and eleven for a stable
 two-output bar or dock, before other owners. At 16 outputs the
-conservative allowance reaches 66. The current 64-record limit cannot
-guarantee that allowance. Do not offer the proposed revision on the
-strength of the default limits alone. Require a tighter demonstrated
-bound or an explicit admission budget for each role, including
-output transitions, resource releases and input obligations.
+conservative allowance reaches 65. Do not offer the revision on the
+strength of the default 64 records. Require a demonstrated budget
+for each role, including output transitions, resource releases and
+input obligations. Decline negotiation if it cannot fit. Keep the
+current limits on existing revisions.
 
 In the proposed revision, leave the demand pending when transient
 pressure prevents a grant. Check capacity before advancing the permit
@@ -130,6 +132,12 @@ Keeping revocation avoids extra state but makes a scheduling delay
 restart healthy streams on other outputs. A longer lifetime moves
 the same race and holds slots longer. Rejecting every unknown ID
 would let a peer request replies without reserved capacity.
+
+Sharing one late reply credit across outputs saves space but can
+delay a valid candidate behind a second late one. In a
+[full journal experiment](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#one-shared-rejection-december-18),
+that delay consumed the third output's entire permit lifetime.
+Keep the credit with each saved ID.
 
 ## Consequences
 
