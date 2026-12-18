@@ -589,11 +589,10 @@ fn a_real_submit_paused_before_acceptance_is_not_answered_by_a_close() {
     let submitting = std::thread::spawn(move || {
         let _ = finished.send(producer.submit(&owner_of_durable.lease(), configure(client, surface, 83001)));
     });
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    while registry.outstanding().expect("a readable registry") == 0 && std::time::Instant::now() < limit {
-        std::thread::yield_now();
-    }
-    let reserved_while_stalled = registry.outstanding().expect("a readable registry");
+    // Under the barrier: nothing here may panic, so the reads stay Options
+    // and the assertion waits until after the barrier is released.
+    waited_for(|| registry.outstanding().is_some_and(|reserved| reserved > 0));
+    let reserved_while_stalled = registry.outstanding();
 
     // The instance closes while that reservation exists. It is not accepted
     // work, so it is not the instance's to answer or hand on.
@@ -619,7 +618,7 @@ fn a_real_submit_paused_before_acceptance_is_not_answered_by_a_close() {
     submitting.join().expect("the producer thread");
 
     assert_eq!(
-        reserved_while_stalled, 1,
+        reserved_while_stalled, Some(1),
         "the submit had reserved its record and had not been accepted"
     );
     assert!(

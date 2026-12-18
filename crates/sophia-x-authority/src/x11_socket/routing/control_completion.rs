@@ -916,3 +916,26 @@ pub struct ControlCancellation {
     /// the command is the one that will decide its fate.
     pub reserved: usize,
 }
+
+#[cfg(all(test, unix))]
+impl ControlCompletionRegistry {
+    /// Whether exactly one record, in any phase, has this client and
+    /// transaction, and its execution is claimed. Transactions may alias, so
+    /// more than one match is not an answer. `None` while the lock is
+    /// contended or poisoned: a probe never blocks.
+    pub(crate) fn execution_claimed(
+        &self,
+        client: AuthorityClientId,
+        transaction: TransactionId,
+    ) -> Option<bool> {
+        let inner = self.inner.try_lock().ok()?;
+        let mut matching = inner.records.iter().filter(|held| {
+            held.identity.client == client && held.identity.transaction == transaction
+        });
+        let only = matching.next();
+        if matching.next().is_some() {
+            return Some(false);
+        }
+        Some(only.is_some_and(|held| matches!(held.phase, ControlPhase::Applying(_))))
+    }
+}

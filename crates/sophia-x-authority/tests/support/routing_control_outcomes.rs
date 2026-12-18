@@ -936,13 +936,11 @@ fn a_claimed_control_is_not_cancelled_out_from_under_its_writer() {
         windows.clone(),
         priority.clone(),
     );
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    while priority.load(Ordering::Acquire) == 0 && std::time::Instant::now() < limit {
-        std::thread::yield_now();
-    }
-    assert!(
-        priority.load(Ordering::Acquire) > 0,
-        "the writer has the command and is inside the operation"
+    wait_until(
+        "the writer has the command and is inside the operation",
+        || priority.load(Ordering::Acquire) > 0,
+        || writer.thread.is_finished(),
+        || format!("priority {}", priority.load(Ordering::Acquire)),
     );
 
     // Closing the instance cannot take an operation whose execution is

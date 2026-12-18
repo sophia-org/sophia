@@ -198,10 +198,12 @@ fn a_governed_focus_out_that_cannot_be_counted_is_not_queued() {
         let outcome = private.route_pending(&owner_of_durable.lease());
         (private, outcome)
     });
-    let parked = std::time::Instant::now() + std::time::Duration::from_millis(200);
-    while std::time::Instant::now() < parked {
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the router has claimed transaction 53002",
+        || registry.execution_claimed(claimant, TransactionId::from_raw(53002)) == Some(true),
+        || routed.is_finished(),
+        || format!("{:?}", registry.execution_claimed(claimant, TransactionId::from_raw(53002))),
+    );
 
     // The registry becomes unreadable while it is parked, so the effect it is
     // about to queue cannot be counted against the operation that causes it.

@@ -60,11 +60,12 @@ fn a_recipient_taking_nothing_leaves_another_recipient_and_the_runner_working() 
         (outcome, in_flight, writer_a)
     });
 
-    let limit = std::time::Instant::now() + Duration::from_secs(5);
-    while !reached.load(Ordering::Acquire) && std::time::Instant::now() < limit {
-        std::thread::yield_now();
-    }
-    assert!(reached.load(Ordering::Acquire), "A's writer began its attempt");
+    wait_until(
+        "A's writer began its attempt",
+        || reached.load(Ordering::Acquire),
+        || stalled.is_finished(),
+        || "the reached flag still clear".to_owned(),
+    );
 
     // B's recipient reads, so B's delivery goes out whole -- and the bytes are
     // checked off the socket rather than inferred from the step's answer.

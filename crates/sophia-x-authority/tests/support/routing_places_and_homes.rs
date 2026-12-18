@@ -100,6 +100,40 @@ fn waited_for(mut observed: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// Wait for `goal`, or fail naming it and what was last seen.
+///
+/// `lost` is the thread the goal depends on having finished without it: that
+/// fails at once rather than spending the bound. `seen` is read only on
+/// failure. Never call this under a lock whose holder's Drop reacquires it --
+/// the failure unwinds from here.
+fn wait_until(
+    goal: &str,
+    mut reached: impl FnMut() -> bool,
+    mut lost: impl FnMut() -> bool,
+    seen: impl FnOnce() -> String,
+) {
+    let mut gone = false;
+    if waited_for(|| {
+        reached() || {
+            gone = lost();
+            gone
+        }
+    }) && !gone
+    {
+        return;
+    }
+    // A thread can reach the goal and then finish between the two reads.
+    if gone && reached() {
+        return;
+    }
+    let why = if gone {
+        "the thread it depends on finished first"
+    } else {
+        "not reached within waited_for's poll ceiling"
+    };
+    panic!("{goal}: {why}; last seen: {}", seen());
+}
+
 /// Whether a body left because this control cancelled it.
 ///
 /// TWO LEGAL ANSWERS, and which one a run gives is the scheduler's. A body

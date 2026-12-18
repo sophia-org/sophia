@@ -470,14 +470,12 @@ fn a_departure_stops_a_connection_without_waiting_for_a_spawn_in_flight() {
 
     // THE STOP ARRIVES WHILE THE SPAWN IS STILL PAUSED. Nothing has released
     // the slot, and the control has not let the spawner go.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !stop.load(std::sync::atomic::Ordering::Acquire) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the stop must not wait for the spawn"
-        );
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the stop must not wait for the spawn",
+        || stop.load(std::sync::atomic::Ordering::Acquire),
+        || departure.is_finished(),
+        || "the stop flag still clear".to_owned(),
+    );
     assert!(
         slot.try_lock().is_err(),
         "and it arrived with the spawn still holding the slot"

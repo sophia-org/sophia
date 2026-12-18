@@ -216,6 +216,49 @@ will fail at the recorded rate, but in milliseconds and by name.
       in `tests/support/private_state_only.rs`, which pumps a fixed count and
       cannot say whether it waited long enough.
 
+      **Routing slice, 2026-12-18.** `routing.rs` is now 36 files,
+      `tests/support/routing_*.rs`, all mounted into one lib test module.
+      I recounted them by what each wait does:
+      - A: conditions polled against a 1–5 s clock (6 sites).
+      - B1: fixed windows whose later assertion needs another thread to have
+        reached a point (3 sites).
+      - B2: fixed windows that only go vacuous when the point is missed
+        (10 sites).
+      - C: short positive `recv_timeout`s, not yet sorted into real waits
+        and sends already made (about 30 sites).
+      - D: absence checks (several sites).
+      - E: generous socket and channel timeouts (about 25 sites).
+
+      This slice moves A and B1 onto `wait_until` in
+      `routing_places_and_homes.rs`, which:
+      - names its goal and the last state it saw;
+      - fails at once when the thread the goal depends on has finished;
+      - is bounded by `waited_for`'s attempt cap. That cap is a count of
+        polls, not an elapsed time.
+
+      B1 now waits on the running writer and on the one claimed operation
+      for the fixture's client and transaction. It reads both through
+      `cfg(test)` `try_lock` probes, `writer_running` and
+      `execution_claimed`, which never block.
+
+      Two contractual bounds are unchanged:
+      - `writer_join` keeps its 2 s bound, because stopping bounded is its
+        claim.
+      - `operation_work`'s 5 s shutdown bound stays as it was.
+
+      `registry_records` now polls through `waited_for`, with no clock of
+      its own. Its reads under the barrier don't panic, and its assertion
+      still runs after the barrier is released.
+
+      Evidence, with a temporary 400 ms delay before the writer records
+      itself and before each router starts:
+      - the old windows failed all three B1 controls, and the new waits
+        passed them;
+      - 30 runs of the seven touched controls, pinned to two CPUs beside
+        four spinners, all passed.
+
+      B2, C, D, E and the other files listed above stay open.
+
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 
 ## Connections

@@ -212,3 +212,13 @@ impl ControlCompletionRegistry {
             .is_some_and(ControlExecutors::admits)
     }
 }
+
+#[cfg(all(test, unix))]
+impl ControlCompletionRegistry {
+    /// Whether this client's writer has started and not stopped. `None`
+    /// while the lock is contended or poisoned: a probe never blocks.
+    pub(crate) fn writer_running(&self, client: AuthorityClientId) -> Option<bool> {
+        let inner = self.inner.try_lock().ok()?;
+        Some(inner.executors.get(&client).is_some_and(|executors| executors.running))
+    }
+}

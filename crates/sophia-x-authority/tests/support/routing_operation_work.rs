@@ -468,10 +468,12 @@ fn a_running_writer_outlives_the_registration_that_expected_it() {
     );
     // The writer records itself running, so the registration's expectation is
     // no longer what is keeping this client executing.
-    let started = std::time::Instant::now() + std::time::Duration::from_millis(200);
-    while std::time::Instant::now() < started {
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the writer has recorded itself running",
+        || registry.writer_running(client) == Some(true),
+        || writer.thread.is_finished(),
+        || format!("{:?}", registry.writer_running(client)),
+    );
 
     drop(registration);
     assert!(
@@ -531,10 +533,12 @@ fn a_parked_router_keeps_its_operation_answerable_while_its_writer_exits() {
         let outcome = private.route_pending(&owner_of_durable.lease());
         (private, outcome)
     });
-    let parked = std::time::Instant::now() + std::time::Duration::from_millis(200);
-    while std::time::Instant::now() < parked {
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the router has claimed transaction 43001",
+        || registry.execution_claimed(client, TransactionId::from_raw(43001)) == Some(true),
+        || routed.is_finished(),
+        || format!("{:?}", registry.execution_claimed(client, TransactionId::from_raw(43001))),
+    );
 
     // The writer stops and joins while the router is inside the operation it
     // claimed. Its exit is not the last-owner edge: the router still is.
