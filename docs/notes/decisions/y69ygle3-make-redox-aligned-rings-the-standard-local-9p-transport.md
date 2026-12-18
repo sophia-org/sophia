@@ -203,3 +203,21 @@ scope of the panel decision. Its v1 contract remains in force. No new
 opcode, dependency, default switch or application frontend ships from
 this decision. See the [public interface](../../sophia-9p-control-bus.md)
 and [authority boundaries](../../architecture.md).
+
+### December 18 rollout decision
+
+On December 18, 2026 niltempus directed automatic selection for
+eligible local connections despite the unmet panel CPU bounds.
+Redox continues to invest in rings and the shared buffers behind
+them. Keeping one queue implementation aligned with that work lets
+Sophia evaluate future improvements once for all eligible roles.
+The decision supersedes the rollout hold for the independently granted
+inspection role. It leaves the [registered comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+and every result intact. The change carries no performance claim.
+
+The first default is the [inspection snapshot opener](../../namespace-client-guide.md#automatic-inspection-transport)
+on 64-bit Linux. Both SDKs select the transport after authentication.
+The socket remains available to older clients, provides setup and
+liveness, and carries traffic after a clean refusal. An ambiguous
+switch closes the connection. Panel v1 stays separate. Additional
+roles still need their own admission, custody and progress checks.

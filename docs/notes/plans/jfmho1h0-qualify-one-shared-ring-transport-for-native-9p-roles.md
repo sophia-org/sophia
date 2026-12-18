@@ -134,10 +134,21 @@ provisioned observer and physical qualification remain separate.
 Use a real provisioned observer for the non-image path. A transport
 upgrade cannot issue, renew or widen its grant.
 
+On December 18 niltempus [authorized the inspection default](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md#december-18-rollout-decision)
+despite the CPU results below. He chose this direction so Sophia can
+benefit from Redox's continuing work on rings and shared buffers.
+The [selection and rollback checks](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#automatic-inspection-selection-december-18)
+cover both SDKs. The original hold no longer blocks this pairing.
+Preserve the thresholds and unsuccessful arms. The decision establishes
+no performance pass and waives no identity, revocation, fallback or
+rollback check.
+
+### Original comparison and rollout criteria
+
 The [authenticated observer trial](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#authenticated-observer-december-16)
 at `c8db396da` exercises the protected grant, crossed channels and
-the two independent peers. Keep the feature off by default while
-measuring the eligible path and its socket control.
+the two independent peers. The feature was off by default during
+measurements of the eligible path and its socket control.
 
 The [paired cost repeat](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#observer-cost-repeat-december-16)
 at `191385576` removed the extra delayed-reader visits. Both SDKs
@@ -155,8 +166,8 @@ activity violated the idle requirement. The repeat stopped during
 the [control shade proof](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-shade-stop-december-16)
 before timing. The [completed idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-16)
 cleared combined CPU and both latency bounds. The separate compositor
-and producer bounds remain inconclusive. Keep the socket default and
-the registered limits. The
+and producer bounds remain inconclusive. The original rule kept the
+socket default. The
 [control comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#control-results-december-16)
 found wide variation with identical binaries and a combined CPU
 increase with extra sampling. Omit those probes from qualification.
@@ -170,9 +181,9 @@ found extra instructions. The
 exposed a manual journal wait that can stall either producer.
 The [Rust candidate checks](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#journal-candidate-checks-december-16)
 at `9a4a8e7` passed the producer budget, owner, protected observer
-and export checks in a temporary import. Keep the current pins,
-socket default and physical limits. The separate CPU bounds remain
-open. The [precision replay](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#precision-replay-december-16)
+and export checks in a temporary import. The December 18 Rust pin
+includes this fix. The separate CPU bounds remain open.
+The [precision replay](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#precision-replay-december-16)
 rules out clock uncertainty as the reason they failed to clear.
 Use short windows for profiling within one launch only. Keep
 whole launches as the units of the registered comparison.
@@ -200,8 +211,8 @@ and reduced guest producer CPU, but combined CPU remained inconclusive.
 The [December 17 idle comparison](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#idle-physical-results-december-17)
 on the updated host cleared compositor and combined CPU and both
 latency limits. The producer interval crossed its limit and control
-`b9` exceeded 350 µs/frame. Keep the socket default and retain all
-twelve pairs separately from the earlier comparisons.
+`b9` exceeded 350 µs/frame. The socket hold remained in force until
+December 18. Retain all twelve pairs separately from earlier comparisons.
 The [placement experiment](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#producer-placement-december-17)
 found a repeatable difference between cores in the device-free fixture.
 The [physical placement diagnostic](../investigations/sy7lhvb8-which-redox-ring-and-orbital-patterns-can-reduce-sophia-frame-overhead-safely.md#placement-stop-december-17)
@@ -254,13 +265,15 @@ two-sided paired 95% Student interval on candidate minus 1.01 times
 control to be at most zero (11 degrees of freedom). This caps allowed
 combined growth at about 3.25 µs/frame at the qualified baseline.
 For each p99 use candidate minus control and an upper limit of 50 µs.
-Retain every attempt. A failed or inconclusive comparison holds rollout.
+Retain every attempt. A failed or inconclusive comparison held rollout
+under the original rule.
 
 Exit with an enabled-by-default, qualified non-image pairing, documented
 eligibility and rollback to a known-good release. Demonstrate automatic
 selection from both SDKs without a client flag. Rehearse rollback with
 new connections and fresh authority. A failed or ambiguous live switch
-must close. Record unsuccessful arms and hold rollout on a failing gate.
+must close. Keep the physical comparison separate from the December 18
+decision.
 
 ## Connections
 

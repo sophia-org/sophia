@@ -7,6 +7,8 @@ They do not revive work, close a current milestone, or change acceptance gates.
 
 ## Milestone records
 
+- 2026-12-18 [Automatic inspection transport and deferred panel CPU qualification](../milestones/8y3bqv9n-separate-the-inspection-transport-default-from-panel-cpu-qualification.md)
+
 - 2026-11-07: [Lean SFT commits, publication hold and deferred event reads qualified](../milestones/dcamg9hl-qualify-lean-sft-commits-publication-hold-and-deferred-event-reads.md) — three negotiated or opt-in SFT options, each a separately demonstrated bar-workload saving; the lean frame wakes the owner four times per frame.
 
 - 2026-11-03: [Native GL CPU upload reuse qualified on changing and retained layers](../milestones/5euoyv1f-qualify-native-gl-cpu-upload-reuse-on-changing-and-retained-layers.md) — changing-strip nonregression and a retained-workload CPU saving, with pixel and custody checks; broader desktop acceptance remains separate.

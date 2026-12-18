@@ -9,6 +9,62 @@ tags: [investigation, architecture, performance, sft, ipc]
 
 ## Current resumption
 
+The [December 18 decision](../decisions/y69ygle3-make-redox-aligned-rings-the-standard-local-9p-transport.md#december-18-rollout-decision)
+supersedes the socket hold for independently granted inspection
+snapshots. See the [selection and rollback checks](#automatic-inspection-selection-december-18).
+Keep panel v1 and existing socket clients compatible. Revisit the
+[physical comparison](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
+only for a concrete change to the candidate. Preserve the registered
+margins and keep the two boots separate.
+
+## Automatic inspection selection, December 18
+
+niltempus chose the default so Sophia can benefit from Redox's
+continuing research and development on rings and their shared
+buffers. The decision leaves the timing results intact. On December
+16 the two separate CPU intervals were inconclusive. On December 17
+combined CPU, compositor CPU and both latency bounds passed. The
+producer interval against the 1% margin was [−6.055, 1.693] µs/frame.
+Control `b9` exceeded 350 µs/frame. The placement diagnostic stopped
+at `b6`. None of these results establishes physical qualification.
+
+Sophia `20a2b0ba6` imported signed Rust `3eda0be8548b8d62cfb244c16970d02b1480b074`
+and C `3d162431f9f4b620e0fa0875a754a906d534afa8`. Both trees matched
+the upstream commits. Sophia `1bd699afa` enables the default. The
+[snapshot openers](../../namespace-client-guide.md#automatic-inspection-transport)
+replace the peers' manual discovery loops. The default native Session
+offers the channel only for independent inspection. An absent offer
+or clean refusal preserves the stream. A failed identity check or
+ambiguous transfer ends the connection. Neither queue access nor the
+choice of transport grants an image, a new role or a longer lease.
+
+Each independently built peer read the snapshot and lost access on
+revocation in three fresh protected launches per build. Each chose
+rings with the default Session and the socket with the same source
+built without default features. Rollback used a fresh issuer and grant
+each time. The CLI and pending-read revocation checks passed on both
+builds. The independent 72-case transport run returned to four file
+descriptors and zero mappings after every case.
+
+The owner test finishes confirmation before submitting a snapshot
+walk. With the request queued before arming or sent immediately after,
+a zero-time poll found work, one visit answered and the next poll was
+idle. The first fixture omitted the transition out of the confirmation
+reply and saw a blocked read. It now checks that the switch is active.
+The Rust pin also carries `9a4a8e7`. Its shell wait returns when it
+retains a new journal head. That regression and the concurrent
+revocation check both passed. No panel timing experiment was promoted.
+
+The independent Rust workspace passed 1,046 tests. The C suite passed
+all seven inspection opener cases and the Nim binding check. Sophia's
+`cargo xtask check` passed on the corrected fixture, including all six
+scanout archives. It did not prove GPU pixel equivalence.
+Logs, build commands and hashes are in
+`~/.local/state/t331/t351-default-STkIKTjs/`. These checks ran with
+devices hidden. No installed release or running session changed.
+
+## December 17 handoff
+
 Resume [t351](../plans/jfmho1h0-qualify-one-shared-ring-transport-for-native-9p-roles.md#t351)
 on `feature/t350-local-transport`. Keep the socket default. The
 [December 17 comparison](#idle-physical-results-december-17) on crunch
