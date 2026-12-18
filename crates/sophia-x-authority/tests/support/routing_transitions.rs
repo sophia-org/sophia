@@ -26,7 +26,9 @@ fn pending_control_gets_the_next_output_lock() {
             .expect("normal output lock");
         normal_order.send("normal").expect("normal order");
     });
-    normal_started_receiver.recv().expect("normal waiting");
+    received("the normal owner started", &normal_started_receiver, || {
+        normal.is_finished()
+    });
 
     let control_stream = stream.clone();
     let control_pending_probe = control_pending.clone();
@@ -35,9 +37,12 @@ fn pending_control_gets_the_next_output_lock() {
         let _guard = control_stream.lock().expect("control output lock");
         order_sender.send("control").expect("control order");
     });
-    while control_pending_probe.load(Ordering::Acquire) == 0 {
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the control owner registered its priority",
+        || control_pending_probe.load(Ordering::Acquire) > 0,
+        || control.is_finished(),
+        || format!("pending {}", control_pending_probe.load(Ordering::Acquire)),
+    );
     drop(held);
 
     assert_eq!(

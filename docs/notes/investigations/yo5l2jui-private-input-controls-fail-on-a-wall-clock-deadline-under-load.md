@@ -344,6 +344,25 @@ will fail at the recorded rate, but in milliseconds and by name.
       The 3 s step reply and the 3 s `finish` and `Drop` waits keep their
       bounds.
 
+      The sleeping polls in the private-service tests all stop early and
+      assert what they reached afterwards, so they stay as they are:
+      - `private_idle_reclaim` `:69`, `:115`, `:186` and `:246`;
+      - `private_terminal_service` `:114` and `:175`;
+      - `private_maintenance_scheduler` `:340`;
+      - `private_service_egress` `:203`.
+      The 50- and 200-step loops in `private_idle_reclaim` are absence
+      windows.
+
+      Two tests were the only test-thread waits with no bound at all:
+      - `pending_control_gets_the_next_output_lock` spun until the control
+        owner registered its priority;
+      - `pending_control_gets_the_next_runtime_lock` did the same, then
+        blocked on `recv()` for both owners.
+      A control thread that panicked first left the suite hanging. Both now
+      use `wait_until` and `received`, which fail at once when the thread
+      they wait on has finished. The output-lock test's start handshake uses
+      `received` too. Lock ownership, ordering and joins are unchanged.
+
 ### Runtime supervisor exits, December 18
 
 Three supervisor tests missed exits during the Session and runtime

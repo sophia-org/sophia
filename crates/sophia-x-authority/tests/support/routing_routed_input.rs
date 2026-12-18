@@ -1195,9 +1195,12 @@ fn pending_control_gets_the_next_runtime_lock() {
             .expect("control runtime lock");
         control_sender.send("control").expect("control order");
     });
-    while control_runtime_pending.load(Ordering::Acquire) == 0 {
-        std::thread::yield_now();
-    }
+    wait_until(
+        "the control owner registered its priority",
+        || control_runtime_pending.load(Ordering::Acquire) > 0,
+        || control.is_finished(),
+        || format!("pending {}", control_runtime_pending.load(Ordering::Acquire)),
+    );
 
     let request_runtime = runtime.clone();
     let request_pending = control_runtime_pending.clone();
@@ -1208,8 +1211,14 @@ fn pending_control_gets_the_next_runtime_lock() {
     });
     drop(held);
 
-    assert_eq!(order_receiver.recv().expect("first owner"), "control");
-    assert_eq!(order_receiver.recv().expect("second owner"), "request");
+    assert_eq!(
+        received("the first owner", &order_receiver, || control.is_finished()),
+        "control"
+    );
+    assert_eq!(
+        received("the second owner", &order_receiver, || request.is_finished()),
+        "request"
+    );
     control.join().expect("control owner");
     request.join().expect("request owner");
 }
