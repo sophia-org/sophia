@@ -81,6 +81,7 @@ impl ShellComponentTransport {
             .active_candidates_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .grant_demand(transaction, output, permit_id, now_msec)?;
+        self.trace_permit(output, permit_id, now_msec);
         self.flush_content_candidate_events(epochs)
     }
 
@@ -105,7 +106,28 @@ impl ShellComponentTransport {
             .active_candidates_mut(self.store_grant)
             .ok_or(ShellTransportError::MissingCapability)?
             .grant_permit(transaction, output, demand_id, permit_id, now_msec)?;
+        self.trace_permit(output, permit_id, now_msec);
         self.flush_content_candidate_events(epochs)
+    }
+
+    fn trace_permit(&self, output: ContentOutputId, permit_id: u64, now_msec: u64) {
+        if std::env::var_os("SOPHIA_SHELL_CONTENT_TRACE").is_some()
+            && let Some(limits) = &self.content_limits
+        {
+            tracing::info!(
+                target: "sophia_shell_content_trace",
+                schema = 1,
+                status = "issued",
+                connection_epoch = self.store_grant.connection_epoch,
+                content_grant_epoch = self.store_grant.content_grant_epoch,
+                output = output.id,
+                output_generation = output.generation,
+                permit_id,
+                now_msec,
+                ttl_ms = limits.permit_timeout_ms,
+                "shell content permit"
+            );
+        }
     }
 
     /// Service only candidate assembly. Allocation requests, frame demands and
@@ -140,19 +162,23 @@ impl ShellComponentTransport {
             let Some((transaction, record)) = self.poll_content_candidate_record(epochs)? else {
                 break;
             };
-            if std::env::var_os("SOPHIA_SHELL_CONTENT_TRACE").is_some() {
-                let (stage, generation, output) = match &record {
-                    ShellContentRecord::CandidateBegin(value) => {
-                        ("begin", value.candidate_generation, value.output.id)
-                    }
-                    ShellContentRecord::CandidateChunk(value) => {
-                        ("chunk", value.candidate_generation, 0)
-                    }
-                    ShellContentRecord::CandidateEnd(value) => {
-                        ("end", value.candidate_generation, 0)
-                    }
-                    _ => unreachable!("candidate record was selected above"),
-                };
+            let trace = std::env::var_os("SOPHIA_SHELL_CONTENT_TRACE").map(|_| match &record {
+                ShellContentRecord::CandidateBegin(value) => (
+                    "begin",
+                    value.candidate_generation,
+                    value.output.id,
+                    Some(value.output.generation),
+                    Some(value.pacing_permit),
+                ),
+                ShellContentRecord::CandidateChunk(value) => {
+                    ("chunk", value.candidate_generation, 0, None, None)
+                }
+                ShellContentRecord::CandidateEnd(value) => {
+                    ("end", value.candidate_generation, 0, None, None)
+                }
+                _ => unreachable!("candidate record was selected above"),
+            });
+            if let Some((stage, generation, output, output_generation, permit_id)) = trace {
                 tracing::info!(
                     target: "sophia_shell_content_trace",
                     schema = 1,
@@ -160,6 +186,10 @@ impl ShellComponentTransport {
                     stage,
                     candidate_generation = generation,
                     output,
+                    output_generation,
+                    permit_id,
+                    connection_epoch = self.store_grant.connection_epoch,
+                    content_grant_epoch = self.store_grant.content_grant_epoch,
                     transaction = transaction.raw(),
                     now_msec,
                     "shell content candidate intake"
@@ -182,16 +212,6 @@ impl ShellComponentTransport {
                     )
                 }
                 _ => None,
-            };
-            let trace_record = match &record {
-                ShellContentRecord::CandidateBegin(value) => {
-                    ("begin", value.candidate_generation, value.output.id)
-                }
-                ShellContentRecord::CandidateChunk(value) => {
-                    ("chunk", value.candidate_generation, 0)
-                }
-                ShellContentRecord::CandidateEnd(value) => ("end", value.candidate_generation, 0),
-                _ => unreachable!("candidate record was selected above"),
             };
             let (outcome, reported) = {
                 let (resources, candidates) = epochs
@@ -219,10 +239,9 @@ impl ShellComponentTransport {
                 };
                 (outcome, candidates.pending_event_count() > events_before)
             };
-            if std::env::var_os("SOPHIA_SHELL_CONTENT_TRACE").is_some()
-                && let Err(error) = &outcome
+            if let Err(error) = &outcome
+                && let Some((stage, generation, output, output_generation, permit_id)) = trace
             {
-                let (stage, generation, output) = trace_record;
                 tracing::info!(
                     target: "sophia_shell_content_trace",
                     schema = 1,
@@ -230,6 +249,12 @@ impl ShellComponentTransport {
                     stage,
                     candidate_generation = generation,
                     output,
+                    output_generation,
+                    permit_id,
+                    connection_epoch = self.store_grant.connection_epoch,
+                    content_grant_epoch = self.store_grant.content_grant_epoch,
+                    transaction = transaction.raw(),
+                    now_msec,
                     ?error,
                     reported,
                     "shell content candidate rejected"

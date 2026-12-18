@@ -1,8 +1,5 @@
-//! Regression for t252 fix A (base content) on the file wire: split into its
-//! own file (rather than grown into shell_file_transport.rs) to stay under
-//! the source-layout debt ledger's line ceiling. Reuses the exact
-//! transport/negotiate fixtures shell_file_transport.rs defines for its own
-//! base-content suite; only the wire encoding matters here, not the profile.
+//! Candidate intake on the file wire. Wrong or expired permits fail service
+//! before a candidate outcome exists. Stale generations get one rejection.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -112,10 +109,144 @@ fn trivial_candidate(
     }
 }
 
+const PERMIT: u64 = 7;
+
+#[test]
+fn wrong_permit_fails_intake_before_expiry() {
+    assert_eq!(
+        intake(PERMIT + 1, 1),
+        Err(ShellTransportError::ContentCandidate(
+            ContentCandidateError::Stale
+        ))
+    );
+}
+
+#[test]
+fn matching_permit_expires_at_the_owner_deadline() {
+    let ttl = u64::from(limits(1).permit_timeout_ms);
+    assert_eq!(intake(PERMIT, ttl - 1), Ok(()));
+    assert_eq!(
+        intake(PERMIT, ttl),
+        Err(ShellTransportError::ContentCandidate(
+            ContentCandidateError::Stale
+        ))
+    );
+}
+
+fn intake(permit_id: u64, age: u64) -> Result<(), ShellTransportError> {
+    let mut registry = ContentEpochRegistry::new(64 * MIB).unwrap();
+    let (mut transport, directory) = transport();
+    let expected = limits(1);
+    transport
+        .reserve_content(&mut registry, expected.clone())
+        .unwrap();
+    let socket = transport.socket_path().to_owned();
+    let grant = expected.grant;
+    let output = ContentOutputId {
+        id: 2,
+        generation: 1,
+    };
+    let (submitted, ready) = std::sync::mpsc::channel();
+    let (release, done) = std::sync::mpsc::channel();
+    let peer = std::thread::spawn(move || {
+        let mut peer = Peer::connect(&socket);
+        peer.setup();
+        let offer = encode_shell_file_negotiate(candidate(ShellFileKind::Negotiate, 1, 1), hello())
+            .unwrap();
+        peer.submit_acknowledged(&offer, 1);
+        let negotiated = peer.next_event();
+        decode_shell_file_negotiated(&negotiated).unwrap();
+        peer.ack(&negotiated);
+
+        let demand = encode_shell_file_transaction(
+            candidate(ShellFileKind::FrameDemand, 1, 2),
+            &ShellFileTransactionRecord {
+                transaction: TransactionId::from_raw(9),
+                record: ShellContentRecord::FrameDemand(ContentFrameDemand {
+                    grant,
+                    output,
+                    allocation: ContentAllocationId::default(),
+                    demand_id: 1,
+                    reason: 1,
+                }),
+            },
+        )
+        .unwrap();
+        peer.submit_acknowledged(&demand, 2);
+        let event = peer.next_event();
+        let value = decode_shell_file_transaction(&event, ShellFileKind::FramePermit).unwrap();
+        let ShellContentRecord::FramePermit(permit) = value.record else {
+            panic!("frame permit");
+        };
+        assert_eq!(
+            (permit.state, permit.permit_id, permit.ttl_ms),
+            (1, PERMIT, expected.permit_timeout_ms)
+        );
+        peer.ack(&event);
+
+        let bytes = encode_shell_file_candidate(
+            candidate(ShellFileKind::Candidate, 1, 3),
+            &ShellFileCandidate {
+                transaction: TransactionId::from_raw(20),
+                candidate: trivial_candidate(1, grant, output, permit_id),
+            },
+        )
+        .unwrap();
+        peer.submit_acknowledged(&bytes, 3);
+        submitted.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(3)).unwrap();
+    });
+    negotiate(&mut transport, &mut registry, 1, granted(), &peer)
+        .unwrap()
+        .expect("negotiated");
+    let start = Instant::now();
+    while transport.next_content_demand(&registry).is_none() {
+        transport
+            .service_content_demands(&mut registry, &[output], &[])
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(3));
+        std::thread::yield_now();
+    }
+    let issued = 10;
+    transport
+        .grant_content_demand(
+            &mut registry,
+            TransactionId::from_raw(15),
+            output,
+            PERMIT,
+            issued,
+        )
+        .unwrap();
+    // Finish file custody before advancing owner time. Otherwise a timeout
+    // notice can precede Submitted on the peer's event stream.
+    while ready.try_recv().is_err() {
+        transport.poll_io(&mut registry).unwrap();
+        assert!(!peer.is_finished() && start.elapsed() < Duration::from_secs(3));
+        std::thread::yield_now();
+    }
+    let context = ContentCandidateContext {
+        output,
+        facts_generation: 1,
+        interaction_generation: 1,
+        allocations: &[],
+    };
+    let now = issued + age;
+    let result = transport.service_content_candidates(&mut registry, &[context], now);
+    if let Ok(count) = result {
+        assert_eq!(count, 3);
+        transport
+            .begin_content_submission(&mut registry, output, 1, now)
+            .unwrap();
+    }
+    release.send(()).unwrap();
+    peer.join().unwrap();
+    transport.disconnect(&mut registry).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+    result.map(drop)
+}
+
 // Regression for t252 fix A (base content): a Begin rejected with an
-// outcome -- here, a stale candidate_generation, never the permit-existence
-// check `a_candidate_without_its_permit_is_rejected_through_its_outcome` in
-// shell_file_transport.rs already covers -- must be the candidate's only
+// outcome for a stale candidate_generation must be the candidate's only
 // outcome, discarding its exploded Chunk/End rather than letting them reach
 // the store as if a fresh candidate had begun, and the service call must
 // keep returning `Ok`.

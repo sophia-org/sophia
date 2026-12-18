@@ -10,11 +10,10 @@ tags: [investigation, session, shell, lifecycle]
 ## Current resumption
 
 [An expired permit reproduced run 06's failure sequence](#startup-permit-expiry-december-18).
-The historical cause remains unconfirmed. On recurrence capture permit
-issue and intake times on the same owner clock, including output, grant
-and permit IDs. Match `candidate_stale` and `panel_feedback` to the
-rejected record before changing the contract under t262. Keep the
-strict startup check and physical multi-monitor acceptance open.
+The historical cause remains unconfirmed. Use the [permit trace](#permit-trace-december-18)
+on the next diagnostic boot. Match `candidate_stale` and `panel_feedback`
+to the rejected record before changing the contract under t262. Keep
+the strict startup check and physical multi-monitor acceptance open.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
@@ -81,6 +80,36 @@ keep the strict startup check. If the panel restarts, match
 investigating the failing operation. [Run 06 accounted for the retained
 images](#initial-panel-feedback-december-17). Physical multi-monitor
 acceptance remains open.
+
+## Permit trace, December 18
+
+Set `SOPHIA_SHELL_CONTENT_TRACE=1` for the Session under test and
+capture the `sophia_shell_content_trace` target at info level. The
+Session needs an output sink that retains these lines. This trace
+adds work during startup. Leave it off for timing comparisons.
+
+Match an issued permit to a Begin using `connection_epoch`,
+`content_grant_epoch`, `output`, `output_generation` and `permit_id`.
+Compare the two `now_msec` samples from the owner clock. An age at
+or above the issued `ttl_ms` reaches the deadline. A wrong permit
+ID also gives `Stale` with `reported=false`. Check the identities
+before attributing a refusal to expiry. A stale candidate generation
+on a valid permit instead gets an outcome with `reported=true`.
+
+The [file transport tests](../../../crates/sophia-runtime/tests/shell_content_candidate_discard_files.rs)
+finish submission before advancing owner time. The previous wrong-ID
+test advanced time on every poll, so expiry could mask the mismatch.
+The new tests keep time fixed during polling. They admit the matching
+ID at age 249 ms, refuse it at 250 ms and refuse a different ID at
+1 ms. Both tests passed 50 consecutive runs.
+
+The revision 13 two-output fixture below also matched permit 4 on
+output 2 at ages 249, 250 and 381 ms. Only the last two logged
+`Stale` with `reported=false`. An isolated file transport run with
+tracing disabled emitted no content trace. On crunch see
+`~/.local/state/t331/t100-permit-zoJ4jhit/` for `open`, `quiet`,
+`wire-on`, `joins` and `EVIDENCE.SHA256SUMS`. These checks do not
+change permit lifetime, either SDK or the refusal policy.
 
 ## Startup permit expiry, December 18
 
