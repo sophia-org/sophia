@@ -529,7 +529,10 @@ fn component_scheduler_skips_unready_role_and_bounds_retries() {
     .unwrap();
     let now = Instant::now();
     assert_eq!(owner.start_next(now, |_| true).unwrap(), None);
-    assert_eq!(owner.connected_roles(), [None, None, None]);
+    assert_eq!(
+        owner.connected_roles(),
+        [None; sophia_config::MAX_SHELL_COMPONENTS]
+    );
     owner.set_presentation_available(true).unwrap();
     assert!(
         owner

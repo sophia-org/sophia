@@ -78,6 +78,7 @@ pub(super) fn role_bounds(profile: Option<ContentStoreProfile>) -> (&'static str
         Some(ContentStoreProfile::PersistentCatalog) => {
             ("dock", journal_bounds(ALLOCATION_RESULT_RECORD_BYTES))
         }
+        Some(ContentStoreProfile::Edge) => ("edge", journal_bounds(ALLOCATION_RESULT_RECORD_BYTES)),
         _ => ("bar", journal_bounds(ALLOCATION_RESULT_RECORD_BYTES)),
     }
 }

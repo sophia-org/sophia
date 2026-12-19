@@ -175,6 +175,7 @@ impl FileWire {
         // `FileWire` must already know to treat them as forgettable.
         let mut pending_forgettable = vec![pipeline.clunk(api_fid)?];
         let (connection_epoch, role) = crate::parse_files_api(&api_line)?;
+        options.validate_role(role)?;
         let descriptor = role == "descriptor";
 
         let events_fid = open_fixed(&mut pipeline, root, b"events", O_RDONLY, deadline)?;
@@ -300,20 +301,8 @@ impl FileWire {
             Err(refused) => return Err(ShellClientError::AdmissionRefused(refused)),
         };
         let welcome = negotiated.welcome;
-        if welcome.selected_revision < options.minimum_revision
-            || welcome.selected_revision > options.maximum_revision
-        {
-            return Err(ShellClientError::UnsupportedRevision);
-        }
-        if welcome.capabilities & options.required_capabilities != options.required_capabilities {
-            return Err(ShellClientError::MissingCapability);
-        }
-        super::frames::validate_negotiated(options, &negotiated)?;
-        if descriptor {
-            super::descriptor::validate_negotiated(options, &negotiated)?;
-        }
         let native_launcher = role == "launcher";
-        super::native_launcher::validate_negotiated(native_launcher, options, &negotiated)?;
+        options.validate_welcome(descriptor, native_launcher, &negotiated)?;
 
         let mut inbox = VecDeque::new();
         if negotiated.limits_published {

@@ -443,6 +443,50 @@ static void dock(void)
     }
     phase("one-admission");
 }
+/* The edge provider (t109): one persistent role-1 allocation on the top edge
+ * (thickness 32, no margins), the ordinary Candidate with one invocation
+ * target, and the regular ActionAck. No catalog or launch admission. */
+static void edge(void)
+{
+    struct sophia_sf_record r, e;
+    struct sophia_sf_action_ack *ack;
+    allocate(0);
+    upload();
+    e = candidate(0, permit(1), 1, 0, 0);
+    memset(&r, 0, sizeof(r));
+    r.header.kind = SOPHIA_SF_CANDIDATE;
+    r.value.candidate = e.value.role_candidate.content;
+    r.value.candidate.targets[0].action_kind = 1;
+    submit(&r);
+    outcome(1, 1);
+    phase("present");
+    outcome(1, 2);
+    phase("action");
+    e = event(SOPHIA_SF_ACTION);
+    assert(e.value.action.kind == 1 && e.value.action.candidate_generation == 1 &&
+           e.value.action.allocation_id == 1 && e.value.action.target_id == 1 &&
+           e.value.action.action_id == 1);
+    memset(&r, 0, sizeof(r));
+    r.header.kind = SOPHIA_SF_ACTION_ACK;
+    ack = &r.value.action_ack;
+    ack->transaction = 900;
+    ack->grant_connection_epoch = e.value.action.grant_connection_epoch;
+    ack->grant_content_epoch = e.value.action.grant_content_epoch;
+    ack->output_id = e.value.action.output_id;
+    ack->output_generation = e.value.action.output_generation;
+    ack->candidate_generation = e.value.action.candidate_generation;
+    ack->presentation_epoch = e.value.action.presentation_epoch;
+    ack->interaction_generation = e.value.action.interaction_generation;
+    ack->allocation_id = e.value.action.allocation_id;
+    ack->allocation_generation = e.value.action.allocation_generation;
+    ack->target_id = e.value.action.target_id;
+    ack->target_generation = e.value.action.target_generation;
+    ack->action_id = e.value.action.action_id;
+    ack->event_id = e.value.action.event_id;
+    ack->disposition = 1;
+    submit(&r);
+    phase("action-acked");
+}
 static void insufficient_storage(void)
 {
     struct sophia_sf_record publication;
@@ -484,7 +528,9 @@ int main(int argc, char **argv)
     assert(argc == 3 && memory && objects);
     root = argv[1];
     fixture = argv[2];
-    profile = !strcmp(fixture, "launcher") ? SOPHIA_SF_LAUNCHER : SOPHIA_SF_DOCK;
+    profile = !strcmp(fixture, "launcher") ? SOPHIA_SF_LAUNCHER
+              : !strcmp(fixture, "edge")   ? SOPHIA_SF_EDGE
+                                           : SOPHIA_SF_DOCK;
     assert(getchar() == 'G');
     assert(!clock_gettime(CLOCK_MONOTONIC, &started));
     phase("start");
@@ -498,7 +544,9 @@ int main(int argc, char **argv)
     fd = connect_path(endpoint);
     assert(!sophia_9p_init(&wire, fd, 4096, 8, 32, memory, bytes));
     offer.minimum_revision = offer.maximum_revision = SOPHIA_SF_REVISION_OWNED_RING;
-    offer.required_capabilities = profile == SOPHIA_SF_LAUNCHER ? 0x89a0 : 0x91a2;
+    offer.required_capabilities = profile == SOPHIA_SF_LAUNCHER ? 0x89a0
+                                  : profile == SOPHIA_SF_EDGE   ? SOPHIA_SF_EDGE_CAPABILITIES
+                                                                : 0x91a2;
     assert(!sophia_9p_version(&wire, &request)); auth_reply(&wire, request, 101);
     assert(!sophia_9p_auth(&wire, "", "", &request, &afid)); auth_reply(&wire, request, 103);
     assert(!sophia_9p_attach_with_afid(&wire, afid, "", "", &request, &attached_root)); auth_reply(&wire, request, 105);
@@ -516,7 +564,9 @@ int main(int argc, char **argv)
     image_dir = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC); assert(image_dir >= 0);
     image_config.endpoint_dir = image_dir; image_config.formats = formats;
     image_config.formats_capacity = sizeof formats;
-    image_config.producer.bounds.max_resource_bytes = 4194304;
+    /* Edge's grant is 1 MiB; never ask the producer for more. */
+    image_config.producer.bounds.max_resource_bytes =
+        profile == SOPHIA_SF_EDGE ? 1048576 : 4194304;
     image_config.producer.bounds.max_width = image_config.producer.bounds.max_height = 8192;
     image_config.producer.bounds.max_outputs = 16; image_config.producer.bounds.transfer_slots = 4;
     image_config.producer.transfer_timeout_ms = 5000;
@@ -531,6 +581,8 @@ int main(int argc, char **argv)
         assert(((uint8_t *)objects)[1024] == 0xa5);
     } else if (profile == SOPHIA_SF_LAUNCHER)
         launcher();
+    else if (profile == SOPHIA_SF_EDGE)
+        edge();
     else
         dock();
     if (strcmp(fixture, "dock-small")) {

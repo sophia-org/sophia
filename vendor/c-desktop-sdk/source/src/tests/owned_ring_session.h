@@ -13,7 +13,8 @@ static void ring_start_revision(struct image_rig *t, enum sophia_sf_profile prof
     config.profile = profile;
     config.offer.minimum_revision = config.offer.maximum_revision = revision;
     config.offer.required_capabilities =
-        RING | (profile == SOPHIA_SF_LAUNCHER ? UINT64_C(0x9a0) : CONTENT);
+        profile == SOPHIA_SF_EDGE ? SOPHIA_SF_EDGE_CAPABILITIES
+        : RING | (profile == SOPHIA_SF_LAUNCHER ? UINT64_C(0x9a0) : CONTENT);
     if (revision == 13) config.offer.required_capabilities |= (UINT64_C(1) << 18);
     memset(t, 0, sizeof(*t));
     listen_dir(t);
@@ -21,6 +22,8 @@ static void ring_start_revision(struct image_rig *t, enum sophia_sf_profile prof
     rig_start(&t->r, &config);
     if (profile == SOPHIA_SF_LAUNCHER)
         t->r.p.api_override = "sophia-shell-files version=1 role=launcher epoch=17 fd_transfer=none\n";
+    if (profile == SOPHIA_SF_EDGE)
+        t->r.p.api_override = "sophia-shell-files version=1 role=edge epoch=17 fd_transfer=none\n";
     t->welcome.selected_revision = revision;
     t->welcome.connection_epoch = PEER_EPOCH;
     t->welcome.capabilities = config.offer.required_capabilities;
@@ -673,6 +676,34 @@ static void ring_native_adoption(void)
     ring_close(&t, fd);
 }
 
+/* The edge provider uses the same owned CPU ring as the bar, but never the
+ * bar's control ring. */
+static void ring_edge_role(void)
+{
+    struct image_rig t;
+    struct sophia_ss_ring_image m = ring_image(41, 16, 16);
+    uint16_t kinds[4];
+    uint64_t offer;
+    int fd;
+    ring_start_role(&t, SOPHIA_SF_EDGE, 1, 0);
+    fd = ring_ready(&t);
+    assert(sophia_ss_welcome(&t.r.s)->capabilities == SOPHIA_SF_EDGE_CAPABILITIES);
+    memset(sophia_ss_image_ring_pixels(&t.img, 0), 0x40, 16 * 16 * 4);
+    assert(sophia_ss_image_ring_offer(&t.img, 0, &m, t.r.now, &offer) == SOPHIA_IPR_OK);
+    ring_steps(&t, 4);
+    peer_status(&t.r.p, offer, 41, 2, 0);
+    ring_steps(&t, 4);
+    assert(app_events(&t, kinds, 4) == 1 && kinds[0] == SOPHIA_SF_RESOURCE_STATUS);
+    ring_event(&t.r.p, SOPHIA_OR_SLOT_RELEASED, offer, 0, 2, 41, 0, 0);
+    ring_steps(&t, 4);
+    assert(ring_info(&t, offer).state == SOPHIA_SS_SLOT_RELEASED);
+    assert(sophia_ss_image_ring_forget(&t.img, offer) == SOPHIA_IPR_OK);
+    ring_steps(&t, 10);
+    assert(!sophia_ss_image_uses_control_ring(&t.img) && !t.r.p.control_clunks);
+    ack_all(&t);
+    ring_close(&t, fd);
+}
+
 static void owned_ring_session(void)
 {
     ring_open_refused();
@@ -684,4 +715,5 @@ static void owned_ring_session(void)
     ring_settlement_barrier();
     ring_refused_and_lost();
     ring_native_adoption();
+    ring_edge_role();
 }

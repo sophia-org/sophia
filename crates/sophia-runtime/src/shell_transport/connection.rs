@@ -28,6 +28,13 @@ impl ShellTransportConnection<'_> {
         self.state.supports_persistent_catalog(self.content_epochs)
     }
 
+    pub fn is_edge_provider(&self) -> bool {
+        self.state
+            .content_grant()
+            .and_then(|grant| self.content_epochs.profile(grant))
+            == Some(crate::ContentStoreProfile::Edge)
+    }
+
     /// Where a combined job's candidate stands, read from existing state
     /// only (G3-5c C4); `None` when the binding's grant has no active store.
     /// Absence is never death: see `frame_candidate_state`.

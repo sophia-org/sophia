@@ -2,16 +2,6 @@
 use super::*;
 use metadata_shell::component_session::ShellComponentSession;
 
-/// The retained token for a component's role, as reduction admits it.
-fn role_token(role: sophia_config::ShellComponentRole) -> &'static str {
-    match role {
-        sophia_config::ShellComponentRole::Descriptor => "descriptor",
-        sophia_config::ShellComponentRole::Bar => "bar",
-        sophia_config::ShellComponentRole::Dock => "dock",
-        sophia_config::ShellComponentRole::ApplicationLauncher => "application_launcher",
-    }
-}
-
 /// One record per component refused by a direct-grant refusal, in declared
 /// order. A denied component asked for no grant and is never refused here.
 ///
@@ -32,7 +22,7 @@ pub(super) fn refusal_records(
         .map(|(slot, entry)| {
             format!(
                 "sophia_shell_component schema=1 status=start_refused cause={cause} slot={slot} role={} gpu_mode=direct",
-                role_token(entry.role),
+                entry.role.record_name(),
             )
         })
         .collect()

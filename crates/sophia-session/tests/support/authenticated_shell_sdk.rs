@@ -24,6 +24,7 @@ fn exercise(rust: bool) {
         ("bar", ShellComponentRole::Bar, 4),
         ("launcher", ShellComponentRole::ApplicationLauncher, 6),
         ("dock", ShellComponentRole::Dock, 5),
+        ("edge", ShellComponentRole::Edge, 8),
     ] {
         let mut auth = factotum::Fixture::new();
         let directory =

@@ -34,7 +34,7 @@ pub(in crate::live_session) fn prepare_on(
     let layer = if transport.supports_native_launcher() {
         LiveShellContentLayer::Launcher
     } else {
-        LiveShellContentLayer::Shell
+        persistent_layer(transport)
     };
     fixture.admit(frame, layer).unwrap();
     let grant = transport.content_grant().unwrap();

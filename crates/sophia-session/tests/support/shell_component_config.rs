@@ -86,6 +86,7 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
     };
     let catalog = r#"application-catalog "installed";"#;
     let input = "content-input #true;";
+    let edge = r#"shell-component "strip" "edge" { executable "/absent/strip"; reservation "right" 32; };"#;
     let valid = source(&format!("{bar} {launcher}"), "panel 32;", input, catalog);
     let args = vec![
         format!("--config={}", core.display()),
@@ -103,6 +104,7 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
         &valid,
         &source(bar, "panel 32;", "", ""),
         &source(launcher, "", input, catalog),
+        &source(edge, "", input, ""),
     ] {
         let config = parse(text, &args).unwrap();
         assert!(config.shell_process.is_none());
@@ -111,6 +113,10 @@ fn component_selection_validates_roles_without_legacy_fallback_or_execution() {
         assert!(!config.shell_dropped);
     }
     for (text, expected) in [
+        (
+            source(edge, "", "", ""),
+            "edge providers require content-input",
+        ),
         (
             source(launcher, "", "", catalog),
             "catalog shell components require",

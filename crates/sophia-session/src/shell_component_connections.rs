@@ -17,8 +17,10 @@ const MIB: u64 = 1024 * 1024;
 #[cfg(feature = "experimental-shell-capture")]
 mod capture;
 mod fd_readiness;
+mod limits;
 pub(crate) use fd_readiness::ComponentFdReadiness;
 use fd_readiness::FdRole;
+use limits::{record_reconnect_budget, role_limits};
 pub(crate) mod images;
 pub(crate) use images::content_now_msec;
 mod tests;
@@ -368,6 +370,7 @@ impl ShellComponentConnections {
         &mut self,
         slot: usize,
     ) -> Result<ComponentConnectionKey, ComponentConnectionError> {
+        let four = self.connections.len() == 4;
         let connection = self
             .connections
             .get_mut(slot)
@@ -398,12 +401,13 @@ impl ShellComponentConnections {
             }
             ShellComponentRole::Bar => ContentStoreProfile::Legacy,
             ShellComponentRole::Dock => ContentStoreProfile::PersistentCatalog,
+            ShellComponentRole::Edge => ContentStoreProfile::Edge,
             ShellComponentRole::ApplicationLauncher => ContentStoreProfile::NativeLauncher,
         };
         // add() enforces unique roles and locks the role set before the first
         // attempt. Thus this immutable nominal envelope has exactly one profile
         // owner, including every retained predecessor of a reduced successor.
-        let nominal = role_limits(grant, self.connections_have_dock);
+        let nominal = role_limits(grant, connection.role, self.connections_have_dock, four);
         self.epochs.collect();
         let budget = self.epochs.reconnect_budget(profile);
         let allowance = content_reconnect_allowance(&nominal, budget)?;
@@ -912,87 +916,4 @@ impl ShellComponentConnections {
         }
         Ok(())
     }
-}
-
-fn role_limits(grant: ContentGrant, has_dock: bool) -> ContentLimits {
-    let mut limits = ContentLimits::prototype(grant);
-    // Leave source storage outside resource envelopes within the same 64 MiB.
-    // Three 17 MiB roles plus three full-size single-slot rings fit, including
-    // headers. The extra retiring MiB permits small retained reconnects.
-    limits.max_staging_bytes = 4 * MIB;
-    if has_dock {
-        limits.max_resident_bytes = 8 * MIB;
-        limits.max_retiring_bytes = 5 * MIB;
-    } else {
-        limits.max_resident_bytes = 12 * MIB;
-        limits.max_retiring_bytes = 8 * MIB;
-    }
-    limits
-}
-
-fn record_reconnect_budget(
-    slot: usize,
-    role: ShellComponentRole,
-    nominal: &ContentLimits,
-    budget: ContentReconnectBudget,
-    allowance: ContentReconnectAllowance,
-    granted: Option<&ContentLimits>,
-) {
-    let status = if granted.is_some() {
-        "admitted_reduced"
-    } else {
-        "admission_refused"
-    };
-    let role = match role {
-        ShellComponentRole::Descriptor => "descriptor",
-        ShellComponentRole::Bar => "bar",
-        ShellComponentRole::ApplicationLauncher => "application_launcher",
-        ShellComponentRole::Dock => "dock",
-    };
-    let nominal_bytes =
-        nominal.max_staging_bytes + nominal.max_resident_bytes + nominal.max_retiring_bytes;
-    let ContentReconnectAllowance {
-        available_bytes,
-        available_backing_bytes,
-        required_bytes,
-        required_backing_bytes,
-    } = allowance;
-    let constraint =
-        if available_bytes < required_bytes || available_backing_bytes < required_backing_bytes {
-            "bytes"
-        } else if granted.is_none()
-            && (budget.active_epochs >= MAX_SHELL_COMPONENTS
-                || budget.active_epochs + budget.retired_epochs
-                    >= ContentEpochRegistry::MAX_RETAINED_EPOCHS)
-        {
-            "epochs"
-        } else if granted.is_none() {
-            "reservation"
-        } else {
-            "bytes"
-        };
-    let (staging_bytes, resident_bytes, retiring_bytes) = granted.map_or((0, 0, 0), |limits| {
-        (
-            limits.max_staging_bytes,
-            limits.max_resident_bytes,
-            limits.max_retiring_bytes,
-        )
-    });
-    // Emit typed host accounting before the process owner reduces errors to
-    // text. One record per actual attempt, paced by the existing retry owner.
-    crate::session_eprintln!(
-        "sophia_shell_component schema=1 status={status} cause=content_budget budget_constraint={constraint} slot={slot} role={role} connection_epoch={} content_grant_epoch={} source_capacity_bytes={} backing_capacity_bytes={} nominal_bytes={nominal_bytes} own_retired_bytes={} own_retired_epochs={} reserved_bytes={} reserved_backing_bytes={} available_bytes={available_bytes} available_backing_bytes={available_backing_bytes} required_bytes={required_bytes} required_backing_bytes={required_backing_bytes} active_epochs={} retired_epochs={} active_capacity={} epoch_capacity={} staging_bytes={staging_bytes} resident_bytes={resident_bytes} retiring_bytes={retiring_bytes}",
-        nominal.grant.connection_epoch,
-        nominal.grant.content_grant_epoch,
-        budget.capacity_bytes,
-        budget.capacity_backing_bytes,
-        budget.own_retired_bytes,
-        budget.own_retired_epochs,
-        budget.reserved_bytes,
-        budget.reserved_backing_bytes,
-        budget.active_epochs,
-        budget.retired_epochs,
-        MAX_SHELL_COMPONENTS,
-        ContentEpochRegistry::MAX_RETAINED_EPOCHS,
-    );
 }

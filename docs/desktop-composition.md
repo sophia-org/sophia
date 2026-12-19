@@ -133,11 +133,12 @@ Quickshell supplies an X11 panel; Narthex supplies native features such as the
 switcher and shortcut helper. Keep `shell { enabled #true; }` for the native
 shell and list the panel in `session.startup`.
 
-Sophia supports either a sole descriptor component or independent bar,
-application-launcher and dock selections, bounded to three components. There
-is no first-client-wins selection, and an X11 panel does not become a native
-component by appearing in the startup list. Additional component roles are not
-currently admitted by this configuration. The descriptor role requires 9P.
+Sophia supports either a sole descriptor component or one each of the
+independently selected bar, application launcher, dock and
+[edge provider](configuration.md#independent-shell-components). Session
+fixes the roles before launch. Selecting the edge provider requires explicit
+reservations for all persistent components. An X11 panel in the startup
+list remains an X11 client. All native roles use 9P.
 
 The [native component proposal](notes/concepts/k2d9l42p-native-shell-components-compose-through-explicit-scoped-grants.md)
 and [candidate sequence t104–t108](notes/plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md)

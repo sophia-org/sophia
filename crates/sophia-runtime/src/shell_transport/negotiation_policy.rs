@@ -12,6 +12,19 @@ impl ShellComponentTransport {
         const SEALED: u64 = 1 << 13;
         const DMA: u64 = 1 << 14;
         const OWNED: u64 = crate::owned_ring_protocol::CAPABILITY;
+        if epochs.profile(self.store_grant) == Some(crate::ContentStoreProfile::Edge) {
+            let revision = crate::owned_ring_protocol::REVISION;
+            if (hello.minimum_revision, hello.maximum_revision) != (revision, revision) {
+                return Err(ShellTransportError::UnsupportedRevision);
+            }
+            let required = OWNED
+                | sophia_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION
+                | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
+                | sophia_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT;
+            if hello.required_capabilities != required {
+                return Err(ShellTransportError::MissingCapability);
+            }
+        }
         if hello.required_capabilities
             & sophia_protocol::shell_files::SHELL_FRAME_TERMINAL_ONLY_CAPABILITY
             != 0
@@ -206,11 +219,13 @@ impl ShellComponentTransport {
         {
             return Err(ShellTransportError::UnsupportedRevision);
         }
-        if hello.required_capabilities & SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER == 0 {
+        let edge = epochs.profile(self.store_grant) == Some(crate::ContentStoreProfile::Edge);
+        if !edge && hello.required_capabilities & SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER == 0 {
             return Err(ShellTransportError::MissingCapability);
         }
         let revision = hello.maximum_revision.min(maximum_revision);
-        let capabilities = SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER
+        let capabilities = (hello.required_capabilities
+            & SOPHIA_SHELL_CAPABILITY_DESCRIPTOR_SWITCHER)
             | sophia_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION
             | if descriptor && revision >= 2 {
                 hello.required_capabilities & sophia_protocol::SOPHIA_SHELL_CAPABILITY_TAB_GROUPS

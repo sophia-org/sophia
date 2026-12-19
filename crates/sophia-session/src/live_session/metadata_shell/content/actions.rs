@@ -44,6 +44,7 @@ struct PendingAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ActionAuthority {
+    Discrete,
     Indicator,
     Native(sophia_protocol::NativeLauncherBinding),
     Catalog(u64),
@@ -116,14 +117,12 @@ impl ContentActionLedger {
         transaction: TransactionId,
         transport: &mut ShellTransportConnection<'_>,
     ) -> Result<Option<u64>, ShellTransportError> {
-        self.issue_bound(
-            target,
-            now_msec,
-            limits,
-            transaction,
-            transport,
-            ActionAuthority::Indicator,
-        )
+        let authority = if transport.is_edge_provider() {
+            ActionAuthority::Discrete
+        } else {
+            ActionAuthority::Indicator
+        };
+        self.issue_bound(target, now_msec, limits, transaction, transport, authority)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -471,7 +470,10 @@ impl ContentActionLedger {
             if pending.ack == AckState::Awaiting {
                 return true;
             }
-            now_msec < pending.deadline_msec && pending.activation == ActivationState::Awaiting
+            // An edge action has no linked WM effect to wait for after its exact ACK.
+            pending.authority != ActionAuthority::Discrete
+                && now_msec < pending.deadline_msec
+                && pending.activation == ActivationState::Awaiting
         });
     }
 }

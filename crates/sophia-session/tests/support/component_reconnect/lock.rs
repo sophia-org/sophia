@@ -156,19 +156,7 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
     let mut queue = std::collections::VecDeque::new();
     let mut next = 100;
     for (action, expected) in [(old, Stale), (fresh, Accepted)] {
-        let ack = ContentActionAck {
-            grant: action.grant,
-            output: action.output,
-            candidate_generation: action.candidate_generation,
-            presentation_epoch: action.presentation_epoch,
-            interaction_generation: action.interaction_generation,
-            allocation: action.allocation,
-            target_id: action.target_id,
-            target_generation: action.target_generation,
-            action_id: action.action_id,
-            event_id: action.event_id,
-            disposition: 1,
-        };
+        let ack = wire::consumed(&action);
         let publication = Harness::publication();
         let activation = ShellIndicatorActivation {
             connection_epoch: key.grant.connection_epoch,

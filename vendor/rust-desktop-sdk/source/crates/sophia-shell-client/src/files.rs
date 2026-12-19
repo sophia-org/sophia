@@ -32,7 +32,7 @@ use sophia_shell_protocol::{
 
 use crate::custody::Custody;
 use crate::wire::Outbound;
-use crate::{ShellClientError, client_record};
+use crate::{ShellClientError, ShellClientOptions, client_record};
 
 mod batch;
 mod budget;
@@ -49,6 +49,51 @@ mod opening;
 mod submission;
 
 use opening::Opening;
+
+impl ShellClientOptions {
+    fn validate_role(&self, role: &str) -> Result<(), ShellClientError> {
+        let edge = Self::edge(self.handshake_timeout);
+        if role == "edge" {
+            if self.required_capabilities != edge.required_capabilities {
+                return Err(ShellClientError::MissingCapability);
+            }
+            if *self != edge {
+                return Err(ShellClientError::UnsupportedRevision);
+            }
+        } else if self.required_capabilities == edge.required_capabilities {
+            return Err(ShellClientError::MissingCapability);
+        }
+        Ok(())
+    }
+
+    fn validate_welcome(
+        &self,
+        descriptor: bool,
+        native: bool,
+        negotiated: &ShellFileNegotiated,
+    ) -> Result<(), ShellClientError> {
+        let welcome = &negotiated.welcome;
+        if !(self.minimum_revision..=self.maximum_revision).contains(&welcome.selected_revision) {
+            return Err(ShellClientError::UnsupportedRevision);
+        }
+        if welcome.capabilities & self.required_capabilities != self.required_capabilities {
+            return Err(ShellClientError::MissingCapability);
+        }
+        if *self == Self::edge(self.handshake_timeout) {
+            if welcome.capabilities != self.required_capabilities {
+                return Err(ShellClientError::MissingCapability);
+            }
+            if !negotiated.limits_published {
+                return Err(ShellClientError::Protocol("edge requires Limits"));
+            }
+        }
+        frames::validate_negotiated(self, negotiated)?;
+        if descriptor {
+            descriptor::validate_negotiated(self, negotiated)?;
+        }
+        native_launcher::validate_negotiated(native, self, negotiated)
+    }
+}
 
 const O_RDONLY: u32 = 0;
 const O_WRONLY: u32 = 1;
@@ -443,6 +488,11 @@ impl FileWire {
     }
 
     fn encode_unit(&mut self, outbound: Outbound) -> Result<Vec<Vec<u8>>, ShellClientError> {
+        if self.capabilities == ShellClientOptions::EDGE_CAPABILITIES
+            && !matches!(outbound, Outbound::Content(..) | Outbound::ContentGroup(..))
+        {
+            return Err(ShellClientError::MissingCapability);
+        }
         if self.descriptor
             && (matches!(
                 &outbound,

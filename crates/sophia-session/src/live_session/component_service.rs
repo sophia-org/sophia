@@ -190,14 +190,7 @@ pub(super) fn service_components(
                                 welcome.capabilities & sophia_protocol::shell_files::SHELL_FRAME_LEAN_CAPABILITY != 0,
                             );
                         }
-                        let role = match role {
-                            sophia_config::ShellComponentRole::Descriptor => "descriptor",
-                            sophia_config::ShellComponentRole::Bar => "bar",
-                            sophia_config::ShellComponentRole::Dock => "dock",
-                            sophia_config::ShellComponentRole::ApplicationLauncher => {
-                                "application_launcher"
-                            }
-                        };
+                        let role = role.record_name();
                         crate::session_println!(
                             "sophia_shell_component schema=1 status=negotiated slot={} role={} connection_epoch={} content_grant_epoch={} revision={} gpu_mode={} gpu_grant_epoch={} device_major={} device_minor={}",
                             key.slot,
@@ -262,7 +255,10 @@ pub(super) fn service_components(
     if let Err(error) = components.start_next(Instant::now(), |role| {
         // A covered desktop cannot present a replacement. Keep servicing and reaping existing roles.
         presentation == ComponentPresentation::Active
-            && (role == sophia_config::ShellComponentRole::Bar || catalog.ready())
+            && (matches!(
+                role,
+                sophia_config::ShellComponentRole::Bar | sophia_config::ShellComponentRole::Edge
+            ) || catalog.ready())
     }) {
         // `slot` is already an approved field for this record; without it a
         // retained start failure reduces to schema and status alone and cannot
@@ -456,13 +452,16 @@ pub(super) fn service_components(
                          transport: &mut sophia_runtime::ShellTransportConnection<'_>,
                          #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                          row: &mut crate::shell_component_connections::combined_row::CombinedRow| {
-            let ShellComponentService::Bar(bar) = service else {
+            let (ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar)) = service else {
                 return Err(IndicatorServiceError::Poll(
-                    "bar service role mismatch".into(),
+                    "panel service role mismatch".into(),
                 ));
             };
+            let is_bar = role == sophia_config::ShellComponentRole::Bar;
             let content = (|| -> Result<(), Box<dyn std::error::Error>> {
-                bar.service_indicators(transport, publication.as_deref(), active_output)?;
+                if is_bar {
+                    bar.service_indicators(transport, publication.as_deref(), active_output)?;
+                }
                 let presented = runtime
                     .input_projections()
                     .iter()
@@ -495,7 +494,7 @@ pub(super) fn service_components(
                     feature = "native-session"
                 ))]
                 {
-                    let present = native.is_some();
+                    let present = is_bar && native.is_some();
                     bar.service_content_on(
                         transport,
                         runtime,
@@ -530,6 +529,9 @@ pub(super) fn service_components(
                 Ok(())
             })();
             content.map_err(IndicatorServiceError::Poll)?;
+            if !is_bar {
+                return Ok(());
+            }
             bar.service_indicator_activation(transport, |action, output| {
                 wm.as_mut()
                     .map_or(Ok(LiveIndicatorAdmissionResult::unavailable()), |wm| {
@@ -570,7 +572,7 @@ pub(super) fn service_components(
                 crate::combined_witness_check!(
                     exit,
                     "error:role_loop",
-                    components.fail_service_at(key, "bar", error.as_ref())
+                    components.fail_service_at(key, role.record_name(), error.as_ref())
                 )?;
             }
         }
@@ -712,7 +714,9 @@ pub(super) fn issue_component_activation(
         return Ok(None);
     };
     let result = components.with_service(key, |service, transport| match service {
-        ShellComponentService::Bar(bar) => bar.issue_activation(transport, target, runtime),
+        ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
+            bar.issue_activation(transport, target, runtime)
+        }
         ShellComponentService::Dock(dock) => dock.issue_activation(transport, target, runtime),
         ShellComponentService::Launcher { actions, .. } => {
             let transaction = catalog.mint_transaction()?;

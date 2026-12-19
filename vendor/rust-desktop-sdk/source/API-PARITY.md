@@ -1,5 +1,22 @@
 # C and Rust SDK API parity
 
+## Edge provider trial, 2026-12-19
+
+Use Rust `ShellClientOptions::edge(timeout)` or C `SOPHIA_SF_EDGE` with
+revision range 10–10 and `SOPHIA_SF_EDGE_CAPABILITIES` (0x8182). The launch
+claims are `shell` and `edge`. The caller hands the authenticated root to
+the existing shell session. Both clients require the edge role, exact
+capabilities and published limits. A refusal ends setup. Use the grant's
+limits to size the owned CPU ring and retain each slot until release.
+Connection loss never authorizes reuse under a new grant.
+
+Rust covers blocking and caller-driven setup in `file_wire_attached` and
+`file_wire_connecting`, including a wrong role, wider revision ranges,
+missing limits and changed capabilities. `shell_image_adapter` exercises
+the edge image channel. C uses `shell_edge_profile_test` and
+`shell_image_test`. The host enforces placement, grant isolation and action
+ownership. This profile adds no new records or focus authority.
+
 ## Clipboard revision 2, 2026-12-18
 
 See [portal parity](PORTAL-PARITY.md#negotiated-clipboard-2026-12-18)

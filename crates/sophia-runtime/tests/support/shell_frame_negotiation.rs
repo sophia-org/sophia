@@ -128,6 +128,63 @@ fn owned_ring_keeps_descriptor_families_scoped_to_the_descriptor_role() {
 }
 
 #[test]
+fn edge_grant_requires_its_exact_owned_ring_offer_and_input_permission() {
+    let policy = ShellContentAdmissionPolicy::Granted {
+        discrete_input: true,
+    };
+    const EDGE: u64 = 0x8182;
+    for profile in [
+        ContentStoreProfile::Legacy,
+        ContentStoreProfile::NativeLauncher,
+        ContentStoreProfile::PersistentCatalog,
+        ContentStoreProfile::Edge,
+    ] {
+        let mut owner = Owner::new(profile);
+        owner
+            .state
+            .begin_file_negotiation(&owner.epochs, 1, Duration::from_secs(2), policy)
+            .unwrap();
+        if profile != ContentStoreProfile::Edge {
+            assert!(owner.select(10, EDGE, policy).is_err());
+            continue;
+        }
+        for mask in [
+            EDGE ^ 2,
+            EDGE ^ 256,
+            EDGE | 1,
+            EDGE | 512,
+            EDGE | (1 << 14),
+            EDGE | SHELL_FRAME_CAPABILITY,
+        ] {
+            assert_eq!(
+                owner.select(10, mask, policy),
+                Err(ShellTransportError::MissingCapability)
+            );
+        }
+        for (minimum_revision, maximum_revision) in [(9, 10), (10, 13)] {
+            let offer = ShellV1ClientHello {
+                minimum_revision,
+                maximum_revision,
+                required_capabilities: EDGE,
+            };
+            assert_eq!(
+                owner
+                    .state
+                    .select_negotiation(&mut owner.epochs, 1, policy, offer),
+                Err(ShellTransportError::UnsupportedRevision)
+            );
+        }
+        assert!(owner.select(10, EDGE, GRANTED).is_err());
+        assert!(owner.state.content_grant.is_none());
+        let selected = owner.select(10, EDGE, policy).unwrap();
+        assert_eq!(
+            (selected.selected_revision, selected.capabilities),
+            (10, EDGE)
+        );
+    }
+}
+
+#[test]
 fn ordinary_owner_refuses_sft_even_in_an_sft_build() {
     let mut owner = Owner::new(ContentStoreProfile::Legacy);
     owner

@@ -146,6 +146,19 @@ pub(super) struct LiveContentSession {
     stage: ContentServiceStage,
 }
 
+fn persistent_layer(
+    transport: &ShellTransportConnection<'_>,
+) -> sophia_backend_live::LiveShellContentLayer {
+    use sophia_backend_live::LiveShellContentLayer;
+    if transport.is_edge_provider() {
+        LiveShellContentLayer::Edge
+    } else if transport.supports_persistent_catalog() {
+        LiveShellContentLayer::Dock
+    } else {
+        LiveShellContentLayer::Shell
+    }
+}
+
 impl LiveContentSession {
     pub(super) fn new(requested: bool, input_requested: bool, panel_limit: Option<u16>) -> Self {
         Self {
@@ -470,11 +483,7 @@ impl LiveContentSession {
                 output_bounds,
                 root,
                 bundle,
-                if catalog.is_some() {
-                    sophia_backend_live::LiveShellContentLayer::Dock
-                } else {
-                    sophia_backend_live::LiveShellContentLayer::Shell
-                },
+                persistent_layer(transport),
                 now,
             )?;
         }

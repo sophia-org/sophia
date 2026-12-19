@@ -499,6 +499,7 @@ impl Handshake {
                 }
                 if self.bytes.contains(&b'\n') {
                     let (epoch, role) = crate::parse_files_api(&self.bytes)?;
+                    self.options.validate_role(role)?;
                     self.epoch = epoch;
                     #[cfg(all(
                         target_os = "linux",
@@ -641,21 +642,8 @@ impl Handshake {
                     ));
                 }
                 let n = decode_shell_file_negotiated(record)?;
-                if n.welcome.selected_revision < self.options.minimum_revision
-                    || n.welcome.selected_revision > self.options.maximum_revision
-                {
-                    return Err(ShellClientError::UnsupportedRevision);
-                }
-                if n.welcome.capabilities & self.options.required_capabilities
-                    != self.options.required_capabilities
-                {
-                    return Err(ShellClientError::MissingCapability);
-                }
-                super::frames::validate_negotiated(&self.options, &n)?;
-                if self.descriptor {
-                    super::descriptor::validate_negotiated(&self.options, &n)?;
-                }
-                super::native_launcher::validate_negotiated(self.native, &self.options, &n)?;
+                self.options
+                    .validate_welcome(self.descriptor, self.native, &n)?;
                 self.negotiated = Some(n);
             }
             ShellFileKind::Refused => self.refusal = Some(decode_shell_file_refused(record)?),

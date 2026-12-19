@@ -6,7 +6,7 @@ use kdl::KdlNode;
 use crate::{DesktopProfileError, ShellGpuMode};
 
 /// Maximum independently selected component owners in one Session.
-pub const MAX_SHELL_COMPONENTS: usize = 3;
+pub const MAX_SHELL_COMPONENTS: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShellComponentRole {
@@ -15,6 +15,20 @@ pub enum ShellComponentRole {
     Bar,
     ApplicationLauncher,
     Dock,
+    /// One persistent CPU provider with discrete input on a reserved edge.
+    Edge,
+}
+
+impl ShellComponentRole {
+    pub const fn record_name(self) -> &'static str {
+        match self {
+            Self::Descriptor => "descriptor",
+            Self::Bar => "bar",
+            Self::ApplicationLauncher => "application_launcher",
+            Self::Dock => "dock",
+            Self::Edge => "edge",
+        }
+    }
 }
 
 /// Logical output edge reserved by an operator-selected persistent component.
@@ -116,6 +130,7 @@ pub(crate) fn parse(node: &KdlNode) -> Result<ShellComponentConfig, DesktopProfi
         Some("bar") => ShellComponentRole::Bar,
         Some("application-launcher") => ShellComponentRole::ApplicationLauncher,
         Some("dock") => ShellComponentRole::Dock,
+        Some("edge") => ShellComponentRole::Edge,
         Some("descriptor") => ShellComponentRole::Descriptor,
         _ => return Err(invalid("unsupported role")),
     };
@@ -246,9 +261,9 @@ pub fn validate_shell_component_reservations(
             ));
         }
     }
-    let dock = components
+    let explicit = components
         .iter()
-        .any(|c| c.role == ShellComponentRole::Dock);
+        .any(|c| matches!(c.role, ShellComponentRole::Dock | ShellComponentRole::Edge));
     let mut occupied = [false; 4];
     for component in components {
         if component.role == ShellComponentRole::ApplicationLauncher {
@@ -259,9 +274,12 @@ pub fn validate_shell_component_reservations(
             }
             continue;
         }
-        if dock && component.reservation.is_none() {
+        if component.role == ShellComponentRole::Edge && component.gpu != ShellGpuMode::Denied {
+            return Err(invalid("edge providers require CPU images"));
+        }
+        if explicit && component.reservation.is_none() {
             return Err(invalid(
-                "dock coexistence requires explicit persistent edge reservations",
+                "dock or edge selection requires explicit persistent edge reservations",
             ));
         }
         if let Some(reservation) = component.reservation {

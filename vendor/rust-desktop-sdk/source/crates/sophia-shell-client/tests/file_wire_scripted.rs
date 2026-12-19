@@ -72,6 +72,9 @@ fn dock() -> Profile {
 }
 
 fn options(profile: &Profile) -> ShellClientOptions {
+    if profile.role == "edge" {
+        return ShellClientOptions::edge(WAIT);
+    }
     let (minimum_revision, required_capabilities) = if profile.revision == 8 {
         (8, DOCK)
     } else {
@@ -1254,6 +1257,39 @@ fn a_superseded_announcement_is_not_fetched_and_holds_the_ack_until_the_newer_is
 }
 
 // ---- 10. role families ----
+
+#[test]
+fn edge_never_sends_an_indicator_action_or_accepts_its_outcome() {
+    let (mut connection, mut peer) = connect(Profile {
+        role: "edge",
+        revision: 10,
+        capabilities: 0x8182,
+        limits_published: true,
+    });
+    assert_eq!(
+        connection.send_indicator_activation(tx(9), &indicator_activation(11)),
+        Err(ShellClientError::MissingCapability)
+    );
+    let body =
+        encode_shell_file_indicator_activation_outcome_body(&ShellFileIndicatorActivationOutcome {
+            transaction: tx(9),
+            outcome: ShellIndicatorActivationOutcome {
+                connection_epoch: EPOCH,
+                snapshot_generation: 4,
+                event_id: 11,
+                status: ShellIndicatorActivationStatus::Stale,
+                reason: 1,
+            },
+        })
+        .unwrap();
+    let event = peer.event(ShellFileKind::IndicatorActivationOutcome, &body);
+    peer.push(event);
+    assert_eq!(
+        drive(&mut connection, &mut peer, |_, _| false),
+        Err(ShellClientError::MissingCapability)
+    );
+    assert!(peer.transactions.is_empty());
+}
 
 #[test]
 fn indicator_and_catalog_outcome_events_decode_to_typed_outcomes() {

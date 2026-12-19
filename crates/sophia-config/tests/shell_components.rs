@@ -261,8 +261,8 @@ fn component_transport_defaults_to_9p_and_accepts_the_explicit_selection() {
 #[test]
 fn every_component_role_defaults_to_files_and_refuses_the_retired_wire() {
     let fixture = Profile::new();
-    for role in ["descriptor", "bar", "application-launcher", "dock"] {
-        let reservation = if role == "dock" {
+    for role in ["descriptor", "bar", "application-launcher", "dock", "edge"] {
+        let reservation = if matches!(role, "dock" | "edge") {
             r#"reservation "bottom" 24;"#
         } else {
             ""
@@ -290,6 +290,41 @@ fn every_component_role_defaults_to_files_and_refuses_the_retired_wire() {
                 .contains("shell transport must be 9p2000.L"),
             "{error}"
         );
+    }
+}
+
+#[test]
+fn edge_selects_one_cpu_provider_on_an_exclusive_persistent_edge() {
+    let fixture = Profile::new();
+    let load = |source: &str| {
+        load_prepared_desktop_profile(
+            Some(&fixture.write(source, true)),
+            ConfigGeneration::INITIAL,
+        )
+    };
+    let edge = r#"shell-component "strip" "edge" { executable "/opt/provider"; reservation "right" 32; };"#;
+    let bar = r#"shell-component "p" "bar" { executable "/opt/p"; reservation "top" 24; };"#;
+    let dock = r#"shell-component "d" "dock" { executable "/opt/d"; reservation "bottom" 24; };"#;
+    let menu = r#"shell-component "l" "application-launcher" { executable "/opt/l"; };"#;
+    assert!(load(edge).is_ok());
+    let full = load(&format!("{bar} {menu} {dock} {edge}")).unwrap();
+    let components = &full.candidates.session.components.shell_components;
+    assert_eq!(components.len(), 4);
+    assert_eq!(components[3].role, ShellComponentRole::Edge);
+    assert_eq!(components[3].gpu, ShellGpuMode::Denied);
+    for invalid in [
+        edge.replace("reservation", r#"gpu "direct"; reservation"#),
+        edge.replace(r#"reservation "right" 32;"#, ""),
+        edge.replace("32", "513"),
+        format!("{bar} {}", edge.replace("right", "top")),
+        format!("{edge} {}", bar.replace(r#"reservation "top" 24;"#, "")),
+        format!(
+            "{edge} {}",
+            edge.replace("strip", "another").replace("right", "left")
+        ),
+        format!(r#"{edge} shell-component "meta" "descriptor" {{ executable "/opt/m"; }};"#),
+    ] {
+        assert!(load(&invalid).is_err(), "{invalid}");
     }
 }
 

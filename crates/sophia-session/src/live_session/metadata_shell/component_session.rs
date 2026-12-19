@@ -29,6 +29,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub enum ShellComponentService {
     Bar(Box<PanelComponentService>),
+    Edge(Box<PanelComponentService>),
     Dock(Box<CatalogComponentService>),
     Launcher {
         content: Box<NativeLauncherContentService>,
@@ -88,6 +89,7 @@ pub(super) fn component_launch_identity(role: ShellComponentRole) -> Option<(u64
         ShellComponentRole::Bar => Some((4, "bar")),
         ShellComponentRole::Dock => Some((5, "dock")),
         ShellComponentRole::ApplicationLauncher => Some((6, "launcher")),
+        ShellComponentRole::Edge => Some((8, "edge")),
         ShellComponentRole::Descriptor => None,
     }
 }
@@ -205,9 +207,21 @@ impl ShellComponentSession {
         bubblewrap: &Path,
     ) -> Result<Self> {
         if selections.is_empty() || selections.len() > MAX_SHELL_COMPONENTS {
-            return Err("component session requires one through three selected roles".into());
+            return Err("component session requires one through four selected roles".into());
         }
         sophia_config::validate_shell_component_reservations(selections)?;
+        if selections
+            .iter()
+            .any(|s| s.role == ShellComponentRole::Edge)
+            && !matches!(
+                policy,
+                ShellContentAdmissionPolicy::Granted {
+                    discrete_input: true
+                }
+            )
+        {
+            return Err("edge providers require content-input".into());
+        }
         // Validate all policies before creating any endpoint. Denied roles
         // never inherit the bar's optional render device.
         let plans = selections
@@ -361,7 +375,9 @@ impl ShellComponentSession {
         for (key, _) in self.connected_roles().into_iter().flatten() {
             self.with_service(key, |service, transport| {
                 match service {
-                    ShellComponentService::Bar(bar) => bar.content.revoke_pending_actions(),
+                    ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
+                        bar.content.revoke_pending_actions()
+                    }
                     ShellComponentService::Dock(dock) => dock.content.revoke_pending_actions(),
                     ShellComponentService::Launcher { content, actions } => {
                         actions.revoke_pending_actions();
@@ -424,7 +440,8 @@ impl ShellComponentSession {
             ))
         ) && let Some(ready) = self.ready.get(key.slot).and_then(Option::as_ref)
             && ready.key == key
-            && let ShellComponentService::Bar(bar) = &ready.service
+            && let ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) =
+                &ready.service
         {
             bar.content.record_stale_candidate(key, source);
         }
@@ -710,12 +727,16 @@ impl ShellComponentSession {
                         CatalogComponentService::new(transport, limit, reservation)
                             .map(|service| ShellComponentService::Dock(Box::new(service)))
                     }
-                    ShellComponentRole::Bar => PanelComponentService::new(transport, limit, input)
-                        .map(|service| {
-                            ShellComponentService::Bar(Box::new(
-                                service.with_reservation(reservation),
-                            ))
-                        }),
+                    ShellComponentRole::Bar | ShellComponentRole::Edge => {
+                        PanelComponentService::new(transport, limit, input).map(|service| {
+                            let service = Box::new(service.with_reservation(reservation));
+                            if role == ShellComponentRole::Edge {
+                                ShellComponentService::Edge(service)
+                            } else {
+                                ShellComponentService::Bar(service)
+                            }
+                        })
+                    }
                     ShellComponentRole::ApplicationLauncher => {
                         NativeLauncherContentService::new(transport).map(|content| {
                             ShellComponentService::Launcher {
@@ -728,9 +749,11 @@ impl ShellComponentSession {
             match service {
                 Ok(mut service) => {
                     if let Some(old) = &mut self.ready[key.slot] {
-                        use ShellComponentService::{Bar, Dock};
+                        use ShellComponentService::{Bar, Dock, Edge};
                         match (&mut service, &mut old.service) {
-                            (Bar(new), Bar(old)) => new.content.inherit_work_area(&mut old.content),
+                            (Bar(new), Bar(old)) | (Edge(new), Edge(old)) => {
+                                new.content.inherit_work_area(&mut old.content)
+                            }
                             (Dock(new), Dock(old)) => {
                                 new.content.inherit_work_area(&mut old.content)
                             }
@@ -901,7 +924,9 @@ impl ShellComponentSession {
     ) {
         for ready in self.ready.iter_mut().flatten() {
             let content = match &mut ready.service {
-                ShellComponentService::Bar(bar) => &mut bar.content,
+                ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
+                    &mut bar.content
+                }
                 ShellComponentService::Dock(dock) => &mut dock.content,
                 ShellComponentService::Launcher { .. } => continue,
             };
@@ -920,7 +945,9 @@ impl ShellComponentSession {
         bands.clear();
         for ready in self.ready.iter().flatten() {
             match &ready.service {
-                ShellComponentService::Bar(bar) => bar.content.append_work_area_bands(bands),
+                ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar) => {
+                    bar.content.append_work_area_bands(bands)
+                }
                 ShellComponentService::Dock(dock) => dock.content.append_work_area_bands(bands),
                 ShellComponentService::Launcher { .. } => {}
             }

@@ -7,4 +7,12 @@ pub enum ContentStoreProfile {
     NativeLauncher,
     /// Persistent catalog content; independently negotiated from transient menus.
     PersistentCatalog,
+    /// One operator-selected edge, with ordinary content actions only.
+    Edge,
+}
+
+impl ContentStoreProfile {
+    pub(super) fn plain_candidates(self) -> bool {
+        matches!(self, Self::Legacy | Self::Edge)
+    }
 }

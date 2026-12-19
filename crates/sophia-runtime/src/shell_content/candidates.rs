@@ -532,7 +532,7 @@ impl ContentCandidateStore {
         begin: ContentCandidateBegin,
         now: u64,
     ) -> Result<(), ContentCandidateError> {
-        if self.profile != ContentStoreProfile::Legacy {
+        if !self.profile.plain_candidates() {
             return Err(ContentCandidateError::Malformed);
         }
         self.begin_inner(transaction, begin, None, None, None, now)
@@ -544,7 +544,7 @@ impl ContentCandidateStore {
         chunk: ContentCandidateChunk,
         now: u64,
     ) -> Result<(), ContentCandidateError> {
-        if self.profile != ContentStoreProfile::Legacy {
+        if !self.profile.plain_candidates() {
             return Err(ContentCandidateError::Malformed);
         }
         self.chunk_inner(transaction, chunk, now)
@@ -616,7 +616,7 @@ impl ContentCandidateStore {
         resources: &ContentResourceStore,
         now: u64,
     ) -> Result<(), ContentCandidateError> {
-        if self.profile != ContentStoreProfile::Legacy {
+        if !self.profile.plain_candidates() {
             return Err(ContentCandidateError::Malformed);
         }
         self.end_inner(
@@ -811,7 +811,7 @@ impl ContentCandidateStore {
         candidate_generation: u64,
         now: u64,
     ) -> Result<ContentRenderBundle, ContentCandidateError> {
-        if self.profile != ContentStoreProfile::Legacy {
+        if !self.profile.plain_candidates() {
             return Err(ContentCandidateError::Malformed);
         }
         self.begin_submission_inner(output, candidate_generation, now)

@@ -57,12 +57,20 @@ impl Fixture {
                     &[output()],
                     &allocations,
                 )?;
-                self.transport.service_catalog_candidates(
-                    &mut self.registry,
-                    &[context],
-                    &catalog,
-                    10,
-                )?;
+                if self.name == "edge" {
+                    self.transport.service_content_candidates(
+                        &mut self.registry,
+                        &[context],
+                        10,
+                    )?;
+                } else {
+                    self.transport.service_catalog_candidates(
+                        &mut self.registry,
+                        &[context],
+                        &catalog,
+                        10,
+                    )?;
+                }
             }
         }
         while let Some((_, request)) = self
@@ -96,6 +104,13 @@ impl Fixture {
                     generation,
                     context,
                     native_context,
+                    10,
+                )?
+            } else if self.name == "edge" {
+                self.transport.begin_content_submission(
+                    &mut self.registry,
+                    output(),
+                    generation,
                     10,
                 )?
             } else {
@@ -158,6 +173,31 @@ impl Fixture {
                     &activation,
                     decision,
                 )?;
+            }
+        } else if self.name == "edge" {
+            if let Some((transaction, ack)) =
+                self.transport.poll_content_action_ack(&mut self.registry)?
+            {
+                let action = self.last_action.take().expect("one pending edge action");
+                assert_eq!(transaction, tx(900));
+                assert_eq!(
+                    ack,
+                    ContentActionAck {
+                        grant: action.grant,
+                        output: action.output,
+                        candidate_generation: action.candidate_generation,
+                        presentation_epoch: action.presentation_epoch,
+                        interaction_generation: action.interaction_generation,
+                        allocation: action.allocation,
+                        target_id: action.target_id,
+                        target_generation: action.target_generation,
+                        action_id: action.action_id,
+                        event_id: action.event_id,
+                        disposition: 1,
+                    }
+                );
+                self.transport.retain_content_action_reservations(|_| false);
+                self.input_acks += 1;
             }
         } else if !self.hold_activation
             && let Some((transaction, activation)) = self

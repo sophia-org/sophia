@@ -81,7 +81,9 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "input_failed"
                 | "input_rejected"
         ),
-        ("sophia_shell_component", "source") => matches!(value, "wire" | "bar" | "combined"),
+        ("sophia_shell_component", "source") => {
+            matches!(value, "wire" | "bar" | "edge" | "combined")
+        }
         ("sophia_shell_component", "stage") => content_stage(value),
         (
             "sophia_shell_component",
@@ -93,18 +95,23 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
             crate::component_start_cause::StartCause::ALL.contains(&value)
         }
         ("sophia_shell_component", "role") => {
-            matches!(value, "bar" | "application_launcher" | "dock")
+            matches!(value, "bar" | "application_launcher" | "dock" | "edge")
         }
         ("sophia_shell_component", "gpu_mode") => matches!(value, "direct" | "denied"),
         ("sophia_shell_component", "budget_constraint") => {
             matches!(value, "bytes" | "epochs" | "reservation")
         }
-        ("sophia_shell_component", "active_capacity") => number(3),
+        ("sophia_shell_component", "active_capacity") => {
+            number(sophia_config::MAX_SHELL_COMPONENTS as u64)
+        }
         ("sophia_shell_component", "epoch_capacity") => number(16),
         ("sophia_shell_component", "endpoint_released") => matches!(value, "true" | "false"),
-        ("sophia_shell_component" | "sophia_shell_component_gpu_domain", "slot") => {
-            number((sophia_config::MAX_SHELL_COMPONENTS - 1) as u64)
-        }
+        (
+            "sophia_shell_component"
+            | "sophia_shell_component_gpu_domain"
+            | "sophia_native_launcher",
+            "slot",
+        ) => number((sophia_config::MAX_SHELL_COMPONENTS - 1) as u64),
         (
             "sophia_shell_component",
             "source_capacity_bytes"
@@ -143,7 +150,6 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "spawn_failed"
                 | "input_failed"
         ),
-        ("sophia_native_launcher", "slot") => number(1),
         ("sophia_native_launcher", "transaction") => number(u64::MAX),
         ("sophia_catalog_launch", "status") => {
             matches!(value, "process_started" | "process_exited")

@@ -38,6 +38,11 @@ impl ShellComponentLaunch {
         if selection.role == ShellComponentRole::Bar && panel_thickness.is_none_or(|v| v == 0) {
             return Err("bar component requires a positive panel allowance".into());
         }
+        if selection.role == ShellComponentRole::Edge
+            && selection.gpu != sophia_config::ShellGpuMode::Denied
+        {
+            return Err("edge providers require CPU images".into());
+        }
         selection.config = selection
             .config
             .as_ref()
@@ -52,11 +57,11 @@ impl ShellComponentLaunch {
                 panel_thickness.ok_or("bar allowance absent")?,
                 |reservation| reservation.max_thickness,
             )),
-            ShellComponentRole::Dock => Some(
+            ShellComponentRole::Dock | ShellComponentRole::Edge => Some(
                 selection
                     .reservation
                     .filter(|r| r.max_thickness > 0)
-                    .ok_or("dock requires an explicit positive reservation")?
+                    .ok_or("persistent component requires an explicit positive reservation")?
                     .max_thickness,
             ),
             ShellComponentRole::ApplicationLauncher => None,

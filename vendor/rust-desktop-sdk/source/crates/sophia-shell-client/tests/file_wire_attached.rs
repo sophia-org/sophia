@@ -14,6 +14,7 @@ fn shell_profiles_continue_on_the_exact_attached_pipeline() {
         ("bar", 6, 0x83),
         ("launcher", 7, 0x9a0),
         ("dock", 8, 0x11a2),
+        ("edge", 10, 0x8182),
         ("descriptor", 8, 3),
     ] {
         let path =

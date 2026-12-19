@@ -37,6 +37,9 @@ int sf_session_candidate_allowed(const struct sophia_sf_client *c, uint16_t kind
         return 0;
     if (c->profile == SOPHIA_SF_DESCRIPTOR)
         return sf_descriptor_record_allowed(c, kind);
+    /* Edge submits only the ordinary content records. */
+    if (c->profile == SOPHIA_SF_EDGE)
+        return kind < SOPHIA_SF_NATIVE_ALLOCATION_REQUEST;
     return kind < SOPHIA_SF_DESCRIPTOR_CANDIDATE;
 }
 int sf_session_event_allowed(const struct sophia_sf_client *c, const struct sophia_sf_record *r)
@@ -45,6 +48,13 @@ int sf_session_event_allowed(const struct sophia_sf_client *c, const struct soph
         return sf_session_frame(c) &&
             !(r->header.kind == SOPHIA_SFT_OUTCOME && r->value.frame.outcome.candidate.kind == 1 &&
               (c->welcome.capabilities & SOPHIA_SFT_TERMINAL_ONLY_CAPABILITY));
+    /* Edge has no catalog, indicators, launcher or descriptor feeds: a host
+     * that publishes one, or sends their events, fails the session. */
+    if (c->profile == SOPHIA_SF_EDGE)
+        return r->header.kind < SOPHIA_SF_NATIVE_OPENING &&
+               (r->header.kind != SOPHIA_SF_OBJECT_PUBLISHED ||
+                r->value.object_published.object_kind == SOPHIA_SF_LIMITS ||
+                r->value.object_published.object_kind == SOPHIA_SF_OUTPUTS);
     if (c->profile != SOPHIA_SF_DESCRIPTOR)
         return !((r->header.kind >= SOPHIA_SF_DESCRIPTOR_OUTCOME &&
                   r->header.kind <= SOPHIA_SF_DESCRIPTOR_LAUNCH_OUTCOME) ||

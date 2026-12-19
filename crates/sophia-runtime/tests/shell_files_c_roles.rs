@@ -1,4 +1,4 @@
-//! C r9 sessions against the production file export and content owners.
+//! C r10 sessions against the production file export and content owners.
 //! Catalog admission is scripted; no Session launch-policy claim.
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -100,7 +100,7 @@ impl Control {
     }
 }
 #[test]
-fn native_launcher_and_persistent_dock_use_the_c_file_session() {
+fn native_launcher_dock_and_edge_use_the_c_file_session() {
     let root = std::env::temp_dir().join(format!("sophia-c-role-files-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let scratch = process::Scratch(root);
@@ -108,7 +108,10 @@ fn native_launcher_and_persistent_dock_use_the_c_file_session() {
     let binary = compile(&repo, &scratch.0);
     let listener = UnixListener::bind(scratch.0.join("control.sock")).unwrap();
     listener.set_nonblocking(true).unwrap();
-    for (i, name) in ["launcher", "dock-small", "dock"].into_iter().enumerate() {
+    for (i, name) in ["launcher", "dock-small", "dock", "edge"]
+        .into_iter()
+        .enumerate()
+    {
         let mut fixture = roles::Fixture::new(&scratch.0, name, i);
         let stdout = scratch.0.join(format!("{name}.stdout"));
         let stderr = scratch.0.join(format!("{name}.stderr"));

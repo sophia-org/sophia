@@ -211,8 +211,8 @@ fn release_before_status_fails_the_ring() {
 }
 
 #[test]
-fn dock_and_launcher_enable_ring_from_negotiated_limits() {
-    for (role, caps) in [("dock", 0x11a2), ("launcher", 0x9a0)] {
+fn component_profiles_enable_ring_from_negotiated_limits() {
+    for (role, caps) in [("dock", 0x11a2), ("launcher", 0x9a0), ("edge", 0x182)] {
         let (mut connection, mut peer, dir, listener) = connect_role_image(
             &format!("role-{role}"),
             4096,

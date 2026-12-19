@@ -18,6 +18,7 @@ fn protected_shell_child() {
         "bar" => (6, 0x81),
         "launcher" => (7, 0x9a0),
         "dock" => (8, 0x11a2),
+        "edge" => (10, 0x8182),
         _ => panic!("unknown test role"),
     };
     let mut auth = Client::over(role, relay, b"shell", name.as_bytes()).unwrap();

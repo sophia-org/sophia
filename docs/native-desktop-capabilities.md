@@ -39,7 +39,7 @@ additional shell source access.
 
 | Developer operation | State and public boundary | Owner, permission and limit | Remaining task |
 | --- | --- | --- | --- |
-| Choose separate native components | Connected bar, application launcher and dock, or a single integrated descriptor component | Session admits up to three distinct roles from the startup profile | t104/t105 contract and supervision checks, t109 other roles |
+| Choose separate native components | Bar, application launcher, dock and an optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109), or a single descriptor component | Session admits at most one of each selected role at startup | t104/t105 supervision, t106 acceptance, t109 edge trial |
 | Draw and update own pixels | Connected r5 `content_surface`; immutable resources, candidates, permits and exact release | Session/Engine; default-denied content, negotiated aggregate byte/resource/candidate limits | t097/t100, performance t102 |
 | Render those pixels on a GPU | Connected startup grant, separate from wire content | Session; explicit render-node grant and bounded discovery projection, no KMS or foreign pixels; no hard aggregate VRAM quota | t097 acceptance; optional broker t103 remains candidate |
 | Reserve a panel/dock edge | Connected `work_area_reservation` with content allocations | Session caps allowance; Engine resolves geometry; WM lays out apps; output/grant-scoped | t038/t083, component arbitration t106 |
@@ -73,9 +73,9 @@ existing generic primitive is sufficient, they need no Sophia task.
 
 Admission never follows from connecting to a socket or naming a role. Effective
 capabilities must remain within implementation support, client request and
-operator grants. The current fixed three-role configuration is not a promise
-that any fourth component can connect. A future notification/OSD/background
-provider needs its actual presentation and service contracts first.
+operator grants. The fourth slot is for one CPU provider on a reserved
+edge. It receives discrete actions on presented content. It has no right
+to read keys, decide portal requests or receive notifications.
 
 All future contracts must preserve output/grant identities, exact presented
 input, bounded queues and resource accounting, revocation, backpressure, and
@@ -93,9 +93,8 @@ the [C client guide](../vendor/c-desktop-sdk/source/src/README-shell.md), and
 ## Follow-up order
 
 Finish existing popout and lifecycle/arbitration gaps (t099/t100/t106) and retain
-their conformance/acceptance gates (t023/t107/t108). The first **new** foundation
-is t109: specify bounded admission/presentation for additional providers using
-those owners. Then extend metadata, portal and system-service boundaries from
+their conformance/acceptance gates (t023/t107/t108). The t109 trial reuses
+those owners. Extend metadata, portal and system-service boundaries from
 their named consumers. Idle, text/IME, accessibility and lock remain separate
 explicit contracts; none is granted by the broader role model.
 

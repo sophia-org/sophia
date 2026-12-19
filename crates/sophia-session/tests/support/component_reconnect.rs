@@ -29,6 +29,8 @@ mod budget;
 mod bundled_probe;
 #[path = "component_reconnect/coordination.rs"]
 mod coordination;
+#[path = "component_reconnect/edge.rs"]
+mod edge;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
 #[path = "component_reconnect/lock.rs"]
@@ -112,6 +114,10 @@ impl Harness {
     }
 
     fn with_panel_device(has_dock: bool, device: Option<LiveRenderDeviceIdentitySnapshot>) -> Self {
+        Self::inventory(if has_dock { 3 } else { 2 }, device)
+    }
+
+    fn inventory(count: usize, device: Option<LiveRenderDeviceIdentitySnapshot>) -> Self {
         let root = std::env::temp_dir().join(format!(
             "t100-{}-{}",
             std::process::id(),
@@ -122,8 +128,9 @@ impl Harness {
             ("panel", ShellComponentRole::Bar),
             ("menu", ShellComponentRole::ApplicationLauncher),
             ("dock", ShellComponentRole::Dock),
+            ("strip", ShellComponentRole::Edge),
         ];
-        let selections: Vec<_> = roles[..if has_dock { 3 } else { 2 }]
+        let selections: Vec<_> = roles[..count]
             .iter()
             .copied()
             .map(|(id, role)| ShellComponentConfig {
@@ -131,10 +138,12 @@ impl Harness {
                 role,
                 executable: "/nonexistent-t100-component".into(),
                 config: None,
-                reservation: (has_dock && role != ShellComponentRole::ApplicationLauncher)
+                reservation: (count >= 3 && role != ShellComponentRole::ApplicationLauncher)
                     .then_some(sophia_config::ShellComponentReservation {
                         edge: if role == ShellComponentRole::Bar {
                             sophia_config::ShellComponentEdge::Top
+                        } else if role == ShellComponentRole::Edge {
+                            sophia_config::ShellComponentEdge::Right
                         } else {
                             sophia_config::ShellComponentEdge::Bottom
                         },
@@ -241,7 +250,8 @@ impl Harness {
     ) {
         self.owner
             .with_service(key, |service, transport| {
-                let ShellComponentService::Bar(bar) = service else {
+                let (ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar)) = service
+                else {
                     panic!("panel")
                 };
                 let bundle = wire::candidate(transport, peer, generation);
@@ -303,7 +313,8 @@ impl Harness {
         self.backend.simulate_completion(output().id);
         self.owner
             .with_service(key, |service, transport| {
-                let ShellComponentService::Bar(bar) = service else {
+                let (ShellComponentService::Bar(bar) | ShellComponentService::Edge(bar)) = service
+                else {
                     panic!("panel")
                 };
                 assert!(

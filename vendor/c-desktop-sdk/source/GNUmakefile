@@ -46,7 +46,7 @@ FILE_TESTS += frame_transactions_test
 FILE_TESTS += shell_session_frames_test frame_stream_test shell_frame_submit_test
 FILE_TESTS += image_producer_test
 FILE_TESTS += isb_mapped_test
-FILE_TESTS += shell_image_test
+FILE_TESTS += shell_image_test shell_edge_profile_test
 FILE_TESTS += shell_byte_refusal_test
 FILE_TESTS += descriptor_draft_codec_test
 FILE_TESTS += broker_discovery_test
@@ -98,6 +98,10 @@ check-files: $(addprefix $(BUILD)/,$(FILE_TESTS))
 
 # Explicit conformance peer: run only under Sophia's protected launch fixture.
 $(BUILD)/shell_startup_peer: src/tests/shell_startup_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+# Explicit conformance peer for Sophia's shell_files_c_roles host test
+# (launcher, dock, dock-small and edge fixtures); run only under that host.
+$(BUILD)/sophia_shell_files_role_peer: src/tests/sophia_shell_files_role_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BUILD)/metadata_peer: src/tests/metadata_peer.c $(LIBRARIES)

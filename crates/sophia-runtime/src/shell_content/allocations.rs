@@ -229,6 +229,9 @@ impl ContentAllocationStore {
         let allowed = match self.profile {
             ContentStoreProfile::Legacy => true,
             ContentStoreProfile::PersistentCatalog => request.role == 1,
+            ContentStoreProfile::Edge => {
+                request.role == 1 && request.margins == ContentMargins::default()
+            }
             ContentStoreProfile::NativeLauncher => false,
         };
         if !allowed {

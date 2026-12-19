@@ -100,7 +100,7 @@ fn actual_reservations_emit_reduced_and_count_refused_inventory_once() {
             if index == 15 { "epochs" } else { "bytes" }
         );
         assert_eq!(field(record, "epoch_capacity"), "16");
-        assert_eq!(field(record, "active_capacity"), "3");
+        assert_eq!(field(record, "active_capacity"), "4");
         assert_eq!(field(record, "slot"), "0");
         assert_eq!(field(record, "role"), "bar");
         assert_eq!(

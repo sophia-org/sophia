@@ -9,7 +9,7 @@ int sophia_sf_client_object(struct sophia_sf_client *c, uint16_t kind, uint64_t 
         if (!sf_descriptor_object_allowed(c, kind))
             return SOPHIA_9P_ARGUMENT;
     } else if (kind > SOPHIA_SF_INDICATORS ||
-        (kind == SOPHIA_SF_CATALOG && c->profile == SOPHIA_SF_BAR) ||
+        (kind == SOPHIA_SF_CATALOG && (c->profile == SOPHIA_SF_BAR || c->profile == SOPHIA_SF_EDGE)) ||
         (kind == SOPHIA_SF_INDICATORS &&
          (c->profile != SOPHIA_SF_BAR || !(c->offer.required_capabilities & (1u << 9)))))
         return SOPHIA_9P_ARGUMENT;

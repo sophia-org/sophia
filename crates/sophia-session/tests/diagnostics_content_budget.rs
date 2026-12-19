@@ -18,7 +18,7 @@ fn component_budget_evidence_keeps_exact_bounded_host_numbers() {
 
 #[test]
 fn budget_evidence_drops_out_of_range_or_unapproved_values() {
-    let record = reduced_record("sophia_shell_component schema=1 status=private cause=arbitrary slot=3 source_capacity_bytes=67108865 own_retired_bytes=-1 own_retired_epochs=17 reserved_bytes=18446744073709551616 available_bytes=NaN required_bytes=0 retired_epochs=16").unwrap();
+    let record = reduced_record("sophia_shell_component schema=1 status=private cause=arbitrary slot=4 active_capacity=5 source_capacity_bytes=67108865 own_retired_bytes=-1 own_retired_epochs=17 reserved_bytes=18446744073709551616 available_bytes=NaN required_bytes=0 retired_epochs=16").unwrap();
     assert_eq!(
         record,
         "sophia_shell_component schema=1 required_bytes=0 retired_epochs=16"

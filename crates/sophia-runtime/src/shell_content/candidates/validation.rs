@@ -116,6 +116,8 @@ pub(super) fn valid_rows(
                 && surface.anchor_parent_rect == ContentPixelRect::default()
         } else if profile == ContentStoreProfile::PersistentCatalog {
             surface.role == 1
+        } else if profile == ContentStoreProfile::Edge {
+            surface.role == 1 && surface.margins == Default::default()
         } else {
             (1..=2).contains(&surface.role)
         }) && (1..=4).contains(&surface.edge)
@@ -135,7 +137,7 @@ pub(super) fn valid_rows(
     }) && targets.iter().all(|target| {
         target.action_kind
             == match profile {
-                ContentStoreProfile::Legacy => 1,
+                ContentStoreProfile::Legacy | ContentStoreProfile::Edge => 1,
                 ContentStoreProfile::NativeLauncher => 2,
                 ContentStoreProfile::PersistentCatalog => 3,
             }

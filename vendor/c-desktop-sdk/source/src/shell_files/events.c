@@ -50,6 +50,10 @@ int sf_session_event_parse(struct sophia_sf_client *c)
                 v->capabilities != c->offer.required_capabilities)
                 return SOPHIA_9P_INVALID;
         }
+        if (c->profile == SOPHIA_SF_EDGE &&
+            (v->selected_revision != SOPHIA_SF_REVISION_OWNED_RING ||
+             v->capabilities != SOPHIA_SF_EDGE_CAPABILITIES || !v->limits_published))
+            return SOPHIA_9P_INVALID;
         c->welcome = *v;
         c->negotiated = 1;
         if (v->limits_published) {

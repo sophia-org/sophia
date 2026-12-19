@@ -559,22 +559,17 @@ impl PersistentXtermSessionConfig {
             return Err("descriptor components require a Sophia WM".into());
         }
         let independent_shell = !components.shell_components.is_empty() && descriptor_component.is_none();
-        let component_bar = components.shell_components.iter()
-            .any(|entry| entry.role == sophia_config::ShellComponentRole::Bar);
-        let component_catalog = components.shell_components.iter()
-            .any(|entry| matches!(entry.role, sophia_config::ShellComponentRole::ApplicationLauncher | sophia_config::ShellComponentRole::Dock));
+        use sophia_config::ShellComponentRole as Role;
+        let selected = |role| components.shell_components.iter().any(|entry| entry.role == role);
+        let component_catalog = selected(Role::ApplicationLauncher) || selected(Role::Dock);
         if independent_shell && (!normal_session || !shell_enabled) {
             return Err("independent shell components require an enabled normal-session shell".into());
         }
         let profile_is_compiled_default = desktop_profile_source.is_none();
         let resolved_shell_process = descriptor_component
             .map(|entry| entry.executable.to_string_lossy().into_owned());
-        // The compiled default profile enables a shell, because it describes a
-        // full desktop. A session running one application has no shell process
-        // selected, and refusing on that made
-        // every such session unstartable. A default asking for a desktop this
-        // session is not gets the shell turned off and reported; an explicit
-        // profile still refuses, because someone wrote that intent down.
+        // A single application may omit the compiled desktop's default shell.
+        // An operator's explicit selection still has to resolve.
         let shell_dropped = shell_enabled
             && !independent_shell
             && normal_session
@@ -620,7 +615,7 @@ impl PersistentXtermSessionConfig {
         // a desktop it cannot get should say so at startup.
         let shell_panel_thickness =
             sophia_config::desktop_profile_shell_panel_thickness(&desktop_profile);
-        if shell_panel_thickness.is_some() && shell_process.is_none() && !component_bar {
+        if shell_panel_thickness.is_some() && shell_process.is_none() && !selected(Role::Bar) {
             return Err(if shell_enabled {
                 "shell { panel } requires --session-mode=normal"
             } else {
@@ -644,6 +639,9 @@ impl PersistentXtermSessionConfig {
             if component_catalog && (!shell_content_input_enabled || application_catalog.is_none()) {
                 return Err("catalog shell components require content-input and an application catalog".into());
             }
+            if !shell_content_input_enabled && selected(Role::Edge) {
+                return Err("edge providers require content-input".into());
+            }
             if shell_gpu_mode == sophia_config::ShellGpuMode::Direct {
                 return Err("independent shell GPU grants must be declared per component".into());
             }
@@ -652,7 +650,7 @@ impl PersistentXtermSessionConfig {
             if shell_process.is_none() && !independent_shell {
                 return Err("shell { content #true; } requires an enabled shell".into());
             }
-            if shell_panel_thickness.is_none() && (!independent_shell || component_bar) {
+            if shell_panel_thickness.is_none() && (!independent_shell || selected(Role::Bar)) {
                 return Err("shell content requires a positive shell { panel } allowance".into());
             }
         }

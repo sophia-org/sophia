@@ -425,11 +425,9 @@ fn a_declared_image_service_failure_stops_the_slot_before_content_and_the_walk_r
     lane.trace_end(&[], &[]);
     assert_eq!(
         first,
-        [
-            Some(ShellTransportError::Io(IMAGE_FAULT.into()).to_string()),
-            None,
-            None
-        ],
+        std::array::from_fn(
+            |slot| (slot == 0).then(|| ShellTransportError::Io(IMAGE_FAULT.into()).to_string())
+        ),
         "5.1-4: the first error kept is the declared fault"
     );
     let (recorded, retry) = lane.backoff();
@@ -458,7 +456,7 @@ fn an_unclassified_error_stops_the_component_and_backs_off() {
     let (first, steps) = lane.until_driver_failure(&mut a, true);
     assert_eq!(
         first,
-        [Some(CLASSIFY_FAULT.to_string()), None, None],
+        std::array::from_fn(|slot| (slot == 0).then(|| CLASSIFY_FAULT.to_string())),
         "the first error is the declared classification fault"
     );
     assert_eq!(
@@ -505,7 +503,10 @@ fn an_unclassified_error_with_a_full_release_keeps_debt_through_stop() {
     lane.native.fill_renderer_queue();
     lane.native.declare_classify_fault(CLASSIFY_FAULT);
     let (first, steps) = lane.until_driver_failure(&mut a, false);
-    assert_eq!(first, [Some(CLASSIFY_FAULT.to_string()), None, None]);
+    assert_eq!(
+        first,
+        std::array::from_fn(|slot| (slot == 0).then(|| CLASSIFY_FAULT.to_string()))
+    );
     assert_eq!(steps, [Images, Content(0), FailService(0), Walk, Native]);
     assert_eq!(
         lane.h.owner.phase(a.key).unwrap(),

@@ -5,19 +5,19 @@ EXTENDS Naturals, FiniteSets
 \* one candidate before the first interleaving. One slot can reconnect
 \* while the predecessor still has a native reader. Candidate numbers can
 \* repeat across grants. Completion also ends this model's last reader.
-CONSTANTS CheckRoles, CheckEpoch, KeepRetired, KeepDismissal
+CONSTANTS CheckRoles, CheckEpoch, KeepRetired, KeepDismissal, FocusRoles
 VARIABLES role, live, pending, charged, focus, replaced, pressed, swallowed
 vars == <<role, live, pending, charged, focus, replaced, pressed, swallowed>>
 
-Slots == 1..3
+Slots == 1..4
 Selected == {s \in Slots : role[s] # "empty"}
 Valid == /\ \A s,t \in Selected : s # t => role[s] # role[t]
          /\ "descriptor" \in {role[s] : s \in Selected} => Cardinality(Selected) = 1
 Initial == {<<s,s>> : s \in Selected}
-Fresh(s) == <<s,4>>
+Fresh(s) == <<s,5>>
 
 Init ==
-    /\ role \in [Slots -> {"empty", "descriptor", "bar", "launcher", "dock"}]
+    /\ role \in [Slots -> {"empty", "descriptor", "bar", "launcher", "dock", "edge"}]
     /\ live = IF CheckRoles /\ ~Valid THEN {} ELSE Initial
     /\ pending = live
     /\ charged = live
@@ -46,7 +46,7 @@ Complete(k) ==
                    ELSE \E other \in live : other[1] = k[1]
     IN /\ pending' = pending \ {k}
        /\ charged' = IF k \in live THEN charged ELSE charged \ {k}
-       /\ focus' = IF current /\ role[k[1]] = "launcher" THEN {k} ELSE focus
+       /\ focus' = IF current /\ role[k[1]] \in FocusRoles THEN {k} ELSE focus
        /\ UNCHANGED <<role, live, replaced, pressed, swallowed>>
 
 \* One physical button. Dismissal closes the focused opening. The
@@ -70,6 +70,15 @@ Spec == Init /\ [][Next]_vars
 
 ConflictsRefuseAll == ~Valid => live = {}
 FocusIsCurrent == focus \subseteq (live \ pending) /\ Cardinality(focus) <= 1
+LauncherOnly == \A k \in focus : role[k[1]] = "launcher"
+ \* Initial envelopes in MiB include one full image slot. Leave at least
+ \* one MiB for headers. A replacement's actual credit depends on readers.
+InitialBudget ==
+    LET roles == {role[s] : s \in Selected}
+        edge == IF "edge" \in roles THEN 1 ELSE 0
+        n == Cardinality(roles)
+        other == IF n = 4 THEN 19 ELSE IF "dock" \in roles THEN 21 ELSE 28
+    IN Valid => 6 * edge + (n - edge) * other <= 63
 ExactCustody == charged = (live \cup pending)
 DismissalOwnsRelease == pressed # {} => swallowed /\ pressed \cap focus = {}
 =============================================================================

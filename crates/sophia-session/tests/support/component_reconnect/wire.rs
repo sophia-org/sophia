@@ -87,6 +87,22 @@ pub(super) fn flush(
     }
 }
 
+pub(super) fn consumed(action: &ContentAction) -> ContentActionAck {
+    ContentActionAck {
+        grant: action.grant,
+        output: action.output,
+        candidate_generation: action.candidate_generation,
+        presentation_epoch: action.presentation_epoch,
+        interaction_generation: action.interaction_generation,
+        allocation: action.allocation,
+        target_id: action.target_id,
+        target_generation: action.target_generation,
+        action_id: action.action_id,
+        event_id: action.event_id,
+        disposition: 1,
+    }
+}
+
 pub(super) fn send(
     transport: &mut ShellTransportConnection<'_>,
     peer: &mut ShellConnection,
@@ -98,15 +114,17 @@ pub(super) fn send(
     flush(transport, peer, admission);
 }
 
-/// Shell r9 with sealed images, over an afid-authenticated attach.
+/// Shell r10 with owned CPU images over an afid-authenticated attach.
 pub(super) fn client(socket: std::path::PathBuf, slot: usize) -> (ShellConnection, ContentLimits) {
     client_revision(socket, slot, 10, 0)
 }
 
 /// `extra` capabilities are required beside the role's own.
 fn options(slot: usize, revision: u16, extra: u64) -> ShellClientOptions {
-    assert!(slot <= 2, "role");
-    // Bit 13: sealed images, required for every content attach at r9.
+    if slot == 3 {
+        assert_eq!((revision, extra), (10, 0));
+        return ShellClientOptions::edge(Duration::from_secs(3));
+    }
     let capabilities = extra
         | SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
         | (1 << 15)
@@ -707,7 +725,7 @@ pub(super) fn queue_candidate_on(
                 allocation: panel.allocation,
                 scale_generation: panel.scale_generation,
                 role: 1,
-                edge: 1,
+                edge: panel.edge,
                 margins: ContentMargins::default(),
                 reservation_extent: panel.allowed_reservation_extent,
                 parent_surface_index: u16::MAX,

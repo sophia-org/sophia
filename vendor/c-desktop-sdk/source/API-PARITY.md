@@ -1,5 +1,48 @@
 # C and Rust SDK API parity
 
+## Edge provider profile trial, 2026-12-19
+
+This opt-in shell role is for t109. Its contract is pinned from Sophia
+`0dc55487` in `spec/sophia-shell-files.md`.
+
+- A C caller selects `SOPHIA_SF_EDGE`. The value is appended to
+  `enum sophia_sf_profile`, so existing profiles keep their numbers.
+- The offer is exactly revisions (10,10) with
+  `SOPHIA_SF_EDGE_CAPABILITIES`. That mask is 0x8182. It holds reservation,
+  content surface, discrete input and the owned ring.
+- Init refuses any other range or mask for edge. Init also refuses the edge
+  mask for bar, launcher, dock and descriptor.
+- The `api` file must name `role=edge` before Negotiate is sent. Negotiated
+  must select r10 with exactly 0x8182 and publish Limits. Any other answer
+  fails the session.
+- Edge fetches Limits and Outputs. The SDK refuses fetches of the catalog,
+  indicators and descriptor feeds.
+- A host publication of another object fails the session. A launcher,
+  catalog activation, indicator activation or descriptor event also fails
+  the session. The application sees none of them.
+- Edge submits the ordinary content records from AllocationRequest through
+  ActionAck. The SDK refuses native, catalog, indicator and descriptor
+  records before they are queued.
+- Images use the existing owned CPU ring adapter. The bar's control ring
+  never starts for edge.
+- The caller authenticates with uname `shell` and aname `edge`. Reservation
+  edge, thickness and resource budgets come from the host in the existing
+  records and Limits.
+- `src/tests/shell_edge_profile_test.c` covers offers, api, welcome,
+  objects, events and submissions over the scripted peer.
+  `ring_edge_role` in `owned_ring_session.h` covers an offer, its status, its
+  release and the absent control ring.
+- `src/tests/sophia_shell_files_role_peer.c` has an `edge` fixture. It is
+  built by `make build/sophia_shell_files_role_peer`. Sophia's
+  `shell_files_c_roles` host test passed with it on 2026-12-19. That run used
+  supplied authority. It covered allocation, the owned image ring,
+  presentation and one exact ActionAck.
+- The Rust SDK offers `ShellClientOptions::edge(timeout)`. Its scripted tests
+  cover both startup paths, the owned ring and refusal of unsolicited
+  indicators.
+- No installed Session has accepted an edge provider yet. Parity is recorded
+  for these tests alone.
+
 ## Clipboard v2 trial, 2026-12-18
 
 This opt-in trial is for t359. Revision 1 remains the default. Revision 2

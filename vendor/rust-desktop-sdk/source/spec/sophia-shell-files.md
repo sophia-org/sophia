@@ -75,23 +75,52 @@ refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).
 
 | Fact | Current owner |
 | --- | --- |
-| At most three components; roles Bar, ApplicationLauncher, Dock | `crates/sophia-config/src/shell_components.rs` (`MAX_SHELL_COMPONENTS`) |
-| Role to content store profile: Bar = Legacy, Dock = PersistentCatalog, Launcher = NativeLauncher | `crates/sophia-session/src/shell_component_connections.rs:170-172` |
+| At most one each of Bar, ApplicationLauncher, Dock and Edge | `crates/sophia-config/src/shell_components.rs` (`MAX_SHELL_COMPONENTS`) |
+| Bar = Legacy, Dock = PersistentCatalog, Launcher = NativeLauncher, Edge = Edge | `crates/sophia-session/src/shell_component_connections.rs` |
 | Negotiation per profile: Bar up to r6 with bit 0; Launcher exactly r7 with bits 5, 7, 8, 11; Dock exactly r8 with bits 1, 5, 7, 8, 12 | `crates/sophia-runtime/src/shell_transport/negotiation_policy.rs`, `native_launcher.rs`, `catalog_candidates.rs` |
 | One private 0700 endpoint per component, one active peer, protected launch under Bubblewrap | `crates/sophia-runtime/src/policy_socket.rs`, `crates/sophia-session/src/live_session/metadata_shell/component_session.rs` |
 | Supervisor evidence filters accept; afid verification joins Factotum identity and current launch custody | `shell_component_processes/authentication.rs`, `live_session/metadata_shell/authentication.rs`, `shell_transport/files.rs` |
-| One content epoch registry for all components: 64 MiB, three active epochs, sixteen retained | `shell_component_connections.rs:86`; `crates/sophia-runtime/src/shell_content/epoch_registry.rs:59-61, 93-95` |
+| One registry for all components, 64 MiB, four active epochs, sixteen retained | `crates/sophia-runtime/src/shell_content/epoch_registry.rs` |
 | Descriptor component: one 9P endpoint, mutually exclusive with independent content components | `crates/sophia-session/src/live_session/metadata_shell.rs` |
 | Direct GPU: a separate per-component grant; content and GPU permissions do not imply each other | ADR `mn4mzcnf`, `live_session/metadata_shell/gpu.rs` |
+
+### Edge provider trial (t109)
+
+Session may select one additional persistent provider at startup. Its
+authenticated role is `edge`. It requests exactly r10 and bits 1, 7, 8 and
+15 (`0x8182`). Any other revision range or mask fails negotiation. An older
+host refuses the unknown role. A client must never retry as another role.
+The existing records, image channel, journal, deadlines and release rules
+apply unchanged. This profile has no catalog, descriptors, indicators, GPU
+permission, panel control ring or frame transactions.
+
+The provider requests a persistent allocation (role 1) on the configured
+edge of an advertised output, within its thickness limit and with zero
+margins. Session refuses popouts and overlapping edge grants. The allocation
+consumes work area only with its presentation. Engine draws this layer above
+the bar and dock and below the launcher. Lock coverage takes precedence.
+Only discrete targets in this provider's presented content can receive its
+actions. The grant carries no keyboard focus or trusted prompt authority.
+Revocation cuts off new input and submissions. A replacement needs a fresh
+grant even while the old presentation still holds storage.
 
 ### Content limits
 
 `ContentLimits::prototype` (`vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol/src/shell/content/limits.rs`)
-is the starting grant. `role_limits` in
-`crates/sophia-session/src/shell_component_connections.rs` lowers it for every
-role: staging is 4 MiB; with a dock present, resident is 8 MiB and retiring
-5 MiB; without a dock, resident is 12 MiB and retiring 8 MiB. The values this contract
-depends on:
+is the starting grant. Session sets the following nominal limits in MiB
+before accounting for retained grants. Clients read the actual `limits`
+of each new grant.
+
+| Profile and inventory | Resource | Staging | Resident | Retiring |
+| --- | ---: | ---: | ---: | ---: |
+| Edge | 1 | 1 | 2 | 2 |
+| Other roles, all four selected | 3 | 3 | 8 | 5 |
+| Other roles, dock selected, fewer than four | 4 | 4 | 8 | 5 |
+| Other roles, no dock | 4 | 4 | 12 | 8 |
+
+With all four selected, the resource stores reserve 53 MiB. Four single-slot
+image rings can use another 10 MiB plus headers within the same 64 MiB.
+Leaving the new role out preserves all previous grants.
 
 | Limit | Prototype |
 | --- | --- |
@@ -183,10 +212,10 @@ peer connected.
 
 ### Authenticated shell launches
 
-Normal Session launches of Bar, Dock and ApplicationLauncher require Factotum.
+Normal Session launches of Bar, Dock, ApplicationLauncher and Edge require Factotum.
 Session selects a separate confined namespace with no portal capabilities for
 each component. The authentication claims are `uname="shell"` and respectively
-`aname="bar"`, `"dock"` or `"launcher"`; these must match but select no authority.
+`aname="bar"`, `"dock"`, `"launcher"` or `"edge"`. Session fixes the role before launch.
 The expected-peer accept filter remains an availability defense. Root admission
 requires the verified afid and current custody under
 [launch authentication](factotum-launch-authentication.md).

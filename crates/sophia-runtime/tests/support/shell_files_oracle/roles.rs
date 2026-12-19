@@ -92,6 +92,15 @@ impl Fixture {
         }
     }
     pub fn authorize(&mut self, pid: u32) {
+        let mut limits = ContentLimits::prototype(self.grant);
+        if self.name == "edge" {
+            limits.max_resource_bytes = 1 << 20;
+            limits.max_staging_bytes = 1 << 20;
+            limits.max_resident_bytes = 2 << 20;
+            limits.max_retiring_bytes = 2 << 20;
+            limits.max_popouts_per_output = 0;
+            limits.max_margin_logical = 0;
+        }
         // Every role but the indicator bar negotiates shell r10 owned rings,
         // including peers outside this oracle that share the fixture.
         if self.bar {
@@ -104,25 +113,19 @@ impl Fixture {
                 })
                 .unwrap();
         } else {
-            self.image_owner = Some(image::configure_for_peer(
-                &mut self.transport,
-                &ContentLimits::prototype(self.grant),
-                pid,
-            ));
+            self.image_owner = Some(image::configure_for_peer(&mut self.transport, &limits, pid));
         }
         let profile = if self.native {
             ContentStoreProfile::NativeLauncher
         } else if self.bar {
             ContentStoreProfile::Legacy
+        } else if self.name == "edge" {
+            ContentStoreProfile::Edge
         } else {
             ContentStoreProfile::PersistentCatalog
         };
         self.transport
-            .reserve_content_with_profile(
-                &mut self.registry,
-                ContentLimits::prototype(self.grant),
-                profile,
-            )
+            .reserve_content_with_profile(&mut self.registry, limits, profile)
             .unwrap();
     }
     pub fn phase(&mut self, phase: &str) -> Result<bool, String> {
@@ -233,6 +236,7 @@ impl Fixture {
                 )?;
             }
             "ack-consumed" => return Ok(self.input_acks >= 1),
+            "action-acked" if self.name == "edge" => return Ok(self.input_acks == 1),
             "stale-ack-consumed" => return Ok(self.input_acks >= 3),
             "close" => {
                 let opening = self.opening();
@@ -320,6 +324,13 @@ impl Fixture {
         );
     }
     pub fn assert_finished(&self) {
+        if self.name == "edge" {
+            assert_eq!(
+                (self.presented, self.input_acks, self.admissions),
+                (1, 1, 0)
+            );
+            return;
+        }
         if self.name.ends_with("-small") {
             assert_eq!(
                 self.admissions, 0,

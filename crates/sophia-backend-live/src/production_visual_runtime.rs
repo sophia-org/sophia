@@ -344,6 +344,7 @@ pub struct LivePresentedInputProjection {
 pub enum LiveShellContentLayer {
     Shell,
     Dock,
+    Edge,
     Launcher,
 }
 

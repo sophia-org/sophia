@@ -179,7 +179,7 @@ fn capture(h: &mut Harness, capture: &mut LauncherCapture, keyboard: &mut Launch
     component_service::synchronize_native_capture(&mut h.owner, capture, keyboard).unwrap();
 }
 
-fn retire(h: &mut Harness) -> ContentEpochAccounting {
+pub(super) fn retire(h: &mut Harness) -> ContentEpochAccounting {
     h.owner.request_shutdown().unwrap();
     h.owner
         .settle_revocations(Some(h.backend.runtime_mut()))

@@ -298,7 +298,8 @@ fn refused_replacement_and_wrong_file_connection_preserve_prelaunch_owner() {
 #[test]
 fn explicit_three_owner_capacity_over_files_preserves_budget_and_neighbor_progress() {
     assert!(ContentEpochRegistry::with_active_capacity(64 * MIB, 0).is_err());
-    assert!(ContentEpochRegistry::with_active_capacity(64 * MIB, 4).is_err());
+    assert!(ContentEpochRegistry::with_active_capacity(64 * MIB, 4).is_ok());
+    assert!(ContentEpochRegistry::with_active_capacity(64 * MIB, 5).is_err());
     let bounded = |epoch| {
         let mut value = limits(epoch);
         value.max_staging_bytes = 4 * MIB;

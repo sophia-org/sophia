@@ -208,6 +208,24 @@ fn descriptor_preflight_checks_the_executable_without_running_it() {
 }
 
 #[test]
+fn edge_preflight_checks_its_own_executable_without_a_panel() {
+    let fixture = Fixture::new();
+    let executable = fixture.executable(
+        "strip",
+        "#!/bin/sh\ntouch \"$SOPHIA_TEST_SHELL_RAN\"\nexit 99\n",
+    );
+    fixture.profile(&format!(
+        "schema 1\nshell {{ enabled #true; content #true; content-input #true; }}\nsession {{ shell-component \"strip\" \"edge\" {{ executable {executable:?}; reservation \"right\" 32; }}; }}\n"
+    ));
+    assert_success(fixture.component_command(false).output().unwrap());
+    assert!(!fixture.0.join("shell-ran").exists());
+    fs::remove_file(executable).unwrap();
+    let output = fixture.component_command(false).output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("strip (edge)"));
+}
+
+#[test]
 fn missing_two_component_artifacts_must_not_pass_package_preflight() {
     let mut incorrectly_accepted = vec![];
     for deferred in [false, true] {

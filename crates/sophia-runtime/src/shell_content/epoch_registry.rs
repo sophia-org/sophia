@@ -80,7 +80,7 @@ impl ContentEpoch {
 }
 
 impl ContentEpochRegistry {
-    pub const MAX_ACTIVE_EPOCHS: usize = 3;
+    pub const MAX_ACTIVE_EPOCHS: usize = 4;
     pub const DEFAULT_ACTIVE_EPOCHS: usize = 2;
     pub const MAX_RETAINED_EPOCHS: usize = 16;
 

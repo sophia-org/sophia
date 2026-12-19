@@ -161,6 +161,9 @@ int sophia_sf_ack_encode(uint8_t dst[16], uint64_t epoch, uint64_t sequence);
 #define SOPHIA_SF_CAP_SEALED_IMAGE (UINT64_C(1) << 13)
 #define SOPHIA_SF_CAP_DMABUF_IMAGE (UINT64_C(1) << 14)
 #define SOPHIA_SF_CAP_OWNED_RING (UINT64_C(1) << 15)
+/* The exact edge-provider mask: reservation, content surface, discrete
+ * input and owned ring (bits 1, 7, 8, 15). */
+#define SOPHIA_SF_EDGE_CAPABILITIES UINT64_C(0x8182)
 #define SOPHIA_SF_REASON_IMAGE_CHANNEL_UNAVAILABLE 13u
 #define SOPHIA_SF_KIND_IMAGE_BEGIN 0x7000u
 int sophia_sf_decode_revision(const void *, size_t, uint16_t revision, struct sophia_sf_record *);

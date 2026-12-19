@@ -7,7 +7,7 @@
  * admitted fd through wire. No discovery, protocol sniffing or fallback.
  * The descriptor profile follows spec/sophia-shell-descriptors.md. */
 enum sophia_sf_profile { SOPHIA_SF_BAR, SOPHIA_SF_LAUNCHER, SOPHIA_SF_DOCK,
-                         SOPHIA_SF_DESCRIPTOR };
+                         SOPHIA_SF_DESCRIPTOR, SOPHIA_SF_EDGE };
 /* Progress of the most recent submission. STAGED: its Tsubmit is not queued or
  * outstanding (transaction writes, or deferred after EAGAIN, which transferred
  * nothing). ISSUED: a Tsubmit is queued, outstanding or accepted without an
@@ -108,6 +108,12 @@ int sophia_sf_client_init(struct sophia_sf_client *, struct sophia_9p_client *,
  * NULL with capacity 0 selects the inline 1 KiB buffer. The base initializer
  * selects BAR with that buffer. Launcher/dock offers require their exact masks
  * and a revision range containing 7/8. No implicit role/protocol fallback.
+ * Edge (opt-in role "edge") requires exactly the range (10,10) and bits 1, 7,
+ * 8, 15 (0x8182); api, revision and mask must match. It
+ * reads Limits and Outputs only: no catalog, indicators or control ring. A
+ * welcome without published Limits, a publication of another object or a
+ * catalog, indicator, launcher or descriptor event fails the session; only
+ * the ordinary content records (257..265) may be submitted.
  * Descriptor offers require bit 0 and the descriptor revision/dependency rules.
  * The api must explicitly name descriptor. Metadata-only readiness requires
  * consumption of bootstrap Submitted and Negotiated, without a Limits fetch;

@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## Edge provider trial, 2026-12-19
+
+Sophia `0dc5548710db7850ab09cf2cec8cf41dbc7b802d` supplies the
+edge role in `spec/sophia-shell-files.md`. The trial extends Rust
+`eee16465` and C `8e59b760` using the existing revision 10 records.
+See `spec/SHA256SUMS` for the contract bytes.
+
 ## Negotiated clipboard, 2026-12-18
 
 The optional clipboard profile in `spec/sophia-portal-files.md` and

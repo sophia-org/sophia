@@ -467,6 +467,11 @@ impl FileWire {
             }
         }
         let event = match header.kind {
+            ShellFileKind::CatalogActivationOutcome | ShellFileKind::IndicatorActivationOutcome
+                if self.capabilities == crate::ShellClientOptions::EDGE_CAPABILITIES =>
+            {
+                return Err(ShellClientError::MissingCapability);
+            }
             ShellFileKind::Submitted => {
                 let value = if self.image_enabled || self.revision == SHELL_FRAME_REVISION {
                     sophia_shell_protocol::shell_files::decode_shell_file_submitted_at_revision(

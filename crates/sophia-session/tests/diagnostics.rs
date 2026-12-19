@@ -916,7 +916,7 @@ fn component_gpu_binding_keeps_the_host_observation_without_process_ids() {
         "observation_id=0123456789abcdef0123456789abcde",
         "observation_id=0123456789abcdef0123456789abcdef0",
         "observation_id=0123456789abcdef0123456789ABCDEG",
-        "status=negotiated protected=private slot=3",
+        "status=negotiated protected=private slot=4",
         "grant_epoch=18446744073709551616 device_minor=4294967296",
     ] {
         assert_eq!(
@@ -946,6 +946,8 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_native_launcher schema=1 status=spawn_failed",
         "sophia_shell_component schema=1 status=negotiated slot=2 role=dock connection_epoch=3 content_grant_epoch=3 revision=8 gpu_mode=direct gpu_grant_epoch=3 device_major=226 device_minor=128",
         "sophia_shell_component schema=1 status=dock_failed slot=2",
+        "sophia_shell_component schema=1 status=negotiated slot=3 role=edge revision=10 gpu_mode=denied",
+        "sophia_native_launcher schema=1 status=input_failed slot=3",
         "sophia_catalog_launch schema=1 status=process_started transaction=42 cause=persistent connection_epoch=3 content_grant_epoch=3 output=2 event_id=1",
     ] {
         assert_eq!(
@@ -962,7 +964,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "source=private",
         "pending_generation=-1",
         "presented_generation=18446744073709551616",
-        "slot=3",
+        "slot=4",
         "slot=-1",
         "revision=65536",
         "role=other",

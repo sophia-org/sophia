@@ -73,6 +73,26 @@ pub struct ShellClientOptions {
     pub handshake_timeout: Duration,
 }
 
+impl ShellClientOptions {
+    const EDGE_CAPABILITIES: u64 =
+        sophia_shell_protocol::SOPHIA_SHELL_CAPABILITY_WORK_AREA_RESERVATION
+            | sophia_shell_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_SURFACE
+            | sophia_shell_protocol::SOPHIA_SHELL_CAPABILITY_CONTENT_DISCRETE_INPUT
+            | IMAGE_CAPABILITY_OWNED_RING;
+
+    /// Exact offer for an authenticated `shell/edge` launch. Use the owned
+    /// image adapter with the limits published for this grant.
+    pub const fn edge(handshake_timeout: Duration) -> Self {
+        use sophia_shell_protocol::SOPHIA_SHELL_OWNED_RING_REVISION;
+        Self {
+            minimum_revision: SOPHIA_SHELL_OWNED_RING_REVISION,
+            maximum_revision: SOPHIA_SHELL_OWNED_RING_REVISION,
+            required_capabilities: Self::EDGE_CAPABILITIES,
+            handshake_timeout,
+        }
+    }
+}
+
 /// A negotiated connection failure. Admission refusal is distinct from an I/O
 /// failure so a shell can report operator policy without claiming corruption.
 #[derive(Clone, Debug, Eq, PartialEq)]

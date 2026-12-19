@@ -52,6 +52,7 @@ pub(super) fn run(arguments: &[String]) -> Result<()> {
             sophia_config::ShellComponentRole::Bar => "bar",
             sophia_config::ShellComponentRole::ApplicationLauncher => "application-launcher",
             sophia_config::ShellComponentRole::Dock => "dock",
+            sophia_config::ShellComponentRole::Edge => "edge",
         };
         // IDs and roles are bounded by profile parsing. This checks current
         // paths, not binary identity or authority to launch them later.
