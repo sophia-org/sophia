@@ -103,6 +103,7 @@ sophia-shell-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-she
 sophia-shell-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol" }
 sophia-text-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-client" }
 sophia-portal-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-portal-client" }
+sophia-portal-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-portal-protocol" }
 sophia-text-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-protocol" }
 sha2 = "0.10.9"
 tracing = "0.1"

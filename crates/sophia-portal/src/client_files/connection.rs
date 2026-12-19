@@ -50,7 +50,9 @@ impl GrantFiles for PortalClientFiles {
 ))]
 impl PortalClientConnection {
     pub fn matches_transport(&self, name: &[u8]) -> bool {
-        !self.closed && grant::matches(&self.server, name)
+        !self.closed
+            && self.server.export().files().side.is_none()
+            && grant::matches(&self.server, name)
     }
     pub fn bind_transport(
         &mut self,
@@ -58,6 +60,25 @@ impl PortalClientConnection {
         grant: &sophia_runtime::EndpointGrantLease,
         side: std::os::fd::OwnedFd,
     ) -> io::Result<()> {
+        let files = self.server.export().files();
+        if let Some(handoff) = files.objects.handoff.as_ref() {
+            let identity = handoff.identity();
+            if self.closed || files.side.is_some() || !identity.operation.file() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            grant::verify_descriptor_channel(&mut self.server, grant, &side, identity.grant)?;
+            let files = self.server.export_mut().files_mut();
+            if !files
+                .objects
+                .handoff
+                .as_ref()
+                .is_some_and(|grant| grant.claim_side())
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            files.side = Some(Arc::new(side));
+            return Ok(());
+        }
         grant::bind(&mut self.server, pool, grant, side)
     }
 }
@@ -120,6 +141,7 @@ impl PortalClientConnection {
         }
         self.server.export_mut().files().expire_clipboard();
         self.server.export_mut().files_mut().expire_policy();
+        self.server.export_mut().files_mut().expire_handoff();
         let result = self.visit();
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();

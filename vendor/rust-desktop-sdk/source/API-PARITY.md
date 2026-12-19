@@ -1,5 +1,15 @@
 # C and Rust SDK API parity
 
+## File and URI trial, 2026-12-19
+
+Both clients borrow a sealed file for save, validate a received descriptor
+and its receipt for open and keep URI delivery on the stream. Rust takes
+the attached pipeline and optional side socket. C borrows the attached
+client and takes the side socket. Callers set one monotonic deadline of
+at most ten seconds. Rust sends one nonblocking packet at selection.
+The C dispatcher can service the packet separately. Both close on
+an uncertain selection. See [the portal checks](PORTAL-PARITY.md).
+
 ## Portal policy trial, 2026-12-19
 
 Both providers require the grant number from provisioning before

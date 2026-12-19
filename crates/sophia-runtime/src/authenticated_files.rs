@@ -82,6 +82,10 @@ pub trait PreparedFileRoot {
 }
 
 pub trait ProtectedFiles: Export {
+    /// An independently provisioned role may bind the whole view to one grant.
+    fn required_grant(&self) -> Option<(sophia_protocol::NamespaceId, u64)> {
+        None
+    }
     type Prepared<'a>: PreparedFileRoot<Node = Self::Node>
     where
         Self: 'a;
@@ -310,6 +314,18 @@ impl<E: ProtectedFiles> Export for AuthenticatedFiles<E> {
                     Admission::Authenticated(owner) => owner.check(a.connection, Instant::now())?,
                     Admission::Pending => return Err(Errno::EACCES),
                     Admission::Legacy => (),
+                }
+                if let Some((namespace, grant)) = self.files.required_grant() {
+                    let context = self.admission_context().ok_or(Errno::EACCES)?;
+                    if context.namespace.id != namespace
+                        || !matches!(
+                            context.auth_provenance.method,
+                            sophia_protocol::ClientAuthenticationMethod::FactotumGrant {grant_generation, ..}
+                                if grant_generation == grant
+                        )
+                    {
+                        return Err(Errno::EACCES);
+                    }
                 }
                 self.files.check(&Access {
                     connection: a.connection,

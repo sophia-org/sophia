@@ -1,5 +1,22 @@
 # Portal SDK parity
 
+## File and URI handoff trial, 2026-12-19
+
+A handoff runs one open, save or URI operation on its own portal client
+connection and grant. It never offers a ring there. The C client is
+`sophia_portal_handoff.h`. Files pair a SEQPACKET descriptor channel through
+the granted directory's `transport` endpoint. The SDK checks that the stream
+and the channel reach one live peer process before any file operation. A
+descriptor counts only with a matching receipt. It must be a sealed regular
+file of 0 to 65536 bytes with exactly one descriptor in a 40-byte packet.
+A URI travels on 9P alone and must match the granted scheme. One deadline of
+at most ten seconds bounds the exchange. Every failure is terminal and closes
+every descriptor the client holds. Selection and cancellation name the
+displayed offer identity by value. Init refuses an unquiet or unattached
+wire before any I/O. The C scripted tests pass, and Rust `a8138ff` passes seven
+scripted handoff tests. Joined host runs are pending. API-PARITY.md lists the
+C cases.
+
 ## Policy provider trial, 2026-12-19
 
 A policy provider answers one portal question at a time on `policy-v1`. It
@@ -14,7 +31,8 @@ answers once and needs a full acknowledgement. Any remote refusal or expiry
 ends the connection.
 The provider shows namespace numbers, the direction and the operation. It
 treats the byte count as a hint. It never collects credentials. The C and
-Rust scripted tests pass. Joined host runs are pending. API-PARITY.md lists
+Rust scripted tests pass. Joined runs against protected Session at Sophia
+`6ace2990e` passed for C `1066d2f` and Rust `28f72e0`. API-PARITY.md lists
 the C cases.
 
 ## Negotiated clipboard, 2026-12-18

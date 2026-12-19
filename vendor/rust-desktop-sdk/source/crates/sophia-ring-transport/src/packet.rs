@@ -1,4 +1,4 @@
-//! Descriptor-channel packets used by control-ring-v1. One FD per datagram.
+//! Single-descriptor packets for control rings and dedicated role channels.
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 use std::{
     fs::File,
@@ -36,7 +36,8 @@ impl Direction {
     }
 }
 
-pub(crate) fn send_file(socket: BorrowedFd<'_>, data: &[u8], file: &File) -> io::Result<()> {
+/// The caller must authenticate the dedicated channel and validate the file.
+pub fn send_file(socket: BorrowedFd<'_>, data: &[u8], file: &File) -> io::Result<()> {
     let rights = [file.as_fd()];
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut control = SendAncillaryBuffer::new(&mut space);
@@ -56,13 +57,21 @@ pub(crate) fn send_file(socket: BorrowedFd<'_>, data: &[u8], file: &File) -> io:
 
 impl Direction {
     pub fn receive(self, socket: BorrowedFd<'_>, identity: [u64; 5]) -> io::Result<File> {
-        let mut bytes = [0; BYTES];
-        let mut received = crate::rights::receive_rights(socket, &mut bytes)?;
-        if received.bytes != BYTES || bytes != self.packet(identity)? || received.count != 1 {
-            return Err(super::invalid());
-        }
-        Ok(File::from(
-            received.descriptors[0].take().ok_or_else(super::invalid)?,
-        ))
+        receive_file(socket, &self.packet(identity)?)
     }
+}
+
+/// Require the exact packet and one descriptor. The caller checks its seals and size.
+pub fn receive_file<const N: usize>(
+    socket: BorrowedFd<'_>,
+    expected: &[u8; N],
+) -> io::Result<File> {
+    let mut bytes = [0; N];
+    let mut received = crate::rights::receive_rights(socket, &mut bytes)?;
+    if received.bytes != N || &bytes != expected || received.count != 1 {
+        return Err(super::invalid());
+    }
+    Ok(File::from(
+        received.descriptors[0].take().ok_or_else(super::invalid)?,
+    ))
 }

@@ -25,6 +25,7 @@ pub struct PortalObjectRecipient {
     namespace: NamespaceId,
     pub(crate) clipboard_trial: bool,
     pub(crate) provider: Option<Arc<crate::coordinator::PolicyGrant>>,
+    pub(crate) handoff: Option<Arc<crate::handoff::Grant>>,
     state: Mutex<State>,
     capture_requests: Option<Arc<crate::capture_requests::CaptureRequestQueue>>,
 }
@@ -37,6 +38,7 @@ impl PortalObjectRecipient {
             namespace,
             clipboard_trial: false,
             provider: None,
+            handoff: None,
             capture_requests: None,
             state: Mutex::new(State {
                 next: 1,

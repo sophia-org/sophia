@@ -180,7 +180,7 @@ impl PortalAccessLease {
     }
 }
 
-fn permitted(policy: &dyn PortalPolicy, request: &PortalRequest) -> bool {
+pub(crate) fn permitted(policy: &dyn PortalPolicy, request: &PortalRequest) -> bool {
     let t = &request.transfer;
     policy.namespace(t.source_namespace).is_some_and(|n| {
         n.id == t.source_namespace && n.capabilities.allows_publish(t.kind.capability())

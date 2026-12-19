@@ -286,6 +286,7 @@ dependencies = [
  "sophia-launch-client",
  "sophia-namespace-client",
  "sophia-portal-protocol",
+ "sophia-ring-transport",
 ]
 
 [[package]]

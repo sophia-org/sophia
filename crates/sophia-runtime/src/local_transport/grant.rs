@@ -44,7 +44,34 @@ pub fn bind<E: GrantFiles>(
     grant: &EndpointGrantLease,
     side: OwnedFd,
 ) -> io::Result<()> {
-    let addr = rustix::net::getpeername(&side)?.ok_or_else(denied)?;
+    let (id, context, generation) = checked_pair(server, grant, &side)?;
+    if let Some(switch) = pool.prebind(server.barrier_socket(id)?, side, generation)? {
+        *server.export_mut().files_mut().binding_slot() = Some((context, Box::new(switch)));
+    }
+    Ok(())
+}
+
+/// A file transfer consumes this side channel instead of offering a ring.
+pub fn verify_descriptor_channel<E: GrantFiles>(
+    server: &mut Server<AuthenticatedFiles<E>>,
+    grant: &EndpointGrantLease,
+    side: &OwnedFd,
+    expected: u64,
+) -> io::Result<()> {
+    use std::os::fd::AsFd;
+    let (id, _, generation) = checked_pair(server, grant, side)?;
+    if generation != expected {
+        return Err(denied());
+    }
+    sophia_ring_transport::local::same_peer(server.barrier_socket(id)?.as_fd(), side.as_fd())
+}
+
+fn checked_pair<E: GrantFiles>(
+    server: &mut Server<AuthenticatedFiles<E>>,
+    grant: &EndpointGrantLease,
+    side: &OwnedFd,
+) -> io::Result<(ConnectionId, ClientAdmissionContext, u64)> {
+    let addr = rustix::net::getpeername(side)?.ok_or_else(denied)?;
     let addr = rustix::net::SocketAddrUnix::try_from(addr).map_err(|_| denied())?;
     if !matches(server, addr.abstract_name().ok_or_else(denied)?) {
         return Err(denied());
@@ -71,10 +98,7 @@ pub fn bind<E: GrantFiles>(
     {
         return Err(denied());
     }
-    if let Some(switch) = pool.prebind(server.barrier_socket(id)?, side, grant_generation)? {
-        *server.export_mut().files_mut().binding_slot() = Some((context, Box::new(switch)));
-    }
-    Ok(())
+    Ok((id, context, grant_generation))
 }
 
 impl<E: GrantFiles> TransportOwner for AuthenticatedFiles<E> {

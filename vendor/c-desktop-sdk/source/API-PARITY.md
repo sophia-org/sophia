@@ -1,5 +1,92 @@
 # C and Rust SDK API parity
 
+## File and URI handoff trial, 2026-12-19
+
+This opt-in client is for t362. Its contract is `spec/portal-handoff-files.md`,
+pinned from Sophia `d209bb0d4`.
+
+- One operation runs on a dedicated portal client connection with its own
+  grant. Never offer a ring on it. Open and save pair a descriptor channel.
+  URI handoff (http, https, mailto and tel) uses the stream alone.
+- `sophia_handoff_channel` runs once after attach and before any file
+  operation. It reuses `sophia_ns_inspection_channel`, which binds the stream
+  and a new SEQPACKET socket to one random abstract name and connects the
+  granted directory's `transport` endpoint.
+- `sophia_handoff_init` first checks the wire as `inspection.c` does. It
+  must be a live, versioned SOCK_STREAM connection with no ring, switch
+  barrier, partial receive or outstanding request. The supplied root must be
+  its only fid, with room for one more, and the slot capacity must be 1 to
+  `SOPHIA_9P_REQUESTS`. Any other state is refused with `SOPHIA_9P_ARGUMENT`
+  before any I/O, for URIs too.
+- `sophia_handoff_init` takes the side socket on every path. For open and
+  save it checks the socket types, peer credentials and pidfd identity of
+  both sockets before any file operation. The two peers must be one live
+  process. Without that support the client returns
+  `SOPHIA_HANDOFF_UNAVAILABLE`. It takes the issuer's grant generation and
+  one deadline at most ten seconds ahead. Then it walks `handoff-v1` and opens
+  it with flags 2.
+- Every call takes the caller's monotonic time. The client reads only when the
+  caller polls, with offset zero and count 4128. EAGAIN means idle. A clock
+  that goes backwards, the deadline, a remote error, a malformed record, a
+  short acknowledgement or loss of either socket is terminal. The client then
+  closes every descriptor it holds.
+- The offer must carry the expected operation and grant. Its transfer and
+  source generation then bind the selection and the receipt. The client checks
+  each type's syntax, rejects duplicates and trailing bytes, and requires
+  exactly `text/uri-list` for a URI.
+- `sophia_handoff_select` and `sophia_handoff_cancel` take the offer identity
+  the caller displayed, by value. That is the operation, grant, transfer and
+  source generation. Unless all four match the current offer, the call is
+  refused and the offer stays unchanged. A stale callback from an earlier
+  grant cannot act on a reused struct.
+- `sophia_handoff_select` takes an index. Save also takes a borrowed sealed
+  file. The client checks its seals and size, keeps a close-on-exec duplicate
+  and sends it in one `SHF1` packet before writing `SHS1`. Index 0, a bad
+  file or a file argument where none belongs is refused locally, and the offer
+  stays. `sophia_handoff_cancel` writes index 0 and ends on acknowledgement.
+- The receipt must repeat the whole identity and the index. A save receipt
+  must match the selected length. A URI receipt must hold 1 to 2048 visible
+  ASCII bytes with no backslash, the exact scheme, and an authority for http
+  and https.
+- An open descriptor stays untrusted until its receipt arrives. A packet
+  before the selection is refused. The packet must be 40 bytes with exactly
+  one SCM_RIGHTS descriptor, and its fields from offset 4 must match the
+  receipt. The file must be regular and carry F_SEAL_WRITE, F_SEAL_GROW,
+  F_SEAL_SHRINK and F_SEAL_SEAL, checked before its exact size of 0 to 65536
+  bytes. A second packet already waiting is refused as a replay.
+  `sophia_handoff_take_file` hands the descriptor over once.
+- `sophia_handoff_seal` makes a sealed memfd of 0 to 65536 bytes for a save.
+- `src/tests/portal_handoff_test.c` runs 126 scenarios across all six
+  operations against a scripted owner in another process. That owner also
+  checks the abstract-name pairing as Session does. Cases cover idle, success,
+  empty files, the late descriptor and cancellation. They also cover a missing
+  file, a small iounit, bad, duplicate and trailing types, a wrong operation
+  or grant, refusal and a short acknowledgement. Stale identity, a wrong index,
+  a wrong count, oversize, deadlines at the offer and at the descriptor, and
+  clock reversal are covered too. Descriptor cases are unsealed, mismatched,
+  two descriptors, none, a short packet, a replay, an early packet, a foreign
+  peer and a missing endpoint. URI cases are a wrong scheme, a backslash, an
+  empty authority, a wrong offer and a tail. Local refusals and init
+  refusals are checked too. Each scenario offers selection and cancellation
+  eight stale or zero identities and checks that the offer is unchanged. It
+  also checks fourteen unquiet or unattached wires, each refused before any
+  I/O. Every scenario checks that no descriptor leaks. Mutating the index,
+  replay, peer, seal, identity or wire checks makes it fail.
+- `src/tests/handoff_peer.c` is a separate peer for a joined host run. It is
+  built by `make build/handoff_peer`. It starts like `policy_peer`, issues an
+  `inspect` grant from fd 0 and authenticates portal-client over the socket.
+  It takes one mode: open, save, http, https, mailto or tel. It expects
+  transfer 17 at source generation 7 under the provisioned grant. Files must
+  offer application/octet-stream then text/plain, and it chooses 2. Open
+  reads from offset zero and checks exactly `opened`. Save sends `saved`. A URI must
+  offer text/uri-list, it chooses 1, and it checks the fixed URI for the mode.
+  It passes the displayed identity by value. It logs no path or payload. No
+  host run has used it yet.
+- Rust `a8138ff` passes seven scripted handoff tests. They include deadline
+  expiry while waiting for the descriptor and early, late and duplicate
+  descriptors. The Rust workspace passes 1,067 tests. Joined host runs are
+  pending for both SDKs.
+
 ## Portal policy trial, 2026-12-19
 
 This opt-in provider is for t360. Its contract is `spec/portal-policy-files.md`,
@@ -56,8 +143,9 @@ pinned from Sophia `917c3ee6c`.
   socket. It passes the grant generation from the provision result to init. It answers three clipboard questions from namespace 41 to 42 at
   source generation 7 with 5 declared bytes. The answers are allow once, deny
   and allow once. It then waits for a fourth question and disconnects without
-  answering. No host run has used it yet.
-- The Rust scripted tests pass. Joined host runs are pending for both SDKs.
+  answering.
+- The Rust scripted tests pass. Joined runs against protected Session at
+  Sophia `6ace2990e` passed for C `1066d2f` and Rust `28f72e0`.
 
 ## Native text trial, 2026-12-19
 

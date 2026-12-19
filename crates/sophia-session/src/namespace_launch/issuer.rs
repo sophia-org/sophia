@@ -47,7 +47,16 @@ impl PolicyProvider {
     }
 }
 
+pub(super) struct Handoff {
+    pub recipe: String,
+    pub approval: sophia_portal::handoff::Approval,
+    pub policy: Arc<dyn sophia_portal::coordinator::PortalPolicy>,
+    pub fence: sophia_portal::execution_fence::PortalExecutionFence,
+    pub revision: u64,
+}
+
 pub(super) struct Office {
+    pub handoff: Option<Handoff>,
     pub assignment: Assignment,
     pub context: Context,
     pub registry: Arc<Mutex<NamespaceRegistry>>,
@@ -138,7 +147,24 @@ impl Office {
             Instant::now().checked_add(duration)?,
         ));
         let provider;
-        let objects = if let Some(role) = self
+        let objects = if self.handoff.as_ref().is_some_and(|h| h.recipe == name) {
+            let h = self.handoff.take()?;
+            if h.approval.peer() != target.context.id
+                || self
+                    .assignment
+                    .prompts
+                    .as_ref()
+                    .is_some_and(|role| role.recipe == name)
+            {
+                return None;
+            }
+            provider = Arc::new(
+                h.approval
+                    .bind(grant, life.clone(), h.policy, h.fence, h.revision)
+                    .ok()?,
+            );
+            &provider
+        } else if let Some(role) = self
             .assignment
             .prompts
             .as_ref()

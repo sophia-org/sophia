@@ -1,5 +1,11 @@
 # Extraction and contract provenance
 
+## File and URI handoff trial, 2026-12-19
+
+Sophia `d209bb0d4a3294ddb6b920e5114b266a182b177d` defines the
+dedicated portal client and its single-use file or URI grant.
+See `spec/SHA256SUMS` for the exact bytes.
+
 ## Portal policy trial, 2026-12-19
 
 Sophia `917c3ee6c5c9d9c66d00a707678d6b2a9890f8f7` defines the

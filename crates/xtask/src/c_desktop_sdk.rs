@@ -127,6 +127,10 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
         ("spec/sophia-shell-files.md", "docs/sophia-shell-files.md"),
         ("spec/native-text-files.md", "docs/native-text-files.md"),
         ("spec/portal-policy-files.md", "docs/portal-policy-files.md"),
+        (
+            "spec/portal-handoff-files.md",
+            "docs/portal-handoff-files.md",
+        ),
         ("spec/sophia-wm-files.md", "docs/sophia-wm-files.md"),
         (
             "spec/sophia-wm-files-v1.kdl",

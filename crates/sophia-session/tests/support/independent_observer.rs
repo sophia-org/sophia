@@ -3,6 +3,14 @@ use super::*;
 use sophia_config::namespace_policy::{IssuerPolicy, RecipePortalCapability};
 use sophia_protocol::{NamespaceCapabilities, NamespacePortalCapability, NamespaceProfile};
 use std::os::unix::net::UnixStream;
+#[cfg(all(
+    feature = "portal-transport",
+    target_os = "linux",
+    target_pointer_width = "64",
+    target_has_atomic = "64"
+))]
+#[path = "portal_handoff.rs"]
+mod handoff;
 #[path = "policy_provider.rs"]
 mod provider;
 #[path = "../../../sophia-runtime/tests/support/inspection_wire.rs"]
@@ -34,6 +42,15 @@ fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
 }
 
 fn protected(peer: Option<PathBuf>, cli: Option<PathBuf>, policy: bool) {
+    run_role(peer, cli, policy, None)
+}
+
+fn run_role(
+    peer: Option<PathBuf>,
+    cli: Option<PathBuf>,
+    policy: bool,
+    operation: Option<&'static str>,
+) {
     let mut f = Fixture::new();
     f.auth.coordinator.configure_issuers(1).unwrap();
     let (_service, assignment) = observer(&f);
@@ -55,6 +72,13 @@ fn protected(peer: Option<PathBuf>, cli: Option<PathBuf>, policy: bool) {
     };
     let mut assignment = assignment;
     let waits_for_progress = peer.is_none();
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    let handoff = operation.map(|name| handoff::Trial::new(name, &f, &assignment));
     let mut joined = policy.then(|| provider::Join::new(&f.root, &mut assignment));
     let mut request = f.request();
     let bootstrap;
@@ -82,11 +106,11 @@ exit 0"#,
                     .unwrap(),
             )
     } else if let Some(peer) = peer {
-        bootstrap = Bootstrap(
-            std::env::current_exe()
-                .unwrap()
-                .with_file_name(format!("grant-bootstrap-{}", std::process::id())),
-        );
+        bootstrap = Bootstrap(std::env::current_exe().unwrap().with_file_name(format!(
+            "grant-bootstrap-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )));
         assert!(
             std::process::Command::new("/usr/bin/cc")
                 .env_clear()
@@ -112,9 +136,16 @@ exit 0"#,
         );
         ProcessLaunchSpec::new(&bootstrap.0)
             .arg(&peer)
-            .arg("unused")
+            .arg(operation.unwrap_or("unused"))
             .arg("unused")
             .protection_domain(domain.path(ProtectionPath::read_only(peer)).unwrap())
+    } else if let Some(operation) = operation {
+        ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+            .arg("--ignored")
+            .arg("--nocapture")
+            .arg("handoff_client_child")
+            .env("SOPHIA_TEST_HANDOFF", operation)
+            .protection_domain(domain)
     } else if let Some(test) = &joined {
         ProcessLaunchSpec::new(std::env::current_exe().unwrap())
             .arg("--ignored")
@@ -143,6 +174,15 @@ exit 0"#,
             Some(assignment),
         )
         .unwrap();
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    if let Some(trial) = &handoff {
+        trial.install(&mut pending);
+    }
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut running = loop {
         assert!(Instant::now() < deadline, "SDK client startup deadline");
@@ -178,7 +218,46 @@ exit 0"#,
     if let Some(test) = joined {
         test.finish(waits_for_progress);
     }
+    #[cfg(all(
+        feature = "portal-transport",
+        target_os = "linux",
+        target_pointer_width = "64",
+        target_has_atomic = "64"
+    ))]
+    if let Some(trial) = handoff {
+        trial.check();
+    }
     f.reclaimed();
+}
+
+fn admitted_portal(
+    end: Instant,
+) -> (
+    u64,
+    sophia_namespace_client::Namespace,
+    sophia_launch_client::Authenticated,
+) {
+    let (relay, result) = settle("issue", None);
+    assert_eq!(result["status"], "granted");
+    let grant = result["grant"].as_u64().unwrap();
+    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(
+        result["directory"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let mut auth = sophia_launch_client::Client::over(
+        names.connect("roles/portal").unwrap(),
+        relay,
+        NAMESPACE_CLIENT_UNAME,
+        b"portal-client",
+    )
+    .unwrap();
+    while !auth.ready() {
+        assert!(Instant::now() < end);
+        auth.poll().unwrap();
+        auth.wait_for_io(Duration::from_millis(10)).unwrap();
+    }
+    let admitted = auth.into_authenticated().unwrap();
+    (grant, names, admitted)
 }
 
 fn settle(op: &str, id: Option<u64>) -> (UnixStream, serde_json::Value) {
@@ -470,7 +549,13 @@ fn switch(admitted: &mut sophia_launch_client::Authenticated, side: std::os::fd:
 fn check_switched_role(admitted: &mut sophia_launch_client::Authenticated) {
     let role = &mut admitted.role;
     assert!(role.uses_control_ring());
-    for name in [b"image".as_slice(), b"wm", b"transport-ring-v1"] {
+    for name in [
+        b"image".as_slice(),
+        b"wm",
+        b"transport-ring-v1",
+        b"handoff-v1",
+        b"policy-v1",
+    ] {
         let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
         assert!(
             matches!(role.wait(tag, Instant::now() + Duration::from_secs(1)), Ok(Reply::Error(e)) if e.0 == 2)

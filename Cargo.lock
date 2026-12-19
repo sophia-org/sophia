@@ -1576,7 +1576,9 @@ dependencies = [
  "rustix",
  "sophia-9p",
  "sophia-9p-client",
+ "sophia-portal-protocol",
  "sophia-protocol",
+ "sophia-ring-transport",
  "sophia-runtime",
 ]
 
@@ -1584,9 +1586,11 @@ dependencies = [
 name = "sophia-portal-client"
 version = "0.4.0"
 dependencies = [
+ "rustix",
  "sophia-9p-client",
  "sophia-9p-records",
  "sophia-portal-protocol",
+ "sophia-ring-transport",
 ]
 
 [[package]]

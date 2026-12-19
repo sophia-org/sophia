@@ -396,6 +396,12 @@ grant across the lock cycle or block unrelated work on a pending prompt.
 The last check asks whether independent work remains enabled. The
 Session tests exercise actual input, frame progress and transfers.
 
+The 56 states of `PortalHandoff.tla` cover one open, save or URI grant.
+The owner stages a private object, commits the effect and sends a
+receipt. Five controls admit an extra descriptor, replace an existing
+name, commit or send a receipt after retirement, or spend the grant
+twice. The host tests check the packet contents and the filesystem.
+
 `ShellGpuLaunchAdmission.tla` models the startup-scoped render-device grant for
 an admitted content shell. It checks that operator policy, an explicit request,
 device availability, connection epoch, and exact device generation remain one

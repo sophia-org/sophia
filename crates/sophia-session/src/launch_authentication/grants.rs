@@ -180,6 +180,10 @@ impl Life {
         self.status().err()
     }
     fn status(&self) -> Result<Duration, &'static str> {
+        let deadline = self.deadline.lock().map_err(|_| "observation failed")?;
+        self.status_until(*deadline)
+    }
+    fn status_until(&self, deadline: Option<Instant>) -> Result<Duration, &'static str> {
         use sophia_runtime::provision::RecipientEnd;
         if !self.issuer.load(Ordering::Acquire) {
             return Err("issuer stopped");
@@ -195,11 +199,7 @@ impl Life {
                 RecipientEnd::ObservationFailed => "observation failed",
             });
         }
-        let end = self
-            .deadline
-            .lock()
-            .map_err(|_| "observation failed")?
-            .ok_or("channel closed")?;
+        let end = deadline.ok_or("channel closed")?;
         let now = Instant::now();
         if now >= end {
             return Err("expired");
@@ -236,6 +236,20 @@ impl Life {
         {
             *end = None;
         }
+    }
+}
+
+impl sophia_portal::handoff::Lifetime for Life {
+    fn live(&self) -> bool {
+        Life::live(self)
+    }
+    fn commit(&self, effect: &mut dyn FnMut() -> bool) -> bool {
+        // The observer visit already takes delivery before the portal fence.
+        // Serialize the worker's one effect with revocation on the deadline alone.
+        let Ok(end) = self.deadline.lock() else {
+            return false;
+        };
+        self.status_until(*end).is_ok() && effect()
     }
 }
 

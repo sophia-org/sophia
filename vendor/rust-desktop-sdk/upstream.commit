@@ -1,14 +1,14 @@
-tree 155fd328c7246599744cee605b82c17f09ccd645
-parent 6e759b64093e92f041ff59002cc53e4bba33e6d9
-author Mason Green <mason@greenm01.net> 1797705874 -0500
-committer Mason Green <mason@greenm01.net> 1797705874 -0500
+tree 770e7fef5526f0121b34ec969d9b164dfeb80d70
+parent 46ccbed107b01729387046b91217216ffac2472c
+author Mason Green <mason@greenm01.net> 1797708804 -0500
+committer Mason Green <mason@greenm01.net> 1797708804 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybQkhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIJpgD/T1TICPUi2Ynz+gpZatz9
- hlK7j+hLBgN0gnptbdZL5i4A/jNXsl4p1qvzdV+DBmczSJBHGOh8mCAh0o+uwSqu
- 3WEO
- =+He+
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybcBBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK6ZQD9Hr/2FYKOm6r4WW/tRR+l
+ lBCHZBZlIvdMbs26UsRAQbgBAO5ONKV+Kqmjwc6hycd6jU3P6dfMOXYghlswMPXY
+ wVgM
+ =seqv
  -----END PGP SIGNATURE-----
 
-Bind portal provider answers to the displayed question and grant (t360)
+Validate the one descriptor across both receipt orders (t362)

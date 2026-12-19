@@ -216,27 +216,8 @@ fn policy_provider_child() {
     use sophia_portal_client::policy::{Decision, Provider, Status};
     use sophia_portal_client::protocol::requester::TransferKind;
     let reports = PathBuf::from(std::env::var_os("SOPHIA_TEST_REPORTS").unwrap());
-    let (relay, result) = settle("issue", None);
-    assert_eq!(result["status"], "granted", "{result}");
-    let grant = result["grant"].as_u64().unwrap();
-    let names = sophia_namespace_client::Namespace::open(std::path::Path::new(
-        result["directory"].as_str().unwrap(),
-    ))
-    .unwrap();
-    let mut auth = sophia_launch_client::Client::over(
-        names.connect("roles/portal").unwrap(),
-        relay,
-        NAMESPACE_CLIENT_UNAME,
-        b"portal-client",
-    )
-    .unwrap();
     let end = Instant::now() + Duration::from_secs(8);
-    while !auth.ready() {
-        assert!(Instant::now() < end);
-        auth.poll().unwrap();
-        auth.wait_for_io(Duration::from_millis(10)).unwrap();
-    }
-    let admitted = auth.into_authenticated().unwrap();
+    let (grant, _names, admitted) = admitted_portal(end);
     let mut client = Provider::start(admitted.role, admitted.root, grant).unwrap();
     let mut count = 0;
     loop {

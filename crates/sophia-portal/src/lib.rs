@@ -17,6 +17,7 @@ mod file_handoff;
 pub mod file_service;
 pub mod files;
 pub mod handlers;
+pub mod handoff;
 mod lifecycle;
 mod notification;
 pub mod output_capture_source;

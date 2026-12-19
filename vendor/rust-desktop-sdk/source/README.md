@@ -1,5 +1,18 @@
 # Sophia desktop SDK for Rust
 
+The [file and URI trial](spec/portal-handoff-files.md) uses a fresh
+attached portal stream for each grant. Keep the launch relay alive.
+For files, call `Namespace::inspection_channel` once on the directory
+and stream. Supply that socket to `handoff::Handoff::start`. For a URI
+pass `None`. Do not start a ring. Pass the expected operation, the
+issuer's grant generation and the original deadline. Drive `poll` from
+`io_interest`. Request a read on Idle and space idle retries with a timer.
+On Offered, retain the displayed identity. Choose once by that identity
+and the one-based type index. Zero cancels. Drop the client on completion
+or error. Monitor `waiting_descriptor` for readability when a receipt
+precedes the open descriptor. For a save use `handoff::seal` to make
+a bounded immutable file on Linux. See [the portal checks](PORTAL-PARITY.md).
+
 The [portal policy trial](spec/portal-policy-files.md) uses a dedicated
 authenticated portal client connection. Retain the launch relay. Pass
 the attached pipeline, root and provisioned grant number to

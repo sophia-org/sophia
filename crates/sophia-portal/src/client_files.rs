@@ -22,6 +22,8 @@ pub enum PortalClientNode {
     Transport,
     Root,
     Policy,
+    Handoff,
+    HandoffReceipt,
     /// Delivery guard for one reply, never returned by a walk.
     Question(u64),
     ClipboardV2,
@@ -69,6 +71,8 @@ pub struct PortalClientFiles {
     binding: Option<(u64, u64)>,
     reader: Option<(u64, u64)>,
     policy: Option<crate::coordinator::PolicyFile>,
+    handoff: Option<crate::handoff::Opened>,
+    side: Option<Arc<std::os::fd::OwnedFd>>,
 }
 impl PortalClientFiles {
     /// The caller supplies the recipient belonging to the authenticated
@@ -83,6 +87,7 @@ impl PortalClientFiles {
         }
         let trial = objects.clipboard_trial;
         let provider = objects.provider.is_some();
+        let handoff = objects.handoff.is_some();
         Ok(Self {
             objects,
             epoch,
@@ -95,7 +100,9 @@ impl PortalClientFiles {
                 target_has_atomic = "64"
             ))]
             transport: None,
-            next_qid: if provider {
+            next_qid: if handoff {
+                10
+            } else if provider {
                 9
             } else if trial {
                 8
@@ -107,6 +114,8 @@ impl PortalClientFiles {
             binding: None,
             reader: None,
             policy: None,
+            handoff: None,
+            side: None,
         })
     }
     pub fn bind_connection(&mut self, connection: ConnectionId) -> Result<(), Errno> {
@@ -132,6 +141,18 @@ impl PortalClientFiles {
             file.expire();
         }
     }
+    fn expire_handoff(&mut self) {
+        if (self.side.is_some() || self.handoff.is_some())
+            && self
+                .objects
+                .handoff
+                .as_ref()
+                .is_some_and(|grant| grant.expired())
+        {
+            self.handoff = None;
+            self.side = None;
+        }
+    }
     fn close_reader(&mut self) {
         if let Some((id, _)) = self.reader.take() {
             self.objects.close_reader(id)
@@ -147,6 +168,11 @@ impl PortalClientFiles {
         Ok(binding)
     }
     fn checked(&self, node: &Node) -> Result<(), Errno> {
+        if matches!(node, Node::Handoff | Node::HandoffReceipt)
+            && (!self.attached || self.objects.handoff.is_none())
+        {
+            return Err(Errno::ENOENT);
+        }
         if matches!(node, Node::Policy | Node::Question(_))
             && (!self.attached || self.objects.provider.is_none())
         {
@@ -196,6 +222,12 @@ impl PreparedFileRoot for PreparedPortalClientRoot<'_> {
     }
 }
 impl ProtectedFiles for PortalClientFiles {
+    fn required_grant(&self) -> Option<(NamespaceId, u64)> {
+        self.objects
+            .handoff
+            .as_ref()
+            .map(|g| (self.objects.namespace(), g.identity().grant))
+    }
     type Prepared<'a> = PreparedPortalClientRoot<'a>;
     fn prepare_authenticated_root(
         &mut self,
@@ -215,6 +247,8 @@ impl ProtectedFiles for PortalClientFiles {
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {
         if self.connection == Some(connection) {
             self.policy = None;
+            self.handoff = None;
+            self.side = None;
             self.close_reader();
             self.attached = false;
         }
@@ -236,11 +270,18 @@ impl Export for PortalClientFiles {
     fn guard_read_delivery(&self, node: &Node) -> bool {
         matches!(
             node,
-            Node::Policy | Node::Transfer { .. } | Node::FrameInfo { .. } | Node::Frame { .. }
+            Node::Policy
+                | Node::Handoff
+                | Node::Transfer { .. }
+                | Node::FrameInfo { .. }
+                | Node::Frame { .. }
         )
     }
     fn read_delivery_node(&self, node: &Node) -> Node {
         match node {
+            Node::Handoff if self.handoff.as_ref().is_some_and(|h| h.receipt()) => {
+                Node::HandoffReceipt
+            }
             Node::Policy => {
                 Node::Question(self.policy.as_ref().and_then(|p| p.question()).unwrap_or(0))
             }
@@ -255,6 +296,11 @@ impl Export for PortalClientFiles {
         self.check(access)?;
         match access.node {
             Node::Policy => Err(Errno::ESTALE),
+            Node::Handoff | Node::HandoffReceipt => self
+                .handoff
+                .as_ref()
+                .ok_or(Errno::ESTALE)?
+                .deliver(*access.node == Node::HandoffReceipt, deliver),
             Node::Question(id) => self
                 .policy
                 .as_ref()
@@ -277,7 +323,7 @@ impl Export for PortalClientFiles {
             return Err(Errno::ESTALE);
         }
         if matches!(access.operation, Operation::Write)
-            && !matches!(access.node, Node::Capture | Node::Policy)
+            && !matches!(access.node, Node::Capture | Node::Policy | Node::Handoff)
         {
             return Err(Errno::EACCES);
         }
@@ -286,6 +332,13 @@ impl Export for PortalClientFiles {
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         if *directory != Node::Root {
             return Err(Errno::ENOTDIR);
+        }
+        if self.objects.handoff.is_some() {
+            return match name {
+                WalkName::Parent => Ok(Node::Root),
+                WalkName::Child(b"handoff-v1") if self.attached => Ok(Node::Handoff),
+                _ => Err(Errno::ENOENT),
+            };
         }
         match name {
             #[cfg(all(
@@ -359,6 +412,7 @@ impl Export for PortalClientFiles {
             _ => match node {
                 Node::Root => (1, 0),
                 Node::Policy | Node::Question(_) => (8, 0),
+                Node::Handoff | Node::HandoffReceipt => (9, 0),
                 Node::ClipboardV2 => (7, PROFILE.len() as u64),
                 Node::Api => (2, 0),
                 Node::Status => (3, 0),
@@ -392,12 +446,20 @@ impl Export for PortalClientFiles {
             permissions: match node {
                 Node::Root => 0o500,
                 Node::Capture => 0o200,
-                Node::Policy => 0o600,
+                Node::Policy | Node::Handoff => 0o600,
                 _ => 0o400,
             },
         }
     }
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<Handle, Errno> {
+        if *node == Node::Handoff {
+            self.checked(node)?;
+            if flags.0 != 2 {
+                return Err(Errno::EACCES);
+            }
+            self.handoff = Some(self.objects.handoff.as_ref().ok_or(Errno::ENOENT)?.open()?);
+            return Ok(Handle::Plain);
+        }
         if *node == Node::Policy {
             self.checked(node)?;
             if flags.0 != 2 {
@@ -505,6 +567,12 @@ impl Export for PortalClientFiles {
                 .1
                 .read(offset, count),
             (Node::Root, _) => Err(Errno::EISDIR),
+            (Node::Handoff, _) => self
+                .handoff
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .read(offset, count, self.side.is_some())
+                .map(ReadOutcome::Ready),
             (Node::Policy, _) => self
                 .policy
                 .as_mut()
@@ -552,6 +620,13 @@ impl Export for PortalClientFiles {
         offset: u64,
         bytes: &[u8],
     ) -> Result<u32, Errno> {
+        if *node == Node::Handoff {
+            return self.handoff.as_mut().ok_or(Errno::ESTALE)?.select(
+                offset,
+                bytes,
+                self.side.take().as_ref(),
+            );
+        }
         if *node == Node::Policy {
             return self
                 .policy
@@ -605,6 +680,7 @@ impl Export for PortalClientFiles {
             b"clipboard-v2",
             b"transfer-v2",
             b"policy-v1",
+            b"handoff-v1",
         ]
         .into_iter()
         .enumerate()
@@ -625,6 +701,10 @@ impl Export for PortalClientFiles {
         Ok(entries)
     }
     fn release(&mut self, _node: Node, _handle: Option<Handle>) {
+        if _node == Node::Handoff && _handle.is_some() {
+            self.handoff = None;
+            self.side = None;
+        }
         if _node == Node::Policy && _handle.is_some() {
             self.policy = None;
         }

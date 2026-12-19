@@ -160,6 +160,7 @@ impl NamespaceLaunchService {
             audience: primary,
             role: ProtectionDomainRole::NamespaceClient,
         };
+        let has_issuer = assignment.is_some();
         let (registration, issuance) = if let Some(assignment) = assignment {
             let (registration, reservation, context) = launches
                 .reserve_issuer(policy, audiences, now)
@@ -197,6 +198,8 @@ impl NamespaceLaunchService {
             })
             .map_err(|e| e.to_string())?;
         Ok(PendingNamespaceClient {
+            has_issuer,
+            handoff: None,
             registration: Some(registration),
             prepared: Some(prepared),
             reaper: Some(reaper),
@@ -303,6 +306,8 @@ pub struct ClientEndpoint {
 }
 
 pub struct PendingNamespaceClient {
+    has_issuer: bool,
+    handoff: Option<issuer::Handoff>,
     gate: Option<sophia_runtime::ExecGate>,
     process_identity: Option<crate::launch_origin::ProcessIdentity>,
     registration: Option<RegistrationOwner>,
@@ -315,6 +320,34 @@ pub struct PendingNamespaceClient {
     early_exit: Option<std::process::ExitStatus>,
 }
 impl PendingNamespaceClient {
+    /// Trusted Session input for this issuer launch only. Neither the launched
+    /// process nor its recipe supplies the object, policy or security interval.
+    pub fn approve_handoff(
+        &mut self,
+        recipe: String,
+        approval: sophia_portal::handoff::Approval,
+        policy: Arc<dyn sophia_portal::coordinator::PortalPolicy>,
+        fence: sophia_portal::execution_fence::PortalExecutionFence,
+    ) -> Result<(), &'static str> {
+        let revision = fence.revision();
+        if self.finished
+            || !self.has_issuer
+            || self.handoff.is_some()
+            || recipe.is_empty()
+            || !fence.live()
+        {
+            return Err("handoff requires one pending issuer and a live security interval");
+        }
+        self.handoff = Some(issuer::Handoff {
+            recipe,
+            approval,
+            policy,
+            revision,
+            fence,
+        });
+        Ok(())
+    }
+
     /// Call after the shared coordinator's owner turn. Pending work never waits
     /// for filesystem access, Factotum or Bubblewrap on this thread.
     pub fn poll(
@@ -498,6 +531,7 @@ impl PendingNamespaceClient {
             let revision = parent.view().revision;
             let office = issuer::Office {
                 assignment,
+                handoff: self.handoff.take(),
                 registry: running
                     .names
                     .as_ref()

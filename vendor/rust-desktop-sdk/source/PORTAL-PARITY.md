@@ -1,5 +1,25 @@
 # Portal SDK parity
 
+## One file or URI, 2026-12-19
+
+Sophia `d209bb0d4` defines the [handoff](spec/portal-handoff-files.md).
+A dedicated client selects one entry from the whole bounded offer.
+Rust returns a sealed file, the saved size or the handler's URI once.
+Read the file with positional reads starting at zero. The sender may
+have advanced its shared offset. Drop the connection on any terminal
+error. A missing receipt cannot justify publishing a second time.
+
+The scripted Rust owner exercises both file bounds, non-first selection,
+wrong identities, unsealed and mismatched backing, early, late and
+duplicate descriptors, the four URI schemes,
+cancellation and expiry. The protected Session runs are a separate check.
+See the C SDK for `sophia_handoff` and its own coverage.
+
+Sophia `6ace2990e` also exercised the policy provider with C `1066d2f`
+and Rust `28f72e0` through the issuer, Factotum, a supplied edge and the
+9P owner. Both allowed two requests, denied one and disconnected with
+one unanswered. No installed provider or physical input was involved.
+
 ## Provider decisions, 2026-12-19
 
 Sophia `917c3ee6c` defines the [policy file](spec/portal-policy-files.md).

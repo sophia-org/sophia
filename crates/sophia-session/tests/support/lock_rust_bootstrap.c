@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #ifndef SOPHIA_TEST_CHILD
 #define SOPHIA_TEST_CHILD "lock_authenticated_transport::rust_peer::protected_rust_child"
@@ -27,7 +28,11 @@ int main(int argc, char **argv) {
     assert(setenv("SOPHIA_TEST_LOCK_SOCKET", argv[2], 1) == 0);
     assert(setenv("SOPHIA_TEST_LOCK_REPORT", argv[3], 1) == 0);
 #ifdef SOPHIA_TEST_EXTERNAL_PEER
+#ifdef SOPHIA_TEST_GRANT_ISSUER
+    char *args[] = {argv[1], strcmp(argv[2],"unused") ? argv[2] : NULL, NULL};
+#else
     char *args[] = {argv[1], NULL};
+#endif
 #else
     char *args[] = {argv[1], "--ignored", "--exact",
         SOPHIA_TEST_CHILD,
