@@ -61,6 +61,8 @@ struct Fixture {
     policy: Arc<Policy>,
     fence: PortalExecutionFence,
     serial: u64,
+    lease_release: mpsc::SyncSender<AuthorityRouteLeaseRelease>,
+    leases: mpsc::Receiver<AuthorityRouteLeaseUpdate>,
 }
 
 impl Drop for Fixture {
@@ -109,7 +111,7 @@ impl Fixture {
         let (tx, transactions) = mpsc::sync_channel(256);
         let (ack, _acks) = mpsc::sync_channel(8);
         let (delivery, deliveries) = mpsc::channel();
-        let (lease_tx, _leases) = mpsc::sync_channel(128);
+        let (lease_tx, leases) = mpsc::sync_channel(128);
         let broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
             XServerFrontendRouteCapacities::uniform(NonZeroUsize::new(16).unwrap()),
             ack,
@@ -119,6 +121,7 @@ impl Fixture {
         )
         .unwrap();
         let input = broker.routed_input_sender();
+        let lease_release = broker.route_lease_release_sender();
         let hits = Arc::new(Hits::default());
         let policy = Arc::new(Policy {
             allow: AtomicBool::new(true),
@@ -156,6 +159,8 @@ impl Fixture {
             policy,
             fence,
             serial: 0,
+            lease_release,
+            leases,
         }
     }
 

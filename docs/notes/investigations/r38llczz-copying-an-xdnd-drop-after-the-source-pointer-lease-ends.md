@@ -24,7 +24,28 @@ lease. X authority ungrabs and clears the gesture that Enter needs.
 The guest sent Enter during the press and already knew the test point.
 A source that discovers destinations from grab motion and sends Drop
 on release can lose both events before it discovers the root proxy.
-This is a code review. No toolkit was exercised.
+
+Two [wire tests](../../../crates/sophia-x-authority/tests/x11_wire/xdnd_ordinary_source.rs)
+against `40c86009f` reproduce the boundary with separate X connections and
+the portal coordinator. They supply routed events in Session order, wait
+for delivery receipts and release the lease the authority confirmed for
+the press. They exercise neither a toolkit nor a physical seat.
+
+1. The source received a press at (10, 10) and a motion at (60, 10).
+   Its own window covered both points. After lease release the destination
+   received motion and button release at (310, 10). The source received
+   neither. A separate lookup at the test point found the root proxy, but
+   Enter sent then reached no target.
+2. When the source sent Enter before lease release, the target accepted
+   copy. Only the target received the button release. Without Drop,
+   conversions at CurrentTime and at the Position timestamp both failed.
+   The source received no SelectionRequest and the target got no bytes.
+
+All 20 focused Xdnd tests passed. Omitting lease release let the late Enter
+through. Adding Drop let the conversion reach the source. Each change
+failed its control. The first trace isolates discovery and the second
+isolates completion. Forwarding just a button release would leave the
+discovery problem open.
 
 For [integrated acceptance](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit),
 trace the source's last in-scope motion, Enter, physical release and
