@@ -76,6 +76,10 @@ pub(crate) fn print(verbose: bool) {
     println!(
         "session run --session-mode=normal --native-scanout [--frame-history=off|flight|full] (default off for desktop sessions, full for bounded runs, flight requires managed console capture)"
     );
+    #[cfg(feature = "native-session-base")]
+    println!(
+        "session run [--confined-group=N] [--confined-application=ID:N] [--clipboard-rule=FROM:TO] [--xdnd-rule=FROM:TO] (shared or confined-N, separate directional permissions, Xdnd copy only)"
+    );
     println!(
         "session prepare-environment --tty=PATH: prepare NUL-delimited bus mode and environment entries without starting a session or bus"
     );
