@@ -49,6 +49,10 @@ Lock remains t034.
 
 ## t111
 
+The [input audit](../investigations/k1opar43-presented-text-focus-and-scoped-composition.md)
+maps the launcher, X keyboard and held-key controls to the
+[native text trial](../../native-text-files.md).
+
 **General native text and input methods.** Owner: Engine/input authority and
 Session focus admission. Depends on t106. Specify text/edit/focus beyond the
 launcher-only opening model: composition, commit/cancel, cursor/selection,
