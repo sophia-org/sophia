@@ -105,6 +105,44 @@ the bootstrap's optimization flags for header discovery fixed the
 guest image. Neither client changed. The checks retain the kernel,
 image and executable hashes, the guest scripts and the serial logs.
 
+## Provisioned edge checks, December 19
+
+Separate two-output guests ran the [edge](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-replacement-december-19),
+bar and launcher. A registered startup application held the issuer
+grant. Session provisioned the clients after the edge presented a
+target. The fixtures used the C SDK at `be4c6d4`. They exercised the
+file operations without displaying a prompt or drawing a notice.
+
+**Notifications.** In two boots at `8168b77a3`, the presenter read
+generation 2 of a replaced notice. After ten seconds the presenter
+withdrew it and the sender received expiry with action zero. In two
+more boots the edge exited while the notice was active. Both clients
+received `ESTALE`. The presenter cleared the notice and its bytes.
+The replacement edge presented on a fresh grant.
+
+**Clipboard decisions.** When the issuer started ahead of two confined
+X clients, Session waited five seconds for an X frame from the observer.
+It had no X endpoint. The protected metadata broker timed out and both
+boots ended with status 1. At `b8c3ab174` the [startup barrier](../../../crates/sophia-session/src/live_session/startup_barrier.rs)
+lets the other applications start immediately in this case. X clients
+and explicit startup proofs retain their existing checks.
+
+In each of two new boots the same source owned `CLIPBOARD` throughout
+five conversions from group 7 to group 8. The provider allowed the first,
+denied the second, allowed the third and disconnected during the fourth.
+It was absent for the fifth. The source received two requests. The
+recipient checked both payloads and kept its previous property on each
+refusal. Both sessions shut down cleanly. In the first run the source
+fixture reported the closing X connection as an error after the checks.
+The second fixture recorded closure after its two requests.
+
+Under `~/.local/state/t331/launcher-portal-CY5G9VyE/`, run
+`python3 notice/verify.py` and `python3 policy/verify.py` to check the
+saved guest logs. Each directory retains its fixture sources, boot
+script, input hashes and serial logs. The guest lacked the requested
+Compose locale and the launcher logged a stale connection at shutdown.
+These runs made no keyboard or launcher shutdown acceptance claim.
+
 ## Limits of this evidence
 
 The [installed clipboard](../milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md)
