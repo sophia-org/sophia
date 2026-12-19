@@ -947,6 +947,21 @@ omits application labels and payloads. The provider can release one held
 request to the [portal owner](portal-authority.md#deciding-one-request).
 Credential entry remains separate.
 
+## File and URI handoff
+
+Session can give a pending issuer one [handoff](portal-handoff-files.md).
+The operator supplies the recipe, object, direction and policy before
+the issuer starts. The peer receives a dedicated portal root after
+authentication. This trial has no default recipe or command-line switch.
+
+For open, the owner pins one regular file. For save, the owner pins a
+directory and publishes a complete file under a previously unused name.
+Only the owner chooses the name. A sealed descriptor carries up to 64 KiB
+on an independently paired channel. A URI handler receives one value
+for its admitted scheme as data. No URI or label runs a command.
+The [protected peer checks](notes/investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md)
+use explicit direction grants and private fixtures.
+
 ## Cross-namespace Xdnd copy
 
 The source must own `XdndSelection`, hold a physical button press on

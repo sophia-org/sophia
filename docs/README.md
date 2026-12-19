@@ -59,9 +59,11 @@ wins when prose disagrees.
   adapters, transport custody and retained-access lifetimes with ASCII diagrams.
 - [Portal policy files](portal-policy-files.md) specify how a separately
   admitted provider can allow one request or deny it.
+- [Portal handoff files](portal-handoff-files.md) specify a one-use
+  open, save or URI delivery on a dedicated client connection.
 - [Broker files](sophia-broker-files.md) and [portal files](sophia-portal-files.md)
-  specify the target 9P replacements, separate admission, bounded custody and
-  native record layouts. Their exports and SDK support are not implemented.
+  specify separate 9P admission, bounded custody and record layouts.
+  [Portal client files](portal-client-files.md) describe the recipient view.
 - [Data-Oriented Design](dod.md) defines the packet, snapshot, typed-ID, and
   private-state rules used across those boundaries.
 - [Style Guide](style-guide.md) defines source-layout and implementation

@@ -174,7 +174,7 @@ Clipboard, drag-and-drop, file handoff, screen capture, screen recording, URI
 open and notification share the request/grant lifecycle and custody rules.
 Family handlers own semantic validation and supported execution forms.
 
-Session has three delivery paths.
+Session supports these delivery paths.
 
 * The [X clipboard](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
   handles `TARGETS` and up to 64 KiB of text or binary data by default.
@@ -188,12 +188,14 @@ Session has three delivery paths.
   can request a completed output image. The coordinator validates a
   64-byte description. The recipient reads the separately retained RGBA
   frame under the same grant, up to 64 MiB.
+* The [handoff trial](portal-handoff-files.md) admits one open, save or
+  URI delivery on a dedicated connection. The issuer chooses a local
+  object or a handler. The recipient can choose an offered type.
+  Files use an independently verified descriptor channel. Descriptors
+  never travel on the 9P stream.
 
-File handoff, URI opening and notifications have request
-and decision logic. They still need live delivery and provider tests.
-Clipboard prompt approval gives them no rights. Unsupported operations fail closed.
-Screen recording and descriptor handoff also need their own delivery
-paths. Descriptors never travel as bytes on the 9P stream.
+Notification delivery and screen recording still need their own paths.
+Approving a clipboard request grants no other rights.
 
 ## Evidence and limits
 

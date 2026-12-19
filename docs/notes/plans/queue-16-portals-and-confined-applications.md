@@ -341,6 +341,11 @@ directories, name collisions, bounds and cleanup after partial failure.
 Never interpret a remote path locally. Route http, https, mailto and tel
 through admitted handlers. Verify the actual effect and reject replay.
 
+The [protected C and Rust peers](../investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md)
+opened a sealed snapshot, saved to a new name and received each of the
+four URI schemes. Session supplied the approvals. The installed workflow
+still needs an operator selection and an identified release.
+
 ### t363
 
 Admit bounded notification publication separately from policy prompts.
