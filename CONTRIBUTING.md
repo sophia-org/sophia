@@ -1,8 +1,8 @@
 # Contributing
 
-Sophia is still young, but it is not a dumping ground. Keep patches small. Make the change easy to review. If a change touches Engine, a role contract, admission, portals or the X server, say what behavior changed and why.
+Sophia is still young, but it is not a dumping ground. Keep patches small. Make the change easy to review. If a change touches Engine, a role contract, admission, portals or the X server, say what behavior changed and why. New to Sophia? Start with [Building on Sophia](docs/building-on-sophia.md).
 
-Prefer boring fixes over clever ones. Sophia owns the user's input and display; a cute abstraction is not worth a frozen screen or a leaked clipboard.
+Prefer boring fixes over clever ones. Sophia owns the user's input and display. A cute abstraction is not worth a frozen screen or a leaked clipboard.
 
 ## Before a Patch
 
@@ -14,7 +14,7 @@ cargo test
 cargo xtask check
 ```
 
-`cargo xtask check` is the slow pass and the canonical offline gate. It runs formatting, workspace tests, Clippy and the repository checks, and needs no display hardware. Use it before sending anything broad. It must finish with no compiler or Clippy warnings; a change that adds one is not finished. [Development tooling](docs/development-tooling.md) describes the other checks.
+`cargo xtask check` is the slow pass and the canonical offline gate. It runs formatting, workspace tests, Clippy and the repository checks, and needs no display hardware. Use it before sending anything broad. It must finish with no compiler or Clippy warnings. A change that adds one is not finished. [Development tooling](docs/development-tooling.md) describes the other checks.
 
 Docs-only changes need review, not a build.
 
@@ -43,15 +43,15 @@ When fixing a bug, add a focused test. If a bug appears only on real hardware, s
 
 ## Protocols and SDKs
 
-A change to a role contract is also a spec change. Update the role's `docs/*-files.md` contract and its layout in `protocol/*.kdl` in the same patch, and follow the [9P2000.L profile](docs/sophia-9p-profile.md).
+A change to a role contract is also a spec change. Update the normative contract in `docs/` in the same patch, along with any matching layout in `protocol/*.kdl` and fixtures in `protocol/golden/`. Not every contract has a KDL layout. Admin and developer launch, for example, have none. Follow the [9P2000.L profile](docs/sophia-9p-profile.md).
 
-The [C SDK](https://github.com/sophia-org/sophia-desktop-sdk-c) and the [Rust SDK](https://github.com/sophia-org/sophia-desktop-sdk-rs) implement the client side of every role. A public contract change needs matching changes and equivalent tests in both. C must stay usable without Rust or a Sophia checkout.
+The [C SDK](https://github.com/sophia-org/sophia-desktop-sdk-c) and the [Rust SDK](https://github.com/sophia-org/sophia-desktop-sdk-rs) implement the client side of Sophia's roles. Neither covers every role yet. C and Rust parity is required for public changes, so a public contract change needs matching changes and equivalent tests in both. C must stay usable without Rust or a Sophia checkout.
 
 `vendor/` holds pinned snapshots of both SDKs. Do not edit them here. Change the SDK in its own repository, then update the pin.
 
 ## Dependencies
 
-Keep device-facing code out of `sophia-engine`. Real backend dependencies belong in the live backend crates; the [backend dependency policy](docs/live-backend-dependency-policy.md) says where each kind may live.
+Keep device-facing code out of `sophia-engine`. Real backend dependencies belong in the live backend crates. The [backend dependency policy](docs/live-backend-dependency-policy.md) says where each kind may live.
 
 ## Docs
 
