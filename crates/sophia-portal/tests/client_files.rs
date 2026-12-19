@@ -51,6 +51,8 @@ fn client_export_has_no_unauthenticated_root_or_coordinator_authority() {
     assert!(files.prepare_authenticated_root(&context(1)).is_err());
     for name in [
         b"transaction".as_slice(),
+        b"clipboard-v2",
+        b"transfer-v2",
         b"submit",
         b"ack",
         b"upload",

@@ -7,6 +7,7 @@ use sophia_protocol::NamespaceId;
 use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
 use std::sync::Arc;
 
+const PROFILE: &[u8] = b"clipboard-v2 max=1048576 range=16384 outstanding=1\n";
 mod connection;
 pub use connection::PortalClientConnection;
 
@@ -20,6 +21,7 @@ pub enum PortalClientNode {
     ))]
     Transport,
     Root,
+    ClipboardV2,
     Api,
     Status,
     Capture,
@@ -62,6 +64,7 @@ pub struct PortalClientFiles {
     attached: bool,
     next_qid: u64,
     binding: Option<(u64, u64)>,
+    reader: Option<(u64, u64)>,
 }
 impl PortalClientFiles {
     /// The caller supplies the recipient belonging to the authenticated
@@ -74,6 +77,7 @@ impl PortalClientFiles {
         if !namespace.is_valid() || objects.namespace() != namespace || epoch == 0 {
             return Err(Errno::EACCES);
         }
+        let trial = objects.clipboard_trial;
         Ok(Self {
             objects,
             epoch,
@@ -86,12 +90,15 @@ impl PortalClientFiles {
                 target_has_atomic = "64"
             ))]
             transport: None,
-            next_qid: if cfg!(feature = "portal-transport") {
+            next_qid: if trial {
+                8
+            } else if cfg!(feature = "portal-transport") {
                 7
             } else {
                 6
             },
             binding: None,
+            reader: None,
         })
     }
     pub fn bind_connection(&mut self, connection: ConnectionId) -> Result<(), Errno> {
@@ -106,8 +113,13 @@ impl PortalClientFiles {
         self.next_qid = start.checked_add(count).ok_or(Errno::ENOSPC)?;
         Ok(start)
     }
-    fn binding(&mut self) -> Result<(u64, u64), Errno> {
-        let object = self.objects.current()?;
+    fn close_reader(&mut self) {
+        if let Some((id, _)) = self.reader.take() {
+            self.objects.close_reader(id)
+        }
+    }
+    fn binding(&mut self, reader: Option<u64>) -> Result<(u64, u64), Errno> {
+        let object = self.objects.current_matching(|bound| bound == reader)?;
         if let Some(binding) = self.binding.filter(|(current, _)| *current == object) {
             return Ok(binding);
         }
@@ -116,6 +128,9 @@ impl PortalClientFiles {
         Ok(binding)
     }
     fn checked(&self, node: &Node) -> Result<(), Errno> {
+        if *node == Node::ClipboardV2 && (!self.attached || !self.objects.clipboard_trial) {
+            return Err(Errno::ENOENT);
+        }
         if matches!(node, Node::Capture | Node::CaptureStatus)
             && self.objects.capture_requests().is_none()
         {
@@ -126,12 +141,19 @@ impl PortalClientFiles {
         | Node::FrameInfo { object, .. }
         | Node::Frame { object, .. } = node
         {
-            self.objects.read(*object, 0, 0)?;
+            self.objects
+                .check_reader(*object, self.reader.map(|(id, _)| id))?;
         }
         if let Node::FrameInfo { object, .. } | Node::Frame { object, .. } = node {
             self.objects.frame_size(*object)?;
         }
         Ok(())
+    }
+}
+
+impl Drop for PortalClientFiles {
+    fn drop(&mut self) {
+        self.close_reader()
     }
 }
 
@@ -168,6 +190,7 @@ impl ProtectedFiles for PortalClientFiles {
     }
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {
         if self.connection == Some(connection) {
+            self.close_reader();
             self.attached = false;
         }
     }
@@ -249,19 +272,27 @@ impl Export for PortalClientFiles {
                     Node::CaptureStatus
                 })
             }
+            WalkName::Child(b"clipboard-v2") if self.attached && self.objects.clipboard_trial => {
+                Ok(Node::ClipboardV2)
+            }
+            WalkName::Child(b"transfer-v2") => {
+                let (id, _) = self.reader.ok_or(Errno::ENOENT)?;
+                let (object, qid) = self.binding(Some(id))?;
+                Ok(Node::Transfer { object, qid })
+            }
             WalkName::Child(b"transfer") => {
-                let (object, qid) = self.binding()?;
+                let (object, qid) = self.binding(None)?;
                 Ok(Node::Transfer { object, qid })
             }
             WalkName::Child(b"watch") => {
-                let (object, qid) = self.binding()?;
+                let (object, qid) = self.binding(None)?;
                 Ok(Node::Watch {
                     object,
                     qid: qid + 1,
                 })
             }
             WalkName::Child(name @ (b"frame-info" | b"frame")) => {
-                let (object, qid) = self.binding()?;
+                let (object, qid) = self.binding(None)?;
                 self.objects.frame_size(object)?;
                 if name == b"frame-info" {
                     Ok(Node::FrameInfo {
@@ -283,6 +314,7 @@ impl Export for PortalClientFiles {
             Some(Handle::Snapshot { qid, bytes }) => (*qid, bytes.len() as u64),
             _ => match node {
                 Node::Root => (1, 0),
+                Node::ClipboardV2 => (7, PROFILE.len() as u64),
                 Node::Api => (2, 0),
                 Node::Status => (3, 0),
                 Node::Capture => (4, 0),
@@ -335,6 +367,18 @@ impl Export for PortalClientFiles {
                 self.transport.as_mut().ok_or(Errno::ESTALE)?.1.open()?;
                 return Ok(Handle::Plain);
             }
+            Node::ClipboardV2 => {
+                if self.reader.is_some() {
+                    return Err(Errno::EAGAIN);
+                }
+                let qid = self.qids(1)?;
+                let id = self.objects.open_reader()?;
+                self.reader = Some((id, qid));
+                return Ok(Handle::Snapshot {
+                    qid,
+                    bytes: PROFILE.to_vec(),
+                });
+            }
             Node::Api => format!(
                 "sophia-portal-client version=1 epoch={} request={} fd_transfer=none\n",
                 self.epoch,
@@ -352,7 +396,9 @@ impl Export for PortalClientFiles {
                 } else {
                     "unavailable"
                 },
-                match self.objects.current() {
+                match self.objects.current_matching(
+                    |bound| bound.is_none() || bound == self.reader.map(|(id, _)| id)
+                ) {
                     Ok(_) => "ready",
                     Err(Errno::ENOENT) => "absent",
                     Err(_) => "revoked",
@@ -396,7 +442,15 @@ impl Export for PortalClientFiles {
                 .1
                 .read(offset, count),
             (Node::Root, _) => Err(Errno::EISDIR),
-            (Node::Api | Node::Status | Node::CaptureStatus, Handle::Snapshot { bytes, .. }) => {
+            (Node::ClipboardV2, Handle::Snapshot { qid, .. })
+                if self.reader.is_none_or(|(_, current)| current != *qid) =>
+            {
+                Err(Errno::ESTALE)
+            }
+            (
+                Node::ClipboardV2 | Node::Api | Node::Status | Node::CaptureStatus,
+                Handle::Snapshot { bytes, .. },
+            ) => {
                 let start = usize::try_from(offset)
                     .unwrap_or(usize::MAX)
                     .min(bytes.len());
@@ -472,6 +526,8 @@ impl Export for PortalClientFiles {
             b"frame",
             b"capture",
             b"capture-status",
+            b"clipboard-v2",
+            b"transfer-v2",
         ]
         .into_iter()
         .enumerate()
@@ -492,6 +548,12 @@ impl Export for PortalClientFiles {
         Ok(entries)
     }
     fn release(&mut self, _node: Node, _handle: Option<Handle>) {
+        if _node == Node::ClipboardV2
+            && let Some(Handle::Snapshot { qid, .. }) = _handle
+            && self.reader.is_some_and(|(_, current)| current == qid)
+        {
+            self.close_reader();
+        }
         #[cfg(all(
             feature = "portal-transport",
             target_os = "linux",

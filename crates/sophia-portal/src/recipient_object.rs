@@ -5,20 +5,25 @@ use crate::{
     files::PortalFileExecution,
 };
 use sophia_9p::Errno;
-use sophia_protocol::{NamespaceId, PortalTransferId};
+use sophia_protocol::{
+    NamespaceId, PortalTransferId, PortalTransferKind, portal_files::PortalFileRevision,
+};
 use std::sync::{Arc, Mutex};
 
 struct Object {
+    reader: Option<u64>,
     lease: PortalAccessLease,
     bytes: Vec<u8>,
     frame: Option<Arc<crate::capture_frame::PortalCaptureFrame>>,
 }
 struct State {
+    reader: Option<u64>,
     next: u64,
     current: Option<(u64, Arc<Object>)>,
 }
 pub struct PortalObjectRecipient {
     namespace: NamespaceId,
+    pub(crate) clipboard_trial: bool,
     state: Mutex<State>,
     capture_requests: Option<Arc<crate::capture_requests::CaptureRequestQueue>>,
 }
@@ -29,12 +34,51 @@ impl PortalObjectRecipient {
     pub fn new(namespace: NamespaceId) -> Self {
         Self {
             namespace,
+            clipboard_trial: false,
             capture_requests: None,
             state: Mutex::new(State {
                 next: 1,
+                reader: None,
                 current: None,
             }),
         }
+    }
+    /// Enable only on the test binding until both SDKs implement the profile.
+    pub fn with_clipboard_trial(mut self) -> Self {
+        self.clipboard_trial = true;
+        self
+    }
+    pub(crate) fn open_reader(&self) -> Result<u64, Errno> {
+        let mut state = self.state.lock().map_err(|_| Errno::EIO)?;
+        if state.reader.is_some() {
+            return Err(Errno::EAGAIN);
+        }
+        let id = state.next;
+        state.next = id.checked_add(1).ok_or(Errno::ENOSPC)?;
+        state.reader = Some(id);
+        Ok(id)
+    }
+    pub(crate) fn close_reader(&self, id: u64) {
+        if let Ok(mut state) = self.state.lock()
+            && state.reader == Some(id)
+        {
+            state.reader = None;
+            if state
+                .current
+                .as_ref()
+                .is_some_and(|(_, obj)| obj.reader == Some(id))
+            {
+                state.current = None;
+            }
+        }
+    }
+    /// Capture the exact open instance. A later open requires a new registration.
+    pub fn clipboard_reader(self: &Arc<Self>) -> Option<Arc<dyn PortalRecipient>> {
+        let id = self.state.lock().ok()?.reader?;
+        Some(Arc::new(ClipboardReader {
+            owner: self.clone(),
+            id,
+        }))
     }
     pub fn with_capture_requests(
         mut self,
@@ -56,7 +100,11 @@ impl PortalObjectRecipient {
                 .min(bytes.len());
             bytes[start..]
                 .iter()
-                .take(count as usize)
+                .take(if object.reader.is_some() {
+                    count.min(16 * 1024)
+                } else {
+                    count
+                } as usize)
                 .copied()
                 .collect()
         })
@@ -96,16 +144,32 @@ impl PortalObjectRecipient {
             })
             .ok_or(Errno::ESTALE)?
     }
+    pub(crate) fn check_reader(&self, qid: u64, reader: Option<u64>) -> Result<(), Errno> {
+        self.with_object(qid, |obj| {
+            if obj.reader.is_none() || obj.reader == reader {
+                Ok(())
+            } else {
+                Err(Errno::ESTALE)
+            }
+        })?
+    }
     pub fn current(&self) -> Result<u64, Errno> {
+        self.current_matching(|_| true)
+    }
+    pub(crate) fn current_matching(
+        &self,
+        visible: impl FnOnce(Option<u64>) -> bool,
+    ) -> Result<u64, Errno> {
         let qid = self
             .state
             .lock()
             .map_err(|_| Errno::EIO)?
             .current
             .as_ref()
+            .filter(|(_, obj)| visible(obj.reader))
             .map(|(qid, _)| *qid)
             .ok_or(Errno::ENOENT)?;
-        self.read(qid, 0, 0)?;
+        self.with_object(qid, |_| ())?;
         Ok(qid)
     }
     pub fn size(&self, qid: u64) -> Result<u64, Errno> {
@@ -140,14 +204,48 @@ impl PortalObjectRecipient {
     pub fn revoke(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.current = None;
+            state.reader = None;
         }
     }
 }
+struct ClipboardReader {
+    owner: Arc<PortalObjectRecipient>,
+    id: u64,
+}
+impl PortalRecipient for ClipboardReader {
+    fn clipboard_payload_limit(&self) -> u64 {
+        PortalFileRevision::ClipboardV2.payload_limit()
+    }
+    fn live(&self) -> bool {
+        self.owner
+            .state
+            .lock()
+            .is_ok_and(|state| state.reader == Some(self.id))
+    }
+    fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool {
+        work.grant.kind == PortalTransferKind::Clipboard
+            && self.owner.install(work, lease, Some(self.id))
+    }
+    fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
+}
 impl PortalRecipient for PortalObjectRecipient {
     fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool {
+        self.install(work, lease, None)
+    }
+    fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
+}
+impl PortalObjectRecipient {
+    fn install(
+        &self,
+        work: &PortalFileExecution,
+        lease: PortalAccessLease,
+        reader: Option<u64>,
+    ) -> bool {
+        let large = lease.clipboard_payload_limit() > PortalFileRevision::V1.payload_limit();
         if work.grant.target_namespace != self.namespace
             || lease.grant() != &work.grant
-            || work.payload.len() > 65536
+            || (large && reader.is_none())
+            || work.payload.len() as u64 > lease.clipboard_payload_limit()
         {
             return false;
         }
@@ -177,6 +275,9 @@ impl PortalRecipient for PortalObjectRecipient {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
+        if reader.is_some() && state.reader != reader {
+            return false;
+        }
         let Some(next) = state.next.checked_add(1) else {
             return false;
         };
@@ -186,6 +287,7 @@ impl PortalRecipient for PortalObjectRecipient {
         state.current = Some((
             qid,
             Arc::new(Object {
+                reader: reader.filter(|_| large),
                 lease,
                 bytes: work.payload.clone(),
                 frame,
@@ -194,5 +296,4 @@ impl PortalRecipient for PortalObjectRecipient {
         state.next = next;
         true
     }
-    fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
 }

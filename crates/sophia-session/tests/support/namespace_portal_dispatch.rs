@@ -19,6 +19,11 @@ impl Drop for Bootstrap {
 }
 
 #[test]
+fn clipboard_reader_binds_the_authenticated_open() {
+    run_boundary("clipboard-v2");
+}
+
+#[test]
 fn portal_boundaries_revoke_retained_sdk_reads_without_closing_the_role() {
     for boundary in ["generation", "lock", "replacement"] {
         run_boundary(boundary);
@@ -196,6 +201,12 @@ fn run_boundary(boundary: &str) {
         "namespace-recipe 1\nmount portal roles/portal\n",
     )
     .unwrap();
+    let streamed = (boundary == "clipboard-v2").then(|| {
+        Arc::new(
+            sophia_portal::recipient_object::PortalObjectRecipient::new(NamespaceId::from_raw(2))
+                .with_clipboard_trial(),
+        )
+    });
     let objects = if binary {
         objects::Fixture::binary()
     } else {
@@ -324,7 +335,7 @@ fn run_boundary(boundary: &str) {
         .serve_portal(
             &reference,
             capture.as_ref().map_or_else(
-                || objects.objects.clone(),
+                || streamed.clone().unwrap_or_else(|| objects.objects.clone()),
                 |capture| capture.objects.clone(),
             ),
             f.wake.notifier(),
@@ -420,6 +431,49 @@ fn run_boundary(boundary: &str) {
                 f.auth.tick();
             }
         }
+    } else if let Some(streamed) = streamed {
+        use sophia_portal::coordinator::PortalTransferCoordinator;
+        use sophia_protocol::{
+            PortalDecision, PortalTransfer, PortalTransferId, PortalTransferKind,
+            portal_files::PortalFileLimits,
+        };
+        while std::fs::read_to_string(&report).ok().as_deref() != Some("reader\n") {
+            assert!(Instant::now() < deadline, "reader did not open");
+            f.auth.tick();
+        }
+        let reader = streamed.clipboard_reader().expect("profile open");
+        let coordinator = PortalTransferCoordinator::start(
+            Arc::new(objects::Policy),
+            objects.source.clone(),
+            reader.clone(),
+            Arc::new(objects::mime::handler()),
+            objects.fence.clone(),
+            PortalFileLimits::defaults(1),
+        )
+        .unwrap();
+        assert_eq!(
+            coordinator
+                .enqueue(PortalTransfer {
+                    transfer: PortalTransferId::from_raw(1),
+                    source_namespace: NamespaceId::from_raw(1),
+                    target_namespace: NamespaceId::from_raw(2),
+                    kind: PortalTransferKind::Clipboard,
+                    mime_type: Some(objects::mime::BINARY.into()),
+                    byte_size: 1_048_576,
+                    decision: PortalDecision::Pending,
+                    generation: 9,
+                })
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap(),
+            Ok(())
+        );
+        std::fs::write(&report, b"installed\n").unwrap();
+        while std::fs::read_to_string(&report).ok().as_deref() != Some("clunked\n") {
+            assert!(Instant::now() < deadline, "recipient never finished");
+            f.auth.tick();
+        }
+        assert!(!reader.live());
+        assert!(streamed.clipboard_reader().is_none());
     } else if let Some(capture) = capture {
         while if standalone {
             !report.with_extension("pam").exists()
@@ -535,6 +589,37 @@ fn recipe_portal_child() {
     );
     let (tag, _) = pipe.walk(admitted.root, &[b"upload"]).unwrap();
     assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 2));
+    if std::env::var("SOPHIA_TEST_PORTAL_BOUNDARY").unwrap() == "clipboard-v2" {
+        let profile = open(pipe, admitted.root, b"clipboard-v2");
+        let tag = pipe.read(profile, 0, 128).unwrap();
+        assert!(
+            matches!(reply(pipe, tag), Reply::Read(bytes) if bytes == b"clipboard-v2 max=1048576 range=16384 outstanding=1\n")
+        );
+        std::fs::write(&report, b"reader\n").unwrap();
+        while std::fs::read_to_string(&report).ok().as_deref() != Some("installed\n") {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (tag, _) = pipe.walk(admitted.root, &[b"transfer"]).unwrap();
+        assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 2));
+        let fid = open(pipe, admitted.root, b"transfer-v2");
+        let mut received = Vec::new();
+        while received.len() < 1_048_576 {
+            let tag = pipe.read(fid, received.len() as u64, 16_384).unwrap();
+            let Reply::Read(bytes) = reply(pipe, tag) else {
+                panic!("missing payload range")
+            };
+            assert!(!bytes.is_empty() && bytes.len() <= 16_384);
+            received.extend(bytes);
+        }
+        assert!(received == objects::mime::bytes(1_048_576));
+        let tag = pipe.clunk(profile).unwrap();
+        assert!(matches!(reply(pipe, tag), Reply::Clunk));
+        let tag = pipe.read(fid, 0, 1).unwrap();
+        assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 116));
+        std::fs::write(&report, b"clunked\n").unwrap();
+        return;
+    }
     std::fs::write(&report, "ready\n").unwrap();
     let transfer = loop {
         assert!(Instant::now() < deadline);

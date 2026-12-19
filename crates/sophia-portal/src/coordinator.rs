@@ -91,6 +91,10 @@ pub trait PortalSource: Send + Sync {
 }
 
 pub trait PortalRecipient: Send + Sync {
+    /// A closed registration cannot be revived by a later open.
+    fn live(&self) -> bool {
+        true
+    }
     /// Registration ceiling. The owner selects the limit for each conversion.
     fn clipboard_payload_limit(&self) -> u64 {
         PortalFileRevision::V1.payload_limit()
@@ -174,6 +178,7 @@ impl PortalAccessLease {
 }
 
 pub struct PortalCollection {
+    recipient: Arc<dyn PortalRecipient>,
     pub clipboard_payload_limit: u64,
     pub deadline: Instant,
     pub revision: u64,
@@ -184,6 +189,7 @@ impl PortalCollection {
     pub fn remaining(&self) -> Result<Duration, PortalTransferFailure> {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero()
+            || !self.recipient.live()
             || self.stop.load(Ordering::Acquire)
             || !self.fence.live()
             || self.fence.revision() != self.revision
@@ -196,6 +202,7 @@ impl PortalCollection {
 }
 
 struct Authority {
+    recipient: Arc<dyn PortalRecipient>,
     streaming: bool,
     policy: Arc<dyn PortalPolicy>,
     source: Arc<dyn PortalSource>,
@@ -234,7 +241,9 @@ impl PortalFileAuthority for Authority {
         self.fence.revision()
     }
     fn allow(&self, request: &PortalRequest) -> bool {
-        self.handler.supports(request.transfer.kind) && self.policy.allow(request)
+        self.recipient.live()
+            && self.handler.supports(request.transfer.kind)
+            && self.policy.allow(request)
     }
     fn payload_handler(&self) -> &dyn PortalPayloadHandler {
         &*self.handler
@@ -274,6 +283,7 @@ impl PortalTransferCoordinator {
                 .min(recipient.clipboard_payload_limit())
                 >= PortalFileRevision::ClipboardV2.payload_limit();
         let authority = Authority {
+            recipient: recipient.clone(),
             streaming,
             policy: policy.clone(),
             source: source.clone(),
@@ -350,6 +360,7 @@ impl PortalTransferCoordinator {
                                 PortalFileRevision::V1
                             };
                         let wait = PortalCollection {
+                            recipient: worker_recipient.clone(),
                             clipboard_payload_limit: if revision == PortalFileRevision::V1 {
                                 u64::from(limits.max_payload_bytes)
                             } else {
@@ -391,6 +402,7 @@ impl PortalTransferCoordinator {
                         else {
                             return Err(PortalTransferFailure::Denied);
                         };
+                        wait.remaining()?;
                         let payload = source.collect(&request, &grant, &wait)?;
                         wait.remaining()?;
                         if client

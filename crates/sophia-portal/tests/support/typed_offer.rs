@@ -144,35 +144,35 @@ fn exact_second_choice_survives_custody_and_failed_replacements() {
     }
 }
 
+struct Producer {
+    limit: u64,
+    observed: Mutex<Vec<u64>>,
+}
+impl PortalSource for Producer {
+    fn clipboard_payload_limit(&self) -> u64 {
+        self.limit
+    }
+    fn generation(&self, _: &PortalRequest) -> Option<u64> {
+        Some(9)
+    }
+    fn collect(
+        &self,
+        request: &PortalRequest,
+        _: &PortalGrant,
+        wait: &PortalCollection,
+    ) -> Result<Vec<u8>, PortalTransferFailure> {
+        wait.remaining()?;
+        self.observed
+            .lock()
+            .unwrap()
+            .push(wait.clipboard_payload_limit);
+        Ok(vec![0xff; request.transfer.byte_size as usize])
+    }
+}
 #[test]
 fn larger_collection_requires_both_adapters_and_the_owner() {
     const V1: u64 = 65_536;
     const V2: u64 = 1_048_576;
-    struct Producer {
-        limit: u64,
-        observed: Mutex<Vec<u64>>,
-    }
-    impl PortalSource for Producer {
-        fn clipboard_payload_limit(&self) -> u64 {
-            self.limit
-        }
-        fn generation(&self, _: &PortalRequest) -> Option<u64> {
-            Some(9)
-        }
-        fn collect(
-            &self,
-            request: &PortalRequest,
-            _: &PortalGrant,
-            wait: &PortalCollection,
-        ) -> Result<Vec<u8>, PortalTransferFailure> {
-            wait.remaining()?;
-            self.observed
-                .lock()
-                .unwrap()
-                .push(wait.clipboard_payload_limit);
-            Ok(vec![0xff; request.transfer.byte_size as usize])
-        }
-    }
     struct Sink {
         limit: u64,
         installed: Mutex<Option<(usize, u64)>>,
@@ -267,4 +267,133 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
             assert_eq!(attempt(), Ok(()));
         }
     }
+}
+
+#[test]
+fn larger_objects_belong_to_one_authenticated_open() {
+    use sophia_portal::client_files::{PortalClientFiles, PortalClientNode as Node};
+    use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
+    let ns = NamespaceId::from_raw(2);
+    let objects = Arc::new(PortalObjectRecipient::new(ns).with_clipboard_trial());
+    let open = |id| {
+        let mut files = PortalClientFiles::new(ns, objects.clone(), id).unwrap();
+        let connection = ConnectionId(id);
+        files.bind_connection(connection).unwrap();
+        assert!(files.open(&Node::ClipboardV2, OpenFlags(0)).is_err());
+        files
+            .prepare_authenticated_root(&AttachContext {
+                connection,
+                peer: None,
+                uname: b"namespace-client",
+                aname: b"portal-client",
+                n_uname: u32::MAX,
+            })
+            .unwrap()
+            .publish();
+        files
+    };
+    let mut files = open(1);
+    let mut other = open(2);
+    let profile = files
+        .lookup(&Node::Root, WalkName::Child(b"clipboard-v2"))
+        .unwrap();
+    assert!(objects.clipboard_reader().is_none());
+    assert!(files.open(&profile, OpenFlags(1)).is_err());
+    let mut handle = files.open(&profile, OpenFlags(0)).unwrap();
+    assert_eq!(
+        files.read(&profile, &mut handle, 0, 128).unwrap(),
+        ReadOutcome::Ready(b"clipboard-v2 max=1048576 range=16384 outstanding=1\n".to_vec())
+    );
+    assert_eq!(
+        other.open(&profile, OpenFlags(0)).err(),
+        Some(Errno::EAGAIN)
+    );
+    let producer = Arc::new(Producer {
+        limit: 1048576,
+        observed: Mutex::default(),
+    });
+    let fence = PortalExecutionFence::default();
+    let start = || {
+        PortalTransferCoordinator::start(
+            Arc::new(Policy {
+                source_live: AtomicBool::new(true),
+                target_live: AtomicBool::new(true),
+                allowed: AtomicBool::new(true),
+            }),
+            producer.clone(),
+            objects.clipboard_reader().unwrap(),
+            Arc::new(OfferedPayloadHandler {
+                kind: PortalTransferKind::Clipboard,
+                lookup: |_: &PortalRequest| {
+                    Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
+                },
+            }),
+            fence.clone(),
+            PortalFileLimits::defaults(1),
+        )
+        .unwrap()
+    };
+    let send = |c: &PortalTransferCoordinator, id, size| {
+        c.enqueue(transfer(id, PortalTransferKind::Clipboard, size))
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+    };
+    let c = start();
+    let lookup =
+        |files: &mut PortalClientFiles| files.lookup(&Node::Root, WalkName::Child(b"transfer-v2"));
+    assert_eq!(send(&c, 1, 1048576), Ok(()));
+    assert_eq!(lookup(&mut other), Err(Errno::ENOENT));
+    assert_eq!(
+        files.lookup(&Node::Root, WalkName::Child(b"transfer")),
+        Err(Errno::ENOENT)
+    );
+    let data = lookup(&mut files).unwrap();
+    let mut h = files.open(&data, OpenFlags(0)).unwrap();
+    assert_eq!(files.describe(&data, Some(&h)).size, 1048576);
+    assert_eq!(other.open(&data, OpenFlags(0)).err(), Some(Errno::ESTALE));
+    assert_eq!(send(&c, 2, 1048577), Err(PortalTransferFailure::Denied));
+    assert_eq!(lookup(&mut files), Ok(data));
+    for i in 0..64 {
+        assert_eq!(
+            files.read(&data, &mut h, i * 16384, 65536).unwrap(),
+            ReadOutcome::Ready(vec![0xff; 16384])
+        );
+    }
+    assert_eq!(
+        files.read(&data, &mut h, 1048576, 1).unwrap(),
+        ReadOutcome::Ready(vec![])
+    );
+    assert_eq!(send(&c, 3, 65537), Ok(()));
+    assert_eq!(files.read(&data, &mut h, 0, 1), Err(Errno::ESTALE));
+    let new = lookup(&mut files).unwrap();
+    let mut new_handle = files.open(&new, OpenFlags(0)).unwrap();
+    let queued = Access {
+        connection: ConnectionId(1),
+        epoch: Epoch(1),
+        node: &new,
+        operation: Operation::Read,
+    };
+    assert!(files.guard_read_delivery(&new));
+    assert_eq!(files.with_delivery(&queued, || true), Ok(true));
+    files.release(profile, Some(handle));
+    assert_eq!(
+        files.with_delivery(&queued, || panic!("released reader received bytes")),
+        Err::<(), _>(Errno::ESTALE)
+    );
+    assert!(objects.clipboard_reader().is_none());
+    assert_eq!(files.read(&new, &mut new_handle, 0, 1), Err(Errno::ESTALE));
+    let _again = other.open(&profile, OpenFlags(0)).unwrap();
+    assert!(send(&c, 4, 65537).is_err());
+    assert_eq!(producer.observed.lock().unwrap().len(), 2);
+    let replacement = start();
+    assert_eq!(send(&replacement, 5, 65537), Ok(()));
+    let last = lookup(&mut other).unwrap();
+    let mut read = other.open(&last, OpenFlags(0)).unwrap();
+    fence.block();
+    assert_eq!(other.read(&last, &mut read, 0, 1), Err(Errno::ESTALE));
+    other.reset_authenticated_root(ConnectionId(2));
+    assert!(objects.clipboard_reader().is_none());
+    let _last = files.open(&profile, OpenFlags(0)).unwrap();
+    drop(files);
+    assert!(objects.clipboard_reader().is_none());
 }

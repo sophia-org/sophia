@@ -11,10 +11,13 @@ use std::sync::{
 };
 use std::time::Duration;
 #[path = "mime_offer.rs"]
-mod mime;
+pub mod mime;
 
 pub struct Source(pub AtomicU64);
 impl PortalSource for Source {
+    fn clipboard_payload_limit(&self) -> u64 {
+        1048576
+    }
     fn generation(&self, _: &PortalRequest) -> Option<u64> {
         Some(self.0.load(Ordering::Acquire))
     }
@@ -26,13 +29,13 @@ impl PortalSource for Source {
     ) -> Result<Vec<u8>, PortalTransferFailure> {
         wait.remaining()?;
         match request.transfer.mime_type.as_deref() {
-            Some(mime::BINARY) => Ok(mime::bytes(65536)),
+            Some(mime::BINARY) => Ok(mime::bytes(request.transfer.byte_size as usize)),
             Some("UTF8_STRING") => Ok(b"granted".to_vec()),
             _ => panic!("unoffered type reached collection"),
         }
     }
 }
-struct Policy;
+pub struct Policy;
 impl PortalPolicy for Policy {
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
         matches!(id.raw(), 1 | 2).then(|| {
