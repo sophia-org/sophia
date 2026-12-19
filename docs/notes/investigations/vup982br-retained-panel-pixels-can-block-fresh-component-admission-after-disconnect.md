@@ -333,6 +333,21 @@ The guest delayed launch to place a clock update near shutdown.
 It used virtual outputs and a CPU panel. Only a physical run can
 check the GPU grant and what appeared on each monitor.
 
+### When the reader pauses, December 19
+
+Two more software guests paused the panel at the last native
+binding. The pause began before shutdown. With a 450 ms pause,
+the panel reported all 86 presentations. Session finished draining
+in 366 ms with `outcome_ack_pending=false`. With a 2,150 ms pause,
+Session finished at 2,000 ms with `outcome_ack_pending=true` and
+cleaned up. Only the receipt for candidate 67 on output 1 was
+missing. The normal receipt check rejected that run.
+
+Both used the same releases as the four boots above. On crunch
+see `~/.local/state/t331/t100-ack-kQ5ntjxk/README.txt`, run 02
+for the long pause and 03 for the short one. The guest paused the
+whole reader process. These times do not measure SDK latency.
+
 ## Draining during hotplug, December 18
 
 On crunch, revision 10 run 02 under
