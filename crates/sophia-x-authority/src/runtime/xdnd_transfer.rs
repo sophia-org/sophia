@@ -28,15 +28,30 @@ impl XAuthorityRuntime {
             tracing::debug!("sophia_xdnd status=refused stage=advertise reason=root_in_use");
             return;
         }
-        for (window, property, property_type, value) in [
-            (root, names.proxy, crate::X_ATOM_WINDOW, pt),
+        // Pt is complete before the root names it, and a failure part way
+        // leaves none of the three.
+        let writes = [
             (proxy, names.proxy, crate::X_ATOM_WINDOW, pt),
             (proxy, names.aware, X_ATOM_ATOM, crate::xdnd::XDND_VERSION),
-        ] {
-            let _ = properties.apply_change(namespace, XPropertyChange {
+            (root, names.proxy, crate::X_ATOM_WINDOW, pt),
+        ];
+        let had_root = properties.get(namespace, root, names.proxy).is_some();
+        for (done, (window, property, property_type, value)) in writes.into_iter().enumerate() {
+            if properties.apply_change(namespace, XPropertyChange {
                 mode: XPropertyMode::Replace, window, property, property_type, format: 32,
                 bytes: crate::xdnd::encode_u32(byte_order, value).to_vec(),
-            });
+            }).is_err() {
+                tracing::debug!("sophia_xdnd status=refused stage=advertise reason=property");
+                for (window, property, ..) in &writes[..done] {
+                    if !(*window == root && had_root) {
+                        let _ = properties.remove(namespace, *window, *property);
+                    }
+                }
+                if had_root {
+                    self.xdnd_withdraw(namespace, properties);
+                }
+                return;
+            }
         }
         self.xdnd.advertised.insert(namespace);
     }
@@ -107,7 +122,7 @@ impl XAuthorityRuntime {
     /// else keeps ordinary X semantics inside its namespace and never reaches
     /// another namespace's owner.
     pub(crate) fn apply_xdnd_selection_request(&mut self, packet: XAuthorityRequestPacket,
-        client: u64) -> XAuthorityResponsePacket {
+        client: u64, properties: &XPropertyTable) -> XAuthorityResponsePacket {
         let XAuthorityRequestKind::RequestSelection {
             requestor, selection, target, ref target_name, property, time, transfer,
         } = packet.kind else {
@@ -119,9 +134,11 @@ impl XAuthorityRuntime {
                 && session.target.is_some_and(|t| t.candidate.namespace == namespace && t.client == client)
                 && self.xdnd_session_live(session, None)
         }).map(|(id, _)| *id).collect();
-        // Two drops on one client are told apart by the Drop's timestamp,
-        // which the target repeats; never chosen between arbitrarily.
-        if permits.len() > 1 {
+        // Two drops on one client, or a drop and a drag local to the target's
+        // namespace, are told apart by the Drop's timestamp, which the target
+        // repeats; never chosen between arbitrarily.
+        let local = self.selection_owner(namespace, selection).is_some();
+        if permits.len() > 1 || local {
             permits.retain(|id| self.xdnd.sessions[id].time == time);
         }
         let failure = ClipboardSelectionFailureRequest { transfer, requestor, selection, target, time };
@@ -133,11 +150,16 @@ impl XAuthorityRuntime {
         };
         let id = match permits.as_slice() {
             [id] => *id,
-            [] if self.selection_owner(namespace, selection).is_some() => return self.apply(packet),
+            [] if local => return self.apply(packet),
             _ => return refuse(packet.transaction),
         };
         let session = &self.xdnd.sessions[&id];
         let target_state = session.target.expect("a permit has a target");
+        // The recipient as it resolves now, not as it was at the drop.
+        if self.xdnd_resolve(session.namespace, target_state.candidate.surface, properties)
+            != Some(target_state.candidate) {
+            return refuse(packet.transaction);
+        }
         // The requestor must be the converting client's own window, the
         // client whose recipient took the drop.
         let range = !u64::from(crate::X_SETUP_DEFAULT_RESOURCE_ID_MASK);
@@ -180,12 +202,19 @@ impl XAuthorityRuntime {
     /// A drag transfer may proceed only while the drop that spent its permit
     /// is live, unexpired, undelivered, and still aimed at the same target
     /// and recipient client under the same owner generation and input epoch.
+    ///
+    /// With the property table, the target is resolved again, so any
+    /// XdndProxy or XdndAware change since the drop, even by the target's own
+    /// client, ends it.
     pub(crate) fn xdnd_transfer_current(&self, drag: &crate::xdnd::XdndExecution,
-        transfer: sophia_protocol::PortalTransferId) -> bool {
+        transfer: sophia_protocol::PortalTransferId, properties: Option<&XPropertyTable>) -> bool {
         self.xdnd.sessions.get(&drag.session).is_some_and(|session| {
             session.dropped.is_some() && session.converted == Some(transfer) && !session.delivered
                 && session.target.is_some_and(|t| t.candidate == drag.candidate && t.client == drag.client)
                 && self.xdnd_session_live(session, None)
+                && properties.is_none_or(|properties| {
+                    self.xdnd_resolve(session.namespace, drag.candidate.surface, properties) == Some(drag.candidate)
+                })
         })
     }
 
@@ -197,10 +226,10 @@ impl XAuthorityRuntime {
 
     /// The presented target a pending drag transfer must still be at, if the
     /// drop it belongs to is still current.
-    pub(crate) fn xdnd_execution(&self, transfer: sophia_protocol::PortalTransferId)
-        -> Option<Result<crate::xdnd::XdndExecution, ()>> {
+    pub(crate) fn xdnd_execution(&self, transfer: sophia_protocol::PortalTransferId,
+        properties: &XPropertyTable) -> Option<Result<crate::xdnd::XdndExecution, ()>> {
         let drag = self.pending_clipboard.get(&transfer)?.drag?;
-        Some(if self.xdnd_transfer_current(&drag, transfer) { Ok(drag) } else { Err(()) })
+        Some(if self.xdnd_transfer_current(&drag, transfer, Some(properties)) { Ok(drag) } else { Err(()) })
     }
 }
 

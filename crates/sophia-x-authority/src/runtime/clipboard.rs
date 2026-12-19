@@ -54,8 +54,11 @@ impl XAuthorityRuntime {
      fn pending_source_generation(&self, pending: &PendingClipboardSelection) -> Option<u64> {
          let retained = &pending.portal_request.request;
          let selection = pending.portal_request.failure.selection;
-         // A newer owner in another namespace also supersedes the offer.
-         if (pending.offer.is_some() || retained.target.as_str() == "TARGETS")
+         // A newer owner in another namespace also supersedes the offer. A
+         // drop is bound to its own source namespace's owner instead: drags
+         // in other namespaces, or local to the target's, leave it alone.
+         if pending.drag.is_none()
+             && (pending.offer.is_some() || retained.target.as_str() == "TARGETS")
              && self.selections.current_owner_for_selection(selection)?.generation != retained.generation
          {
              return None;
@@ -122,7 +125,7 @@ impl XAuthorityRuntime {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          // A drop's source is asked only while that drop is still current.
-         if pending.drag.is_some_and(|drag| !self.xdnd_transfer_current(&drag, grant.transfer)) {
+         if pending.drag.is_some_and(|drag| !self.xdnd_transfer_current(&drag, grant.transfer, None)) {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          let failure = pending.portal_request.failure;
@@ -157,9 +160,9 @@ impl XAuthorityRuntime {
          let owner = owner_record
              .owner
              .ok_or(ClipboardSelectionExecutionError::StaleOwnerGeneration)?;
-         let raw = 0x0001_0000u32
+         let raw = crate::clipboard::CLIPBOARD_PROXY_XIDS.start
              .checked_add(self.next_clipboard_proxy)
-             .filter(|raw| *raw < 0x0020_0000)
+             .filter(|raw| crate::clipboard::CLIPBOARD_PROXY_XIDS.contains(raw))
              .ok_or(ClipboardSelectionExecutionError::ExecutorFailure)?;
          self.next_clipboard_proxy = self.next_clipboard_proxy.saturating_add(1);
          let proxy = ClipboardSelectionProxy {
@@ -329,7 +332,7 @@ impl XAuthorityRuntime {
          let selection_allowed = if let Some(drag) = pending.drag {
              grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop
                  && selection_name == Some("XdndSelection")
-                 && self.xdnd_transfer_current(&drag, transfer)
+                 && self.xdnd_transfer_current(&drag, transfer, Some(properties))
          } else {
              selection_name == Some("PRIMARY") || selection_name == Some("CLIPBOARD")
          };
@@ -399,7 +402,8 @@ impl XAuthorityRuntime {
                      || sophia_portal::handlers::validate_mime_bytes(name, payload).is_err() {
                      return Ok(fail(ClipboardSelectionExecutionError::InvalidUtf8));
                  }
-                 match admission.filter(|_| payload.len() > self.clipboard_incr_threshold) {
+                 // A drop is one property: Finished success follows its write.
+                 match admission.filter(|_| pending.drag.is_none() && payload.len() > self.clipboard_incr_threshold) {
                      None => (failure.target, 8, payload.to_vec()),
                      Some((lease, recipient, start_sweep, _)) => {
                          // Never one oversized property on a window its requester lost.

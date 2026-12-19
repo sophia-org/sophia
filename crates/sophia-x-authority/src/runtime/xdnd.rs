@@ -143,13 +143,20 @@ impl XAuthorityRuntime {
         };
         let mut types = Vec::new();
         let mut type_atoms = Vec::new();
-        for atom in listed {
+        for &atom in listed.iter().take(crate::xdnd::MAX_LISTED_TYPES) {
             if let Some(name) = atoms.name(atom)
-                && crate::xdnd::offered_type(name) && !types.iter().any(|t: &String| t == name)
-                && types.len() < sophia_portal::MAX_DRAG_AND_DROP_TYPES {
+                && crate::xdnd::offered_type(name) && !types.iter().any(|t: &String| t == name) {
                 types.push(name.to_owned());
                 type_atoms.push(atom);
             }
+        }
+        // An offer is carried whole or not at all: a target never sees a
+        // shortened list it would take for the source's.
+        let oversized = listed.len() > crate::xdnd::MAX_LISTED_TYPES
+            || types.len() > sophia_portal::MAX_DRAG_AND_DROP_TYPES;
+        if oversized {
+            tracing::debug!("sophia_xdnd status=refused stage=enter reason=offer_bound content=redacted");
+            types.clear();
         }
         // A newer drag from the namespace replaces its older one, dropped or not.
         let mut relays = Vec::new();
@@ -297,23 +304,30 @@ impl XAuthorityRuntime {
             self.xdnd.proxies.remove(&old.proxy);
             properties.remove_window(old.candidate.namespace, old.proxy);
         }
-        let target = next.and_then(|(candidate, client)| {
+        let more = session.type_atoms.len() > 3;
+        let list = session.type_atoms.clone();
+        let mut target = next.and_then(|(candidate, client)| {
             let proxy = self.xdnd.allocate_proxy(candidate.namespace, Some(id))?;
             Some(crate::xdnd::XdndTarget { candidate, client, proxy, point: (0, 0),
                 awaiting: false, accepted: false })
         });
+        // The Ps a target is told of carries the whole list first; if the
+        // property table cannot take it, this target is not entered.
+        if let Some(entered) = target.filter(|_| more) {
+            let bytes = list.iter()
+                .flat_map(|atom| crate::xdnd::encode_u32(entered.candidate.byte_order, *atom)).collect();
+            if properties.apply_change(entered.candidate.namespace, XPropertyChange {
+                mode: XPropertyMode::Replace, window: entered.proxy, property: names.type_list,
+                property_type: X_ATOM_ATOM, format: 32, bytes,
+            }).is_err() {
+                tracing::debug!("sophia_xdnd status=refused stage=enter_target reason=property content=redacted");
+                self.xdnd.proxies.remove(&entered.proxy);
+                target = None;
+            }
+        }
         let session = self.xdnd.sessions.get_mut(&id).expect("checked above");
         session.target = target;
         if let Some(target) = target {
-            let more = session.type_atoms.len() > 3;
-            if more {
-                let bytes = session.type_atoms.iter()
-                    .flat_map(|atom| crate::xdnd::encode_u32(target.candidate.byte_order, *atom)).collect();
-                let _ = properties.apply_change(target.candidate.namespace, XPropertyChange {
-                    mode: XPropertyMode::Replace, window: target.proxy, property: names.type_list,
-                    property_type: X_ATOM_ATOM, format: 32, bytes,
-                });
-            }
             let first = |index: usize| session.type_atoms.get(index).copied().unwrap_or(0);
             let version = session.version.min(target.candidate.version);
             relays.push(crate::xdnd::message(target.client, crate::xdnd::raw(target.candidate.window),

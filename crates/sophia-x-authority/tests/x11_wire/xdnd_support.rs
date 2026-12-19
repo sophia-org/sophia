@@ -6,13 +6,14 @@ const S: u64 = 880;
 const R: u64 = 881;
 const R2: u64 = 882;
 const F: u64 = 883;
+const S2: u64 = 884;
 const BAD_WINDOW: u8 = 3;
 
 fn context(id: u64) -> NamespaceContext {
     let none = NamespaceCapabilities::NONE;
     let dnd = NamespacePortalCapability::DragAndDrop;
     let capabilities = match id {
-        S => none.with_publish(dnd),
+        S | S2 => none.with_publish(dnd),
         R | R2 => none.with_request(dnd),
         _ => none,
     };
@@ -29,13 +30,13 @@ struct Policy {
 }
 impl XClipboardPortalPolicy for Policy {
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
-        [S, R, R2, F].contains(&id.raw()).then(|| context(id.raw()))
+        [S, R, R2, F, S2].contains(&id.raw()).then(|| context(id.raw()))
     }
     fn allow(&self, request: &PortalRequest) -> bool {
         let t = &request.transfer;
         self.allow.load(Ordering::SeqCst)
             && t.kind == PortalTransferKind::DragAndDrop
-            && t.source_namespace.raw() == S
+            && [S, S2].contains(&t.source_namespace.raw())
             && [R, R2].contains(&t.target_namespace.raw())
     }
 }
@@ -78,6 +79,7 @@ impl Drop for Fixture {
 }
 
 struct Client {
+    order: XByteOrder,
     stream: UnixStream,
     next: u32,
     events: Vec<Vec<u8>>,
@@ -124,7 +126,7 @@ impl Fixture {
         let fence = PortalExecutionFence::default();
         let config = XServerFrontendConfig::new(&path, NamespaceId::from_raw(S))
             .unwrap()
-            .with_max_concurrent_clients(NonZeroUsize::new(8).unwrap())
+            .with_max_concurrent_clients(NonZeroUsize::new(10).unwrap())
             .with_admission_policy(Arc::new(SequencedXAdmissionPolicy {
                 namespaces: admitted.iter().map(|id| context(*id)).collect(),
                 next_client: AtomicU64::new(0),
@@ -157,15 +159,21 @@ impl Fixture {
     }
 
     fn connect(&self) -> Client {
+        self.connect_in(LE)
+    }
+
+    /// A client of the next admitted namespace, speaking `order`.
+    fn connect_in(&self, order: XByteOrder) -> Client {
         let mut stream = connect_x_socket(&self.path);
         stream
             .set_read_timeout(Some(Duration::from_secs(4)))
             .unwrap();
         stream
-            .write_all(&setup_request(LE, 11, 0, b"", b""))
+            .write_all(&setup_request(order, 11, 0, b"", b""))
             .unwrap();
-        let next = read_setup_resource_id_base(&mut stream, LE) + 1;
+        let next = read_setup_resource_id_base(&mut stream, order) + 1;
         Client {
+            order,
             stream,
             next,
             events: Vec::new(),
@@ -177,7 +185,7 @@ impl Fixture {
         let window = client.window(x);
         while self.transactions.try_recv().is_ok() {}
         client.send(&sophia_present_pixmap_request(
-            LE,
+            client.order,
             window,
             window + 0x1000,
             (0, 0, 16, 16),
@@ -247,7 +255,7 @@ impl Client {
     fn record(&mut self) -> Vec<u8> {
         let mut record = read_x_record(&mut self.stream).to_vec();
         if record[0] == 1 || record[0] == 35 {
-            let len = read_u32(LE, &record[4..8]) as usize * 4;
+            let len = read_u32(self.order, &record[4..8]) as usize * 4;
             record.resize(32 + len, 0);
             self.stream.read_exact(&mut record[32..]).unwrap();
         }
@@ -267,31 +275,38 @@ impl Client {
 
     fn barrier(&mut self) {
         let mut request = vec![43, 0];
-        push_u16(&mut request, LE, 1);
+        push_u16(&mut request, self.order, 1);
         self.send(&request);
         assert_eq!(self.reply()[0], 1);
     }
 
     fn atom(&mut self, name: &str) -> u32 {
-        self.send(&intern_atom_request(LE, false, name));
-        read_u32(LE, &self.reply()[8..12])
+        self.send(&intern_atom_request(self.order, false, name));
+        read_u32(self.order, &self.reply()[8..12])
     }
 
     fn window(&mut self, x: i16) -> u32 {
         let window = self.next;
         self.next += 1;
         self.send(&create_window_request_with_parent(
-            LE, window, ROOT, x, 0, 100, 100,
+            self.order, window, ROOT, x, 0, 100, 100,
         ));
-        self.send(&map_window_request(LE, window));
+        self.send(&map_window_request(self.order, window));
         self.barrier();
         window
     }
 
     fn set_words(&mut self, window: u32, property: u32, kind: u32, words: &[u32]) {
-        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let order = self.order;
+        let bytes: Vec<u8> = words
+            .iter()
+            .flat_map(|w| match order {
+                XByteOrder::LittleEndian => w.to_le_bytes(),
+                XByteOrder::BigEndian => w.to_be_bytes(),
+            })
+            .collect();
         self.send(&change_property_request(
-            LE,
+            self.order,
             XPropertyMode::Replace,
             window,
             property,
@@ -304,7 +319,7 @@ impl Client {
     /// The property's 32-bit words, or the X error code.
     fn words(&mut self, window: u32, property: u32) -> Result<Vec<u32>, u8> {
         self.send(&get_property_request(
-            LE, false, window, property, 0, 0, 1024,
+            self.order, false, window, property, 0, 0, 1024,
         ));
         let reply = self.reply();
         if reply[0] == 0 {
@@ -312,31 +327,31 @@ impl Client {
         }
         Ok(reply[32..]
             .chunks_exact(4)
-            .map(|w| read_u32(LE, w))
+            .map(|w| read_u32(self.order, w))
             .collect())
     }
 
     fn bytes(&mut self, window: u32, property: u32) -> Vec<u8> {
         self.send(&get_property_request(
-            LE, false, window, property, 0, 0, 100_000,
+            self.order, false, window, property, 0, 0, 100_000,
         ));
         let reply = self.reply();
-        let len = read_u32(LE, &reply[16..20]) as usize;
+        let len = read_u32(self.order, &reply[16..20]) as usize;
         reply[32..32 + len].to_vec()
     }
 
     /// SendEvent of a format-32 ClientMessage, as Xdnd sends every message.
     fn message(&mut self, destination: u32, window: u32, message_type: u32, data: [u32; 5]) {
         let mut out = vec![25, 0];
-        push_u16(&mut out, LE, 11);
-        push_u32(&mut out, LE, destination);
-        push_u32(&mut out, LE, 0);
+        push_u16(&mut out, self.order, 11);
+        push_u32(&mut out, self.order, destination);
+        push_u32(&mut out, self.order, 0);
         out.extend_from_slice(&[33, 32]);
-        push_u16(&mut out, LE, 0);
-        push_u32(&mut out, LE, window);
-        push_u32(&mut out, LE, message_type);
+        push_u16(&mut out, self.order, 0);
+        push_u32(&mut out, self.order, window);
+        push_u32(&mut out, self.order, message_type);
         for word in data {
-            push_u32(&mut out, LE, word);
+            push_u32(&mut out, self.order, word);
         }
         self.send(&out);
     }
@@ -372,7 +387,7 @@ impl Client {
     fn xdnd(&mut self) -> Message {
         let event = self.event(33);
         assert_ne!(event[0] & 0x80, 0, "Xdnd messages arrive marked sent");
-        let word = |at: usize| read_u32(LE, &event[at..at + 4]);
+        let word = |at: usize| read_u32(self.order, &event[at..at + 4]);
         Message {
             window: word(4),
             message_type: word(8),
@@ -389,10 +404,10 @@ impl Client {
 
     fn convert(&mut self, requestor: u32, selection: u32, target: u32, property: u32) -> u32 {
         self.send(&convert_selection_request(
-            LE, requestor, selection, target, property, 0,
+            self.order, requestor, selection, target, property, 0,
         ));
         let notify = self.event(31);
-        read_u32(LE, &notify[20..24])
+        read_u32(self.order, &notify[20..24])
     }
 }
 
@@ -466,7 +481,8 @@ struct Scene {
 
 impl Scene {
     fn new(idle: Duration) -> Self {
-        let mut f = Fixture::new(idle, &[S, R, R2, F, S, R]);
+        // Clients a test connects itself are admitted, in order, to R, S2, R.
+        let mut f = Fixture::new(idle, &[S, R, R2, F, S, R, S2, R]);
         let mut src = f.connect();
         let mut dst = f.connect();
         let mut dst2 = f.connect();
@@ -609,22 +625,26 @@ impl Scene {
     }
 
     fn answer(&mut self, request: &[u8], payload: &[u8], expected_target: u32) {
-        let word = |at: usize| read_u32(LE, &request[at..at + 4]);
-        let (time, proxy, selection, target, property) =
-            (word(4), word(12), word(16), word(20), word(24));
-        assert_eq!((selection, target), (self.a.selection, expected_target));
-        self.src.send(&change_property_request(
-            LE,
-            XPropertyMode::Replace,
-            proxy,
-            property,
-            target,
-            8,
-            payload,
-        ));
-        self.src.send(&send_selection_notify_request(
-            LE, proxy, time, selection, target, property,
-        ));
+        answer(&mut self.src, self.a, request, payload, expected_target);
     }
 }
 
+/// Answer a SelectionRequest routed to `source` as a real owner does.
+fn answer(source: &mut Client, a: Atoms, request: &[u8], payload: &[u8], expected_target: u32) {
+    let word = |at: usize| read_u32(LE, &request[at..at + 4]);
+    let (time, proxy, selection, target, property) =
+        (word(4), word(12), word(16), word(20), word(24));
+    assert_eq!((selection, target), (a.selection, expected_target));
+    source.send(&change_property_request(
+        LE,
+        XPropertyMode::Replace,
+        proxy,
+        property,
+        target,
+        8,
+        payload,
+    ));
+    source.send(&send_selection_notify_request(
+        LE, proxy, time, selection, target, property,
+    ));
+}

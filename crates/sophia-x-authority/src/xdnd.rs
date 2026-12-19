@@ -23,7 +23,17 @@ const XDND_MIN_VERSION: u32 = 3;
 /// Authority XIDs below the client ranges, apart from clipboard proxies.
 const PROXY_FIRST: u32 = 0x8000;
 const PROXY_END: u32 = 0x1_0000;
+// Pt and Ps never share an XID with a fixed server window, a clipboard
+// proxy or any client's resource range.
+const _: () = assert!(
+    crate::X_SETUP_WM_CHECK_WINDOW < PROXY_FIRST
+        && PROXY_END <= crate::clipboard::CLIPBOARD_PROXY_XIDS.start
+        && crate::clipboard::CLIPBOARD_PROXY_XIDS.end <= crate::X_SETUP_DEFAULT_RESOURCE_ID_BASE
+);
 const MAX_SESSIONS: usize = 16;
+/// The most XdndTypeList entries read from a source; a longer list is
+/// refused, never read in part.
+pub(crate) const MAX_LISTED_TYPES: usize = 256;
 
 pub(crate) fn is_proxy_xid(window: XResourceId) -> bool {
     (u64::from(PROXY_FIRST)..u64::from(PROXY_END)).contains(&window.local.raw())

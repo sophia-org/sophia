@@ -17,6 +17,7 @@ use std::{
 };
 
 include!("xdnd_support.rs");
+include!("xdnd_controls.rs");
 
 #[test]
 fn xdnd_copy_crosses_once_to_the_current_accepting_target() {

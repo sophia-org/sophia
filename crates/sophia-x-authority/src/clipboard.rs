@@ -8,6 +8,10 @@ use crate::{
     XTimestamp, XWindowTable,
 };
 
+/// Requestor windows the authority lends a clipboard source: above the
+/// Xdnd proxies and the fixed server XIDs, below every client range.
+pub(crate) const CLIPBOARD_PROXY_XIDS: core::ops::Range<u32> = 0x0001_0000..0x0020_0000;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XSelectionRequest {
     pub requestor: XResourceId,

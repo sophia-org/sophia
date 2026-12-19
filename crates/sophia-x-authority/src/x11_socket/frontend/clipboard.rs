@@ -256,8 +256,11 @@ impl XServerFrontendClipboardExecutor {
     /// A drop's target must still be what Session presents at the drop
     /// point. The hit test is asked with the runtime released.
     pub(crate) fn drag_target_current(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
-        let Ok(execution) = self.state.runtime.lock().map(|runtime| runtime.xdnd_execution(transfer)) else {
-            return false;
+        let execution = {
+            let (Ok(runtime), Ok(properties)) = (self.state.runtime.lock(), self.state.properties.lock()) else {
+                return false;
+            };
+            runtime.xdnd_execution(transfer, &properties)
         };
         match execution {
             None => true,

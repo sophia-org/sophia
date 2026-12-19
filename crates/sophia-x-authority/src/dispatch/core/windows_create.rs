@@ -298,7 +298,7 @@ fn dispatch_window_creation_request(
                     };
                     let response = match &kind {
                         XAuthorityRequestKind::RequestSelection { .. } if xdnd => {
-                            runtime.apply_xdnd_selection_request(packet, context.client_id)
+                            runtime.apply_xdnd_selection_request(packet, context.client_id, properties)
                         }
                         _ => runtime.apply(packet),
                     };
