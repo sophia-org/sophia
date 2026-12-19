@@ -76,6 +76,11 @@ used only when neither the desktop profile nor the core registry selects a
 startup list. A desktop launcher can use this fallback for its terminal;
 proof invocations can select startup identities explicitly.
 
+With several startup applications, Session normally waits for the first
+client's X frame before starting the others. If the first application
+uses an observer recipe, it has no X endpoint and Session proceeds
+immediately. An explicit startup proof still requires the frame.
+
 ### Application commands beside bindings
 
 The selected desktop profile supports literal executable/argument vectors:

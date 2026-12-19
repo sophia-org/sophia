@@ -2,6 +2,37 @@ use super::*;
 use std::collections::BTreeMap;
 
 #[test]
+fn observer_primary_skips_only_the_ordinary_first_frame_wait() {
+    use sophia_config::namespace_policy::NamespaceRecipeProfile::{ConfinedX, Observer, SharedX};
+
+    let mut config = session_config_tests::isolated_session_config(&[
+        "--session-mode=normal".into(),
+        "--session-app=first=/usr/bin/true".into(),
+        "--session-app=second=/usr/bin/false".into(),
+        "--session-start=first".into(),
+        "--session-start=second".into(),
+    ])
+    .unwrap();
+    // A closed channel makes an attempted wait observable without a timer.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    drop(sender);
+    let waited = |config: &PersistentXtermSessionConfig, profile| {
+        let mut polled = false;
+        let result =
+            startup_barrier::await_primary_startup_frame(config, profile, &receiver, || {
+                polled = true;
+            });
+        (polled, result.is_err())
+    };
+    assert_eq!(waited(&config, Some(Observer)), (false, false));
+    for profile in [None, Some(SharedX), Some(ConfinedX { group: 7 })] {
+        assert_eq!(waited(&config, profile), (true, false));
+    }
+    config.startup_ready_timeout = Some(std::time::Duration::from_secs(1));
+    assert_eq!(waited(&config, Some(Observer)), (true, true));
+}
+
+#[test]
 fn startup_frame_barrier_is_scoped_to_intersecting_outputs() {
     let focused = Rect {
         x: 100,

@@ -3,6 +3,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use sophia_config::namespace_policy::NamespaceRecipeProfile;
 use sophia_protocol::AuthorityObservedTransactionBatch;
 
 use super::PersistentXtermSessionConfig;
@@ -13,8 +14,8 @@ const STARTUP_FRAME_DEADLINE: Duration = Duration::from_secs(5);
 /// Holds the second client back until the first has committed a surface.
 ///
 /// Optimized startup otherwise lets two clients race for the first committed
-/// surface, and initial focus lands on whichever wins. Two clients starting is
-/// the whole hazard, so that is the whole condition for waiting.
+/// surface, and initial focus lands on whichever wins. An observer has no
+/// X endpoint. Waiting for its first frame can time out the metadata broker.
 ///
 /// Whether missing the frame is fatal is a second and separate question, and
 /// the startup-proof predicate was quietly answering both. A proof run that
@@ -25,10 +26,16 @@ const STARTUP_FRAME_DEADLINE: Duration = Duration::from_secs(5);
 /// load alone could end a session.
 pub(super) fn await_primary_startup_frame(
     config: &PersistentXtermSessionConfig,
+    primary_profile: Option<NamespaceRecipeProfile>,
     authority_receiver: &Receiver<AuthorityObservedTransactionBatch>,
     mut progress: impl FnMut(),
 ) -> Result<Option<AuthorityObservedTransactionBatch>, String> {
     if !(config.secondary_terminal || config.applications.startup.len() > 1) {
+        return Ok(None);
+    }
+    if primary_profile == Some(NamespaceRecipeProfile::Observer)
+        && !config.startup_proof_requested()
+    {
         return Ok(None);
     }
     let deadline = std::time::Instant::now() + STARTUP_FRAME_DEADLINE;

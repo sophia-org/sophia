@@ -98,12 +98,14 @@
                 .args(&config.terminal_exec_args);
         }
     }
+    let mut primary_profile = None;
     let child = match terminal_command
         .map(|mut command| {
             if let Some(app) = normal_primary
-                && config.core_config_state.active().session.namespace_policy.select_application(&format!("registered:{}", app.id), None)
-                    .map_err(std::io::Error::other)?.is_some()
+                && let Some(recipe) = config.core_config_state.active().session.namespace_policy.select_application(&format!("registered:{}", app.id), None)
+                    .map_err(std::io::Error::other)?
             {
+                primary_profile = Some(recipe.profile);
                 let effective = crate::application_catalog::ApplicationLaunchCommand {
                     executable: command.get_program().into(),
                     arguments: command.get_args().map(|arg| arg.to_str().map(str::to_owned)
@@ -149,7 +151,7 @@
         config.normal_session,
     );
     let initial_authority_batch =
-        startup_barrier::await_primary_startup_frame(&config, &authority_receiver, || {
+        startup_barrier::await_primary_startup_frame(&config, primary_profile, &authority_receiver, || {
             let _ = authenticated_launches.poll(Instant::now());
             if let Some(child) = process.child.as_mut() {
                 child.pump(&mut authenticated_launches, owner_wake.notifier(), Instant::now());
