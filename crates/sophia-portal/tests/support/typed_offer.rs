@@ -448,3 +448,35 @@ fn larger_objects_belong_to_one_authenticated_open() {
     drop(files);
     assert!(objects.clipboard_reader().is_none());
 }
+
+#[test]
+fn a_v1_source_does_not_widen_the_authenticated_reader_binding() {
+    let objects =
+        Arc::new(PortalObjectRecipient::new(NamespaceId::from_raw(2)).with_clipboard_trial());
+    let mut files = open(&objects, 1);
+    let mut other = open(&objects, 2);
+    let profile = files.open(&Node::ClipboardV2, OpenFlags(0)).unwrap();
+    let producer = Arc::new(Producer {
+        limit: 65_536,
+        observed: Mutex::default(),
+    });
+    let c = start(&objects, &producer, &PortalExecutionFence::default());
+    assert_eq!(send(&c, 1, 65_536), Ok(()));
+    assert_eq!(*producer.observed.lock().unwrap(), [65_536]);
+    for name in [b"transfer".as_slice(), b"transfer-v2", b"watch"] {
+        assert_eq!(
+            other.lookup(&Node::Root, WalkName::Child(name)),
+            Err(Errno::ENOENT)
+        );
+    }
+    let data = files
+        .lookup(&Node::Root, WalkName::Child(b"transfer-v2"))
+        .unwrap();
+    let mut handle = files.open(&data, OpenFlags(0)).unwrap();
+    assert_eq!(
+        files.read(&data, &mut handle, 0, 1),
+        Ok(ReadOutcome::Ready(vec![0xff]))
+    );
+    files.release(Node::ClipboardV2, Some(profile));
+    assert_eq!(files.read(&data, &mut handle, 0, 1), Err(Errno::ESTALE));
+}

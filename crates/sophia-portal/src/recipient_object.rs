@@ -43,7 +43,7 @@ impl PortalObjectRecipient {
             }),
         }
     }
-    /// Enable only on the test binding until both SDKs implement the profile.
+    /// Allow an authenticated recipient to opt in by opening clipboard-v2.
     pub fn with_clipboard_trial(mut self) -> Self {
         self.clipboard_trial = true;
         self
@@ -298,7 +298,8 @@ impl PortalObjectRecipient {
         state.current = Some((
             qid,
             Arc::new(Object {
-                reader: reader.filter(|_| large),
+                // Negotiating a smaller upload never widens the recipient scope.
+                reader,
                 lease,
                 bytes: work.payload.clone(),
                 frame,
