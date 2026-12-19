@@ -64,6 +64,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                 let offered = range.minimum_revision..=range.maximum_revision;
                 revision = if offered.contains(&2)
                     && self.authority.clipboard_streaming()
+                    && self.authority.delivery_fence().is_some()
                     && u64::from(self.limits.max_payload_bytes) == PORTAL_FILE_MAX_PAYLOAD_BYTES
                 {
                     Some(PortalFileRevision::ClipboardV2)
@@ -184,6 +185,16 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         }
 
         let c = self.connection.as_ref().unwrap();
+        let slot = if new_grant.is_some() && revision == Some(PortalFileRevision::ClipboardV2) {
+            Some(
+                self.authority
+                    .delivery_fence()
+                    .and_then(|f| f.reserve_clipboard())
+                    .ok_or(Errno::EAGAIN)?,
+            )
+        } else {
+            None
+        };
         let terminal = c
             .terminal
             .len()
@@ -243,7 +254,8 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             self.retained += 1;
         }
         if let Some(grant) = new_grant {
-            c.terminal.insert(grant.transfer, offer);
+            c.terminal
+                .insert(grant.transfer, TerminalCredit { offer, slot });
         }
         if let Some((transfer, total)) = new_upload {
             self.upload = Some(Upload {
@@ -258,13 +270,18 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         if let Some((transfer, execute)) = completed {
             if execute {
                 let upload = self.upload.take().unwrap();
+                let credit = c
+                    .terminal
+                    .get_mut(&transfer)
+                    .expect("active grant holds terminal credit");
                 self.execution = Some(PortalFileExecution {
+                    slot: credit.slot.clone(),
                     payload_limit: if revision == Some(PortalFileRevision::ClipboardV2) {
                         PortalFileRevision::ClipboardV2.payload_limit()
                     } else {
                         u64::from(self.limits.max_payload_bytes)
                     },
-                    offered_types: c.terminal.get_mut(&transfer).and_then(Option::take),
+                    offered_types: credit.offer.take(),
                     request: self
                         .lifecycle
                         .request(transfer)

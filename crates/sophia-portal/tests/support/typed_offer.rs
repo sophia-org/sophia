@@ -176,6 +176,7 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
     struct Sink {
         limit: u64,
         installed: Mutex<Option<(usize, u64)>>,
+        held: Mutex<Vec<PortalAccessLease>>,
     }
     impl PortalRecipient for Sink {
         fn clipboard_payload_limit(&self) -> u64 {
@@ -184,6 +185,7 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
         fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool {
             *self.installed.lock().unwrap() =
                 Some((work.payload.len(), lease.clipboard_payload_limit()));
+            self.held.lock().unwrap().push(lease);
             true
         }
         fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
@@ -201,27 +203,32 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
         let sink = Arc::new(Sink {
             limit: target,
             installed: Mutex::default(),
+            held: Mutex::default(),
         });
         let mut limits = PortalFileLimits::defaults(1);
         limits.max_payload_bytes = cap as u32;
-        let coordinator = PortalTransferCoordinator::start(
-            Arc::new(Policy {
-                source_live: AtomicBool::new(true),
-                target_live: AtomicBool::new(true),
-                allowed: AtomicBool::new(true),
-            }),
-            producer.clone(),
-            sink.clone(),
-            Arc::new(OfferedPayloadHandler {
-                kind: PortalTransferKind::Clipboard,
-                lookup: |_: &PortalRequest| {
-                    Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
-                },
-            }),
-            PortalExecutionFence::default(),
-            limits,
-        )
-        .unwrap();
+        let fence = PortalExecutionFence::default();
+        let start = || {
+            PortalTransferCoordinator::start(
+                Arc::new(Policy {
+                    source_live: AtomicBool::new(true),
+                    target_live: AtomicBool::new(true),
+                    allowed: AtomicBool::new(true),
+                }),
+                producer.clone(),
+                sink.clone(),
+                Arc::new(OfferedPayloadHandler {
+                    kind: PortalTransferKind::Clipboard,
+                    lookup: |_: &PortalRequest| {
+                        Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
+                    },
+                }),
+                fence.clone(),
+                limits,
+            )
+            .unwrap()
+        };
+        let coordinator = start();
         let send = |id, size| {
             coordinator
                 .enqueue(transfer(id, PortalTransferKind::Clipboard, size))
@@ -238,5 +245,26 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
             *sink.installed.lock().unwrap(),
             Some((expected as usize, expected))
         );
+        if expected == V2 {
+            // Even short objects reserve a full slot until the last reader leaves.
+            for id in 4..=10 {
+                assert_eq!(send(id, 16), Ok(()));
+            }
+            let second = start();
+            let attempt = || {
+                second
+                    .enqueue(transfer(11, PortalTransferKind::Clipboard, 16))
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+            };
+            assert_eq!(attempt(), Err(PortalTransferFailure::Pressure));
+            let lease = sink.held.lock().unwrap().pop().unwrap();
+            let last_reader = lease.clone();
+            drop(lease);
+            assert_eq!(attempt(), Err(PortalTransferFailure::Pressure));
+            assert_eq!(producer.observed.lock().unwrap().len(), 8);
+            drop(last_reader);
+            assert_eq!(attempt(), Ok(()));
+        }
     }
 }

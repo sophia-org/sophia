@@ -1,12 +1,16 @@
 //! Serializes a security transition with a recipient's actual effect. No
 //! network operation or source-payload wait belongs inside the guarded call.
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::time::Instant;
 
 #[derive(Clone)]
 pub struct PortalExecutionFence {
     state: Arc<Mutex<State>>,
     origin: Instant,
+    clipboard_slots: Arc<AtomicUsize>,
 }
 struct State {
     revision: u64,
@@ -22,10 +26,29 @@ impl Default for PortalExecutionFence {
                 closed: false,
             })),
             origin: Instant::now(),
+            clipboard_slots: Arc::default(),
         }
     }
 }
+// Release may run while the fence is held, so it must never lock the fence.
+pub(crate) struct ClipboardSlot(Arc<AtomicUsize>);
+impl Drop for ClipboardSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 impl PortalExecutionFence {
+    /// V2 trial. Count a full object even when the source only knows a lower bound.
+    pub(crate) fn reserve_clipboard(&self) -> Option<Arc<ClipboardSlot>> {
+        self.clipboard_slots
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                (used < 8).then_some(used + 1)
+            })
+            .ok()?;
+        Some(Arc::new(ClipboardSlot(self.clipboard_slots.clone())))
+    }
+
     pub fn now_msec(&self) -> u64 {
         u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
     }

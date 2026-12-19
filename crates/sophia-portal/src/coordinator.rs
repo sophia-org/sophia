@@ -107,6 +107,7 @@ pub trait PortalRecipient: Send + Sync {
 /// lease; a requester cannot turn a decoded grant into retained authority.
 #[derive(Clone)]
 pub struct PortalAccessLease {
+    _slot: Option<Arc<crate::execution_fence::ClipboardSlot>>,
     clipboard_payload_limit: u64,
     request: PortalRequest,
     grant: PortalGrant,
@@ -296,6 +297,7 @@ impl PortalTransferCoordinator {
             move |work| {
                 let accepted = Arc::new(AtomicBool::new(false));
                 let lease = PortalAccessLease {
+                    _slot: work.slot.clone(),
                     clipboard_payload_limit: work.payload_limit,
                     request: work.request.clone(),
                     grant: work.grant.clone(),
@@ -378,7 +380,14 @@ impl PortalTransferCoordinator {
                             .map_err(|_| PortalTransferFailure::Transport)?;
                         let PortalBrokerResponseDecision::Allowed(grant) = client
                             .request(request.clone())
-                            .map_err(|_| PortalTransferFailure::Transport)?
+                            .map_err(|error| match error {
+                                crate::file_client::PortalFileClientError::Remote(
+                                    sophia_9p_client::records::Errno::EAGAIN,
+                                ) if revision == PortalFileRevision::ClipboardV2 => {
+                                    PortalTransferFailure::Pressure
+                                }
+                                _ => PortalTransferFailure::Transport,
+                            })?
                         else {
                             return Err(PortalTransferFailure::Denied);
                         };

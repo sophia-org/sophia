@@ -7,7 +7,9 @@
 //! An upload writer stays open through accepted PayloadEnd: clunk before End
 //! revokes the grant even when all declared bytes have arrived.
 
+use crate::execution_fence::ClipboardSlot;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sophia_9p::Errno;
@@ -107,6 +109,7 @@ pub struct PortalRequesterAdmission {
 /// executes it. The recipient must recheck its own source/recipient identity
 /// and report the actual outcome through `settle_execution` exactly once.
 pub struct PortalFileExecution {
+    pub(crate) slot: Option<Arc<ClipboardSlot>>,
     pub payload_limit: u64,
     /// The selected type is in the request. The full offer stays with its owner.
     pub offered_types: Option<std::sync::Arc<[String]>>,
@@ -128,6 +131,11 @@ struct Accepted {
     id: u64,
     bytes: Vec<u8>,
     receipt: u64,
+}
+
+struct TerminalCredit {
+    offer: Option<Arc<[String]>>,
+    slot: Option<Arc<ClipboardSlot>>,
 }
 
 struct Connection {
@@ -153,7 +161,7 @@ struct Connection {
     acknowledged: u64,
     staging: Option<Staging>,
     submitted: bool,
-    terminal: BTreeMap<PortalTransferId, Option<std::sync::Arc<[String]>>>,
+    terminal: BTreeMap<PortalTransferId, TerminalCredit>,
 }
 
 pub struct PortalFileExport<A> {
