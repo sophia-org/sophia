@@ -242,11 +242,36 @@ sockets and rings. The owner denied 1 MiB plus one byte. See
 and [recipient object](../../portal-client-files.md) still stop at
 65,536 bytes on master.
 
-Next, bind the recipient's opt-in to a live authenticated open and
-reserve memory across registrations before collection. Prove that a
-failed replacement leaves the prior object intact. Exercise X INCR,
-both SDKs and previous peers before enabling a larger object. Keep
-installed and device-free evidence separate.
+The same local trial reached `177792894` on December 18. Both
+adapters must opt in. Coordinators sharing one execution fence can
+hold eight grants for revision 2. A ninth request failed before
+collection and succeeded after the last reader released a slot.
+The trial counts a full object even for short pastes.
+
+In `79aba93b2` a confined client opened `clipboard-v2` through
+Session launch authentication and read a 1 MiB binary object from
+`transfer-v2`. The v1 name stayed absent. Closing the profile made
+the data fid stale. Separate binding tests covered failed replacement,
+queued delivery and reopening. The test supplies policy, source
+bytes and registration. Session has no default larger profile.
+An idle reader initially kept its object past the read deadline.
+In `177792894` the connection's ordinary poll reclaimed the object
+while the same reader stayed open.
+
+The X tests in `008635797` used the ordinary INCR threshold for
+CLIPBOARD and PRIMARY in both recipient byte orders. A single stored
+property holds at most 256 KiB. Refusing an oversized append ends
+the transfer before a later notification can publish a prefix.
+Source INCR carried 1 MiB. Four unread pastes filled the 4 MiB X
+delivery budget. The next paste left the previous property intact
+and a fresh paste succeeded after expiry.
+
+Both pinned v1 requesters passed against this owner. Next, specify
+the revision 2 fixtures and test independent C and Rust peers in
+both roles, including fallback and refusal against v1. Account for
+temporary copies and retention across registrations. Combine the
+eight-slot pressure test with concurrent idle clients before enabling
+a larger object. Keep installed and device-free evidence separate.
 
 ### t360
 
