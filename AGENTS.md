@@ -1,0 +1,51 @@
+# Sophia
+
+Sophia is a secure desktop inspired by Plan 9. It aims to be cross-platform and
+runs on Linux first. Engine owns input, the scene, transaction commits,
+rendering and scanout. A native X11 server written in Rust serves ordinary
+applications. The portal owner and coordinator run inside Session. Window
+managers, shells and other role clients run as separate processes. They use
+role exports on the shared 9P2000.L core, each with its own endpoint, file
+tree and permissions.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Its rules bind agents too,
+especially the boundaries: a protocol-neutral Engine, a blind window manager,
+one 9P core for every public role, both SDKs changed together and no direct
+edits to `vendor/`. This file adds what an agent needs beyond it.
+
+## Finding your way
+
+- New to Sophia? Start with [Building on Sophia](docs/building-on-sophia.md).
+- The [documentation map](docs/README.md) says which document wins when
+  prose disagrees.
+- Each role's contract in `docs/` is normative, such as
+  `docs/sophia-wm-files.md`. Some roles also have a wire layout in
+  `protocol/*.kdl` with golden fixtures in `protocol/golden/`. Others, such as
+  admin and developer launch, have no KDL. A contract change updates the
+  contract and any matching layout and fixtures in the same patch. The
+  [Protocols page](https://sophia.gg/docs/protocols/) lists the contracts.
+- Clients can use the
+  [C SDK](https://github.com/sophia-org/sophia-desktop-sdk-c) or the
+  [Rust SDK](https://github.com/sophia-org/sophia-desktop-sdk-rs). Each has its
+  own AGENTS.md. Neither covers every role yet, so check an SDK's coverage
+  notes before relying on a role. Public changes need C and Rust parity.
+
+## Finding and tracking work
+
+- Start with [agent context](docs/agent-context.md). Load a task's scope with
+  `cargo xtask context task ID`, then read its plan and exit criteria before
+  acting. A short context packet is not permission to skip them.
+- [Work tracking](docs/work-tracking.md) says which file owns which fact.
+  `todo.md` is the task ledger, plans own scope and exits, and investigations
+  own evidence. Do not start a second ledger.
+- Agree on file ownership before editing beside another agent.
+
+## Checks
+
+```sh
+cargo test
+cargo xtask check
+```
+
+Report what you ran and what you could not run. A check you did not run is
+not a pass.
