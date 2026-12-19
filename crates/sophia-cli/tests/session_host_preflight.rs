@@ -61,6 +61,17 @@ fn refused(output: Output) {
 }
 
 #[test]
+fn two_clear_preflights_do_not_spend_the_failure_grace_period() {
+    let f = Fixture::new();
+    f.script(CLEAR);
+    let started = Instant::now();
+    for _ in 0..2 {
+        assert!(f.command().output().unwrap().status.success());
+    }
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
 fn exact_clear_verdict_and_literal_tty_argument_are_required() {
     let f = Fixture::new();
     let output = f.run(CLEAR, false);

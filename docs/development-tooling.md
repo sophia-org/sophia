@@ -56,8 +56,11 @@ The command validates the TTY name syntax (`/dev/ttyN`, `/dev/pts/N`, `/dev/tty`
 or `/dev/console`) without opening a device. It passes exactly one argument,
 `--tty=<name>`, with null stdin and the caller's environment. The checker has
 ten seconds. Stdout is capped at 4 KiB and stderr at 16 KiB; exceeding either
-cap refuses the check. Process-group cleanup runs on every result, waiting
-two seconds after TERM before KILL and reaping the direct child. Exit is observed
+cap refuses the check. Process-group cleanup runs before every verdict.
+After an exact clear verdict, leader exit and EOF on both pipes, Sophia
+sends KILL to any remaining group members immediately. The checker must
+finish any required work before reporting success. All other paths retain
+the two-second grace after TERM before KILL. Exit is observed
 without reaping, so the leader pins the group number until the final signal.
 The checker is trusted not to escape cleanup: a descendant that changes its
 process group or session is outside this cleanup scope. Bounded stderr is
