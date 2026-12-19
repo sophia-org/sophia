@@ -1320,6 +1320,7 @@ version = "0.1.0"
 dependencies = [
  "sophia-9p",
  "sophia-protocol",
+ "sophia-text-protocol",
 ]
 
 [[package]]
@@ -1679,6 +1680,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "sophia-9p",
+ "sophia-9p-authority",
  "sophia-9p-client",
  "sophia-backend-live",
  "sophia-broker",
@@ -1700,6 +1702,7 @@ dependencies = [
  "sophia-ring-transport",
  "sophia-runtime",
  "sophia-shell-client",
+ "sophia-text-client",
  "sophia-wake",
  "sophia-x-authority",
  "sophia-xshmfence",
@@ -1734,6 +1737,18 @@ version = "0.1.0"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "sophia-text-client"
+version = "0.4.0"
+dependencies = [
+ "sophia-9p-client",
+ "sophia-text-protocol",
+]
+
+[[package]]
+name = "sophia-text-protocol"
+version = "0.4.0"
 
 [[package]]
 name = "sophia-wake"

@@ -320,6 +320,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-text-client"
+version = "0.4.0"
+dependencies = [
+ "sophia-9p-client",
+ "sophia-text-protocol",
+]
+
+[[package]]
+name = "sophia-text-protocol"
+version = "0.4.0"
+
+[[package]]
 name = "sophia-wm-client"
 version = "0.4.0"
 dependencies = [

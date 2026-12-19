@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## Native text trial, 2026-12-19
+
+Sophia `339c29c531d1e68466078add2132999688d8ffa7` defines the
+opt-in editor and input-method records in `spec/native-text-files.md`.
+The trial starts from Rust `9c3c173` and C `e1566d2`. See
+`spec/SHA256SUMS` for the exact bytes.
+
 ## Edge provider trial, 2026-12-19
 
 Sophia `0dc5548710db7850ab09cf2cec8cf41dbc7b802d` supplies the

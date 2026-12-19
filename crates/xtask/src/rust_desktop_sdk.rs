@@ -78,6 +78,7 @@ pub const CONTRACTS: &[(&str, &str)] = &[
         "protocol/sophia-shell-files-v1.kdl",
     ),
     ("spec/sophia-shell-files.md", "docs/sophia-shell-files.md"),
+    ("spec/native-text-files.md", "docs/native-text-files.md"),
     (
         "spec/sophia-shell-descriptors.md",
         "docs/sophia-shell-descriptors.md",

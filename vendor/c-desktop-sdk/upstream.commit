@@ -1,14 +1,14 @@
-tree 5a1a84bdb5e8b4aea2456e6362da1b11176aa8c7
-parent 8e59b76050f7b2616deec84763216adf7fd418f6
-author Mason Green <mason@greenm01.net> 1797701596 -0500
-committer Mason Green <mason@greenm01.net> 1797701596 -0500
+tree 3f7502c9f8fbc60fc03e413de1541dd827827ceb
+parent e1566d2a566c607819231aaa110ab3de14065474
+author Mason Green <mason@greenm01.net> 1797703444 -0500
+committer Mason Green <mason@greenm01.net> 1797703444 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaya/3BsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGL+JgD/TQI2qBwo+avt0L2SCdJ0
- lMc8cNj1X2Owyt3MWyHKCzQA/AngS2R816zlR7oGjjsnu3Vlf214j0jFZWXLwEM3
- r94F
- =6q1H
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybHFBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJccgEAjT8kQIT63U2ej1U+HJni
+ qyLlUuI8XsENd7+Ynq6iWJkBANQy8gWeS+Blen2MlIEuLnAk3Jq6PqY8pLcY7Z4L
+ d2AE
+ =dDBY
  -----END PGP SIGNATURE-----
 
-Admit a CPU edge provider through the shell file session (t109)
+Bind a native text editor or input method to one attached 9P connection (t111)

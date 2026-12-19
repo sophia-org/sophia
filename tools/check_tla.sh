@@ -39,7 +39,7 @@ fi
 
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
-for model in RetainedCompositionAdmission NativeSessionLifecycle TabDescriptorPresentation VisualRetirement VisualRetirementSlots VisualDamageHistory StableBackingLease AdmissionRecovery PresentFrameOwnership PresentCopyOwnership PresentFlipOwnership PresentMixedOwnership SurfaceContentStream GeometryFeedback PolicyConnection PolicyProjection PolicyLifecycle PolicySettlementRecovery PolicyOutputSettlement PolicyRefreshLifecycle OutputTopologyLifecycle ShellObservation ShellDescriptorLifecycle ShellWorkAreaCoordination IndicatorTransfer IndicatorAction TargetResolvedInput TargetInputPacing InputAuthorityArbitration PointerGrabAdmission FrameServiceArbitration PageFlipCompletionPump PageFlipPresentationTracker SharedWorkerService CursorPlaneTransactionOwner MirrorHeadPacing PixelSilentAdmission ContinuousContentPresentation ShellContentLifecycle ShellContentBundleComposition ShellPresentedContentAction ShellContentOutbox ShellComponentAdmission ShellGpuLaunchAdmission InputDeliveryRecovery XAuthorityShutdown X11ClientOutputSpill SessionLock; do
+for model in RetainedCompositionAdmission NativeSessionLifecycle TabDescriptorPresentation VisualRetirement VisualRetirementSlots VisualDamageHistory StableBackingLease AdmissionRecovery PresentFrameOwnership PresentCopyOwnership PresentFlipOwnership PresentMixedOwnership SurfaceContentStream GeometryFeedback PolicyConnection PolicyProjection PolicyLifecycle PolicySettlementRecovery PolicyOutputSettlement PolicyRefreshLifecycle OutputTopologyLifecycle ShellObservation ShellDescriptorLifecycle ShellWorkAreaCoordination IndicatorTransfer IndicatorAction TargetResolvedInput TargetInputPacing InputAuthorityArbitration PointerGrabAdmission FrameServiceArbitration PageFlipCompletionPump PageFlipPresentationTracker SharedWorkerService CursorPlaneTransactionOwner MirrorHeadPacing PixelSilentAdmission ContinuousContentPresentation ShellContentLifecycle ShellContentBundleComposition ShellPresentedContentAction ShellContentOutbox ShellComponentAdmission NativeTextFocus ShellGpuLaunchAdmission InputDeliveryRecovery XAuthorityShutdown X11ClientOutputSpill SessionLock; do
     cp "$MODEL_DIR/$model.tla" "$TEMP_DIR/"
     cp "$MODEL_DIR/$model.cfg" "$TEMP_DIR/"
     (
@@ -55,10 +55,12 @@ done
 
 for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReusesEpoch \
     ShellComponentAdmissionConflict ShellComponentAdmissionStaleFocus ShellComponentAdmissionEarlyRelease \
-    ShellComponentAdmissionLostRelease ShellComponentAdmissionEdgeFocus; do
+    ShellComponentAdmissionLostRelease ShellComponentAdmissionEdgeFocus \
+    NativeTextFocusStaleAnswer NativeTextFocusLateRead NativeTextFocusRenewed NativeTextFocusRelease; do
     case "$control" in
         ShellGpuLaunchAdmission*) model=ShellGpuLaunchAdmission ;;
         ShellComponentAdmission*) model=ShellComponentAdmission ;;
+        NativeTextFocus*) model=NativeTextFocus ;;
     esac
     control_dir="$TEMP_DIR/$control"
     mkdir "$control_dir"
@@ -66,7 +68,7 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
     log="$control_dir/control.log"
     if (cd "$control_dir" && timeout 60 java -XX:+UseParallelGC -jar "$JAR_PATH" \
         -deadlock -workers 1 -fp 0 -config "$control.cfg" "$model.tla") >"$log" 2>&1; then
-        echo "TLA+ shell admission negative control unexpectedly passed: $control" >&2
+        echo "TLA+ negative control unexpectedly passed: $control" >&2
         exit 1
     fi
     case "$control" in
@@ -77,6 +79,10 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
         ShellComponentAdmissionEarlyRelease) invariant=ExactCustody ;;
         ShellComponentAdmissionLostRelease) invariant=DismissalOwnsRelease ;;
         ShellComponentAdmissionEdgeFocus) invariant=LauncherOnly ;;
+        NativeTextFocusStaleAnswer) invariant=ExactAnswer ;;
+        NativeTextFocusLateRead) invariant=CurrentDisclosure ;;
+        NativeTextFocusRenewed) invariant=BoundedWait ;;
+        NativeTextFocusRelease) invariant=ReleaseOwnership ;;
     esac
     grep -Eq "Invariant $invariant is violated(\.| by the initial state:)" "$log" || { cat "$log"; exit 1; }
 done

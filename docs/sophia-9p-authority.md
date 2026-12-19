@@ -15,10 +15,11 @@ requires this frontend to use the shared `sophia-9p` core as an export. The
 checked-in crate now does: it has no codec of its own and attaches through the
 core's `Export` trait. It serves one empty, read-only root for each connection
 the owner has admitted, refuses a connection without an admission, and stops
-serving attached fids when the admission is revoked. No application API,
-content format or input contract exists in it, and nothing in Session listens
-for it. An operator screenshot does not depend on this frontend: its
-recipient can be a generic client of the portal export.
+serving attached fids when the admission is revoked. The ordinary root
+has no drawing or input files. Session starts no application listener.
+The [native text trial](native-text-files.md) serves separate, preassigned
+connections for a presented editor and its optional input method.
+An operator screenshot can go directly to a client of the portal export.
 
 ## Purpose and scope
 
@@ -161,6 +162,13 @@ protocol. Keyboard transitions, text input, repeat, capture, cancellation,
 backpressure and release obligations require specified behavior. A UTF-8 file
 or a mouse record alone does not establish a complete input contract.
 
+In the opt-in [text trial](native-text-files.md), Session checks the
+retired presentation, admission and current keyboard focus on every
+turn. Engine maps physical keys and schedules repeat. The export pairs
+each event with its receipt. [Independent C and Rust peers](notes/investigations/k1opar43-presented-text-focus-and-scoped-composition.md)
+exercise both roles with supplied admissions and simulated presentation.
+The method has no access to the raw key stream.
+
 Client disconnect or explicit object removal revokes future use promptly.
 Already queued, rendered, copied or submitted work retains its resources until
 the existing consumers retire. Closing a 9P handle does not prove those consumers
@@ -173,9 +181,8 @@ remains distinct from headless tests with simulated completion.
 
 ## Injected input (target)
 
-This section is target text for t320. It is a reviewed design, not an
-implementation: the crate serves no input file, the Session issues no driver
-grant, and nothing here is evidence. The
+This section is the reviewed design for t320. The crate serves no
+injection file and Session issues no driver grant. The
 [seam decision](notes/decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
 was accepted on 2026-12-01. The
 [synthetic input principles](notes/decisions/htm85gg0-admission-ingress-and-provenance-for-synthetic-input.md)
@@ -467,9 +474,8 @@ The Kitty keyboard protocol reports press, repeat and release as event types
 and may attach the text a key produced. That is a terminal's encoding of what
 it received, and none of it is imported: the injected record has no event
 type beyond pressed, no repeat and no text. Text commits are not key events.
-They belong to the text boundary t111 will define and are not carried by this
-file; when that boundary exists, injecting text is a separate question with
-its own grant and is not authorized by this design.
+The [native text trial](native-text-files.md) excludes synthetic
+origins. This design grants no authority to inject text.
 
 ### What exists and what is required
 

@@ -1,14 +1,14 @@
-tree bac21cf5ca5d4aee0d2d3c0af6d59b52173206a0
-parent eee16465b207055ee8f12d7e8674617b9b107805
-author Mason Green <mason@greenm01.net> 1797701596 -0500
-committer Mason Green <mason@greenm01.net> 1797701596 -0500
+tree c7e181143522191f08ecb8a0fd38935363d11d31
+parent 9c3c1730bdbc5897fb3551f507665065c3b938c9
+author Mason Green <mason@greenm01.net> 1797703424 -0500
+committer Mason Green <mason@greenm01.net> 1797703424 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaya/3BsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGI6RQD/UX9Kx4YqZlMtGyYs4Clp
- 8DkPtiEXpFNYPUvRH4sgAwEA/1J9tiBSGeR6FpUnS13sYnjkeGH19XO6CzNmFVjF
- QNwH
- =Fib3
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybHABsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJAtgEAyh2Sx0HUdlcZFst/1WKS
+ 3arZzlejoHojHz8ZLGkxLhQBAJ//CakRmxZObugsHnSS3+h3+RUqc7uTpZ+ZJpqh
+ VsMD
+ =/lJ0
  -----END PGP SIGNATURE-----
 
-Require the exact edge grant on both shell startup paths (t109)
+Add a dedicated editor and composition client for native text v1 (t111)

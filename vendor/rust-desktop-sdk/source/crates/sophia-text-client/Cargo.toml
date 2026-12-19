@@ -1,0 +1,16 @@
+[package]
+name = "sophia-text-client"
+description = "Native text and input-method client for an attached Sophia 9P connection."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+sophia-text-protocol.workspace = true
+sophia-9p-client.workspace = true
+
+[lints]
+workspace = true

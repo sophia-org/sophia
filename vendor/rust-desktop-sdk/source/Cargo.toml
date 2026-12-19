@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/sophia-text-client",
+    "crates/sophia-text-protocol",
     "crates/sophia-broker-client",
     "crates/sophia-broker-protocol",
     "crates/sophia-portal-client",
@@ -34,6 +36,7 @@ rust-version = "1.96"
 repository = "https://github.com/sophia-org/sophia-desktop-sdk-rs"
 
 [workspace.dependencies]
+sophia-text-protocol = { path = "crates/sophia-text-protocol", version = "0.4.0" }
 kdl = { version = "6.7.1", default-features = false, features = ["span"] }
 rustix = { version = "1.1", default-features = false }
 sophia-9p-client = { path = "crates/sophia-9p-client", version = "0.4.0" }

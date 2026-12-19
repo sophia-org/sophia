@@ -1,5 +1,40 @@
 # C and Rust SDK API parity
 
+## Native text trial, 2026-12-19
+
+This opt-in client is for t111. Its contract is `spec/native-text-files.md`,
+pinned from Sophia with hash `9863d29e`.
+
+- `sophia_text_init` starts from an authenticated, attached root. The editor
+  walks `text-v1` and the method walks `compose-v1`. The client opens the
+  file read/write and writes Bind. The editor binds 1, 3, 5 or 7. The method
+  binds 5.
+- `sophia_text_encode` and `sophia_text_decode` check one role and one
+  direction. They check every field, flag, length, UTF-8 string and offset.
+  Every frame other than Bind needs a legal negotiated mask for the role.
+  Preedit reaches an editor only with bit 2. Cancel reaches it without bit 2.
+  Encode refuses with `SOPHIA_9P_ARGUMENT`. Decode refuses with
+  `SOPHIA_9P_INVALID`.
+- The client checks lease, event and revision order. The editor sees Focus
+  first and once. End may come first. A later End keeps the lease, raises the
+  event and keeps or raises the revision. A replacement Commit must fit the
+  last acknowledged context. A method replacement must fit its Compose context.
+- The caller applies each event. The editor answers with `sophia_text_ack`
+  and supplies its context, cursor and anchor. The method answers with
+  `sophia_text_answer`.
+- End, a remote error or any refused record stops the client. The caller
+  cancels composition, releases held keys and closes the connection.
+  `sophia_text_close` scrubs retained text and context.
+- The client does not flush a pending read.
+- `src/tests/text_files_test.c` covers the codec and a scripted owner for
+  both roles. It also covers stale revision, a second Focus, lease change,
+  event order, a replacement range off a character boundary, a short write,
+  ESTALE, a record tail and a small iounit. It covers End order, an initial
+  End and illegal masks too.
+- `src/tests/text_peer.c` is a separate peer for a joined host run. It is
+  built by `make build/text_peer`. No host run has used it yet.
+- Rust parity is not recorded here yet.
+
 ## Edge provider profile trial, 2026-12-19
 
 This opt-in shell role is for t109. Its contract is pinned from Sophia

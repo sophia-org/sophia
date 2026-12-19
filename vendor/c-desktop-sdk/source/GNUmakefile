@@ -13,7 +13,7 @@ NINE_P = $(sort $(wildcard src/nine_p/*.c))
 ADMIN_FILES = $(sort $(wildcard src/admin_files/*.c))
 BROKER_FILES = $(sort $(wildcard src/broker_files/*.c))
 PORTAL_FILES = $(sort $(wildcard src/portal_files/*.c))
-FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c)) src/desktop_connection.c
+FILES = $(sort $(wildcard src/shell_files/*.c src/shell_session/*.c src/native_session/*.c src/wm_files/*.c src/wm_session/*.c src/output_files/*.c src/output_session/*.c src/lock_files/*.c src/launch_auth/*.c src/namespace/*.c src/image_channel/*.c src/image_producer/*.c src/text_files/*.c)) src/desktop_connection.c
 objects = $(patsubst %.c,$(BUILD)/%.o,$(1))
 LIBRARIES = $(BUILD)/libsophia-9p.a $(BUILD)/libsophia-desktop.a
 PACKAGES = sophia-9p sophia-desktop
@@ -48,6 +48,7 @@ FILE_TESTS += image_producer_test
 FILE_TESTS += isb_mapped_test
 FILE_TESTS += shell_image_test shell_edge_profile_test
 FILE_TESTS += shell_byte_refusal_test
+FILE_TESTS += text_files_test
 FILE_TESTS += descriptor_draft_codec_test
 FILE_TESTS += broker_discovery_test
 FILE_TESTS += broker_events_test
@@ -99,6 +100,11 @@ check-files: $(addprefix $(BUILD)/,$(FILE_TESTS))
 # Explicit conformance peer: run only under Sophia's protected launch fixture.
 $(BUILD)/shell_startup_peer: src/tests/shell_startup_peer.c $(LIBRARIES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+# Independent native text peer (t111) for a joined host run: stdin is the
+# connected 9P stream, argv[1] is editor or method.
+$(BUILD)/text_peer: src/tests/text_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
+
 # Explicit conformance peer for Sophia's shell_files_c_roles host test
 # (launcher, dock, dock-small and edge fixtures); run only under that host.
 $(BUILD)/sophia_shell_files_role_peer: src/tests/sophia_shell_files_role_peer.c $(LIBRARIES)

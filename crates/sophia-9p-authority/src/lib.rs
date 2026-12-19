@@ -1,11 +1,8 @@
 //! The 9P application frontend's export (`sophia-9p-authority`).
 //!
-//! This crate is a scaffold. It serves one read-only, empty directory per
-//! admitted connection through the shared `sophia-9p` core and has no wire
-//! code of its own. The application API, content format and input contract
-//! are undecided, so no file below the root exists yet. When they are
-//! decided, this export reduces them to the records in
-//! `sophia_protocol::authority`, as the X authority does.
+//! The application scaffold serves an empty root. The separate [text]
+//! trial needs preassigned connections and a presented focus from Session.
+//! Both use the shared `sophia-9p` wire core.
 //!
 //! See `docs/sophia-9p-authority.md`.
 
@@ -16,6 +13,8 @@ use sophia_9p::{
     NodeKind, OpenFlags, ReadOutcome, WalkName,
 };
 use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId};
+
+pub mod text;
 
 /// The root of one admitted client's tree. It carries the admission it was
 /// derived from, so a fid can never name another client's root.

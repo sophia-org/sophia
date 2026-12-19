@@ -35,3 +35,4 @@ c0fbacd3611d783fb8d10e64fb45f98433db071fdbf28c9c40b303cd8423e80b  spec/sophia-co
 d063e26bcedc3f075de56c920107cb0fca82e2b2110ade53c7e6ceb799341c28  spec/sophia-local-transport-v1.kdl
 d793be991e2bb5ef39aaa0e1b46652c31926d430c8206f7f9ac2a27005866239  spec/local-9p-transport-trial.md
 b5d6ffe41bf4e72011d283e8a22a6a062733419f24650120a2c4a2c8db19ad49  spec/transport-v1.txt
+9863d29e7a8031f4259edb20a426294aee41b0beaf244e713acdb7bf0f721cc9  spec/native-text-files.md

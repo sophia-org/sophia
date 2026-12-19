@@ -101,6 +101,8 @@ sophia-namespace-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia
 sophia-lock-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-lock-protocol" }
 sophia-shell-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-client" }
 sophia-shell-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-shell-protocol" }
+sophia-text-client = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-client" }
+sophia-text-protocol = { path = "vendor/rust-desktop-sdk/source/crates/sophia-text-protocol" }
 sha2 = "0.10.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

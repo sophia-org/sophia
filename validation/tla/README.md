@@ -372,15 +372,22 @@ demand its next frame only after an outcome, and must violate
 failures.
 
 `ShellComponentAdmission.tla` checks the join between startup selection,
-launcher focus and retirement. It considers every assignment of four roles
-or an empty entry to three slots. Each admitted component submits once and
+launcher focus and retirement. It considers every assignment of five roles
+or an empty entry to four slots. Each admitted component submits once and
 one slot can restart while the old grant still has a reader. The checked
-model explores 4,049 distinct states. Its three negative controls admit a
-conflicting profile, deliver focus by slot alone, or release a charge on
-revocation while a completion remains pending. Completion ends the last
+model explores 167,912 distinct states. Its five negative controls admit a
+conflicting profile, deliver focus by slot alone, release a charge too soon,
+lose a dismissal release or give the edge role focus. Completion ends the last
 reader in this model. Real storage can have other consumers. The model
 counts grants and leaves bytes, individual input events and process
 supervision to their respective owners.
+
+`NativeTextFocus.tla` follows two successive leases after the Focus
+receipt. A method can retain old questions and a queued read can outlive
+its grant. The model checks all 380 states. Its four controls replay an
+old answer, deliver a read after revocation, extend the deadline on a
+method reply or give a held key's release to a successor. The joined
+tests cover the actual byte limits, queue, XKB mappings and file roles.
 
 `ShellGpuLaunchAdmission.tla` models the startup-scoped render-device grant for
 an admitted content shell. It checks that operator policy, an explicit request,

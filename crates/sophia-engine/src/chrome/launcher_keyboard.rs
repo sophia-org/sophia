@@ -1,12 +1,21 @@
 use xkbcommon::xkb;
 
-/// Engine-owned text composition. Only committed text while the overlay owns
-/// input is exposed to its shell; application frontend state is independent.
-pub struct LauncherKeyboard {
+/// Each focus owner has independent XKB and composition state.
+pub struct TextKeyboard {
     state: xkb::State,
     compose: Option<xkb::compose::State>,
 }
-impl LauncherKeyboard {
+/// The launcher continues to use only its semantic edit interface.
+pub type LauncherKeyboard = TextKeyboard;
+
+pub struct MappedTextKey {
+    pub keysym: u32,
+    pub modifiers: u16,
+    pub text: Option<String>,
+    pub repeatable: bool,
+}
+
+impl TextKeyboard {
     pub fn new(
         rules: &str,
         model: &str,
@@ -72,6 +81,34 @@ impl LauncherKeyboard {
             .update_mask(0, 0, locked_mods, 0, 0, locked_layout);
         if let Some(compose) = self.compose.as_mut() {
             compose.reset();
+        }
+    }
+
+    /// Observe one physical transition. Repeat uses the resulting mapping
+    /// without feeding a second press into XKB or its compose machine.
+    pub fn map_text_key(&mut self, keycode: u32, pressed: bool) -> MappedTextKey {
+        let key = xkb::Keycode::new(keycode.saturating_add(8));
+        let (text, _) = self.observe(keycode, pressed, true);
+        let modifiers = [
+            xkb::MOD_NAME_SHIFT,
+            xkb::MOD_NAME_CTRL,
+            xkb::MOD_NAME_ALT,
+            xkb::MOD_NAME_LOGO,
+            xkb::MOD_NAME_CAPS,
+        ]
+        .into_iter()
+        .enumerate()
+        .fold(0, |bits, (bit, name)| {
+            bits | (u16::from(
+                self.state
+                    .mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE),
+            ) << bit)
+        });
+        MappedTextKey {
+            keysym: self.state.key_get_one_sym(key).raw(),
+            modifiers,
+            text: text.filter(|text| !text.chars().any(char::is_control)),
+            repeatable: self.state.get_keymap().key_repeats(key),
         }
     }
 

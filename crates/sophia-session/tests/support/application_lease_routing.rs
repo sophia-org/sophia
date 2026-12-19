@@ -11,6 +11,9 @@ use sophia_protocol::{
 };
 use std::sync::mpsc::SyncSender;
 
+#[path = "native_text.rs"]
+mod native_text;
+
 fn admission(client: u64, namespace: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(
         sophia_protocol::ClientAdmissionId::from_raw(client),

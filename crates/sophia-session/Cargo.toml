@@ -12,6 +12,7 @@ smallvec = "1"
 sophia-factotum = { path = "../sophia-factotum", optional = true }
 sophia-wake = { path = "../sophia-wake" }
 sophia-9p = { path = "../sophia-9p" }
+sophia-9p-authority = { path = "../sophia-9p-authority" }
 sophia-backend-live = { path = "../sophia-backend-live", optional = true, default-features = false }
 sophia-broker = { path = "../sophia-broker" }
 sophia-config = { path = "../sophia-config" }
@@ -31,6 +32,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+sophia-text-client.workspace = true
 tracing-subscriber.workspace = true
 sophia-renderer-image = { path = "../sophia-renderer-image" }
 sophia-linux-peer = { path = "../sophia-linux-peer" }

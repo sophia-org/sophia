@@ -1,5 +1,19 @@
 # C and Rust SDK API parity
 
+## Native text trial, 2026-12-19
+
+Rust `sophia_text_client::Client` owns a dedicated attached pipeline.
+C `sophia_text_init` borrows the caller's attached connection for the
+lease. Both bind the editor or method before reading, retain a single
+event until its answer and reject stale order and out-of-range UTF-8
+offsets. A terminal End needs no Ack. Close the C client before the
+wire and discard private copies on either side. Callers own deadlines.
+
+The Rust `text` and record tests and C `text_files_test` exercise
+scripted peers, Unicode selection, method replies and refusal. Sophia
+records the exact revisions and joined host evidence separately.
+The launcher and lock entry keep their own contracts.
+
 ## Edge provider trial, 2026-12-19
 
 Use Rust `ShellClientOptions::edge(timeout)` or C `SOPHIA_SF_EDGE` with
