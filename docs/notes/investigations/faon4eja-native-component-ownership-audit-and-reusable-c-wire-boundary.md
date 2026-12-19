@@ -13,17 +13,60 @@ The [December decision](../decisions/f64wqfh2-independent-native-launcher-admiss
 sets the admission rules for all three roles and the exclusive descriptor
 profile. The [two-client pressure test](#two-client-pressure-december-17)
 complements the [retry and replacement checks](#retry-and-replacement-december-17).
-For [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106),
-join placement and focus to the surviving peer and retained consumers
-once [t100](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
-clears. Physical desktop acceptance remains separate.
+The [placement and focus checks](#placement-and-focus-december-19)
+now cover a late panel frame and a launcher that stops acknowledging
+input. Preserve those controls when adding another provider. Repeat on
+the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
+before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
+closes.
 
-Use the [covered panel case](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#panel-cancellation-under-lock-december-17)
-with the backlogged launcher above. Hold one bar submission, cancel the
-next under lock and revoke just the launcher before it acknowledges.
-Check focus restoration on unlock, an unchanged bar grant and reservation,
-and one late completion for the held frame. The guest unplug case retired
-both grants together, so it cannot establish that isolation.
+## Placement and focus, December 19
+
+At `1f105bb08`, [two private 9P peers](../../../crates/sophia-session/tests/support/component_reconnect/coordination.rs)
+use Session's component owner, image intake and presentation queues.
+The test supplies process identity, the authentication verdict and
+the catalog. It simulates native submission and completion.
+
+* The left head starts at −64. The right head has scale 2. Session
+  used to omit space left of zero from the root. Engine also replaced
+  the validated scale with 1 in every damage snapshot, so the backend
+  rejected the second head. The test now checks the right reservation,
+  a cross-head release and removal of the launcher's output while a
+  reader holds its image. The old target no longer acts. A fresh press
+  on the right reaches the panel. The last four bytes stay charged
+  until the reader releases them.
+* Preparing the launcher gives it no focus. After presentation, 16
+  inputs await receipts and 16 more wait to be sent. Escape, an outside
+  primary press and receipt expiry each end the lease. An outside press
+  used to disappear without dismissing the launcher. The application
+  now receives only the next fresh key. Removing it leaves no recipient.
+* Lock coverage cancels the third panel candidate while the second
+  waits for completion. Revoking only the stalled launcher preserves
+  the panel's grant and reservation. Its second candidate presents
+  once. After unlock a fresh click works and shutdown leaves no charge.
+
+The [admission model](../../../validation/tla/ShellComponentAdmission.tla)
+explored 7,232 states. Four negative controls failed as intended. In
+the new one the launcher closed on a press, lost its grant and restarted
+before release. Forgetting the press on replacement violated
+`DismissalOwnsRelease`. Engine retains the consumed sequence across
+both changes.
+
+Two software guests used Sophia `4386fe81…` and the existing panel
+`7f635ecd…`. Both went from two outputs to one and back. At a
+450 ms pause all 89 presentations matched their receipts. At 2,150 ms
+the guest published 86 outcomes and the reader saw 85. Session reported
+the outstanding acknowledgement at the 2,000 ms deadline. Both retired
+all scanouts and shut down cleanly. The guest measures software output
+recovery. The unequal scales and independent revocation above are
+separate device-hidden tests.
+
+See `~/.local/state/t331/t106-K7qq3njl/` on crunch. The first combined
+run lacked a private runtime directory for three tests and also missed
+a policy wake. The four isolated reruns and the complete four-package
+rerun passed. Clippy, format and source layout checks passed. The final
+focus rerun also covers replacement before release. No hardware or
+installed release changed.
 
 ## Two-client pressure, December 17
 

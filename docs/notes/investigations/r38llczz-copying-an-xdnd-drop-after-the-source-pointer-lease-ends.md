@@ -17,6 +17,22 @@ repeated the allowed, disabled and reverse-direction cases. Ordinary
 toolkit progress across the input boundary and an installed desktop
 run remain outside this result.
 
+## Ordinary drag sources, December 19
+
+At `534e9f3b8` leaving the admitted scope ends the source's pointer
+lease. X authority ungrabs and clears the gesture that Enter needs.
+The guest sent Enter during the press and already knew the test point.
+A source that discovers destinations from grab motion and sends Drop
+on release can lose both events before it discovers the root proxy.
+This is a code review. No toolkit was exercised.
+
+For [integrated acceptance](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit),
+trace the source's last in-scope motion, Enter, physical release and
+result on the same gesture. A drop on chrome or a native surface may
+never yield an X release. Do not infer release from selection ownership
+or a timeout. The review established no permission to continue raw input
+delivery, fabricate a pointer location or relax the presented-hit check.
+
 ## The input boundary
 
 How can Session check the destination without disclosing a foreign
