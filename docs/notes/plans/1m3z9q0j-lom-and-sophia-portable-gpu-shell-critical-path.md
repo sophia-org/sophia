@@ -427,11 +427,10 @@ links each transition to its evidence and remaining limits. A private
 9P regression now joins expiry, late presentation, output loss and
 return, and replacement on both outputs.
 
-An [expired permit](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#startup-recovery-december-18)
-reproduced the startup failure twice on an unmodified Session build
-when the guest paused Session. The replacement panel presented on both
-outputs. The first grant must still survive startup. Run 06 lacks
-the owner timestamps needed to confirm its cause.
+The [revised grant and demand clocks](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#permit-age-at-startup-december-18)
+kept the first panel grant through twelve ordinary boots and eight
+with a guest pause. A stall after enqueue can still expire a permit.
+Keep the presentation check strict through output removal and return.
 
 The [delayed flip regression](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#independent-output-progress-december-18)
 checks that one panel stream can reuse its credit while the other

@@ -9,19 +9,21 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
-[The reconnect test](#expiry-with-a-flip-outstanding-december-18) now
-follows an expired permit through output loss and return, a late
-presentation after reconnect and collection of the old
-grant. The [acceptance review](#acceptance-review-december-18)
-separates this evidence from the remaining hardware checks.
+The [permit timing repair](#permit-age-at-startup-december-18) kept
+the first grant through twelve ordinary guest boots and eight with
+a pause. Preserve the strict rejection of late Begin. A pause after
+submission can still outlast the permit. The original run 06 lacks
+timestamps. Use the [permit trace](#permit-trace-december-18) if it
+recurs.
 
-[Pausing Session in the guest](#startup-recovery-december-18) reproduced
-run 06's failure sequence twice with an unmodified release build.
-The panel recovered on both outputs. Run 06 lacks the timestamps needed
-to confirm its cause. On a spontaneous recurrence, use the
-[permit trace](#permit-trace-december-18) to identify the first rejected
-Begin. Keep the strict startup check and physical multi-monitor
-acceptance open. The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
+The [acceptance review](#acceptance-review-december-18) separates the
+startup and reconnect evidence from physical acceptance. Check the
+last presentation before each rescan. The revision 10 guest in
+`~/.local/state/t331/t097-ready-OiWtBH1I/clock/02-guest.log` recorded
+one more presentation in Session than the panel reported. Both output
+changes settled. That run fails the receipt check.
+
+The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
 leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
 prevents two grants claiming the last slot. The transport now
 [reuses a reply credit](#replacement-credit-december-18) on replacement.
@@ -253,6 +255,50 @@ receipt. The strict receipt check correctly failed. This run shows
 why settlement and delivery need separate evidence. It leaves the
 earlier frame 76 unexplained.
 
+## Permit age at startup, December 18
+
+Session used to sample the clock before publishing output facts and
+servicing allocations. A long pass could issue a permit that had already
+expired. Sophia `b090eb6b1` samples the clock when it grants each
+demand, then checks candidates against a fresh reading. The
+[private 9P tests](../../../crates/sophia-session/tests/support/component_reconnect/budget.rs)
+delayed service across a full permit interval on revisions 10 and 13.
+Both failed before the change and passed afterwards.
+
+Lom `9eeb5b7` measures from the demand it enqueued. If a permit arrives
+too late to use, the panel waits for the matching timeout before
+requesting another. The image, candidate generation and original
+response deadline stay the same. These changes leave the C and Rust
+SDKs, the 250 ms interval and the wire unchanged.
+
+Two 1280 × 800 virtual heads ran each panel three times on each of
+two Session builds, `1daa5bba6445` and `a1064a15d75c` (SHA-256 prefixes).
+Both panels paused for 355 ms after reading permit 4 for output 2.
+All six runs of `302c1f0` sent Begin 355–359 ms after issue, lost bar
+grant 1 and recovered on grant 3. The revised panel sent generation 4
+on permit 5 and kept grant 1 in all six runs. Only the diagnostic
+builds contained that pause.
+
+The revised releases, without the diagnostic pause, kept bar grant 1
+and committed action 176 in twelve ordinary boots and eight boots
+that paused Session in the guest. Three pauses preceded intake and
+the panel used permit 5. In five runs Session had accepted Begin
+before the helper acted. Each head reported at least three
+presentations. Those runs ended after the startup observations.
+
+Two full revision 13 runs each matched 90 reports to presentations
+through removal and return. Each had 85 replacement flips, three
+releases at topology changes and two at shutdown. Peak observed backing
+was 491,520 bytes. The host verifier failed to start on run 02 and
+passed on its retained trace. Run 03 passed end to end.
+
+On crunch, `~/.local/state/t331/t100-replay-3q58rliu/` holds the
+manifests, `check-delay.py`, `check-start.py`, `clock/` and
+`LOGS.SHA256SUMS`. The private transport tests are in
+`t100-granttime-YzpfPtCc/` and `t100-lom-stale-AWGrkDMw/` beside it.
+The guest denied panel GPU access. A later stall after enqueue can
+still make Begin stale.
+
 ## Acceptance review, December 18
 
 The [t100 exit](../plans/1m3z9q0j-lom-and-sophia-portable-gpu-shell-critical-path.md#t100)
@@ -261,14 +307,14 @@ covers complementary parts of the path.
 
 | Transition | Evidence | Remaining limit |
 | --- | --- | --- |
-| Startup and retry | [Pausing Session](#startup-recovery-december-18) reproduced the failure and the replacement grant presented on both heads. | The initial grant still fails in that case. Run 06 cannot establish permit age. |
+| Startup and retry | [The revised releases](#permit-age-at-startup-december-18) kept grant 1 across all 20 boots. [Earlier runs](#startup-recovery-december-18) exercised replacement. | Run 06 cannot establish permit age. A stall after enqueue can still outlast a permit. |
 | Reconnect and retirement | [Expiry with a flip outstanding](#expiry-with-a-flip-outstanding-december-18) checks the undeliverable result, reservations and retained bytes through replacement. | Native completion is simulated. Physical accounting depends on [t097](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption). |
 | Topology and scale | [Attachment reuse](#returning-output-identity-december-17), [scale replacement](#scale-and-allocation-replacement-december-17) and [virtual head removal](#virtual-output-loss-december-17) cover stale identities and return. | Verify the same transitions with real scanout and retirement. |
 | Progress and input | [Independent output progress](#independent-output-progress-december-18) and [post-lock input](#idle-panel-input-after-unlock-december-17) cover delayed feedback and activation. | They cannot establish physical VT recovery or driver progress. |
 
 Before changing the wire, review the [expiry proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
-against the full journal and shared control budget. Recovery on the
-current revision still needs strict startup and hardware qualification.
+against the full journal and shared control budget. Keep the strict
+startup and hardware checks on the candidate used for acceptance.
 
 ## Expiry with a flip outstanding, December 18
 
