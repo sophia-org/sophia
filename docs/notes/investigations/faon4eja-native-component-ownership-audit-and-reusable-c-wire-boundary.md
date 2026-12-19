@@ -16,7 +16,9 @@ complements the [retry and replacement checks](#retry-and-replacement-december-1
 The [placement and focus checks](#placement-and-focus-december-19)
 now cover a late panel frame and a launcher that stops acknowledging
 input. The [edge trial](#edge-provider-december-19) retains these
-controls and exercises a fourth owner. Repeat on
+controls and exercises a fourth owner. A separate
+[two-output guest](#edge-replacement-december-19) now starts an edge
+beside the frame bar and launcher, then replaces it. Repeat on
 the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 closes.
@@ -72,6 +74,52 @@ drained and abandoned no scanouts. See
 `v109-final.log` and `virtual-final/`. No guest selected a fourth
 component. An installed edge provider and the physical t106 gate
 remain unverified.
+
+## Edge replacement, December 19
+
+A two-output KVM guest ran a revision 13 bar, a revision 10 launcher
+and a separate C edge process. The process authenticated, read both
+outputs and obtained a 1,280 × 32 allocation on the bottom of output 1.
+It submitted an image through the owned ring, received Prepared and
+Presented, then acknowledged the journal through Presented. This
+exercised a live reservation and one target. Nobody selected the target.
+
+On `40c86009f` the first edge could start, but its replacement could
+not. The first process exited just after the acknowledgement. Session
+retired its endpoint and kept charging 163,840 bytes for the image.
+The bar had registered **two** full image slots. The original calculation
+allowed for one. The remaining 3,886,080 bytes fell short of the
+4,194,304 needed for an edge grant at each of the next three attempts.
+Even without a retained image, an earlier rejected candidate left
+only 4,049,920 bytes available.
+
+At `8168b77a3` Session [budgets the second slot](../../configuration.md#independent-shell-components)
+before any component connects. All three fresh boots admitted grant 4
+after grant 3 exited. Each replacement received 5,079,040 bytes,
+including 1,933,312 for retirement. Its predecessor still owed the
+same 163,840 bytes. Session and the client agreed on the new presentation
+epoch, the client acknowledged it, and the bar continued presenting
+on output 2. All three guests ended with clean Session shutdown and
+zero native submission or retirement failures.
+
+The [registry test](../../../crates/sophia-session/tests/support/component_ring_budget.rs)
+also starts the edge first with all four roles, holds the old ring
+through a refused attempt and releases it before retrying. The
+[model](../../../validation/tla/ShellComponentAdmission.tla) checked
+167,912 states. Restoring the old bar allowance with two slots broke
+`InitialBudget` for the launcher, edge and bar. All five existing
+negative controls still failed on their intended invariants.
+
+The guest used the C export at `be4c6d4` and the
+[launcher candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#launcher-startup-december-19)
+at `954d031`. In `~/.local/state/t331/launcher-portal-CY5G9VyE/edge/`,
+`python3 verify.py` checks the saved serial records and input manifests
+for `present`, `reconnect` and `fixed1` through `fixed3`. The fixture,
+configuration, kernel and launcher were the same for both sides of
+the replacement test. The old host was packaged and the new one was
+a Cargo release build. The registry test also failed on the old source.
+The guest had no dock, physical GPU, operator input or portal issuer.
+Installed acceptance remains open.
 
 ## Placement and focus, December 19
 

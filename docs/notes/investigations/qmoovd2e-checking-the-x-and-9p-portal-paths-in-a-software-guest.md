@@ -120,7 +120,10 @@ each check. Use test content. Preserve the outcomes without copying
 clipboard text, paths or messages into the record.
 
 The two edge trials require separate configurations. Both need an
-independent edge with a presented action target.
+independent edge with a presented action target. A
+[separate guest](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-replacement-december-19)
+verified presentation and replacement alongside the bar and launcher.
+It had no issuer to provision either portal grant.
 
 | Workflow | Evidence still needed |
 | --- | --- |
