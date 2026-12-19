@@ -9,12 +9,7 @@ macro_rules! schedule_output_topology_rebuild {
         let advance_security_epoch =
             output_topology_owner.begin_rescan(notice_sequence)?;
         if advance_security_epoch && !$security_epoch_already_advanced {
-            let revoked_input_leases = advance_application_input_security_epoch(
-                &mut application_route_leases,
-                input_sender,
-                &layout.client_routes,
-                route_lease_release_sender,
-            )?;
+            let revoked_input_leases = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("output_topology");
             revoke_chrome_captures!("output_topology");
             pointer_focus_handoff = PointerFocusHandoffState::default();

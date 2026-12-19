@@ -1167,3 +1167,6 @@ fn a_synthetic_drag_stays_on_the_pressed_surface_until_release() {
 
 #[path = "application_cursor.rs"]
 mod application_cursor_tests;
+
+#[path = "application_drag_targets.rs"]
+mod application_drag_targets;

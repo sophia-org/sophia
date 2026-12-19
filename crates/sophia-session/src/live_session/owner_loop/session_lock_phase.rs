@@ -60,12 +60,7 @@ macro_rules! begin_session_lock {
                     input_sender.set_synthetic_admitted(false);
                     // Take the seat first: every lease, grab, capture, held
                     // key and chord of the unlocked desktop ends here.
-                    let revoked = advance_application_input_security_epoch(
-                        &mut application_route_leases,
-                        input_sender,
-                        &layout.client_routes,
-                        route_lease_release_sender,
-                    )?;
+                    let revoked = advance_application_epoch!()?;
                     session_lock_input_epoch = application_route_leases.control_epoch();
                     revoke_floating_pointer_interaction!("session_lock");
                     revoke_chrome_captures!("session_lock");
@@ -488,12 +483,7 @@ macro_rules! service_session_lock {
                 crate::session_lock::SessionVerdictOutcome::Unlocking(epoch) => {
                     // Lock-time input never reaches an application: the
                     // seat moves to a fresh epoch before the desktop returns.
-                    let revoked = advance_application_input_security_epoch(
-                        &mut application_route_leases,
-                        input_sender,
-                        &layout.client_routes,
-                        route_lease_release_sender,
-                    )?;
+                    let revoked = advance_application_epoch!()?;
                     session_lock_input_epoch = application_route_leases.control_epoch();
                     crate::session_println!(
                         "sophia_live_session_lock schema=1 status=unlocking epoch={} input_epoch={} revoked_leases={revoked}",

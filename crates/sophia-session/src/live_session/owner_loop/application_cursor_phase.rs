@@ -67,30 +67,35 @@
         ),
         motion_held: routed_input_motion_held_since.is_some(),
     };
-    let at_rest = cursor_service.pass(
-        facts,
-        // Mapped with its parent chain, an admitted client's, and in the
-        // pointed output's layers. A hidden surface keeps its route and may
-        // still be in the old projection, so membership alone is not enough.
-        |surface| {
-            layout.input_eligible(surface)
-                && layout.client_routes.admission_for_surface(surface).is_some()
-                && sophia_engine::scene_contains_input_surface(layers, surface)
-        },
-        || {
-            application_cursor::still_pointer_cursor_target(
-                seat,
-                device?,
-                position?,
-                pointer.output_index(),
-                projections,
-                &outputs,
-                fallback,
-                &layout.client_routes,
-                &application_route_leases,
-            )
-        },
-    );
+    // A hidden surface keeps its route and may still be in the old projection.
+    let presented = |surface| {
+        layout.input_eligible(surface)
+            && layout.client_routes.admission_for_surface(surface).is_some()
+            && sophia_engine::scene_contains_input_surface(layers, surface)
+    };
+    let still = || {
+        application_cursor::still_pointer_cursor_target(
+            seat,
+            device?,
+            position?,
+            pointer.output_index(),
+            projections,
+            &outputs,
+            fallback,
+            &layout.client_routes,
+            &application_route_leases,
+        )
+    };
+    if let Some(targets) = drag_targets {
+        targets.observe(
+            session_quiescence.is_none() && render_owners.seat_active
+                && !output_topology_owner.input_quarantined()
+                && pointer.output_index().is_some_and(|index| index < outputs.len()),
+            &facts,
+            || still().filter(|hit| presented(hit.surface)),
+        );
+    }
+    let at_rest = cursor_service.pass(facts, presented, still);
     // A query yields to real input: it never waits for room, and one the
     // ingress refuses is asked again on a later pass with the latest point.
     if let Some((generation, target)) = cursor_service.application.untold(at_rest)

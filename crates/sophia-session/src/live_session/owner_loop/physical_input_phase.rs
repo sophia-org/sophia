@@ -839,12 +839,7 @@ macro_rules! drain_physical_input {
             routed_input_saturation
                 .report(input_sender.capacity(), &mut routed_input_saturation_ledger);
             routed_input_saturation = RoutedInputIngressSaturation::default();
-            let revoked_input_leases = advance_application_input_security_epoch(
-                &mut application_route_leases,
-                input_sender,
-                &layout.client_routes,
-                route_lease_release_sender,
-            )?;
+            let revoked_input_leases = advance_application_epoch!()?;
             revoke_floating_pointer_interaction!("routed_input_saturation");
             revoke_chrome_captures!("routed_input_saturation");
             pointer_focus_handoff = PointerFocusHandoffState::default();

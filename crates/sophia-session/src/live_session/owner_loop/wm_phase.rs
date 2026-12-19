@@ -851,12 +851,7 @@
                 output_readback_proof.begin(native, epoch, effect.published_snapshot.topology_epoch, effect.transaction)?;
             }
             if output_topology_owner.begin_policy_change()? {
-                let revoked_input_leases = advance_application_input_security_epoch(
-                    &mut application_route_leases,
-                    input_sender,
-                    &layout.client_routes,
-                    route_lease_release_sender,
-                )?;
+                let revoked_input_leases = advance_application_epoch!()?;
                 revoke_chrome_captures!("output_policy");
                 if let Some(interaction) = floating_pointer_gesture.cancel() {
                     if matches!(

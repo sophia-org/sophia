@@ -1,5 +1,6 @@
 struct SessionLoopChannels<'a> {
     portal_fence: &'a sophia_portal::execution_fence::PortalExecutionFence,
+    drag_targets: Option<&'a x_frontend::portal::LiveDragTargets>,
     authority: &'a Receiver<AuthorityObservedTransactionBatch>,
     input: &'a FrontendInput,
     control: &'a crate::session_control::FrontendControl,
@@ -398,6 +399,7 @@ fn run_session_loop_inner(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let SessionLoopChannels {
         portal_fence,
+        drag_targets,
         authority: authority_receiver,
         input: input_sender,
         control: control_sender,
@@ -790,6 +792,17 @@ fn run_session_loop_inner(
         let epoch = native_evidence.open("startup");
         native_evidence.record_owner_heads(epoch, native.output_capabilities());
     }
+    macro_rules! advance_application_epoch {
+        () => {{
+            if let Some(targets) = drag_targets {
+                targets.clear();
+            }
+            advance_application_input_security_epoch(
+                &mut application_route_leases, input_sender,
+                &layout.client_routes, route_lease_release_sender,
+            )
+        }};
+    }
     macro_rules! native_recovery_allowed {
         () => {
             crate::live_session::shutdown::native_recovery_allowed(deadline, Instant::now(),
@@ -798,6 +811,9 @@ fn run_session_loop_inner(
     }
     macro_rules! close_native_owner {
         ($reason:literal, $mode:expr) => {{
+            if let Some(targets) = drag_targets {
+                targets.clear();
+            }
             if let Some(native) = native_scanout.as_ref() {
                 cpu_visual_progress.observe_native_scanout(&native, Instant::now());
                 cpu_visual_progress.close_native_owner();
@@ -944,6 +960,9 @@ fn run_session_loop_inner(
     macro_rules! begin_session_quiescence {
         ($reason:literal) => {{
             if session_quiescence.is_none() {
+                if let Some(targets) = drag_targets {
+                    targets.clear();
+                }
                 if let Some(wm) = wm_session.as_mut() {
                     wm.service_inspection(true);
                 }

@@ -235,10 +235,7 @@ fn clipboard_rules_are_explicit_directional_and_bounded() {
     }
     args.extend(pairs);
     assert_eq!(
-        x_groups::XGroups::parse(&args)
-            .unwrap()
-            .portal_rules
-            .len(),
+        x_groups::XGroups::parse(&args).unwrap().portal_rules.len(),
         16
     );
     args.push("--clipboard-rule=confined-1:confined-2".into());
@@ -385,7 +382,12 @@ fn selection_policy_matches_the_exact_kind_and_direction_without_transitivity() 
         ))]
         rings: Default::default(),
         registry: Arc::new(Mutex::new(registry)),
-        rules: vec![(Clipboard, a, b), (Clipboard, b, c), (DragAndDrop, b, a), (DragAndDrop, c, b)],
+        rules: vec![
+            (Clipboard, a, b),
+            (Clipboard, b, c),
+            (DragAndDrop, b, a),
+            (DragAndDrop, c, b),
+        ],
     };
     let request = |kind, source, target| sophia_protocol::PortalRequest {
         transfer: sophia_protocol::PortalTransfer {
@@ -403,7 +405,10 @@ fn selection_policy_matches_the_exact_kind_and_direction_without_transitivity() 
     for (kind, first, last) in [(Clipboard, a, c), (DragAndDrop, c, a)] {
         assert!(policy.allow(&request(kind, first, b)));
         assert!(policy.allow(&request(kind, b, last)));
-        assert!(!policy.allow(&request(kind, first, last)), "no transitive rule");
+        assert!(
+            !policy.allow(&request(kind, first, last)),
+            "no transitive rule"
+        );
         assert!(!policy.allow(&request(kind, b, first)), "wrong direction");
         assert!(!policy.allow(&request(FileHandoff, first, b)), "wrong kind");
     }

@@ -299,6 +299,12 @@ pub(crate) fn run_persistent_xterm_session(
     let rules = config.x_groups.portal_rules.iter().map(|&(kind, source, target)| {
         Ok((kind, group_namespace(source)?, group_namespace(target)?))
     }).collect::<Result<Vec<_>, &str>>()?;
+    let drag_targets = rules.iter()
+        .any(|(kind, _, _)| *kind == sophia_protocol::PortalTransferKind::DragAndDrop)
+        .then(|| Arc::new(x_frontend::portal::LiveDragTargets::default()));
+    if let Some(targets) = &drag_targets {
+        frontend_config = frontend_config.with_drag_targets(targets.clone());
+    }
     frontend_config = frontend_config.with_clipboard_streaming_trial(config.x_groups.clipboard_v2);
     frontend_config = frontend_config.with_clipboard_portal(sophia_x_authority::XClipboardPortal {
         broker_generation: session_generation,
@@ -613,6 +619,7 @@ pub(crate) fn run_persistent_xterm_session(
         &mut config,
         SessionLoopChannels {
             portal_fence: &portal_fence,
+            drag_targets: drag_targets.as_deref(),
             authority: &authority_receiver,
             input: &input_sender,
             control: &control_sender,

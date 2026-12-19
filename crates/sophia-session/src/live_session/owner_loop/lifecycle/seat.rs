@@ -5,6 +5,9 @@ if let Some(controller) = seat_controller.as_mut() {
             }
             render_owners.seat_active = seat_state == sophia_backend_live::LiveSeatState::Active;
             if !render_owners.seat_active {
+                if let Some(targets) = drag_targets {
+                    targets.clear();
+                }
                 cursor_service.invalidate();
                 application_launches.revoke_captures();
             }
@@ -46,12 +49,7 @@ if let Some(controller) = seat_controller.as_mut() {
                     "sophia_live_session_vt schema=4 status=preparing target={terminal}"
                 );
                 std::io::stdout().flush()?;
-                let revoked_input_leases = advance_application_input_security_epoch(
-                    &mut application_route_leases,
-                    input_sender,
-                    &layout.client_routes,
-                    route_lease_release_sender,
-                )?;
+                let revoked_input_leases = advance_application_epoch!()?;
                 revoke_floating_pointer_interaction!("virtual_terminal");
                 cursor_service.invalidate();
                 revoke_chrome_captures!("virtual_terminal");
@@ -246,12 +244,7 @@ if let Some(controller) = seat_controller.as_mut() {
                     crate::session_println!("sophia_live_seat schema=1 status=release_pending");
                 }
                 if !seat_release_prepared {
-                    let revoked_input_leases = advance_application_input_security_epoch(
-                        &mut application_route_leases,
-                        input_sender,
-                        &layout.client_routes,
-                        route_lease_release_sender,
-                    )?;
+                    let revoked_input_leases = advance_application_epoch!()?;
                     revoke_floating_pointer_interaction!("seat_release");
                     revoke_chrome_captures!("seat_release");
                     keyboard_focus_handoff = KeyboardFocusHandoffState::default();
