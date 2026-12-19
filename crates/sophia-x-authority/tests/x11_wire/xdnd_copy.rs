@@ -355,8 +355,13 @@ fn xdnd_ends_an_orphaned_drag_after_the_idle_bound() {
 
 #[test]
 fn xdnd_payload_is_bounded_at_the_v1_limit() {
-    for (size, delivered) in [(65_536, true), (65_537, false)] {
-        let mut s = Scene::new(Duration::from_secs(30));
+    for (size, clipboard_v2) in [
+        (65_536, false),
+        (65_537, false),
+        (65_536, true),
+        (65_537, true),
+    ] {
+        let mut s = Scene::with_clipboard(Duration::from_secs(30), clipboard_v2);
         let a = s.a;
         let t1 = s.t1;
         s.press();
@@ -382,16 +387,18 @@ fn xdnd_payload_is_bounded_at_the_v1_limit() {
         s.serve(&payload, a.json);
         let notify = s.dst.event(31);
         let property = read_u32(LE, &notify[20..24]);
-        assert_eq!(property == a.prop, delivered, "{size} bytes");
-        if delivered {
+        if size == 65_536 {
+            assert_eq!(property, a.prop);
             assert_eq!(s.dst.bytes(t1, a.prop), payload);
+        } else {
+            assert_eq!(property, X_ATOM_NONE);
         }
     }
 }
 
 #[test]
 fn xdnd_leaves_a_root_a_client_already_made_a_drop_site() {
-    let mut f = Fixture::new(Duration::from_secs(30), &[S]);
+    let mut f = Fixture::new(Duration::from_secs(30), &[S], false);
     let mut src = f.connect();
     let a = Atoms::intern(&mut src);
     let (w, _) = f.window(&mut src, 0);
@@ -419,6 +426,7 @@ fn xdnd_leaves_a_root_a_client_already_made_a_drop_site() {
 #[derive(Clone, Copy, Debug)]
 enum Cut {
     SourceLeave,
+    RootTakenOver,
     ReplacementEnter,
     TargetUnmap,
     InputEpoch,
@@ -434,6 +442,7 @@ fn xdnd_in_flight_conversion_ends_with_its_drop() {
     use Cut::*;
     for cut in [
         SourceLeave,
+        RootTakenOver,
         ReplacementEnter,
         TargetUnmap,
         InputEpoch,
@@ -466,6 +475,10 @@ fn xdnd_in_flight_conversion_ends_with_its_drop() {
             SourceLeave => {
                 s.src.message(pt, ROOT, a.leave, [w, 0, 0, 0, 0]);
                 false
+            }
+            RootTakenOver => {
+                s.src.set_words(ROOT, a.proxy, X_ATOM_WINDOW, &[w]);
+                true
             }
             ReplacementEnter => {
                 s.enter();
@@ -503,7 +516,10 @@ fn xdnd_in_flight_conversion_ends_with_its_drop() {
                 false
             }
             Expiry => {
-                std::thread::sleep(Duration::from_millis(800));
+                // A Position after Drop cannot keep an unused permit alive.
+                std::thread::sleep(Duration::from_millis(400));
+                s.position(310, 42, a.copy);
+                std::thread::sleep(Duration::from_millis(400));
                 true
             }
         };
@@ -553,6 +569,11 @@ fn xdnd_conversion_stays_with_the_dropped_on_client() {
     assert_eq!(other.convert(ow, a.selection, a.plain, a.prop), 0);
     // A failed attempt spent the permit: one execution per drop.
     assert_eq!(s.dst.convert(t1, a.selection, a.plain, a.prop), 0);
+    s.src.barrier();
+    assert!(
+        s.src.take_event(30).is_none(),
+        "a retry must not ask the source"
+    );
     s.dst.message(ps, ps, a.finished, [t1, 1, a.copy, 0, 0]);
     s.finished_to_source(false);
 }

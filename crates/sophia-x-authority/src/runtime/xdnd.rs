@@ -89,12 +89,12 @@ impl XAuthorityRuntime {
             return XdndStep::Done(self.xdnd_cancel(id, true, names));
         }
         let session = self.xdnd.sessions.get_mut(&id).expect("found above");
-        session.deadline = now + idle;
         if inbound.message_type == names.position {
             // One Position at a time: the next waits for this one's Status.
             if session.dropped.is_some() || session.target.is_some_and(|t| t.awaiting) {
                 return done;
             }
+            session.deadline = now + idle;
             session.addressed = inbound.window;
             session.time = data[3];
             if data[4] != names.copy {
@@ -112,6 +112,7 @@ impl XAuthorityRuntime {
                 .filter(|t| t.accepted && !t.awaiting && session.dropped.is_none()) else {
                 return XdndStep::Done(self.xdnd_cancel(id, true, names));
             };
+            session.deadline = now + idle;
             session.time = data[2];
             return XdndStep::Gate(XdndGate { session: id, epoch: session.epoch,
                 namespace: session.namespace, generation, point: target.point, drop: true });
@@ -142,7 +143,9 @@ impl XAuthorityRuntime {
         let listed: Vec<crate::XAtom> = if data[1] & 1 != 0 {
             properties.get(inbound.namespace, window, names.type_list)
                 .filter(|record| record.format == 32 && record.property_type == X_ATOM_ATOM)
-                .map(|record| record.bytes.chunks_exact(4).map(|word| inbound.byte_order.u32(word)).collect())
+                // One excess item proves overflow without copying an entire property.
+                .map(|record| record.bytes.chunks_exact(4).take(crate::xdnd::MAX_LISTED_TYPES + 1)
+                    .map(|word| inbound.byte_order.u32(word)).collect())
                 .unwrap_or_default()
         } else {
             data[2..5].to_vec()
@@ -154,6 +157,9 @@ impl XAuthorityRuntime {
                 && crate::xdnd::offered_type(name) && !types.iter().any(|t: &String| t == name) {
                 types.push(name.to_owned());
                 type_atoms.push(atom);
+                if types.len() > sophia_portal::MAX_DRAG_AND_DROP_TYPES {
+                    break;
+                }
             }
         }
         // An offer is carried whole or not at all: a target never sees a
@@ -219,6 +225,10 @@ impl XAuthorityRuntime {
     /// XdndProxy in its own namespace that names itself.
     pub(crate) fn xdnd_resolve(&self, source: NamespaceId, surface: sophia_protocol::SurfaceId,
         properties: &XPropertyTable) -> Option<crate::xdnd::XdndCandidate> {
+        // A client may reclaim its root between the drop and the next sweep.
+        if !self.xdnd_root_current(source, properties) {
+            return None;
+        }
         let names = self.xdnd.atoms?;
         let record = self.windows.presentation_for_surface(surface)?;
         if record.namespace == source || record.map_state != crate::XMapState::Viewable {

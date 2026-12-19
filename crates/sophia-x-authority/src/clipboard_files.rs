@@ -77,10 +77,10 @@ impl PortalSource for XClipboardSource {
         };
         // A drop is rechecked against the presented target before any byte
         // is asked of its source.
-        if !self.executor.drag_target_current(grant.transfer) {
+        let drag = grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop;
+        if drag && !self.executor.drag_target_current(grant.transfer) {
             return Err(PortalTransferFailure::Cancelled);
         }
-        let drag = self.executor.drag_transfer(grant.transfer);
         let limit = usize::try_from(
             wait.clipboard_payload_limit
                 .min(self.clipboard_payload_limit()),

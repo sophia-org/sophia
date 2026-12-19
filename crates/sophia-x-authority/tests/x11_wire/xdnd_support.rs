@@ -97,7 +97,7 @@ fn pack(x: i16, y: i16) -> u32 {
 }
 
 impl Fixture {
-    fn new(idle: Duration, admitted: &[u64]) -> Self {
+    fn new(idle: Duration, admitted: &[u64], clipboard_v2: bool) -> Self {
         let path = std::env::temp_dir().join(format!(
             "xdnd-{}-{}",
             std::process::id(),
@@ -137,6 +137,7 @@ impl Fixture {
                 fence: fence.clone(),
                 broker_generation: 1,
             })
+            .with_clipboard_streaming_trial(clipboard_v2)
             .with_drag_targets(hits.clone())
             .with_drag_idle_for_tests(idle);
         let (stop, stopped) = mpsc::sync_channel(1);
@@ -481,8 +482,12 @@ struct Scene {
 
 impl Scene {
     fn new(idle: Duration) -> Self {
+        Self::with_clipboard(idle, false)
+    }
+
+    fn with_clipboard(idle: Duration, clipboard_v2: bool) -> Self {
         // Clients a test connects itself are admitted, in order, to R, S2, R.
-        let mut f = Fixture::new(idle, &[S, R, R2, F, S, R, S2, R]);
+        let mut f = Fixture::new(idle, &[S, R, R2, F, S, R, S2, R], clipboard_v2);
         let mut src = f.connect();
         let mut dst = f.connect();
         let mut dst2 = f.connect();

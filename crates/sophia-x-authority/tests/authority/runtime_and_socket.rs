@@ -214,6 +214,22 @@ fn cross_namespace_grant_installs_bounded_utf8_and_reports_stale_owner() {
     assert_eq!(runtime.clipboard_source_generation(&retained), None,
         "settled conversion cannot supply fresh source authority");
 
+    // Matching ids and generations do not make a drop grant a paste grant.
+    let wrong_kind = PortalTransferId::from_raw(45);
+    runtime.apply(request(wrong_kind));
+    let drop_grant = PortalGrant {
+        transfer: wrong_kind,
+        kind: PortalTransferKind::DragAndDrop,
+        ..grant
+    };
+    let outcome = runtime.execute_clipboard_payload(
+        wrong_kind, &drop_grant, b"other", &mut atoms, &mut properties,
+    ).unwrap();
+    assert!(matches!(outcome, ClipboardSelectionExecutionOutcome::Failed {
+        error: ClipboardSelectionExecutionError::Denied,
+        notify: ClipboardSelectionNotify { property: X_ATOM_NONE, .. }
+    }));
+
     // A legacy executor has no negotiated lease and retains the v1 ceiling.
     let oversized = PortalTransferId::from_raw(44);
     runtime.apply(request(oversized));

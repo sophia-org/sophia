@@ -303,6 +303,9 @@ impl XAuthorityRuntime {
                  property: X_ATOM_NONE,
              },
          };
+         if grant.kind != pending_kind(&pending) {
+             return Ok(fail(ClipboardSelectionExecutionError::Denied));
+         }
          if grant.transfer != transfer
              || grant.state != sophia_protocol::PortalGrantState::Active
              || grant.source_generation != pending.portal_request.request.generation
@@ -333,8 +336,7 @@ impl XAuthorityRuntime {
          let selection_name = atoms.name(failure.selection);
          // Revalidated under the runtime immediately before the effect.
          let selection_allowed = if let Some(drag) = pending.drag {
-             grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop
-                 && selection_name == Some("XdndSelection")
+             selection_name == Some("XdndSelection")
                  && self.xdnd_transfer_current(&drag, transfer, Some(properties))
          } else {
              selection_name == Some("PRIMARY") || selection_name == Some("CLIPBOARD")

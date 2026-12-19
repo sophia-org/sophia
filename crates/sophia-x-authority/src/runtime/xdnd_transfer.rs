@@ -165,6 +165,8 @@ impl XAuthorityRuntime {
             [] if local => return self.apply(packet),
             _ => return refuse(packet.transaction),
         };
+        // The identified recipient spends its permit even if the conversion fails.
+        self.xdnd.sessions.get_mut(&id).expect("found above").converted = Some(transfer);
         let session = &self.xdnd.sessions[&id];
         let target_state = session.target.expect("a permit has a target");
         // The recipient as it resolves now, not as it was at the drop.
@@ -205,7 +207,6 @@ impl XAuthorityRuntime {
             drag: Some(crate::xdnd::XdndExecution { session: id, candidate: target_state.candidate,
                 client, surface: target_state.candidate.surface, point: target_state.point }),
         });
-        self.xdnd.sessions.get_mut(&id).expect("found above").converted = Some(transfer);
         let mut response = XAuthorityResponsePacket::accepted(packet.transaction);
         response.portal_commands.push(XAuthorityPortalCommand::PromptClipboardTransfer(portal));
         response
@@ -230,10 +231,6 @@ impl XAuthorityRuntime {
         })
     }
 
-    pub(crate) fn xdnd_transfer(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
-        self.pending_clipboard.get(&transfer).is_some_and(|pending| pending.drag.is_some())
-    }
-
     /// A drop's conversion whose pending entry or drop has gone is over.
     pub(crate) fn xdnd_collection_live(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
         self.pending_clipboard.get(&transfer).and_then(|pending| pending.drag)
@@ -249,9 +246,9 @@ impl XAuthorityRuntime {
     /// The presented target a pending drag transfer must still be at, if the
     /// drop it belongs to is still current.
     pub(crate) fn xdnd_execution(&self, transfer: sophia_protocol::PortalTransferId,
-        properties: &XPropertyTable) -> Option<Result<crate::xdnd::XdndExecution, ()>> {
+        properties: &XPropertyTable) -> Option<crate::xdnd::XdndExecution> {
         let drag = self.pending_clipboard.get(&transfer)?.drag?;
-        Some(if self.xdnd_transfer_current(&drag, transfer, Some(properties)) { Ok(drag) } else { Err(()) })
+        self.xdnd_transfer_current(&drag, transfer, Some(properties)).then_some(drag)
     }
 }
 

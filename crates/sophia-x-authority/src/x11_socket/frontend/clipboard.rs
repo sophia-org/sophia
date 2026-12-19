@@ -100,12 +100,11 @@ impl XServerFrontendClipboardExecutor {
                 .runtime
                 .lock()
                 .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
-            let properties = self
-                .state
-                .properties
-                .lock()
+            let properties = (grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop)
+                .then(|| self.state.properties.lock())
+                .transpose()
                 .map_err(|_| X11SetupSocketError::new("X11 property table lock poisoned"))?;
-            runtime.begin_clipboard_source_request_within(grant, limit, Some(&properties))
+            runtime.begin_clipboard_source_request_within(grant, limit, properties.as_deref())
         }
         .map_err(|error| {
             X11SetupSocketError::new(format!("clipboard source request rejected: {error:?}"))
@@ -161,7 +160,8 @@ impl XServerFrontendClipboardExecutor {
         work: &sophia_portal::files::PortalFileExecution,
         lease: &sophia_portal::coordinator::PortalAccessLease,
     ) -> Result<crate::ClipboardSelectionExecutionOutcome, X11SetupSocketError> {
-        if !self.drag_target_current(work.grant.transfer) {
+        if work.grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop
+            && !self.drag_target_current(work.grant.transfer) {
             return self.fail(work.grant.transfer, crate::ClipboardSelectionExecutionError::Denied);
         }
         // Release the runtime before checking window ownership under the client lease.
@@ -271,16 +271,7 @@ impl XServerFrontendClipboardExecutor {
             };
             runtime.xdnd_execution(transfer, &properties)
         };
-        match execution {
-            None => true,
-            Some(Err(())) => false,
-            Some(Ok(execution)) => self.state.xdnd().is_some_and(|xdnd| xdnd.still_at(execution)),
-        }
-    }
-
-    /// Whether `transfer` is a drop's conversion: asked once per collection.
-    pub(crate) fn drag_transfer(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
-        self.state.runtime.lock().is_ok_and(|runtime| runtime.xdnd_transfer(transfer))
+        execution.is_some_and(|drop| self.state.xdnd().is_some_and(|xdnd| xdnd.still_at(drop)))
     }
 
     /// A drop's conversion is still pending and bound to its live drop. Takes
