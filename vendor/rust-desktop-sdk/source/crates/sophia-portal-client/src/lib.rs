@@ -2,6 +2,7 @@
 pub mod capture;
 pub mod capture_request;
 pub mod frame;
+pub mod policy;
 pub mod read_window;
 pub mod session;
 pub mod snapshot;

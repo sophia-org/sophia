@@ -299,6 +299,12 @@ pub(crate) fn run_persistent_xterm_session(
     let rules = config.x_groups.portal_rules.iter().map(|&(kind, source, target)| {
         Ok((kind, group_namespace(source)?, group_namespace(target)?))
     }).collect::<Result<Vec<_>, &str>>()?;
+    let provider = config.x_groups.prompt.as_ref().map(|p|
+        Arc::new(crate::namespace_launch::issuer::PolicyProvider::new(p.recipe.clone())));
+    let prompt = match config.x_groups.prompt.as_ref().zip(provider.as_ref()) {
+        Some((p, role)) => Some((group_namespace(p.source)?, group_namespace(p.target)?, role.desk.clone())),
+        None => None,
+    };
     let drag_targets = rules.iter()
         .any(|(kind, _, _)| *kind == sophia_protocol::PortalTransferKind::DragAndDrop)
         .then(|| Arc::new(x_frontend::portal::LiveDragTargets::default()));
@@ -311,6 +317,7 @@ pub(crate) fn run_persistent_xterm_session(
         policy: Arc::new(x_frontend::portal::LiveSelectionPolicy {
             registry: namespace_registry.clone(),
             rules,
+            prompt,
             #[cfg(all(feature = "portal-transport", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
             rings: authenticated_launches.portal_rings(),
         }),
@@ -407,6 +414,9 @@ pub(crate) fn run_persistent_xterm_session(
     let mut application_launches = LiveApplicationLaunches::prepare(
         &config, namespace_registry.clone(), &x_namespaces, xauthority.path(),
         session_generation, wm_session.as_ref())?;
+    if let Some((p, role)) = config.x_groups.prompt.as_ref().zip(provider) {
+        application_launches.set_policy_provider(p.issuer.clone(), role)?;
+    }
     application_launches.prepare_captures(namespace_registry.clone(), portal_fence.clone())?;
     let mut developer_launches = LiveDeveloperLaunches::start(&config, owner_wake.notifier())?;
     let mut metadata_broker = config

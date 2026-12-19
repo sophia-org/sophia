@@ -1,5 +1,15 @@
 # Portal SDK parity
 
+## Provider decisions, 2026-12-19
+
+Sophia `917c3ee6c` defines the [policy file](spec/portal-policy-files.md).
+Rust's `policy::Provider` and the C `sophia_policy` client each run
+against an independent scripted owner. Tests cover the idle answer,
+both decisions, reserved fields and lengths, stale callbacks, grant
+identity, late reads and expiry with an answer queued or awaiting its
+receipt. Each accepts only a full 24-byte acknowledgement. The SDKs
+never retry a write. The Session join is a separate check.
+
 ## Negotiated clipboard, 2026-12-18
 
 A trusted requester passes 2 for both revisions to Rust `Session::new`

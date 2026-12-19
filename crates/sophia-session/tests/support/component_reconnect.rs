@@ -31,6 +31,7 @@ mod bundled_probe;
 mod coordination;
 #[path = "component_reconnect/edge.rs"]
 mod edge;
+pub(crate) use edge::PolicyEdge;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
 #[path = "component_reconnect/lock.rs"]

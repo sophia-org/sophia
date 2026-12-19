@@ -32,6 +32,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+sophia-portal-client.workspace = true
 sophia-text-client.workspace = true
 tracing-subscriber.workspace = true
 sophia-renderer-image = { path = "../sophia-renderer-image" }

@@ -561,6 +561,9 @@ impl PersistentXtermSessionConfig {
         let independent_shell = !components.shell_components.is_empty() && descriptor_component.is_none();
         use sophia_config::ShellComponentRole as Role;
         let selected = |role| components.shell_components.iter().any(|entry| entry.role == role);
+        if x_groups.prompt.is_some() && (!independent_shell || !selected(Role::Edge)) {
+            return Err("--clipboard-prompt requires a selected edge provider".into());
+        }
         let component_catalog = selected(Role::ApplicationLauncher) || selected(Role::Dock);
         if independent_shell && (!normal_session || !shell_enabled) {
             return Err("independent shell components require an enabled normal-session shell".into());

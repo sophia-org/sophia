@@ -1,5 +1,15 @@
 # C and Rust SDK API parity
 
+## Portal policy trial, 2026-12-19
+
+Both providers require the grant number from provisioning before
+walking `policy-v1`. Each read needs an explicit request. An idle
+reply leaves the next poll to the caller. The local deadline starts
+at the request. C uses monotonic milliseconds and Rust uses `Instant`.
+Both reject a stale display callback without consuming the question.
+Both stop on a malformed or foreign record, expiry, a short
+acknowledgement or a lost reply. See [the portal checks](PORTAL-PARITY.md).
+
 ## Native text trial, 2026-12-19
 
 Rust `sophia_text_client::Client` owns a dedicated attached pipeline.

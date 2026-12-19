@@ -833,7 +833,8 @@ impl<E: Export> Connection<E> {
             }
             Ok(ReadOutcome::Ready(data)) => {
                 if export.guard_read_delivery(&state.node) {
-                    self.read_delivery = Some((state.node.clone(), state.epoch));
+                    self.read_delivery =
+                        Some((export.read_delivery_node(&state.node), state.epoch));
                 }
                 Some(Reply::Read(data))
             }

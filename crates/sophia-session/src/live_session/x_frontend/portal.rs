@@ -54,6 +54,11 @@ pub(crate) struct LiveSelectionPolicy {
     ))]
     pub rings: sophia_runtime::local_transport::Pool,
     pub registry: Arc<Mutex<NamespaceRegistry>>,
+    pub prompt: Option<(
+        NamespaceId,
+        NamespaceId,
+        Arc<sophia_portal::coordinator::PortalPrompts>,
+    )>,
     pub rules: Vec<(
         sophia_protocol::PortalTransferKind,
         NamespaceId,
@@ -80,5 +85,15 @@ impl sophia_x_authority::XClipboardPortalPolicy for LiveSelectionPolicy {
             transfer.source_namespace,
             transfer.target_namespace,
         ))
+    }
+    fn prompts(
+        &self,
+        transfer: &sophia_protocol::PortalTransfer,
+    ) -> Option<&sophia_portal::coordinator::PortalPrompts> {
+        let (source, target, desk) = self.prompt.as_ref()?;
+        (transfer.kind == sophia_protocol::PortalTransferKind::Clipboard
+            && transfer.source_namespace == *source
+            && transfer.target_namespace == *target)
+            .then_some(desk)
     }
 }

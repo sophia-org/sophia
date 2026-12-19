@@ -65,6 +65,72 @@ fn recipes_prepare_their_groups_and_only_selected_portal_participation() {
 }
 
 #[test]
+fn clipboard_prompt_uses_one_direction_and_an_approved_independent_recipe() {
+    use socket_directories::ClientGroup::{Confined, Shared};
+    use sophia_config::namespace_policy::*;
+    let observer = NamespaceRecipeConfig {
+        name: "inspect".into(),
+        profile: NamespaceRecipeProfile::Observer,
+        source: None,
+        request: vec![RecipePortalCapability::ScreenCapture],
+        publish: vec![],
+        developer_launch: false,
+        capture_outputs: vec![],
+    };
+    let group = NamespaceRecipeConfig {
+        name: "group".into(),
+        profile: NamespaceRecipeProfile::ConfinedX { group: 7 },
+        request: vec![],
+        ..observer.clone()
+    };
+    let issuer = "registered:policy".to_owned();
+    let mut policy = NamespacePolicyConfig {
+        applications: BTreeMap::from([(issuer.clone(), group.name.clone())]),
+        grants: GrantPolicy {
+            independent: [observer.name.clone()].into(),
+            maximum: 1,
+            issuers: BTreeMap::from([(
+                issuer.clone(),
+                IssuerPolicy {
+                    maximum: 1,
+                    lifetimes: BTreeMap::from([(
+                        observer.name.clone(),
+                        std::time::Duration::from_secs(60),
+                    )]),
+                },
+            )]),
+        },
+        recipes: BTreeMap::from([
+            (observer.name.clone(), observer),
+            (group.name.clone(), group),
+        ]),
+    };
+    let prompt = "--clipboard-prompt=confined-7:shared@registered:policy:inspect";
+    let parse = |args: &[&str], p: &NamespacePolicyConfig| {
+        x_groups::XGroups::parse_with_recipes(
+            &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            p,
+        )
+    };
+    let selected = parse(&[prompt, "--clipboard-rule=shared:confined-7"], &policy).unwrap();
+    let rule = selected.prompt.unwrap();
+    assert_eq!((rule.source, rule.target), (Confined(7), Shared));
+    assert_eq!((rule.issuer, rule.recipe), (issuer, "inspect".to_owned()));
+    for args in [
+        vec![prompt, prompt],
+        vec![prompt, "--clipboard-rule=confined-7:shared"],
+        vec!["--clipboard-prompt=confined-7:shared"],
+        vec!["--clipboard-prompt=confined-7:shared@registered:other:inspect"],
+        vec!["--clipboard-prompt=confined-7:shared@registered:policy:group"],
+        vec!["--clipboard-prompt=confined-8:shared@registered:policy:inspect"],
+    ] {
+        assert!(parse(&args, &policy).is_err(), "{args:?}");
+    }
+    policy.grants.independent.clear();
+    assert!(parse(&[prompt], &policy).is_err());
+}
+
+#[test]
 fn named_x_groups_and_xtest_are_explicit_and_bounded() {
     let parse = |args: &[&str]| {
         isolated_session_config(&args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
@@ -374,6 +440,7 @@ fn selection_policy_matches_the_exact_kind_and_direction_without_transitivity() 
         .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::ALL)
         .id;
     let policy = x_frontend::portal::LiveSelectionPolicy {
+        prompt: None,
         #[cfg(all(
             feature = "portal-transport",
             target_os = "linux",

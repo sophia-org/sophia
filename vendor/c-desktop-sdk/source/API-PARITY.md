@@ -1,5 +1,64 @@
 # C and Rust SDK API parity
 
+## Portal policy trial, 2026-12-19
+
+This opt-in provider is for t360. Its contract is `spec/portal-policy-files.md`,
+pinned from Sophia `917c3ee6c`.
+
+- `sophia_policy_init` starts from an authenticated, attached portal client
+  root and the nonzero grant generation from the provision result. It walks
+  `policy-v1` and opens it once with flags 2. ENOENT at the
+  walk means unavailable. EAGAIN at the open means another provider is active.
+  Both return `SOPHIA_POLICY_REMOTE` with the errno in `remote_error`.
+- Every call takes the caller's monotonic time in milliseconds. A clock that
+  goes backwards is refused locally.
+- The client reads only when the caller calls `sophia_policy_poll`. Each poll
+  sends one 64-byte read. EAGAIN leaves the client ready and idle, and the
+  caller schedules the next poll on a timer.
+- `sophia_policy_decode` and `sophia_policy_encode` are exact. Decode checks
+  the length, magic, operation, reserved bytes, nonzero identities, distinct
+  namespaces and the remaining time from 1 to 30000. It refuses with
+  `SOPHIA_9P_INVALID`. Encode refuses a bad decision or a zero identity with
+  `SOPHIA_9P_ARGUMENT`.
+- Every question, the first included, must carry the provisioned generation
+  and a number above the last one answered. A repeated, lower or foreign
+  question stops the client.
+- `sophia_policy_answer` takes the generation and question number the caller
+  displayed, by value. Unless both equal the current question it refuses
+  locally with `SOPHIA_9P_ARGUMENT` and keeps the question outstanding. A
+  delayed decision cannot answer a successor.
+- The local deadline is the time of the poll plus the remaining milliseconds,
+  so a late reply can only shorten it. The client checks it when a read reply
+  is decoded, when the caller answers and on every dispatch while a question
+  is unanswered, queued or waiting for its acknowledgement. At or past the
+  deadline it returns `SOPHIA_POLICY_EXPIRED` before any I/O, and a queued
+  answer is never sent. Expiry is terminal.
+- An answer is sent once. Only a full 24-byte Rwrite acknowledges it. A short
+  acknowledgement, EINVAL, ESTALE or any refused record stops the client. The
+  caller discards the question and closes the connection. The client never
+  replays or retries a decision.
+- The client does not flush a pending read or reread a pending question.
+- `src/tests/portal_policy_test.c` covers the codec and a scripted owner. The
+  owner checks that no read is sent while a question waits and that no
+  expired question is answered. Cases include idle, deny and allow once, a
+  gap in numbering, and an answer one millisecond before the deadline. Each
+  question is also offered stale, future, foreign, zero and malformed
+  decisions and a backwards clock, all refused locally with the question
+  kept. Expiry is covered at the answer, while thinking, with the answer
+  queued, while waiting for the acknowledgement and when a read reply is
+  decoded late. Other cases are a zero init generation, a foreign first
+  question, a missing file, a busy open, a small iounit, a short
+  acknowledgement, ESTALE, a repeated, lower or foreign later question, equal
+  namespaces and a record tail.
+- `src/tests/policy_peer.c` is a separate peer for a joined host run. It is
+  built by `make build/policy_peer`. It starts like `provision_peer`, issues an
+  `inspect` grant from fd 0 and authenticates role portal-client over the
+  socket. It passes the grant generation from the provision result to init. It answers three clipboard questions from namespace 41 to 42 at
+  source generation 7 with 5 declared bytes. The answers are allow once, deny
+  and allow once. It then waits for a fourth question and disconnects without
+  answering. No host run has used it yet.
+- The Rust scripted tests pass. Joined host runs are pending for both SDKs.
+
 ## Native text trial, 2026-12-19
 
 This opt-in client is for t111. Its contract is `spec/native-text-files.md`,

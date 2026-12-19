@@ -1,5 +1,16 @@
 # Sophia desktop SDK for Rust
 
+The [portal policy trial](spec/portal-policy-files.md) uses a dedicated
+authenticated portal client connection. Retain the launch relay. Pass
+the attached pipeline, root and provisioned grant number to
+`sophia_portal_client::policy::Provider::start`. Drive `poll` from
+`io_interest`. After Idle or Answered, call `request` once. Space idle
+polls with a timer. Display the owner-derived namespace pair and
+operation. Pass the same question back to `answer` exactly once.
+Use a monotonic clock and enforce both the overall connection deadline
+and the earlier question deadline. Drop the provider on expiry or
+uncertain delivery and discard any outstanding decision.
+
 The [native text trial](spec/native-text-files.md) uses a dedicated
 attached connection per focus. Pass its idle pipeline and root to
 `sophia_text_client::Client::start` with the assigned role and flags.

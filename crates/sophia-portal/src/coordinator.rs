@@ -21,6 +21,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod prompts;
+pub use prompts::PortalPrompts;
+pub(crate) use prompts::{PolicyFile, PolicyGrant};
+
 pub trait PortalPolicy: Send + Sync {
     #[cfg(all(
         feature = "portal-transport",
@@ -36,6 +40,11 @@ pub trait PortalPolicy: Send + Sync {
     /// re-admission cannot revive a lease from the earlier interval.
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext>;
     fn allow(&self, request: &PortalRequest) -> bool;
+    /// An additional gate for an operator-selected direction. Keep this
+    /// registration even when the provider is absent, so absence denies.
+    fn prompts(&self, _: &PortalTransfer) -> Option<&PortalPrompts> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -167,17 +176,17 @@ impl PortalAccessLease {
             && self.policy_current()
     }
     fn policy_current(&self) -> bool {
-        !self.stopped.load(Ordering::Acquire)
-            && self
-                .policy
-                .namespace(self.grant.source_namespace)
-                .is_some_and(|n| n.capabilities.allows_publish(self.grant.kind.capability()))
-            && self
-                .policy
-                .namespace(self.grant.target_namespace)
-                .is_some_and(|n| n.capabilities.allows_request(self.grant.kind.capability()))
-            && self.policy.allow(&self.request)
+        !self.stopped.load(Ordering::Acquire) && permitted(self.policy.as_ref(), &self.request)
     }
+}
+
+fn permitted(policy: &dyn PortalPolicy, request: &PortalRequest) -> bool {
+    let t = &request.transfer;
+    policy.namespace(t.source_namespace).is_some_and(|n| {
+        n.id == t.source_namespace && n.capabilities.allows_publish(t.kind.capability())
+    }) && policy.namespace(t.target_namespace).is_some_and(|n| {
+        n.id == t.target_namespace && n.capabilities.allows_request(t.kind.capability())
+    }) && policy.allow(request)
 }
 
 pub struct PortalCollection {
@@ -268,6 +277,8 @@ pub struct PortalTransferCoordinator {
     thread: Option<JoinHandle<()>>,
     recipient: Arc<dyn PortalRecipient>,
     fence: PortalExecutionFence,
+    policy: Arc<dyn PortalPolicy>,
+    source: Arc<dyn PortalSource>,
 }
 impl PortalTransferCoordinator {
     /// Wiring is supplied by the trusted owner, never selected by a request.
@@ -298,6 +309,7 @@ impl PortalTransferCoordinator {
         let stop = Arc::new(AtomicBool::new(false));
         let lease_stop = stop.clone();
         let lease_source = source.clone();
+        let lease_policy = policy.clone();
         let (sender, requests) = mpsc::sync_channel::<Command>(1);
         let exit_sender = sender.clone();
         let service = SessionPortalFileService::spawn_with_stop(
@@ -317,7 +329,7 @@ impl PortalTransferCoordinator {
                     revision: work.authority_revision,
                     fence: guard.clone(),
                     source: lease_source.clone(),
-                    policy: policy.clone(),
+                    policy: lease_policy.clone(),
                     stopped: lease_stop.clone(),
                     accepted: accepted.clone(),
                 };
@@ -336,6 +348,7 @@ impl PortalTransferCoordinator {
         let stopping = stop.clone();
         let worker_fence = fence.clone();
         let worker_recipient = recipient.clone();
+        let collector = source.clone();
         crate::file_service::tests::capture_probe!(probe);
         let thread = std::thread::Builder::new()
             .name("portal-transfer".into())
@@ -406,7 +419,7 @@ impl PortalTransferCoordinator {
                             return Err(PortalTransferFailure::Denied);
                         };
                         wait.remaining()?;
-                        let payload = source.collect(&request, &grant, &wait)?;
+                        let payload = collector.collect(&request, &grant, &wait)?;
                         wait.remaining()?;
                         if client
                             .upload(&payload)
@@ -439,6 +452,8 @@ impl PortalTransferCoordinator {
             thread: Some(thread),
             recipient,
             fence,
+            policy,
+            source,
         })
     }
     /// Nonblocking admission. Completion means the requester received the
@@ -457,23 +472,41 @@ impl PortalTransferCoordinator {
         revision: u64,
     ) -> mpsc::Receiver<Result<(), PortalTransferFailure>> {
         let (completion, result) = mpsc::sync_channel(1);
-        if let Err(error) = self.sender.try_send(Command::Transfer(Work {
+        let work = Work {
             transfer,
             revision,
             completion,
-        })) {
-            let work = match error {
-                mpsc::TrySendError::Full(Command::Transfer(work))
-                | mpsc::TrySendError::Disconnected(Command::Transfer(work)) => work,
-                _ => unreachable!("only transfers are enqueued here"),
-            };
-            self.recipient
-                .failed(work.transfer.transfer, PortalTransferFailure::Pressure);
-            let _ = work
-                .completion
-                .try_send(Err(PortalTransferFailure::Pressure));
+        };
+        if let Some(prompts) = self.policy.prompts(&work.transfer) {
+            prompts.hold(self, work);
+        } else {
+            dispatch(&self.sender, &*self.recipient, work);
         }
         result
+    }
+
+    pub fn cancel_prompt(&self, transfer: &PortalTransfer) -> bool {
+        self.policy
+            .prompts(transfer)
+            .is_some_and(|p| p.cancel(&self.stop, transfer))
+    }
+}
+
+impl Work {
+    fn refuse(self, recipient: &dyn PortalRecipient, reason: PortalTransferFailure) {
+        recipient.failed(self.transfer.transfer, reason);
+        let _ = self.completion.try_send(Err(reason));
+    }
+}
+
+fn dispatch(sender: &SyncSender<Command>, recipient: &dyn PortalRecipient, work: Work) {
+    if let Err(error) = sender.try_send(Command::Transfer(work)) {
+        let work = match error {
+            mpsc::TrySendError::Full(Command::Transfer(work))
+            | mpsc::TrySendError::Disconnected(Command::Transfer(work)) => work,
+            _ => unreachable!("only transfers are enqueued here"),
+        };
+        work.refuse(recipient, PortalTransferFailure::Pressure);
     }
 }
 impl Drop for PortalTransferCoordinator {

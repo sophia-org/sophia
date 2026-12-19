@@ -2,6 +2,7 @@
 use super::*;
 use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnvironment};
 use crate::diagnostics::application::LaunchContext;
+use crate::namespace_launch::issuer::PolicyProvider;
 use crate::namespace_launch::{
     ApplicationProcess, ApplicationRecipeSet, NamespaceLaunchService, RecipeLaunchTarget,
     RecipeXTarget,
@@ -18,6 +19,7 @@ pub(super) struct LiveApplicationLaunches {
 }
 mod capture;
 struct Prepared {
+    provider: Option<(String, Arc<PolicyProvider>)>,
     policy: NamespacePolicyConfig,
     recipes: ApplicationRecipeSet,
     service: NamespaceLaunchService,
@@ -60,6 +62,23 @@ pub(super) fn validate_configuration(
 }
 
 impl LiveApplicationLaunches {
+    pub(super) fn set_policy_provider(
+        &mut self,
+        issuer: String,
+        provider: Arc<PolicyProvider>,
+    ) -> io::Result<()> {
+        let prepared = self
+            .prepared
+            .as_mut()
+            .ok_or_else(|| io::Error::other("missing prompt issuer"))?;
+        prepared.provider = Some((issuer, provider));
+        Ok(())
+    }
+
+    pub(super) fn policy_provider(&self) -> Option<&PolicyProvider> {
+        Some(&self.prepared.as_ref()?.provider.as_ref()?.1)
+    }
+
     pub(super) fn refresh_inspection(&mut self, wm: Option<&LiveWmSession>) {
         let Some(prepared) = self.prepared.as_mut() else {
             return;
@@ -246,6 +265,7 @@ impl LiveApplicationLaunches {
         Ok(Self {
             captures: None,
             prepared: Some(Prepared {
+                provider: None,
                 policy: policy.clone(),
                 recipes,
                 service,
@@ -415,6 +435,11 @@ impl Prepared {
                     recipes.insert(name.clone(), (recipe, target.clone()));
                 }
                 Ok::<_, io::Error>(crate::namespace_launch::issuer::Assignment {
+                    prompts: self
+                        .provider
+                        .as_ref()
+                        .filter(|(name, _)| Some(name.as_str()) == identity)
+                        .map(|(_, provider)| provider.clone()),
                     policy: policy.clone(),
                     recipes,
                 })

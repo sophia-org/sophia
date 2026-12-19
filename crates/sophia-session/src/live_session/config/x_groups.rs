@@ -34,6 +34,15 @@ pub(super) struct XGroups {
     pub portal_rules: Vec<(PortalTransferKind, ClientGroup, ClientGroup)>,
     /// Advertise the larger profile on the X adapters, independently of the pair rules.
     pub clipboard_v2: bool,
+    pub prompt: Option<Prompt>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Prompt {
+    pub source: ClientGroup,
+    pub target: ClientGroup,
+    pub issuer: String,
+    pub recipe: String,
 }
 
 pub(super) fn namespace_profile(name: &str) -> Result<super::NamespaceProfile, Box<dyn std::error::Error>> {
@@ -57,6 +66,14 @@ impl XGroups {
             }
         }
         let selected = Self::parse(&effective)?;
+        if let Some(prompt) = &selected.prompt {
+            policy.validate_grants()?;
+            if !policy.grants.issuers.get(&prompt.issuer)
+                .is_some_and(|issuer| issuer.lifetimes.contains_key(&prompt.recipe))
+            {
+                return Err("--clipboard-prompt requires an approved issuer and its independent observer recipe".into());
+            }
+        }
         for app in selected.applications.keys() {
             if policy.select_application(&format!("registered:{app}"), None)?.is_some() {
                 return Err("an application cannot select both a namespace recipe and --confined-application".into());
@@ -124,10 +141,22 @@ impl XGroups {
                 groups.clipboard_v2 = true;
             } else if arg.starts_with("--clipboard-v2=") {
                 return Err("--clipboard-v2 takes no value".into());
-            } else if let Some((flag @ ("--clipboard-rule" | "--xdnd-rule"), value)) = arg.split_once('=') {
+            } else if let Some((flag @ ("--clipboard-rule" | "--xdnd-rule" | "--clipboard-prompt"), value)) = arg.split_once('=') {
                 let kind = match flag {
-                    "--clipboard-rule" => PortalTransferKind::Clipboard,
-                    _ => PortalTransferKind::DragAndDrop,
+                    "--xdnd-rule" => PortalTransferKind::DragAndDrop,
+                    _ => PortalTransferKind::Clipboard,
+                };
+                let (value, provider) = if flag == "--clipboard-prompt" {
+                    let (pair, role) = value.split_once('@').ok_or("use --clipboard-prompt=SOURCE:TARGET@ISSUER:RECIPE")?;
+                    let (issuer, recipe) = role.rsplit_once(':')
+                        .filter(|(i, r)| !i.is_empty() && !r.is_empty())
+                        .ok_or("--clipboard-prompt needs an issuer and recipe")?;
+                    if groups.prompt.is_some() {
+                        return Err("only one --clipboard-prompt is supported".into());
+                    }
+                    (pair, Some((issuer, recipe)))
+                } else {
+                    (value, None)
                 };
                 let (source, target) = value
                     .split_once(':')
@@ -146,6 +175,11 @@ impl XGroups {
                     return Err(format!("{flag} accepts at most {MAX_RULES_PER_KIND} pairs").into());
                 }
                 groups.portal_rules.push(rule);
+                if let Some((issuer, recipe)) = provider {
+                    groups.prompt = Some(Prompt { source, target, issuer: issuer.into(), recipe: recipe.into() });
+                }
+            } else if arg == "--clipboard-prompt" {
+                return Err("use --clipboard-prompt=SOURCE:TARGET@ISSUER:RECIPE".into());
             } else if arg == "--clipboard-rule" || arg == "--xdnd-rule" {
                 return Err(format!("use {arg}=SOURCE:TARGET").into());
             }

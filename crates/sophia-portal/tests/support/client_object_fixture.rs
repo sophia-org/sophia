@@ -13,7 +13,7 @@ use std::time::Duration;
 #[path = "mime_offer.rs"]
 pub mod mime;
 
-pub struct Source(pub AtomicU64);
+pub struct Source(pub AtomicU64, pub AtomicU64);
 impl PortalSource for Source {
     fn clipboard_payload_limit(&self) -> u64 {
         1048576
@@ -28,6 +28,7 @@ impl PortalSource for Source {
         wait: &PortalCollection,
     ) -> Result<Vec<u8>, PortalTransferFailure> {
         wait.remaining()?;
+        self.1.fetch_add(1, Ordering::Relaxed);
         match request.transfer.mime_type.as_deref() {
             Some(mime::BINARY) => Ok(mime::bytes(request.transfer.byte_size as usize)),
             Some("UTF8_STRING") => Ok(b"granted".to_vec()),
@@ -70,13 +71,13 @@ impl Fixture {
         f.send(1, mime::BINARY, 65536);
         f
     }
-    fn with_handler(
+    pub fn with_handler(
         policy: Arc<dyn PortalPolicy>,
         source_namespace: NamespaceId,
         handler: Arc<dyn sophia_portal::handlers::PortalPayloadHandler>,
     ) -> Self {
         let objects = Arc::new(PortalObjectRecipient::new(NamespaceId::from_raw(2)));
-        let source = Arc::new(Source(AtomicU64::new(9)));
+        let source = Arc::new(Source(AtomicU64::new(9), AtomicU64::new(0)));
         let fence = PortalExecutionFence::default();
         let coordinator = PortalTransferCoordinator::start(
             policy,

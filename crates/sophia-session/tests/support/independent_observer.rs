@@ -3,6 +3,8 @@ use super::*;
 use sophia_config::namespace_policy::{IssuerPolicy, RecipePortalCapability};
 use sophia_protocol::{NamespaceCapabilities, NamespacePortalCapability, NamespaceProfile};
 use std::os::unix::net::UnixStream;
+#[path = "policy_provider.rs"]
+mod provider;
 #[path = "../../../sophia-runtime/tests/support/inspection_wire.rs"]
 mod wire;
 
@@ -28,6 +30,10 @@ fn independent_observer_cli() {
 }
 
 fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
+    protected(peer, cli, false);
+}
+
+fn protected(peer: Option<PathBuf>, cli: Option<PathBuf>, policy: bool) {
     let mut f = Fixture::new();
     f.auth.coordinator.configure_issuers(1).unwrap();
     let (_service, assignment) = observer(&f);
@@ -47,6 +53,9 @@ fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
         target.portal.1 = capture.objects.clone();
         (assignment, capture)
     };
+    let mut assignment = assignment;
+    let waits_for_progress = peer.is_none();
+    let mut joined = policy.then(|| provider::Join::new(&f.root, &mut assignment));
     let mut request = f.request();
     let bootstrap;
     let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
@@ -106,6 +115,17 @@ exit 0"#,
             .arg("unused")
             .arg("unused")
             .protection_domain(domain.path(ProtectionPath::read_only(peer)).unwrap())
+    } else if let Some(test) = &joined {
+        ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+            .arg("--ignored")
+            .arg("--nocapture")
+            .arg("policy_provider_child")
+            .env("SOPHIA_TEST_REPORTS", &test.reports)
+            .protection_domain(
+                domain
+                    .path(ProtectionPath::read_write(&test.reports))
+                    .unwrap(),
+            )
     } else {
         ProcessLaunchSpec::new(std::env::current_exe().unwrap())
             .arg("--ignored")
@@ -137,6 +157,9 @@ exit 0"#,
 
     loop {
         assert!(Instant::now() < deadline, "independent observer timeout");
+        if let Some(test) = &mut joined {
+            test.tick();
+        }
         #[cfg(all(
             feature = "portal-transport",
             target_pointer_width = "64",
@@ -152,6 +175,9 @@ exit 0"#,
         }
     }
     drop(running);
+    if let Some(test) = joined {
+        test.finish(waits_for_progress);
+    }
     f.reclaimed();
 }
 
@@ -663,6 +689,7 @@ fn observer(f: &Fixture) -> (InspectionService, issuer::Assignment) {
     )
     .unwrap();
     let assignment = issuer::Assignment {
+        prompts: None,
         policy: IssuerPolicy {
             maximum: 1,
             lifetimes: BTreeMap::from([("inspect".into(), Duration::from_secs(60))]),

@@ -1,5 +1,12 @@
 # Extraction and contract provenance
 
+## Portal policy trial, 2026-12-19
+
+Sophia `917c3ee6c5c9d9c66d00a707678d6b2a9890f8f7` defines the
+opt-in provider role in `spec/portal-policy-files.md`. The previous
+pins were Rust `6e759b6` and C `e7b9dfc`.
+See `spec/SHA256SUMS` for the exact bytes.
+
 ## Native text trial, 2026-12-19
 
 Sophia `339c29c531d1e68466078add2132999688d8ffa7` defines the

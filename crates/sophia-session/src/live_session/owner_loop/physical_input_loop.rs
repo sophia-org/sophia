@@ -630,6 +630,9 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
                 &outputs, &output_bounds, wm_session, component_presentation, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
+            if let Some(provider) = application_launches.policy_provider() {
+                components.sync_policy_provider(provider, runtime);
+            }
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));
         }

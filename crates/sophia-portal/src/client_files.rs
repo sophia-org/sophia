@@ -21,6 +21,9 @@ pub enum PortalClientNode {
     ))]
     Transport,
     Root,
+    Policy,
+    /// Delivery guard for one reply, never returned by a walk.
+    Question(u64),
     ClipboardV2,
     Api,
     Status,
@@ -65,6 +68,7 @@ pub struct PortalClientFiles {
     next_qid: u64,
     binding: Option<(u64, u64)>,
     reader: Option<(u64, u64)>,
+    policy: Option<crate::coordinator::PolicyFile>,
 }
 impl PortalClientFiles {
     /// The caller supplies the recipient belonging to the authenticated
@@ -78,6 +82,7 @@ impl PortalClientFiles {
             return Err(Errno::EACCES);
         }
         let trial = objects.clipboard_trial;
+        let provider = objects.provider.is_some();
         Ok(Self {
             objects,
             epoch,
@@ -90,7 +95,9 @@ impl PortalClientFiles {
                 target_has_atomic = "64"
             ))]
             transport: None,
-            next_qid: if trial {
+            next_qid: if provider {
+                9
+            } else if trial {
                 8
             } else if cfg!(feature = "portal-transport") {
                 7
@@ -99,6 +106,7 @@ impl PortalClientFiles {
             },
             binding: None,
             reader: None,
+            policy: None,
         })
     }
     pub fn bind_connection(&mut self, connection: ConnectionId) -> Result<(), Errno> {
@@ -119,6 +127,11 @@ impl PortalClientFiles {
             self.objects.expire_reader_object(id);
         }
     }
+    pub fn expire_policy(&mut self) {
+        if let Some(file) = &mut self.policy {
+            file.expire();
+        }
+    }
     fn close_reader(&mut self) {
         if let Some((id, _)) = self.reader.take() {
             self.objects.close_reader(id)
@@ -134,6 +147,11 @@ impl PortalClientFiles {
         Ok(binding)
     }
     fn checked(&self, node: &Node) -> Result<(), Errno> {
+        if matches!(node, Node::Policy | Node::Question(_))
+            && (!self.attached || self.objects.provider.is_none())
+        {
+            return Err(Errno::ENOENT);
+        }
         if *node == Node::ClipboardV2 && (!self.attached || !self.objects.clipboard_trial) {
             return Err(Errno::ENOENT);
         }
@@ -196,6 +214,7 @@ impl ProtectedFiles for PortalClientFiles {
     }
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {
         if self.connection == Some(connection) {
+            self.policy = None;
             self.close_reader();
             self.attached = false;
         }
@@ -217,8 +236,16 @@ impl Export for PortalClientFiles {
     fn guard_read_delivery(&self, node: &Node) -> bool {
         matches!(
             node,
-            Node::Transfer { .. } | Node::FrameInfo { .. } | Node::Frame { .. }
+            Node::Policy | Node::Transfer { .. } | Node::FrameInfo { .. } | Node::Frame { .. }
         )
+    }
+    fn read_delivery_node(&self, node: &Node) -> Node {
+        match node {
+            Node::Policy => {
+                Node::Question(self.policy.as_ref().and_then(|p| p.question()).unwrap_or(0))
+            }
+            _ => *node,
+        }
     }
     fn with_delivery<T>(
         &mut self,
@@ -227,6 +254,12 @@ impl Export for PortalClientFiles {
     ) -> Result<T, Errno> {
         self.check(access)?;
         match access.node {
+            Node::Policy => Err(Errno::ESTALE),
+            Node::Question(id) => self
+                .policy
+                .as_ref()
+                .ok_or(Errno::ESTALE)?
+                .with_delivery(*id, deliver),
             Node::Transfer { object, .. }
             | Node::FrameInfo { object, .. }
             | Node::Frame { object, .. } => self.objects.with_delivery(*object, deliver),
@@ -243,7 +276,9 @@ impl Export for PortalClientFiles {
         {
             return Err(Errno::ESTALE);
         }
-        if matches!(access.operation, Operation::Write) && *access.node != Node::Capture {
+        if matches!(access.operation, Operation::Write)
+            && !matches!(access.node, Node::Capture | Node::Policy)
+        {
             return Err(Errno::EACCES);
         }
         self.checked(access.node)
@@ -270,6 +305,9 @@ impl Export for PortalClientFiles {
             WalkName::Parent => Ok(Node::Root),
             WalkName::Child(b"api") => Ok(Node::Api),
             WalkName::Child(b"status") => Ok(Node::Status),
+            WalkName::Child(b"policy-v1") if self.attached && self.objects.provider.is_some() => {
+                Ok(Node::Policy)
+            }
             WalkName::Child(name @ (b"capture" | b"capture-status")) => {
                 self.objects.capture_requests().ok_or(Errno::ENOENT)?;
                 Ok(if name == b"capture" {
@@ -320,6 +358,7 @@ impl Export for PortalClientFiles {
             Some(Handle::Snapshot { qid, bytes }) => (*qid, bytes.len() as u64),
             _ => match node {
                 Node::Root => (1, 0),
+                Node::Policy | Node::Question(_) => (8, 0),
                 Node::ClipboardV2 => (7, PROFILE.len() as u64),
                 Node::Api => (2, 0),
                 Node::Status => (3, 0),
@@ -353,11 +392,29 @@ impl Export for PortalClientFiles {
             permissions: match node {
                 Node::Root => 0o500,
                 Node::Capture => 0o200,
+                Node::Policy => 0o600,
                 _ => 0o400,
             },
         }
     }
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<Handle, Errno> {
+        if *node == Node::Policy {
+            self.checked(node)?;
+            if flags.0 != 2 {
+                return Err(Errno::EACCES);
+            }
+            if self.policy.is_some() {
+                return Err(Errno::EAGAIN);
+            }
+            self.policy = Some(
+                self.objects
+                    .provider
+                    .as_ref()
+                    .ok_or(Errno::ENOENT)?
+                    .open()?,
+            );
+            return Ok(Handle::Plain);
+        }
         if flags.0 != if *node == Node::Capture { 1 } else { 0 } {
             return Err(Errno::EACCES);
         }
@@ -448,6 +505,12 @@ impl Export for PortalClientFiles {
                 .1
                 .read(offset, count),
             (Node::Root, _) => Err(Errno::EISDIR),
+            (Node::Policy, _) => self
+                .policy
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .read(offset, count)
+                .map(ReadOutcome::Ready),
             (Node::ClipboardV2, Handle::Snapshot { qid, .. })
                 if self.reader.is_none_or(|(_, current)| current != *qid) =>
             {
@@ -489,6 +552,13 @@ impl Export for PortalClientFiles {
         offset: u64,
         bytes: &[u8],
     ) -> Result<u32, Errno> {
+        if *node == Node::Policy {
+            return self
+                .policy
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .answer(offset, bytes);
+        }
         if *node != Node::Capture {
             return Err(Errno::EACCES);
         }
@@ -534,6 +604,7 @@ impl Export for PortalClientFiles {
             b"capture-status",
             b"clipboard-v2",
             b"transfer-v2",
+            b"policy-v1",
         ]
         .into_iter()
         .enumerate()
@@ -554,6 +625,9 @@ impl Export for PortalClientFiles {
         Ok(entries)
     }
     fn release(&mut self, _node: Node, _handle: Option<Handle>) {
+        if _node == Node::Policy && _handle.is_some() {
+            self.policy = None;
+        }
         if _node == Node::ClipboardV2
             && let Some(Handle::Snapshot { qid, .. }) = _handle
             && self.reader.is_some_and(|(_, current)| current == qid)

@@ -389,6 +389,13 @@ old answer, deliver a read after revocation, extend the deadline on a
 method reply or give a held key's release to a successor. The joined
 tests cover the actual byte limits, queue, XKB mappings and file roles.
 
+The 590 states of `PortalPolicyPrompt.tla` cover two questions, one
+provider replacement and a lock cycle. Its controls let an old answer
+settle a new question, send a queued read after cancellation, issue a
+grant across the lock cycle or block unrelated work on a pending prompt.
+The last check asks whether independent work remains enabled. The
+Session tests exercise actual input, frame progress and transfers.
+
 `ShellGpuLaunchAdmission.tla` models the startup-scoped render-device grant for
 an admitted content shell. It checks that operator policy, an explicit request,
 device availability, connection epoch, and exact device generation remain one

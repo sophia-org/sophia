@@ -285,7 +285,7 @@ impl PortalSubmitted {
     }
 }
 
-fn kind_value(kind: PortalTransferKind) -> u16 {
+pub fn kind_value(kind: PortalTransferKind) -> u16 {
     match kind {
         PortalTransferKind::Clipboard => 1,
         PortalTransferKind::DragAndDrop => 2,

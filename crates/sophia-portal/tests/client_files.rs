@@ -1,5 +1,7 @@
 //! File semantics with supplied authenticated-root commitment. The Session SDK
 //! join separately qualifies real afid authentication and core retry behavior.
+#[path = "support/policy_files.rs"]
+mod policy;
 #[path = "support/client_object_fixture.rs"]
 mod support;
 use sophia_9p::{ConnectionId, Errno, OpenFlags, export::*};
@@ -51,6 +53,7 @@ fn client_export_has_no_unauthenticated_root_or_coordinator_authority() {
     assert!(files.prepare_authenticated_root(&context(1)).is_err());
     for name in [
         b"transaction".as_slice(),
+        b"policy-v1",
         b"clipboard-v2",
         b"transfer-v2",
         b"submit",

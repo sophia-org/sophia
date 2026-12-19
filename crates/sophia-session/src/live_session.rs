@@ -135,6 +135,8 @@ mod render_devices;
 mod shutdown;
 mod startup_readiness;
 mod x_frontend;
+#[cfg(all(test, unix))]
+pub(crate) use x_frontend::portal::LiveSelectionPolicy;
 
 use authority_file::{LiveXAuthorityFile, fill_session_random};
 use metadata_broker::LiveMetadataBroker;

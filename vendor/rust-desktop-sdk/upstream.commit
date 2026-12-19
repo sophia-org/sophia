@@ -1,14 +1,14 @@
-tree c7e181143522191f08ecb8a0fd38935363d11d31
-parent 9c3c1730bdbc5897fb3551f507665065c3b938c9
-author Mason Green <mason@greenm01.net> 1797703424 -0500
-committer Mason Green <mason@greenm01.net> 1797703424 -0500
+tree 155fd328c7246599744cee605b82c17f09ccd645
+parent 6e759b64093e92f041ff59002cc53e4bba33e6d9
+author Mason Green <mason@greenm01.net> 1797705874 -0500
+committer Mason Green <mason@greenm01.net> 1797705874 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybHABsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJAtgEAyh2Sx0HUdlcZFst/1WKS
- 3arZzlejoHojHz8ZLGkxLhQBAJ//CakRmxZObugsHnSS3+h3+RUqc7uTpZ+ZJpqh
- VsMD
- =/lJ0
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybQkhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIJpgD/T1TICPUi2Ynz+gpZatz9
+ hlK7j+hLBgN0gnptbdZL5i4A/jNXsl4p1qvzdV+DBmczSJBHGOh8mCAh0o+uwSqu
+ 3WEO
+ =+He+
  -----END PGP SIGNATURE-----
 
-Add a dedicated editor and composition client for native text v1 (t111)
+Bind portal provider answers to the displayed question and grant (t360)

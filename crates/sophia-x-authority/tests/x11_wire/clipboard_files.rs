@@ -1,4 +1,5 @@
 use super::*;
+use sophia_portal::coordinator::PortalPrompts;
 use sophia_portal::execution_fence::PortalExecutionFence;
 use sophia_protocol::AuthorityListenerId;
 use std::{
@@ -9,11 +10,15 @@ use std::{
 };
 
 struct Policy {
+    prompts: Option<Arc<PortalPrompts>>,
     source: NamespaceContext,
     target: NamespaceContext,
     allow: bool,
 }
 impl XClipboardPortalPolicy for Policy {
+    fn prompts(&self, _: &sophia_protocol::PortalTransfer) -> Option<&PortalPrompts> {
+        self.prompts.as_deref()
+    }
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
         [self.source, self.target].into_iter().find(|n| n.id == id)
     }
@@ -52,6 +57,7 @@ impl Drop for Running {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Pass,
+    Prompt,
     InspectProxy,
     WrongType,
     WrongFormat,
@@ -160,6 +166,9 @@ fn joined(selection_name: &str, mode: Mode) {
     )
     .unwrap();
     let fence = PortalExecutionFence::default();
+    let prompts = (mode == Mode::Prompt)
+        .then(|| Arc::new(PortalPrompts::new(Duration::from_secs(4)).unwrap()));
+    let mut provider = prompts.as_ref().map(|p| policy_file::provider(p.clone()));
     let config = XServerFrontendConfig::new_with_namespace_context(&path, source)
         .unwrap()
         .with_listener(AuthorityListenerId(7), &target_path, target)
@@ -168,6 +177,7 @@ fn joined(selection_name: &str, mode: Mode) {
         .with_clipboard_portal(XClipboardPortal {
             broker_generation: 1,
             policy: Arc::new(Policy {
+                prompts,
                 source,
                 target,
                 allow: mode != Mode::Deny,
@@ -239,7 +249,10 @@ fn joined(selection_name: &str, mode: Mode) {
         .unwrap();
     assert_eq!(read_x_record(&mut owner)[0], 1);
     let (mut requestor, window) = setup(&target_path);
-    for round in 0..if matches!(mode, Mode::Pass | Mode::MissingPayload | Mode::Targets) {
+    for round in 0..if matches!(
+        mode,
+        Mode::Pass | Mode::MissingPayload | Mode::Targets | Mode::Prompt
+    ) {
         2
     } else {
         1
@@ -247,6 +260,7 @@ fn joined(selection_name: &str, mode: Mode) {
         // A source capture failure must leave both clients and the files
         // coordinator usable for the following conversion.
         let mode = match (round, mode) {
+            (0, Mode::Prompt) => Mode::Deny,
             (1, Mode::Targets) => Mode::Binary,
             (1, _) => Mode::Pass,
             _ => mode,
@@ -266,6 +280,9 @@ fn joined(selection_name: &str, mode: Mode) {
                 11,
             ))
             .unwrap();
+        if let Some(answer) = provider.as_mut() {
+            answer(round != 0);
+        }
         if !matches!(mode, Mode::Deny | Mode::MissingRights) {
             let event = read_x_record(&mut owner);
             assert_eq!(
@@ -495,6 +512,15 @@ fn joined(selection_name: &str, mode: Mode) {
 #[test]
 fn files_coordinator_transfers_clipboard() {
     joined("CLIPBOARD", Mode::Pass);
+}
+
+#[path = "clipboard_policy.rs"]
+mod policy_file;
+
+#[test]
+fn each_x_conversion_needs_its_own_policy_decision() {
+    joined("CLIPBOARD", Mode::Prompt);
+    joined("PRIMARY", Mode::Prompt);
 }
 #[test]
 fn files_coordinator_transfers_primary() {

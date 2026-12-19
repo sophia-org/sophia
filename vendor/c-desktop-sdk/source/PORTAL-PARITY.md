@@ -1,5 +1,22 @@
 # Portal SDK parity
 
+## Policy provider trial, 2026-12-19
+
+A policy provider answers one portal question at a time on `policy-v1`. It
+needs its own provisioned grant and the authenticated portal client root.
+That grant is separate from the shell edge role. The C client is
+`sophia_portal_policy.h`. It takes the provisioned grant generation and
+checks every question against it. It polls only on request and treats EAGAIN
+as idle. It counts the deadline from the caller's time at the read and checks
+it before any I/O while a question is open. An answer names the displayed
+generation and question, so a late decision cannot reach a successor. It
+answers once and needs a full acknowledgement. Any remote refusal or expiry
+ends the connection.
+The provider shows namespace numbers, the direction and the operation. It
+treats the byte count as a hint. It never collects credentials. The C and
+Rust scripted tests pass. Joined host runs are pending. API-PARITY.md lists
+the C cases.
+
 ## Negotiated clipboard, 2026-12-18
 
 A trusted requester passes 2 for both revisions to Rust `Session::new`

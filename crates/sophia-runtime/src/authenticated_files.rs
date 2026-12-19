@@ -323,6 +323,14 @@ impl<E: ProtectedFiles> Export for AuthenticatedFiles<E> {
     fn guard_read_delivery(&self, node: &Self::Node) -> bool {
         matches!(node, AuthenticatedNode::File(node) if self.files.guard_read_delivery(node))
     }
+    fn read_delivery_node(&self, node: &Self::Node) -> Self::Node {
+        match node {
+            AuthenticatedNode::File(file) => {
+                AuthenticatedNode::File(self.files.read_delivery_node(file))
+            }
+            _ => node.clone(),
+        }
+    }
     fn with_delivery<T>(
         &mut self,
         access: &Access<'_, Self::Node>,

@@ -119,6 +119,7 @@ impl PortalClientConnection {
             return Ok(false);
         }
         self.server.export_mut().files().expire_clipboard();
+        self.server.export_mut().files_mut().expire_policy();
         let result = self.visit();
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();

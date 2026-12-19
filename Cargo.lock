@@ -1581,6 +1581,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sophia-portal-client"
+version = "0.4.0"
+dependencies = [
+ "sophia-9p-client",
+ "sophia-9p-records",
+ "sophia-portal-protocol",
+]
+
+[[package]]
+name = "sophia-portal-protocol"
+version = "0.4.0"
+
+[[package]]
 name = "sophia-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1695,6 +1708,7 @@ dependencies = [
  "sophia-lock-protocol",
  "sophia-namespace-client",
  "sophia-portal",
+ "sophia-portal-client",
  "sophia-protocol",
  "sophia-renderer-image",
  "sophia-renderer-live",
@@ -1769,6 +1783,7 @@ dependencies = [
  "sophia-linux-peer",
  "sophia-portal",
  "sophia-protocol",
+ "sophia-runtime",
  "sophia-sysv-shm",
  "sophia-wake",
  "sophia-xshmfence",

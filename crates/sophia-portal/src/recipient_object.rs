@@ -24,6 +24,7 @@ struct State {
 pub struct PortalObjectRecipient {
     namespace: NamespaceId,
     pub(crate) clipboard_trial: bool,
+    pub(crate) provider: Option<Arc<crate::coordinator::PolicyGrant>>,
     state: Mutex<State>,
     capture_requests: Option<Arc<crate::capture_requests::CaptureRequestQueue>>,
 }
@@ -35,6 +36,7 @@ impl PortalObjectRecipient {
         Self {
             namespace,
             clipboard_trial: false,
+            provider: None,
             capture_requests: None,
             state: Mutex::new(State {
                 next: 1,
@@ -42,6 +44,22 @@ impl PortalObjectRecipient {
                 current: None,
             }),
         }
+    }
+    /// Construct a private endpoint for one provisioned provider. Never
+    /// attach these rights to the namespace's ordinary recipient store.
+    pub fn policy_provider(
+        namespace: NamespaceId,
+        generation: std::num::NonZeroU64,
+        desk: Arc<crate::coordinator::PortalPrompts>,
+        live: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut provider = Self::new(namespace);
+        provider.provider = Some(Arc::new(crate::coordinator::PolicyGrant {
+            desk,
+            generation: generation.get(),
+            live: Box::new(live),
+        }));
+        provider
     }
     /// Allow an authenticated recipient to opt in by opening clipboard-v2.
     pub fn with_clipboard_trial(mut self) -> Self {

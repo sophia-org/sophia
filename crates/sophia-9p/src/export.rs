@@ -200,6 +200,12 @@ pub trait Export {
         false
     }
 
+    /// Pin the identity of a guarded reply when an open file can serve
+    /// successive objects. Each partial write checks this same snapshot.
+    fn read_delivery_node(&self, node: &Self::Node) -> Self::Node {
+        node.clone()
+    }
+
     /// Run one nonblocking transport write under the owner's delivery guard.
     /// Revocable exports must keep their authority guard held across `deliver`.
     /// The callback must not wait or reenter the export. Failure requires the

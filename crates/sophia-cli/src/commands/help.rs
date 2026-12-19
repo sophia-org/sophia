@@ -78,7 +78,7 @@ pub(crate) fn print(verbose: bool) {
     );
     #[cfg(feature = "native-session-base")]
     println!(
-        "session run [--confined-group=N] [--confined-application=ID:N] [--clipboard-rule=FROM:TO] [--xdnd-rule=FROM:TO] (shared or confined-N, separate directional permissions, Xdnd copy only)"
+        "session run [--confined-group=N] [--confined-application=ID:N] [--clipboard-rule=FROM:TO] [--clipboard-prompt=FROM:TO@ISSUER:RECIPE] [--xdnd-rule=FROM:TO] (shared or confined-N, separate directional permissions, Xdnd copy only)"
     );
     println!(
         "session prepare-environment --tty=PATH: prepare NUL-delimited bus mode and environment entries without starting a session or bus"

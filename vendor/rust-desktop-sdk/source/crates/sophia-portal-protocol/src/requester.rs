@@ -29,7 +29,7 @@ pub enum TransferKind {
     UriOpen,
     Notification,
 }
-fn kind(v: u16) -> Result<TransferKind, RecordError> {
+pub(crate) fn kind(v: u16) -> Result<TransferKind, RecordError> {
     Ok(match v {
         1 => TransferKind::Clipboard,
         2 => TransferKind::DragAndDrop,
