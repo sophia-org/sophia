@@ -387,6 +387,11 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 .map(|execution| execution.phase),
             wm_session.as_ref().is_some_and(LiveWmSession::startup_output_topology_pending),
         );
+        let component_presentation = component_service::ComponentPresentation::for_topology(
+            shell_presentation_available,
+            output_topology_owner.phase,
+            session_lock.cover_epoch().is_some(),
+        );
         if let Some(wm) = wm_session.as_mut()
             && let Some(runtime) = runtime.as_mut()
         {
@@ -536,7 +541,9 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 }
                 reference_capture.present(reference_input);
             }
-            if let Some(runtime) = runtime.as_mut() {
+            if component_presentation != component_service::ComponentPresentation::Draining
+                && let Some(runtime) = runtime.as_mut()
+            {
                 let root = wm_root_bounds(&output_bounds)
                     .ok_or("shell content output topology has no root bounds")?;
                 if let Err(error) = shell.service_content(
@@ -613,7 +620,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             )))]
             component_service::service_components(components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, component_presentation, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches,
                 #[cfg(all(feature = "experimental-combined-frame-job", feature = "experimental-native-frame-transaction", feature = "native-session"))]
                 pointer.position())?;
@@ -625,7 +632,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 feature = "diagnostic-combined-witness"
             ))]
             component_service::service_components_witnessed(witness_iteration, components, component_catalog, runtime, scene, native_scanout.as_mut(),
-                &outputs, &output_bounds, wm_session, shell_presentation_available, session_lock.cover_epoch().is_none(), session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
+                &outputs, &output_bounds, wm_session, component_presentation, session_launches, secondary_children, config, xauthority, &mut launch_admission_started_at,
                 authenticated_launches, owner_wake, application_launches, pointer.position())?;
             components.write_work_area_bands(&mut shell_band_scratch);
             shell_work_area_bands = Some(std::mem::take(&mut shell_band_scratch));

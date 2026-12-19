@@ -4,6 +4,7 @@
 //! completion is simulated by the backend's existing Target. No device or
 //! protected child. Pixels are sealed images admitted by the owner's worker.
 use super::*;
+use crate::live_session::component_service::ComponentPresentation;
 use crate::live_session::{
     PersistentXtermSessionConfig, SessionLaunchQueue, component_catalog, component_service,
 };
@@ -424,15 +425,11 @@ impl Harness {
     }
 
     fn service_on(&mut self, outputs: &[HeadlessOutput]) {
-        self.service_with_cover(outputs, false);
+        self.service_in(outputs, ComponentPresentation::Active);
     }
 
-    fn service_with_cover(&mut self, outputs: &[HeadlessOutput], covered: bool) {
-        // This is the production owner-loop entry, including both settlement
-        // calls around role service, not a recreated sequence of callbacks.
-        // Gate 4 C3b: under W the same entry runs inside its witness records,
-        // with the fixture's own call count as the iteration; no output is
-        // installed here, so the records go nowhere and nothing reads them.
+    fn service_in(&mut self, outputs: &[HeadlessOutput], presentation: ComponentPresentation) {
+        // Use Session's service order, including settlement and the optional witness.
         #[cfg(all(
             feature = "experimental-combined-frame-job",
             feature = "experimental-native-frame-transaction",
@@ -458,8 +455,7 @@ impl Harness {
             outputs,
             &crate::live_session::wm_output_bounds(outputs),
             &mut None,
-            true,
-            !covered,
+            presentation,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,
@@ -495,8 +491,7 @@ impl Harness {
             outputs,
             &crate::live_session::wm_output_bounds(outputs),
             &mut None,
-            true,
-            !covered,
+            presentation,
             &mut self.launches,
             &mut Vec::new(),
             &self.config,

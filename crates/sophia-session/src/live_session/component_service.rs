@@ -12,6 +12,34 @@ use metadata_shell::component_session::{ShellComponentService, ShellComponentSes
 use metadata_shell::indicators::IndicatorServiceError;
 pub(super) use native_input::{dispatch_native_input, synchronize_native_capture};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ComponentPresentation {
+    Unavailable,
+    Draining,
+    Covered,
+    Active,
+}
+
+impl ComponentPresentation {
+    pub(super) fn for_topology(
+        available: bool,
+        phase: LiveOutputTopologyPhase,
+        covered: bool,
+    ) -> Self {
+        if !available {
+            Self::Unavailable
+        } else if phase
+            == LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug)
+        {
+            Self::Draining
+        } else if covered {
+            Self::Covered
+        } else {
+            Self::Active
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn service_components(
     components: &mut ShellComponentSession,
@@ -22,8 +50,7 @@ pub(super) fn service_components(
     outputs: &[sophia_engine::HeadlessOutput],
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
-    available: bool,
-    shell_launch_allowed: bool,
+    presentation: ComponentPresentation,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -46,6 +73,9 @@ pub(super) fn service_components(
     ))]
     exit: &PassEnd,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let available = presentation != ComponentPresentation::Unavailable;
+    // The old heads still owe feedback during hotplug debounce. Start no new frames.
+    let draining = presentation == ComponentPresentation::Draining;
     if !available {
         catalog.cancel_open_request();
     }
@@ -230,7 +260,8 @@ pub(super) fn service_components(
     // and input remain separately gated by current native presentation authority.
     if let Err(error) = components.start_next(Instant::now(), |role| {
         // A covered desktop cannot present a replacement. Keep servicing and reaping existing roles.
-        shell_launch_allowed && (role == sophia_config::ShellComponentRole::Bar || catalog.ready())
+        presentation == ComponentPresentation::Active
+            && (role == sophia_config::ShellComponentRole::Bar || catalog.ready())
     }) {
         // `slot` is already an approved field for this record; without it a
         // retained start failure reduces to schema and status alone and cannot
@@ -333,6 +364,10 @@ pub(super) fn service_components(
                     let ShellComponentService::Dock(dock) = service else {
                         return Err("catalog component role mismatch".into());
                     };
+                    if draining {
+                        while dock.observe_presentation(transport, runtime)? {}
+                        return Ok(());
+                    }
                     if catalog.publish(transport)? {
                         catalog.service_dock(
                             dock,
@@ -372,6 +407,10 @@ pub(super) fn service_components(
                     let ShellComponentService::Launcher { content, actions } = service else {
                         return Err("native component role mismatch".into());
                     };
+                    if draining {
+                        while content.observe_presentation(transport, runtime)? {}
+                        return Ok(false);
+                    }
                     let complete = catalog.publish(transport)?;
                     transport.poll_io()?;
                     if complete {
@@ -428,6 +467,10 @@ pub(super) fn service_components(
                     .iter()
                     .flat_map(|projection| projection.content.iter());
                 bar.service_actions_from(transport, presented)?;
+                if draining {
+                    while bar.observe_presentation(transport, runtime)? {}
+                    return Ok(());
+                }
                 #[cfg(not(all(
                     feature = "experimental-combined-frame-job",
                     feature = "experimental-native-frame-transaction",
@@ -799,8 +842,7 @@ pub(super) fn service_components_witnessed(
     outputs: &[sophia_engine::HeadlessOutput],
     bounds: &[(sophia_protocol::OutputId, sophia_protocol::Rect)],
     wm: &mut Option<LiveWmSession>,
-    available: bool,
-    shell_launch_allowed: bool,
+    presentation: ComponentPresentation,
     launches: &mut SessionLaunchQueue,
     children: &mut Vec<ManagedSessionChild>,
     config: &PersistentXtermSessionConfig,
@@ -818,7 +860,7 @@ pub(super) fn service_components_witnessed(
     witness::cpass_begin(
         pass,
         native.is_some(),
-        !available,
+        presentation == ComponentPresentation::Unavailable,
         &components.witness_expected_slots(),
     );
     let exit = PassEnd::new(pass);
@@ -831,8 +873,7 @@ pub(super) fn service_components_witnessed(
         outputs,
         bounds,
         wm,
-        available,
-        shell_launch_allowed,
+        presentation,
         launches,
         children,
         config,

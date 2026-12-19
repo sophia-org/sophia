@@ -35,7 +35,7 @@ fn idle_panel_after_unlock_accepts_fresh_input_on_its_original_receipt() {
     assert_eq!(issue_old(&mut h), None);
     h.backend.simulate_submit(output().id);
     h.backend.simulate_completion(output().id);
-    h.service_with_cover(&[output()], true);
+    h.service_in(&[output()], ComponentPresentation::Covered);
     assert!(
         h.backend.runtime().input_projections()[0]
             .content
@@ -67,8 +67,8 @@ fn lock_cancels_only_unsubmitted_panel_work_and_preserves_the_grant() {
             wire::pending_candidate_on(t, &mut peer, 2, OUTPUT, 1, RESOURCE);
         })
         .unwrap();
-    h.service_with_cover(&[output()], true);
-    h.service_with_cover(&[output()], true);
+    h.service_in(&[output()], ComponentPresentation::Covered);
+    h.service_in(&[output()], ComponentPresentation::Covered);
     h.owner
         .with_service(key, |_, t| {
             assert_eq!(t.next_content_submission(), None);
@@ -131,7 +131,7 @@ fn covered_panel_cannot_send_an_old_action_to_the_wm_after_unlock() {
 
     // The lock owns input before any replacement pixels retire.
     h.owner.revoke_pending_actions().unwrap();
-    h.service_with_cover(&heads, true);
+    h.service_in(&heads, ComponentPresentation::Covered);
     h.backend.simulate_completion(heads[1].id);
     h.service_on(&heads);
 

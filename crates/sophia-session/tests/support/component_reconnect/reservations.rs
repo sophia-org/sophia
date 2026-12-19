@@ -283,3 +283,40 @@ fn assert_no_activation(h: &mut Harness) {
         );
     }
 }
+
+#[test]
+fn hotplug_debounce_reports_the_last_flip_without_starting_another() {
+    use crate::live_session::{LiveOutputTopologyPhase, LiveOutputTopologyQuarantine};
+
+    let mut h = Harness::new();
+    let (key, mut peer, pixels) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.owner
+        .with_service(key, |_, t| {
+            wire::pending_candidate_on(t, &mut peer, 2, OUTPUT, 1, RESOURCE);
+        })
+        .unwrap();
+    let phase = LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug);
+    let presentation = ComponentPresentation::for_topology(true, phase, false);
+    h.service_in(&[output()], presentation);
+    assert!(h.owner.work_area_bands().is_empty());
+    h.backend.simulate_completion(output().id);
+    for _ in 0..2 {
+        h.service_in(&[output()], presentation);
+    }
+    h.owner
+        .with_service(key, |_, t| {
+            wire::outcome(t, &mut peer, 1, 2);
+            assert_eq!(t.next_content_submission(), Some((OUTPUT, 2)));
+        })
+        .expect("the old grant must still be able to report its last flip");
+    assert_eq!(h.owner.work_area_bands().len(), 1);
+    drop(pixels);
+    h.owner.set_presentation_available(false).unwrap();
+    h.owner
+        .settle_revocations(Some(h.backend.runtime_mut()))
+        .unwrap();
+    assert_eq!(h.owner.collect().candidates, 0);
+    assert!(h.owner.with_service(key, |_, _| ()).is_err());
+}
