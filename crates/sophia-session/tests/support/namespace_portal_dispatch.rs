@@ -160,7 +160,21 @@ fn capture_cli_bootstrap_uses_the_attested_launch_channel() {
 fn capture_cli_reads_a_4k_image_within_the_existing_grant_deadline() {
     run_boundary("capture-bootstrap-large");
 }
+#[test]
+#[ignore = "requires a revision 2 authenticated recipient peer"]
+fn external_sdk_clipboard_v2() {
+    for mode in [
+        "sdk-clipboard-v2-absent",
+        "sdk-clipboard-v2-65536",
+        "sdk-clipboard-v2-65537",
+        "sdk-clipboard-v2",
+        "sdk-clipboard-v2-revoke",
+    ] {
+        run_boundary(mode)
+    }
+}
 fn run_boundary(boundary: &str) {
+    let sdk_v2 = boundary.starts_with("sdk-clipboard-v2") && !boundary.ends_with("-absent");
     let external = boundary.starts_with("sdk-");
     let sdk_session = boundary.starts_with("sdk-session");
     let sdk_watch = boundary.starts_with("sdk-watch");
@@ -202,7 +216,7 @@ fn run_boundary(boundary: &str) {
         "namespace-recipe 1\nmount portal roles/portal\n",
     )
     .unwrap();
-    let streamed = (boundary.starts_with("clipboard-")).then(|| {
+    let streamed = (sdk_v2 || boundary.starts_with("clipboard-")).then(|| {
         Arc::new(
             sophia_portal::recipient_object::PortalObjectRecipient::new(NamespaceId::from_raw(2))
                 .with_clipboard_trial(),
@@ -342,7 +356,12 @@ fn run_boundary(boundary: &str) {
             f.wake.notifier(),
         )
         .unwrap();
-    if external {
+    if boundary == "sdk-clipboard-v2-absent" {
+        while std::fs::read_to_string(&report).ok().as_deref() != Some("absent\n") {
+            assert!(Instant::now() < deadline, "missing v1 refusal");
+            f.auth.tick();
+        }
+    } else if external && !sdk_v2 {
         let mut cancelled = false;
         while std::fs::read_to_string(&report).ok().as_deref()
             != Some(if sdk_session {
@@ -460,7 +479,11 @@ fn run_boundary(boundary: &str) {
                     target_namespace: NamespaceId::from_raw(2),
                     kind: PortalTransferKind::Clipboard,
                     mime_type: Some(objects::mime::BINARY.into()),
-                    byte_size: 1_048_576,
+                    byte_size: match boundary {
+                        "sdk-clipboard-v2-65536" => 65_536,
+                        "sdk-clipboard-v2-65537" => 65_537,
+                        _ => 1_048_576,
+                    },
                     decision: PortalDecision::Pending,
                     generation: 9,
                 })
@@ -484,7 +507,22 @@ fn run_boundary(boundary: &str) {
         } else {
             std::fs::write(&report, b"installed\n").unwrap();
         }
-        while std::fs::read_to_string(&report).ok().as_deref() != Some("clunked\n") {
+        let finished = if boundary == "sdk-clipboard-v2-revoke" {
+            while std::fs::read_to_string(&report).ok().as_deref() != Some("partial\n") {
+                assert!(Instant::now() < deadline, "no partial range");
+                f.auth.tick();
+            }
+            assert!(streamed.current().is_ok());
+            objects.fence.block();
+            objects.fence.unblock();
+            std::fs::write(&report, b"continue\n").unwrap();
+            "revoked\n"
+        } else if sdk_v2 {
+            "received\n"
+        } else {
+            "clunked\n"
+        };
+        while std::fs::read_to_string(&report).ok().as_deref() != Some(finished) || reader.live() {
             assert!(Instant::now() < deadline, "recipient never finished");
             f.auth.tick();
         }

@@ -16,7 +16,9 @@ mod requester_sdk;
 #[path = "support/portal_file_capacity.rs"]
 mod capacity;
 
+use sophia_portal::execution_fence::PortalExecutionFence;
 struct Authority {
+    streaming: Option<PortalExecutionFence>,
     handler: Box<dyn sophia_portal::handlers::PortalPayloadHandler>,
     revision: u64,
     rights: bool,
@@ -26,6 +28,12 @@ struct Authority {
     generation: u64,
 }
 impl PortalFileAuthority for Authority {
+    fn clipboard_streaming(&self) -> bool {
+        self.streaming.is_some()
+    }
+    fn delivery_fence(&self) -> Option<&PortalExecutionFence> {
+        self.streaming.as_ref()
+    }
     fn payload_handler(&self) -> &dyn sophia_portal::handlers::PortalPayloadHandler {
         self.handler.as_ref()
     }
@@ -95,6 +103,7 @@ impl Fixture {
     fn new(limits: PortalFileLimits) -> Self {
         let mut export = PortalFileExport::new(
             Authority {
+                streaming: None,
                 handler: Box::new(sophia_portal::handlers::ClipboardPayloadHandler),
                 revision: 1,
                 rights: true,

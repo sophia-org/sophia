@@ -269,31 +269,107 @@ fn larger_collection_requires_both_adapters_and_the_owner() {
     }
 }
 
+use sophia_portal::client_files::{PortalClientFiles, PortalClientNode as Node};
+use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
+fn open(objects: &Arc<PortalObjectRecipient>, id: u64) -> PortalClientFiles {
+    let mut files = PortalClientFiles::new(objects.namespace(), objects.clone(), id).unwrap();
+    let connection = ConnectionId(id);
+    files.bind_connection(connection).unwrap();
+    assert!(files.open(&Node::ClipboardV2, OpenFlags(0)).is_err());
+    files
+        .prepare_authenticated_root(&AttachContext {
+            connection,
+            peer: None,
+            uname: b"namespace-client",
+            aname: b"portal-client",
+            n_uname: u32::MAX,
+        })
+        .unwrap()
+        .publish();
+    files
+}
+fn start(
+    objects: &Arc<PortalObjectRecipient>,
+    producer: &Arc<Producer>,
+    fence: &PortalExecutionFence,
+) -> PortalTransferCoordinator {
+    PortalTransferCoordinator::start(
+        Arc::new(Policy {
+            source_live: AtomicBool::new(true),
+            target_live: AtomicBool::new(true),
+            allowed: AtomicBool::new(true),
+        }),
+        producer.clone(),
+        objects.clipboard_reader().unwrap(),
+        Arc::new(OfferedPayloadHandler {
+            kind: PortalTransferKind::Clipboard,
+            lookup: |_: &PortalRequest| {
+                Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
+            },
+        }),
+        fence.clone(),
+        PortalFileLimits::defaults(1),
+    )
+    .unwrap()
+}
+fn send(c: &PortalTransferCoordinator, id: u64, size: u64) -> Result<(), PortalTransferFailure> {
+    c.enqueue(transfer(id, PortalTransferKind::Clipboard, size))
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap()
+}
+#[test]
+fn eight_stalled_readers_release_all_slots_on_idle_poll() {
+    let fence = PortalExecutionFence::default();
+    let source = Arc::new(Producer {
+        limit: 1_048_576,
+        observed: Mutex::default(),
+    });
+    let readers: Vec<_> = (1..=9)
+        .map(|id| {
+            let objects = Arc::new(
+                PortalObjectRecipient::new(NamespaceId::from_raw(2)).with_clipboard_trial(),
+            );
+            let mut files = open(&objects, id);
+            let profile = files.open(&Node::ClipboardV2, OpenFlags(0)).unwrap();
+            let coordinator = start(&objects, &source, &fence);
+            (files, profile, objects, coordinator)
+        })
+        .collect();
+    for (_, _, _, c) in &readers[..8] {
+        assert_eq!(send(c, 1, 1_048_576), Ok(()));
+    }
+    assert_eq!(
+        send(&readers[8].3, 1, 1_048_576),
+        Err(PortalTransferFailure::Pressure)
+    );
+    assert_eq!(source.observed.lock().unwrap().len(), 8);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        for (files, _, _, _) in &readers {
+            files.expire_clipboard();
+        }
+        if readers
+            .iter()
+            .all(|(_, _, o, _)| o.current() == Err(Errno::ENOENT))
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "idle objects survived expiration"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for (_, _, _, c) in &readers[1..] {
+        assert_eq!(send(c, 2, 65_537), Ok(()));
+    }
+}
 #[test]
 fn larger_objects_belong_to_one_authenticated_open() {
-    use sophia_portal::client_files::{PortalClientFiles, PortalClientNode as Node};
-    use sophia_runtime::authenticated_files::{PreparedFileRoot, ProtectedFiles};
     let ns = NamespaceId::from_raw(2);
     let objects = Arc::new(PortalObjectRecipient::new(ns).with_clipboard_trial());
-    let open = |id| {
-        let mut files = PortalClientFiles::new(ns, objects.clone(), id).unwrap();
-        let connection = ConnectionId(id);
-        files.bind_connection(connection).unwrap();
-        assert!(files.open(&Node::ClipboardV2, OpenFlags(0)).is_err());
-        files
-            .prepare_authenticated_root(&AttachContext {
-                connection,
-                peer: None,
-                uname: b"namespace-client",
-                aname: b"portal-client",
-                n_uname: u32::MAX,
-            })
-            .unwrap()
-            .publish();
-        files
-    };
-    let mut files = open(1);
-    let mut other = open(2);
+    let mut files = open(&objects, 1);
+    let mut other = open(&objects, 2);
     let profile = files
         .lookup(&Node::Root, WalkName::Child(b"clipboard-v2"))
         .unwrap();
@@ -313,32 +389,7 @@ fn larger_objects_belong_to_one_authenticated_open() {
         observed: Mutex::default(),
     });
     let fence = PortalExecutionFence::default();
-    let start = || {
-        PortalTransferCoordinator::start(
-            Arc::new(Policy {
-                source_live: AtomicBool::new(true),
-                target_live: AtomicBool::new(true),
-                allowed: AtomicBool::new(true),
-            }),
-            producer.clone(),
-            objects.clipboard_reader().unwrap(),
-            Arc::new(OfferedPayloadHandler {
-                kind: PortalTransferKind::Clipboard,
-                lookup: |_: &PortalRequest| {
-                    Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
-                },
-            }),
-            fence.clone(),
-            PortalFileLimits::defaults(1),
-        )
-        .unwrap()
-    };
-    let send = |c: &PortalTransferCoordinator, id, size| {
-        c.enqueue(transfer(id, PortalTransferKind::Clipboard, size))
-            .recv_timeout(Duration::from_secs(3))
-            .unwrap()
-    };
-    let c = start();
+    let c = start(&objects, &producer, &fence);
     let lookup =
         |files: &mut PortalClientFiles| files.lookup(&Node::Root, WalkName::Child(b"transfer-v2"));
     assert_eq!(send(&c, 1, 1048576), Ok(()));
@@ -385,7 +436,7 @@ fn larger_objects_belong_to_one_authenticated_open() {
     let _again = other.open(&profile, OpenFlags(0)).unwrap();
     assert!(send(&c, 4, 65537).is_err());
     assert_eq!(producer.observed.lock().unwrap().len(), 2);
-    let replacement = start();
+    let replacement = start(&objects, &producer, &fence);
     assert_eq!(send(&replacement, 5, 65537), Ok(()));
     let last = lookup(&mut other).unwrap();
     let mut read = other.open(&last, OpenFlags(0)).unwrap();

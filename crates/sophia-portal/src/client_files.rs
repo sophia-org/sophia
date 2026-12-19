@@ -113,6 +113,12 @@ impl PortalClientFiles {
         self.next_qid = start.checked_add(count).ok_or(Errno::ENOSPC)?;
         Ok(start)
     }
+    /// Call on the connection's idle cadence even if no request is pending.
+    pub fn expire_clipboard(&self) {
+        if let Some((id, _)) = self.reader {
+            self.objects.expire_reader_object(id);
+        }
+    }
     fn close_reader(&mut self) {
         if let Some((id, _)) = self.reader.take() {
             self.objects.close_reader(id)

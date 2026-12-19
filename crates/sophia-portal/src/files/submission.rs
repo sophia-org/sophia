@@ -62,7 +62,8 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         match candidate {
             PortalFileCandidate::Negotiate(range) => {
                 let offered = range.minimum_revision..=range.maximum_revision;
-                revision = if offered.contains(&2)
+                revision = if range.minimum_revision == 2
+                    && range.maximum_revision == 2
                     && self.authority.clipboard_streaming()
                     && self.authority.delivery_fence().is_some()
                     && u64::from(self.limits.max_payload_bytes) == PORTAL_FILE_MAX_PAYLOAD_BYTES

@@ -30,6 +30,7 @@ fn requester_client_reports_recipient_outcome_and_never_uploads_a_denial() {
     for (allowed, succeeded) in [(true, true), (true, false), (false, false)] {
         let export = PortalFileExport::new(
             Authority {
+                streaming: None,
                 handler: Box::new(sophia_portal::handlers::ClipboardPayloadHandler),
                 revision: 1,
                 rights: true,
@@ -175,6 +176,7 @@ fn events(client: &mut Pipeline, root: Fid, events: Fid, offset: &mut u64) -> Ve
 fn private_requester_wire_refuses_another_socket_with_the_same_kernel_peer() {
     let export = PortalFileExport::new(
         Authority {
+            streaming: None,
             handler: Box::new(sophia_portal::handlers::ClipboardPayloadHandler),
             revision: 1,
             rights: true,

@@ -19,6 +19,26 @@ fn external_sdk_requester_selects_second_binary_type() {
     run_cases(true);
 }
 
+#[test]
+#[ignore = "requires a revision 2 requester peer"]
+fn external_sdk_clipboard_v2() {
+    let peer = std::path::PathBuf::from(std::env::var_os("SOPHIA_REQUESTER_SDK_PEER").unwrap());
+    assert!(peer.is_absolute() && peer.is_file());
+    for length in [0, 65_536, 65_537, 1_048_576] {
+        run(&peer, "v2-completed", length, Some(mime::BINARY));
+    }
+    run(&peer, "v2-denied", 1_048_577, Some(mime::BINARY));
+    run(&peer, "v2-denied", 65_537, Some("image/jpeg"));
+    for mode in [
+        "v2-revoked",
+        "v2-cancel",
+        "v2-cancel-partial",
+        "v2-disconnect",
+        "v2-lost-outcome",
+    ] {
+        run(&peer, mode, 65_537, Some(mime::BINARY));
+    }
+}
 fn run_cases(typed: bool) {
     let executable =
         std::path::PathBuf::from(std::env::var_os("SOPHIA_REQUESTER_SDK_PEER").expect("SDK peer"));
@@ -51,9 +71,13 @@ fn run_cases(typed: bool) {
 }
 
 fn run(executable: &std::path::Path, mode: &str, length: usize, selected: Option<&str>) {
+    let argv = mode;
+    let v2 = mode.starts_with("v2-");
+    let mode = mode.strip_prefix("v2-").unwrap_or(mode);
     let typed = selected.is_some();
     let export = PortalFileExport::new(
         Authority {
+            streaming: v2.then(PortalExecutionFence::default),
             handler: if typed {
                 Box::new(mime::handler())
             } else {
@@ -82,7 +106,7 @@ fn run(executable: &std::path::Path, mode: &str, length: usize, selected: Option
     server.export_mut().admit(admitted).unwrap();
     // Only this socket is admitted. Stdin is a transport, not a credential.
     let mut child = Command::new(executable)
-        .args([mode, &length.to_string()])
+        .args([argv, &length.to_string()])
         .args(selected)
         .stdin(Stdio::from(OwnedFd::from(stream)))
         .spawn()
@@ -102,6 +126,7 @@ fn run(executable: &std::path::Path, mode: &str, length: usize, selected: Option
         server.turn(Some(Duration::from_millis(1))).unwrap();
         if let Some(work) = server.export_mut().take_execution() {
             executions += 1;
+            assert_eq!(work.payload_limit, if v2 { 1_048_576 } else { 65_536 });
             assert!(matches!(mode, "completed" | "revoked" | "lost-outcome"));
             if typed {
                 assert_eq!(work.request.transfer.mime_type.as_deref(), selected);
