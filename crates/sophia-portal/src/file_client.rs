@@ -40,6 +40,12 @@ impl From<PipelineError> for PortalFileClientError {
 type Result<T> = std::result::Result<T, PortalFileClientError>;
 use PortalFileClientError::Protocol;
 
+fn upload_chunk_bytes(msize: u32, iounit: u32) -> usize {
+    // The pipeline has validated msize. Twrite spends 23 bytes on framing.
+    let capacity = (msize - 23).min(16 * 1024);
+    capacity.min(if iounit == 0 { u32::MAX } else { iounit }) as usize
+}
+
 /// One transfer per admitted connection. The overall deadline includes version,
 /// negotiation, source collection by the caller, upload and terminal settlement.
 pub struct PortalFileClient {
@@ -208,10 +214,11 @@ impl PortalFileClient {
             transfer: grant.transfer,
             total_bytes,
         }))?;
-        let writer = self.open(&[b"upload", b"0"], 1)?;
-        // Bounded chunks fit even the protocol's minimum negotiated msize.
-        for (index, chunk) in payload.chunks(256).enumerate() {
-            self.write(writer, (index * 256) as u64, chunk)?;
+        let (writer, iounit) = self.open_with_iounit(&[b"upload", b"0"], 1)?;
+        let chunk_bytes = upload_chunk_bytes(self.pipeline.msize(), iounit);
+        // One credit. Only a full Rwrite lets the next range leave the requester.
+        for (index, chunk) in payload.chunks(chunk_bytes).enumerate() {
+            self.write(writer, (index * chunk_bytes) as u64, chunk)?;
         }
         // Keep the writer alive through End: an earlier clunk revokes custody.
         self.submit(PortalFileCandidate::PayloadEnd(PortalPayloadEnd {
@@ -235,15 +242,18 @@ impl PortalFileClient {
         }
     }
     fn open(&mut self, names: &[&[u8]], flags: u32) -> Result<Fid> {
+        self.open_with_iounit(names, flags).map(|(fid, _)| fid)
+    }
+    fn open_with_iounit(&mut self, names: &[&[u8]], flags: u32) -> Result<(Fid, u32)> {
         let (tag, fid) = self.pipeline.walk(self.root, names)?;
         if !matches!(self.reply(tag)?, Reply::Walk(qids) if qids.len() == names.len()) {
             return Err(Protocol("incomplete walk"));
         }
         let tag = self.pipeline.lopen(fid, flags)?;
-        if !matches!(self.reply(tag)?, Reply::Lopen { .. }) {
+        let Reply::Lopen { iounit, .. } = self.reply(tag)? else {
             return Err(Protocol("open reply"));
-        }
-        Ok(fid)
+        };
+        Ok((fid, iounit))
     }
     fn close(&mut self, fid: Fid) -> Result<()> {
         let tag = self.pipeline.clunk(fid)?;

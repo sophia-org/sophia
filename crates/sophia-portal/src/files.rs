@@ -67,6 +67,7 @@ pub trait PortalFileAuthority {
     fn revision(&self) -> u64 {
         1
     }
+    /// A repeatable policy check, including while an upload is in progress.
     fn allow(&self, _request: &PortalRequest) -> bool {
         false
     }
@@ -314,7 +315,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                     grant.source_namespace,
                     grant.target_namespace,
                     grant.kind,
-                ) || !self.current_source(id)
+                ) || !self.request_current(id)
                 {
                     Some(PortalGrantState::Revoked)
                 } else {
@@ -347,7 +348,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                 work.grant.kind,
             )
             || self.connection.as_ref().is_none_or(|c| c.revoked)
-            || !self.current_source(work.grant.transfer)
+            || !self.request_current(work.grant.transfer)
             || self.faulted
         {
             self.finish_reserved(
@@ -488,10 +489,11 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         Ok(())
     }
 
-    fn current_source(&self, id: PortalTransferId) -> bool {
-        self.lifecycle
-            .request(id)
-            .is_some_and(|r| self.authority.source_generation(r) == Some(r.transfer.generation))
+    fn request_current(&self, id: PortalTransferId) -> bool {
+        self.lifecycle.request(id).is_some_and(|r| {
+            self.authority.source_generation(r) == Some(r.transfer.generation)
+                && self.authority.allow(r)
+        })
     }
 
     fn execution_pending(&self, id: PortalTransferId) -> bool {

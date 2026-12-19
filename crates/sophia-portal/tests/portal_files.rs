@@ -341,6 +341,30 @@ fn stale_generation_permissions_and_writer_clunk_prevent_execution() {
 }
 
 #[test]
+fn withdrawing_pair_policy_retires_queued_work_once() {
+    let mut f = Fixture::new(PortalFileLimits::defaults(1));
+    f.negotiate();
+    f.request(1);
+    let writer = f.begin(1, b"paste");
+    f.end(1, 5).unwrap();
+    f.events(true);
+    // Both namespaces, the owner generation and the security interval stay live.
+    f.export.authority_mut().allow = false;
+    assert!(f.export.take_execution().is_none());
+    f.export.authority_mut().allow = true;
+    f.export.release(Node::Slot, Some(writer));
+    assert!(matches!(
+        f.events(true).as_slice(),
+        [(_, PortalFileEvent::TransferOutcome(PortalTransferOutcome {
+            transfer,
+            state: PortalGrantState::Revoked,
+        }))] if transfer.raw() == 1
+    ));
+    assert!(f.end(1, 5).is_err());
+    assert!(f.export.take_execution().is_none());
+}
+
+#[test]
 fn incomplete_and_invalid_text_never_take_execution_custody() {
     let mut f = Fixture::new(PortalFileLimits::defaults(1));
     f.negotiate();

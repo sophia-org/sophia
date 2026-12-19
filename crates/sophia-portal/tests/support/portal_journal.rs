@@ -1,5 +1,6 @@
-//! Exercise the production requester wire with a deliberately withheld ACK.
+//! Exercise the production requester wire across journal and upload boundaries.
 use super::*;
+use crate::execution_fence::PortalExecutionFence;
 use crate::file_service::{SessionPortalFileService, tests::fixture::Observer};
 use crate::files::PortalFileAuthority;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -10,15 +11,25 @@ use sophia_protocol::{
 use sophia_runtime::local_transport::Pool;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 struct Owner {
     pool: Option<Pool>,
-    clock: Arc<AtomicU64>,
+    facts: Arc<Facts>,
+}
+
+struct Facts {
+    clock: AtomicU64,
+    generation: AtomicU64,
+    allowed: AtomicBool,
+    fence: PortalExecutionFence,
 }
 
 impl PortalFileAuthority for Owner {
+    fn delivery_fence(&self) -> Option<&PortalExecutionFence> {
+        Some(&self.facts.fence)
+    }
     fn transport_pool(&self) -> Option<&Pool> {
         self.pool.as_ref()
     }
@@ -26,23 +37,24 @@ impl PortalFileAuthority for Owner {
         NamespaceContext::new(id, NamespaceProfile::Confined, NamespaceCapabilities::ALL)
     }
     fn source_generation(&self, _: &PortalRequest) -> Option<u64> {
-        Some(1)
+        Some(self.facts.generation.load(Ordering::Acquire))
     }
     fn now_msec(&self) -> u64 {
-        self.clock.load(Ordering::Acquire)
+        self.facts.clock.load(Ordering::Acquire)
+    }
+    fn revision(&self) -> u64 {
+        self.facts.fence.revision()
     }
     fn live(&self) -> bool {
-        self.now_msec() < 200
+        self.now_msec() < 200 && self.facts.fence.live()
     }
     fn allow(&self, _: &PortalRequest) -> bool {
-        true
+        self.facts.allowed.load(Ordering::Acquire)
     }
 }
 
-// Keep the transaction open across EAGAIN so the retry uses the identical
-// bytes, transfer ID and submission ID. The normal client eagerly ACKs.
-fn stage(c: &mut PortalFileClient, id: u64) -> (Fid, [u8; PORTAL_FILE_SUBMIT_BYTES]) {
-    let request = PortalFileCandidate::TransferRequest(PortalRequest {
+fn request(id: u64) -> PortalRequest {
+    PortalRequest {
         transfer: PortalTransfer {
             transfer: PortalTransferId::from_raw(id),
             source_namespace: NamespaceId::from_raw(1),
@@ -54,7 +66,13 @@ fn stage(c: &mut PortalFileClient, id: u64) -> (Fid, [u8; PORTAL_FILE_SUBMIT_BYT
             generation: 1,
         },
         deadline_msec: id * 100,
-    });
+    }
+}
+
+// Keep the transaction open across EAGAIN so the retry uses the identical
+// bytes, transfer ID and submission ID. The normal client eagerly ACKs.
+fn stage(c: &mut PortalFileClient, id: u64) -> (Fid, [u8; PORTAL_FILE_SUBMIT_BYTES]) {
+    let request = PortalFileCandidate::TransferRequest(request(id));
     let bytes = encode_portal_file_candidate(c.epoch, id + 1, &request).unwrap();
     let tx = c.open(&[b"transaction"], 2).unwrap();
     c.write(tx, 0, &bytes).unwrap();
@@ -70,11 +88,16 @@ fn stage(c: &mut PortalFileClient, id: u64) -> (Fid, [u8; PORTAL_FILE_SUBMIT_BYT
 fn connect(
     rings: bool,
     limits: PortalFileLimits,
-) -> (SessionPortalFileService, PortalFileClient, Arc<AtomicU64>) {
-    let clock = Arc::new(AtomicU64::new(1));
+) -> (SessionPortalFileService, PortalFileClient, Arc<Facts>) {
+    let facts = Arc::new(Facts {
+        clock: AtomicU64::new(1),
+        generation: AtomicU64::new(1),
+        allowed: AtomicBool::new(true),
+        fence: PortalExecutionFence::default(),
+    });
     let owner = Owner {
         pool: rings.then(Pool::default),
-        clock: clock.clone(),
+        facts: facts.clone(),
     };
     let service = SessionPortalFileService::spawn(owner, limits, |_| panic!("no upload")).unwrap();
     let c = service
@@ -83,7 +106,7 @@ fn connect(
         .into_client(Duration::from_secs(3))
         .unwrap();
     assert_eq!(c.uses_local_ring(), rings);
-    (service, c, clock)
+    (service, c, facts)
 }
 
 fn ack(c: &mut PortalFileClient, fid: Fid, sequence: u64) {
@@ -103,7 +126,7 @@ fn pressure(rings: bool, records: bool, arm_first: bool) {
     } else {
         limits.journal_bytes = 280;
     }
-    let (_service, mut c, clock) = connect(rings, limits);
+    let (_service, mut c, facts) = connect(rings, limits);
     let submit = c.open(&[b"submit"], 1).unwrap();
     let (tx, first) = stage(&mut c, 1);
     c.write(submit, 0, &first).unwrap();
@@ -149,12 +172,12 @@ fn pressure(rings: bool, records: bool, arm_first: bool) {
             poll(&mut fds, Some(&Duration::ZERO.try_into().unwrap())).unwrap(),
             0
         );
-        clock.store(100, Ordering::Release);
+        facts.clock.store(100, Ordering::Release);
         pause.finish(true);
         assert_eq!(poll(&mut fds, Some(&bound.try_into().unwrap())).unwrap(), 1);
         assert!(fds[0].revents().contains(PollFlags::IN));
     } else {
-        clock.store(100, Ordering::Release);
+        facts.clock.store(100, Ordering::Release);
         // Let the worker publish the outcome before the first interest check.
         let gate = observer.pause("portal-files");
         pause.finish(true);
@@ -192,12 +215,12 @@ fn pressure(rings: bool, records: bool, arm_first: bool) {
 #[test]
 fn revocation_ends_an_empty_journal_read_without_another_request() {
     for rings in [false, true] {
-        let (_service, mut c, clock) = connect(rings, PortalFileLimits::defaults(1));
+        let (_service, mut c, facts) = connect(rings, PortalFileLimits::defaults(1));
         let writer = c.open(&[b"ack"], 1).unwrap();
         let pending = c.pipeline.read(c.journal, c.offset, 512).unwrap();
         c.close(writer).unwrap();
         assert_eq!(c.pipeline.outstanding(), 1);
-        clock.store(200, Ordering::Release);
+        facts.clock.store(200, Ordering::Release);
         match c.reply(pending) {
             Err(PortalFileClientError::Remote(Errno::ESTALE)) => {}
             // Ring progress can retire the connection on the same liveness check.
@@ -207,6 +230,89 @@ fn revocation_ends_an_empty_journal_read_without_another_request() {
             other => panic!(
                 "pending read survived revocation or failed unexpectedly (rings={rings}): {other:?}"
             ),
+        }
+    }
+}
+
+#[test]
+fn upload_chunk_fits_the_message_the_writer_and_one_credit() {
+    assert_eq!(upload_chunk_bytes(512, 0), 489);
+    assert_eq!(upload_chunk_bytes(512, 490), 489);
+    assert_eq!(upload_chunk_bytes(65_536, 127), 127);
+    assert_eq!(upload_chunk_bytes(65_536, 0), 16_384);
+}
+
+#[test]
+fn interrupted_upload_retires_the_writer_and_releases_the_only_slot() {
+    for rings in [false, true] {
+        for cause in ["lock", "expiry", "disconnect", "replacement", "policy"] {
+            let (service, mut c, facts) = connect(rings, PortalFileLimits::defaults(1));
+            let begin = |c: &mut PortalFileClient, mut request: PortalRequest| {
+                request.transfer.generation = facts.generation.load(Ordering::Acquire);
+                let transfer = request.transfer.transfer;
+                assert!(matches!(
+                    c.request(request).unwrap(),
+                    PortalBrokerResponseDecision::Allowed(_)
+                ));
+                c.submit(PortalFileCandidate::PayloadBegin(PortalPayloadBegin {
+                    transfer,
+                    total_bytes: 65_536,
+                }))
+                .unwrap();
+                let (writer, iounit) = c.open_with_iounit(&[b"upload", b"0"], 1).unwrap();
+                assert_eq!(upload_chunk_bytes(c.pipeline.msize(), iounit), 16_384);
+                c.write(writer, 0, &[1; 16_384]).unwrap();
+                writer
+            };
+            let writer = begin(&mut c, request(1));
+            match cause {
+                "lock" => {
+                    facts.fence.block();
+                    facts.fence.unblock();
+                }
+                "expiry" => facts.clock.store(100, Ordering::Release),
+                "replacement" => facts.generation.store(2, Ordering::Release),
+                "policy" => facts.allowed.store(false, Ordering::Release),
+                "disconnect" => {}
+                _ => unreachable!(),
+            }
+            if cause != "disconnect" {
+                match c.write(writer, 16_384, b"x") {
+                    Err(PortalFileClientError::Remote(Errno::ESTALE)) => {}
+                    Err(PortalFileClientError::Transport(PipelineError::Io(
+                        std::io::ErrorKind::UnexpectedEof,
+                    ))) if rings && cause == "lock" => {}
+                    result => panic!("{cause} rings={rings}: {result:?}"),
+                }
+                if cause != "lock" {
+                    let state = if cause == "expiry" {
+                        PortalGrantState::Expired
+                    } else {
+                        PortalGrantState::Revoked
+                    };
+                    assert_eq!(
+                        c.event().unwrap(),
+                        PortalFileEvent::TransferOutcome(PortalTransferOutcome {
+                            transfer: PortalTransferId::from_raw(1),
+                            state,
+                        })
+                    );
+                }
+            }
+            drop(c);
+            facts.allowed.store(true, Ordering::Release);
+            let mut next = service
+                .connect(
+                    NamespaceId::from_raw(1),
+                    NamespaceId::from_raw(2),
+                    facts.fence.revision(),
+                )
+                .unwrap()
+                .into_client(Duration::from_secs(3))
+                .unwrap();
+            assert_eq!(next.epoch, 2);
+            assert_eq!(next.uses_local_ring(), rings);
+            begin(&mut next, request(2));
         }
     }
 }

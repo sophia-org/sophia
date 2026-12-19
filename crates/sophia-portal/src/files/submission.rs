@@ -287,7 +287,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         if grant.deadline_msec <= self.authority.now_msec() {
             return Err(Errno::ESTALE);
         }
-        if !self.current_source(id) {
+        if !self.request_current(id) {
             return Err(Errno::ESTALE);
         }
         if !self.permissions(grant.source_namespace, grant.target_namespace, grant.kind) {
