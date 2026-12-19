@@ -212,6 +212,10 @@ impl LiveMetadataShell {
         self.connected && !self.presentation_paused && self.transport.output_pending()
     }
 
+    pub(in crate::live_session) fn outcome_ack_pending(&self) -> bool {
+        self.connected && !self.presentation_paused && self.transport.outcome_ack_pending()
+    }
+
     pub(in crate::live_session) fn authentication_wait(&self, now: Instant) -> Duration {
         if self
             .authentication

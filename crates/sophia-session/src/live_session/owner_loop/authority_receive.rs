@@ -45,19 +45,18 @@
     // runtime exists. Records queued after a wire's last turn have
     // no descriptor and keep the short budget.
     let mut shell_wires = smallvec::SmallVec::<[rustix::event::PollFd<'_>; 64]>::new();
-    let mut shell_output_pending = false;
+    let active_components = shell_components.as_ref().filter(|_| runtime.is_some());
     let mut component_waits = None;
     if let Some(shell) = metadata_shell.as_ref() {
         shell.visit_poll_fds(|fd| shell_wires.push(fd));
-        shell_output_pending |= shell.output_pending();
         plan.cap(shell.authentication_wait(now), R::ShellAuthentication);
     }
-    if let Some(components) = shell_components.as_ref().filter(|_| runtime.is_some()) {
+    if let Some(components) = active_components {
         component_waits = Some(components.subscribe_wait(&mut shell_wires));
-        shell_output_pending |= components.output_pending();
         plan.cap(components.authentication_wait(now), R::ShellAuthentication);
     }
-    cap_shell_output_wait(&mut plan, shell_feedback_due, shell_output_pending);
+    cap_shell_output_wait(&mut plan, shell_feedback_due,
+        shell_output_pending(metadata_shell.as_ref(), active_components));
     let mut relay_waits = smallvec::SmallVec::<[_; sophia_factotum::launch::MAX_DELEGATIONS]>::new();
     authenticated_launches.visit_relay_waits(shell_wires.len(), |fd| shell_wires.push(fd), |wait| relay_waits.push(wait));
     shell_wires.extend(metadata_broker.as_ref().and_then(LiveMetadataBroker::exit_wait_fd));

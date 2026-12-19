@@ -711,11 +711,14 @@ impl ShellComponentConnections {
 
     /// Whether a connected wire holds records its next turn can move.
     pub fn output_pending(&self) -> bool {
-        self.connections.iter().any(|connection| {
-            matches!(
-                connection.attempt,
-                Some((_, ComponentConnectionPhase::Connected))
-            ) && connection.transport.output_pending()
+        self.connected_transports()
+            .any(ShellComponentTransport::output_pending)
+    }
+
+    pub(crate) fn connected_transports(&self) -> impl Iterator<Item = &ShellComponentTransport> {
+        self.connections.iter().filter_map(|c| match c.attempt {
+            Some((_, ComponentConnectionPhase::Connected)) => Some(&c.transport),
+            _ => None,
         })
     }
 

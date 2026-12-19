@@ -42,6 +42,11 @@ impl ShellSessionTransport {
         self.state.output_pending()
     }
 
+    /// See [`ShellComponentTransport::outcome_ack_pending`].
+    pub fn outcome_ack_pending(&self) -> bool {
+        self.state.outcome_ack_pending()
+    }
+
     /// Authentication deadlines belong to the same owner as wire readiness.
     pub fn authentication_wait(&self, now: std::time::Instant) -> std::time::Duration {
         self.state

@@ -39,6 +39,8 @@ pub(in crate::shell_transport) struct Journal {
     custody: Custody,
     bounds: JournalBounds,
     last_progress: Instant,
+    /// ACKs are cumulative, so the newest outcome covers earlier ones on this wire.
+    unacked_outcome: Option<u64>,
     revision: u16,
     /// Held future records and their total encoded byte sizes. Credited
     /// appends leave their record and byte capacity free; only
@@ -69,6 +71,7 @@ impl Journal {
             custody: Custody::new(epoch),
             bounds,
             last_progress: now,
+            unacked_outcome: None,
             revision: 8,
             held: [None; MAX_HELD_RECORDS],
             next_reservation: 1,
@@ -172,7 +175,14 @@ impl Journal {
         body: &[u8],
         credited: bool,
     ) -> Result<u64, Errno> {
-        Ok(self.prepare_append(kind, body, credited)?.commit())
+        let sequence = self.prepare_append(kind, body, credited)?.commit();
+        if matches!(
+            kind,
+            ShellFileKind::CandidateOutcome | ShellFileKind::FrameOutcome
+        ) {
+            self.unacked_outcome = Some(sequence);
+        }
+        Ok(sequence)
     }
 
     /// Finish every fallible journal check before the owner reserves a resource
@@ -322,8 +332,15 @@ impl Journal {
     ) -> Result<(), Errno> {
         if self.custody.ack(ack.connection_epoch, ack.sequence)? {
             self.last_progress = now;
+            if self.unacked_outcome.is_some_and(|seq| ack.sequence >= seq) {
+                self.unacked_outcome = None;
+            }
         }
         Ok(())
+    }
+
+    pub(in crate::shell_transport) fn outcome_ack_pending(&self) -> bool {
+        self.unacked_outcome.is_some()
     }
 
     /// The last acknowledgement advance, or the journal's creation.

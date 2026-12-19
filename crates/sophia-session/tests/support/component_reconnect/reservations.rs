@@ -288,6 +288,74 @@ fn assert_no_activation(h: &mut Harness) {
 fn hotplug_debounce_reports_the_last_flip_without_starting_another() {
     use crate::live_session::{LiveOutputTopologyPhase, LiveOutputTopologyQuarantine};
 
+    let phase = LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug);
+    drain_last_flip(ComponentPresentation::for_turn(true, phase, false, false));
+}
+
+#[test]
+fn shutdown_reports_the_last_flip_without_starting_another() {
+    let phase = crate::live_session::LiveOutputTopologyPhase::Stable;
+    drain_last_flip(ComponentPresentation::for_turn(true, phase, false, true));
+}
+
+fn shell_snapshot(
+    h: &Harness,
+    at_visit: u64,
+    before_deadline: bool,
+) -> crate::session_shutdown::SessionQuiescenceSnapshot {
+    let mut snapshot = crate::session_shutdown::SessionQuiescenceSnapshot::default();
+    let outstanding = crate::live_session::account_shell_feedback(
+        &mut snapshot,
+        Some(at_visit),
+        Some(h.backend.runtime()),
+        None,
+        Some(&h.owner),
+        before_deadline,
+    );
+    assert_eq!(outstanding, h.owner.outcome_ack_pending());
+    snapshot
+}
+
+#[test]
+fn shutdown_counts_a_queued_receipt_only_while_the_role_can_publish_it() {
+    let mut h = Harness::new();
+    let (key, mut peer, _pixels) = h.connect(0);
+    h.candidate(key, &mut peer, 1);
+    h.backend.simulate_submit(output().id);
+    h.backend.simulate_completion(output().id);
+    let at_visit = h.backend.runtime().shell_retirement_serial();
+    assert_eq!(
+        shell_snapshot(&h, at_visit, false).pending_coordinator_work,
+        0
+    );
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("panel")
+            };
+            assert!(bar.observe_presentation(t, h.backend.runtime()).unwrap());
+        })
+        .unwrap();
+    assert_eq!(
+        shell_snapshot(&h, at_visit, false).pending_coordinator_work,
+        1
+    );
+    h.owner.request_shutdown().unwrap();
+    assert_eq!(
+        shell_snapshot(&h, at_visit, true).pending_coordinator_work,
+        0
+    );
+}
+
+fn drain_last_flip(presentation: ComponentPresentation) {
+    use crate::session_shutdown::{
+        SessionQuiescence,
+        SessionQuiescenceDecision::{Complete, Pending, TimedOut},
+    };
+
+    let now = Instant::now();
+    let mut drain = SessionQuiescence::new("test", now, Duration::from_secs(2));
+    drain.mark_frontend_authority_drained();
     let mut h = Harness::new();
     let (key, mut peer, pixels) = h.connect(0);
     h.candidate(key, &mut peer, 1);
@@ -297,21 +365,43 @@ fn hotplug_debounce_reports_the_last_flip_without_starting_another() {
             wire::pending_candidate_on(t, &mut peer, 2, OUTPUT, 1, RESOURCE);
         })
         .unwrap();
-    let phase = LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug);
-    let presentation = ComponentPresentation::for_topology(true, phase, false);
     h.service_in(&[output()], presentation);
     assert!(h.owner.work_area_bands().is_empty());
+    let at_visit = h.backend.runtime().shell_retirement_serial();
     h.backend.simulate_completion(output().id);
-    for _ in 0..2 {
+    let after = h.backend.runtime().shell_retirement_serial();
+    assert_eq!(after, at_visit.wrapping_add(1));
+    let late = shell_snapshot(&h, at_visit, false);
+    assert_eq!(drain.decision(now, late), Pending);
+    assert_eq!(drain.decision(drain.deadline, late), TimedOut);
+    h.service_in(&[output()], presentation);
+    assert_eq!(h.owner.work_area_bands().len(), 1);
+    if h.owner.output_pending() {
         h.service_in(&[output()], presentation);
     }
+    assert!(!h.owner.output_pending());
+    assert!(h.owner.outcome_ack_pending());
+    assert_eq!(
+        drain.decision(now, shell_snapshot(&h, after, true)),
+        Pending
+    );
+    assert_eq!(
+        drain.decision(drain.deadline, shell_snapshot(&h, after, false)),
+        Complete
+    );
+    assert_eq!(h.backend.runtime().shell_retirement_serial(), after);
     h.owner
         .with_service(key, |_, t| {
             wire::outcome(t, &mut peer, 1, 2);
             assert_eq!(t.next_content_submission(), Some((OUTPUT, 2)));
         })
         .expect("the old grant must still be able to report its last flip");
-    assert_eq!(h.owner.work_area_bands().len(), 1);
+    peer.poll_io().unwrap();
+    h.service_in(&[output()], presentation);
+    assert_eq!(
+        drain.decision(now, shell_snapshot(&h, after, true)),
+        Complete
+    );
     drop(pixels);
     h.owner.set_presentation_available(false).unwrap();
     h.owner

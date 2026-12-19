@@ -2,6 +2,37 @@ fn shell_feedback_after_visit(at_visit: Option<u64>, before_wait: Option<u64>) -
     matches!((at_visit, before_wait), (Some(a), Some(b)) if a != b)
 }
 
+fn shell_output_pending(
+    shell: Option<&LiveMetadataShell>,
+    components: Option<&metadata_shell::component_session::ShellComponentSession>,
+) -> bool {
+    shell.is_some_and(|s| s.output_pending()) || components.is_some_and(|c| c.output_pending())
+}
+
+/// Return whether a live reader still owes an ACK, even at the cutoff.
+fn account_shell_feedback(
+    snapshot: &mut SessionQuiescenceSnapshot,
+    at_visit: Option<u64>,
+    runtime: Option<&LiveProductionVisualRuntime>,
+    shell: Option<&LiveMetadataShell>,
+    components: Option<&metadata_shell::component_session::ShellComponentSession>,
+    before_deadline: bool,
+) -> bool {
+    let components = components.filter(|_| runtime.is_some());
+    // Give a reader the rest of this drain to collect its outcome. A missing
+    // ACK alone must never fail shutdown or extend the deadline.
+    let awaiting_ack = shell.is_some_and(|s| s.outcome_ack_pending())
+        || components.is_some_and(|c| c.outcome_ack_pending());
+    // A late flip can leave the shell one visit behind even after KMS is idle.
+    if shell_feedback_after_visit(at_visit, runtime.map(|r| r.shell_retirement_serial()))
+        || shell_output_pending(shell, components)
+        || (before_deadline && awaiting_ack)
+    {
+        snapshot.pending_coordinator_work = snapshot.pending_coordinator_work.saturating_add(1);
+    }
+    awaiting_ack
+}
+
 fn cap_shell_output_wait(plan: &mut owner_wake::WaitPlan, retired: bool, queued: bool) {
     use owner_wake::WaitReason::ShellOutput;
     // New feedback gets one immediate visit. A blocked publication still

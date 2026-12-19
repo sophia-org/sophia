@@ -21,6 +21,39 @@ fn ack(sequence: u64) -> ShellFileAck {
 }
 
 #[test]
+fn only_an_ack_covering_the_latest_outcome_ends_the_shutdown_wait() {
+    let now = Instant::now();
+    for kind in [ShellFileKind::CandidateOutcome, ShellFileKind::FrameOutcome] {
+        let mut journal = Journal::new(1, BOUNDS, now);
+        if kind == ShellFileKind::FrameOutcome {
+            journal.enable_frame_revision();
+        }
+        let other = ShellFileKind::Submitted;
+        journal.append(other, &body(16), true).unwrap();
+        assert!(!journal.outcome_ack_pending());
+        let first = journal.append(kind, &[], true).unwrap();
+        let last = journal.append(kind, &[], true).unwrap();
+        let later = journal.append(other, &body(16), true).unwrap();
+        journal.ack(ack(first), now).unwrap();
+        let wrong_epoch = ShellFileAck {
+            connection_epoch: 2,
+            ..ack(last)
+        };
+        assert_eq!(journal.ack(wrong_epoch, now), Err(Errno::ESTALE));
+        assert!(journal.outcome_ack_pending());
+        journal.ack(ack(last), now).unwrap();
+        assert!(!journal.outcome_ack_pending());
+        assert_eq!(journal.records(), 1);
+        journal.append(kind, &[], true).unwrap();
+        let through = journal.append(other, &body(16), true).unwrap();
+        journal.ack(ack(later), now).unwrap();
+        assert!(journal.outcome_ack_pending());
+        journal.ack(ack(through), now).unwrap();
+        assert!(!journal.outcome_ack_pending());
+    }
+}
+
+#[test]
 fn held_close_survives_credited_record_and_byte_exhaustion() {
     use sophia_protocol::shell_files::{ShellChannelClosed, ShellChannelClosedReason};
     let closed = ShellChannelClosed {

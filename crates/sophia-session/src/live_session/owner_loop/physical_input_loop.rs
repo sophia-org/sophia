@@ -382,10 +382,11 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 .map(|execution| execution.phase),
             wm_session.as_ref().is_some_and(LiveWmSession::startup_output_topology_pending),
         );
-        let component_presentation = component_service::ComponentPresentation::for_topology(
+        let component_presentation = component_service::ComponentPresentation::for_turn(
             shell_presentation_available,
             output_topology_owner.phase,
             session_lock.cover_epoch().is_some(),
+            session_quiescence.is_some() || runtime_deadline_key_drain.is_draining(),
         );
         if let Some(wm) = wm_session.as_mut()
             && let Some(runtime) = runtime.as_mut()
@@ -732,7 +733,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 ),
                 _ => false,
             };
-            let snapshot = SessionQuiescenceSnapshot {
+            let mut snapshot = SessionQuiescenceSnapshot {
                 pending_authority_batches: pending_authority_batches
                     .len()
                     .saturating_add(usize::from(initial_authority_batch.is_some())),
@@ -751,11 +752,15 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 cpu_update_pending: !cpu_visual_progress.is_settled(),
                 native_work_pending,
             };
+            let outcome_ack_pending = account_shell_feedback(
+                &mut snapshot, shell_retirement_at_visit, runtime.as_ref(),
+                metadata_shell.as_ref(), shell_components.as_ref(), now < quiescence.deadline,
+            );
             match quiescence.decision(now, snapshot) {
                 SessionQuiescenceDecision::Pending => {}
                 SessionQuiescenceDecision::Complete => {
                     crate::session_println!(
-                        "sophia_live_session_quiescence schema=3 status=complete reason={} elapsed_msec={} authority_pending=0 coordinator_pending=0 pending_control_count=0 cpu_pending=0 native_pending=false pending_transaction=none pending_surface=none pending_handle=none pending_generation=none pending_target_checksum=none",
+                        "sophia_live_session_quiescence schema=3 status=complete reason={} elapsed_msec={} authority_pending=0 coordinator_pending=0 pending_control_count=0 cpu_pending=0 native_pending=false pending_transaction=none pending_surface=none pending_handle=none pending_generation=none pending_target_checksum=none outcome_ack_pending={outcome_ack_pending}",
                         quiescence.reason,
                         quiescence.elapsed(now).as_millis(),
                     );

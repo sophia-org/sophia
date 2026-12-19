@@ -799,6 +799,15 @@ impl ShellComponentSession {
         self.available && !self.stopping && self.processes.output_pending()
     }
 
+    pub(crate) fn outcome_ack_pending(&self) -> bool {
+        self.available
+            && !self.stopping
+            && self
+                .connections()
+                .connected_transports()
+                .any(|t| t.outcome_ack_pending())
+    }
+
     pub fn authentication_wait(&self, now: std::time::Instant) -> std::time::Duration {
         // Pausing cancels authority but still owns pending spawn/reap work.
         self.processes.authentication_wait(now)

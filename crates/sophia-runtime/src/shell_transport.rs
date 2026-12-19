@@ -575,6 +575,17 @@ impl ShellComponentTransport {
             && self.output.records() != 0
     }
 
+    /// A live peer can still acknowledge a journaled candidate or frame outcome.
+    /// Only shutdown waits for this. An ACK releases transport custody.
+    pub fn outcome_ack_pending(&self) -> bool {
+        !self.peer_closed
+            && !self.output_blocked
+            && self
+                .wire
+                .as_ref()
+                .is_some_and(|w| w.export().journal().outcome_ack_pending())
+    }
+
     /// Moves queued records into the journal, or publishes queued objects, in
     /// FIFO order. `Ok(false)` when the journal is full and records remain
     /// queued, still owned and charged.

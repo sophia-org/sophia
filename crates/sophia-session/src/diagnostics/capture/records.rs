@@ -586,8 +586,11 @@ pub fn reduced_record(line: &str) -> Option<String> {
             && key == "status"
             && matches!(value, "clean" | "compatibility_refusals");
         let quiescence_status = name == "sophia_live_session_quiescence"
-            && key == "status"
-            && matches!(value, "frontend_drained" | "timed_out");
+            && matches!(
+                (key, value),
+                ("status", "frontend_drained" | "timed_out")
+                    | ("outcome_ack_pending", "true" | "false")
+            );
         let quiescence_reason = name == "sophia_live_session_quiescence"
             && key == "reason"
             && matches!(

@@ -21,15 +21,16 @@ pub(super) enum ComponentPresentation {
 }
 
 impl ComponentPresentation {
-    pub(super) fn for_topology(
+    pub(super) fn for_turn(
         available: bool,
         phase: LiveOutputTopologyPhase,
         covered: bool,
+        shutting_down: bool,
     ) -> Self {
         if !available {
             Self::Unavailable
-        } else if phase
-            == LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug)
+        } else if shutting_down
+            || phase == LiveOutputTopologyPhase::Quarantined(LiveOutputTopologyQuarantine::Hotplug)
         {
             Self::Draining
         } else if covered {
@@ -74,7 +75,7 @@ pub(super) fn service_components(
     exit: &PassEnd,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let available = presentation != ComponentPresentation::Unavailable;
-    // The old heads still owe feedback during hotplug debounce. Start no new frames.
+    // Hotplug and shutdown can still owe feedback on already submitted frames.
     let draining = presentation == ComponentPresentation::Draining;
     if !available {
         catalog.cancel_open_request();
