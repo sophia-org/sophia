@@ -117,6 +117,18 @@ impl PortalFileClient {
         Ok(self)
     }
     pub fn over(stream: UnixStream, epoch: u64, budget: Duration) -> Result<Self> {
+        let mut client = Self::attach(stream, epoch, budget)?;
+        client.submit(PortalFileCandidate::Negotiate(PortalNegotiate {
+            minimum_revision: 1,
+            maximum_revision: 1,
+        }))?;
+        if !matches!(client.event()?, PortalFileEvent::Negotiated) {
+            return Err(Protocol("negotiation refused"));
+        }
+        Ok(client)
+    }
+
+    fn attach(stream: UnixStream, epoch: u64, budget: Duration) -> Result<Self> {
         let deadline = Instant::now()
             .checked_add(budget)
             .ok_or(Protocol("deadline overflow"))?;
@@ -158,13 +170,6 @@ impl PortalFileClient {
         client.broker_generation = limits_record.broker_generation;
         client.close(limits)?;
         client.journal = client.open(&[b"events"], 0)?;
-        client.submit(PortalFileCandidate::Negotiate(PortalNegotiate {
-            minimum_revision: 1,
-            maximum_revision: 1,
-        }))?;
-        if !matches!(client.event()?, PortalFileEvent::Negotiated) {
-            return Err(Protocol("negotiation refused"));
-        }
         Ok(client)
     }
 
@@ -334,7 +339,10 @@ impl PortalFileClient {
         })
         .map_err(|_| Protocol("ack encoding"))?;
         self.write(ack, 0, &bytes)?;
-        self.close(ack)?;
+        // The final refusal ACK retires the connection, including the ack fid.
+        if !matches!(self.pending.back(), Some(PortalFileEvent::Refused)) {
+            self.close(ack)?;
+        }
         self.pending.pop_front().ok_or(Protocol("missing event"))
     }
 }

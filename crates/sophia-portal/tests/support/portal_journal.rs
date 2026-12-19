@@ -235,6 +235,26 @@ fn revocation_ends_an_empty_journal_read_without_another_request() {
 }
 
 #[test]
+fn final_ack_preserves_explicit_refusal_before_transport_selection() {
+    for offer_rings in [false, true] {
+        let (service, first, _) = connect(offer_rings, PortalFileLimits::defaults(1));
+        drop(first);
+        let connection = service
+            .connect(NamespaceId::from_raw(1), NamespaceId::from_raw(2), 1)
+            .unwrap();
+        let mut c =
+            PortalFileClient::attach(connection.stream, connection.epoch, Duration::from_secs(2))
+                .unwrap();
+        c.submit(PortalFileCandidate::Negotiate(PortalNegotiate {
+            minimum_revision: 2,
+            maximum_revision: 2,
+        }))
+        .unwrap();
+        assert_eq!(c.event().unwrap(), PortalFileEvent::Refused);
+    }
+}
+
+#[test]
 fn upload_chunk_fits_the_message_the_writer_and_one_credit() {
     assert_eq!(upload_chunk_bytes(512, 0), 489);
     assert_eq!(upload_chunk_bytes(512, 490), 489);
