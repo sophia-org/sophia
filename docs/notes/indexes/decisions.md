@@ -49,6 +49,7 @@ code, and accepting a design does not qualify a release.
 | [Broker and portal file roles](../decisions/xa78u03g-keep-broker-and-portal-file-authority-and-custody-separate.md) | Accepted 2026-09-28 | Separate exports enforce distinct disclosure, admission and transfer obligations. |
 | [Portal transfer authority](../decisions/bdxxcof6-unify-portal-transfer-authority-across-protocol-adapters.md) | Accepted | Protocol adapters share the transfer authority. |
 | [X portal requester](../decisions/88uev9ix-admit-the-in-process-x-portal-requester-by-session-channel-custody.md) | Superseded | The shared transfer decision generalizes the X-only registration. |
+| [Larger clipboard transfers](../decisions/7guxpmjw-negotiate-larger-clipboard-transfers-before-collecting-bytes.md) | Proposed | Require both adapters to support bounded delivery before collecting a larger paste. |
 | [Synthetic input provenance](../decisions/htm85gg0-admission-ingress-and-provenance-for-synthetic-input.md) | Accepted | The private authority and XTEST adapter preserve attribution and cleanup. |
 | [Input for 9P applications](../decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md) | Accepted | The proposed application frontend routes injected events through synthetic ingress. |
 | [Grab ownership](../decisions/mbvdvhk5-separate-grab-ownership-from-presentation-evidence.md) | Accepted 2026-09-07 | Presentation evidence and application grab ordering have distinct owners. |

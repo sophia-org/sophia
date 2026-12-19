@@ -220,15 +220,58 @@ data. No installed desktop was involved. Controls changed the last
 byte and admitted an otherwise unoffered type. Logs and hashes are
 in `~/.local/state/t331/t359-sdk-lperkmIF/`.
 
-Next, negotiate streaming. Both requesters already distinguish an
-explicit revision 2 refusal from a denial at 65,537 bytes under v1.
-Keep those controls against a v1 host. The [requester contract](../../sophia-portal-files.md#requests-grants-and-payload-custody)
-caps the whole upload, and the [recipient contract](../../portal-client-files.md)
-caps the whole object. Smaller writes alone cannot lift either cap.
-Define how each peer advertises its limit and how much data may be
-outstanding. Test cancellation on lock, expiry, disconnect and owner
-replacement before exposing a larger object. Preserve the previous
-value on failure. Keep the installed and device-free checks separate.
+In `bf9b62536` the private requester waits for each write reply and
+sends at most 16 KiB per range, subject to msize and iounit. The
+owner rechecks pair policy throughout custody. Removing that check
+let the next byte through after withdrawal and let queued work reach
+the executor. The [wire tests](../../../crates/sophia-portal/tests/support/portal_journal.rs)
+interrupt a partial upload on lock, expiry, disconnect, replacement
+and policy withdrawal. A new connection recovers the slot on both
+transports. In `8dd129d9a` the requester stops after acknowledging
+`Refused`. The old extra clunk could hide the refusal behind a
+broken pipe when the owner offered rings.
+
+The [revision 2 proposal](../decisions/7guxpmjw-negotiate-larger-clipboard-transfers-before-collecting-bytes.md)
+has a private requester trial on the local branch
+`t359/clipboard-stream-trial`, commit `5916c770e`. A test
+registration supplies both capabilities and an executor. The
+second MIME type arrived intact at 65,537 bytes and 1 MiB over
+sockets and rings. The owner denied 1 MiB plus one byte. See
+`~/.local/state/t331/t359-stream-Ib3ERJGY/`. The
+[v1 upload](../../sophia-portal-files.md#requests-grants-and-payload-custody)
+and [recipient object](../../portal-client-files.md) still stop at
+65,536 bytes on master.
+
+The same local trial reached `177792894` on December 18. Both
+adapters must opt in. Coordinators sharing one execution fence can
+hold eight grants for revision 2. A ninth request failed before
+collection and succeeded after the last reader released a slot.
+The trial counts a full object even for short pastes.
+
+In `79aba93b2` a confined client opened `clipboard-v2` through
+Session launch authentication and read a 1 MiB binary object from
+`transfer-v2`. The v1 name stayed absent. Closing the profile made
+the data fid stale. Separate binding tests covered failed replacement,
+queued delivery and reopening. The test supplies policy, source
+bytes and registration. Session has no default larger profile.
+An idle reader initially kept its object past the read deadline.
+In `177792894` the connection's ordinary poll reclaimed the object
+while the same reader stayed open.
+
+The X tests in `008635797` used the ordinary INCR threshold for
+CLIPBOARD and PRIMARY in both recipient byte orders. A single stored
+property holds at most 256 KiB. Refusing an oversized append ends
+the transfer before a later notification can publish a prefix.
+Source INCR carried 1 MiB. Four unread pastes filled the 4 MiB X
+delivery budget. The next paste left the previous property intact
+and a fresh paste succeeded after expiry.
+
+Both pinned v1 requesters passed against this owner. Next, specify
+the revision 2 fixtures and test independent C and Rust peers in
+both roles, including fallback and refusal against v1. Account for
+temporary copies and retention across registrations. Combine the
+eight-slot pressure test with concurrent idle clients before enabling
+a larger object. Keep installed and device-free evidence separate.
 
 ### t360
 
