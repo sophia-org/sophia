@@ -22,6 +22,12 @@ without impersonating a bar, launcher or dock. Reuse allocation, presentation,
 input, reservation and retirement owners. Raising MAX_SHELL_COMPONENTS alone
 or exposing arbitrary z-order/focus is not the solution.
 
+The [edge provider trial](../../sophia-shell-files.md#edge-provider-trial-t109)
+uses the persistent allocation path. Its
+[configuration](../../configuration.md#independent-shell-components) selects
+the extra role explicitly. The trial leaves the three-component baseline
+and secure UI grants unchanged.
+
 Exit: capability/grant model and version/config migration; provider multiplicity,
 quota sharing and placement arbitration; a minimal non-catalog provider beside
 current clients; denied/foreign grant, reservation conflict, stale focus,

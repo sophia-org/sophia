@@ -919,7 +919,7 @@ commit. The `panel` setting bounds the client's reservation; a component
 `reservation` node is refused. Content and discrete input remain separate
 explicit grants (`content #true` and `content-input #true`); any GPU permission
 must be declared on the component. Descriptor authority is exclusive with the
-bar, dock and native-launcher component inventory, as it was with the old
+bar, dock, edge and native-launcher component inventory, as it was with the old
 single-shell selection. It requires a normal session with a Sophia WM.
 Legacy shell command-line selections cannot override this component.
 
@@ -951,6 +951,25 @@ known catalog. Launcher-only selection has no panel reservation. GPU permission
 is per component; the global `gpu "direct"` mode is refused here. Legacy shell
 selection arguments are refused;
 ambient `SOPHIA_SHELL_CONFIG` is not inherited by explicitly selected components.
+
+The optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109)
+uses CPU images and discrete input. Enable `content` and `content-input`
+and add one component to `session`. For example,
+
+```kdl
+shell-component "strip" "edge" {
+    executable "/absolute/path/to/edge-client"
+    gpu "denied"
+    reservation "right" 32
+}
+```
+
+The second reservation argument limits thickness to 1–512 logical pixels.
+When a dock or edge provider is selected, every persistent component needs
+an explicit reservation on a distinct edge. An edge provider needs no
+application catalog. Selecting all four components reduces the maximum
+resource size of the other three to 3 MiB per resource. Check each client's
+limits before changing the configuration. Older hosts refuse the new role.
 
 If Session cannot admit a render device at startup, it skips components
 that request direct GPU access. If Session skips the bar, it leaves frame
