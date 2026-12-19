@@ -161,9 +161,9 @@ fn clipboard_v2_only_changes_the_advertised_limit() {
     let original = parse_groups(&pair).unwrap();
     let larger = parse_groups(&["--clipboard-v2", pair[0], pair[1]]).unwrap();
     assert!(!original.clipboard_v2 && larger.clipboard_v2);
-    assert_eq!(larger.clipboard_rules, original.clipboard_rules);
+    assert_eq!(larger.portal_rules, original.portal_rules);
     let alone = parse_groups(&["--clipboard-v2"]).unwrap();
-    assert!(alone.clipboard_rules.is_empty());
+    assert!(alone.portal_rules.is_empty());
     assert_eq!(
         alone.capabilities(
             socket_directories::ClientGroup::Shared,
@@ -178,7 +178,8 @@ fn clipboard_v2_only_changes_the_advertised_limit() {
 #[test]
 fn clipboard_rules_are_explicit_directional_and_bounded() {
     use socket_directories::ClientGroup::{Confined, Shared};
-    assert!(parse_groups(&[]).unwrap().clipboard_rules.is_empty());
+    use sophia_protocol::PortalTransferKind::Clipboard;
+    assert!(parse_groups(&[]).unwrap().portal_rules.is_empty());
     let groups = parse_groups(&[
         "--confined-group=7",
         "--confined-group=3",
@@ -189,11 +190,11 @@ fn clipboard_rules_are_explicit_directional_and_bounded() {
     .unwrap();
     // Argument order; the reverse of a pair is its own rule.
     assert_eq!(
-        groups.clipboard_rules,
+        groups.portal_rules,
         [
-            (Confined(7), Shared),
-            (Shared, Confined(7)),
-            (Confined(3), Confined(7))
+            (Clipboard, Confined(7), Shared),
+            (Clipboard, Shared, Confined(7)),
+            (Clipboard, Confined(3), Confined(7))
         ]
     );
     let refused: &[&[&str]] = &[
@@ -236,7 +237,7 @@ fn clipboard_rules_are_explicit_directional_and_bounded() {
     assert_eq!(
         x_groups::XGroups::parse(&args)
             .unwrap()
-            .clipboard_rules
+            .portal_rules
             .len(),
         16
     );
@@ -288,6 +289,53 @@ fn clipboard_rules_only_add_clipboard_capability_in_their_direction() {
 }
 
 #[test]
+fn xdnd_requires_its_own_directional_group_rule() {
+    use socket_directories::ClientGroup::{Confined, Shared};
+    use sophia_protocol::NamespacePortalCapability::{Clipboard, DragAndDrop};
+
+    let none = NamespaceCapabilities::NONE;
+    let groups = parse_groups(&[
+        "--xdnd-rule=shared:confined-7",
+        "--clipboard-rule=confined-7:shared",
+        "--clipboard-v2",
+        "--confined-group=7",
+    ])
+    .unwrap();
+    assert_eq!(
+        groups.capabilities(Shared, none),
+        none.with_publish(DragAndDrop).with_request(Clipboard)
+    );
+    assert_eq!(
+        groups.capabilities(Confined(7), none),
+        none.with_request(DragAndDrop).with_publish(Clipboard)
+    );
+    assert_eq!(groups.capabilities(Confined(2), none), none);
+    for rule in [
+        "--xdnd-rule",
+        "--xdnd-rule=",
+        "--xdnd-rule=shared:shared",
+        "--xdnd-rule=shared:confined-2",
+        "--xdnd-rule=confined-7:shared:shared",
+        "--xdnd-rule=shared:confined-7",
+    ] {
+        assert!(
+            parse_groups(&["--confined-group=7", "--xdnd-rule=shared:confined-7", rule]).is_err(),
+            "{rule}"
+        );
+    }
+    let mut args = Vec::new();
+    for id in 1..=8 {
+        args.push(format!("--confined-group={id}"));
+        args.push(format!("--xdnd-rule=confined-{id}:shared"));
+        args.push(format!("--xdnd-rule=shared:confined-{id}"));
+    }
+    args.push("--clipboard-rule=confined-1:confined-2".into());
+    assert!(x_groups::XGroups::parse(&args).is_ok());
+    args.push("--xdnd-rule=confined-1:confined-2".into());
+    assert!(x_groups::XGroups::parse(&args).is_err());
+}
+
+#[test]
 fn xtest_selection_is_unchanged_by_the_shared_selector() {
     use socket_directories::ClientGroup::{Confined, Shared};
     assert_eq!(
@@ -315,7 +363,8 @@ fn xtest_selection_is_unchanged_by_the_shared_selector() {
 }
 
 #[test]
-fn clipboard_pair_policy_does_not_compose_rules_or_allow_reverse_flow() {
+fn selection_policy_matches_the_exact_kind_and_direction_without_transitivity() {
+    use sophia_protocol::PortalTransferKind::{Clipboard, DragAndDrop, FileHandoff};
     use sophia_x_authority::XClipboardPortalPolicy;
     let mut registry = NamespaceRegistry::new(1).unwrap();
     let a = registry
@@ -327,7 +376,7 @@ fn clipboard_pair_policy_does_not_compose_rules_or_allow_reverse_flow() {
     let c = registry
         .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::ALL)
         .id;
-    let policy = x_frontend::portal::LiveClipboardPolicy {
+    let policy = x_frontend::portal::LiveSelectionPolicy {
         #[cfg(all(
             feature = "portal-transport",
             target_os = "linux",
@@ -336,26 +385,26 @@ fn clipboard_pair_policy_does_not_compose_rules_or_allow_reverse_flow() {
         ))]
         rings: Default::default(),
         registry: Arc::new(Mutex::new(registry)),
-        pairs: vec![(a, b), (b, c)],
+        rules: vec![(Clipboard, a, b), (Clipboard, b, c), (DragAndDrop, b, a), (DragAndDrop, c, b)],
     };
-    let request = |source, target| sophia_protocol::PortalRequest {
+    let request = |kind, source, target| sophia_protocol::PortalRequest {
         transfer: sophia_protocol::PortalTransfer {
             transfer: sophia_protocol::PortalTransferId::from_raw(1),
             source_namespace: source,
             target_namespace: target,
-            kind: sophia_protocol::PortalTransferKind::Clipboard,
-            mime_type: Some("UTF8_STRING".into()),
+            kind,
+            mime_type: Some("text/plain".into()),
             byte_size: 0,
             decision: sophia_protocol::PortalDecision::Pending,
             generation: 1,
         },
         deadline_msec: 1000,
     };
-    assert!(policy.allow(&request(a, b)));
-    assert!(policy.allow(&request(b, c)));
-    assert!(
-        !policy.allow(&request(a, c)),
-        "A-to-B and B-to-C cannot authorize A-to-C"
-    );
-    assert!(!policy.allow(&request(b, a)), "pair rules are directional");
+    for (kind, first, last) in [(Clipboard, a, c), (DragAndDrop, c, a)] {
+        assert!(policy.allow(&request(kind, first, b)));
+        assert!(policy.allow(&request(kind, b, last)));
+        assert!(!policy.allow(&request(kind, first, last)), "no transitive rule");
+        assert!(!policy.allow(&request(kind, b, first)), "wrong direction");
+        assert!(!policy.allow(&request(FileHandoff, first, b)), "wrong kind");
+    }
 }

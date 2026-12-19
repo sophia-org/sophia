@@ -294,17 +294,17 @@ pub(crate) fn run_persistent_xterm_session(
             socket_directories::ClientGroup::Shared => sophia_protocol::AuthorityListenerId::PRIMARY,
             socket_directories::ClientGroup::Confined(id) => sophia_protocol::AuthorityListenerId(id),
         };
-        x_namespaces.get(&listener).copied().ok_or("clipboard rule names an unavailable namespace")
+        x_namespaces.get(&listener).copied().ok_or("X portal rule names an unavailable namespace")
     };
-    let pairs = config.x_groups.clipboard_rules.iter().map(|&(source, target)| {
-        Ok((group_namespace(source)?, group_namespace(target)?))
+    let rules = config.x_groups.portal_rules.iter().map(|&(kind, source, target)| {
+        Ok((kind, group_namespace(source)?, group_namespace(target)?))
     }).collect::<Result<Vec<_>, &str>>()?;
     frontend_config = frontend_config.with_clipboard_streaming_trial(config.x_groups.clipboard_v2);
     frontend_config = frontend_config.with_clipboard_portal(sophia_x_authority::XClipboardPortal {
         broker_generation: session_generation,
-        policy: Arc::new(x_frontend::portal::LiveClipboardPolicy {
+        policy: Arc::new(x_frontend::portal::LiveSelectionPolicy {
             registry: namespace_registry.clone(),
-            pairs,
+            rules,
             #[cfg(all(feature = "portal-transport", target_os = "linux", target_pointer_width = "64", target_has_atomic = "64"))]
             rings: authenticated_launches.portal_rings(),
         }),

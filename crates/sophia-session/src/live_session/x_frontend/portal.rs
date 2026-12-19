@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) struct LiveClipboardPolicy {
+pub(crate) struct LiveSelectionPolicy {
     #[cfg(all(
         feature = "portal-transport",
         target_os = "linux",
@@ -9,9 +9,9 @@ pub(crate) struct LiveClipboardPolicy {
     ))]
     pub rings: sophia_runtime::local_transport::Pool,
     pub registry: Arc<Mutex<NamespaceRegistry>>,
-    pub pairs: Vec<(NamespaceId, NamespaceId)>,
+    pub rules: Vec<(sophia_protocol::PortalTransferKind, NamespaceId, NamespaceId)>,
 }
-impl sophia_x_authority::XClipboardPortalPolicy for LiveClipboardPolicy {
+impl sophia_x_authority::XClipboardPortalPolicy for LiveSelectionPolicy {
     #[cfg(all(
         feature = "portal-transport",
         target_os = "linux",
@@ -26,9 +26,10 @@ impl sophia_x_authority::XClipboardPortalPolicy for LiveClipboardPolicy {
     }
     fn allow(&self, request: &sophia_protocol::PortalRequest) -> bool {
         let transfer = &request.transfer;
-        transfer.kind == sophia_protocol::PortalTransferKind::Clipboard
-            && self
-                .pairs
-                .contains(&(transfer.source_namespace, transfer.target_namespace))
+        self.rules.contains(&(
+            transfer.kind,
+            transfer.source_namespace,
+            transfer.target_namespace,
+        ))
     }
 }
