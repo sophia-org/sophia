@@ -406,7 +406,7 @@ fn serve(
                 .checked_add(1)
                 .ok_or("proof permit identity exhausted")?;
             transport
-                .grant_content_demand(transaction, output, permits_sent, now)
+                .grant_content_demand(transaction, output, permits_sent, elapsed_msec(started))
                 .map_err(|error| {
                     format!(
                         "grant frame permit {permits_sent} for demand {}: {error}",
@@ -414,6 +414,7 @@ fn serve(
                     )
                 })?;
         }
+        let now = elapsed_msec(started);
         let serviced_before = intake.serviced;
         intake
             .visit(permits_sent, || {

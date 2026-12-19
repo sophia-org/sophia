@@ -405,7 +405,14 @@ impl LiveContentSession {
             self.next_permit_id = permit
                 .checked_add(1)
                 .ok_or("shell content permit identity exhausted")?;
-            transport.grant_content_demand(demand_transaction, demand.output, permit, now)?;
+            // Output publication and allocation work can span a full permit
+            // lifetime. Date each grant when we take that demand.
+            transport.grant_content_demand(
+                demand_transaction,
+                demand.output,
+                permit,
+                self.now_msec(),
+            )?;
         }
         let contexts = content_outputs
             .iter()
@@ -417,6 +424,8 @@ impl LiveContentSession {
             })
             .collect::<Vec<_>>();
         self.stage = ContentServiceStage::Candidates;
+        // Expire and submit against one snapshot, at least as recent as every grant.
+        let now = self.now_msec();
         if let Some(catalog) = catalog {
             transport.service_catalog_candidates(&contexts, catalog, now)?;
         } else {

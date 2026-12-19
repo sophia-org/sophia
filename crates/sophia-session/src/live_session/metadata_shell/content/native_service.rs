@@ -105,7 +105,7 @@ impl NativeLauncherContentService {
         }
         self.content
             .publish_outputs(transport, outputs, transaction)?;
-        let now = self.content.now_msec();
+        let mut now = self.content.now_msec();
         let current = NativeLauncherCandidateContext {
             opening,
             state_revision,
@@ -143,6 +143,9 @@ impl NativeLauncherContentService {
             self.content.next_permit_id = permit
                 .checked_add(1)
                 .ok_or("native content permit identity exhausted")?;
+            // Each grant expires old candidates. Submit against the clock of
+            // the last expiry pass, including when there was no new demand.
+            now = self.content.now_msec();
             transport.grant_content_demand(demand_transaction, demand.output, permit, now)?;
         }
         let allocations = transport.content_allocation_snapshots();

@@ -2,6 +2,88 @@
 use super::*;
 
 #[test]
+fn permit_lifetime_starts_after_output_publication_and_demand_intake() {
+    check_permit_lifetime(10);
+}
+
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[test]
+fn permit_lifetime_starts_at_issue_for_revision_13_demand_pacing() {
+    check_permit_lifetime(13);
+}
+
+fn check_permit_lifetime(revision: u16) {
+    use crate::shell_component_connections::{content_now_msec, images::advance_content_clock};
+
+    let mut h = Harness::new();
+    let heads = panel_heads();
+    h.backend = SessionContentFixture::new(&heads).unwrap();
+    #[cfg(feature = "experimental-native-frame-transaction")]
+    if revision == 13 {
+        h.owner.enable_frame_transactions(false, false).unwrap();
+    }
+    let (key, mut peer) = wire::connect_revision(&mut h.owner, 0, revision);
+    scale::publish(&mut h, key, &mut peer, &heads[..1], None);
+    let bounds = crate::live_session::wm_output_bounds(&heads);
+    let root = crate::live_session::wm_root_bounds(&bounds).unwrap();
+    h.owner
+        .with_service(key, |service, t| {
+            let ShellComponentService::Bar(bar) = service else {
+                panic!("panel")
+            };
+            wire::send(
+                t,
+                &mut peer,
+                ShellContentRecord::FrameDemand(ContentFrameDemand {
+                    grant: key.grant,
+                    output: OUTPUT,
+                    allocation: ContentAllocationId::default(),
+                    demand_id: 1,
+                    reason: 1,
+                }),
+            );
+            let ttl = t.content_limits().unwrap().permit_timeout_ms;
+            // Publishing the second head stalls this turn for a full permit
+            // lifetime before the owner takes the first head's demand.
+            bar.content
+                .service(
+                    t,
+                    h.backend.runtime_mut(),
+                    &LiveProductionCpuScene::new(output().size),
+                    None,
+                    &heads,
+                    &bounds,
+                    root,
+                    &mut || {
+                        advance_content_clock(u64::from(ttl));
+                        Ok(TransactionId::from_raw(11))
+                    },
+                )
+                .unwrap();
+            t.service_content_candidates(&[], content_now_msec())
+                .unwrap();
+            assert_eq!(t.content_accounting().epochs.permits, 1);
+
+            advance_content_clock(u64::from(ttl));
+            t.service_content_candidates(&[], content_now_msec())
+                .unwrap();
+            assert_eq!(t.content_accounting().epochs.permits, 0);
+            assert!(matches!(
+                wire::read(t, &mut peer).1,
+                ShellContentRecord::OutputFacts(_)
+            ));
+            for (state, reason, ttl_ms) in [(1, 0, ttl), (2, ContentReason::Timeout as u16, 0)] {
+                let ShellContentRecord::FramePermit(p) = wire::read(t, &mut peer).1 else {
+                    panic!("expected permit and revocation")
+                };
+                assert_eq!((p.output, p.demand_id, p.permit_id), (OUTPUT, 1, 1));
+                assert_eq!((p.state, p.reason, p.ttl_ms), (state, reason, ttl_ms));
+            }
+        })
+        .unwrap();
+}
+
+#[test]
 fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
     let mut h = Harness::new();
     let heads: Vec<_> = (1..=16)
