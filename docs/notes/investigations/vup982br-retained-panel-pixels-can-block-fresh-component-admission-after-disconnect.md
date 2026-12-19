@@ -16,12 +16,10 @@ submission can still outlast the permit. The original run 06 lacks
 timestamps. Use the [permit trace](#permit-trace-december-18) if it
 recurs.
 
-The [acceptance review](#acceptance-review-december-18) separates the
-startup and reconnect evidence from physical acceptance. Check the
-last presentation before each rescan. The revision 10 guest in
-`~/.local/state/t331/t097-ready-OiWtBH1I/clock/02-guest.log` recorded
-one more presentation in Session than the panel reported. Both output
-changes settled. That run fails the receipt check.
+The [hotplug drain](#draining-during-hotplug-december-18) kept
+new candidates off heads awaiting a rescan. All 259 receipts matched
+in three revision 10 guests. Keep the [physical check](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#hotplug-package-december-18)
+separate from the [transition tests](#acceptance-review-december-18).
 
 The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
 leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
@@ -254,6 +252,38 @@ under retired grant 3 at shutdown. The panel received no final
 receipt. The strict receipt check correctly failed. This run shows
 why settlement and delivery need separate evidence. It leaves the
 earlier frame 76 unexplained.
+
+## Draining during hotplug, December 18
+
+On crunch, revision 10 run 02 under
+`~/.local/state/t331/t097-ready-OiWtBH1I/clock/` recorded 87 Session
+presentations and 86 panel receipts. Both topology changes settled.
+The panel reported a refused transaction write. The trace cannot
+identify the missing record or the reason for that refusal. Run 04
+matched the receipts but still bound three new frames between notice
+and quiescence when a clock update coincided with the rescan.
+
+In `b3bb773fc` the [component service](../../../crates/sophia-session/src/live_session/component_service.rs)
+continues reporting prior flips and servicing existing connections
+during hotplug debounce. It starts neither a new component nor a new
+frame on the outgoing heads. The [private transport regression](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
+`hotplug_debounce_reports_the_last_flip_without_starting_another`
+failed with Busy before the change. It now reports the first flip
+once and revokes the queued work without a second submission.
+The Session library passed 1,304 tests with all features, with 77
+ignored. The native reconnect group passed all 30. Logs are under
+`~/.local/state/t331/t100-drain-C4l8Q9gt/`.
+
+The replacement pair with Lom `9eeb5b7` ran on two 1280×800 virtual
+heads in software. Runs 01, 02 and 03 under
+`~/.local/state/t331/t097-scanout-tQFx1hyM/clock/` matched 85, 87
+and 87 receipts. Run 02 timed both changes across a clock tick. No
+run started another binding between notice and quiescence. Each
+retired three bindings at topology changes and two at shutdown.
+Peak backing was 491,520 bytes. In all five image pairs per run
+only the clock changed. Each replay rejected 117 altered records.
+These checks leave the original write refusal unexplained. They
+exercise the interval in which Session previously admitted new work.
 
 ## Permit age at startup, December 18
 

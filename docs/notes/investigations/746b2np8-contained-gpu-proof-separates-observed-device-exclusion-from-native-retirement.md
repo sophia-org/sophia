@@ -19,9 +19,9 @@ closure is authorized by this checkpoint.
 
 The [reconnect test](#reconnect-at-the-byte-limit-december-18)
 checks both sides of the panel's budget limit across device loss.
-The [current candidate](#recheck-december-18) requires an explicit
-reservation for every grant and identifies borrowed framebuffers.
-Two software guests passed.
+The [current package](#hotplug-package-december-18) pairs Sophia
+`b3bb773fc` with Lom `9eeb5b7`. Three software guests matched every
+receipt. Only the physical run can show what appeared on HDMI-A-2.
 On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
 run. Reseating HDMI restored the picture in a later installed session.
@@ -67,6 +67,35 @@ The [next contained run](#proof-preflight-december-17) must follow the same
 authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
+
+## Hotplug package, December 18
+
+Use `~/.local/state/t331/t097-scanout-tQFx1hyM/start` on crunch from
+the operator's active tty4 after logging out of the desktop. This is
+a single test of an uninstalled pair. It supersedes the earlier
+[package](#recheck-december-18). Check the manifest before use. A build
+in either pinned slot can invalidate the package.
+
+The launcher verifies the kernel and driver inputs against the saved
+record. It temporarily returns HDMI-A-2 to automatic detection, leaving
+the boot arguments alone. With DP-2 connected, disconnect and reconnect
+only the iGPU HDMI cable. Require the two status changes with kernel and
+udev records. A failed detection check stops before any Session launch.
+The launcher restores force-on at exit. Check the terminal for the
+restore result, especially after an interruption.
+
+After confirmation, repeat the cable cycle in the 45-second session.
+Record both clocks advancing, continued updates on DP-2 while HDMI is
+out, both clocks advancing after return, and the return to tty4. Check
+the device and grant joins, all reservations, presentation feedback
+and native retirement, including borrowed framebuffers. A kernel flip
+alone cannot establish a visible picture.
+
+The 20 package pins, local prerequisites and isolated preflight passed.
+Seven wrapper controls used temporary files, including refusal, an
+interrupt and a failed child. The [three guest runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#draining-during-hotplug-december-18)
+denied the panel direct GPU access. Their 105 supplementary rejection
+cases used synthetic hardware records. Physical acceptance remains open.
 
 ## Recheck, December 18
 

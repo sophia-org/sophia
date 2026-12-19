@@ -104,7 +104,7 @@ For independent components, loss of the admitted device must revoke the
 affected connection even during negotiation. A replacement needs frontend
 acknowledgement and a fresh grant. See the [current evidence and remaining
 hardware check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#current-resumption).
-The [attended check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#reservation-evidence-december-18)
+The [attended check](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#hotplug-package-december-18)
 requires a reservation record for each grant, including full allowances.
 
 #### September checkpoints
@@ -417,6 +417,10 @@ preserve local withdrawal, parent receipts, stale-allocation refusal, consumed
 release obligations and independent source/backing retirement.
 
 ### t100
+
+The [hotplug drain](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#draining-during-hotplug-december-18)
+keeps earlier flip feedback moving while Session waits to rescan.
+All 259 presentation receipts matched across three software guests.
 
 The [pressure regressions](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#permit-progress-under-pressure-december-18)
 cover cancellation at capacity and growth from one to 16 outputs.
