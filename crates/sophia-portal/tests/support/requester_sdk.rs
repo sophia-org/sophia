@@ -77,7 +77,8 @@ fn run(executable: &std::path::Path, mode: &str, length: usize, selected: Option
     let typed = selected.is_some();
     let export = PortalFileExport::new(
         Authority {
-            streaming: v2.then(PortalExecutionFence::default),
+            // A v1 requester must keep its own limit even on a capable host.
+            streaming: typed.then(PortalExecutionFence::default),
             handler: if typed {
                 Box::new(mime::handler())
             } else {
