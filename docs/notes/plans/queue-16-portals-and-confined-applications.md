@@ -231,18 +231,17 @@ transports. In `8dd129d9a` the requester stops after acknowledging
 `Refused`. The old extra clunk could hide the refusal behind a
 broken pipe when the owner offered rings.
 
-The [revision 2 proposal](../decisions/7guxpmjw-negotiate-larger-clipboard-transfers-before-collecting-bytes.md)
-has a private requester trial on the local branch
-`t359/clipboard-stream-trial`, commit `5916c770e`. A test
+The [revision 2 decision](../decisions/7guxpmjw-negotiate-larger-clipboard-transfers-before-collecting-bytes.md)
+began with a private requester trial in `5916c770e`. A test
 registration supplies both capabilities and an executor. The
 second MIME type arrived intact at 65,537 bytes and 1 MiB over
 sockets and rings. The owner denied 1 MiB plus one byte. See
 `~/.local/state/t331/t359-stream-Ib3ERJGY/`. The
 [v1 upload](../../sophia-portal-files.md#requests-grants-and-payload-custody)
 and [recipient object](../../portal-client-files.md) still stop at
-65,536 bytes on master.
+65,536 bytes by default.
 
-The same local trial reached `177792894` on December 18. Both
+The trial reached `177792894` on December 18. Both
 adapters must opt in. Coordinators sharing one execution fence can
 hold eight grants for revision 2. A ninth request failed before
 collection and succeeded after the last reader released a slot.
@@ -266,12 +265,43 @@ Source INCR carried 1 MiB. Four unread pastes filled the 4 MiB X
 delivery budget. The next paste left the previous property intact
 and a fresh paste succeeded after expiry.
 
-Both pinned v1 requesters passed against this owner. Next, specify
-the revision 2 fixtures and test independent C and Rust peers in
-both roles, including fallback and refusal against v1. Account for
-temporary copies and retention across registrations. Combine the
-eight-slot pressure test with concurrent idle clients before enabling
-a larger object. Keep installed and device-free evidence separate.
+In `53f821f1c`, eight idle native readers held a full 1 MiB each.
+The ninth grant failed before collection. Polling reclaimed all eight
+objects and the next eight transfers succeeded. The
+[owner](../../portal-authority.md#negotiated-clipboard-delivery-december-18)
+accounts separately for collection, upload and recipient storage.
+
+`e2c6cbace` pins C `8e59b76` and Rust `eee1646` to the same
+[requester](../../sophia-portal-files.md#opt-in-clipboard-revision-2)
+and [recipient](../../portal-client-files.md#opt-in-clipboard-revision-2)
+fixtures. Each requester selected a non-first binary type at 65,536,
+65,537 and 1,048,576 bytes. Both received a denial at 1,048,577.
+The peers also exercised refusal, cancellation, partial upload,
+disconnect and loss of the outcome. Each authenticated reader
+checked all three accepted lengths and lost access on revocation.
+The previous SDKs passed against the new owner and the new SDKs
+passed against v1 owner `75e21f21b`. In `ce0d4faa4` both generations
+of requester also kept their v1 bound when the owner could offer v2.
+
+A mixed registration exposed a smaller upload through the ordinary
+`transfer` name. The [binding test](../../../crates/sophia-portal/tests/support/typed_offer.rs)
+reproduced it before `f07376df9`. Now the original reader alone can
+read that paste and closing the profile revokes the data fid.
+
+`7377e8fd1` adds `--clipboard-v2` for X. The option adds no pair
+permission. With the normal threshold the [X peers](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_stream.rs)
+chose the second MIME type and transferred 1 MiB through both ends
+of INCR. They swapped byte orders and repeated the check for CLIPBOARD
+and PRIMARY. A second use failed. The SDK roles ran separately
+with supplied policy and data. Logs and hashes are in
+`~/.local/state/t331/t359-peers-EVgVlybH/`. These are device-free
+results. The installed desktop still uses its previous release.
+
+The default workspace rerun passed 6,489 tests with 119 ignored.
+An earlier run observed `ClientDisconnected` where the X input test
+`a_recipient_disconnect` expected `WriteFailed`. It passed 100 times
+in isolation on both the original master and the candidate. The
+cause remains unknown. No assertion or timeout changed.
 
 ### t360
 

@@ -2,26 +2,26 @@
 id: 7guxpmjw
 date: 2026-12-18
 kind: adr
-status: proposed
+status: accepted
 tags: [adr, portal, clipboard]
 ---
 # Negotiate larger clipboard transfers before collecting bytes
 
 ## Context
 
-Both [requester](../../sophia-portal-files.md) and
+Both the v1 [requester](../../sophia-portal-files.md) and
 [recipient](../../portal-client-files.md) limit a complete clipboard
 object to 65,536 bytes. X INCR and 9P offsets already split a transfer
 into pieces. Neither lets a peer infer a larger object limit.
 
-## Proposed decision
+## Decision
 
-Try a fixed clipboard profile for [t359](../plans/queue-16-portals-and-confined-applications.md#t359).
+Use a fixed opt-in profile for [t359](../plans/queue-16-portals-and-confined-applications.md#t359).
 Revision 2 means a 1 MiB object, at most 16 KiB per write or read
-and one outstanding payload operation per peer. These are trial
-ceilings. A 1 MiB object crosses both the v1 limit and the X
-single-property threshold. Keep the current two-second deadline
-for the whole paste, including negotiation.
+and one outstanding payload operation per peer. A 1 MiB object
+crosses both the v1 limit and the X single-property threshold.
+Keep the two-second deadline for the whole paste, including
+negotiation.
 
 1. The registered source and recipient must both opt in. Bind their
    capabilities to the existing admission and generation. The owner
@@ -68,11 +68,17 @@ on malformed UTF-8, cancellation or an incomplete final chunk.
 
 ## Acceptance and connections
 
-No revision 2 support is advertised yet. Before rollout, specify the
-wire fixtures and account for concurrent staging, retained objects
-and replacement across registrations. Test 65,536, 65,537, 1,048,576
-and 1,048,577 bytes with independent C and Rust peers, including
-previous clients against the new owner and new clients against v1.
-Exercise both X selections and byte orders, pressure, missing final
-chunks and every interruption above. Keep capture and other transfer
-kinds on their existing contracts.
+Accepted on December 18, 2026 for explicit negotiation. The
+[t359 evidence](../plans/queue-16-portals-and-confined-applications.md#t359)
+covers both SDKs at the v1 boundary and 1 MiB, refusal one byte over,
+compatibility in both directions, both X selections and byte orders,
+interrupted transfers and recovery from pressure. The
+[requester fixtures](../../sophia-portal-files.md#opt-in-clipboard-revision-2)
+specify the exact handshake. The [memory accounting](../../portal-authority.md#negotiated-clipboard-delivery-december-18)
+covers staging and replacement across registrations.
+
+The default remains v1. Session can opt in for X with `--clipboard-v2`.
+A native recipient needs a separate authenticated registration. Its
+binding survives negotiation of a smaller source limit and ends with
+that open instance. Capture and other transfers keep their existing
+contracts. Installed acceptance of the larger profile remains separate.
