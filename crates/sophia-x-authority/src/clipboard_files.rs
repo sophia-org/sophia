@@ -80,6 +80,7 @@ impl PortalSource for XClipboardSource {
         if !self.executor.drag_target_current(grant.transfer) {
             return Err(PortalTransferFailure::Cancelled);
         }
+        let drag = self.executor.drag_transfer(grant.transfer);
         let limit = usize::try_from(
             wait.clipboard_payload_limit
                 .min(self.clipboard_payload_limit()),
@@ -103,6 +104,11 @@ impl PortalSource for XClipboardSource {
                 .map_err(|_| PortalTransferFailure::Source)?;
             loop {
                 let remaining = wait.remaining()?;
+                // A cancelled drop stops waiting now; the discard below frees
+                // its source proxy and this slot. Other transfers are not polled.
+                if drag && !self.executor.drag_collection_live(grant.transfer) {
+                    return Err(PortalTransferFailure::Cancelled);
+                }
                 match payloads.recv_timeout(remaining.min(Duration::from_millis(10))) {
                     Ok(payload) if payload.transfer == grant.transfer => {
                         return payload.bytes.map_err(|_| PortalTransferFailure::Source);

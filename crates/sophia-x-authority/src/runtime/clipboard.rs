@@ -103,14 +103,17 @@ impl XAuthorityRuntime {
          &mut self,
          grant: &sophia_protocol::PortalGrant,
      ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
-         self.begin_clipboard_source_request_within(grant, crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES)
+         self.begin_clipboard_source_request_within(grant, crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES, None)
      }
 
-     /// `limit` is the owner-selected ceiling for this one conversion.
+     /// `limit` is the owner-selected ceiling for this one conversion. With
+     /// the property table, a drop's recipient is resolved again before its
+     /// source is asked.
      pub(crate) fn begin_clipboard_source_request_within(
          &mut self,
          grant: &sophia_protocol::PortalGrant,
          limit: usize,
+         properties: Option<&XPropertyTable>,
      ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
          let pending = self
              .pending_clipboard
@@ -125,7 +128,7 @@ impl XAuthorityRuntime {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          // A drop's source is asked only while that drop is still current.
-         if pending.drag.is_some_and(|drag| !self.xdnd_transfer_current(&drag, grant.transfer, None)) {
+         if pending.drag.is_some_and(|drag| !self.xdnd_transfer_current(&drag, grant.transfer, properties)) {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          let failure = pending.portal_request.failure;

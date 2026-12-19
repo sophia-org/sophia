@@ -285,9 +285,17 @@ fn xdnd_ends_on_epoch_lock_owner_loss_and_target_departure() {
         .send(&set_selection_owner_request(LE, 0, a.selection, 14));
     left(&mut s, ps);
     assert_eq!(s.src.words(ROOT, a.proxy), Ok(vec![]));
+    assert_eq!(
+        s.src.words(s.pt, a.aware),
+        Err(BAD_WINDOW),
+        "Pt went with it"
+    );
     s.src
         .send(&set_selection_owner_request(LE, s.w, a.selection, 15));
-    assert_eq!(s.src.words(ROOT, a.proxy), Ok(vec![s.pt]));
+    let pt = s.src.words(ROOT, a.proxy).unwrap();
+    assert_eq!(pt.len(), 1);
+    assert_ne!(pt[0], s.pt, "re-owning publishes a fresh Pt");
+    s.pt = pt[0];
 
     // A lock between Drop and conversion spends the permit.
     let ps = accepted(&mut s, 17);
@@ -395,6 +403,17 @@ fn xdnd_leaves_a_root_a_client_already_made_a_drop_site() {
         "local X keeps its own root drop site"
     );
     assert_eq!(src.words(ROOT, a.aware), Ok(vec![5]));
+    // No Pt stands behind the refusal: the first proxy XID names nothing.
+    assert_eq!(
+        src.refused(0x8000, a.enter, [w, 5 << 24, a.plain, 0, 0]),
+        BAD_WINDOW
+    );
+    // Once the client gives the root up, re-owning publishes a working Pt.
+    src.send(&delete_property_request(LE, ROOT, a.aware));
+    src.send(&set_selection_owner_request(LE, w, a.selection, 2));
+    let pt = src.words(ROOT, a.proxy).unwrap();
+    assert_eq!(pt.len(), 1);
+    assert_eq!(src.words(pt[0], a.aware), Ok(vec![5]));
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -577,4 +596,9 @@ fn xdnd_root_advertisement_ends_with_its_owner() {
         assert!(Instant::now() < deadline, "root still names Pt");
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(
+        s.src2.words(pt, a.aware),
+        Err(BAD_WINDOW),
+        "Pt outlived its owner"
+    );
 }

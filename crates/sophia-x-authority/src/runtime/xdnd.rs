@@ -69,6 +69,12 @@ impl XAuthorityRuntime {
             }
             return XdndStep::Done(self.xdnd_from_target(id, inbound, names));
         }
+        // Pt speaks only while its root names it: a withdrawn, refused or
+        // taken-over Pt relays nothing.
+        if !self.xdnd_root_current(inbound.namespace, properties)
+            || self.xdnd.roots.get(&inbound.namespace) != Some(&inbound.proxy) {
+            return done;
+        }
         if inbound.message_type == names.enter {
             return XdndStep::Done(self.xdnd_enter(inbound, owns_source, revision, names, atoms,
                 properties, now, idle));

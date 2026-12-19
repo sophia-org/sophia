@@ -92,15 +92,24 @@ impl XServerFrontendClipboardExecutor {
         grant: &sophia_protocol::PortalGrant,
         limit: usize,
     ) -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
-        let proxy = self
-            .state
-            .runtime
-            .lock()
-            .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
-            .begin_clipboard_source_request_within(grant, limit)
-            .map_err(|error| {
-                X11SetupSocketError::new(format!("clipboard source request rejected: {error:?}"))
-            })?;
+        // Runtime then properties, as every recipient effect takes them; both
+        // are released before the request is routed.
+        let proxy = {
+            let mut runtime = self
+                .state
+                .runtime
+                .lock()
+                .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?;
+            let properties = self
+                .state
+                .properties
+                .lock()
+                .map_err(|_| X11SetupSocketError::new("X11 property table lock poisoned"))?;
+            runtime.begin_clipboard_source_request_within(grant, limit, Some(&properties))
+        }
+        .map_err(|error| {
+            X11SetupSocketError::new(format!("clipboard source request rejected: {error:?}"))
+        })?;
         self.route_source_request(proxy)
     }
 
@@ -267,6 +276,17 @@ impl XServerFrontendClipboardExecutor {
             Some(Err(())) => false,
             Some(Ok(execution)) => self.state.xdnd().is_some_and(|xdnd| xdnd.still_at(execution)),
         }
+    }
+
+    /// Whether `transfer` is a drop's conversion: asked once per collection.
+    pub(crate) fn drag_transfer(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
+        self.state.runtime.lock().is_ok_and(|runtime| runtime.xdnd_transfer(transfer))
+    }
+
+    /// A drop's conversion is still pending and bound to its live drop. Takes
+    /// the runtime only, briefly; no property is read.
+    pub(crate) fn drag_collection_live(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
+        self.state.runtime.lock().is_ok_and(|runtime| runtime.xdnd_collection_live(transfer))
     }
 
     pub(crate) fn sweep_xdnd(&self) -> Result<(), X11SetupSocketError> {

@@ -250,6 +250,12 @@ fn xdnd_property_table_bound_publishes_nothing_partial_and_recovers() {
     // Exactly eight bytes are free: Pt's two words fit, the root's does not.
     src3.send(&set_selection_owner_request(LE, w3, a.selection, 1));
     assert_eq!(src3.words(ROOT, a.proxy), Ok(vec![]), "no root names a part");
+    // Proxy XIDs are handed out in order: the rolled-back Pt was the next.
+    assert_eq!(
+        src3.refused(s.pt + 1, a.enter, [w3, 5 << 24, a.plain, 0, 0]),
+        BAD_WINDOW,
+        "a rolled-back Pt does not exist"
+    );
     assert!(s.src2.change(filler, probe, &[0; 8]), "Pt's words were withdrawn");
     assert!(!s.src2.change(filler, slack, &[0; 1]), "only eight bytes were free");
     s.src2.send(&delete_property_request(LE, filler, probe));
@@ -381,4 +387,124 @@ fn xdnd_permit_reaches_no_ordinary_or_local_selection() {
     assert_eq!(s.dst.bytes(t1, a.prop), b"\x89PNG-drop");
     local.barrier();
     assert!(local.take_event(30).is_none(), "the local owner is asked twice");
+}
+
+/// A source that goes quiet on a drop whose bytes it was asked for frees the
+/// one collection at once: a fresh drop is delivered well inside the old
+/// conversion's deadline, and the old answer, sent late, is refused.
+#[test]
+fn xdnd_silent_source_cancellation_frees_the_collection() {
+    let mut s = Scene::new(Duration::from_secs(30));
+    let (a, t1, w, pt) = (s.a, s.t1, s.w, s.pt);
+    s.press();
+    let _ = accepted(&mut s, 150);
+    s.drop_at(151);
+    assert_eq!(s.dst.xdnd().message_type, a.drop);
+    let started = Instant::now();
+    s.dst.send(&convert_selection_request(
+        LE,
+        t1,
+        a.selection,
+        a.plain,
+        a.prop,
+        151,
+    ));
+    let request = s.src.event(30);
+    s.src.message(pt, ROOT, a.leave, [w, 0, 0, 0, 0]);
+    s.src.barrier();
+    let notify = s.dst.event(31);
+    assert_eq!(read_u32(LE, &notify[20..24]), 0, "the cancelled drop failed");
+
+    // The answer it never gave, given late: its proxy is gone.
+    let (proxy, property) = (
+        read_u32(LE, &request[12..16]),
+        read_u32(LE, &request[24..28]),
+    );
+    assert!(!s.src.change(proxy, property, b"late"), "a late write landed");
+    assert_eq!(s.dst.bytes(t1, a.prop), b"");
+
+    s.enter();
+    s.position(310, 152, a.copy);
+    let ps = Scene::entered(&mut s.dst, a, t1, 310, 152);
+    s.dst.message(ps, ps, a.status, [t1, 1, 0, 0, a.copy]);
+    s.status_to_source(true);
+    s.drop_at(153);
+    assert_eq!(s.dst.xdnd().message_type, a.drop);
+    s.dst.send(&convert_selection_request(
+        LE,
+        t1,
+        a.selection,
+        a.plain,
+        a.prop,
+        153,
+    ));
+    s.serve(b"fresh", a.plain);
+    let notify = s.dst.event(31);
+    assert_eq!(read_u32(LE, &notify[20..24]), a.prop);
+    assert_eq!(s.dst.bytes(t1, a.prop), b"fresh");
+    // The old collection's own bound is two seconds.
+    assert!(started.elapsed() < Duration::from_millis(1500));
+}
+
+/// Pt exists only while its root names it: withdrawal removes it and its
+/// words at once, a client taking the root over ends it, and re-owning a
+/// free root publishes a fresh one that carries a drag.
+#[test]
+fn xdnd_pt_exists_only_while_its_root_names_it() {
+    let mut s = Scene::new(Duration::from_secs(30));
+    let (a, w, t1) = (s.a, s.w, s.t1);
+    let old = s.pt;
+    s.press();
+    // Taken over and addressed in one pipelined batch, ahead of any sweep:
+    // a Pt its root no longer names relays nothing, whichever way it races.
+    s.src.set_words(ROOT, a.proxy, X_ATOM_WINDOW, &[w]);
+    s.src
+        .message(old, ROOT, a.enter, [w, (5 << 24) | 1, a.uri, a.plain, a.png]);
+    s.src
+        .message(old, ROOT, a.position, [w, 0, pack(310, 10), 19, a.copy]);
+    let mut sync = vec![43, 0];
+    push_u16(&mut sync, LE, 1);
+    s.src.send(&sync);
+    while s.src.reply()[0] != 1 {}
+    s.dst.quiet();
+    s.src.send(&delete_property_request(LE, ROOT, a.proxy));
+    s.src
+        .send(&set_selection_owner_request(LE, 0, a.selection, 20));
+    assert_eq!(s.src.words(old, a.aware), Err(BAD_WINDOW));
+    assert_eq!(s.src.words(ROOT, a.proxy), Ok(vec![]));
+    assert_eq!(
+        s.src.refused(old, a.enter, [w, 5 << 24, a.plain, 0, 0]),
+        BAD_WINDOW
+    );
+
+    s.src
+        .send(&set_selection_owner_request(LE, w, a.selection, 21));
+    let pt = s.src.words(ROOT, a.proxy).unwrap()[0];
+    assert_ne!(pt, old);
+    assert_eq!(s.src.words(pt, a.aware), Ok(vec![5]));
+    s.pt = pt;
+    let ps = accepted(&mut s, 160);
+
+    // Another client of the namespace takes the root: the drag addressed to
+    // Pt ends, Pt goes, and the client's word stays.
+    let cw = s.src2.window(1300);
+    s.src2.set_words(ROOT, a.proxy, X_ATOM_WINDOW, &[cw]);
+    s.src2.barrier();
+    left(&mut s, ps);
+    assert_eq!(s.src.words(pt, a.aware), Err(BAD_WINDOW));
+    assert_eq!(s.src.words(ROOT, a.proxy), Ok(vec![cw]));
+    s.src
+        .send(&set_selection_owner_request(LE, w, a.selection, 22));
+    assert_eq!(s.src.words(ROOT, a.proxy), Ok(vec![cw]), "local X keeps it");
+
+    s.src2.send(&delete_property_request(LE, ROOT, a.proxy));
+    s.src2.barrier();
+    s.src
+        .send(&set_selection_owner_request(LE, w, a.selection, 23));
+    let fresh = s.src.words(ROOT, a.proxy).unwrap()[0];
+    assert!(fresh != pt && fresh != old);
+    s.pt = fresh;
+    s.enter();
+    s.position(310, 161, a.copy);
+    let _ = Scene::entered(&mut s.dst, a, t1, 310, 161);
 }

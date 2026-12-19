@@ -242,11 +242,10 @@ pub(crate) struct XdndRelay {
 pub(crate) struct XdndState {
     pub enabled: bool,
     pub atoms: Option<XdndAtoms>,
+    /// Each namespace's Pt, present only while its root is advertised.
     pub roots: BTreeMap<NamespaceId, XResourceId>,
     pub proxies: BTreeMap<XResourceId, XdndProxyRecord>,
     pub sessions: BTreeMap<u64, XdndSession>,
-    /// Namespaces whose root names their Pt, until XdndSelection is unowned.
-    pub advertised: std::collections::BTreeSet<NamespaceId>,
     /// Messages owed by drags ended where nothing can route them, and the
     /// properties of retired proxies; both drained by the next locked step.
     pub outbox: Vec<XdndRelay>,
