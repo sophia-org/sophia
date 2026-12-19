@@ -102,8 +102,11 @@ fn dispatch_clipboard_proxy(
             let retained = if change.mode == crate::XPropertyMode::Replace { 0 } else {
                 properties.get(proxy.namespace, window, proxy.property).map_or(0, |p| p.bytes.len())
             };
+            // One stored property also caps a whole reply. Refusing here ends
+            // the transfer; the table's BadValue would leave a truncated value
+            // that a later SelectionNotify could still hand off.
             if retained.checked_add(change.bytes.len())
-                .is_none_or(|size| size > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES) {
+                .is_none_or(|size| size > proxy.limit.min(crate::X_PROPERTY_MAX_VALUE_BYTES)) {
                 return too_large();
             }
             return Unhandled(request);

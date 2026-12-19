@@ -81,7 +81,7 @@ impl XAuthorityRuntime {
                     p.offer.is_some() && p.portal_request.failure.target == proxy.target))
         {
             Some(ClipboardSelectionExecutionError::UnsupportedTarget)
-        } else if lower_bound > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES {
+        } else if lower_bound > proxy.limit {
             Some(ClipboardSelectionExecutionError::PayloadTooLarge)
         } else if !self.clipboard_proxy_owner_current(&proxy) {
             Some(ClipboardSelectionExecutionError::StaleOwnerGeneration)
@@ -112,7 +112,8 @@ impl XAuthorityRuntime {
             return None;
         }
         let owner_current = self.clipboard_proxy_owner_current(&proxy);
-        let record = properties.get(proxy.namespace, requestor, property).cloned();
+        // Move the chunk out rather than copy it.
+        let record = properties.remove(proxy.namespace, requestor, property).ok().flatten();
         properties.remove_window(proxy.namespace, requestor);
         let incr = self.clipboard_incr.get_mut(&requestor)?;
         let outcome = match record {
@@ -121,10 +122,7 @@ impl XAuthorityRuntime {
             Some(record) if record.format != 8 || record.property_type != proxy.target => {
                 Err(ClipboardSelectionExecutionError::UnsupportedTarget)
             }
-            Some(record)
-                if incr.received.len() + record.bytes.len()
-                    > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES =>
-            {
+            Some(record) if incr.received.len() + record.bytes.len() > proxy.limit => {
                 Err(ClipboardSelectionExecutionError::PayloadTooLarge)
             }
             Some(record) if record.bytes.is_empty() && incr.received.len() < incr.lower_bound => {
@@ -132,6 +130,12 @@ impl XAuthorityRuntime {
             }
             Some(record) if record.bytes.is_empty() => Ok(Some(std::mem::take(&mut incr.received))),
             Some(record) => {
+                // Grow geometrically, but never past this conversion's limit.
+                let needed = incr.received.len() + record.bytes.len();
+                if needed > incr.received.capacity() {
+                    let target = needed.max(incr.received.capacity() * 2).min(proxy.limit);
+                    incr.received.reserve_exact(target - incr.received.len());
+                }
                 incr.received.extend_from_slice(&record.bytes);
                 Ok(None)
             }

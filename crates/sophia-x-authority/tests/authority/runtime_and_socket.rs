@@ -214,6 +214,30 @@ fn cross_namespace_grant_installs_bounded_utf8_and_reports_stale_owner() {
     assert_eq!(runtime.clipboard_source_generation(&retained), None,
         "settled conversion cannot supply fresh source authority");
 
+    // A legacy executor has no negotiated lease and retains the v1 ceiling.
+    let oversized = PortalTransferId::from_raw(44);
+    runtime.apply(request(oversized));
+    let outcome = runtime
+        .execute_clipboard_payload(
+            oversized,
+            &PortalGrant { transfer: oversized, ..grant },
+            &vec![b'x'; 65_537],
+            &mut atoms,
+            &mut properties,
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        ClipboardSelectionExecutionOutcome::Failed {
+            error: ClipboardSelectionExecutionError::PayloadTooLarge,
+            notify: ClipboardSelectionNotify { property: X_ATOM_NONE, .. }
+        }
+    ));
+    assert_eq!(
+        properties.get(target, XResourceId::new(0xc1, 1), property).unwrap().bytes,
+        b"hello"
+    );
+
     let stale_transfer = PortalTransferId::from_raw(42);
     runtime.apply(request(stale_transfer));
     runtime.apply(XAuthorityRequestPacket {

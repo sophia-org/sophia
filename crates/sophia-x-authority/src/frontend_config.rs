@@ -19,6 +19,7 @@ const DEFAULT_MAX_CONCURRENT_CLIENTS: NonZeroUsize = match NonZeroUsize::new(16)
 pub struct XServerFrontendConfig {
     pub(crate) clipboard_portal: Option<crate::XClipboardPortal>,
     pub(crate) clipboard_incr_threshold: Option<usize>,
+    pub(crate) clipboard_streaming: bool,
     pub(crate) service_wake: Option<sophia_wake::WakeSlot>,
     pub(crate) owner_wake: sophia_wake::WakeSlot,
     socket_path: PathBuf,
@@ -122,6 +123,7 @@ impl XServerFrontendConfig {
         Ok(Self {
             clipboard_portal: None,
             clipboard_incr_threshold: None,
+            clipboard_streaming: false,
             service_wake: None,
             owner_wake: sophia_wake::WakeSlot::default(),
             socket_path,
@@ -148,6 +150,14 @@ impl XServerFrontendConfig {
     /// Enable the private file requester with an explicit owner policy.
     pub fn with_clipboard_portal(mut self, portal: crate::XClipboardPortal) -> Self {
         self.clipboard_portal = Some(portal);
+        self
+    }
+
+    /// Trial (t359): advertise the 1 MiB clipboard profile for both X
+    /// adapters. The owner selects it only when source and recipient both
+    /// opt in; off by default, and Session registrations stay at revision 1.
+    pub fn with_clipboard_streaming_trial(mut self, enabled: bool) -> Self {
+        self.clipboard_streaming = enabled;
         self
     }
 

@@ -74,6 +74,8 @@ include!("x11_wire/setup_failure_containment.rs");
 include!("x11_wire/xfixes_stalled_watcher.rs");
 include!("x11_wire/xfixes_namespace_isolation.rs");
 include!("x11_wire/clipboard_frontend.rs");
+#[path = "x11_wire/clipboard_delivery.rs"]
+mod clipboard_delivery;
 #[path = "x11_wire/clipboard_files.rs"]
 mod clipboard_files;
 #[cfg(feature = "test-clipboard-incr")]
@@ -83,6 +85,8 @@ mod clipboard_recipient_incr;
 mod clipboard_source_incr;
 #[path = "x11_wire/clipboard_source_replies.rs"]
 mod clipboard_source_replies;
+#[path = "x11_wire/clipboard_stream.rs"]
+mod clipboard_stream;
 #[path = "x11_wire/portal_adapters.rs"]
 mod portal_adapters;
 include!("x11_wire/socket_observation.rs");

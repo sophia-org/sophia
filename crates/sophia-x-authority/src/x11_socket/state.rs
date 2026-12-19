@@ -18,6 +18,8 @@ pub struct X11CoreSocketServerState {
     connection_device: Option<Option<Arc<crate::XServerFrontendDeviceBundle>>>,
     /// Whether any admitted payload can exceed the recipient INCR threshold.
     clipboard_incr_reachable: Arc<AtomicBool>,
+    /// The ceiling both X clipboard adapters advertise to the portal owner.
+    clipboard_payload_limit: Arc<AtomicUsize>,
 }
 
 #[cfg(unix)]
@@ -94,6 +96,9 @@ impl Default for X11CoreSocketServerState {
             devices: Default::default(),
             connection_device: None,
             clipboard_incr_reachable: Default::default(),
+            clipboard_payload_limit: Arc::new(AtomicUsize::new(
+                crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES,
+            )),
         }
     }
 }
@@ -224,16 +229,29 @@ impl X11CoreSocketServerState {
         Ok(())
     }
 
-    fn set_clipboard_incr_threshold(&self, threshold: usize) -> Result<(), X11SetupSocketError> {
+    /// Set before any clipboard coordinator reads the advertised ceiling.
+    fn configure_clipboard(
+        &self,
+        threshold: Option<usize>,
+        streaming: bool,
+    ) -> Result<(), X11SetupSocketError> {
+        let threshold = threshold.unwrap_or(crate::X_CLIPBOARD_INCR_THRESHOLD_BYTES);
+        let limit = if streaming {
+            crate::MAX_CLIPBOARD_STREAM_BYTES
+        } else {
+            crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES
+        };
         self.runtime
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
             .set_clipboard_incr_threshold(threshold);
-        self.clipboard_incr_reachable.store(
-            threshold < crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES,
-            Ordering::Release,
-        );
+        self.clipboard_payload_limit.store(limit, Ordering::Release);
+        self.clipboard_incr_reachable.store(threshold < limit, Ordering::Release);
         Ok(())
+    }
+
+    pub(crate) fn clipboard_payload_limit(&self) -> usize {
+        self.clipboard_payload_limit.load(Ordering::Acquire)
     }
 
     fn clipboard_incr_reachable(&self) -> bool {

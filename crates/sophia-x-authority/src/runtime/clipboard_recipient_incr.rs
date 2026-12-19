@@ -1,12 +1,15 @@
 /// The size above which an X recipient receives clipboard text through ICCCM
 /// INCR: the largest ChangeProperty payload a client could itself send, as
-/// real owners decide. Every payload under the portal cap stays one property.
+/// real owners decide. Every revision 1 payload stays one property; only the
+/// opted-in larger profile reaches INCR outside tests.
 pub const X_CLIPBOARD_INCR_THRESHOLD_BYTES: usize =
     crate::X_SETUP_DEFAULT_MAX_REQUEST_UNITS as usize * 4 - 24;
 const _: () = assert!(crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES < X_CLIPBOARD_INCR_THRESHOLD_BYTES);
 
 const CLIPBOARD_RECIPIENT_INCR_CHUNK: usize = 16 * 1024;
 const MAX_CLIPBOARD_RECIPIENT_INCR: usize = 16;
+/// Retained recipient copies per frontend, checked before any header.
+const MAX_CLIPBOARD_RECIPIENT_INCR_BYTES: usize = 4 << 20;
 
 /// An admitted install's lease, the requesting client when it still owns
 /// the requestor window, and the sweep starter.
@@ -143,8 +146,13 @@ impl XAuthorityRuntime {
     fn admit_clipboard_recipient_incr(
         &mut self,
         start_sweep: &mut dyn FnMut() -> bool,
+        len: usize,
     ) -> Result<(), ClipboardSelectionExecutionError> {
-        if self.clipboard_recipient_incr.len() >= MAX_CLIPBOARD_RECIPIENT_INCR {
+        let retained: usize =
+            self.clipboard_recipient_incr.values().map(|incr| incr.bytes.len()).sum();
+        if self.clipboard_recipient_incr.len() >= MAX_CLIPBOARD_RECIPIENT_INCR
+            || retained + len > MAX_CLIPBOARD_RECIPIENT_INCR_BYTES
+        {
             return Err(ClipboardSelectionExecutionError::ExecutorFailure);
         }
         if !self.clipboard_incr_sweeping {

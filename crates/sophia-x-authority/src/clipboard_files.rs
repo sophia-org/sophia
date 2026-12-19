@@ -19,7 +19,7 @@ use sophia_protocol::{
 };
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, TryLockError,
         mpsc::{self, Receiver},
     },
     time::Duration,
@@ -42,6 +42,9 @@ pub struct XClipboardSource {
     pub(crate) selection: Option<(sophia_protocol::NamespaceId, crate::XAtom)>,
 }
 impl PortalSource for XClipboardSource {
+    fn clipboard_payload_limit(&self) -> u64 {
+        self.executor.clipboard_payload_limit()
+    }
     fn generation(&self, request: &PortalRequest) -> Option<u64> {
         if let Some((namespace, selection)) = self.selection {
             if request.transfer.source_namespace != namespace
@@ -64,6 +67,19 @@ impl PortalSource for XClipboardSource {
         if self.selection.is_some() && request.transfer.mime_type.as_deref() == Some("TARGETS") {
             return Ok(Vec::new());
         }
+        // One collection owns the receiver from proxy start through discard
+        // and drain, so a registration sharing this source can neither drain
+        // another grant's payload nor wait on it under the fence.
+        let payloads = match self.payloads.try_lock() {
+            Ok(payloads) => payloads,
+            Err(TryLockError::WouldBlock) => return Err(PortalTransferFailure::Pressure),
+            Err(TryLockError::Poisoned(_)) => return Err(PortalTransferFailure::Source),
+        };
+        let limit = usize::try_from(
+            wait.clipboard_payload_limit
+                .min(self.clipboard_payload_limit()),
+        )
+        .unwrap_or(usize::MAX);
         let result = (|| {
             wait.fence
                 .execute(wait.revision, grant.deadline_msec, || {
@@ -72,16 +88,13 @@ impl PortalSource for XClipboardSource {
                             grant,
                             selection,
                             request.transfer.mime_type.as_deref().unwrap_or(""),
+                            limit,
                         )
                     } else {
-                        self.executor.request_source(grant)
+                        self.executor.request_source_within(grant, limit)
                     }
                 })
                 .ok_or(PortalTransferFailure::Cancelled)?
-                .map_err(|_| PortalTransferFailure::Source)?;
-            let payloads = self
-                .payloads
-                .lock()
                 .map_err(|_| PortalTransferFailure::Source)?;
             loop {
                 let remaining = wait.remaining()?;
@@ -94,11 +107,19 @@ impl PortalSource for XClipboardSource {
                 }
             }
         })();
+        // A payload is sent only under the runtime lock while its proxy
+        // exists. After discard nothing for this or an earlier transfer can
+        // arrive, so the drain leaves the channel empty: at most one
+        // conversion's bytes are ever queued.
         let _ = self.executor.discard_source(grant.transfer);
+        while payloads.try_recv().is_ok() {}
         result
     }
 }
 impl PortalRecipient for XServerFrontendClipboardExecutor {
+    fn clipboard_payload_limit(&self) -> u64 {
+        XServerFrontendClipboardExecutor::clipboard_payload_limit(self)
+    }
     fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool {
         matches!(
             self.execute_portal(work, &lease),

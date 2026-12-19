@@ -100,6 +100,15 @@ impl XAuthorityRuntime {
          &mut self,
          grant: &sophia_protocol::PortalGrant,
      ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
+         self.begin_clipboard_source_request_within(grant, crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES)
+     }
+
+     /// `limit` is the owner-selected ceiling for this one conversion.
+     pub(crate) fn begin_clipboard_source_request_within(
+         &mut self,
+         grant: &sophia_protocol::PortalGrant,
+         limit: usize,
+     ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
          let pending = self
              .pending_clipboard
              .get(&grant.transfer)
@@ -112,7 +121,7 @@ impl XAuthorityRuntime {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          let failure = pending.portal_request.failure;
-         self.begin_clipboard_source_selection(grant, failure.selection, failure.target, failure.time)
+         self.begin_clipboard_source_selection(grant, failure.selection, failure.target, failure.time, limit)
      }
 
      pub(crate) fn begin_clipboard_source_selection(
@@ -121,6 +130,7 @@ impl XAuthorityRuntime {
          selection: crate::XAtom,
          target: crate::XAtom,
          time: crate::XTimestamp,
+         limit: usize,
      ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
          if grant.kind != sophia_protocol::PortalTransferKind::Clipboard
              || grant.state != sophia_protocol::PortalGrantState::Active {
@@ -156,6 +166,7 @@ impl XAuthorityRuntime {
              target,
              property: target,
              time,
+             limit,
          };
          self.clipboard_proxies.insert(proxy.requestor, proxy);
          Ok(proxy)
@@ -188,8 +199,9 @@ impl XAuthorityRuntime {
              .remove(&requestor)
              .ok_or(ClipboardSelectionExecutionError::UnknownTransfer)?;
          self.clipboard_incr.remove(&requestor);
+         // Move the reply out; a whole-object property may be the full limit.
          let record = (property != X_ATOM_NONE && property == proxy.property)
-             .then(|| properties.get(proxy.namespace, proxy.requestor, property).cloned());
+             .then(|| properties.remove(proxy.namespace, proxy.requestor, property).ok().flatten());
          properties.remove_window(proxy.namespace, proxy.requestor);
          let bytes = match record {
              None => Err(ClipboardSelectionExecutionError::ExecutorFailure),
@@ -197,7 +209,7 @@ impl XAuthorityRuntime {
              Some(Some(record)) if record.format != 8 || record.property_type != proxy.target => {
                  Err(ClipboardSelectionExecutionError::UnsupportedTarget)
              }
-             Some(Some(record)) if record.bytes.len() > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES => {
+             Some(Some(record)) if record.bytes.len() > proxy.limit => {
                  Err(ClipboardSelectionExecutionError::PayloadTooLarge)
              }
              Some(Some(record)) => Ok(record.bytes),
@@ -297,7 +309,12 @@ impl XAuthorityRuntime {
          if pending.portal_request.property == X_ATOM_NONE {
              return Ok(fail(ClipboardSelectionExecutionError::MissingProperty));
          }
-         if payload.len() > crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES {
+         // Only an admitted install, which can deliver INCR, takes the
+         // owner-selected profile; the legacy executor stays one property.
+         let limit = admission.as_ref().map_or(crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES, |(lease, ..)| {
+             usize::try_from(lease.clipboard_payload_limit()).unwrap_or(usize::MAX)
+         });
+         if payload.len() > limit {
              return Ok(fail(ClipboardSelectionExecutionError::PayloadTooLarge));
          }
          let selection_name = atoms.name(failure.selection);
@@ -374,7 +391,7 @@ impl XAuthorityRuntime {
                          let Some(client) = recipient else {
                              return Ok(fail(ClipboardSelectionExecutionError::ExecutorFailure));
                          };
-                         if let Err(error) = self.admit_clipboard_recipient_incr(start_sweep) {
+                         if let Err(error) = self.admit_clipboard_recipient_incr(start_sweep, payload.len()) {
                              return Ok(fail(error));
                          }
                          let incr_atom = atoms

@@ -9,6 +9,10 @@ pub type XTimestamp = u32;
 
 pub const X_ATOM_NONE: XAtom = 0;
 pub const MAX_CLIPBOARD_TEXT_HANDOFF_BYTES: usize = 64 * 1024;
+/// The negotiated clipboard trial profile (t359). A frontend advertises it
+/// only after an explicit opt-in; every transfer still carries its own limit.
+pub const MAX_CLIPBOARD_STREAM_BYTES: usize =
+    sophia_protocol::portal_files::PortalFileRevision::ClipboardV2.payload_limit() as usize;
 
 /// `CurrentTime` on the wire. A client sends it to mean "whatever the server
 /// time is right now", and a server never reports it back as a real instant.

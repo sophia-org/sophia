@@ -45,12 +45,17 @@ impl XServerFrontendClipboardExecutor {
             selection: Some((namespace, selection))})
     }
 
+    /// The ceiling both X adapters advertise; fixed before a coordinator starts.
+    pub(crate) fn clipboard_payload_limit(&self) -> u64 {
+        self.state.clipboard_payload_limit() as u64
+    }
+
     pub(crate) fn selection_source_generation(&self, namespace: NamespaceId, selection: crate::XAtom) -> Option<u64> {
         self.state.runtime.lock().ok()?.clipboard_selection_generation(namespace, selection)
     }
 
     pub(crate) fn request_selection_source(&self, grant: &sophia_protocol::PortalGrant,
-        selection: crate::XAtom, target_name: &str) -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
+        selection: crate::XAtom, target_name: &str, limit: usize) -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
         let target = self.state.atoms.lock()
             .map_err(|_| X11SetupSocketError::new("atom lock poisoned"))?
             .intern(target_name, false)
@@ -58,7 +63,7 @@ impl XServerFrontendClipboardExecutor {
             .expect("intern creates an atom");
         let proxy = self.state.runtime.lock()
             .map_err(|_| X11SetupSocketError::new("runtime lock poisoned"))?
-            .begin_clipboard_source_selection(grant, selection, target, 0)
+            .begin_clipboard_source_selection(grant, selection, target, 0, limit)
             .map_err(|_| X11SetupSocketError::new("selection source changed"))?;
         self.route_source_request(proxy)
     }
@@ -79,12 +84,20 @@ impl XServerFrontendClipboardExecutor {
         &self,
         grant: &sophia_protocol::PortalGrant,
     ) -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
+        self.request_source_within(grant, crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES)
+    }
+
+    pub(crate) fn request_source_within(
+        &self,
+        grant: &sophia_protocol::PortalGrant,
+        limit: usize,
+    ) -> Result<crate::ClipboardSelectionProxy, X11SetupSocketError> {
         let proxy = self
             .state
             .runtime
             .lock()
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
-            .begin_clipboard_source_request(grant)
+            .begin_clipboard_source_request_within(grant, limit)
             .map_err(|error| {
                 X11SetupSocketError::new(format!("clipboard source request rejected: {error:?}"))
             })?;

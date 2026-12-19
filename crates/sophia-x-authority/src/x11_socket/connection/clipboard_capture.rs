@@ -98,12 +98,23 @@ fn capture_clipboard_proxy_payload(
                 Some(step)
             }
         };
-        if !matches!(step, Some(Step::Continue)) {
+        let continued = matches!(step, Some(Step::Continue));
+        if !continued {
             properties.remove_window(namespace, requestor);
         }
-        step
+        // Send while the runtime lock still covers the ended proxy, so a
+        // collector's discard either precedes this send or sees it queued.
+        let sent = match step {
+            Some(Step::Done(payload)) => {
+                let captured = payload.bytes.is_ok();
+                Some(routing.source_payload_sender.try_send(payload).map(|()| captured))
+            }
+            _ => None,
+        };
+        (continued, sent)
     };
-    if let Some(Step::Continue) = step {
+    let (continued, sent) = step;
+    if continued {
         output.outputs.insert(
             if reply == Reply::Notify { index } else { index + 1 },
             crate::XClientOutput::Event(XClientEvent::PropertyNotify {
@@ -119,15 +130,11 @@ fn capture_clipboard_proxy_payload(
     routing.remove_clipboard_event_window(requestor).map_err(|error| {
         X11SetupSocketError::new(format!("clipboard subscription cleanup: {error}"))
     })?;
-    let Some(Step::Done(payload)) = step else {
+    let Some(sent) = sent else {
         trace_selection_transfer("portal_source_captured", false);
         return Ok(());
     };
-    let captured = payload.bytes.is_ok();
-    routing
-        .source_payload_sender
-        .try_send(payload)
-        .map_err(|error| match error {
+    let captured = sent.map_err(|error| match error {
             TrySendError::Full(_) => {
                 X11SetupSocketError::new("clipboard source payload queue is full")
             }

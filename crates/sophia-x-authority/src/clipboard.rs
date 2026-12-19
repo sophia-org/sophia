@@ -99,6 +99,8 @@ pub struct ClipboardSelectionProxy {
     pub target: XAtom,
     pub property: XAtom,
     pub time: XTimestamp,
+    /// The owner-selected ceiling for this conversion, whole or in chunks.
+    pub limit: usize,
 }
 
 /// One source conversion's result. A refused reply carries its error, so the
