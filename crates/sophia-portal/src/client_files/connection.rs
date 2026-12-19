@@ -118,6 +118,10 @@ impl PortalClientConnection {
             self.close();
             return Ok(false);
         }
+        let files = self.server.export_mut().files();
+        if let Some((id, _)) = files.reader {
+            files.objects.expire_reader_object(id);
+        }
         let result = self.visit();
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();

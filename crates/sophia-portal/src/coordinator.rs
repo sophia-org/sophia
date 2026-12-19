@@ -131,6 +131,9 @@ impl PortalAccessLease {
     pub(crate) fn capture_frame(&self) -> Option<Arc<crate::capture_frame::PortalCaptureFrame>> {
         self.source.capture_frame(&self.request, &self.grant)
     }
+    pub(crate) fn expired(&self) -> bool {
+        self.fence.now_msec() >= self.grant.deadline_msec
+    }
     pub fn grant(&self) -> &PortalGrant {
         &self.grant
     }

@@ -58,6 +58,17 @@ impl PortalObjectRecipient {
         state.reader = Some(id);
         Ok(id)
     }
+    /// Free the retained bytes and grant even if the reader never clunks.
+    pub(crate) fn expire_reader_object(&self, id: u64) {
+        if let Ok(mut state) = self.state.try_lock()
+            && state
+                .current
+                .as_ref()
+                .is_some_and(|(_, obj)| obj.reader == Some(id) && obj.lease.expired())
+        {
+            state.current = None;
+        }
+    }
     pub(crate) fn close_reader(&self, id: u64) {
         if let Ok(mut state) = self.state.lock()
             && state.reader == Some(id)

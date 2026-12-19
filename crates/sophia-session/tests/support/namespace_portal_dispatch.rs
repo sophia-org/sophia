@@ -21,6 +21,7 @@ impl Drop for Bootstrap {
 #[test]
 fn clipboard_reader_binds_the_authenticated_open() {
     run_boundary("clipboard-v2");
+    run_boundary("clipboard-expiry");
 }
 
 #[test]
@@ -201,7 +202,7 @@ fn run_boundary(boundary: &str) {
         "namespace-recipe 1\nmount portal roles/portal\n",
     )
     .unwrap();
-    let streamed = (boundary == "clipboard-v2").then(|| {
+    let streamed = (boundary.starts_with("clipboard-")).then(|| {
         Arc::new(
             sophia_portal::recipient_object::PortalObjectRecipient::new(NamespaceId::from_raw(2))
                 .with_clipboard_trial(),
@@ -467,7 +468,22 @@ fn run_boundary(boundary: &str) {
                 .unwrap(),
             Ok(())
         );
-        std::fs::write(&report, b"installed\n").unwrap();
+        assert!(streamed.current().is_ok());
+        if boundary == "clipboard-expiry" {
+            // The child holds the open profile without reading or clunking.
+            while streamed.current() != Err(sophia_9p::Errno::ENOENT) {
+                assert!(
+                    Instant::now() < deadline,
+                    "idle reader retained the expired object"
+                );
+                f.auth.tick();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(reader.live());
+            std::fs::write(&report, b"expired\n").unwrap();
+        } else {
+            std::fs::write(&report, b"installed\n").unwrap();
+        }
         while std::fs::read_to_string(&report).ok().as_deref() != Some("clunked\n") {
             assert!(Instant::now() < deadline, "recipient never finished");
             f.auth.tick();
@@ -589,19 +605,30 @@ fn recipe_portal_child() {
     );
     let (tag, _) = pipe.walk(admitted.root, &[b"upload"]).unwrap();
     assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 2));
-    if std::env::var("SOPHIA_TEST_PORTAL_BOUNDARY").unwrap() == "clipboard-v2" {
+    let boundary = std::env::var("SOPHIA_TEST_PORTAL_BOUNDARY").unwrap();
+    if boundary.starts_with("clipboard-") {
         let profile = open(pipe, admitted.root, b"clipboard-v2");
         let tag = pipe.read(profile, 0, 128).unwrap();
         assert!(
             matches!(reply(pipe, tag), Reply::Read(bytes) if bytes == b"clipboard-v2 max=1048576 range=16384 outstanding=1\n")
         );
         std::fs::write(&report, b"reader\n").unwrap();
-        while std::fs::read_to_string(&report).ok().as_deref() != Some("installed\n") {
+        let expiry = boundary == "clipboard-expiry";
+        let answer = if expiry { "expired\n" } else { "installed\n" };
+        while std::fs::read_to_string(&report).ok().as_deref() != Some(answer) {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
         let (tag, _) = pipe.walk(admitted.root, &[b"transfer"]).unwrap();
         assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 2));
+        if expiry {
+            let (tag, _) = pipe.walk(admitted.root, &[b"transfer-v2"]).unwrap();
+            assert!(matches!(reply(pipe, tag), Reply::Error(errno) if errno.0 == 2));
+            let tag = pipe.clunk(profile).unwrap();
+            assert!(matches!(reply(pipe, tag), Reply::Clunk));
+            std::fs::write(&report, b"clunked\n").unwrap();
+            return;
+        }
         let fid = open(pipe, admitted.root, b"transfer-v2");
         let mut received = Vec::new();
         while received.len() < 1_048_576 {
