@@ -9,6 +9,11 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+The [launcher startup check](#launcher-startup-december-19) reproduced
+an accept timeout by delaying font discovery. The candidate negotiated
+while discovery continued. Check the first launcher connection and the
+first usable opening separately on the next installed release.
+
 The [shutdown drain](#last-flip-before-revocation-december-18) now
 gives a connected panel the rest of the existing deadline to
 acknowledge its last outcome. All 345 presentations matched both
@@ -984,6 +989,42 @@ The file transport and ring copies are real. The fixture supplies
 projection and native completion. This ordering passed 80 consecutive
 trials. It does not explain [run 06](#startup-ordering-december-18),
 where the log cannot establish how far generation 4 progressed.
+
+## Launcher startup, December 19
+
+Release `niltempus-4d31f7c238766486f1db` on crunch ran Sophia
+`40c86009f` and Bemenu `f73a3b8`. Session retired launcher epoch 2
+after an accept timeout and released its endpoint. Epoch 3 negotiated
+3,373 ms after the timeout. The panel stayed on epoch 1. The session
+record gives no reason for the delay before connection.
+
+In two separate traces of the installed launcher, system font discovery
+took 2.45 and 2.62 seconds before the first connect. Bemenu `954d031`
+services the connection during discovery and waits for fonts before
+requesting an allocation. Four untraced launches of each build reached
+a private listener in 1,196–1,283 ms and 3–6 ms respectively. The
+listener closed immediately after accepting the connection.
+
+Three two-output software guests ran the installed Sophia binary with
+the same connection deadline. The delayed builds held the first font
+scan for 5.4 seconds. Times start at Session's output baseline.
+
+| Launcher | Delay | First negotiated epoch | Time to negotiation |
+| --- | --- | --- | --- |
+| `f73a3b8` | 5.4 s | 3 after an accept timeout | 7,000 ms |
+| `954d031` | 5.4 s | 2 | 950 ms |
+| `954d031` | None | 2 | 930 ms |
+
+Each panel negotiated once on epoch 1. Each guest shut down with no
+application groups or frontend workers left. The executable test also
+held discovery through journal acknowledgement and observed image upload
+after release. A failed scan stopped the client. Stopping during the
+scan closed the role connection before the worker finished.
+
+See `installed-connect.log`, `final-guests.log`, `verify-guest.py` and
+the guest logs and hashes under `~/.local/state/t331/launcher-portal-CY5G9VyE/`.
+These checks isolate one way to miss the deadline. They leave the
+original login delay and time to first paint unresolved.
 
 ## Launcher stream state, December 18
 
