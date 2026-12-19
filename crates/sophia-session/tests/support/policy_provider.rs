@@ -1,7 +1,7 @@
 //! Supplied clipboard bytes and completion, with the Session edge owner,
 //! independent grant issuer, Factotum, policy file and transfer service.
 use super::*;
-use crate::live_session::{LiveSelectionPolicy, metadata_shell::component_session::PolicyEdge};
+use crate::live_session::{LiveSelectionPolicy, metadata_shell::component_session::PortalEdge};
 use sophia_portal::{
     coordinator::{
         PortalCollection, PortalSource, PortalTransferCoordinator, PortalTransferFailure as Failure,
@@ -48,8 +48,8 @@ impl PortalSource for Source {
 
 pub(super) struct Join {
     pub reports: PathBuf,
-    provider: Arc<issuer::PolicyProvider>,
-    edge: PolicyEdge,
+    provider: Arc<issuer::PortalProvider>,
+    edge: PortalEdge,
     owner: PortalTransferCoordinator,
     source: Arc<Source>,
     objects: Arc<PortalObjectRecipient>,
@@ -78,9 +78,9 @@ impl Join {
             .mode(0o700)
             .create(&reports)
             .unwrap();
-        let provider = Arc::new(issuer::PolicyProvider::new("inspect".to_owned()));
-        let edge = PolicyEdge::new(&provider);
-        assignment.prompts = Some(provider.clone());
+        let provider = Arc::new(issuer::PortalProvider::policy("inspect".to_owned()));
+        let edge = PortalEdge::new(&provider);
+        assignment.provider = Some(provider.clone());
         let from = NamespaceId::from_raw(41);
         let caps = NamespaceCapabilities::NONE.with_publish(NamespacePortalCapability::Clipboard);
         let mut registry = NamespaceRegistry::with_namespace(
@@ -104,7 +104,7 @@ impl Join {
                 (PortalTransferKind::Clipboard, from, to),
                 (PortalTransferKind::Clipboard, other, to),
             ],
-            prompt: Some((from, to, provider.desk.clone())),
+            prompt: Some((from, to, provider.prompts().unwrap().clone())),
             #[cfg(all(
                 feature = "portal-transport",
                 target_pointer_width = "64",
@@ -181,7 +181,7 @@ impl Join {
                 Err(e) => panic!("{e}"),
             }
         }
-        if self.provider.desk.has_provider() {
+        if self.provider.prompts().unwrap().has_provider() {
             let request = self.owner.enqueue(transfer(self.asked + 1, 41));
             match request.try_recv() {
                 Ok(Err(Failure::Pressure)) => return,

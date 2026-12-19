@@ -126,7 +126,51 @@ fn clipboard_prompt_uses_one_direction_and_an_approved_independent_recipe() {
     ] {
         assert!(parse(&args, &policy).is_err(), "{args:?}");
     }
+    let notices = "--notification-rule=sender:inspect@registered:policy";
+    assert!(parse(&[], &policy).unwrap().notifications.is_none());
+    assert!(parse(&[notices], &policy).is_err());
+    let mut sender = policy.recipes["inspect"].clone();
+    sender.name = "sender".into();
+    policy.grants.independent.insert(sender.name.clone());
+    policy.recipes.insert(sender.name.clone(), sender);
+    policy
+        .grants
+        .issuers
+        .get_mut("registered:policy")
+        .unwrap()
+        .lifetimes
+        .insert("sender".into(), std::time::Duration::from_secs(60));
+    assert!(parse(&[notices], &policy).is_err(), "both grants must fit");
+    policy.grants.maximum = 2;
+    policy
+        .grants
+        .issuers
+        .get_mut("registered:policy")
+        .unwrap()
+        .maximum = 2;
+    let rule = parse(&[notices], &policy).unwrap().notifications.unwrap();
+    assert_eq!(
+        (
+            rule.sender.as_str(),
+            rule.presenter.as_str(),
+            rule.issuer.as_str()
+        ),
+        ("sender", "inspect", "registered:policy")
+    );
+    for args in [
+        vec![notices, notices],
+        vec![notices, prompt],
+        vec![prompt, notices],
+        vec!["--notification-rule"],
+        vec!["--notification-rule=sender:inspect"],
+        vec!["--notification-rule=sender:sender@registered:policy"],
+        vec!["--notification-rule=sender:inspect@registered:other"],
+        vec!["--notification-rule=inspect:group@registered:policy"],
+    ] {
+        assert!(parse(&args, &policy).is_err(), "{args:?}");
+    }
     policy.grants.independent.clear();
+    assert!(parse(&[notices], &policy).is_err());
     assert!(parse(&[prompt], &policy).is_err());
 }
 

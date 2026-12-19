@@ -402,6 +402,13 @@ receipt. Five controls admit an extra descriptor, replace an existing
 name, commit or send a receipt after retirement, or spend the grant
 twice. The host tests check the packet contents and the filesystem.
 
+The 200 states of `PortalNotifications.tla` cover two generations of
+one notice, two presentations and one issued action. The five controls
+allow a retired read, an acknowledgement for a replaced candidate, an
+old action on a new ticket, a result after retirement or a second
+result. The Session tests check actual acknowledgements and deadlines.
+The portal tests check queue order and rate limits.
+
 `ShellGpuLaunchAdmission.tla` models the startup-scoped render-device grant for
 an admitted content shell. It checks that operator policy, an explicit request,
 device availability, connection epoch, and exact device generation remain one

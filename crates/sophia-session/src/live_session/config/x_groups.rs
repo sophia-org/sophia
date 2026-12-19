@@ -35,6 +35,14 @@ pub(super) struct XGroups {
     /// Advertise the larger profile on the X adapters, independently of the pair rules.
     pub clipboard_v2: bool,
     pub prompt: Option<Prompt>,
+    pub notifications: Option<NotificationRule>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct NotificationRule {
+    pub sender: String,
+    pub presenter: String,
+    pub issuer: String,
 }
 
 #[derive(Clone, Debug)]
@@ -66,6 +74,15 @@ impl XGroups {
             }
         }
         let selected = Self::parse(&effective)?;
+        if let Some(rule) = &selected.notifications {
+            policy.validate_grants()?;
+            if selected.prompt.is_some() || !policy.grants.issuers.get(&rule.issuer).is_some_and(|issuer| {
+                issuer.maximum >= 2 && issuer.lifetimes.contains_key(&rule.sender)
+                    && issuer.lifetimes.contains_key(&rule.presenter)
+            }) {
+                return Err("--notification-rule needs a dedicated edge and two independent recipes approved for the same issuer".into());
+            }
+        }
         if let Some(prompt) = &selected.prompt {
             policy.validate_grants()?;
             if !policy.grants.issuers.get(&prompt.issuer)
@@ -178,6 +195,23 @@ impl XGroups {
                 if let Some((issuer, recipe)) = provider {
                     groups.prompt = Some(Prompt { source, target, issuer: issuer.into(), recipe: recipe.into() });
                 }
+            } else if arg == "--notification-rule" || arg.starts_with("--notification-rule=") {
+                let usage = "use --notification-rule=SENDER:PRESENTER@ISSUER";
+                let (pair, issuer) = arg.strip_prefix("--notification-rule=")
+                    .and_then(|v| v.split_once('@'))
+                    .filter(|(_, s)| !s.is_empty())
+                    .ok_or(usage)?;
+                let (sender, presenter) = pair.split_once(':')
+                    .filter(|(a, b)| !a.is_empty() && !b.is_empty() && a != b)
+                    .ok_or(usage)?;
+                if groups.notifications.is_some() {
+                    return Err("only one --notification-rule is supported".into());
+                }
+                groups.notifications = Some(NotificationRule {
+                    sender: sender.into(),
+                    presenter: presenter.into(),
+                    issuer: issuer.into(),
+                });
             } else if arg == "--clipboard-prompt" {
                 return Err("use --clipboard-prompt=SOURCE:TARGET@ISSUER:RECIPE".into());
             } else if arg == "--clipboard-rule" || arg == "--xdnd-rule" {

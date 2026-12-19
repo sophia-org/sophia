@@ -189,6 +189,8 @@ pub(crate) fn permitted(policy: &dyn PortalPolicy, request: &PortalRequest) -> b
     }) && policy.allow(request)
 }
 
+pub(crate) const COLLECTION_MS: u64 = 2_000;
+
 pub struct PortalCollection {
     recipient: Arc<dyn PortalRecipient>,
     pub clipboard_payload_limit: u64,
@@ -290,6 +292,25 @@ impl PortalTransferCoordinator {
         fence: PortalExecutionFence,
         limits: PortalFileLimits,
     ) -> std::io::Result<Self> {
+        Self::start_buffered(
+            policy,
+            source,
+            recipient,
+            handler,
+            fence,
+            limits,
+            (1, COLLECTION_MS),
+        )
+    }
+    pub(crate) fn start_buffered(
+        policy: Arc<dyn PortalPolicy>,
+        source: Arc<dyn PortalSource>,
+        recipient: Arc<dyn PortalRecipient>,
+        handler: Arc<dyn PortalPayloadHandler>,
+        fence: PortalExecutionFence,
+        limits: PortalFileLimits,
+        (capacity, lease_ms): (usize, u64),
+    ) -> std::io::Result<Self> {
         let streaming = u64::from(limits.max_payload_bytes)
             == PortalFileRevision::V1.payload_limit()
             && source
@@ -310,7 +331,7 @@ impl PortalTransferCoordinator {
         let lease_stop = stop.clone();
         let lease_source = source.clone();
         let lease_policy = policy.clone();
-        let (sender, requests) = mpsc::sync_channel::<Command>(1);
+        let (sender, requests) = mpsc::sync_channel::<Command>(capacity);
         let exit_sender = sender.clone();
         let service = SessionPortalFileService::spawn_with_stop(
             authority,
@@ -382,7 +403,7 @@ impl PortalTransferCoordinator {
                             } else {
                                 revision.payload_limit()
                             },
-                            deadline: Instant::now() + Duration::from_secs(2),
+                            deadline: Instant::now() + Duration::from_millis(COLLECTION_MS),
                             revision: work.revision,
                             fence: worker_fence.clone(),
                             stop: stopping.clone(),
@@ -392,7 +413,7 @@ impl PortalTransferCoordinator {
                             transfer: work.transfer,
                             deadline_msec: worker_fence
                                 .now_msec()
-                                .checked_add(2000)
+                                .checked_add(lease_ms)
                                 .ok_or(PortalTransferFailure::Cancelled)?,
                         };
                         let connection = service

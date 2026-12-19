@@ -26,6 +26,7 @@ pub struct PortalObjectRecipient {
     pub(crate) clipboard_trial: bool,
     pub(crate) provider: Option<Arc<crate::coordinator::PolicyGrant>>,
     pub(crate) handoff: Option<Arc<crate::handoff::Grant>>,
+    pub(crate) notifications: Option<Arc<crate::notices::Grant>>,
     state: Mutex<State>,
     capture_requests: Option<Arc<crate::capture_requests::CaptureRequestQueue>>,
 }
@@ -39,6 +40,7 @@ impl PortalObjectRecipient {
             clipboard_trial: false,
             provider: None,
             handoff: None,
+            notifications: None,
             capture_requests: None,
             state: Mutex::new(State {
                 next: 1,

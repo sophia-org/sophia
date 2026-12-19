@@ -8,43 +8,13 @@ use sophia_protocol::provision::{ListedGrant, Request};
 use sophia_runtime::provision::{Issuer, Recipient, Settlement};
 use std::{num::NonZeroU64, time::Duration};
 
+mod provider;
+pub(crate) use provider::PortalProvider;
+
 pub(crate) struct Assignment {
     pub policy: IssuerPolicy,
     pub recipes: BTreeMap<String, (Arc<LoadedNamespaceRecipe>, RecipeLaunchTarget)>,
-    pub prompts: Option<Arc<PolicyProvider>>,
-}
-
-/// The issuer never owns the presentation lifetime. Each grant captures
-/// the particular live edge it was issued against, even across reconnects.
-pub(crate) struct PolicyProvider {
-    recipe: String,
-    pub desk: Arc<sophia_portal::coordinator::PortalPrompts>,
-    edge: Mutex<std::sync::Weak<()>>,
-}
-
-impl PolicyProvider {
-    pub fn new(recipe: String) -> Self {
-        Self {
-            recipe,
-            desk: Arc::new(
-                sophia_portal::coordinator::PortalPrompts::new(Duration::from_secs(30))
-                    .expect("trial prompt budget"),
-            ),
-            edge: Mutex::default(),
-        }
-    }
-
-    pub fn presented(&self, edge: &Arc<()>) -> bool {
-        self.edge.try_lock().is_ok_and(|mut binding| {
-            *binding = Arc::downgrade(edge);
-            true
-        })
-    }
-
-    pub fn current_edge(&self) -> Option<std::sync::Weak<()>> {
-        let edge = self.edge.lock().ok()?.clone();
-        (edge.strong_count() != 0).then_some(edge)
-    }
+    pub provider: Option<Arc<PortalProvider>>,
 }
 
 pub(super) struct Handoff {
@@ -146,16 +116,15 @@ impl Office {
             self.context.ingress.clone(),
             Instant::now().checked_add(duration)?,
         ));
+        let role = self
+            .assignment
+            .provider
+            .as_ref()
+            .filter(|role| role.owns(name));
         let provider;
         let objects = if self.handoff.as_ref().is_some_and(|h| h.recipe == name) {
             let h = self.handoff.take()?;
-            if h.approval.peer() != target.context.id
-                || self
-                    .assignment
-                    .prompts
-                    .as_ref()
-                    .is_some_and(|role| role.recipe == name)
-            {
+            if h.approval.peer() != target.context.id || role.is_some() {
                 return None;
             }
             provider = Arc::new(
@@ -164,20 +133,8 @@ impl Office {
                     .ok()?,
             );
             &provider
-        } else if let Some(role) = self
-            .assignment
-            .prompts
-            .as_ref()
-            .filter(|role| role.recipe == name)
-        {
-            let edge = role.current_edge()?;
-            let active = life.clone();
-            provider = Arc::new(PortalObjectRecipient::policy_provider(
-                target.context.id,
-                grant,
-                role.desk.clone(),
-                move || edge.strong_count() != 0 && active.live(),
-            ));
+        } else if let Some(role) = role {
+            provider = Arc::new(role.bind(name, target.context.id, grant, life.clone())?);
             &provider
         } else {
             objects

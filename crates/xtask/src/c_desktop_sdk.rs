@@ -128,6 +128,10 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
         ("spec/native-text-files.md", "docs/native-text-files.md"),
         ("spec/portal-policy-files.md", "docs/portal-policy-files.md"),
         (
+            "spec/portal-notification-files.md",
+            "docs/portal-notification-files.md",
+        ),
+        (
             "spec/portal-handoff-files.md",
             "docs/portal-handoff-files.md",
         ),

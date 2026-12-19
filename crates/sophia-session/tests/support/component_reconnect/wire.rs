@@ -654,6 +654,15 @@ pub(super) fn pending_candidate_on(
         facts_generation,
         resource,
     );
+    admit_queued(transport, generation, output, facts_generation);
+}
+
+pub(super) fn admit_queued(
+    transport: &mut ShellTransportConnection<'_>,
+    generation: u64,
+    output: ContentOutputId,
+    facts_generation: u64,
+) {
     let allocations = transport.content_allocation_snapshots();
     assert_eq!(
         transport
@@ -683,6 +692,26 @@ pub(super) fn queue_candidate_on(
     output: ContentOutputId,
     facts_generation: u64,
     resource: ContentResourceId,
+) -> u64 {
+    queue_target(
+        transport,
+        peer,
+        generation,
+        output,
+        facts_generation,
+        resource,
+        (1, 1, 1),
+    )
+}
+
+pub(super) fn queue_target(
+    transport: &mut ShellTransportConnection<'_>,
+    peer: &mut ShellConnection,
+    generation: u64,
+    output: ContentOutputId,
+    facts_generation: u64,
+    resource: ContentResourceId,
+    (target_id, target_generation, action_id): (u64, u64, u64),
 ) -> u64 {
     let grant = transport.content_grant().unwrap();
     let allocations = transport.content_allocation_snapshots();
@@ -740,9 +769,9 @@ pub(super) fn queue_candidate_on(
             targets: vec![ContentTarget {
                 surface_index: 0,
                 action_kind: 1,
-                target_id: 1,
-                target_generation: 1,
-                action_id: 1,
+                target_id,
+                target_generation,
+                action_id,
                 bounds_px: ContentPixelRect {
                     x: 0,
                     y: 0,

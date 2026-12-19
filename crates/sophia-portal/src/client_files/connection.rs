@@ -51,6 +51,7 @@ impl GrantFiles for PortalClientFiles {
 impl PortalClientConnection {
     pub fn matches_transport(&self, name: &[u8]) -> bool {
         !self.closed
+            && self.server.export().files().objects.notifications.is_none()
             && self.server.export().files().side.is_none()
             && grant::matches(&self.server, name)
     }
@@ -61,6 +62,9 @@ impl PortalClientConnection {
         side: std::os::fd::OwnedFd,
     ) -> io::Result<()> {
         let files = self.server.export().files();
+        if files.objects.notifications.is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if let Some(handoff) = files.objects.handoff.as_ref() {
             let identity = handoff.identity();
             if self.closed || files.side.is_some() || !identity.operation.file() {
@@ -142,6 +146,9 @@ impl PortalClientConnection {
         self.server.export_mut().files().expire_clipboard();
         self.server.export_mut().files_mut().expire_policy();
         self.server.export_mut().files_mut().expire_handoff();
+        if let Some(file) = &self.server.export().files().notices {
+            file.expire();
+        }
         let result = self.visit();
         if !matches!(result, Ok(true)) || self.server.connection_count() == 0 {
             self.close();

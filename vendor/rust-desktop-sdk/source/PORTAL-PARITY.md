@@ -1,5 +1,23 @@
 # Portal SDK parity
 
+## Bounded notifications, 2026-12-19
+
+Sophia `6625ad734` defines the [two views](spec/portal-notification-files.md).
+Rust checks the exact strings, byte bounds, control characters, identity
+and generation on replacement and the action index on settlement.
+The scripted owner covers idle reads, stale results, clock reversal,
+a queued write at expiry, short replies, ticket substitution and reuse,
+a delayed first read and a repeated display with a longer lifetime.
+Checking the display advances the clock even while a read is pending.
+A reply for an expired or withdrawn ticket leaves the presenter idle.
+A lower ticket ends the connection.
+The C and Rust peers still need to run with the Session owner.
+
+Sophia `16ccdd9a2` exercised file and URI delivery with Rust `a8138ff`
+and C `9147560` through the protected issuer, Factotum and the portal
+owner. Each peer passed open, save and four URI schemes three times.
+The fixture supplied the approvals. Installed acceptance remains open.
+
 ## One file or URI, 2026-12-19
 
 Sophia `d209bb0d4` defines the [handoff](spec/portal-handoff-files.md).

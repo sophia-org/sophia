@@ -5,37 +5,100 @@ const EDGE: usize = 3;
 const MIB: u64 = 1024 * 1024;
 
 /// The protected issuer test presents through these same Session owners.
-pub(crate) struct PolicyEdge {
+pub(crate) struct PortalEdge {
     h: Harness,
     key: ComponentConnectionKey,
     peer: ShellConnection,
 }
-impl PolicyEdge {
-    pub(crate) fn new(role: &crate::namespace_launch::issuer::PolicyProvider) -> Self {
+impl PortalEdge {
+    pub(crate) fn new(role: &crate::namespace_launch::issuer::PortalProvider) -> Self {
         let mut h = Harness::inventory(4, None);
         let (key, peer, _) = present(&mut h, 0);
-        h.owner.sync_policy_provider(role, h.backend.runtime());
+        h.owner.sync_portal_provider(role, h.backend.runtime());
         Self { h, key, peer }
     }
 
     pub(crate) fn progress(&mut self) {
+        let ack = self.issue();
+        self.acknowledge(ack);
         let Self { h, key, peer } = self;
-        let action = h.issue_published(*key, peer);
-        assert_eq!(action.kind, 1);
-        h.owner
-            .with_service(*key, |_, t| {
-                wire::send(
-                    t,
-                    peer,
-                    ShellContentRecord::ActionAck(wire::consumed(&action)),
-                )
-            })
-            .unwrap();
-        h.service();
         h.candidate(*key, peer, 2);
         h.backend.simulate_submit(output().id);
         h.complete(*key, peer, 2);
     }
+    pub(crate) fn display(&mut self, generation: u64, target: (u64, u64, u64)) {
+        let Self { h, key, peer } = self;
+        h.owner
+            .with_service(*key, |service, t| {
+                let ShellComponentService::Edge(edge) = service else {
+                    panic!("edge")
+                };
+                wire::queue_target(t, peer, generation, OUTPUT, 1, RESOURCE, target);
+                wire::admit_queued(t, generation, OUTPUT, 1);
+                let bundle = t
+                    .begin_content_submission(
+                        OUTPUT,
+                        generation,
+                        crate::shell_component_connections::content_now_msec(),
+                    )
+                    .unwrap();
+                prepare(&mut edge.content, t, &mut h.backend, output(), bundle);
+                wire::outcome(t, peer, generation, 1);
+            })
+            .unwrap();
+        h.backend.simulate_submit(output().id);
+        h.complete(*key, peer, generation);
+    }
+
+    pub(crate) fn issue(&mut self) -> ContentActionAck {
+        let action = self.h.issue_published(self.key, &mut self.peer);
+        assert_eq!(action.kind, 1);
+        wire::consumed(&action)
+    }
+
+    pub(crate) fn acknowledge(&mut self, ack: ContentActionAck) {
+        let Self { h, key, peer } = self;
+        // A full desktop service turn would also launch the fixture's absent panel.
+        let presented = h
+            .backend
+            .runtime()
+            .input_projections()
+            .iter()
+            .flat_map(|p| p.content.iter());
+        h.owner
+            .with_service(*key, |service, t| {
+                let ShellComponentService::Edge(edge) = service else {
+                    panic!("edge")
+                };
+                wire::send(t, peer, ShellContentRecord::ActionAck(ack));
+                assert!(edge.service_actions_from(t, presented).unwrap() > 0);
+            })
+            .unwrap();
+    }
+    pub(crate) fn acknowledge_after_expiry(&mut self, ack: ContentActionAck) {
+        let event = ack.event_id;
+        self.h
+            .owner
+            .with_service(self.key, |service, _| {
+                let ShellComponentService::Edge(edge) = service else {
+                    panic!("edge")
+                };
+                edge.content.expire_notification_action(event);
+            })
+            .unwrap();
+        self.acknowledge(ack);
+        self.h
+            .owner
+            .with_service(self.key, |_, t| {
+                t.poll_io().unwrap();
+                let (_, ShellContentRecord::Action(cancel)) = wire::read(t, &mut self.peer) else {
+                    panic!("expired action must be cancelled")
+                };
+                assert_eq!((cancel.kind, cancel.event_id), (3, event));
+            })
+            .unwrap();
+    }
+
     pub(crate) fn retire(self) {
         let Self { mut h, peer, .. } = self;
         drop(peer);
@@ -208,19 +271,19 @@ fn edge_actions_release_their_own_credit_without_an_indicator_effect() {
 #[test]
 fn edge_replacement_has_no_use_for_a_predecessors_target() {
     let mut h = Harness::inventory(4, None);
-    let provider = crate::namespace_launch::issuer::PolicyProvider::new("inspect".into());
-    h.owner.sync_policy_provider(&provider, h.backend.runtime());
+    let provider = crate::namespace_launch::issuer::PortalProvider::policy("inspect".into());
+    h.owner.sync_portal_provider(&provider, h.backend.runtime());
     assert!(provider.current_edge().is_none());
     let (old, peer, target) = present(&mut h, 0);
-    h.owner.sync_policy_provider(&provider, h.backend.runtime());
+    h.owner.sync_portal_provider(&provider, h.backend.runtime());
     let old_grant = provider.current_edge().unwrap();
     drop(peer);
     h.service_until_revoked(old);
-    h.owner.sync_policy_provider(&provider, h.backend.runtime());
+    h.owner.sync_portal_provider(&provider, h.backend.runtime());
     assert!(provider.current_edge().is_none());
     assert_eq!(issue(&mut h, &target), None);
     let (new, mut peer, replacement) = present(&mut h, 4);
-    h.owner.sync_policy_provider(&provider, h.backend.runtime());
+    h.owner.sync_portal_provider(&provider, h.backend.runtime());
     assert!(provider.current_edge().is_some());
     assert!(old_grant.upgrade().is_none());
     assert_ne!(new.grant, old.grant);

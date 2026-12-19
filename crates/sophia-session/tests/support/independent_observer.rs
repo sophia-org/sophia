@@ -11,6 +11,8 @@ use std::os::unix::net::UnixStream;
 ))]
 #[path = "portal_handoff.rs"]
 mod handoff;
+#[path = "notification_peer.rs"]
+mod notifications;
 #[path = "policy_provider.rs"]
 mod provider;
 #[path = "../../../sophia-runtime/tests/support/inspection_wire.rs"]
@@ -43,6 +45,38 @@ fn run(peer: Option<PathBuf>, cli: Option<PathBuf>) {
 
 fn protected(peer: Option<PathBuf>, cli: Option<PathBuf>, policy: bool) {
     run_role(peer, cli, policy, None)
+}
+
+fn external_bootstrap() -> Bootstrap {
+    let bootstrap = Bootstrap(std::env::current_exe().unwrap().with_file_name(format!(
+        "grant-bootstrap-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    )));
+    assert!(
+        std::process::Command::new("/usr/bin/cc")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .args([
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-O2",
+                "-DSOPHIA_TEST_EXTERNAL_PEER",
+                "-DSOPHIA_TEST_GRANT_ISSUER"
+            ])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/support/lock_rust_bootstrap.c"
+            ))
+            .arg("-o")
+            .arg(&bootstrap.0)
+            .status()
+            .unwrap()
+            .success()
+    );
+    bootstrap
 }
 
 fn run_role(
@@ -106,34 +140,7 @@ exit 0"#,
                     .unwrap(),
             )
     } else if let Some(peer) = peer {
-        bootstrap = Bootstrap(std::env::current_exe().unwrap().with_file_name(format!(
-            "grant-bootstrap-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        )));
-        assert!(
-            std::process::Command::new("/usr/bin/cc")
-                .env_clear()
-                .env("PATH", "/usr/bin:/bin")
-                .args([
-                    "-std=c11",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-O2",
-                    "-DSOPHIA_TEST_EXTERNAL_PEER",
-                    "-DSOPHIA_TEST_GRANT_ISSUER"
-                ])
-                .arg(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/tests/support/lock_rust_bootstrap.c"
-                ))
-                .arg("-o")
-                .arg(&bootstrap.0)
-                .status()
-                .unwrap()
-                .success()
-        );
+        bootstrap = external_bootstrap();
         ProcessLaunchSpec::new(&bootstrap.0)
             .arg(&peer)
             .arg(operation.unwrap_or("unused"))
@@ -237,7 +244,18 @@ fn admitted_portal(
     sophia_namespace_client::Namespace,
     sophia_launch_client::Authenticated,
 ) {
-    let (relay, result) = settle("issue", None);
+    admitted_recipe(end, "inspect")
+}
+
+fn admitted_recipe(
+    end: Instant,
+    name: &str,
+) -> (
+    u64,
+    sophia_namespace_client::Namespace,
+    sophia_launch_client::Authenticated,
+) {
+    let (relay, result) = settle_recipe("issue", None, name);
     assert_eq!(result["status"], "granted");
     let grant = result["grant"].as_u64().unwrap();
     let names = sophia_namespace_client::Namespace::open(std::path::Path::new(
@@ -261,6 +279,10 @@ fn admitted_portal(
 }
 
 fn settle(op: &str, id: Option<u64>) -> (UnixStream, serde_json::Value) {
+    settle_recipe(op, id, "inspect")
+}
+
+fn settle_recipe(op: &str, id: Option<u64>, name: &str) -> (UnixStream, serde_json::Value) {
     use wire::*;
     let path = PathBuf::from(std::env::var_os(NAMESPACE_DIRECTORY_ENV).unwrap()).join("provision");
     let mut s = UnixStream::connect(path).unwrap();
@@ -280,7 +302,7 @@ fn settle(op: &str, id: Option<u64>) -> (UnixStream, serde_json::Value) {
         assert_eq!(call(&mut s, &walk(2, fid, name))[4], 111);
         assert_eq!(call(&mut s, &open(3, fid, mode))[4], 13);
     }
-    let recipe = (op == "issue").then_some("inspect");
+    let recipe = (op == "issue").then_some(name);
     let data = serde_json::to_vec(
         &serde_json::json!({"version":1,"operation":op,"recipe":recipe,"grant":id}),
     )
@@ -554,6 +576,8 @@ fn check_switched_role(admitted: &mut sophia_launch_client::Authenticated) {
         b"wm",
         b"transport-ring-v1",
         b"handoff-v1",
+        b"notify-v1",
+        b"notices-v1",
         b"policy-v1",
     ] {
         let (tag, _) = role.walk(admitted.root, &[name]).unwrap();
@@ -709,6 +733,10 @@ fn independent_observer_wrapped_child() {
 }
 
 fn observer(f: &Fixture) -> (InspectionService, issuer::Assignment) {
+    observer_named(f, "inspect")
+}
+
+fn observer_named(f: &Fixture, name: &str) -> (InspectionService, issuer::Assignment) {
     let context = f.service.registry.lock().unwrap().create_namespace(
         NamespaceProfile::Confined,
         NamespaceCapabilities::NONE.with_request(NamespacePortalCapability::ScreenCapture),
@@ -762,7 +790,7 @@ fn observer(f: &Fixture) -> (InspectionService, issuer::Assignment) {
     };
     let recipe = LoadedNamespaceRecipe::load(
         &NamespaceRecipeConfig {
-            name: "inspect".into(),
+            name: name.into(),
             profile: NamespaceRecipeProfile::Observer,
             source: None,
             request: vec![RecipePortalCapability::ScreenCapture],
@@ -774,12 +802,12 @@ fn observer(f: &Fixture) -> (InspectionService, issuer::Assignment) {
     )
     .unwrap();
     let assignment = issuer::Assignment {
-        prompts: None,
+        provider: None,
         policy: IssuerPolicy {
             maximum: 1,
-            lifetimes: BTreeMap::from([("inspect".into(), Duration::from_secs(60))]),
+            lifetimes: BTreeMap::from([(name.into(), Duration::from_secs(60))]),
         },
-        recipes: BTreeMap::from([("inspect".into(), (Arc::new(recipe), target))]),
+        recipes: BTreeMap::from([(name.into(), (Arc::new(recipe), target))]),
     };
 
     (service, assignment)

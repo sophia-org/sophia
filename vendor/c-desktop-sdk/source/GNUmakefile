@@ -51,6 +51,7 @@ FILE_TESTS += shell_byte_refusal_test
 FILE_TESTS += text_files_test
 FILE_TESTS += portal_policy_test
 FILE_TESTS += portal_handoff_test
+FILE_TESTS += portal_notification_test
 FILE_TESTS += descriptor_draft_codec_test
 FILE_TESTS += broker_discovery_test
 FILE_TESTS += broker_events_test
@@ -156,6 +157,11 @@ clean:
 	rm -rf $(BUILD)
 
 -include $(patsubst %.o,%.d,$(call objects,$(NINE_P) $(FILES) $(ADMIN_FILES) $(PORTAL_FILES) $(BROKER_FILES)))
+
+# Independent notification sender or presenter (t363) for a joined host run.
+# It starts like handoff_peer and takes one argv mode: sender or presenter.
+$(BUILD)/notification_peer: src/tests/notification_peer.c $(LIBRARIES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $< -L$(BUILD) -lsophia-desktop -lsophia-9p $(LDFLAGS) $(LDLIBS) -o $@
 
 # Independent file and URI handoff client (t362) for a joined host run. It
 # starts like policy_peer and takes one argv mode: open, save, http, https,

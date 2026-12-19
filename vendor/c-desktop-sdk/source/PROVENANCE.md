@@ -1,5 +1,11 @@
 # Extraction and contract provenance
 
+## Notification trial, 2026-12-19
+
+Sophia `6625ad73495c99ced0a53f215cd10ad7c04ed834` defines the
+notification sender and presenter files used by this trial.
+See `spec/SHA256SUMS` for the exact bytes.
+
 ## File and URI handoff trial, 2026-12-19
 
 Sophia `d209bb0d4a3294ddb6b920e5114b266a182b177d` defines the

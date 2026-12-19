@@ -1,14 +1,14 @@
-tree 770e7fef5526f0121b34ec969d9b164dfeb80d70
-parent 46ccbed107b01729387046b91217216ffac2472c
-author Mason Green <mason@greenm01.net> 1797708804 -0500
-committer Mason Green <mason@greenm01.net> 1797708804 -0500
+tree 8d3a85fb85cb096b31212a9459a9f41bb731f837
+parent 4c9f63774ddd3acbed83def5ebb75bdd76865d14
+author Mason Green <mason@greenm01.net> 1797711120 -0500
+committer Mason Green <mason@greenm01.net> 1797711120 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybcBBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGK6ZQD9Hr/2FYKOm6r4WW/tRR+l
- lBCHZBZlIvdMbs26UsRAQbgBAO5ONKV+Kqmjwc6hycd6jU3P6dfMOXYghlswMPXY
- wVgM
- =seqv
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayblEBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLXVQD/VxyvUx2KLwRe2Kf62XCe
+ 2ZqbfzWWs255u7yLSJ/S6EUA/jJo6dApd5PMltVkOScIMFLvr/c6TM01RRb3xcOl
+ U64F
+ =Ke8X
  -----END PGP SIGNATURE-----
 
-Validate the one descriptor across both receipt orders (t362)
+Retire displayed notices at the caller’s last observed time (t363)

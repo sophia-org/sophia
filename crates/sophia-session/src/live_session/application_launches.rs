@@ -2,7 +2,7 @@
 use super::*;
 use crate::application_catalog::{ApplicationLaunchCommand, CatalogProcessEnvironment};
 use crate::diagnostics::application::LaunchContext;
-use crate::namespace_launch::issuer::PolicyProvider;
+use crate::namespace_launch::issuer::PortalProvider;
 use crate::namespace_launch::{
     ApplicationProcess, ApplicationRecipeSet, NamespaceLaunchService, RecipeLaunchTarget,
     RecipeXTarget,
@@ -19,7 +19,7 @@ pub(super) struct LiveApplicationLaunches {
 }
 mod capture;
 struct Prepared {
-    provider: Option<(String, Arc<PolicyProvider>)>,
+    provider: Option<(String, Arc<PortalProvider>)>,
     policy: NamespacePolicyConfig,
     recipes: ApplicationRecipeSet,
     service: NamespaceLaunchService,
@@ -62,21 +62,49 @@ pub(super) fn validate_configuration(
 }
 
 impl LiveApplicationLaunches {
-    pub(super) fn set_policy_provider(
+    pub(super) fn set_portal_provider(
         &mut self,
         issuer: String,
-        provider: Arc<PolicyProvider>,
+        provider: Arc<PortalProvider>,
     ) -> io::Result<()> {
         let prepared = self
             .prepared
             .as_mut()
-            .ok_or_else(|| io::Error::other("missing prompt issuer"))?;
+            .ok_or_else(|| io::Error::other("missing portal issuer"))?;
         prepared.provider = Some((issuer, provider));
         Ok(())
     }
 
-    pub(super) fn policy_provider(&self) -> Option<&PolicyProvider> {
+    pub(super) fn portal_provider(&self) -> Option<&PortalProvider> {
         Some(&self.prepared.as_ref()?.provider.as_ref()?.1)
+    }
+
+    pub(super) fn prepare_notifications(
+        &mut self,
+        rule: &super::x_groups::NotificationRule,
+        fence: sophia_portal::execution_fence::PortalExecutionFence,
+        epoch: u64,
+    ) -> io::Result<()> {
+        let prepared = self
+            .prepared
+            .as_ref()
+            .ok_or_else(|| io::Error::other("missing notification issuer"))?;
+        let namespace = |name: &str| {
+            prepared
+                .targets
+                .get(name)
+                .map(|t| t.context.id)
+                .ok_or_else(|| io::Error::other("missing notification recipe"))
+        };
+        let provider = PortalProvider::notifications(
+            (&rule.sender, namespace(&rule.sender)?),
+            (&rule.presenter, namespace(&rule.presenter)?),
+            fence,
+            epoch
+                .try_into()
+                .map_err(|_| io::Error::other("missing session epoch"))?,
+        )?;
+        self.set_portal_provider(rule.issuer.clone(), Arc::new(provider))
     }
 
     pub(super) fn refresh_inspection(&mut self, wm: Option<&LiveWmSession>) {
@@ -435,7 +463,7 @@ impl Prepared {
                     recipes.insert(name.clone(), (recipe, target.clone()));
                 }
                 Ok::<_, io::Error>(crate::namespace_launch::issuer::Assignment {
-                    prompts: self
+                    provider: self
                         .provider
                         .as_ref()
                         .filter(|(name, _)| Some(name.as_str()) == identity)

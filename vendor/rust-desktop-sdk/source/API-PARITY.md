@@ -1,5 +1,14 @@
 # C and Rust SDK API parity
 
+## Notifications, 2026-12-19
+
+Both SDKs use a provisioned sender or presenter grant on a dedicated
+connection. The Rust client owns the pipeline. The sender supplies the
+grant, number and generation on every write. A presenter gets one
+untrusted notice and the namespace the owner assigned. A repeated
+ticket can only shorten the display lifetime. The [portal checks](PORTAL-PARITY.md)
+distinguish independent record tests from joined Session evidence.
+
 ## File and URI trial, 2026-12-19
 
 Both clients borrow a sealed file for save, validate a received descriptor

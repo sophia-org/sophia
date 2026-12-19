@@ -1,29 +1,23 @@
-tree 49fc1b54e2c42b846b989519bfb811b6db4bfd49
-parent 1066d2faae03f6d9e16f6c5db5aa12bc1200a8f1
-author Mason Green <mason@greenm01.net> 1797708916 -0500
-committer Mason Green <mason@greenm01.net> 1797708916 -0500
+tree 988ba2c3ba5f051a9e0b4641c3bf961a33527890
+parent 71b16d40dbdd0a30d385edeea9027d44c6161bc9
+author Mason Green <mason@greenm01.net> 1797711733 -0500
+committer Mason Green <mason@greenm01.net> 1797711733 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybcdBsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJ6oAEAlQ5+Xl03pVIG5G9V4bd8
- 8xiXG6Ol0Pi7DjtQPd+lX4AA/R6Ydo7yCjyF4IbvG9St5OBbZAqnZ/FWJ1gjrIMi
- 9tEA
- =M8Dx
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybndRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJxDAD/V8snZvU5aDW7D+7Gg4B+
+ TIiCCRRQXpCOBEyZn9nJCTkBAOSkwbX/Sc8xV6OnNqef2UN7AFERC6orC/Iv8BUS
+ 6TwO
+ =9pjj
  -----END PGP SIGNATURE-----
 
-Hand off one file or URI over a dedicated portal client connection (t362)
+Order joined notification peers through optional report files (t363)
 
-Add a caller-driven C client for spec/portal-handoff-files.md, pinned
-from Sophia d209bb0d4. Each open, save, http, https, mailto or tel
-operation runs on its own grant and portal client connection, which never
-offers a ring. Init refuses an unquiet or unattached wire before any I/O.
-Open and save pair a SEQPACKET descriptor channel through the granted
-directory's transport endpoint. The SDK checks that both sockets reach one
-live peer process before any file operation. Selection and cancellation
-name the displayed offer identity by value. An open descriptor counts only
-with its matching receipt and must be a sealed regular file of at most
-65536 bytes. Every failure is terminal and closes each held descriptor.
-
-portal_handoff_test runs 126 scripted scenarios with descriptor leak
-checks. handoff_peer is the joined-run peer. Parity docs record the t360
-joined passes and Rust a8138ff. Joined t362 host runs are pending.
+notification_peer gains an optional SOPHIA_TEST_REPORTS directory for a
+paired host run. The presenter creates an empty ready file after its
+open succeeds and waits for published before its first poll. On its first
+valid generation 2 display it renames target into place with the index 2
+target ID, its grant and generation 2 as little-endian u64 words. The
+sender waits for ready before publishing and creates published after
+the generation 2 Rwrite. Both waits use the existing overall deadline.
+Without the variable the peer behaves as before. Test peer only.

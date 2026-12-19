@@ -6,10 +6,12 @@ mod dismissal;
 mod native_launcher;
 pub use native_launcher::NativeLauncherActionService;
 use sophia_engine::PresentedContentTarget;
+use sophia_portal::notices;
 use sophia_protocol::{
     ContentAction, ContentActionAck, ContentReason, ShellIndicatorActivation, TransactionId,
 };
 use sophia_runtime::{ShellTransportConnection, ShellTransportError};
+use std::sync::{Arc, Weak};
 
 const ACTION_ACTIVATE: u16 = 1;
 const ACTION_CANCEL: u16 = 3;
@@ -33,6 +35,7 @@ enum ActivationState {
 
 #[derive(Clone, Debug)]
 struct PendingAction {
+    notification: Option<notices::Action>,
     action: ContentAction,
     target: PresentedContentTarget,
     authority: ActionAuthority,
@@ -52,6 +55,7 @@ enum ActionAuthority {
 
 #[derive(Debug)]
 pub(super) struct ContentActionLedger {
+    notices: Option<(Weak<()>, Weak<notices::Desk>)>,
     next_event_id: u64,
     issued_high_water: u64,
     live: Vec<PendingAction>,
@@ -65,6 +69,7 @@ const ACTION_CAPACITY: usize = 16;
 impl Default for ContentActionLedger {
     fn default() -> Self {
         Self {
+            notices: None,
             next_event_id: 1,
             issued_high_water: 0,
             live: Vec::with_capacity(ACTION_CAPACITY),
@@ -76,6 +81,7 @@ impl Default for ContentActionLedger {
 impl Clone for ContentActionLedger {
     fn clone(&self) -> Self {
         let mut copy = Self {
+            notices: self.notices.clone(),
             next_event_id: self.next_event_id,
             issued_high_water: self.issued_high_water,
             ..Self::default()
@@ -103,6 +109,7 @@ impl ContentActionLedger {
     }
 
     pub(super) fn reset(&mut self) {
+        self.notices = None;
         self.next_event_id = 1;
         self.issued_high_water = 0;
         self.live.clear();
@@ -150,10 +157,19 @@ impl ContentActionLedger {
             .checked_add(u64::from(limits.action_ack_timeout_ms))
             .ok_or(ShellTransportError::InvalidConnectionEpoch)?;
         let issued_usec = action_monotonic_usec();
+        let notification = self
+            .notices
+            .as_ref()
+            .filter(|(edge, _)| authority == ActionAuthority::Discrete && edge.strong_count() != 0)
+            .and_then(|(_, desk)| desk.upgrade())
+            .and_then(|desk| {
+                desk.action(target.target_id, target.target_generation, target.action_id)
+            });
         transport.send_content_action(transaction, &action)?;
         self.next_event_id = next;
         self.issued_high_water = event_id;
         self.live.push(PendingAction {
+            notification,
             action,
             target,
             authority,
@@ -233,6 +249,14 @@ impl ContentActionLedger {
             ACK_REJECTED_STALE => AckState::Rejected,
             _ => return Err(ShellTransportError::WrongContentRecord),
         };
+        if pending.ack == AckState::Consumed
+            && pending.activation == ActivationState::Awaiting
+            && !pending.cancel_sent
+            && now_msec < pending.deadline_msec
+            && let Some(action) = pending.notification.take()
+        {
+            action.consumed();
+        }
         action_trace(
             "acknowledged",
             &pending.action,
@@ -543,6 +567,14 @@ impl super::super::LiveMetadataShell {
 }
 
 impl super::LiveContentSession {
+    pub(in crate::live_session::metadata_shell) fn bind_notifications(
+        &mut self,
+        edge: &Arc<()>,
+        desk: &Arc<notices::Desk>,
+    ) {
+        self.actions.notices = Some((Arc::downgrade(edge), Arc::downgrade(desk)));
+    }
+
     pub(in crate::live_session::metadata_shell) fn revoke_pending_actions(&mut self) {
         self.actions.revoke_pending();
     }
@@ -603,6 +635,18 @@ impl super::LiveContentSession {
         let maximum = transport
             .content_limits()
             .map_or(0, |limits| limits.max_frames_per_service_tick as usize);
+        // An ACK can already be queued when a replacement reaches scanout.
+        // Check the full presented identity before consuming that ACK.
+        for pending in &mut self.actions.live {
+            if pending.notification.is_some()
+                && !presented
+                    .clone()
+                    .into_iter()
+                    .any(|b| b.authority_current && b.targets.contains(&pending.target))
+            {
+                pending.notification = None;
+            }
+        }
         let mut processed = self.actions.service_acks(transport, now, maximum)?;
         while let Some(index) = self.actions.next_cancellation(presented.clone(), now) {
             self.actions

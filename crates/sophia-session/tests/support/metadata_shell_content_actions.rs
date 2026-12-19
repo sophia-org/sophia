@@ -6,6 +6,20 @@ use sophia_protocol::{
     OutputId,
 };
 
+impl super::super::LiveContentSession {
+    pub(in crate::live_session::metadata_shell) fn expire_notification_action(
+        &mut self,
+        event: u64,
+    ) {
+        let [pending] = self.actions.live.as_mut_slice() else {
+            panic!("one pending action")
+        };
+        assert_eq!(pending.action.event_id, event);
+        assert!(pending.notification.is_some());
+        pending.deadline_msec = 0;
+    }
+}
+
 pub(super) fn target() -> PresentedContentTarget {
     PresentedContentTarget {
         continuity: sophia_engine::ContentTargetContinuity::mint(),
@@ -64,10 +78,12 @@ fn ledger(ack: AckState) -> ContentActionLedger {
     let target = target();
     let action = action_from_target(&target, 14, ACTION_ACTIVATE);
     ContentActionLedger {
+        notices: None,
         dismissals: Vec::new(),
         next_event_id: 15,
         issued_high_water: 14,
         live: [PendingAction {
+            notification: None,
             authority: ActionAuthority::Indicator,
             action,
             target,

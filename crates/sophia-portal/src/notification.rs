@@ -87,7 +87,9 @@ fn validate_notification_request(request: &NotificationRequest) -> Result<(), Po
 }
 
 fn valid_notification_text(text: &str, max_len: usize) -> bool {
-    !text.is_empty() && text.len() <= max_len && !text.chars().any(char::is_control)
+    !text.is_empty()
+        && text.len() <= max_len
+        && sophia_portal_protocol::notification::valid_text(text)
 }
 
 fn notification_byte_size(request: &NotificationRequest) -> u64 {

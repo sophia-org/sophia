@@ -24,6 +24,8 @@ pub enum PortalClientNode {
     Policy,
     Handoff,
     HandoffReceipt,
+    /// Zero identifies the file. A buffered reply carries its ticket or generation.
+    Notification(u64),
     /// Delivery guard for one reply, never returned by a walk.
     Question(u64),
     ClipboardV2,
@@ -72,6 +74,7 @@ pub struct PortalClientFiles {
     reader: Option<(u64, u64)>,
     policy: Option<crate::coordinator::PolicyFile>,
     handoff: Option<crate::handoff::Opened>,
+    notices: Option<crate::notices::Opened>,
     side: Option<Arc<std::os::fd::OwnedFd>>,
 }
 impl PortalClientFiles {
@@ -88,6 +91,7 @@ impl PortalClientFiles {
         let trial = objects.clipboard_trial;
         let provider = objects.provider.is_some();
         let handoff = objects.handoff.is_some();
+        let notifications = objects.notifications.is_some();
         Ok(Self {
             objects,
             epoch,
@@ -100,7 +104,9 @@ impl PortalClientFiles {
                 target_has_atomic = "64"
             ))]
             transport: None,
-            next_qid: if handoff {
+            next_qid: if notifications {
+                11
+            } else if handoff {
                 10
             } else if provider {
                 9
@@ -115,6 +121,7 @@ impl PortalClientFiles {
             reader: None,
             policy: None,
             handoff: None,
+            notices: None,
             side: None,
         })
     }
@@ -167,7 +174,29 @@ impl PortalClientFiles {
         self.binding = Some(binding);
         Ok(binding)
     }
+    fn permissions(&self, node: &Node) -> u32 {
+        match node {
+            Node::Root => 0o500,
+            Node::Capture => 0o200,
+            Node::Policy | Node::Handoff => 0o600,
+            Node::Notification(0)
+                if self
+                    .objects
+                    .notifications
+                    .as_ref()
+                    .is_some_and(|g| g.role == crate::notices::Role::Sender) =>
+            {
+                0o600
+            }
+            _ => 0o400,
+        }
+    }
     fn checked(&self, node: &Node) -> Result<(), Errno> {
+        if matches!(node, Node::Notification(_))
+            && (!self.attached || self.objects.notifications.is_none())
+        {
+            return Err(Errno::ENOENT);
+        }
         if matches!(node, Node::Handoff | Node::HandoffReceipt)
             && (!self.attached || self.objects.handoff.is_none())
         {
@@ -227,6 +256,12 @@ impl ProtectedFiles for PortalClientFiles {
             .handoff
             .as_ref()
             .map(|g| (self.objects.namespace(), g.identity().grant))
+            .or_else(|| {
+                self.objects
+                    .notifications
+                    .as_ref()
+                    .map(|g| (self.objects.namespace(), g.generation()))
+            })
     }
     type Prepared<'a> = PreparedPortalClientRoot<'a>;
     fn prepare_authenticated_root(
@@ -247,6 +282,7 @@ impl ProtectedFiles for PortalClientFiles {
     fn reset_authenticated_root(&mut self, connection: ConnectionId) {
         if self.connection == Some(connection) {
             self.policy = None;
+            self.notices = None;
             self.handoff = None;
             self.side = None;
             self.close_reader();
@@ -272,6 +308,7 @@ impl Export for PortalClientFiles {
             node,
             Node::Policy
                 | Node::Handoff
+                | Node::Notification(_)
                 | Node::Transfer { .. }
                 | Node::FrameInfo { .. }
                 | Node::Frame { .. }
@@ -279,6 +316,9 @@ impl Export for PortalClientFiles {
     }
     fn read_delivery_node(&self, node: &Node) -> Node {
         match node {
+            Node::Notification(_) => {
+                Node::Notification(self.notices.as_ref().map_or(0, |n| n.reply()))
+            }
             Node::Handoff if self.handoff.as_ref().is_some_and(|h| h.receipt()) => {
                 Node::HandoffReceipt
             }
@@ -295,6 +335,11 @@ impl Export for PortalClientFiles {
     ) -> Result<T, Errno> {
         self.check(access)?;
         match access.node {
+            Node::Notification(reply) => self
+                .notices
+                .as_ref()
+                .ok_or(Errno::ESTALE)?
+                .deliver(*reply, deliver),
             Node::Policy => Err(Errno::ESTALE),
             Node::Handoff | Node::HandoffReceipt => self
                 .handoff
@@ -323,7 +368,7 @@ impl Export for PortalClientFiles {
             return Err(Errno::ESTALE);
         }
         if matches!(access.operation, Operation::Write)
-            && !matches!(access.node, Node::Capture | Node::Policy | Node::Handoff)
+            && self.permissions(access.node) & 0o200 == 0
         {
             return Err(Errno::EACCES);
         }
@@ -332,6 +377,15 @@ impl Export for PortalClientFiles {
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
         if *directory != Node::Root {
             return Err(Errno::ENOTDIR);
+        }
+        if let Some(grant) = &self.objects.notifications {
+            return match name {
+                WalkName::Parent => Ok(Node::Root),
+                WalkName::Child(name) if self.attached && name == grant.name() => {
+                    Ok(Node::Notification(0))
+                }
+                _ => Err(Errno::ENOENT),
+            };
         }
         if self.objects.handoff.is_some() {
             return match name {
@@ -413,6 +467,7 @@ impl Export for PortalClientFiles {
                 Node::Root => (1, 0),
                 Node::Policy | Node::Question(_) => (8, 0),
                 Node::Handoff | Node::HandoffReceipt => (9, 0),
+                Node::Notification(_) => (10, 0),
                 Node::ClipboardV2 => (7, PROFILE.len() as u64),
                 Node::Api => (2, 0),
                 Node::Status => (3, 0),
@@ -443,15 +498,21 @@ impl Export for PortalClientFiles {
             qid_path: qid,
             qid_version: 0,
             size,
-            permissions: match node {
-                Node::Root => 0o500,
-                Node::Capture => 0o200,
-                Node::Policy | Node::Handoff => 0o600,
-                _ => 0o400,
-            },
+            permissions: self.permissions(node),
         }
     }
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<Handle, Errno> {
+        if *node == Node::Notification(0) {
+            self.checked(node)?;
+            self.notices = Some(
+                self.objects
+                    .notifications
+                    .as_ref()
+                    .ok_or(Errno::ENOENT)?
+                    .open(flags.0)?,
+            );
+            return Ok(Handle::Plain);
+        }
         if *node == Node::Handoff {
             self.checked(node)?;
             if flags.0 != 2 {
@@ -567,6 +628,12 @@ impl Export for PortalClientFiles {
                 .1
                 .read(offset, count),
             (Node::Root, _) => Err(Errno::EISDIR),
+            (Node::Notification(0), _) => self
+                .notices
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .read(offset, count)
+                .map(ReadOutcome::Ready),
             (Node::Handoff, _) => self
                 .handoff
                 .as_mut()
@@ -620,6 +687,13 @@ impl Export for PortalClientFiles {
         offset: u64,
         bytes: &[u8],
     ) -> Result<u32, Errno> {
+        if *node == Node::Notification(0) {
+            return self
+                .notices
+                .as_mut()
+                .ok_or(Errno::ESTALE)?
+                .write(offset, bytes);
+        }
         if *node == Node::Handoff {
             return self.handoff.as_mut().ok_or(Errno::ESTALE)?.select(
                 offset,
@@ -681,6 +755,8 @@ impl Export for PortalClientFiles {
             b"transfer-v2",
             b"policy-v1",
             b"handoff-v1",
+            b"notify-v1",
+            b"notices-v1",
         ]
         .into_iter()
         .enumerate()
@@ -701,6 +777,9 @@ impl Export for PortalClientFiles {
         Ok(entries)
     }
     fn release(&mut self, _node: Node, _handle: Option<Handle>) {
+        if _node == Node::Notification(0) && _handle.is_some() {
+            self.notices = None;
+        }
         if _node == Node::Handoff && _handle.is_some() {
             self.handoff = None;
             self.side = None;

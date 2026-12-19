@@ -300,9 +300,9 @@ pub(crate) fn run_persistent_xterm_session(
         Ok((kind, group_namespace(source)?, group_namespace(target)?))
     }).collect::<Result<Vec<_>, &str>>()?;
     let provider = config.x_groups.prompt.as_ref().map(|p|
-        Arc::new(crate::namespace_launch::issuer::PolicyProvider::new(p.recipe.clone())));
+        Arc::new(crate::namespace_launch::issuer::PortalProvider::policy(p.recipe.clone())));
     let prompt = match config.x_groups.prompt.as_ref().zip(provider.as_ref()) {
-        Some((p, role)) => Some((group_namespace(p.source)?, group_namespace(p.target)?, role.desk.clone())),
+        Some((p, role)) => Some((group_namespace(p.source)?, group_namespace(p.target)?, role.prompts().ok_or("missing prompt desk")?.clone())),
         None => None,
     };
     let drag_targets = rules.iter()
@@ -415,7 +415,10 @@ pub(crate) fn run_persistent_xterm_session(
         &config, namespace_registry.clone(), &x_namespaces, xauthority.path(),
         session_generation, wm_session.as_ref())?;
     if let Some((p, role)) = config.x_groups.prompt.as_ref().zip(provider) {
-        application_launches.set_policy_provider(p.issuer.clone(), role)?;
+        application_launches.set_portal_provider(p.issuer.clone(), role)?;
+    }
+    if let Some(rule) = &config.x_groups.notifications {
+        application_launches.prepare_notifications(rule, portal_fence.clone(), session_generation)?;
     }
     application_launches.prepare_captures(namespace_registry.clone(), portal_fence.clone())?;
     let mut developer_launches = LiveDeveloperLaunches::start(&config, owner_wake.notifier())?;

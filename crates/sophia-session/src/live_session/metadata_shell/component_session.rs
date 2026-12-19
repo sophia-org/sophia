@@ -26,7 +26,7 @@ mod scheduling;
 #[path = "../../../tests/support/component_reconnect.rs"]
 mod reconnect_tests;
 #[cfg(all(test, unix))]
-pub(crate) use reconnect_tests::PolicyEdge;
+pub(crate) use reconnect_tests::PortalEdge;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -48,7 +48,7 @@ struct Ready {
 /// shutdown path. `poll` does not start replacements, and join success alone
 /// cannot dispose byte owners. The live scheduler supplies presentation state.
 pub struct ShellComponentSession {
-    policy_edge: Option<(ComponentConnectionKey, std::sync::Arc<()>)>,
+    portal_edge: Option<(ComponentConnectionKey, std::sync::Arc<()>)>,
     processes: ShellComponentProcesses,
     plans: Vec<ShellComponentLaunch>,
     launch_evidence: [Option<(ComponentConnectionKey, Option<ComponentGpuLaunchEvidence>)>;
@@ -267,7 +267,7 @@ impl ShellComponentSession {
             revoked: Default::default(),
             panel_limit,
             policy,
-            policy_edge: None,
+            portal_edge: None,
             available: false,
             stopping: false,
             retry_at: std::array::from_fn(|_| None),
@@ -410,7 +410,7 @@ impl ShellComponentSession {
         self.stop_all()
     }
     fn stop_all(&mut self) -> Result<()> {
-        self.policy_edge = None;
+        self.portal_edge = None;
         let mut first = None;
         for slot in 0..self.plans.len() {
             if let Some(key) = self.processes.attempt(slot)
@@ -430,7 +430,7 @@ impl ShellComponentSession {
     fn revoke_attempt(&mut self, key: ComponentConnectionKey) -> Result<()> {
         // Do not let a stale caller fill the cleanup inventory for a successor.
         self.processes.phase(key)?;
-        self.policy_edge.take_if(|(current, _)| *current == key);
+        self.portal_edge.take_if(|(current, _)| *current == key);
         self.revoked.record(key.grant)?;
         self.processes.request_stop(key).map_err(Into::into)
     }
@@ -679,7 +679,7 @@ impl ShellComponentSession {
                 ComponentProcessEvent::ProcessRetired(key, _)
                 | ComponentProcessEvent::Failed(key, _) => *key,
             };
-            self.policy_edge.take_if(|(current, _)| *current == key);
+            self.portal_edge.take_if(|(current, _)| *current == key);
             self.revoked.record(key.grant)?;
             if self.started_at[key.slot].is_some() {
                 self.space_retry(key.slot)?;

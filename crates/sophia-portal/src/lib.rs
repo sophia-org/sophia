@@ -19,6 +19,7 @@ pub mod files;
 pub mod handlers;
 pub mod handoff;
 mod lifecycle;
+pub mod notices;
 mod notification;
 pub mod output_capture_source;
 mod pending;

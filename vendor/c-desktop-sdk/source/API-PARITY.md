@@ -1,5 +1,119 @@
 # C and Rust SDK API parity
 
+## Notification trial, 2026-12-19
+
+This opt-in client is for t363. Its contract is
+`spec/portal-notification-files.md`, pinned from Sophia `6625ad734`.
+
+- `sophia_portal_notification.h` has two caller-driven clients. Each runs on
+  its own authenticated portal client connection and grant, with no ring.
+  Each step takes the caller's monotonic time and dispatches at most one
+  reply.
+- Both inits check the wire as `inspection.c` does. It must be a live,
+  versioned SOCK_STREAM connection with no ring, switch barrier, partial
+  receive or outstanding request. The supplied root must be its only fid,
+  with room for one more, and the msize must be at least 4096. A refusal
+  returns `SOPHIA_9P_ARGUMENT` before any I/O. A nonzero grant and a future
+  deadline are required.
+- One operation is in flight at a time, bounded by the deadline the caller
+  gave when it started. Reads use offset zero and count 1536. A nonzero
+  iounit must be at least 1536. EAGAIN on a read means idle and the caller
+  may poll again. Clock reversal, a short or long acknowledgement, a
+  malformed record, a remote error or an expired operation is terminal. The
+  client never retries a write or replays a result.
+- The sender walks `notify-v1` and opens it with flags 2.
+  `sophia_notify_publish` takes the grant, notice number and generation by
+  value. The first publication uses generation 1 and a nonzero number. A
+  replacement repeats the acknowledged grant and number with exactly one more
+  generation. A wrong identity, bad content, an operation in flight or a
+  finished sender is refused locally and changes nothing. Only an Rwrite of
+  the full length makes a publication current. ESTALE on a replacement is
+  terminal, with the errno in `remote_error`.
+- The sender checks each string before writing. Strings must be strict UTF-8,
+  without overlongs, surrogates or anything above U+10FFFF, and without the
+  contract's forbidden code points. Summaries hold 1 to 128 bytes, bodies 0
+  to 1024 and up to four labels 1 to 64 each.
+- `sophia_notify_sender_poll` starts only after an acknowledged publication.
+  The single `SNR1` result must be 32 bytes and repeat the current grant,
+  number and generation. Activation needs an index from 1 to the current
+  label count, and every other outcome needs zero. After the result the
+  sender neither publishes nor polls.
+- The presenter walks `notices-v1` and opens it with flags 0. It never
+  writes. `sophia_notify_presenter_poll` records the read's start. Each
+  `SND1` must carry the presenter's grant, a ticket from 1 to 2^61 minus 1,
+  a nonzero generation and namespace, 1 to 10000 milliseconds remaining, a
+  zero reserved word and valid strings.
+- The local deadline is the read start plus remaining. A repeat of the shown
+  ticket must match in every field except remaining, and it can only shorten
+  the deadline. A lower ticket is malformed. A higher ticket replaces the
+  display. Idle EAGAIN, expiry, an error or close removes the notice and
+  scrubs its text. A late repeat of a removed ticket is ignored.
+  `sophia_notify_presenter_notice` returns nothing at or past the deadline.
+- Every presenter call that takes the time advances one clock, including
+  `sophia_notify_presenter_notice` when nothing is shown. Reversal between
+  any two calls, or a read past its own deadline seen through `notice`, is
+  terminal. Any terminal path removes the notice and scrubs its bytes, as
+  does a poll that cannot start or a reply that cannot be released. A read
+  start whose lifetime would overflow is refused before I/O. The sender
+  scrubs its staged record on a terminal error.
+- The presenter sees the connection only while a read is in flight. Callers
+  must watch the descriptor for hangup and errors even when nothing is in
+  flight, and close the presenter at once on loss.
+- `sophia_notify_target_id` gives the edge's discrete target as 8 times the
+  ticket plus the index, for 1 to the label count or 5 to dismiss. The target
+  uses action kind 1, the presenter grant as its generation and the index as
+  its action ID. Session alone settles an action from its activation and
+  ActionAck. The r10 Edge profile is unchanged.
+- `src/tests/portal_notification_test.c` runs 53 scenarios against a
+  scripted owner in another process. The owner checks every write byte for
+  byte and asserts that each scripted operation was consumed. Sender cases
+  cover:
+  - all four outcomes and the longest record;
+  - a missing file, a small iounit, short and long acknowledgements and
+    ESTALE on replacement;
+  - results with the wrong grant, number or generation, a high or zero index,
+    an index on dismissal, an unknown outcome, a tail or the wrong magic;
+  - a read error, both deadlines and clock reversal;
+  - every forbidden range endpoint and malformed UTF-8 in each string field;
+  - length, urgency and label-count limits, identity refusals, operations in
+    flight and use after the result.
+  Presenter cases cover:
+  - the display, idle, expiry, deadline shortening, no extension, the late
+    repeat, a new ticket, removal by idle and the largest ticket;
+  - a lower ticket, a repeat with changed text, generation, namespace,
+    urgency or tail;
+  - a bad grant, ticket, generation, namespace, remaining, reserved word,
+    urgency or label count, a forbidden character, a tail, bad magic or a
+    short record;
+  - a read error, the deadline and clock reversal;
+  - clock reversal between two `notice` calls, a read deadline reached
+    through `notice`, clock reversal when a poll starts and an overflowing
+    read start;
+  - init refusals for both ends.
+  Every terminal case checks that the presenter's text and the sender's
+  staged record are scrubbed, before any further call. Every scenario checks
+  that no descriptor leaks. Mutating the forbidden
+  ranges, the overlong, tail, replacement, result identity, index,
+  acknowledgement, repeat, extension, lower-ticket, late-repeat, idle,
+  deadline-boundary or reserved-word checks makes it fail. So does removing
+  the `notice` clock tick, the poll-failure or dispatch-error withdrawal,
+  the overflow refusal or the sender scrub.
+- `src/tests/notification_peer.c` is a separate peer for a joined host run.
+  It is built by `make build/notification_peer`. It starts like
+  `handoff_peer`, issues an `inspect` grant from fd 0 and authenticates
+  portal-client over the socket, with a 15-second bound.
+  - `sender` posts notice 77 at generation 1, urgency 2, summary `First`, no
+    body and labels `Later` and `Show`. After the full Rwrite it replaces it
+    at generation 2 with summary `Ready` and body `untrusted`. It then polls
+    until Activated with index 2 for generation 2.
+  - `presenter` accepts only that second publication, checks its values and
+    keeps polling until idle or expiry removes it.
+  - It logs no text. No host run has used it yet.
+- Rust `3e6eb9e` passes seven scripted notification tests, including
+  retirement during a read and clock reversal between display checks. The
+  Rust workspace passes 1,074 tests. Joined host runs are pending for both
+  SDKs.
+
 ## File and URI handoff trial, 2026-12-19
 
 This opt-in client is for t362. Its contract is `spec/portal-handoff-files.md`,
@@ -80,12 +194,13 @@ pinned from Sophia `d209bb0d4`.
   offer application/octet-stream then text/plain, and it chooses 2. Open
   reads from offset zero and checks exactly `opened`. Save sends `saved`. A URI must
   offer text/uri-list, it chooses 1, and it checks the fixed URI for the mode.
-  It passes the displayed identity by value. It logs no path or payload. No
-  host run has used it yet.
+  It passes the displayed identity by value. It logs no path or payload.
 - Rust `a8138ff` passes seven scripted handoff tests. They include deadline
   expiry while waiting for the descriptor and early, late and duplicate
-  descriptors. The Rust workspace passes 1,067 tests. Joined host runs are
-  pending for both SDKs.
+  descriptors. The Rust workspace passes 1,067 tests.
+- Protected joined runs passed all six issuer modes three times each, for C
+  `9147560` and for Rust `a8138ff`, against the code now signed at Sophia
+  `16ccdd9a2`.
 
 ## Portal policy trial, 2026-12-19
 

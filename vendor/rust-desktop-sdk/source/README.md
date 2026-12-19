@@ -1,5 +1,17 @@
 # Sophia desktop SDK for Rust
 
+The [notification trial](spec/portal-notification-files.md) uses
+`sophia_portal_client::notification::Client`. Supply an attached root,
+the provisioned grant, a role and an absolute deadline. Keep the launch
+relay. Drive `poll` from `io_interest` and wake by `deadline`. A sender
+can `publish` one generation at a time. Call `request` for each result
+or presenter read and space idle reads with a timer.
+
+Draw only the current `display(now)`. Use the namespace for attribution
+and draw the strings literally. Call `target` with the action index
+or `DISMISS` for a discrete edge target. Remove the notice as soon as
+`display` returns `None`. The presenter cannot write a decision.
+
 The [file and URI trial](spec/portal-handoff-files.md) uses a fresh
 attached portal stream for each grant. Keep the launch relay alive.
 For files, call `Namespace::inspection_channel` once on the directory

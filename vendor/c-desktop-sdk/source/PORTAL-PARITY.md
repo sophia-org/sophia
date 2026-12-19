@@ -1,5 +1,25 @@
 # Portal SDK parity
 
+## Notification trial, 2026-12-19
+
+A sender posts one notice on `notify-v1` and may replace it while it is
+live. A separately admitted presenter reads the oldest live notice for its
+edge from the read-only `notices-v1`. Each uses its own portal client
+connection and grant, with no ring. The C client is
+`sophia_portal_notification.h`. The sender names its grant, notice number
+and generation by value on every publication. It refuses forbidden code
+points and malformed UTF-8 before writing, and accepts exactly one result
+that matches the current publication. The presenter measures each notice's
+lifetime from the start of its read. A repeat can only shorten that lifetime
+and must otherwise match exactly. It never shows a lower ticket, an expired
+notice or one removed by an idle read. Every call advances one clock, and
+any terminal event removes and scrubs the notice. Callers watch the
+descriptor for hangup even while idle and close the presenter on loss.
+Session alone settles an action, from its own activation and the edge's
+acknowledgement. The r10 Edge profile is unchanged. The C scripted tests
+pass, and Rust `3e6eb9e` passes seven scripted notification tests. Joined
+host runs are pending. API-PARITY.md lists the C cases.
+
 ## File and URI handoff trial, 2026-12-19
 
 A handoff runs one open, save or URI operation on its own portal client
@@ -14,7 +34,9 @@ at most ten seconds bounds the exchange. Every failure is terminal and closes
 every descriptor the client holds. Selection and cancellation name the
 displayed offer identity by value. Init refuses an unquiet or unattached
 wire before any I/O. The C scripted tests pass, and Rust `a8138ff` passes seven
-scripted handoff tests. Joined host runs are pending. API-PARITY.md lists the
+scripted handoff tests. Protected joined runs passed all six issuer modes
+three times each for C `9147560` and Rust `a8138ff` against Sophia
+`16ccdd9a2`. API-PARITY.md lists the
 C cases.
 
 ## Policy provider trial, 2026-12-19

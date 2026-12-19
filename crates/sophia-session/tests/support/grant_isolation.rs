@@ -36,7 +36,7 @@ fn run_issuers(pressure: bool) {
             )]),
         };
         let assignment = issuer::Assignment {
-            prompts: None,
+            provider: None,
             policy,
             recipes: base.recipes.clone(),
         };

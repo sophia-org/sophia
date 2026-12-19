@@ -65,7 +65,53 @@ fn uri() -> Item {
 
 #[test]
 fn a_dedicated_root_checks_the_actual_grant_on_every_operation() {
-    use crate::client_files::{PortalClientFiles, PortalClientNode};
+    use crate::{
+        client_files::PortalClientNode,
+        notices::{Desk, Role},
+    };
+    let gate = Arc::new(Gate::default());
+    let objects = Arc::new(
+        approval(uri())
+            .bind(
+                11.try_into().unwrap(),
+                gate.clone(),
+                gate.clone(),
+                PortalExecutionFence::default(),
+                1,
+            )
+            .unwrap(),
+    );
+    check_dedicated_root(objects, PortalClientNode::Handoff, true);
+    let desk = Desk::new(
+        NamespaceId::from_raw(2),
+        gate,
+        PortalExecutionFence::default(),
+        1.try_into().unwrap(),
+    )
+    .unwrap();
+    for (role, ns) in [(Role::Sender, 1), (Role::Presenter, 2)] {
+        let objects = desk
+            .bind(
+                role,
+                NamespaceId::from_raw(ns),
+                11.try_into().unwrap(),
+                || true,
+            )
+            .unwrap();
+        check_dedicated_root(
+            Arc::new(objects),
+            PortalClientNode::Notification(0),
+            role == Role::Sender,
+        );
+    }
+}
+
+fn check_dedicated_root(
+    objects: Arc<crate::recipient_object::PortalObjectRecipient>,
+    node: crate::client_files::PortalClientNode,
+    writable: bool,
+) {
+    use crate::client_files::PortalClientFiles;
     use sophia_9p::{ConnectionId, Fid, ReadOutcome, authentication::Attempt, export::*};
     use sophia_protocol::{
         ClientAdmissionContext, ClientAdmissionId, ClientAuthProvenance, ClientAuthenticationMethod,
@@ -116,21 +162,15 @@ fn a_dedicated_root_checks_the_actual_grant_on_every_operation() {
         }
     }
 
-    let gate = Arc::new(Gate::default());
-    let objects = Arc::new(
-        approval(uri())
-            .bind(
-                11.try_into().unwrap(),
-                gate.clone(),
-                gate.clone(),
-                PortalExecutionFence::default(),
-                1,
-            )
-            .unwrap(),
-    );
     let connection = ConnectionId(3);
-    for (ns, generation, allowed) in [(2, 11, true), (1, 11, false), (2, 12, false), (2, 0, false)]
-    {
+    let gate = Gate::default();
+    let owner = objects.namespace().raw();
+    for (ns, generation, allowed) in [
+        (owner, 11, true),
+        (owner + 1, 11, false),
+        (owner, 12, false),
+        (owner, 0, false),
+    ] {
         let mut files = PortalClientFiles::new(objects.namespace(), objects.clone(), 1).unwrap();
         files.bind_connection(connection).unwrap();
         let root = files
@@ -167,10 +207,14 @@ fn a_dedicated_root_checks_the_actual_grant_on_every_operation() {
                 files.check(&Access {
                     connection,
                     epoch: root.epoch,
-                    node: &AuthenticatedNode::File(PortalClientNode::Handoff),
+                    node: &AuthenticatedNode::File(node),
                     operation
                 }),
-                if allowed { Ok(()) } else { Err(Errno::EACCES) }
+                if allowed && (writable || !matches!(operation, Operation::Write)) {
+                    Ok(())
+                } else {
+                    Err(Errno::EACCES)
+                }
             );
         }
     }
