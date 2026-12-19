@@ -17,7 +17,7 @@ sender opens `notify-v1` once for reading and writing (flags 2). The
 presenter opens `notices-v1` once for reading (flags 0). A missing name
 means unavailable. Neither grant includes policy or file handoff rights.
 
-Use msize of at least 2048, iounit of at least 1536 if nonzero, offset
+Use msize of at least 4096, iounit of at least 1536 if nonzero, offset
 zero and one whole record per operation. Allow one outstanding operation.
 Read with count 1536. EAGAIN on read means idle. The caller can poll
 again later. A presenter must remove a notice on an idle reply, expiry
