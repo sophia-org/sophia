@@ -1,6 +1,22 @@
 //! Trusted requester records, distinct from recipient discovery and pixels.
 //! Passive codecs establish neither admission, custody nor permission to execute.
 use crate::RecordError;
+/// A fixed payload profile, independent of the version 1 envelope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u16)]
+pub enum Revision {
+    V1 = 1,
+    ClipboardV2 = 2,
+}
+impl Revision {
+    pub const fn maximum(self) -> u32 {
+        match self {
+            Self::V1 => 65_536,
+            Self::ClipboardV2 => 1_048_576,
+        }
+    }
+}
+pub const CLIPBOARD_RANGE_BYTES: u32 = 16 * 1024;
 pub const CANDIDATE_MAX: usize = 344;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -182,10 +198,16 @@ pub fn decode_limits(b: &[u8]) -> Result<(u64, Limits), RecordError> {
     Ok((epoch, v))
 }
 pub fn decode_event(bytes: &[u8]) -> Result<EventRecord, RecordError> {
+    decode_event_for(Revision::V1, bytes)
+}
+/// Reject a negotiated revision different from the exact requested profile.
+pub fn decode_event_for(revision: Revision, bytes: &[u8]) -> Result<EventRecord, RecordError> {
     let (tag, epoch, sequence) = header(bytes, true)?;
     let b = &bytes[32..];
     let event = match (tag, b.len()) {
-        (16, 16) if u16at(b, 0) == 1 && zero(&b[2..8]) && u64at(b, 8) == epoch => Event::Negotiated,
+        (16, 16) if u16at(b, 0) == revision as u16 && zero(&b[2..8]) && u64at(b, 8) == epoch => {
+            Event::Negotiated
+        }
         (17, 8) if u16at(b, 0) == 1 && zero(&b[2..]) => Event::Refused,
         (18, 16) if u64at(b, 0) > 0 && (256..=260).contains(&u16at(b, 8)) && zero(&b[10..]) => {
             Event::Submitted {
@@ -244,6 +266,15 @@ pub fn encode_candidate(
     candidate: Candidate<'_>,
     out: &mut [u8],
 ) -> Result<usize, RecordError> {
+    encode_candidate_for(Revision::V1, epoch, submission, candidate, out)
+}
+pub fn encode_candidate_for(
+    revision: Revision,
+    epoch: u64,
+    submission: u64,
+    candidate: Candidate<'_>,
+    out: &mut [u8],
+) -> Result<usize, RecordError> {
     if epoch == 0 || submission == 0 {
         return Err(RecordError);
     }
@@ -270,7 +301,8 @@ pub fn encode_candidate(
             p16(b, 2, maximum);
         }
         Candidate::Request(r) => {
-            if r.source == 0
+            if (revision == Revision::ClipboardV2 && r.kind != TransferKind::Clipboard)
+                || r.source == 0
                 || r.target == 0
                 || r.source == r.target
                 || r.mime.is_some_and(|m| m.len() > 255)
@@ -298,7 +330,7 @@ pub fn encode_candidate(
             transfer,
             total_bytes,
         } => {
-            if transfer == 0 || total_bytes > 65536 {
+            if transfer == 0 || total_bytes > u64::from(revision.maximum()) {
                 return Err(RecordError);
             }
             p64(b, 0, transfer);

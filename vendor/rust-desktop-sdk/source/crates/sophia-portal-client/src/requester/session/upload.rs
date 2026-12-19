@@ -1,5 +1,6 @@
 use super::{Command, Error, RequestId, Session, TransferState, UploadPhase, UploadSlot};
 use crate::protocol::requester::Candidate;
+use crate::protocol::requester::Revision;
 use crate::requester::{
     Error as StateError,
     transaction::Transaction,
@@ -62,7 +63,8 @@ impl Session {
             .last_submission
             .checked_add(1)
             .ok_or(StateError::Overflow)?;
-        let transaction = Transaction::new(
+        let transaction = Transaction::new_for(
+            self.journal.revision,
             self.epoch,
             submission,
             Candidate::Begin {
@@ -73,7 +75,11 @@ impl Session {
             deadline,
             opened.limits.assembly_timeout_ms,
         )?;
-        let writer = Upload::take(bytes, opened.limits.max_payload_bytes, now, deadline)?;
+        let maximum = match self.journal.revision {
+            Revision::V1 => opened.limits.max_payload_bytes,
+            Revision::ClipboardV2 => Revision::ClipboardV2.maximum(),
+        };
+        let writer = Upload::take(bytes, maximum, now, deadline)?;
         self.transfers[slot]
             .as_mut()
             .ok_or(StateError::Invalid)?
@@ -135,7 +141,8 @@ impl Session {
             .ok_or(StateError::Closed)?
             .limits
             .assembly_timeout_ms;
-        let transaction = Transaction::new(
+        let transaction = Transaction::new_for(
+            self.journal.revision,
             self.epoch,
             submission,
             Candidate::End {

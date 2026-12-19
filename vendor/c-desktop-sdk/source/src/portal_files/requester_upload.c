@@ -19,7 +19,8 @@ int sophia_pqu_done(const struct sophia_pqu *u) {
 int sophia_pqu_init(struct sophia_pqu *u, const void *bytes, size_t length,
                     uint32_t maximum, uint64_t now, uint64_t deadline) {
   uintptr_t a = (uintptr_t)u, b = (uintptr_t)bytes;
-  if (!u || (!bytes && length) || !maximum || maximum > 65536 ||
+  if (!u || (!bytes && length) || !maximum ||
+      (maximum > 65536 && maximum != SOPHIA_PQ_CLIPBOARD_V2_BYTES) ||
       length > maximum || a > UINTPTR_MAX - sizeof *u ||
       b > UINTPTR_MAX - length ||
       (length && !(a + sizeof *u <= b || b + length <= a)))
@@ -33,6 +34,8 @@ int sophia_pqu_init(struct sophia_pqu *u, const void *bytes, size_t length,
   u->deadline = deadline;
   u->stage = WALK;
   u->fid = SOPHIA_9P_NOFID;
+  if (maximum == SOPHIA_PQ_CLIPBOARD_V2_BYTES)
+    u->range = SOPHIA_PQ_CLIPBOARD_V2_RANGE;
   return 0;
 }
 static int advance(struct sophia_pqu *u, uint64_t now) {
@@ -79,6 +82,8 @@ int sophia_pqu_operation(struct sophia_pqu *u, uint64_t now, uint32_t msize,
       op.length = msize - 23;
     if (u->iounit && op.length > u->iounit)
       op.length = u->iounit;
+    if (u->range && op.length > u->range)
+      op.length = u->range;
     break;
   case CLUNK:
     op.kind = SOPHIA_PQU_CLUNK;

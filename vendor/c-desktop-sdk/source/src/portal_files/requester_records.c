@@ -116,10 +116,15 @@ int sophia_pq_decode_limits(const void *data, size_t n, uint64_t *epoch,
 }
 int sophia_pq_decode_event(const void *data, size_t n,
                            struct sophia_pq_event *out) {
+  return sophia_pq_decode_event_for(1, data, n, out);
+}
+int sophia_pq_decode_event_for(uint16_t revision, const void *data, size_t n,
+                               struct sophia_pq_event *out) {
   const unsigned char *b = data;
   struct sophia_pq_event v;
   unsigned kind;
-  if (!out || !header(b, n, 1))
+  if (!out || revision < 1 || revision > SOPHIA_PQ_CLIPBOARD_V2 ||
+      !header(b, n, 1))
     return -1;
   memset(&v, 0, sizeof v);
   v.epoch = get(b + 8, 8);
@@ -130,7 +135,7 @@ int sophia_pq_decode_event(const void *data, size_t n,
   v.kind = (enum sophia_pq_kind)kind;
   switch (kind) {
   case 16:
-    if (n != 16 || get(b, 2) != 1 || !zero(b + 2, 6) ||
+    if (n != 16 || get(b, 2) != revision || !zero(b + 2, 6) ||
         get(b + 8, 8) != v.epoch)
       return -1;
     break;
@@ -185,9 +190,17 @@ int sophia_pq_decode_event(const void *data, size_t n,
 int sophia_pq_encode_candidate(uint64_t epoch, uint64_t submission,
                                const struct sophia_pq_candidate *c, void *out,
                                size_t capacity, size_t *length) {
+  return sophia_pq_encode_candidate_for(1, epoch, submission, c, out, capacity,
+                                        length);
+}
+int sophia_pq_encode_candidate_for(uint16_t revision, uint64_t epoch,
+                                   uint64_t submission,
+                                   const struct sophia_pq_candidate *c,
+                                   void *out, size_t capacity, size_t *length) {
   unsigned char record[344] = {0}, *b = record + 32;
   size_t n;
-  if (!epoch || !submission || !c || !out || !length)
+  if (!epoch || !submission || !c || !out || !length || revision < 1 ||
+      revision > SOPHIA_PQ_CLIPBOARD_V2)
     return -1;
   switch (c->kind) {
   case SOPHIA_PQ_NEGOTIATE:
@@ -221,7 +234,10 @@ int sophia_pq_encode_candidate(uint64_t epoch, uint64_t submission,
   case SOPHIA_PQ_REQUEST: {
     const struct sophia_pq_request *r = &c->data.request;
     if (!r->source || !r->target || r->source == r->target || r->kind < 1 ||
-        r->kind > 7 || r->mime_present > 1 || r->mime_length > 255 ||
+        r->kind > 7 ||
+        (revision == SOPHIA_PQ_CLIPBOARD_V2 &&
+         r->kind != SOPHIA_PQ_CLIPBOARD) ||
+        r->mime_present > 1 || r->mime_length > 255 ||
         (!r->mime_present && r->mime_length) ||
         (r->mime_present && !utf8(r->mime, r->mime_length)))
       return -1;
@@ -240,7 +256,10 @@ int sophia_pq_encode_candidate(uint64_t epoch, uint64_t submission,
   }
   case SOPHIA_PQ_BEGIN:
   case SOPHIA_PQ_END:
-    if (!c->data.payload.transfer || c->data.payload.total_bytes > 65536)
+    if (!c->data.payload.transfer ||
+        c->data.payload.total_bytes > (revision == SOPHIA_PQ_CLIPBOARD_V2
+                                           ? SOPHIA_PQ_CLIPBOARD_V2_BYTES
+                                           : 65536u))
       return -1;
     put(b, c->data.payload.transfer, 8);
     put(b + (c->kind == SOPHIA_PQ_BEGIN ? 16 : 8), c->data.payload.total_bytes,

@@ -261,9 +261,75 @@ static void events(void) {
            out.data.outcome.state == (enum sophia_pq_outcome)state);
   }
 }
+/* Trial t359: revision 2 changes only Negotiated and the payload bound. */
+static void clipboard_v2(void) {
+  unsigned char b[48], out[56];
+  struct sophia_pq_event v;
+  struct sophia_pq_candidate c;
+  size_t length;
+  unsigned kind;
+  unsigned char request[344], before[344];
+  memset(&c, 0, sizeof c);
+  c.kind = SOPHIA_PQ_REQUEST;
+  c.data.request.source = 2;
+  c.data.request.target = 3;
+  c.data.request.kind = SOPHIA_PQ_FILE_HANDOFF;
+  c.data.request.byte_size = SOPHIA_PQ_CLIPBOARD_V2_BYTES + 1;
+  assert(!sophia_pq_encode_candidate_for(1, 7, 9, &c, request, sizeof request,
+                                         &length) &&
+         length == 344);
+  memcpy(before, request, sizeof request);
+  length = 999;
+  /* Revision 2 refuses any non-clipboard request and leaves output alone. */
+  assert(sophia_pq_encode_candidate_for(2, 7, 9, &c, request, sizeof request,
+                                        &length) &&
+         length == 999 && !memcmp(request, before, sizeof request));
+  /* The size cap is the host's explicit denial, not an encoder refusal. */
+  c.data.request.kind = SOPHIA_PQ_CLIPBOARD;
+  assert(!sophia_pq_encode_candidate_for(2, 7, 9, &c, request, sizeof request,
+                                         &length) &&
+         length == 344);
+  record(b, 16, 48, 0, 1);
+  b[32] = 2;
+  put(b + 40, 7, 8);
+  assert(sophia_pq_decode_event(b, 48, &v));
+  assert(sophia_pq_decode_event_for(1, b, 48, &v));
+  assert(sophia_pq_decode_event_for(3, b, 48, &v));
+  assert(sophia_pq_decode_event_for(0, b, 48, &v));
+  assert(!sophia_pq_decode_event_for(2, b, 48, &v) &&
+         v.kind == SOPHIA_PQ_NEGOTIATED && v.sequence == 1);
+  b[32] = 1;
+  assert(sophia_pq_decode_event_for(2, b, 48, &v));
+  record(b, 17, 40, 0, 1);
+  b[32] = 1;
+  assert(!sophia_pq_decode_event_for(2, b, 40, &v) &&
+         v.kind == SOPHIA_PQ_REFUSED);
+  for (kind = 258; kind <= 259; ++kind) {
+    memset(&c, 0, sizeof c);
+    c.kind = (enum sophia_pq_kind)kind;
+    c.data.payload.transfer = 5;
+    c.data.payload.total_bytes = 65537;
+    assert(sophia_pq_encode_candidate(7, 9, &c, out, sizeof out, &length));
+    assert(
+        sophia_pq_encode_candidate_for(1, 7, 9, &c, out, sizeof out, &length));
+    c.data.payload.total_bytes = SOPHIA_PQ_CLIPBOARD_V2_BYTES;
+    assert(
+        !sophia_pq_encode_candidate_for(2, 7, 9, &c, out, sizeof out, &length));
+    assert(out[kind == 258 ? 50 : 42] == 16);
+    c.data.payload.total_bytes = SOPHIA_PQ_CLIPBOARD_V2_BYTES + 1;
+    assert(
+        sophia_pq_encode_candidate_for(2, 7, 9, &c, out, sizeof out, &length));
+    c.data.payload.total_bytes = 1;
+    assert(
+        sophia_pq_encode_candidate_for(0, 7, 9, &c, out, sizeof out, &length));
+    assert(
+        sophia_pq_encode_candidate_for(3, 7, 9, &c, out, sizeof out, &length));
+  }
+}
 int main(void) {
   candidates();
   limits();
   events();
+  clipboard_v2();
   return 0;
 }

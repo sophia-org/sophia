@@ -29,6 +29,21 @@ int main(void) {
   struct sophia_pqu u;
   struct sophia_pqu_operation op;
   memset(bytes, 17, sizeof bytes);
+  /* Revision 2 maximum bounds each write by the 16 KiB range. */
+  assert(sophia_pqu_init(&u, bytes, 1, 65537, 0, 100) == SOPHIA_PQS_INVALID);
+  assert(
+      !sophia_pqu_init(&u, bytes, 40000, SOPHIA_PQ_CLIPBOARD_V2_BYTES, 0, 100));
+  open_writer(&u, 0);
+  for (offset = 0; offset < 40000; offset += op.length) {
+    assert(!sophia_pqu_operation(&u, 1, 65536, &op) &&
+           op.kind == SOPHIA_PQU_WRITE && op.offset == offset &&
+           op.length == (40000 - offset < SOPHIA_PQ_CLIPBOARD_V2_RANGE
+                             ? 40000 - offset
+                             : SOPHIA_PQ_CLIPBOARD_V2_RANGE));
+    assert(!sophia_pqu_issued(&u, 1, 65536, SOPHIA_9P_NOFID));
+    assert(!reply(&u, 119, (uint32_t)op.length, 0, 0, 1));
+  }
+  assert(sophia_pqu_held(&u));
   for (i = 0; i < 3; ++i)
     for (j = 0; j < 3; ++j) {
       assert(!sophia_pqu_init(&u, bytes, sizes[i], 65536, 0, 100));

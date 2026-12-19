@@ -1,14 +1,31 @@
-tree 7a9b404fd04781d9b3be94bd2ad4260641951d8a
-parent 479f5a0a3d0de483d94494370936c48dead4b208
-author Mason Green <mason@greenm01.net> 1797621384 -0500
-committer Mason Green <mason@greenm01.net> 1797621587 -0500
+tree 16dce515af73cf5e1aa003a45607ac19c471f911
+parent 8018d89810ecf12c42bead8c3f04da112badb84b
+author Mason Green <mason@greenm01.net> 1797644125 -0500
+committer Mason Green <mason@greenm01.net> 1797644125 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayWHUxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGLf5QD+PxWFVNogrLKPxex6j1La
- 3DJ/Pqdu+sIBVNWYDruARzQA/jGkiZTHBwSoYxVUsEZddKalZjjW+fEOOOvbbET7
- hA8I
- =YaTg
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayXfXRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKUKAEAsSzdgahi2JErDRBAVt4Q
+ uDWr86lu9tPKRyLn4iuBNJwA/2ReZyd6i7H2kvwgYWfKAUEhHnZ4JCGkofvs+Io4
+ 07UA
+ =DVP1
  -----END PGP SIGNATURE-----
 
-Check MIME choice, binary reads and explicit portal refusals (t359)
+Add opt-in clipboard v2 requester and reader trial (t359)
+
+The requester opts in with exactly Negotiate(2,2). Negotiated must
+carry revision 2 with the unchanged 64 KiB limits record. It sends
+only clipboard requests, takes payloads up to 1 MiB, and writes at most
+16 KiB with one write outstanding. Revision 1 stays the default, and
+the existing encoders and init functions keep it through new _for
+variants.
+
+The recipient's sophia_pcv reader opens clipboard-v2, checks the exact
+profile and holds that fid until the caller fetches transfer-v2. It
+reads in chunks of at most 16 KiB up to 1 MiB, then checks for EOF.
+After a remote error or a rejected reply it drops the partial bytes and
+clunks both fids. One deadline bounds the whole reader, idle time
+included.
+
+Both peer programs gain v2 modes for the Sophia trial owner. Spec,
+provenance and portal parity notes describe the trial.

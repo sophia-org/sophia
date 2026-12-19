@@ -453,6 +453,35 @@ fn terminal_credit_survives_journal_pressure_without_spending_refused_identity()
 }
 
 #[test]
+fn only_an_exact_clipboard_offer_can_raise_the_limit() {
+    for (minimum, maximum, limit, accepted) in [
+        (1, 2, 65_536, true),
+        (2, 3, 65_536, false),
+        (2, 2, 32_768, false),
+    ] {
+        let mut limits = PortalFileLimits::defaults(1);
+        limits.max_payload_bytes = limit;
+        let mut f = Fixture::new(limits);
+        f.export.authority_mut().streaming = Some(PortalExecutionFence::default());
+        f.send(PortalFileCandidate::Negotiate(PortalNegotiate {
+            minimum_revision: minimum,
+            maximum_revision: maximum,
+        }))
+        .unwrap();
+        // The v1 decoder in events() rejects any revision 2 acceptance.
+        let events = f.events(true);
+        assert_eq!(
+            events.last().unwrap().1,
+            if accepted {
+                PortalFileEvent::Negotiated
+            } else {
+                PortalFileEvent::Refused
+            }
+        );
+    }
+}
+
+#[test]
 fn refusal_has_fixed_drain_deadline_and_ack_progress_is_not_authorization() {
     let mut f = Fixture::new(PortalFileLimits::defaults(1));
     f.send(PortalFileCandidate::Negotiate(PortalNegotiate {

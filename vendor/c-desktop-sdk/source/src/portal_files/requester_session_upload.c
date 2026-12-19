@@ -41,12 +41,16 @@ int sophia_pqr_begin(struct sophia_pqr *s, struct sophia_pqr_request_id id,
   candidate.data.payload.transfer =
       s->transfers[slot].transfer.expected.transfer;
   candidate.data.payload.total_bytes = length;
-  e = sophia_pqt_init(&transaction, s->journal.epoch, s->last_submission + 1,
-                      &candidate, now, deadline, s->limits.assembly_timeout_ms);
+  e = sophia_pqt_init_for(&transaction, s->journal.revision, s->journal.epoch,
+                          s->last_submission + 1, &candidate, now, deadline,
+                          s->limits.assembly_timeout_ms);
   if (e)
     return e;
-  e = sophia_pqu_init(&upload, bytes, length, s->limits.max_payload_bytes, now,
-                      deadline);
+  e = sophia_pqu_init(&upload, bytes, length,
+                      s->journal.revision == SOPHIA_PQ_CLIPBOARD_V2
+                          ? SOPHIA_PQ_CLIPBOARD_V2_BYTES
+                          : s->limits.max_payload_bytes,
+                      now, deadline);
   if (e)
     return e;
   s->transfers[slot].begun = 1;
@@ -95,8 +99,9 @@ int sophia_pqr_end(struct sophia_pqr *s, struct sophia_pqr_request_id id,
   candidate.data.payload.transfer =
       s->transfers[slot].transfer.expected.transfer;
   candidate.data.payload.total_bytes = s->upload.length;
-  e = sophia_pqt_init(&transaction, s->journal.epoch, s->last_submission + 1,
-                      &candidate, now, deadline, s->limits.assembly_timeout_ms);
+  e = sophia_pqt_init_for(&transaction, s->journal.revision, s->journal.epoch,
+                          s->last_submission + 1, &candidate, now, deadline,
+                          s->limits.assembly_timeout_ms);
   if (e)
     return e;
   s->upload_phase = PQR_UPLOAD_ENDING;

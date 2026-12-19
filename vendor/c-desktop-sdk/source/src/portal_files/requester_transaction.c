@@ -35,12 +35,17 @@ int sophia_pqt_deadline(const struct sophia_pqt *t, uint64_t *out) {
 int sophia_pqt_init(struct sophia_pqt *t, uint64_t epoch, uint64_t id,
                     const struct sophia_pq_candidate *c, uint64_t now,
                     uint64_t deadline, uint32_t timeout) {
+  return sophia_pqt_init_for(t, 1, epoch, id, c, now, deadline, timeout);
+}
+int sophia_pqt_init_for(struct sophia_pqt *t, uint16_t revision, uint64_t epoch,
+                        uint64_t id, const struct sophia_pq_candidate *c,
+                        uint64_t now, uint64_t deadline, uint32_t timeout) {
   struct sophia_pqt v;
   int e;
   if (!t || !timeout || timeout > 12000)
     return SOPHIA_PQS_INVALID;
   memset(&v, 0, sizeof v);
-  e = sophia_pqs_init(&v.submission, epoch, id, c, now, deadline);
+  e = sophia_pqs_init_for(&v.submission, revision, epoch, id, c, now, deadline);
   if (e)
     return e;
   v.stage = WALK_TRANSACTION;

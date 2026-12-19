@@ -1,5 +1,33 @@
 # Portal SDK parity
 
+## Negotiated clipboard, 2026-12-18
+
+A trusted requester passes 2 for both revisions to Rust `Session::new`
+or C `sophia_pqr_init`. Check the negotiation result before submitting
+a clipboard request. A range including 1 selects v1. Revision 2 lets
+one grant carry up to 1 MiB in writes of at most 16 KiB. Allow for
+msize, iounit and one range in flight. Never replay on refusal or
+loss of the outcome.
+
+On the authenticated recipient root, keep the launch relay live
+and allow three fids. Rust `Transfer::clipboard_v2` takes the open
+role and borrows at least 1 MiB of scratch storage. Drive dispatch
+until `profile_ready()`. After publication call `read_clipboard`.
+In C, keep the opening and `sophia_pcv` at stable addresses. Use
+`sophia_pcv_init`, dispatch until `sophia_pcv_open`, then supply
+the storage to `sophia_pcv_fetch` after publication. Continue to
+dispatch within the original deadline until success or error.
+Both require exact profile bytes, EOF and successful data and
+profile clunks. Finish returns the role and a slice of caller
+storage. On failure discard scratch bytes. Rust drops the role.
+C attempts clunks on remote refusal and the caller closes the role.
+
+The two independent test programs exercise the requester and reader
+separately. Cases include a non-first binary choice, 65,536, 65,537
+and 1,048,576 bytes, denial above the limit, v1 refusal, cancellation,
+disconnect, loss of the outcome and revocation after a partial read.
+The owner supplies the test policy and bytes.
+
 ## Binary clipboard checks, 2026-12-18
 
 The trusted requester can name a MIME type in a version 1 transfer.

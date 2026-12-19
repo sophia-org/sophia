@@ -6,6 +6,12 @@
 extern "C" {
 #endif
 #define SOPHIA_PQ_CANDIDATE_MAX 344u
+/* Trial t359: Negotiate(2,2) alone selects clipboard revision 2. It keeps
+ * the revision 1 limits record and envelope but bounds a payload by 1 MiB,
+ * written in ranges of at most 16 KiB with one write outstanding. */
+#define SOPHIA_PQ_CLIPBOARD_V2 2u
+#define SOPHIA_PQ_CLIPBOARD_V2_BYTES 1048576u
+#define SOPHIA_PQ_CLIPBOARD_V2_RANGE 16384u
 enum sophia_pq_kind {
   SOPHIA_PQ_LIMITS = 1,
   SOPHIA_PQ_NEGOTIATED = 16,
@@ -91,12 +97,20 @@ int sophia_pq_decode_api(const void *, size_t, uint64_t *epoch);
 int sophia_pq_decode_limits(const void *, size_t, uint64_t *epoch,
                             struct sophia_pq_limits *);
 int sophia_pq_decode_event(const void *, size_t, struct sophia_pq_event *);
+/* Same, but Negotiated must carry the given selected revision (1 or 2). */
+int sophia_pq_decode_event_for(uint16_t revision, const void *, size_t,
+                               struct sophia_pq_event *);
 /* Zero request ID/generation/deadline and unsupported revision ranges remain
  * representable: the lifecycle answers Denied and negotiation answers Refused.
  * Namespace identifiers must be nonzero and distinct. */
 int sophia_pq_encode_candidate(uint64_t epoch, uint64_t submission,
                                const struct sophia_pq_candidate *, void *,
                                size_t, size_t *length);
+/* Same for the negotiated revision (1 or 2); 2 bounds Begin/End by 1 MiB. */
+int sophia_pq_encode_candidate_for(uint16_t revision, uint64_t epoch,
+                                   uint64_t submission,
+                                   const struct sophia_pq_candidate *, void *,
+                                   size_t, size_t *length);
 int sophia_pq_encode_submit(uint64_t epoch, uint64_t submission,
                             uint32_t candidate_bytes, unsigned char out[24]);
 int sophia_pq_encode_ack(uint64_t epoch, uint64_t sequence,

@@ -17,6 +17,7 @@ int sophia_pqj_init(struct sophia_pqj_journal *j, uint64_t epoch, uint64_t now,
   j->epoch = epoch;
   j->now = now;
   j->timeout = timeout;
+  j->revision = 1;
   return 0;
 }
 int sophia_pqj_advance(struct sophia_pqj_journal *j, uint64_t now) {
@@ -57,8 +58,9 @@ static int parse(struct sophia_pqj_journal *j) {
     return fail(j, SOPHIA_PQS_PROTOCOL);
   if (j->end - j->start < n)
     return 0;
-  if (sophia_pq_decode_event(b, n, &v) || v.epoch != j->epoch ||
-      j->decoded == UINT64_MAX || v.sequence != j->decoded + 1)
+  if (sophia_pq_decode_event_for(j->revision, b, n, &v) ||
+      v.epoch != j->epoch || j->decoded == UINT64_MAX ||
+      v.sequence != j->decoded + 1)
     return fail(j, SOPHIA_PQS_PROTOCOL);
   j->decoded = v.sequence;
   j->head = v;

@@ -82,6 +82,7 @@ impl DerefMut for Storage<'_> {
 }
 pub struct Fetch<'a> {
     file: File,
+    maximum: usize,
     stage: Stage,
     fid: Fid,
     outstanding: bool,
@@ -112,7 +113,29 @@ impl<'a> Fetch<'a> {
         now: u64,
         deadline: u64,
     ) -> Result<Self, Error> {
-        if bytes.len() < file.maximum() {
+        Self::bounded(file, bytes, file.maximum(), now, deadline)
+    }
+    pub(crate) fn clipboard_v2(
+        storage: &'a mut [u8],
+        now: u64,
+        deadline: u64,
+    ) -> Result<Self, Error> {
+        Self::bounded(
+            File::Transfer,
+            Storage::Borrowed(storage),
+            crate::protocol::requester::Revision::ClipboardV2.maximum() as usize,
+            now,
+            deadline,
+        )
+    }
+    fn bounded(
+        file: File,
+        bytes: Storage<'a>,
+        maximum: usize,
+        now: u64,
+        deadline: u64,
+    ) -> Result<Self, Error> {
+        if bytes.len() < maximum {
             return Err(Error::Invalid);
         }
         if deadline <= now {
@@ -120,6 +143,7 @@ impl<'a> Fetch<'a> {
         }
         Ok(Self {
             file,
+            maximum,
             stage: Stage::Walk,
             fid: Fid::NOFID,
             outstanding: false,
@@ -184,12 +208,15 @@ impl<'a> Fetch<'a> {
             Stage::Walk => Operation::Walk(self.file),
             Stage::Open => Operation::Open(self.fid),
             Stage::Read => {
-                let mut count = (self.file.maximum() + 1 - self.used).min(
+                let mut count = (self.maximum + 1 - self.used).min(
                     msize
                         .checked_sub(11)
                         .filter(|n| *n > 0)
                         .ok_or(Error::Invalid)? as usize,
                 ) as u32;
+                if self.maximum > TRANSFER_MAX_BYTES {
+                    count = count.min(crate::protocol::requester::CLIPBOARD_RANGE_BYTES);
+                }
                 if self.iounit > 0 {
                     count = count.min(self.iounit);
                 }
@@ -254,7 +281,7 @@ impl<'a> Fetch<'a> {
                 self.stage = Stage::Read;
             }
             (Stage::Read, Reply::Read(data)) => {
-                if data.len() > self.sent || data.len() > self.file.maximum() - self.used {
+                if data.len() > self.sent || data.len() > self.maximum - self.used {
                     return Err(Error::Invalid);
                 }
                 if data.is_empty() {

@@ -1,14 +1,14 @@
-tree e488788ccffd1bd5b17c9139f92065a33039929c
-parent 88dc2c780c319aebdd41cf530bda6ea848eebbfc
-author Mason Green <mason@greenm01.net> 1797621384 -0500
-committer Mason Green <mason@greenm01.net> 1797621581 -0500
+tree 1c2635e12efd01a7955c067c49523d89ce07ba02
+parent 76f141cc440a41a2469bc3ca2abd03e95738af8a
+author Mason Green <mason@greenm01.net> 1797644142 -0500
+committer Mason Green <mason@greenm01.net> 1797644142 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayWHTRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGKwkAD/fDCqreCNoN6YHgAUTEDn
- leByJnhvIxht/eQXjIjqINMA/jNx+3o8BtmbueqXWNVDHq1fY7hzYwJPdrZcgsoS
- +4kP
- =wtKW
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCayXfbhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIiYQEAgwtxi9OenTXkxnLvqDpc
+ iZbiQxKG6E4notlPOnYMCl0A+wSW3txV6KsniW7RR7Hogbraq4JDgOLiMHxPo4t2
+ cykD
+ =Rx6G
  -----END PGP SIGNATURE-----
 
-Check MIME choice, binary reads and explicit portal refusals (t359)
+Expose negotiated bounds to caller-driven requester components in step with C (t359)

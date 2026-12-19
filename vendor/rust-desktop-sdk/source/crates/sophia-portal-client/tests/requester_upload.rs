@@ -146,3 +146,17 @@ fn terminal_settlement_drains_one_write_then_clunks_without_more_bytes() {
     u.reply(Reply::Error(Errno(116)), 3).unwrap();
     assert!(u.done());
 }
+
+#[test]
+fn clipboard_profile_respects_each_bound() {
+    for (unit, msize, count) in [(0, 65536, 16384), (8192, 65536, 8192), (0, 8192, 8169)] {
+        let mut u = Upload::new(vec![0; 1 << 20], 1 << 20, 0, 100).unwrap();
+        open(&mut u, unit);
+        let Some(Operation::Write { bytes, .. }) = u.operation(1, msize).unwrap() else {
+            panic!()
+        };
+        assert_eq!(bytes.len(), count);
+    }
+    assert!(Upload::new(vec![0; 65537], 65537, 0, 100).is_err());
+    assert!(Upload::new(vec![0; 1048577], 1 << 20, 0, 100).is_err());
+}

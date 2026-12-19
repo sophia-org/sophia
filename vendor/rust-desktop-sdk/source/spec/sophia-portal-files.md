@@ -99,7 +99,7 @@ They are file-custody rules, not transfer-ID reuse permission. A new transaction
 cannot replace a submission whose Submitted is unacknowledged. One attach is
 allowed per admitted connection. Qid paths never name a different node later.
 
-Negotiate selects interface revision 1. A malformed body is EINVAL; an invalid
+By default Negotiate selects revision 1. A malformed body is EINVAL. An invalid
 or unsupported revision range commits Submitted plus Refused atomically.
 Success commits Submitted plus Negotiated. Another negotiation is EALREADY;
 other candidates before negotiation are EACCES. Refused permits journal reads
@@ -107,6 +107,47 @@ and ack, accepts no further candidate, and closes after terminal ack or the
 bounded drain deadline. Revocation remains distinct and fences reads immediately.
 The drain deadline starts at Refused publication and cannot be extended by a
 partial ack; the normal ack-progress reset applies only outside refusal drain.
+
+## Opt-in clipboard revision 2
+
+The v1 envelope, limits, journal and control layouts stay unchanged.
+Only an exact `Negotiate(2, 2)` selects this profile. A range including
+1 selects v1. Other ranges receive Submitted and Refused. To select 2,
+both registered adapters must opt in, the owner must provide a shared
+execution fence and Limits must advertise the full 65,536-byte v1
+allowance. Otherwise the owner refuses the exact request. A requester
+checks the selected revision and epoch before proceeding. Never replay
+a refused or ambiguous paste as a smaller transfer.
+
+These little-endian fixtures follow the usual 32-byte header. At epoch
+7, use submission 1 for the candidate. Expect Submitted at sequence 1
+and either Negotiated or Refused at sequence 2.
+
+| Record | Kind | Body bytes in hex |
+| --- | ---: | --- |
+| Negotiate | 256 | `02 00 02 00 00 00 00 00` |
+| Negotiated | 16 | `02 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00` |
+| Refused | 17 | `01 00 00 00 00 00 00 00` |
+
+Revision 2 changes only clipboard transfers, including PRIMARY. A
+grant reserves one of eight credits shared by registrations on the
+same execution fence, before collection. Pressure returns EAGAIN.
+Count a full 1,048,576 bytes per credit through the last retained
+lease. A replacement needs its own credit until it succeeds. Keep
+the previous object on failure before installation.
+
+The v1 rules below apply except for the object and range limits.
+The upper bound on the hint, exact upload size and single upload
+buffer is 1,048,576 bytes. The last eight bytes of PayloadBegin
+and PayloadEnd for 65,537 bytes are `01 00 01 00 00 00 00 00`.
+For the maximum they are `00 00 10 00 00 00 00 00`. One byte over
+the maximum causes Denied for a request or EINVAL for a count.
+Wait for each complete Rwrite before sending the next range.
+Write at most 16,384 bytes, further bounded by msize minus 23 and
+any nonzero iounit. An oversized write is EINVAL. Neither transport
+progress nor another chunk extends the two-second paste deadline.
+Completion records installation. Subsequent revocation stops further
+[recipient reads](portal-client-files.md#opt-in-clipboard-revision-2).
 
 ## Requests, grants and payload custody
 

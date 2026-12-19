@@ -34,6 +34,11 @@ struct sophia_pqt {
 int sophia_pqt_init(struct sophia_pqt *, uint64_t epoch, uint64_t id,
                     const struct sophia_pq_candidate *, uint64_t now,
                     uint64_t deadline, uint32_t assembly_timeout_ms);
+/* Encodes for the negotiated revision; sophia_pqt_init uses revision 1. */
+int sophia_pqt_init_for(struct sophia_pqt *, uint16_t revision, uint64_t epoch,
+                        uint64_t id, const struct sophia_pq_candidate *,
+                        uint64_t now, uint64_t deadline,
+                        uint32_t assembly_timeout_ms);
 /* Returns error enum; successful NONE means waiting/done. */
 int sophia_pqt_operation(struct sophia_pqt *, uint64_t now, uint32_t msize,
                          struct sophia_pqt_operation *);

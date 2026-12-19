@@ -85,6 +85,39 @@ recipient installation use the existing common coordinator; this export adds
 no second transfer policy or grant type. Tests may supply policy and source
 bytes without making an application-frontend or renderer claim.
 
+## Opt-in clipboard revision 2
+
+On an authenticated root configured for this profile, walk and open
+`clipboard-v2` read-only. ENOENT means unavailable. A second open on
+the same recipient gets EAGAIN. Check the exact ASCII snapshot,
+including one final LF and EOF.
+
+```text
+clipboard-v2 max=1048576 range=16384 outstanding=1
+```
+
+Keep this fid and the launch relay open. The owner registers this
+particular open instance for a [negotiated paste](sophia-portal-files.md#opt-in-clipboard-revision-2).
+It supplies no permission to request a paste. After publication,
+walk and open `transfer-v2` read-only on the same root. This object
+is absent from the v1 `transfer` and `watch` names. A walk before
+publication or on a different root returns ENOENT.
+
+Read sequentially by offset with one outstanding read. The owner
+returns at most 16,384 bytes per read. Respect msize minus 11 and
+any smaller nonzero iounit. Continue through short reads until EOF,
+including an EOF probe at exactly 1,048,576 bytes. Reject any excess.
+For example, 65,537 bytes at the maximum range take four full reads,
+one byte and an empty read. Clunk the data fid, then the profile.
+The SDKs expose a result only after both clunks succeed. Treat
+partial storage as scratch and discard it on error.
+
+Replacement leaves old fids stale. Closing the profile, disconnect
+or a new epoch retires its registration. The owner checks the lease
+on every read and at delivery. An expired, revoked or replaced
+object returns ESTALE. Reopening cannot revive it. A client deadline
+can shorten the wait. It can never extend the owner's grant.
+
 ## Optional output-capture requests
 
 A trusted recipient owner may supply a `CaptureRequestQueue`. Such an endpoint

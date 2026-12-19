@@ -298,15 +298,26 @@ fn main() {
         .unwrap();
         return;
     }
-    if mode.starts_with("sdk-transfer") {
-        let absent = mode == "sdk-transfer-absent";
+    let v2 = mode.starts_with("sdk-clipboard-v2");
+    if mode.starts_with("sdk-transfer") || v2 {
+        use sophia_portal_client::transfer::Transfer;
+        let absent = mode.ends_with("-absent");
         let revoked = mode.ends_with("-revoke");
-        let mut storage = vec![0xa5; 65536];
+        let expected = match mode.as_str() {
+            "sdk-clipboard-v2-65536" => 65_536,
+            "sdk-clipboard-v2-65537" => 65_537,
+            _ if v2 => 1_048_576,
+            _ => 65_536,
+        };
+        let mut storage = vec![0xa5; if v2 { 1_048_576 } else { 65_536 }];
         let pointer = storage.as_ptr();
         let now = start.elapsed().as_millis() as u64;
-        let mut transfer =
-            sophia_portal_client::transfer::Transfer::new(opened, &mut storage, now, now + 3000)
-                .unwrap();
+        let mut transfer = if v2 {
+            Transfer::clipboard_v2(opened, &mut storage, now, now + 3000)
+        } else {
+            Transfer::new(opened, &mut storage, now, now + 3000)
+        }
+        .unwrap();
         let mut paused = false;
         while transfer.result().is_none() && transfer.error().is_none() {
             assert!(Instant::now() < deadline);
@@ -337,10 +348,29 @@ fn main() {
             if !absent && !revoked {
                 result.unwrap();
             }
+            if transfer.profile_ready() {
+                let report = std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap();
+                std::fs::write(&report, b"reader\n").unwrap();
+                while std::fs::read_to_string(&report).unwrap() != "installed\n" {
+                    assert!(Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                transfer
+                    .read_clipboard(start.elapsed().as_millis() as u64)
+                    .unwrap();
+            }
             if revoked && !paused && transfer.received() > 0 {
                 assert!(transfer.result().is_none());
                 let report = std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap();
-                std::fs::write(&report, b"transfer-partial\n").unwrap();
+                std::fs::write(
+                    &report,
+                    if v2 {
+                        "partial\n"
+                    } else {
+                        "transfer-partial\n"
+                    },
+                )
+                .unwrap();
                 while std::fs::read_to_string(&report).unwrap() != "continue\n" {
                     assert!(Instant::now() < deadline);
                     std::thread::sleep(Duration::from_millis(1));
@@ -360,8 +390,8 @@ fn main() {
         } else {
             let (role, bytes) = transfer.finish().unwrap();
             assert_eq!(bytes.as_ptr(), pointer);
-            if mode == "sdk-transfer-binary" {
-                assert_eq!(bytes.len(), 65536);
+            if mode == "sdk-transfer-binary" || v2 {
+                assert_eq!(bytes.len(), expected);
                 for (i, byte) in bytes.iter().enumerate() {
                     assert_eq!(*byte, (i ^ (i >> 8)) as u8);
                 }
@@ -374,7 +404,15 @@ fn main() {
         }
         std::fs::write(
             std::env::var_os("SOPHIA_TEST_LOCK_REPORT").unwrap(),
-            b"transfer-done\n",
+            if !v2 {
+                "transfer-done\n"
+            } else if absent {
+                "absent\n"
+            } else if revoked {
+                "revoked\n"
+            } else {
+                "received\n"
+            },
         )
         .unwrap();
         return;

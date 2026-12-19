@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "sophia_launch_auth.h"
 #include "sophia_namespace.h"
+#include "sophia_portal_clipboard.h"
 #include "sophia_portal_frame.h"
 #include "sophia_portal_request.h"
 #include "sophia_portal_session.h"
@@ -19,17 +20,39 @@ static uint64_t now(void) {
   assert(!clock_gettime(CLOCK_MONOTONIC, &t));
   return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
+static void report_line(const char *text) {
+  FILE *report = fopen(getenv("SOPHIA_TEST_LOCK_REPORT"), "w");
+  assert(report && fputs(text, report) >= 0 && !fclose(report));
+}
+static void await_line(const char *text, uint64_t deadline) {
+  for (;;) {
+    char line[32] = {0};
+    struct timespec delay = {0, 1000000};
+    FILE *report = fopen(getenv("SOPHIA_TEST_LOCK_REPORT"), "r");
+    assert(report);
+    (void)fgets(line, sizeof line, report);
+    assert(!fclose(report));
+    if (!strcmp(line, text))
+      return;
+    assert(now() < deadline);
+    nanosleep(&delay, NULL);
+  }
+}
 int main(void) {
   struct sophia_ns_discovery *names = malloc(sizeof *names);
   struct sophia_9p_client role, relay;
   struct sophia_la_client auth;
   struct sophia_po opening;
-  size_t bytes = sophia_9p_storage_bytes(4096, 8);
-  void *a = malloc(bytes), *b = malloc(bytes);
+  const char *mode = getenv("SOPHIA_TEST_PORTAL_BOUNDARY");
+  int clipboard_mode = !strncmp(mode, "sdk-clipboard-v2", 16);
+  /* The v2 reader may read 16 KiB at once; other modes keep 4 KiB. */
+  uint32_t msize = clipboard_mode ? 65536 : 4096;
+  size_t bytes = sophia_9p_storage_bytes(msize, 8),
+         relay_bytes = sophia_9p_storage_bytes(4096, 8);
+  void *a = malloc(bytes), *b = malloc(relay_bytes);
   int dir, fd;
   uint64_t deadline = now() + 10000;
   FILE *report;
-  const char *mode = getenv("SOPHIA_TEST_PORTAL_BOUNDARY");
   int request_mode = !strncmp(mode, "sdk-request", 11);
   int busy = !strcmp(mode, "sdk-request-busy");
   int stale = !strcmp(mode, "sdk-request-stale");
@@ -49,8 +72,8 @@ int main(void) {
   assert(dir >= 0);
   fd = sophia_ns_connect(dir, names, "roles/portal");
   assert(fd >= 0);
-  assert(!sophia_9p_init(&role, fd, 4096, 8, 16, a, bytes));
-  assert(!sophia_9p_init(&relay, STDIN_FILENO, 4096, 8, 16, b, bytes));
+  assert(!sophia_9p_init(&role, fd, msize, 8, 16, a, bytes));
+  assert(!sophia_9p_init(&relay, STDIN_FILENO, 4096, 8, 16, b, relay_bytes));
   assert(!sophia_la_init(&auth, &role, &relay, "namespace-client",
                          "portal-client", now()));
   while (!sophia_la_ready(&auth)) {
@@ -107,6 +130,80 @@ int main(void) {
            serial == 1 && role.fid_count == 1 && sophia_po_ready(&opening));
     if (cancelled)
       goto report_result;
+  }
+  if (clipboard_mode) {
+    struct sophia_pcv clip;
+    int absent = !strcmp(mode, "sdk-clipboard-v2-absent");
+    int revoked = !strcmp(mode, "sdk-clipboard-v2-revoke");
+    size_t expected = !strcmp(mode, "sdk-clipboard-v2-65536") ? 65536
+                      : !strcmp(mode, "sdk-clipboard-v2-65537")
+                          ? 65537
+                          : SOPHIA_PCV_MAX_BYTES;
+    unsigned char *storage = malloc(SOPHIA_PCV_MAX_BYTES);
+    const void *result;
+    size_t length, i;
+    int dispatch;
+    assert(storage && (absent || revoked || expected != SOPHIA_PCV_MAX_BYTES ||
+                       !strcmp(mode, "sdk-clipboard-v2")));
+    assert(!sophia_pcv_init(&clip, &opening, now(), deadline));
+    while (!clip.error && !sophia_pcv_open(&clip)) {
+      struct pollfd p = {
+          fd, POLLIN | (sophia_pcv_wants_write(&clip) ? POLLOUT : 0), 0};
+      uint64_t t = now();
+      assert(t < deadline &&
+             poll(&p, 1, (int)(clip.deadline > t ? clip.deadline - t : 0)) >=
+                 0);
+      dispatch = sophia_pcv_dispatch(&clip, now(), 65536);
+      assert(!dispatch || absent);
+    }
+    if (absent) {
+      assert(clip.error == SOPHIA_PS_REMOTE && clip.remote_error == 2 &&
+             role.fid_count == 1);
+      report_line("absent\n");
+      goto clipboard_done;
+    }
+    report_line("reader\n");
+    await_line("installed\n", deadline);
+    memset(storage, 0xa5, SOPHIA_PCV_MAX_BYTES);
+    assert(!sophia_pcv_fetch(&clip, storage, SOPHIA_PCV_MAX_BYTES, now(),
+                             now() + 3000));
+    while (!clip.error && !sophia_pcv_result(&clip, &result, &length)) {
+      struct pollfd p = {
+          fd, POLLIN | (sophia_pcv_wants_write(&clip) ? POLLOUT : 0), 0};
+      uint64_t t = now();
+      assert(t < deadline &&
+             poll(&p, 1, (int)(clip.deadline > t ? clip.deadline - t : 0)) >=
+                 0);
+      dispatch =
+          sophia_pcv_dispatch(&clip, now(), revoked && !paused ? 1 : 65536);
+      assert(!dispatch || revoked);
+      if (revoked && !paused && sophia_pcv_received(&clip)) {
+        assert(!sophia_pcv_result(&clip, &result, &length));
+        report_line("partial\n");
+        await_line("continue\n", deadline);
+        paused = 1;
+      }
+    }
+    if (revoked) {
+      /* Both fids were clunked before the error became terminal. */
+      assert(paused && clip.error == SOPHIA_PS_REMOTE &&
+             clip.remote_error == 116 && role.fid_count == 1 &&
+             !sophia_pcv_received(&clip) &&
+             !sophia_pcv_result(&clip, &result, &length));
+      report_line("revoked\n");
+    } else {
+      assert(!sophia_pcv_finish(&clip, &result, &length));
+      assert(result == storage && length == expected);
+      for (i = 0; i < length; ++i)
+        assert(storage[i] == (unsigned char)(i ^ (i >> 8)));
+      for (i = length; i < SOPHIA_PCV_MAX_BYTES; ++i)
+        assert(storage[i] == 0xa5);
+      assert(sophia_po_ready(&opening) && role.fid_count == 1);
+      report_line("received\n");
+    }
+  clipboard_done:
+    free(storage);
+    goto close_all;
   }
   if (transfer_mode) {
     struct sophia_pt transfer;
@@ -406,6 +503,7 @@ report_result:
                                : "started\n",
                report) >= 0 &&
          !fclose(report));
+close_all:
   sophia_po_close(&opening);
   close(fd);
   close(STDIN_FILENO);

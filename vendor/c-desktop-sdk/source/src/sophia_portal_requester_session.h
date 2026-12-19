@@ -46,7 +46,9 @@ struct sophia_pqr {
 };
 /* Consumes a ready opening on success. No attach/reconnect or ambient
  * admission. Opens events/ack and negotiates with submission ID one on this new
- * epoch. */
+ * epoch. Exactly (2,2) opts into the clipboard v2 trial: Negotiated must carry
+ * revision 2, limits must allow exactly 65536 bytes, and requests must be
+ * clipboard. Any other range expects revision 1 or the host's refusal. */
 int sophia_pqr_init(struct sophia_pqr *, struct sophia_pqo *, uint16_t minimum,
                     uint16_t maximum, uint64_t deadline);
 int sophia_pqr_dispatch(struct sophia_pqr *, uint64_t now, size_t budget);

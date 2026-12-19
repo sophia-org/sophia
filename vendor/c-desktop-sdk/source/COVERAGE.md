@@ -1,5 +1,50 @@
 # Desktop SDK coverage
 
+## Clipboard v2 trial, 2026-12-18
+
+All of these run in `make check`:
+
+- **`portal_clipboard_test`** runs the reader against a forked fake
+  host. It covers:
+  - 1 MiB and 65,537-byte reads, checking every byte;
+  - a 1,000-byte iounit;
+  - the absent node (ENOENT, no clunk);
+  - a wrong profile (reader clunked);
+  - ESTALE after one chunk, which clunks `transfer-v2` before
+    `clipboard-v2` and keeps no partial bytes;
+  - one byte past 1 MiB;
+  - idle past the init deadline, fetch at it, and a later fetch deadline
+    clamped to it.
+
+  The host fails any read over 16 KiB or over the iounit. These mutants
+  fail the test: a 16,385-byte read, no idle deadline, and a re-armed
+  fetch deadline.
+- **`portal_requester_session_test`** negotiates (2,2), checks the
+  Negotiate body and uploads 70,000 bytes. It also covers:
+  - a local refusal of a file-handoff request under revision 2;
+  - (1,2) answered with revision 1;
+  - Negotiated(2) with a 4,096-byte limit, which is a protocol error.
+
+  Removing either new check makes it fail.
+- **`portal_requester_records_test`** covers the revision-2 Negotiated
+  body: it is refused by the revision 1 decoder, and a revision 1 body
+  is refused by the revision 2 decoder. It also covers the 1 MiB
+  Begin/End bound through `sophia_pq_encode_candidate_for`, and
+  revisions 0 and 3.
+- **`portal_requester_upload_test`** checks 16 KiB writes at
+  msize 65536 and refuses a 65,537 maximum.
+
+These checks need Sophia's trial owner:
+
+- `build/requester_peer` adds `v2-` modes: `v2-completed`, `v2-denied`
+  (1,048,577 bytes), `v2-revoked`, `v2-cancel`, `v2-disconnect`,
+  `v2-lost-outcome` and `v2-cancel-partial`.
+- `build/portal_authenticated_peer` adds these modes:
+  - `sdk-clipboard-v2`, `sdk-clipboard-v2-65536` and
+    `sdk-clipboard-v2-65537`;
+  - `sdk-clipboard-v2-revoke`;
+  - `sdk-clipboard-v2-absent`.
+
 ## Portal recipient opener, 2026-12-18
 
 `inspection_open_test` repeats the inspection scenarios below with

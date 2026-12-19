@@ -1,6 +1,6 @@
 use super::Error;
 use crate::protocol::requester::{
-    CANDIDATE_MAX, Candidate, Event, EventRecord, encode_candidate, encode_submit,
+    CANDIDATE_MAX, Candidate, Event, EventRecord, Revision, encode_candidate_for, encode_submit,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Custody {
@@ -36,12 +36,23 @@ impl Submission {
         now: u64,
         deadline: u64,
     ) -> Result<Self, Error> {
+        Self::new_for(Revision::V1, epoch, id, candidate, now, deadline)
+    }
+    /// Use the revision negotiated on this connection.
+    pub fn new_for(
+        revision: Revision,
+        epoch: u64,
+        id: u64,
+        candidate: Candidate<'_>,
+        now: u64,
+        deadline: u64,
+    ) -> Result<Self, Error> {
         if deadline <= now {
             return Err(Error::Deadline);
         }
         let mut bytes = [0; CANDIDATE_MAX];
-        let length =
-            encode_candidate(epoch, id, candidate, &mut bytes).map_err(|_| Error::Invalid)?;
+        let length = encode_candidate_for(revision, epoch, id, candidate, &mut bytes)
+            .map_err(|_| Error::Invalid)?;
         let control = encode_submit(epoch, id, length as u32).map_err(|_| Error::Invalid)?;
         let kind = u16::from_le_bytes(bytes[6..8].try_into().unwrap());
         Ok(Self {

@@ -326,3 +326,42 @@ fn exact_events_padding_epochs_and_all_outcomes() {
         }
     }
 }
+
+#[test]
+fn clipboard_profile_requires_an_exact_reply_and_bounds_both_counts() {
+    let profile = Revision::ClipboardV2;
+    let mut reply = record(16, 48, 0, 1);
+    put(&mut reply, 40, 7);
+    reply[32] = 2;
+    assert!(decode_event(&reply).is_err());
+    assert_eq!(
+        decode_event_for(profile, &reply).unwrap().event,
+        Event::Negotiated
+    );
+    for (at, bad) in [(32, 1), (34, 1), (40, 8)] {
+        let mut invalid = reply.clone();
+        invalid[at] = bad;
+        assert!(decode_event_for(profile, &invalid).is_err());
+    }
+    for total_bytes in [65_536, 65_537, 1_048_576, 1_048_577] {
+        for candidate in [
+            Candidate::Begin {
+                transfer: 1,
+                total_bytes,
+            },
+            Candidate::End {
+                transfer: 1,
+                total_bytes,
+            },
+        ] {
+            for revision in [Revision::V1, profile] {
+                let mut bytes = [0xab; CANDIDATE_MAX];
+                let accepted = encode_candidate_for(revision, 7, 1, candidate, &mut bytes).is_ok();
+                assert_eq!(accepted, total_bytes <= u64::from(revision.maximum()));
+                if !accepted {
+                    assert_eq!(bytes, [0xab; CANDIDATE_MAX]);
+                }
+            }
+        }
+    }
+}

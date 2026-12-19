@@ -1,8 +1,9 @@
 use super::Error;
-use crate::protocol::requester::{EventRecord, decode_event, encode_ack};
+use crate::protocol::requester::{EventRecord, Revision, decode_event_for, encode_ack};
 /// Fixed journal buffer and one retained application event. Consuming an event
 /// makes it eligible for ack; only the exact ack reply advances acknowledged.
 pub struct Journal {
+    pub(super) revision: Revision,
     epoch: u64,
     now: u64,
     timeout: u64,
@@ -20,10 +21,20 @@ pub struct Journal {
 }
 impl Journal {
     pub fn new(epoch: u64, now: u64, ack_timeout_ms: u32) -> Result<Self, Error> {
+        Self::new_for(Revision::V1, epoch, now, ack_timeout_ms)
+    }
+    /// Require the selected profile when decoding Negotiated.
+    pub fn new_for(
+        revision: Revision,
+        epoch: u64,
+        now: u64,
+        ack_timeout_ms: u32,
+    ) -> Result<Self, Error> {
         if epoch == 0 || !(1..=2000).contains(&ack_timeout_ms) {
             return Err(Error::Invalid);
         }
         Ok(Self {
+            revision,
             epoch,
             now,
             timeout: u64::from(ack_timeout_ms),
@@ -96,7 +107,8 @@ impl Journal {
         if b.len() < length {
             return Ok(());
         }
-        let event = decode_event(&b[..length]).map_err(|_| self.fail(Error::Protocol))?;
+        let event = decode_event_for(self.revision, &b[..length])
+            .map_err(|_| self.fail(Error::Protocol))?;
         if event.epoch != self.epoch || self.decoded.checked_add(1) != Some(event.sequence) {
             return Err(self.fail(Error::Protocol));
         }

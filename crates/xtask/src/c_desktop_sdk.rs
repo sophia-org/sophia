@@ -74,6 +74,12 @@ pub fn verify(snapshot: &Path, repo: &Path) -> Result<String, String> {
             "docs/sophia-image-channel.md",
         ),
         ("spec/sophia-control-ring.md", "docs/sophia-control-ring.md"),
+        ("spec/portal-client-files.md", "docs/portal-client-files.md"),
+        ("spec/sophia-portal-files.md", "docs/sophia-portal-files.md"),
+        (
+            "spec/sophia-portal-files-v1.kdl",
+            "protocol/sophia-portal-files-v1.kdl",
+        ),
         (
             "spec/local-9p-transport-trial.md",
             "docs/local-9p-transport-trial.md",

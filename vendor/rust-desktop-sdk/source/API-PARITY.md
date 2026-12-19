@@ -1,5 +1,10 @@
 # C and Rust SDK API parity
 
+## Clipboard revision 2, 2026-12-18
+
+See [portal parity](PORTAL-PARITY.md#negotiated-clipboard-2026-12-18)
+for requester negotiation, one-shot recipients and caller lifetimes.
+
 ## Automatic portal recipient transport, 2026-12-18
 
 Use Rust `Namespace::open_portal_api` or C `sophia_ns_portal_open`

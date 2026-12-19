@@ -1,7 +1,7 @@
 //! One staged submission, driven beside the journal by the session's sole I/O
 //! owner. No socket polling, automatic retries or connection ownership here.
 use super::{Custody, Error, Submission};
-use crate::protocol::requester::{Candidate, EventRecord};
+use crate::protocol::requester::{Candidate, EventRecord, Revision};
 use sophia_9p_client::pipeline::Reply;
 use sophia_9p_records::{Fid, QidKind};
 
@@ -55,11 +55,31 @@ impl Transaction {
         deadline: u64,
         assembly_timeout_ms: u32,
     ) -> Result<Self, Error> {
+        Self::new_for(
+            Revision::V1,
+            epoch,
+            id,
+            candidate,
+            now,
+            deadline,
+            assembly_timeout_ms,
+        )
+    }
+    /// Use the revision negotiated on this connection.
+    pub fn new_for(
+        revision: Revision,
+        epoch: u64,
+        id: u64,
+        candidate: Candidate<'_>,
+        now: u64,
+        deadline: u64,
+        assembly_timeout_ms: u32,
+    ) -> Result<Self, Error> {
         if !(1..=12000).contains(&assembly_timeout_ms) {
             return Err(Error::Invalid);
         }
         Ok(Self {
-            submission: Submission::new(epoch, id, candidate, now, deadline)?,
+            submission: Submission::new_for(revision, epoch, id, candidate, now, deadline)?,
             stage: Stage::WalkTransaction,
             transaction: Fid::NOFID,
             submit: Fid::NOFID,

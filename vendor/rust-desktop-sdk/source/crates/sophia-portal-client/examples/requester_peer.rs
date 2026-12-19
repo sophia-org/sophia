@@ -36,7 +36,8 @@ fn pump_budget(s: &mut Session, start: Instant, budget: usize) -> Result<(), Err
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    let mode = args[1].as_str();
+    let v2 = args[1].starts_with("v2-");
+    let mode = args[1].strip_prefix("v2-").unwrap_or(&args[1]);
     let length: usize = args[2].parse().unwrap();
     let mime = args.get(3).map(String::as_str);
     assert!(matches!(
@@ -50,7 +51,7 @@ fn main() {
             | "cancel-partial"
             | "refuse-v2"
     ));
-    assert!(length <= 65536 || mode == "denied");
+    assert!(length <= if v2 { 1_048_576 } else { 65536 } || mode == "denied");
     // This executable owns stdin exclusively; no ambient endpoint is opened.
     let stream = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
     let mut wire =
@@ -71,7 +72,7 @@ fn main() {
         std::thread::yield_now();
     }
     let opened = opening.into_opened().unwrap();
-    let revision = if mode == "refuse-v2" { 2 } else { 1 };
+    let revision = if v2 || mode == "refuse-v2" { 2 } else { 1 };
     let mut session = Session::new(opened, revision, revision, 8000).unwrap();
     while !session.transaction_ready() {
         if let Err(error) = pump_budget(&mut session, start, 65536) {

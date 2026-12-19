@@ -105,6 +105,11 @@ static int observe(struct sophia_pqr *s) {
     if (s->transaction.submission.custody != SOPHIA_PQS_SUBMITTED ||
         s->negotiated || s->refused)
       return SOPHIA_PQS_PROTOCOL;
+    /* The v2 trial keeps the revision 1 limits record exactly. */
+    if (v->kind == SOPHIA_PQ_NEGOTIATED &&
+        s->journal.revision == SOPHIA_PQ_CLIPBOARD_V2 &&
+        s->limits.max_payload_bytes != 65536)
+      return SOPHIA_PQS_PROTOCOL;
     if (v->kind == SOPHIA_PQ_NEGOTIATED)
       s->negotiated = v->sequence;
     else {
@@ -283,7 +288,9 @@ int sophia_pqr_request(struct sophia_pqr *s,
   struct sophia_pqr_request_id id;
   size_t slot;
   int e;
-  if (!s || !request || !out || !disjoint(s, sizeof *s, out, sizeof *out))
+  if (!s || !request || !out || !disjoint(s, sizeof *s, out, sizeof *out) ||
+      (s->journal.revision == SOPHIA_PQ_CLIPBOARD_V2 &&
+       request->kind != SOPHIA_PQ_CLIPBOARD))
     return SOPHIA_PQS_INVALID;
   e = pqr_advance(s, now);
   if (e)
@@ -432,6 +439,8 @@ int sophia_pqr_init(struct sophia_pqr *s, struct sophia_pqo *opening,
                       s->limits.ack_progress_timeout_ms);
   if (e)
     return pqr_fail(s, e);
+  if (minimum == SOPHIA_PQ_CLIPBOARD_V2 && maximum == SOPHIA_PQ_CLIPBOARD_V2)
+    s->journal.revision = SOPHIA_PQ_CLIPBOARD_V2;
   candidate.kind = SOPHIA_PQ_NEGOTIATE;
   candidate.data.negotiate.minimum = minimum;
   candidate.data.negotiate.maximum = maximum;

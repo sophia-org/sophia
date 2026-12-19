@@ -1,6 +1,7 @@
 //! One upload/0 writer after correlated Begin custody. The session owns tags,
 //! admission and the single-slot rule; this component never polls a socket.
 use super::Error;
+use crate::protocol::requester::{CLIPBOARD_RANGE_BYTES, Revision};
 use sophia_9p_client::pipeline::Reply;
 use sophia_9p_records::{Fid, QidKind};
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -30,6 +31,7 @@ pub struct Upload {
     written: usize,
     sent: usize,
     iounit: u32,
+    revision: Revision,
     now: u64,
     deadline: u64,
     error: Option<Error>,
@@ -38,6 +40,7 @@ pub struct Upload {
 impl Upload {
     /// Takes caller storage without copying or allocating. The owner must have
     /// matched Begin's Submitted receipt and exact declared payload length.
+    /// Supply 1,048,576 only after negotiating the larger clipboard profile.
     pub fn new(mut bytes: Vec<u8>, maximum: u32, now: u64, deadline: u64) -> Result<Self, Error> {
         Self::take(&mut bytes, maximum, now, deadline)
     }
@@ -47,7 +50,12 @@ impl Upload {
         now: u64,
         deadline: u64,
     ) -> Result<Self, Error> {
-        if maximum == 0 || maximum > 65536 || bytes.len() > maximum as usize {
+        let revision = if maximum == Revision::ClipboardV2.maximum() {
+            Revision::ClipboardV2
+        } else {
+            Revision::V1
+        };
+        if maximum == 0 || maximum > revision.maximum() || bytes.len() > maximum as usize {
             return Err(Error::Invalid);
         }
         if deadline <= now {
@@ -61,6 +69,7 @@ impl Upload {
             written: 0,
             sent: 0,
             iounit: 0,
+            revision,
             now,
             deadline,
             error: None,
@@ -119,6 +128,9 @@ impl Upload {
             Stage::Open => Operation::Open(self.fid),
             Stage::Write => {
                 let mut count = (self.bytes.len() - self.written).min((msize - 23) as usize);
+                if self.revision == Revision::ClipboardV2 {
+                    count = count.min(CLIPBOARD_RANGE_BYTES as usize);
+                }
                 if self.iounit != 0 {
                     count = count.min(self.iounit as usize);
                 }

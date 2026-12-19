@@ -40,25 +40,35 @@ int main(int argc, char **argv) {
   struct sophia_pqr session;
   struct sophia_pqr_request_id id;
   struct sophia_pq_request request = {0};
-  unsigned char payload[65536];
+  static unsigned char payload[SOPHIA_PQ_CLIPBOARD_V2_BYTES];
   uint32_t root;
   uint64_t deadline = now() + 8000;
-  size_t length, storage_length = sophia_9p_storage_bytes(4096, 8);
-  void *storage = malloc(storage_length);
-  int e, denied, cancel, completed;
-  assert((argc == 3 || argc == 4) && storage);
+  size_t length, storage_length;
+  void *storage;
+  const char *mode;
+  int e, denied, cancel, completed, refuse, v2;
+  uint32_t msize;
+  uint16_t revision;
+  assert(argc == 3 || argc == 4);
   alarm(9);
+  /* A "v2-" prefix runs the same mode after opting into revision 2. */
+  v2 = !strncmp(argv[1], "v2-", 3);
+  mode = argv[1] + (v2 ? 3 : 0);
+  refuse = !v2 && !strcmp(mode, "refuse-v2");
+  revision = v2 || refuse ? 2 : 1;
+  msize = v2 ? 65536 : 4096;
+  storage_length = sophia_9p_storage_bytes(msize, 8);
+  storage = malloc(storage_length);
+  assert(storage);
   length = (size_t)strtoul(argv[2], NULL, 10);
-  denied = !strcmp(argv[1], "denied");
-  assert(length <= sizeof payload || denied);
-  uint16_t revision = !strcmp(argv[1], "refuse-v2") ? 2 : 1;
-  cancel = !strcmp(argv[1], "cancel") || !strcmp(argv[1], "cancel-partial");
-  completed = !strcmp(argv[1], "completed");
-  assert(revision == 2 || denied || cancel || completed ||
-         !strcmp(argv[1], "revoked") || !strcmp(argv[1], "disconnect") ||
-         !strcmp(argv[1], "lost-outcome"));
+  denied = !strcmp(mode, "denied");
+  assert(length <= (v2 ? sizeof payload : 65536u) || denied);
+  cancel = !strcmp(mode, "cancel") || !strcmp(mode, "cancel-partial");
+  completed = !strcmp(mode, "completed");
+  assert(refuse || denied || cancel || completed || !strcmp(mode, "revoked") ||
+         !strcmp(mode, "disconnect") || !strcmp(mode, "lost-outcome"));
   /* The owner supplies and admits stdin; this peer opens no endpoint. */
-  assert(!sophia_9p_init(&wire, 0, 4096, 8, 16, storage, storage_length));
+  assert(!sophia_9p_init(&wire, 0, msize, 8, 16, storage, storage_length));
   assert(!sophia_9p_version(&wire, &handle));
   wait_reply(&wire, &reply);
   assert(reply.type == 101 && !sophia_9p_consume(&wire, reply.handle));
@@ -74,13 +84,13 @@ int main(int argc, char **argv) {
   while (!sophia_pqr_transaction_ready(&session)) {
     e = pump_budget(&session, 65536);
     if (e) {
-      assert(revision == 2 && e == SOPHIA_PQR_REFUSED);
+      assert(refuse && e == SOPHIA_PQR_REFUSED);
       close(0);
       free(storage);
       return 0;
     }
   }
-  assert(revision == 1);
+  assert(!refuse && session.journal.revision == revision);
   request.transfer = 1;
   request.source = 1;
   request.target = 2;
@@ -110,7 +120,7 @@ int main(int argc, char **argv) {
       assert(!session.upload_present);
     }
     assert(!sophia_pqr_begin(&session, id, payload, length, now(), deadline));
-    if (!strcmp(argv[1], "cancel-partial")) {
+    if (!strcmp(mode, "cancel-partial")) {
       size_t written = 0;
       do {
         assert(!pump_budget(&session, 1));
@@ -122,7 +132,7 @@ int main(int argc, char **argv) {
              !sophia_pqr_transaction_ready(&session))
         pump(&session);
     }
-    if (!strcmp(argv[1], "disconnect")) {
+    if (!strcmp(mode, "disconnect")) {
       const struct sophia_pqf *transfer;
       sophia_pqr_close(&session);
       close(0);
@@ -137,7 +147,7 @@ int main(int argc, char **argv) {
       assert(!sophia_pqr_cancel(&session, id, now(), deadline));
     else
       assert(!sophia_pqr_end(&session, id, now(), deadline));
-    if (!strcmp(argv[1], "lost-outcome")) {
+    if (!strcmp(mode, "lost-outcome")) {
       const struct sophia_pqf *transfer;
       while (!sophia_pqr_dispatch(&session, now(), 65536))
         sched_yield();

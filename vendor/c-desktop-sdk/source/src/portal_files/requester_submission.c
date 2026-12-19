@@ -14,14 +14,20 @@ static int fail(struct sophia_pqs_submission *s, enum sophia_pqs_error e) {
 int sophia_pqs_init(struct sophia_pqs_submission *s, uint64_t epoch,
                     uint64_t id, const struct sophia_pq_candidate *c,
                     uint64_t now, uint64_t deadline) {
+  return sophia_pqs_init_for(s, 1, epoch, id, c, now, deadline);
+}
+int sophia_pqs_init_for(struct sophia_pqs_submission *s, uint16_t revision,
+                        uint64_t epoch, uint64_t id,
+                        const struct sophia_pq_candidate *c, uint64_t now,
+                        uint64_t deadline) {
   struct sophia_pqs_submission v;
   if (!s || !c)
     return SOPHIA_PQS_INVALID;
   if (deadline <= now)
     return SOPHIA_PQS_DEADLINE;
   memset(&v, 0, sizeof v);
-  if (sophia_pq_encode_candidate(epoch, id, c, v.bytes, sizeof v.bytes,
-                                 &v.length) ||
+  if (sophia_pq_encode_candidate_for(revision, epoch, id, c, v.bytes,
+                                     sizeof v.bytes, &v.length) ||
       sophia_pq_encode_submit(epoch, id, (uint32_t)v.length, v.control))
     return SOPHIA_PQS_INVALID;
   v.epoch = epoch;

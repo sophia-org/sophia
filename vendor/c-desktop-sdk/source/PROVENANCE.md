@@ -1,5 +1,13 @@
 # Extraction and contract provenance
 
+## Negotiated clipboard, 2026-12-18
+
+The optional clipboard profile in `spec/sophia-portal-files.md` and
+`spec/portal-client-files.md` comes from Sophia
+`53f821f1cc7a2543c5a6e185b8a2ab6e629452b1`. Both SDKs start from
+the tested v1 pair, Rust `f600271` and C `8018d89`. The base envelope
+and v1 KDL remain unchanged. See `spec/SHA256SUMS` for the exact files.
+
 ## Portal recipient transport, 2026-12-18
 
 The t358 export starts from Sophia `1046d02bc`, Rust `3eda0be` and

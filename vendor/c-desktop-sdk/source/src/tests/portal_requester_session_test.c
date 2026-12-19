@@ -83,7 +83,7 @@ static void peer(int fd, unsigned fault) {
   limits[34] = 1;
   limits[44] = 255;
   put(limits + 36, 64, 4);
-  put(limits + 40, 65536, 4);
+  put(limits + 40, fault == 21 ? 4096 : 65536, 4);
   put(limits + 48, 256, 4);
   put(limits + 52, 32768, 4);
   put(limits + 56, 12000, 4);
@@ -215,7 +215,7 @@ static void peer(int fd, unsigned fault) {
         unsigned char *v;
         assert(count == 24 && submission == last_submission + 1 &&
                journal_len + 184 <= sizeof journal);
-        if (fault >= 17 && kind == 259) {
+        if ((fault == 17 || fault == 18) && kind == 259) {
           assert(staged_len == sizeof refused_end);
           if (!end_refused) {
             memcpy(refused_end, staged, sizeof refused_end);
@@ -286,7 +286,11 @@ static void peer(int fd, unsigned fault) {
         } else {
           assert(kind == 256 && staged_len == 40);
           record(v, fault == 1 ? 40 : 48, fault == 1 ? 17 : 16, ++sequence);
-          v[32] = 1;
+          /* Faults 19 and 21 ask for (2,2) alone; fault 20 asks for (1,2)
+           * and a host without the trial selects revision 1. */
+          assert(get(staged + 32, 2) == (fault == 19 || fault == 21 ? 2 : 1) &&
+                 get(staged + 34, 2) == (fault >= 19 ? 2 : 1));
+          v[32] = fault == 19 || fault == 21 ? 2 : 1;
           if (fault != 1)
             v[40] = 7;
           journal_len += fault == 1 ? 40 : 48;
@@ -441,7 +445,7 @@ static void requests(struct sophia_pqr *s, unsigned fault) {
 }
 static void uploads(struct sophia_pqr *s, size_t length, int cancel, int revoke,
                     int fd, int retry) {
-  unsigned char bytes[65536];
+  static unsigned char bytes[70000];
   struct sophia_pq_request request = {0};
   struct sophia_pqr_request_id id;
   size_t written;
@@ -532,7 +536,7 @@ int main(void) {
   unsigned fault;
   signal(SIGPIPE, SIG_IGN);
   alarm(20);
-  for (fault = 0; fault < 19; ++fault) {
+  for (fault = 0; fault < 22; ++fault) {
     int pair[2], status, e;
     pid_t child;
     struct sophia_9p_client wire;
@@ -571,7 +575,10 @@ int main(void) {
       assert(!sophia_pqo_dispatch(&opening, 1, 4096));
       sched_yield();
     }
-    assert(!sophia_pqr_init(&session, &opening, 1, 1, 10000));
+    assert(!sophia_pqr_init(&session, &opening,
+                            fault == 19 || fault == 21 ? 2 : 1,
+                            fault >= 19 ? 2 : 1, 10000));
+    assert(session.journal.revision == (fault == 19 || fault == 21 ? 2 : 1));
     assert(!sophia_pqo_ready(&opening));
     while (!session.error && !sophia_pqr_ready(&session)) {
       e = sophia_pqr_dispatch(&session, 1, fault ? 4096 : 1);
@@ -588,20 +595,37 @@ int main(void) {
       assert(!e || e == SOPHIA_PQS_BUSY);
       sched_yield();
     }
-    if (fault == 0 || fault == 2 || fault >= 5) {
+    if (fault == 0 || fault == 2 || (fault >= 5 && fault != 21)) {
       assert(sophia_pqr_ready(&session) && events == 2 && wire.fid_count == 3);
       assert(session.transaction.submission.custody == SOPHIA_PQS_SUBMITTED);
-      if (fault >= 11)
-        uploads(&session, fault == 11 || fault == 13 || fault == 17 ? 0 : 65536,
+      if (fault == 19) {
+        struct sophia_pqr_request_id id;
+        struct sophia_pq_request other = {0};
+        other.transfer = 11;
+        other.source = 2;
+        other.target = 3;
+        other.kind = SOPHIA_PQ_FILE_HANDOFF;
+        other.generation = 5;
+        other.deadline_msec = 900;
+        assert(sophia_pqr_request(&session, &other, 2, 10000, &id) ==
+               SOPHIA_PQS_INVALID);
+      }
+      if (fault >= 11 && fault <= 19)
+        uploads(&session,
+                fault == 19                                 ? 70000
+                : fault == 11 || fault == 13 || fault == 17 ? 0
+                                                            : 65536,
                 fault == 13 || fault == 14,
                 fault == 15 || fault == 16 ? fault - 14 : 0, pair[0],
-                fault >= 17);
-      else if (fault >= 5)
+                fault == 17 || fault == 18);
+      else if (fault >= 5 && fault <= 10)
         requests(&session, fault);
     } else {
       assert(session.error && !sophia_pqr_ready(&session));
       if (fault == 1)
         assert(session.error == SOPHIA_PQR_REFUSED);
+      if (fault == 21)
+        assert(session.error == SOPHIA_PQS_PROTOCOL);
     }
     sophia_pqr_close(&session);
     if (fault != 16)

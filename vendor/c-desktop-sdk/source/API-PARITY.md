@@ -1,5 +1,44 @@
 # C and Rust SDK API parity
 
+## Clipboard v2 trial, 2026-12-18
+
+This opt-in trial is for t359. Revision 1 remains the default. Revision 2
+is used only by callers that ask for it. See
+[PORTAL-PARITY.md](PORTAL-PARITY.md).
+
+- **Requester:** C `sophia_pqr_init(..., 2, 2, ...)` matches the Rust
+  session opened with (2,2). Revision 2 requires a Negotiated event
+  carrying revision 2. Limits and the envelope stay at revision 1.
+  - Only exactly (2,2) selects revision 2. A range that also includes 1,
+    such as (1,2), expects revision 1. Any other range goes to the host,
+    which refuses it.
+  - Negotiated(2) is a protocol error unless the limits allow exactly
+    65,536 bytes.
+  - Non-clipboard requests are refused locally.
+  - Payloads go up to `SOPHIA_PQ_CLIPBOARD_V2_BYTES` (1,048,576).
+  - Each write is at most `SOPHIA_PQ_CLIPBOARD_V2_RANGE` (16,384)
+    bytes, with one outstanding, within iounit and msize.
+  - The host enforces the size cap with an explicit denial.
+- **Codecs:** C `sophia_pq_decode_event_for` and
+  `sophia_pq_encode_candidate_for` match Rust `decode_event_for` and
+  `encode_candidate_for`. `sophia_pqs_init_for` and `sophia_pqt_init_for`
+  carry the revision into a submission. The existing functions keep
+  revision 1, and `sophia_pq_candidate` is unchanged.
+- **Recipient:** C `sophia_pcv_init`, `sophia_pcv_open`,
+  `sophia_pcv_fetch` and `sophia_pcv_finish` match Rust
+  `Transfer::clipboard_v2`, `profile_ready`, `read_clipboard` and
+  `result`.
+  - Both check the exact profile, keep the `clipboard-v2` fid open, and
+    read `transfer-v2` in chunks of at most 16 KiB up to 1 MiB, then an
+    EOF read.
+  - A remote error or a rejected reply discards the partial bytes and
+    clunks both fids before failing.
+  - Wire, deadline and malformed-reply failures stay terminal without
+    clunks; the caller retires the connection.
+  - The init deadline bounds the whole reader, idle time included.
+    Fetch refuses at or past that deadline and never extends it: a later
+    fetch deadline is clamped to it.
+
 ## Automatic portal recipient transport, 2026-12-18
 
 Use Rust `Namespace::open_portal_api` or C `sophia_ns_portal_open`

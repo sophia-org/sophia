@@ -33,6 +33,7 @@ fn fixture(
         let mut current = String::new();
         let mut versions = 0;
         let mut attaches = 0;
+        let mut clunks = 0;
         loop {
             let mut h = [0; 7];
             match peer.read_exact(&mut h) {
@@ -55,7 +56,11 @@ fn fixture(
                 }
                 110 => {
                     current = String::from_utf8(b[12..].to_vec()).unwrap();
-                    assert!(current == "api");
+                    assert!(
+                        current == "api"
+                            || (fault >= 5
+                                && matches!(current.as_str(), "clipboard-v2" | "transfer-v2"))
+                    );
                     names.push(current.clone());
                     let mut reply = vec![1, 0];
                     reply.extend(qid(fault == 2));
@@ -69,12 +74,16 @@ fn fixture(
                     send(&mut peer, 13, &h[5..], &reply);
                 }
                 116 => {
-                    assert_eq!(current, "api");
-                    let info = if fault == 1 {
+                    let info:&[u8] = match current.as_str() {
+                        "clipboard-v2" if fault == 6 => b"clipboard-v2",
+                        "clipboard-v2" if fault == 7 => b"clipboard-v2 max=1048576 range=16384 outstanding=1\njunk",
+                        "clipboard-v2" => b"clipboard-v2 max=1048576 range=16384 outstanding=1\n",
+                        "transfer-v2" => b"binary\0test",
+                        _ if fault == 1 => {
                         b"sophia-portal-client version=2 epoch=7 request=unavailable fd_transfer=none\n"
-                    } else {
+                    }, _ => {
                         b"sophia-portal-client version=1 epoch=7 request=unavailable fd_transfer=none\n"
-                    };
+                    }};
                     let offset = u64::from_le_bytes(b[4..12].try_into().unwrap()) as usize;
                     let count = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
                     assert!(count <= 7);
@@ -84,7 +93,8 @@ fn fixture(
                     send(&mut peer, 117, &h[5..], &reply);
                 }
                 120 => {
-                    if fault == 4 {
+                    clunks += 1;
+                    if fault == 4 || (fault == 8 && clunks == 2) || (fault == 9 && clunks == 3) {
                         send(&mut peer, 7, &h[5..], &5u32.to_le_bytes());
                     } else {
                         send(&mut peer, 121, &h[5..], &[]);
@@ -149,4 +159,41 @@ fn deadline_directory_version_and_clunk_errors_close() {
     assert!(opening.error().is_none());
     assert_eq!(opening.dispatch(20, 512), Err(Error::Deadline));
     assert!(peer.join().unwrap().is_empty());
+}
+
+#[test]
+fn larger_clipboard_checks_profile_eof_and_both_clunks() {
+    use sophia_portal_client::transfer::Transfer;
+    for fault in 5..=9 {
+        let (wire, root, peer) = fixture(fault);
+        let mut opening = Opening::from_attached(wire, root, 0, 100).unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        while !opening.is_opened() {
+            assert!(Instant::now() < end);
+            opening.dispatch(1, 4096).unwrap();
+        }
+        let mut storage = vec![0; 1 << 20];
+        let mut read =
+            Transfer::clipboard_v2(opening.into_opened().unwrap(), &mut storage, 1, 100).unwrap();
+        while read.result().is_none() && read.error().is_none() {
+            assert!(Instant::now() < end);
+            if read.profile_ready() {
+                read.read_clipboard(2).unwrap();
+            }
+            let _ = read.dispatch(2, 4096);
+            thread::yield_now();
+        }
+        if fault == 5 {
+            let (opened, data) = read.finish().unwrap();
+            assert_eq!(data, b"binary\0test");
+            assert_eq!(opened.pipeline.fid_count(), 1);
+        } else {
+            assert!(read.result().is_none() && read.fd().is_none());
+        }
+        let mut expected = vec!["api", "clipboard-v2"];
+        if !matches!(fault, 6 | 7) {
+            expected.push("transfer-v2");
+        }
+        assert_eq!(peer.join().unwrap(), expected);
+    }
 }

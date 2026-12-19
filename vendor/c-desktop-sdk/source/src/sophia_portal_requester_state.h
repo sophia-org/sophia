@@ -42,6 +42,11 @@ struct sophia_pqs_submission {
 int sophia_pqs_init(struct sophia_pqs_submission *, uint64_t epoch, uint64_t id,
                     const struct sophia_pq_candidate *, uint64_t now,
                     uint64_t deadline);
+/* Encodes for the negotiated revision; sophia_pqs_init uses revision 1. */
+int sophia_pqs_init_for(struct sophia_pqs_submission *, uint16_t revision,
+                        uint64_t epoch, uint64_t id,
+                        const struct sophia_pq_candidate *, uint64_t now,
+                        uint64_t deadline);
 int sophia_pqs_advance(struct sophia_pqs_submission *, uint64_t now);
 int sophia_pqs_issued(struct sophia_pqs_submission *, uint64_t now);
 int sophia_pqs_reply(struct sophia_pqs_submission *, uint32_t count,
@@ -61,6 +66,8 @@ struct sophia_pqj_journal {
   enum sophia_pqs_error error;
   uint32_t remote_error;
   unsigned has_head, has_due, has_ack;
+  /* Expected Negotiated revision; init sets 1, the session sets 2 for v2. */
+  uint16_t revision;
 };
 int sophia_pqj_init(struct sophia_pqj_journal *, uint64_t epoch, uint64_t now,
                     uint32_t timeout);

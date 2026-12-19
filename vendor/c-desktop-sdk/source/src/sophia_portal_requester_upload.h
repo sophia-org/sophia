@@ -25,12 +25,14 @@ struct sophia_pqu_operation {
 struct sophia_pqu {
   const unsigned char *bytes;
   size_t length, written, sent;
-  uint32_t fid, iounit, remote_error;
+  uint32_t fid, iounit, remote_error, range;
   uint64_t now, deadline;
   unsigned stage, outstanding, settling;
   int error;
 };
-/* Only after correlated Begin custody with the same declared payload length. */
+/* Only after correlated Begin custody with the same declared payload length.
+ * Maximum is at most 65536, or SOPHIA_PQ_CLIPBOARD_V2_BYTES after revision 2,
+ * which also bounds each write by SOPHIA_PQ_CLIPBOARD_V2_RANGE. */
 int sophia_pqu_init(struct sophia_pqu *, const void *, size_t, uint32_t maximum,
                     uint64_t now, uint64_t deadline);
 int sophia_pqu_operation(struct sophia_pqu *, uint64_t now, uint32_t msize,
