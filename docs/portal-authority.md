@@ -51,6 +51,24 @@ Participation capabilities are necessary but insufficient. If policy allows
 A to B and B to C, it does **not** allow A to C. Reverse transfers also need an
 explicit rule. The ordinary rule set is empty.
 
+## Deciding one request
+
+An operator can [choose one clipboard direction](namespaces-and-portals.md#configuring-confined-application-groups)
+for the [policy provider trial](portal-policy-files.md). Session ties a
+private provider file to an issuer grant and the current presented edge.
+The provider sees namespace numbers from admission. It never receives a
+program's label, clipboard contents or credentials.
+
+While the provider decides, one question can wait up to 30 seconds
+outside the transfer worker. An unrelated rule can still run. A second
+question meets backpressure. A denial or a lost provider ends the wait
+without asking the source for bytes.
+
+Allowing the paste releases the original request once. The usual 9P
+owner checks the direction, rights, source generation and original lock
+interval again. It issues any grant under the usual transfer deadline.
+The provider cannot change the request or issue a grant of its own.
+
 ## One transport and custody path
 
 The in-process coordinator runs off the Session input/render thread. It uses
@@ -172,8 +190,8 @@ Session has three delivery paths.
   frame under the same grant, up to 64 MiB.
 
 File handoff, URI opening and notifications have request
-and decision logic. They still need live delivery and provider tests,
-including trusted prompt attribution. Unsupported operations fail closed.
+and decision logic. They still need live delivery and provider tests.
+Clipboard prompt approval gives them no rights. Unsupported operations fail closed.
 Screen recording and descriptor handoff also need their own delivery
 paths. Descriptors never travel as bytes on the 9P stream.
 

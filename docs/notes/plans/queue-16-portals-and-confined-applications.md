@@ -312,6 +312,12 @@ expiry. Recheck the original security interval before issuing a grant.
 A stalled prompt must leave input, rendering and unrelated decisions
 responsive. Keep credential entry separate.
 
+The [independent policy providers](../investigations/zpi87t8y-one-provider-decision-releases-one-portal-request.md)
+exercised both decisions and disconnect through the issuer and portal
+owner. While one decision waited, an unrelated pair and the presented
+edge made progress. The edge completion was simulated. Keep the
+installed check with t109.
+
 ### t361
 
 Route Xdnd enter, position, status, leave, drop and finished through

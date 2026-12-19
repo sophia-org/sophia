@@ -13,8 +13,9 @@ live X session that allocates and revokes its classic context through the
 registry, per-connection X admission and revocation, and pure portal reducers.
 Classic/confined launch, the bounded confinement matrix, broker IPC and
 lifecycle, deterministic headless policy, and concrete native-X clipboard
-execution are implemented. A graphical prompt provider remains optional
-follow-on policy UI; it does not change the completed authority boundary.
+execution are implemented. Session can ask an independent
+[policy provider](portal-policy-files.md) to decide one paste at a
+time. The trial supplies no graphical prompt.
 
 ## Ownership
 
@@ -793,9 +794,19 @@ from group 7 to shared. Selectors are `shared` or a configured `confined-N`.
 Rules are directional, distinct and bounded to sixteen; the empty default
 denies cross-group transfers. Session adds only the corresponding Clipboard
 publish/request capabilities and checks the exact pair, so A-to-shared plus
-shared-to-B does not allow A-to-B. There is no per-paste prompt. The
+shared-to-B does not allow A-to-B. These rules apply without a prompt. The
 [portal files contract](sophia-portal-files.md) records the private transport,
 execution fence and remaining installation/physical-acceptance boundary.
+
+`--clipboard-prompt=confined-7:shared@registered:policy:inspect`
+asks for a separate decision on each cross-group conversion of
+`CLIPBOARD` or `PRIMARY` in this direction. The example needs a registered
+issuer named `policy`, permission to issue the independent observer recipe
+`inspect` and an independently selected edge component. The component must
+have a presented action target when the issuer provisions the provider.
+Only one direction can prompt. It counts toward the sixteen pairs and
+cannot also have a `--clipboard-rule`. An absent provider denies the
+request. No approval survives the end of that transfer.
 
 `--xdnd-rule=shared:confined-7` permits an [Xdnd copy](#cross-namespace-xdnd-copy)
 from shared to group 7. Drag and clipboard rules have separate limits
@@ -929,9 +940,12 @@ source generation, source or target disconnect, deadline expiry, policy
 failure, executor failure, or broker restart revokes or denies the request.
 Unknown states fail closed.
 
-The policy provider receives only sanitized request facts. A deterministic
-headless provider supplies allow/deny decisions for tests. A later prompt UI is
-an interchangeable policy provider, not authority or Engine logic.
+The [policy provider](portal-policy-files.md) receives the operation,
+owner-derived source and destination namespace numbers, source generation,
+declared size, time left and the question and grant numbers. The owner
+omits application labels and payloads. The provider can release one held
+request to the [portal owner](portal-authority.md#deciding-one-request).
+Credential entry remains separate.
 
 ## Cross-namespace Xdnd copy
 
