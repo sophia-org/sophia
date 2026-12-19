@@ -19,8 +19,10 @@ closure is authorized by this checkpoint.
 
 The [reconnect test](#reconnect-at-the-byte-limit-december-18)
 checks both sides of the panel's budget limit across device loss.
+The [shutdown check](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#last-flip-before-revocation-december-18)
+matches each late completion to the panel's own receipt.
 The [current package](#hotplug-package-december-18) pairs Sophia
-`b3bb773fc` with Lom `9eeb5b7`. Three software guests matched every
+`c37dfa68a` with Lom `9eeb5b7`. Four software guests matched every
 receipt. Only the physical run can show what appeared on HDMI-A-2.
 On crunch, the [attended runs](#physical-hdmi-december-18) matched both
 outputs to kernel completions. Only DP-2 showed a picture in the second
@@ -70,11 +72,12 @@ omit process IDs and do not archive child output.
 
 ## Hotplug package, December 18
 
-Use `~/.local/state/t331/t097-scanout-tQFx1hyM/start` on crunch from
-the operator's active tty4 after logging out of the desktop. This is
-a single test of an uninstalled pair. It supersedes the earlier
-[package](#recheck-december-18). Check the manifest before use. A build
-in either pinned slot can invalidate the package.
+On crunch, log out of the desktop, sign in on tty4 and run
+`~/t097-seat`. It points to
+`~/.local/state/t331/t097-feedback-e4lXNsXd/start`. This one-shot
+test of an uninstalled pair replaces the earlier
+`t097-scanout-tQFx1hyM` package. Keep Sophia slot 1 and Lom slot 2
+intact. The launcher checks both binaries against the manifest.
 
 The launcher verifies the kernel and driver inputs against the saved
 record. It temporarily returns HDMI-A-2 to automatic detection, leaving
@@ -93,9 +96,21 @@ alone cannot establish a visible picture.
 
 The 20 package pins, local prerequisites and isolated preflight passed.
 Seven wrapper controls used temporary files, including refusal, an
-interrupt and a failed child. The [three guest runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#draining-during-hotplug-december-18)
-denied the panel direct GPU access. Their 105 supplementary rejection
-cases used synthetic hardware records. Physical acceptance remains open.
+interrupt and a failed child. The [four guest runs](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#last-flip-before-revocation-december-18)
+denied the panel direct GPU access. The supplementary checks rejected
+160 altered or insufficient cases, including a missing, outstanding
+or duplicate acknowledgement field at shutdown. The controls combine
+guest logs and earlier hardware records in memory. Physical acceptance
+remains open.
+
+The [GPU admission](../../../validation/tla/ShellGpuLaunchAdmission.tla),
+[component admission](../../../validation/tla/ShellComponentAdmission.tla)
+and [content lifecycle](../../../validation/tla/ShellContentLifecycle.tla)
+models checked 89, 4,049 and 47,979 distinct states respectively.
+All seven negative controls violated their expected invariants.
+These models check authority and custody. They cannot establish a
+reader's acknowledgement or a visible scanout. See
+`~/.local/state/t331/t100-drain-C4l8Q9gt/spec/README.txt` on crunch.
 
 ## Recheck, December 18
 

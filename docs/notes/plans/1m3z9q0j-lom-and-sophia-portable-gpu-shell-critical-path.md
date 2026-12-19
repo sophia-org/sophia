@@ -418,6 +418,12 @@ release obligations and independent source/backing retirement.
 
 ### t100
 
+The [last flip at shutdown](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#last-flip-before-revocation-december-18)
+can complete after the shell's last visit. Session now gives a live
+reader the remaining drain time to acknowledge the outcome. Two
+software runs caught that ordering. Both verified the panel's receipt
+before quiescence. Keep the same check in the [physical run](../investigations/746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#hotplug-package-december-18).
+
 The [hotplug drain](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#draining-during-hotplug-december-18)
 keeps earlier flip feedback moving while Session waits to rescan.
 All 259 presentation receipts matched across three software guests.

@@ -9,6 +9,13 @@ tags: [investigation, session, shell, lifecycle]
 
 ## Current resumption
 
+The [shutdown drain](#last-flip-before-revocation-december-18) now
+gives a connected panel the rest of the existing deadline to
+acknowledge its last outcome. All 345 presentations matched both
+receipts in four software boots, including two late flips. After
+[revocation](#last-flip-after-revocation-december-18), the owner can
+settle a submitted frame but cannot deliver a receipt to that panel.
+
 The [permit timing repair](#permit-age-at-startup-december-18) kept
 the first grant through twelve ordinary guest boots and eight with
 a pause. Preserve the strict rejection of late Begin. A pause after
@@ -256,6 +263,75 @@ under retired grant 3 at shutdown. The panel received no final
 receipt. The strict receipt check correctly failed. This run shows
 why settlement and delivery need separate evidence. It leaves the
 earlier frame 76 unexplained.
+
+## Last flip before revocation, December 18
+
+A live panel could miss its last presentation. On crunch,
+`~/.local/state/t331/t100-drain-C4l8Q9gt/boundary/02-guest.log`
+records the race in `899440d7f`. Session began shutdown at line 660.
+It bound grant 3, output 1, candidate 67 to native frame 75 at line
+661. The kernel completed the frame at line 665. Session reported
+quiescence at line 666, five milliseconds after shutdown began.
+Neither Session nor the panel reported presentation. The other
+85 candidates matched. Both topology changes and all five clock
+comparisons passed, so those checks alone would have missed the loss.
+
+The [owner loop](../../../crates/sophia-session/src/live_session/owner_loop/physical_input_loop.rs)
+visits shell roles before native service. The final flip can clear the
+last native obligation after that visit. Session now counts that
+change in the retirement serial as pending work. It also counts
+records the next wire turn can publish. A closed peer or full journal
+cannot keep this count positive. During shutdown the component and
+metadata shell services report existing completions without admitting
+another frame. The two-second shutdown deadline stays in force.
+
+In `after/06-guest.log`, the first repair let Session report the
+presentation at line 664, one line after the kernel completion.
+Session finished draining within a millisecond. The panel reported
+only 85 of the 86 presentations. The log establishes a missing receipt.
+It cannot say whether the application had already read the record.
+
+Publication in the [9P journal](../../../crates/sophia-runtime/src/shell_transport/files/journal.rs)
+and acknowledgement by its reader are separate events. The journal
+now remembers the sequence of the last candidate or frame outcome.
+An acknowledgement covering that sequence releases transport custody.
+Only the panel's own record can confirm that it processed the outcome.
+
+At shutdown a connected reader has the rest of the existing two
+seconds to acknowledge its latest outcome. A slow reader can use
+that entire interval. Session still completes at the deadline if
+only that acknowledgement remains. In that case the completion
+record says `outcome_ack_pending=true`. The check excludes a closed
+connection, a blocked journal and a retired role, so a false value
+alone cannot establish delivery.
+
+The [private 9P tests](../../../crates/sophia-session/tests/support/component_reconnect/reservations.rs)
+leave a second candidate queued behind the final flip. The shutdown
+decision stays pending until the publisher runs, times out at the
+original deadline if work remains and completes once the output
+clears and the reader acknowledges. A missing acknowledgement alone
+cannot extend the deadline or cause a shutdown failure. A separate
+check revokes a role with a queued receipt. Removing
+the new count made all three checks fail, including hotplug debounce.
+The [journal test](../../../crates/sophia-runtime/tests/support/shell_file_journal.rs)
+checks both record families, a stale connection and cumulative
+acknowledgements. C and Rust clients use the existing records.
+
+The four boots of `c37dfa68a` in `after/09` through `after/12` matched
+all 345 bindings with both receipts and retired 435 framebuffers. In
+11 and 12 the same frame 75 completed during shutdown. In both
+logs lines 659–667 show the binding, shutdown start, kernel
+completion, Session publication, panel report and clean drain,
+in that order. The drain took 19 and 21 ms respectively. Each
+boot passed all five clock comparisons and rejected 117 altered
+logs. The retiring indicator channel reported `PeerClosed` on
+removal in 09 and after shutdown completed in 09 and 11.
+
+On crunch, see `~/.local/state/t331/t100-drain-C4l8Q9gt/shutdown/`
+for `README.txt`, `compare.py`, `order.log` and `current.log`.
+The guest delayed launch to place a clock update near shutdown.
+It used virtual outputs and a CPU panel. Only a physical run can
+check the GPU grant and what appeared on each monitor.
 
 ## Draining during hotplug, December 18
 
