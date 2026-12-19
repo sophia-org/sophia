@@ -690,8 +690,51 @@ grants.
 
 The [target text](../../sophia-9p-authority.md#injected-input-target)
 specifies the file and result lifecycle and lists 39 planned device-free
-tests. This completes t320's design exit. Implementing the injection contract
-and designing the routed-input keymap remain open under t321.
+tests. This completes t320's design exit. [t321](#t321) covered the shared
+authority records. [t364](#t364) takes up the driver implementation.
+
+## t364
+
+A remote operator or AI agent should be able to discover permitted actions,
+perform one and verify its effect over 9P2000.L. Today [`sophia msg`](../../scripting.md)
+uses the [administration export](../../sophia-admin-files.md) for desktop
+commands. Running it over SSH uses the host account's authority. A delegated
+client needs its own [admission](../../sophia-provision.md) and a way to
+operate an application inside a particular window.
+
+Reuse command discovery, [inspection](../../sophia-wm-inspection.md) and
+Session grants. Let the operator delegate inspection, selected desktop
+commands and application input independently. Keep control off by default.
+An agent gets the same rights as any other client with that grant. Screen
+capture and clipboard access each need their own permission. Keep trusted
+prompts, lock and credential entry outside the driver's reach.
+
+Implement the [t320 driver files](../../sophia-9p-authority.md#injected-input-target)
+for X11 and native windows. A 9P driver addresses an opaque window in one
+granted namespace. Route key, button and motion records through the
+[synthetic input path](../decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
+that XTEST already uses. XTEST remains the X11 entry point. Both paths obey
+Session's namespace switch and retain separate grants. A 9P driver must work
+without XTEST admission. Keep X details in the X authority and keep
+[text commits](../../native-text-files.md) separate from key transitions.
+Native delivery requires the application frontend to resolve a presented
+window at commit. Focus changes must never redirect a request.
+
+### Exit
+
+Exercise independent C and Rust clients against an installed test session,
+including a remote operator and an automated agent. Discover and run a
+permitted workspace or focus command, then observe the resulting state.
+Enter text, click and drag in disposable X11 and native applications and
+verify each effect in the intended application. Distinguish submission,
+delivery and the observed result. Record the grant, target, synthetic origin
+and outcome without logging typed content.
+
+Prove read-only, wrong-window and cross-namespace refusals and independent
+XTEST admission. Run the t320 controls for bounded queues, stale targets,
+timeouts and revocation. Revoke or lock during a held key and a drag. Clear
+the holds, refuse pending input and show that unlock, target replacement
+and reconnect cannot replay it or restore a grant.
 
 ## t324
 
