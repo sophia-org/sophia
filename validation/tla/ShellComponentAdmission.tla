@@ -71,14 +71,21 @@ Spec == Init /\ [][Next]_vars
 ConflictsRefuseAll == ~Valid => live = {}
 FocusIsCurrent == focus \subseteq (live \ pending) /\ Cardinality(focus) <= 1
 LauncherOnly == \A k \in focus : role[k[1]] = "launcher"
- \* Initial envelopes in MiB include one full image slot. Leave at least
- \* one MiB for headers. A replacement's actual credit depends on readers.
+ \* Count full image slots in MiB. An edge alongside a frame bar must
+ \* fit two bar slots. Leave one MiB for headers and control mappings.
+ \* A replacement's actual credit depends on readers.
 InitialBudget ==
     LET roles == {role[s] : s \in Selected}
         edge == IF "edge" \in roles THEN 1 ELSE 0
         n == Cardinality(roles)
         other == IF n = 4 THEN 19 ELSE IF "dock" \in roles THEN 21 ELSE 28
-    IN Valid => 6 * edge + (n - edge) * other <= 63
+        ordinary == 6 * edge + (n - edge) * other
+        frameBar == IF n = 4 THEN 3 + 7 + 3 + 2 * 3
+                    ELSE IF "dock" \in roles THEN 4 + 8 + 5 + 2 * 4
+                    ELSE IF "launcher" \in roles THEN 4 + 12 + 4 + 2 * 4
+                    ELSE 4 + 12 + 8 + 2 * 4
+    IN Valid => /\ ordinary <= 63
+                /\ {"bar", "edge"} \subseteq roles => ordinary - other + frameBar <= 63
 ExactCustody == charged = (live \cup pending)
 DismissalOwnsRelease == pressed # {} => swallowed /\ pressed \cap focus = {}
 =============================================================================

@@ -2,6 +2,90 @@
 use super::*;
 use sophia_runtime::OwnedRingGeometry;
 
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[test]
+fn frame_bar_leaves_room_for_the_edge_and_its_replacement() {
+    use ShellComponentRole::{ApplicationLauncher, Bar, Dock, Edge};
+    for roles in [
+        &[Bar, ApplicationLauncher, Edge][..],
+        &[Edge, Dock, ApplicationLauncher, Bar],
+    ] {
+        let root =
+            std::env::temp_dir().join(format!("frame-edge-{}-{}", std::process::id(), roles.len()));
+        std::fs::create_dir(&root).unwrap();
+        let mut owner = ShellComponentConnections::new().unwrap();
+        for (slot, &role) in roles.iter().enumerate() {
+            owner
+                .add(
+                    &format!("role{slot}"),
+                    role,
+                    &root.join(slot.to_string()),
+                    rustix::process::geteuid().as_raw(),
+                )
+                .unwrap();
+        }
+        owner.enable_frame_transactions().unwrap();
+        let mut active = Vec::new();
+        for (slot, &role) in roles.iter().enumerate() {
+            let key = owner
+                .reserve_attempt(slot)
+                .unwrap_or_else(|err| panic!("{roles:?} {role:?} reservation: {err:?}"));
+            let limits = owner.connections[slot].limits.as_ref().unwrap();
+            let image = match role {
+                Edge => MIB,
+                _ if roles.len() == 4 => 3 * MIB,
+                _ => 4 * MIB,
+            };
+            assert_eq!(limits.max_resource_bytes, image);
+            let slots = if role == Bar { 2 } else { 1 };
+            let geometry =
+                OwnedRingGeometry::new(slots, limits.max_resource_bytes as usize).unwrap();
+            let ring = owner
+                .epochs
+                .reserve_owned_ring_source(key.grant, geometry)
+                .unwrap_or_else(|err| panic!("{roles:?} {role:?} image ring: {err:?}"));
+            active.push((key, ring));
+        }
+        let charged = owner.accounting();
+        #[cfg(all(
+            target_os = "linux",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        {
+            let control = 2 * sophia_ring_transport::MAPPING_BYTES as u64;
+            assert!(charged.reserved_bytes + control <= 64 * MIB);
+            assert!(charged.reserved_backing_bytes + control <= 64 * MIB);
+        }
+        let slot = roles.iter().position(|role| *role == Edge).unwrap();
+        let (old, source) = active.remove(slot);
+        owner.close(old).unwrap();
+        // The outstanding source and its header leave less than four images.
+        assert!(matches!(
+            owner.reserve_attempt(slot),
+            Err(ComponentConnectionError::Transport(
+                ShellTransportError::ContentStore(ContentStoreError::Budget)
+            ))
+        ));
+        drop(source);
+        let key = owner.reserve_attempt(slot).unwrap();
+        assert_ne!(key.grant, old.grant);
+        let geometry = OwnedRingGeometry::new(1, MIB as usize).unwrap();
+        let ring = owner
+            .epochs
+            .reserve_owned_ring_source(key.grant, geometry)
+            .unwrap();
+        assert_eq!(owner.accounting().reserved_bytes, charged.reserved_bytes);
+        active.push((key, ring));
+        for (key, _) in active {
+            owner.close(key).unwrap();
+        }
+        assert!(owner.collect().quiescent());
+        drop(owner);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 #[test]
 fn every_configured_role_can_register_a_default_ring_without_raising_global_budget() {
     for has_dock in [false, true] {

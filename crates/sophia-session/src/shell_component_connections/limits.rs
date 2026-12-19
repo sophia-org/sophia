@@ -4,7 +4,8 @@ pub(super) fn role_limits(
     grant: ContentGrant,
     role: ShellComponentRole,
     has_dock: bool,
-    four: bool,
+    count: usize,
+    frame_with_edge: bool,
 ) -> ContentLimits {
     let mut limits = ContentLimits::prototype(grant);
     if role == ShellComponentRole::Edge {
@@ -16,8 +17,7 @@ pub(super) fn role_limits(
         limits.max_margin_logical = 0;
         return limits;
     }
-    // Four stores and their single-slot image rings use 3 × 19 + 6 MiB
-    // plus headers. Keep every smaller inventory's existing grants intact.
+    let four = count == 4;
     if four {
         limits.max_resource_bytes = 3 * MIB;
     }
@@ -28,6 +28,18 @@ pub(super) fn role_limits(
     } else {
         limits.max_resident_bytes = 12 * MIB;
         limits.max_retiring_bytes = 8 * MIB;
+    }
+    // Revision 13 needs a second image slot. Charge it to the bar before
+    // peers race to register their rings. Leave at least one retiring image.
+    if frame_with_edge && role == ShellComponentRole::Bar {
+        match (count, has_dock) {
+            (3, false) => limits.max_retiring_bytes = 4 * MIB,
+            (4, _) => {
+                limits.max_resident_bytes = 7 * MIB;
+                limits.max_retiring_bytes = 3 * MIB;
+            }
+            _ => {}
+        }
     }
     limits
 }

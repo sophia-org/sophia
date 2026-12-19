@@ -370,7 +370,12 @@ impl ShellComponentConnections {
         &mut self,
         slot: usize,
     ) -> Result<ComponentConnectionKey, ComponentConnectionError> {
-        let four = self.connections.len() == 4;
+        let count = self.connections.len();
+        let frame_with_edge = self.frame_transactions
+            && self
+                .connections
+                .iter()
+                .any(|c| c.role == ShellComponentRole::Edge);
         let connection = self
             .connections
             .get_mut(slot)
@@ -407,7 +412,13 @@ impl ShellComponentConnections {
         // add() enforces unique roles and locks the role set before the first
         // attempt. Thus this immutable nominal envelope has exactly one profile
         // owner, including every retained predecessor of a reduced successor.
-        let nominal = role_limits(grant, connection.role, self.connections_have_dock, four);
+        let nominal = role_limits(
+            grant,
+            connection.role,
+            self.connections_have_dock,
+            count,
+            frame_with_edge,
+        );
         self.epochs.collect();
         let budget = self.epochs.reconnect_budget(profile);
         let allowance = content_reconnect_allowance(&nominal, budget)?;

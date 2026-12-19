@@ -971,6 +971,14 @@ application catalog. Selecting all four components reduces the maximum
 resource size of the other three to 3 MiB per resource. Check each client's
 limits before changing the configuration. Older hosts refuse the new role.
 
+When frame transactions are enabled, Session budgets two image slots
+for the bar before any component connects. With a bar, launcher and edge
+provider, the bar can retain 4 MiB of retiring images. Adding a dock
+gives the bar 7 MiB for resident images and 3 MiB for retiring images.
+These limits keep the rings and stores within 64 MiB regardless of
+startup order. A predecessor's retained images still count against its
+replacement's grant.
+
 If Session cannot admit a render device at startup, it skips components
 that request direct GPU access. If Session skips the bar, it leaves frame
 transactions disabled. CPU-only components can still start.
