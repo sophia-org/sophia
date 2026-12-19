@@ -693,7 +693,9 @@ explicit and evidence-driven:
   of 64 KiB. That limit keeps every v1 reply in one property. The
   [recipient tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_recipient_incr.rs)
   lower the threshold to exercise chunk delivery and revocation.
-  Larger transfers and full Xdnd execution remain open.
+  The [revision 2 tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_stream.rs)
+  use the ordinary threshold. With `--clipboard-v2`, both X adapters
+  can negotiate a 1 MiB paste. Full Xdnd execution remains open.
 - Render is advertised at 0.10; the requests within it that are not
   implemented are declined by name, as the compatibility matrix lists. Sync
   advertises 3.1 with its own error base (188: Counter, Alarm, Fence; t357)

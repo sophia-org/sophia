@@ -299,6 +299,7 @@ pub(crate) fn run_persistent_xterm_session(
     let pairs = config.x_groups.clipboard_rules.iter().map(|&(source, target)| {
         Ok((group_namespace(source)?, group_namespace(target)?))
     }).collect::<Result<Vec<_>, &str>>()?;
+    frontend_config = frontend_config.with_clipboard_streaming_trial(config.x_groups.clipboard_v2);
     frontend_config = frontend_config.with_clipboard_portal(sophia_x_authority::XClipboardPortal {
         broker_generation: session_generation,
         policy: Arc::new(x_frontend::portal::LiveClipboardPolicy {

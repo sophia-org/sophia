@@ -984,15 +984,19 @@ For data, the source can reply in one property or use ICCCM `INCR`. The
 proxy reads one 32-bit lower bound in the source's byte order. Deleting
 the header and each nonempty chunk asks for the next chunk. Each chunk
 must have format 8 and the requested type. The proxy checks the owner
-generation on every chunk. An empty chunk ends the transfer. The X
-recipient gets one property after validation. Text must be UTF-8 after
-assembly. Binary data is copied byte for byte, including embedded zeros.
+generation on every chunk. An empty chunk ends the transfer. Text
+must be UTF-8 after assembly. Binary data is copied byte for byte,
+including embedded zeros.
 
-The lower bound, each write and the total must fit 64 KiB. A single
-oversized property write returns `BadAlloc` to the source. The proxy
-reports overflow, a malformed header or a total below the declared
-minimum to the collector immediately. Chunks never extend the collection
-deadline. Larger transfers still require separate negotiation.
+The default limit is 64 KiB. The Session option `--clipboard-v2`
+enables both X adapters to [negotiate up to 1 MiB](sophia-portal-files.md#opt-in-clipboard-revision-2).
+It adds no rule or capability. The source's lower bound, each write
+and the total must fit the selected limit. One stored property holds
+at most 256 KiB, including appends. An oversized write returns
+`BadAlloc` and ends the conversion so that a later notify cannot
+publish a prefix. The proxy reports overflow, a malformed header
+or a total below the declared minimum to the collector immediately.
+Chunks never extend the collection deadline.
 
 The recipient adapter can serve data through `INCR` above 262,116
 bytes, the maximum request length less the ChangeProperty header.
@@ -1007,7 +1011,9 @@ marks the end. If authority lapses, the adapter stops writing.
 It cannot send a second selection result to retract the header.
 Replacing the property, a foreign delete and destruction of the
 requestor window retire the delivery. One worker checks up to 16
-deliveries every 100 ms while any remain.
+deliveries every 100 ms while any remain. Each frontend retains
+at most 4 MiB for these deliveries. A paste that would exceed
+either bound fails before the header replaces the old property.
 
 ## Invariants
 

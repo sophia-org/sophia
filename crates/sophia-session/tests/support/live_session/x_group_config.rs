@@ -156,6 +156,26 @@ fn parse_groups(values: &[&str]) -> Result<x_groups::XGroups, Box<dyn std::error
 }
 
 #[test]
+fn clipboard_v2_only_changes_the_advertised_limit() {
+    let pair = ["--confined-group=7", "--clipboard-rule=confined-7:shared"];
+    let original = parse_groups(&pair).unwrap();
+    let larger = parse_groups(&["--clipboard-v2", pair[0], pair[1]]).unwrap();
+    assert!(!original.clipboard_v2 && larger.clipboard_v2);
+    assert_eq!(larger.clipboard_rules, original.clipboard_rules);
+    let alone = parse_groups(&["--clipboard-v2"]).unwrap();
+    assert!(alone.clipboard_rules.is_empty());
+    assert_eq!(
+        alone.capabilities(
+            socket_directories::ClientGroup::Shared,
+            NamespaceCapabilities::NONE
+        ),
+        NamespaceCapabilities::NONE
+    );
+    assert!(parse_groups(&["--clipboard-v2", "--clipboard-v2"]).is_err());
+    assert!(parse_groups(&["--clipboard-v2=1"]).is_err());
+}
+
+#[test]
 fn clipboard_rules_are_explicit_directional_and_bounded() {
     use socket_directories::ClientGroup::{Confined, Shared};
     assert!(parse_groups(&[]).unwrap().clipboard_rules.is_empty());

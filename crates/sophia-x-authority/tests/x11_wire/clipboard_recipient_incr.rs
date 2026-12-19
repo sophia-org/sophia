@@ -1,6 +1,6 @@
 //! ICCCM INCR toward an X recipient through the real files coordinator. The
 //! threshold is lowered through test plumbing so the 64 KiB payload reaches
-//! it; production keeps one property for every payload under the cap.
+//! it; production keeps one property for every payload under the v1 cap.
 use super::{clipboard_delivery::*, *};
 use std::{
     io::Write,
@@ -149,70 +149,15 @@ fn malformed_final_source_chunk_leaves_the_previous_property_intact() {
     }
 }
 
-const BINARY: &str = "application/octet-stream";
-
-impl Delivery {
-    fn offer(&mut self) -> u32 {
-        let property = self.recipient.atom("OFFER");
-        let names = ["TARGETS", "text/plain", BINARY, "image/png", "UTF8_STRING"];
-        let ids = names.map(|name| self.owner.atom(name));
-        let encode = |id: u32| match self.owner.order {
-            XByteOrder::LittleEndian => id.to_le_bytes(),
-            XByteOrder::BigEndian => id.to_be_bytes(),
-        };
-        let bytes: Vec<_> = ids.into_iter().flat_map(encode).collect();
-        assert_eq!(self.convert("TARGETS", property, &bytes), property);
-        let (kind, format, bytes) = self.recipient.get(property, true);
-        assert_eq!((kind, format), (X_ATOM_ATOM, 32));
-        let got: Vec<_> = bytes
-            .chunks_exact(4)
-            .map(|word| read_u32(self.recipient.order, word))
-            .collect();
-        assert_eq!(got, ids);
-        ids[2]
-    }
-
-    fn refused(&mut self, target: u32, property: u32) {
-        self.time += 1;
-        self.recipient
-            .stream
-            .write_all(&convert_selection_request(
-                self.recipient.order,
-                self.recipient.window,
-                self.selection,
-                target,
-                property,
-                self.time,
-            ))
-            .unwrap();
-        let event = self.recipient.event(31);
-        assert_eq!(read_u32(self.recipient.order, &event[20..24]), 0);
-        // A round trip exposes any unauthorized SelectionRequest ahead of its reply.
-        self.owner.atom("TARGETS");
-        assert!(!self.owner.events.iter().any(|e| e[0] == 30));
-    }
-}
-
 #[test]
 fn mime_second_choice_survives_both_incr_ends_and_mixed_orders() {
     use XByteOrder::{BigEndian, LittleEndian};
-    let payload: Vec<_> = (0..=255_u8).cycle().take(65536).collect();
     for selection in ["CLIPBOARD", "PRIMARY"] {
         for (source, target) in [(LittleEndian, BigEndian), (BigEndian, LittleEndian)] {
-            let mut d = Delivery::with_orders(selection, Some(THRESHOLD), source, target);
-            let binary = d.offer();
-            let property = d.recipient.atom("BINARY");
-            d.recipient.select_property_changes();
-            assert_eq!(
-                d.serve(d.recipient.window, BINARY, property, &payload, Some(10001)),
-                property
+            binary_round_trip(
+                Delivery::with_orders(selection, Some(THRESHOLD), source, target),
+                65536,
             );
-            assert_eq!(d.header(property), 65536);
-            for expected in payload.chunks(16384) {
-                assert!(d.typed_chunk(property, true, binary) == expected);
-            }
-            assert!(d.typed_chunk(property, true, binary).is_empty());
-            d.refused(binary, property);
         }
     }
 }

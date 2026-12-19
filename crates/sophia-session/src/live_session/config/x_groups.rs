@@ -34,6 +34,8 @@ pub(super) struct XGroups {
     /// Default none. A rule grants capability only; the portal owner still
     /// matches each transfer's exact pair and decides it.
     pub clipboard_rules: Vec<(ClientGroup, ClientGroup)>,
+    /// Advertise the larger profile on the X adapters, independently of the pair rules.
+    pub clipboard_v2: bool,
 }
 
 pub(super) fn namespace_profile(name: &str) -> Result<super::NamespaceProfile, Box<dyn std::error::Error>> {
@@ -117,6 +119,13 @@ impl XGroups {
                     parse_group_selector(name)
                         .ok_or("--admit-xtest requires shared or confined-INDEX")?,
                 );
+            } else if arg == "--clipboard-v2" {
+                if groups.clipboard_v2 {
+                    return Err("duplicate --clipboard-v2".into());
+                }
+                groups.clipboard_v2 = true;
+            } else if arg.starts_with("--clipboard-v2=") {
+                return Err("--clipboard-v2 takes no value".into());
             } else if let Some(value) = arg.strip_prefix("--clipboard-rule=") {
                 let rule = value
                     .split_once(':')

@@ -153,9 +153,8 @@ impl XServerFrontendConfig {
         self
     }
 
-    /// Trial (t359): advertise the 1 MiB clipboard profile for both X
-    /// adapters. The owner selects it only when source and recipient both
-    /// opt in; off by default, and Session registrations stay at revision 1.
+    /// Advertise the 1 MiB clipboard profile for both X adapters.
+    /// Session opts in with --clipboard-v2. Directional policy still applies.
     pub fn with_clipboard_streaming_trial(mut self, enabled: bool) -> Self {
         self.clipboard_streaming = enabled;
         self
@@ -164,7 +163,7 @@ impl XServerFrontendConfig {
     /// Test plumbing only (feature `test-clipboard-incr`). Lowers the size
     /// above which an X recipient receives clipboard text through ICCCM INCR,
     /// so the bounded payload can exercise it. Production keeps the
-    /// maximum-request threshold, which no payload under the portal cap reaches.
+    /// maximum-request threshold, which no v1 payload reaches.
     #[cfg(feature = "test-clipboard-incr")]
     pub fn with_clipboard_incr_threshold_for_tests(mut self, bytes: usize) -> Self {
         self.clipboard_incr_threshold = Some(bytes);

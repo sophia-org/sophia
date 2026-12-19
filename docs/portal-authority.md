@@ -159,8 +159,9 @@ Family handlers own semantic validation and supported execution forms.
 Session has two live paths.
 
 * The [X clipboard](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
-  handles `TARGETS` and up to 64 KiB of text or binary data. The source can send
-  chunks with `INCR`. The recipient receives one property.
+  handles `TARGETS` and up to 64 KiB of text or binary data by default.
+  With `--clipboard-v2`, both X adapters can negotiate up to 1 MiB.
+  Either end can use `INCR`.
 * An [approved observer](portal-client-files.md#output-capture-bindings)
   can request a completed output image. The coordinator validates a
   64-byte description. The recipient reads the separately retained RGBA
@@ -411,6 +412,29 @@ Each SDK ran 28 requester cases and 24 recipient cases. The two
 boundary cases distinguish a denied 65,537-byte request for an offered
 type from a refusal to negotiate revision 2 alone. A transport error
 fails the latter check. No SDK operation or wire record changed.
-Streaming beyond the cap and a live drag remain open under
-[t359](notes/plans/queue-16-portals-and-confined-applications.md#t359)
-and [t361](notes/plans/queue-16-portals-and-confined-applications.md#t361).
+## Negotiated clipboard delivery, December 18
+
+The [requester](sophia-portal-files.md#opt-in-clipboard-revision-2)
+and [recipient](portal-client-files.md#opt-in-clipboard-revision-2)
+can now opt in to revision 2. The owner still checks the direction,
+offer, exact choice, generations, lock revision and deadline. Only
+the clipboard profile changes. No flag selects a transport or adds
+a grant. The SDK tests use an explicitly registered native recipient.
+An ordinary application cannot subscribe to clipboard history.
+
+Each execution fence has eight credits. One credit covers a paste
+from grant through the last lease. An idle recipient can retain at
+most 1 MiB per credit. During handoff the coordinator can hold the
+source vector, the upload buffer and a copy at the recipient at once.
+The owner moves the upload buffer into execution. A replacement
+reserves another credit while the old object is still readable.
+Thus eight simultaneous handoffs can account for 24 MiB of logical
+payload in those three stages. The X frontend limits its share of
+retained INCR data to 4 MiB. Its assembling proxy also handles one
+property of up to 256 KiB at a time. Transport buffers, allocator
+overhead, application storage, ordinary X properties and v1 traffic
+have separate bounds. The credit count does not bound process RSS.
+
+The [t359 checks](notes/plans/queue-16-portals-and-confined-applications.md#t359)
+cover independent SDKs and both ends of X INCR. A live drag belongs
+to [t361](notes/plans/queue-16-portals-and-confined-applications.md#t361).

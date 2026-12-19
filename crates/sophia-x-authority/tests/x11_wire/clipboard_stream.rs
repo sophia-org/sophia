@@ -210,3 +210,16 @@ fn retained_deliveries_are_bounded_and_released() {
     );
     assert!(receive(&mut d, stalled, after.len()) == after);
 }
+
+#[test]
+fn a_one_mib_second_choice_survives_both_incr_ends_once() {
+    use XByteOrder::{BigEndian, LittleEndian};
+    for selection in ["CLIPBOARD", "PRIMARY"] {
+        for (source, target) in [(LittleEndian, BigEndian), (BigEndian, LittleEndian)] {
+            let d = Delivery::configured(selection, source, target, |config| {
+                config.with_clipboard_streaming_trial(true)
+            });
+            binary_round_trip(d, STREAM);
+        }
+    }
+}
