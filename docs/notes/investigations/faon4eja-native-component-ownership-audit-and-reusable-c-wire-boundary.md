@@ -15,10 +15,63 @@ profile. The [two-client pressure test](#two-client-pressure-december-17)
 complements the [retry and replacement checks](#retry-and-replacement-december-17).
 The [placement and focus checks](#placement-and-focus-december-19)
 now cover a late panel frame and a launcher that stops acknowledging
-input. Preserve those controls when adding another provider. Repeat on
+input. The [edge trial](#edge-provider-december-19) retains these
+controls and exercises a fourth owner. Repeat on
 the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 closes.
+
+## Edge provider, December 19
+
+The [contract](../../sophia-shell-files.md#edge-provider-trial-t109)
+at `0dc554871` gives one additional CPU provider an explicit reservation
+and discrete input. Sophia `24cd2d9cb` pins Rust
+`9c3c1730bdbc5897fb3551f507665065c3b938c9` and C
+`e1566d2a566c607819231aaa110ab3de14065474`. Both require the
+authenticated edge role, revision 10 and mask `0x8182`. Existing
+selections keep their grants. With all four selected, stores and image
+slots reserve at most 63 MiB plus ring headers under the same 64 MiB
+ceiling. Transport scratch has a separate budget.
+
+The [four-peer test](../../../crates/sophia-session/tests/support/component_reconnect/edge.rs)
+uses the Session owners and independent Rust SDK clients. Protection,
+authentication and the native flip are supplied. The provider could
+reserve four pixels on its right edge only after presentation. A
+foreign connection could not lease its admitted pixels. Removing a
+head preserved the other allocation. A replacement paid for the four
+bytes still held under its predecessor's grant and refused the old
+target even with the same local target number.
+
+An edge that filled its sixteen action credits used to stay full
+after acknowledging an action. It waited for an indicator effect it
+could never request. Now only the matching receipt returns that
+credit. The bar continued to receive actions during the stall.
+The [model](../../../validation/tla/ShellComponentAdmission.tla) explored
+167,912 distinct states. The five controls broke conflict refusal,
+resource custody, dismissal ownership of a release, current focus and
+the restriction of focus to the launcher.
+
+The [C peer](../../../crates/sophia-runtime/tests/shell_files_c_roles.rs)
+used supplied authority and crossed the owned image ring, presentation
+and one exact action acknowledgement. A separate
+[protected launch check](../../../crates/sophia-session/tests/support/authenticated_shell_sdk.rs)
+authenticated both SDKs on each role, revoked each registration and
+negotiated a fresh grant. Both SDK exports passed. The four affected
+host packages with all features and the CLI preflight suite reported
+4,374 passing tests and 162 ignored. The default runtime also refused
+cross-role grants. Clippy, formatting and the layout audit passed.
+
+The final software guests ran the preceding desktop selection with
+Sophia SHA-256
+`d0587a098b4cf6339008c0dedc85759d52c3fd16d534a3d896584d606cee307f`.
+Both settled two heads, one and two again. A 450 ms pause left 86 of
+86 receipts matched. A deliberate 2,150 ms pause left 85 of 86 with
+the outstanding acknowledgement recorded at the 2 s limit. Both
+drained and abandoned no scanouts. See
+`~/.local/state/t331/t109-RF1FOoTP/`, especially `host-final.log`,
+`v109-final.log` and `virtual-final/`. No guest selected a fourth
+component. An installed edge provider and the physical t106 gate
+remain unverified.
 
 ## Placement and focus, December 19
 

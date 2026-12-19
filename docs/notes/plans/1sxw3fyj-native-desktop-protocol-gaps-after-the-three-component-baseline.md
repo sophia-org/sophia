@@ -25,8 +25,9 @@ or exposing arbitrary z-order/focus is not the solution.
 The [edge provider trial](../../sophia-shell-files.md#edge-provider-trial-t109)
 uses the persistent allocation path. Its
 [configuration](../../configuration.md#independent-shell-components) selects
-the extra role explicitly. The trial leaves the three-component baseline
-and secure UI grants unchanged.
+the extra role explicitly. The [four-peer checks](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-provider-december-19)
+cover the trial alongside the three-component baseline. Secure UI
+grants remain separate.
 
 Exit: capability/grant model and version/config migration; provider multiplicity,
 quota sharing and placement arbitration; a minimal non-catalog provider beside
