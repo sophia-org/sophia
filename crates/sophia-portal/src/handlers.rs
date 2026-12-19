@@ -1,6 +1,6 @@
 //! Kind-specific payload contracts, separate from grant and journal custody.
 use sophia_9p::Errno;
-use sophia_protocol::{PortalRequest, PortalTransferKind};
+use sophia_protocol::{PortalRequest, PortalTransferKind, portal_files::PortalFileRevision};
 use std::sync::Arc;
 
 pub struct OutputCapturePayloadHandler;
@@ -32,6 +32,13 @@ pub trait PortalPayloadHandler: Send + Sync {
     fn bind_offer(&self, _: &PortalRequest) -> Result<Option<Arc<[String]>>, Errno> {
         Ok(None)
     }
+    fn bind_offer_for(
+        &self,
+        request: &PortalRequest,
+        _: PortalFileRevision,
+    ) -> Result<Option<Arc<[String]>>, Errno> {
+        self.bind_offer(request)
+    }
     fn validate(&self, request: &PortalRequest, payload: &[u8]) -> Result<(), Errno>;
 }
 
@@ -55,9 +62,19 @@ where
     }
 
     fn bind_offer(&self, request: &PortalRequest) -> Result<Option<Arc<[String]>>, Errno> {
+        self.bind_offer_for(request, PortalFileRevision::V1)
+    }
+
+    fn bind_offer_for(
+        &self,
+        request: &PortalRequest,
+        revision: PortalFileRevision,
+    ) -> Result<Option<Arc<[String]>>, Errno> {
         let t = &request.transfer;
         if !self.supports(t.kind)
-            || t.byte_size > sophia_protocol::portal_files::PORTAL_FILE_MAX_PAYLOAD_BYTES
+            || (revision == PortalFileRevision::ClipboardV2
+                && t.kind != PortalTransferKind::Clipboard)
+            || t.byte_size > revision.payload_limit()
         {
             return Err(Errno::EOPNOTSUPP);
         }

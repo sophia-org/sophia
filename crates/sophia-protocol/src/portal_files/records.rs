@@ -6,9 +6,10 @@ use super::bodies::{decode_negotiated, decode_refused, encode_negotiated, encode
 use super::envelope::{decode_record, encode_record};
 use super::{
     PortalFileClass, PortalFileError, PortalFileHeader, PortalFileKind, PortalFileLimits,
-    PortalNegotiate, PortalPayloadBegin, PortalPayloadEnd, PortalSubmitted, PortalTransferOutcome,
-    decode_portal_decision, decode_portal_transfer_cancel, decode_portal_transfer_request,
-    encode_portal_decision, encode_portal_transfer_cancel, encode_portal_transfer_request, invalid,
+    PortalFileRevision, PortalNegotiate, PortalPayloadBegin, PortalPayloadEnd, PortalSubmitted,
+    PortalTransferOutcome, decode_portal_decision, decode_portal_transfer_cancel,
+    decode_portal_transfer_request, encode_portal_decision, encode_portal_transfer_cancel,
+    encode_portal_transfer_request, invalid,
 };
 use crate::{BinaryCodecError, PortalBrokerResponsePacket, PortalRequest, PortalTransferId};
 
@@ -35,24 +36,32 @@ impl PortalFileCandidate {
         }
     }
 
-    fn encode_body(&self) -> Result<Vec<u8>, BinaryCodecError> {
+    fn encode_body(&self, revision: PortalFileRevision) -> Result<Vec<u8>, BinaryCodecError> {
         match self {
             Self::Negotiate(negotiate) => Ok(negotiate.encode()),
             Self::TransferRequest(request) => encode_portal_transfer_request(request),
-            Self::PayloadBegin(begin) => begin.encode(),
-            Self::PayloadEnd(end) => end.encode(),
+            Self::PayloadBegin(begin) => begin.encode_for(revision),
+            Self::PayloadEnd(end) => end.encode_for(revision),
             Self::TransferCancel(transfer) => encode_portal_transfer_cancel(*transfer),
         }
     }
 
-    fn decode_body(kind: PortalFileKind, body: &[u8]) -> Result<Self, BinaryCodecError> {
+    fn decode_body(
+        revision: PortalFileRevision,
+        kind: PortalFileKind,
+        body: &[u8],
+    ) -> Result<Self, BinaryCodecError> {
         Ok(match kind {
             PortalFileKind::Negotiate => Self::Negotiate(PortalNegotiate::decode(body)?),
             PortalFileKind::TransferRequest => {
                 Self::TransferRequest(decode_portal_transfer_request(body)?)
             }
-            PortalFileKind::PayloadBegin => Self::PayloadBegin(PortalPayloadBegin::decode(body)?),
-            PortalFileKind::PayloadEnd => Self::PayloadEnd(PortalPayloadEnd::decode(body)?),
+            PortalFileKind::PayloadBegin => {
+                Self::PayloadBegin(PortalPayloadBegin::decode_for(body, revision)?)
+            }
+            PortalFileKind::PayloadEnd => {
+                Self::PayloadEnd(PortalPayloadEnd::decode_for(body, revision)?)
+            }
             PortalFileKind::TransferCancel => {
                 Self::TransferCancel(decode_portal_transfer_cancel(body)?)
             }
@@ -64,7 +73,7 @@ impl PortalFileCandidate {
 /// One journal event.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PortalFileEvent {
-    /// Revision 1 selected for the record's own connection epoch.
+    /// The requested revision selected for the record's own connection epoch.
     Negotiated,
     /// An invalid or unsupported revision range.
     Refused,
@@ -84,9 +93,13 @@ impl PortalFileEvent {
         }
     }
 
-    fn encode_body(&self, epoch: u64) -> Result<Vec<u8>, BinaryCodecError> {
+    fn encode_body(
+        &self,
+        revision: PortalFileRevision,
+        epoch: u64,
+    ) -> Result<Vec<u8>, BinaryCodecError> {
         match self {
-            Self::Negotiated => encode_negotiated(epoch),
+            Self::Negotiated => encode_negotiated(epoch, revision),
             Self::Refused => Ok(encode_refused()),
             Self::Submitted(submitted) => submitted.encode(),
             Self::Decision(decision) => encode_portal_decision(decision),
@@ -95,6 +108,7 @@ impl PortalFileEvent {
     }
 
     fn decode_body(
+        revision: PortalFileRevision,
         kind: PortalFileKind,
         body: &[u8],
         epoch: u64,
@@ -102,7 +116,7 @@ impl PortalFileEvent {
         Ok(match kind {
             PortalFileKind::Negotiated => {
                 // The body confirms the very epoch its header carries.
-                if decode_negotiated(body)? != epoch {
+                if decode_negotiated(body, revision)? != epoch {
                     return Err(invalid("connection_epoch"));
                 }
                 Self::Negotiated
@@ -126,11 +140,31 @@ pub fn decode_portal_file_candidate(
     bytes: &[u8],
     epoch: u64,
 ) -> Result<(PortalFileHeader, PortalFileCandidate), PortalFileError> {
+    decode_portal_file_candidate_for(PortalFileRevision::V1, bytes, epoch)
+}
+
+pub fn decode_portal_file_candidate_for(
+    revision: PortalFileRevision,
+    bytes: &[u8],
+    epoch: u64,
+) -> Result<(PortalFileHeader, PortalFileCandidate), PortalFileError> {
     let (header, body) = decode_record(bytes, PortalFileClass::Candidate, epoch)?;
-    Ok((header, PortalFileCandidate::decode_body(header.kind, body)?))
+    Ok((
+        header,
+        PortalFileCandidate::decode_body(revision, header.kind, body)?,
+    ))
 }
 
 pub fn encode_portal_file_candidate(
+    epoch: u64,
+    submission_id: u64,
+    candidate: &PortalFileCandidate,
+) -> Result<Vec<u8>, BinaryCodecError> {
+    encode_portal_file_candidate_for(PortalFileRevision::V1, epoch, submission_id, candidate)
+}
+
+pub fn encode_portal_file_candidate_for(
+    revision: PortalFileRevision,
     epoch: u64,
     submission_id: u64,
     candidate: &PortalFileCandidate,
@@ -141,7 +175,7 @@ pub fn encode_portal_file_candidate(
         submission_id,
         sequence: 0,
     };
-    encode_record(header, &candidate.encode_body()?)
+    encode_record(header, &candidate.encode_body(revision)?)
 }
 
 /// One `events` record for the admitted `epoch`.
@@ -149,14 +183,31 @@ pub fn decode_portal_file_event(
     bytes: &[u8],
     epoch: u64,
 ) -> Result<(PortalFileHeader, PortalFileEvent), PortalFileError> {
+    decode_portal_file_event_for(PortalFileRevision::V1, bytes, epoch)
+}
+
+pub fn decode_portal_file_event_for(
+    revision: PortalFileRevision,
+    bytes: &[u8],
+    epoch: u64,
+) -> Result<(PortalFileHeader, PortalFileEvent), PortalFileError> {
     let (header, body) = decode_record(bytes, PortalFileClass::Event, epoch)?;
     Ok((
         header,
-        PortalFileEvent::decode_body(header.kind, body, epoch)?,
+        PortalFileEvent::decode_body(revision, header.kind, body, epoch)?,
     ))
 }
 
 pub fn encode_portal_file_event(
+    epoch: u64,
+    sequence: u64,
+    event: &PortalFileEvent,
+) -> Result<Vec<u8>, BinaryCodecError> {
+    encode_portal_file_event_for(PortalFileRevision::V1, epoch, sequence, event)
+}
+
+pub fn encode_portal_file_event_for(
+    revision: PortalFileRevision,
     epoch: u64,
     sequence: u64,
     event: &PortalFileEvent,
@@ -167,7 +218,7 @@ pub fn encode_portal_file_event(
         submission_id: 0,
         sequence,
     };
-    encode_record(header, &event.encode_body(epoch)?)
+    encode_record(header, &event.encode_body(revision, epoch)?)
 }
 
 /// The `limits` object for the admitted `epoch`.

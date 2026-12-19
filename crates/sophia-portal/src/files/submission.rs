@@ -8,8 +8,12 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         if staged.len() != control.candidate_bytes as usize {
             return Err(Errno::EINVAL);
         }
-        let (header, candidate) =
-            decode_portal_file_candidate(staged, c.admission.epoch).map_err(codec)?;
+        let (header, candidate) = decode_portal_file_candidate_for(
+            c.revision.unwrap_or_default(),
+            staged,
+            c.admission.epoch,
+        )
+        .map_err(codec)?;
         if header.submission_id != control.submission_id {
             return Err(Errno::EINVAL);
         }
@@ -35,9 +39,9 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             return Err(Errno::EACCES);
         }
         match &candidate {
-            PortalFileCandidate::Negotiate(_) if c.negotiated => return Err(EALREADY),
+            PortalFileCandidate::Negotiate(_) if c.revision.is_some() => return Err(EALREADY),
             PortalFileCandidate::Negotiate(_) => {}
-            _ if !c.negotiated => return Err(Errno::EACCES),
+            _ if c.revision.is_none() => return Err(Errno::EACCES),
             _ => {}
         }
         let receipt = PortalFileEvent::Submitted(PortalSubmitted {
@@ -50,18 +54,26 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
         let mut admitted_request = None;
         let mut completed = None;
         let mut new_upload = None;
-        let mut negotiated = false;
+        let mut revision = c.revision;
         let mut refused = false;
         let now = self.authority.now_msec();
         let c = self.connection.as_ref().unwrap();
 
         match candidate {
             PortalFileCandidate::Negotiate(range) => {
-                negotiated = range.minimum_revision <= 1
-                    && range.maximum_revision >= 1
-                    && range.minimum_revision <= range.maximum_revision;
-                refused = !negotiated;
-                events.push(if negotiated {
+                let offered = range.minimum_revision..=range.maximum_revision;
+                revision = if offered.contains(&2)
+                    && self.authority.clipboard_streaming()
+                    && u64::from(self.limits.max_payload_bytes) == PORTAL_FILE_MAX_PAYLOAD_BYTES
+                {
+                    Some(PortalFileRevision::ClipboardV2)
+                } else if offered.contains(&1) {
+                    Some(PortalFileRevision::V1)
+                } else {
+                    None
+                };
+                refused = revision.is_none();
+                events.push(if revision.is_some() {
                     PortalFileEvent::Negotiated
                 } else {
                     PortalFileEvent::Refused
@@ -86,9 +98,15 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                     return Err(Errno::ENOSPC);
                 }
                 if valid_new {
-                    if self.permissions(t.source_namespace, t.target_namespace, t.kind)
+                    if (revision != Some(PortalFileRevision::ClipboardV2)
+                        || (t.kind == PortalTransferKind::Clipboard
+                            && t.byte_size <= PortalFileRevision::ClipboardV2.payload_limit()))
+                        && self.permissions(t.source_namespace, t.target_namespace, t.kind)
                         && self.authority.allow(&request)
-                        && let Ok(bound) = self.authority.payload_handler().bind_offer(&request)
+                        && let Ok(bound) = self
+                            .authority
+                            .payload_handler()
+                            .bind_offer_for(&request, revision.unwrap_or_default())
                     {
                         offer = bound;
                         new_grant = Some(PortalGrant {
@@ -123,7 +141,9 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
                 if self.upload.is_some() || self.issued.is_some() || self.execution.is_some() {
                     return Err(EBUSY);
                 }
-                if begin.total_bytes > u64::from(self.limits.max_payload_bytes) {
+                if revision == Some(PortalFileRevision::V1)
+                    && begin.total_bytes > u64::from(self.limits.max_payload_bytes)
+                {
                     return Err(Errno::EINVAL);
                 }
                 new_upload = Some((begin.transfer, begin.total_bytes as usize));
@@ -186,8 +206,13 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             .iter()
             .enumerate()
             .map(|(i, e)| {
-                encode_portal_file_event(c.admission.epoch, c.journal.next_sequence() + i as u64, e)
-                    .map_err(|_| Errno::EINVAL)
+                encode_portal_file_event_for(
+                    revision.unwrap_or_default(),
+                    c.admission.epoch,
+                    c.journal.next_sequence() + i as u64,
+                    e,
+                )
+                .map_err(|_| Errno::EINVAL)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let bounds = self.bounds(terminal);
@@ -261,7 +286,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             receipt: sequence,
         });
         c.submitted = true;
-        c.negotiated |= negotiated;
+        c.revision = revision;
         c.refused |= refused;
         if refused {
             c.refusal_deadline = Some(

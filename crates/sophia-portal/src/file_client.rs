@@ -60,6 +60,7 @@ pub struct PortalFileClient {
     pending: VecDeque<PortalFileEvent>,
     grant: Option<PortalGrant>,
     requested: bool,
+    revision: PortalFileRevision,
     max_payload: u64,
     broker_generation: u64,
 }
@@ -117,13 +118,26 @@ impl PortalFileClient {
         Ok(self)
     }
     pub fn over(stream: UnixStream, epoch: u64, budget: Duration) -> Result<Self> {
+        Self::over_revision(stream, epoch, budget, PortalFileRevision::V1)
+    }
+
+    pub(crate) fn over_revision(
+        stream: UnixStream,
+        epoch: u64,
+        budget: Duration,
+        revision: PortalFileRevision,
+    ) -> Result<Self> {
         let mut client = Self::attach(stream, epoch, budget)?;
+        client.revision = revision;
         client.submit(PortalFileCandidate::Negotiate(PortalNegotiate {
-            minimum_revision: 1,
-            maximum_revision: 1,
+            minimum_revision: revision as u16,
+            maximum_revision: revision as u16,
         }))?;
         if !matches!(client.event()?, PortalFileEvent::Negotiated) {
             return Err(Protocol("negotiation refused"));
+        }
+        if revision == PortalFileRevision::ClipboardV2 {
+            client.max_payload = revision.payload_limit();
         }
         Ok(client)
     }
@@ -154,6 +168,7 @@ impl PortalFileClient {
             pending: VecDeque::new(),
             grant: None,
             requested: false,
+            revision: PortalFileRevision::V1,
             max_payload: 0,
             broker_generation: 0,
         };
@@ -279,8 +294,13 @@ impl PortalFileClient {
             .submission
             .checked_add(1)
             .ok_or(Protocol("submission overflow"))?;
-        let bytes = encode_portal_file_candidate(self.epoch, self.submission, &candidate)
-            .map_err(|_| Protocol("candidate encoding"))?;
+        let bytes = encode_portal_file_candidate_for(
+            self.revision,
+            self.epoch,
+            self.submission,
+            &candidate,
+        )
+        .map_err(|_| Protocol("candidate encoding"))?;
         let tx = self.open(&[b"transaction"], 2)?;
         self.write(tx, 0, &bytes)?;
         let control = encode_portal_file_submit(PortalFileSubmit {
@@ -323,7 +343,7 @@ impl PortalFileClient {
             let size = remaining.get(..4).ok_or(Protocol("truncated event"))?;
             let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
             let record = remaining.get(..size).ok_or(Protocol("event length"))?;
-            let (header, event) = decode_portal_file_event(record, self.epoch)
+            let (header, event) = decode_portal_file_event_for(self.revision, record, self.epoch)
                 .map_err(|_| Protocol("event encoding"))?;
             if self.sequence.checked_add(1) != Some(header.sequence) {
                 return Err(Protocol("journal sequence"));

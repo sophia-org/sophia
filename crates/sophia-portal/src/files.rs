@@ -54,6 +54,10 @@ pub trait PortalFileAuthority {
     fn transport_pool(&self) -> Option<&sophia_runtime::local_transport::Pool> {
         None
     }
+    /// A registered clipboard source and recipient both support revision 2.
+    fn clipboard_streaming(&self) -> bool {
+        false
+    }
     fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext>;
     /// Correlate the retained frontend request with its actual current source.
     /// A namespace alone is insufficient: PRIMARY and CLIPBOARD have separate
@@ -139,7 +143,7 @@ struct Connection {
     attached: bool,
     revoked: bool,
     retry_readers: bool,
-    negotiated: bool,
+    revision: Option<PortalFileRevision>,
     refused: bool,
     journal: Journal,
     ack_deadline: Option<Instant>,
@@ -240,7 +244,7 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             attached: false,
             revoked: false,
             retry_readers: false,
-            negotiated: false,
+            revision: None,
             refused: false,
             journal: Journal::new(admission.epoch),
             ack_deadline: None,

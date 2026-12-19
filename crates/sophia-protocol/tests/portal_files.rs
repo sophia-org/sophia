@@ -456,3 +456,57 @@ fn controls_hold_their_identity_rules() {
     assert!(encode_portal_file_event(EPOCH, 0, &PortalFileEvent::Refused).is_err());
     assert!(encode_portal_file_limits(0, &PortalFileLimits::defaults(7)).is_err());
 }
+
+#[test]
+fn clipboard_v2_selects_only_the_requested_epoch_and_revision() {
+    use PortalFileRevision::{ClipboardV2, V1};
+    let negotiated =
+        encode_portal_file_event_for(ClipboardV2, 9, 2, &PortalFileEvent::Negotiated).unwrap();
+    assert_eq!(
+        &negotiated[32..],
+        &[2, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert!(decode_portal_file_event_for(ClipboardV2, &negotiated, 9).is_ok());
+    assert!(invalid(decode_portal_file_event(&negotiated, 9)));
+    assert_eq!(
+        decode_portal_file_event_for(ClipboardV2, &negotiated, 10),
+        Err(PortalFileError::StaleEpoch)
+    );
+    let v1 = encode_portal_file_event_for(V1, 9, 2, &PortalFileEvent::Negotiated).unwrap();
+    assert!(invalid(decode_portal_file_event_for(ClipboardV2, &v1, 9)));
+    for n in [65536, 65537, 1048576, 1048577] {
+        for record in [
+            PortalFileCandidate::PayloadBegin(PortalPayloadBegin {
+                transfer: id(41),
+                total_bytes: n,
+            }),
+            PortalFileCandidate::PayloadEnd(PortalPayloadEnd {
+                transfer: id(41),
+                total_bytes: n,
+            }),
+        ] {
+            assert_eq!(
+                encode_portal_file_candidate(9, 3, &record).is_ok(),
+                n <= 65536
+            );
+            let bytes = encode_portal_file_candidate_for(ClipboardV2, 9, 3, &record);
+            assert_eq!(bytes.is_ok(), n <= 1048576);
+            if let Ok(mut bytes) = bytes {
+                assert_eq!(decode_portal_file_candidate(&bytes, 9).is_ok(), n <= 65536);
+                assert_eq!(
+                    decode_portal_file_candidate_for(ClipboardV2, &bytes, 9)
+                        .unwrap()
+                        .1,
+                    record
+                );
+                let at = bytes.len() - 8;
+                bytes[at..].copy_from_slice(&1048577u64.to_le_bytes());
+                assert!(invalid(decode_portal_file_candidate_for(
+                    ClipboardV2,
+                    &bytes,
+                    9
+                )));
+            }
+        }
+    }
+}

@@ -13,6 +13,23 @@ use crate::{
 
 /// One payload slot carries at most one clipboard handoff.
 pub const PORTAL_FILE_MAX_PAYLOAD_BYTES: u64 = 65_536;
+/// Trial profile for an explicitly negotiated clipboard upload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+#[repr(u16)]
+pub enum PortalFileRevision {
+    #[default]
+    V1 = 1,
+    ClipboardV2 = 2,
+}
+impl PortalFileRevision {
+    pub const fn payload_limit(self) -> u64 {
+        match self {
+            Self::V1 => PORTAL_FILE_MAX_PAYLOAD_BYTES,
+            Self::ClipboardV2 => 1 << 20,
+        }
+    }
+}
+
 pub const PORTAL_FILE_MAX_TRANSFERS: u32 = 64;
 pub const PORTAL_FILE_MAX_RETAINED_TRANSFERS: u32 = 4_096;
 pub const PORTAL_FILE_INTERFACE_REVISION: u16 = 1;
@@ -179,19 +196,25 @@ impl PortalNegotiate {
 
 /// Negotiated's body: the selected revision and the connection epoch it
 /// confirms.
-pub(super) fn encode_negotiated(connection_epoch: u64) -> Result<Vec<u8>, BinaryCodecError> {
+pub(super) fn encode_negotiated(
+    connection_epoch: u64,
+    revision: PortalFileRevision,
+) -> Result<Vec<u8>, BinaryCodecError> {
     nonzero(connection_epoch, "connection_epoch")?;
     let mut bytes = Vec::with_capacity(16);
-    push_u16(&mut bytes, PORTAL_FILE_INTERFACE_REVISION);
+    push_u16(&mut bytes, revision as u16);
     push_u16(&mut bytes, 0);
     push_u32(&mut bytes, 0);
     push_u64(&mut bytes, connection_epoch);
     Ok(bytes)
 }
 
-pub(super) fn decode_negotiated(bytes: &[u8]) -> Result<u64, BinaryCodecError> {
+pub(super) fn decode_negotiated(
+    bytes: &[u8],
+    revision: PortalFileRevision,
+) -> Result<u64, BinaryCodecError> {
     let mut cursor = Cursor::new(bytes);
-    if cursor.u16()? != PORTAL_FILE_INTERFACE_REVISION {
+    if cursor.u16()? != revision as u16 {
         return Err(invalid("selected_revision"));
     }
     reserved(&mut cursor, 6)?;
@@ -467,18 +490,20 @@ pub struct PortalPayloadBegin {
 }
 
 impl PortalPayloadBegin {
-    fn validate(&self) -> Result<(), BinaryCodecError> {
+    fn validate(&self, revision: PortalFileRevision) -> Result<(), BinaryCodecError> {
         nonzero(self.transfer.raw(), "transfer")?;
-        range(
-            self.total_bytes,
-            0,
-            PORTAL_FILE_MAX_PAYLOAD_BYTES,
-            "total_bytes",
-        )
+        range(self.total_bytes, 0, revision.payload_limit(), "total_bytes")
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, BinaryCodecError> {
-        self.validate()?;
+        self.encode_for(PortalFileRevision::V1)
+    }
+
+    pub(super) fn encode_for(
+        &self,
+        revision: PortalFileRevision,
+    ) -> Result<Vec<u8>, BinaryCodecError> {
+        self.validate(revision)?;
         let mut bytes = Vec::with_capacity(24);
         push_u64(&mut bytes, self.transfer.raw());
         push_u16(&mut bytes, 0);
@@ -489,6 +514,13 @@ impl PortalPayloadBegin {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, BinaryCodecError> {
+        Self::decode_for(bytes, PortalFileRevision::V1)
+    }
+
+    pub(super) fn decode_for(
+        bytes: &[u8],
+        revision: PortalFileRevision,
+    ) -> Result<Self, BinaryCodecError> {
         let mut cursor = Cursor::new(bytes);
         let transfer = PortalTransferId::from_raw(cursor.u64()?);
         if cursor.u16()? != 0 {
@@ -500,7 +532,7 @@ impl PortalPayloadBegin {
             total_bytes: cursor.u64()?,
         };
         cursor.finish()?;
-        begin.validate()?;
+        begin.validate(revision)?;
         Ok(begin)
     }
 }
@@ -514,18 +546,20 @@ pub struct PortalPayloadEnd {
 }
 
 impl PortalPayloadEnd {
-    fn validate(&self) -> Result<(), BinaryCodecError> {
+    fn validate(&self, revision: PortalFileRevision) -> Result<(), BinaryCodecError> {
         nonzero(self.transfer.raw(), "transfer")?;
-        range(
-            self.total_bytes,
-            0,
-            PORTAL_FILE_MAX_PAYLOAD_BYTES,
-            "total_bytes",
-        )
+        range(self.total_bytes, 0, revision.payload_limit(), "total_bytes")
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, BinaryCodecError> {
-        self.validate()?;
+        self.encode_for(PortalFileRevision::V1)
+    }
+
+    pub(super) fn encode_for(
+        &self,
+        revision: PortalFileRevision,
+    ) -> Result<Vec<u8>, BinaryCodecError> {
+        self.validate(revision)?;
         let mut bytes = Vec::with_capacity(16);
         push_u64(&mut bytes, self.transfer.raw());
         push_u64(&mut bytes, self.total_bytes);
@@ -533,13 +567,20 @@ impl PortalPayloadEnd {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, BinaryCodecError> {
+        Self::decode_for(bytes, PortalFileRevision::V1)
+    }
+
+    pub(super) fn decode_for(
+        bytes: &[u8],
+        revision: PortalFileRevision,
+    ) -> Result<Self, BinaryCodecError> {
         let mut cursor = Cursor::new(bytes);
         let end = Self {
             transfer: PortalTransferId::from_raw(cursor.u64()?),
             total_bytes: cursor.u64()?,
         };
         cursor.finish()?;
-        end.validate()?;
+        end.validate(revision)?;
         Ok(end)
     }
 }

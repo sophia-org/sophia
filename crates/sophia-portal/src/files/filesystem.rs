@@ -329,6 +329,14 @@ impl<A: PortalFileAuthority> Export for PortalFileExport<A> {
                 Ok(data.len() as u32)
             }
             (Node::Slot, Handle::Upload) => {
+                if self
+                    .connection
+                    .as_ref()
+                    .is_some_and(|c| c.revision == Some(PortalFileRevision::ClipboardV2))
+                    && data.len() > 16 * 1024
+                {
+                    return Err(Errno::EINVAL);
+                }
                 let upload = self
                     .upload
                     .as_mut()

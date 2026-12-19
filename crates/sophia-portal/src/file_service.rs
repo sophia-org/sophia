@@ -33,8 +33,19 @@ impl PortalRequesterConnection {
         budget: Duration,
     ) -> Result<crate::file_client::PortalFileClient, crate::file_client::PortalFileClientError>
     {
+        self.into_revision(
+            budget,
+            sophia_protocol::portal_files::PortalFileRevision::V1,
+        )
+    }
+    pub(crate) fn into_revision(
+        self,
+        budget: Duration,
+        revision: sophia_protocol::portal_files::PortalFileRevision,
+    ) -> Result<crate::file_client::PortalFileClient, crate::file_client::PortalFileClientError>
+    {
         use crate::file_client::PortalFileClient;
-        let client = PortalFileClient::over(self.stream, self.epoch, budget)?;
+        let client = PortalFileClient::over_revision(self.stream, self.epoch, budget, revision)?;
         #[cfg(all(
             feature = "portal-transport",
             target_os = "linux",
