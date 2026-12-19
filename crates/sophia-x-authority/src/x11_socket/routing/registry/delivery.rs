@@ -437,10 +437,9 @@ impl XServerFrontendRouteRegistry {
                         AuthorityInputDeliveryOutcome::RouteRejected,
                     );
                 };
-                self.input_authority
-                    .lock()
-                    .map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
-                    .observe_physical_button(surface_route.namespace, mapped.physical, pressed);
+                self.input_authority.lock().map_err(|_| XServerFrontendRouteError::RegistryPoisoned)?
+                    .observe_routed_button(surface_route.namespace, mapped.physical, pressed,
+                        (route.origin == AuthorityRoutedInputOrigin::Physical).then_some(surface_route.client.raw()));
                 let Some(button) = mapped.logical else {
                     // Consumed, not a fault: the button is held physically and
                     // no client is owed it.

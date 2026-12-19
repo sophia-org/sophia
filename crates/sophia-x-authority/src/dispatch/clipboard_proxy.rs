@@ -7,6 +7,9 @@ fn validate_clipboard_property_window(context: XDispatchContext,
         proxy.namespace == context.namespace && proxy.client == Some(context.client_id)) {
         return Ok(());
     }
+    if runtime.xdnd_proxy_namespace(window) == Some(context.namespace) {
+        return Ok(());
+    }
     runtime.validate_window_access(context.namespace, window)
 }
 
@@ -35,6 +38,9 @@ fn dispatch_clipboard_proxy(
         XWireRequest::Core(Core::SendSelectionNotify { destination, .. }) => *destination,
         _ => return Unhandled(request),
     };
+    if let Some(namespace) = runtime.xdnd_proxy_namespace(window) {
+        return dispatch_xdnd_proxy(context, request, window, namespace);
+    }
     let Some(proxy) = runtime.clipboard_proxy(window) else {
         return Unhandled(request);
     };
@@ -62,31 +68,10 @@ fn dispatch_clipboard_proxy(
     if proxy.namespace != context.namespace || proxy.client != Some(context.client_id) {
         return refuse();
     }
-    let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
     let reply = match &request {
-        XWireRequest::Core(Core::GetGeometry { .. }) => XClientReply::GetGeometry {
-            sequence: context.sequence,
-            depth: 24,
-            root,
-            geometry: Rect { x: 0, y: 0, width: 1, height: 1 },
-            border_width: 0,
-        },
-        XWireRequest::Core(Core::QueryTree { .. }) => XClientReply::QueryTree {
-            sequence: context.sequence,
-            root,
-            parent: root,
-            children: Vec::new(),
-        },
-        XWireRequest::Core(Core::GetWindowAttributes { .. }) => XClientReply::GetWindowAttributes {
-            sequence: context.sequence,
-            visual: X_SETUP_DEFAULT_VISUAL,
-            colormap: XResourceId::new(u64::from(X_SETUP_DEFAULT_COLORMAP), 1),
-            colormap_installed: false,
-            map_state: 0,
-            override_redirect: true,
-            bit_gravity: 0,
-            win_gravity: 1,
-        },
+        request if proxy_inspection_reply(context, request).is_some() => {
+            proxy_inspection_reply(context, request).expect("guarded")
+        }
         XWireRequest::Core(Core::ChangeWindowAttributes {
             background_pixmap: None, background_pixel: None, border_pixmap: None,
             border_pixel: None, override_redirect: None, cursor: None,
@@ -128,4 +113,74 @@ fn dispatch_clipboard_proxy(
         _ => return refuse(),
     };
     result(vec![XClientOutput::Reply(reply)])
+}
+
+/// What an authority endpoint answers to a client inspecting it in its own
+/// namespace: a 1x1 unmapped override-redirect child of the root.
+fn proxy_inspection_reply(context: XDispatchContext, request: &XWireRequest) -> Option<XClientReply> {
+    use crate::XCoreRequest as Core;
+    let root = XResourceId::new(u64::from(X_SETUP_DEFAULT_ROOT), 1);
+    Some(match request {
+        XWireRequest::Core(Core::GetGeometry { .. }) => XClientReply::GetGeometry {
+            sequence: context.sequence,
+            depth: 24,
+            root,
+            geometry: Rect { x: 0, y: 0, width: 1, height: 1 },
+            border_width: 0,
+        },
+        XWireRequest::Core(Core::QueryTree { .. }) => XClientReply::QueryTree {
+            sequence: context.sequence,
+            root,
+            parent: root,
+            children: Vec::new(),
+        },
+        XWireRequest::Core(Core::GetWindowAttributes { .. }) => XClientReply::GetWindowAttributes {
+            sequence: context.sequence,
+            visual: X_SETUP_DEFAULT_VISUAL,
+            colormap: XResourceId::new(u64::from(X_SETUP_DEFAULT_COLORMAP), 1),
+            colormap_installed: false,
+            map_state: 0,
+            override_redirect: true,
+            bit_gravity: 0,
+            win_gravity: 1,
+        },
+        _ => return None,
+    })
+}
+
+/// Pt and Ps (t361). Inside their namespace they can be inspected, read and
+/// sent Xdnd messages, which the socket relays after this dispatch; from
+/// any other namespace they do not exist.
+fn dispatch_xdnd_proxy(context: XDispatchContext, request: XWireRequest, window: XResourceId,
+    namespace: sophia_protocol::NamespaceId) -> XDispatchFamilyResult {
+    use crate::XCoreRequest as Core;
+    let error = |code| Handled(XDispatchResult {
+        response: None,
+        outputs: vec![XClientOutput::Error(crate::XClientError {
+            code, sequence: context.sequence, resource_id: window.local.raw() as u32,
+            minor_code: 0, major_code: context.major_opcode,
+        })],
+        metadata_candidates: Vec::new(),
+    });
+    if namespace != context.namespace {
+        return error(XErrorCode::BadWindow);
+    }
+    let outputs = match request {
+        XWireRequest::Core(Core::GetProperty(_)) => return Unhandled(request),
+        XWireRequest::Core(Core::SendSelectionNotify {
+            event: XClientEvent::ClientMessage { bytes, destination, event_mask, propagate, .. }, ..
+        }) => vec![XClientOutput::Event(XClientEvent::ClientMessage {
+            sequence: context.sequence, bytes, destination, event_mask, propagate,
+        })],
+        XWireRequest::Core(Core::ChangeWindowAttributes {
+            background_pixmap: None, background_pixel: None, border_pixmap: None,
+            border_pixel: None, override_redirect: None, cursor: None,
+            bit_gravity: None, win_gravity: None, colormap: None, ..
+        }) => Vec::new(),
+        request => match proxy_inspection_reply(context, &request) {
+            Some(reply) => vec![XClientOutput::Reply(reply)],
+            None => return error(XErrorCode::BadAccess),
+        },
+    };
+    Handled(XDispatchResult { response: None, outputs, metadata_candidates: Vec::new() })
 }

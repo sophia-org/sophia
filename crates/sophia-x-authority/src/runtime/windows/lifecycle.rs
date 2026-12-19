@@ -118,6 +118,7 @@ impl XAuthorityRuntime {
          })?;
          // The ordinary way a focus window stops being viewable.
          self.revert_focus_if_unviewable(namespace);
+         self.xdnd_retire_ineligible();
          Ok(surface)
      }
  

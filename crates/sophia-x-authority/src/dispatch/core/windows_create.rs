@@ -7,7 +7,7 @@ fn dispatch_window_creation_request(
     request: XWireRequest,
     runtime: &mut XAuthorityRuntime,
     atoms: &mut XAtomTable,
-    _properties: &mut XPropertyTable,
+    properties: &mut XPropertyTable,
 ) -> XDispatchResult {
     match request {
                 XWireRequest::Core(crate::XCoreRequest::CreateWindow {
@@ -289,7 +289,31 @@ fn dispatch_window_creation_request(
                         } else {
                             false
                         };
-                    let response = runtime.apply(packet);
+                    let xdnd = match &kind {
+                        XAuthorityRequestKind::RequestSelection { selection, .. }
+                        | XAuthorityRequestKind::SetSelectionOwner { selection, .. } => {
+                            atoms.name(*selection) == Some("XdndSelection")
+                        }
+                        _ => false,
+                    };
+                    let response = match &kind {
+                        XAuthorityRequestKind::RequestSelection { .. } if xdnd => {
+                            runtime.apply_xdnd_selection_request(packet, context.client_id)
+                        }
+                        _ => runtime.apply(packet),
+                    };
+                    if response.outcome == XAuthorityResponseOutcome::Accepted
+                        && let XAuthorityRequestKind::SetSelectionOwner { owner: Some(_), .. } = &kind
+                        && xdnd
+                    {
+                        runtime.xdnd_advertise(context.namespace, context.byte_order, atoms, properties);
+                    }
+                    if response.outcome == XAuthorityResponseOutcome::Accepted
+                        && let XAuthorityRequestKind::SetSelectionOwner { owner: None, .. } = &kind
+                        && xdnd
+                    {
+                        runtime.xdnd_withdraw(context.namespace, properties);
+                    }
                     if let XAuthorityRequestKind::RequestSelection { transfer, .. } = &kind {
                         runtime.set_pending_clipboard_requestor(*transfer, context.byte_order, context.client_id);
                     }

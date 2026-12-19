@@ -89,6 +89,9 @@ mod clipboard_source_replies;
 mod clipboard_stream;
 #[path = "x11_wire/portal_adapters.rs"]
 mod portal_adapters;
+#[cfg(unix)]
+#[path = "x11_wire/xdnd_copy.rs"]
+mod xdnd_copy;
 include!("x11_wire/socket_observation.rs");
 include!("x11_wire/map_hierarchy.rs");
 include!("x11_wire/output_reservation_socket.rs");

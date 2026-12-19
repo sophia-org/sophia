@@ -152,6 +152,9 @@ impl XServerFrontendClipboardExecutor {
         work: &sophia_portal::files::PortalFileExecution,
         lease: &sophia_portal::coordinator::PortalAccessLease,
     ) -> Result<crate::ClipboardSelectionExecutionOutcome, X11SetupSocketError> {
+        if !self.drag_target_current(work.grant.transfer) {
+            return self.fail(work.grant.transfer, crate::ClipboardSelectionExecutionError::Denied);
+        }
         // Release the runtime before checking window ownership under the client lease.
         let pending = if self.state.clipboard_incr_reachable() || work.offered_types.is_some()
             || work.request.transfer.mime_type.as_deref() == Some("TARGETS") {
@@ -248,6 +251,23 @@ impl XServerFrontendClipboardExecutor {
             }
         }
         Ok(())
+    }
+
+    /// A drop's target must still be what Session presents at the drop
+    /// point. The hit test is asked with the runtime released.
+    pub(crate) fn drag_target_current(&self, transfer: sophia_protocol::PortalTransferId) -> bool {
+        let Ok(execution) = self.state.runtime.lock().map(|runtime| runtime.xdnd_execution(transfer)) else {
+            return false;
+        };
+        match execution {
+            None => true,
+            Some(Err(())) => false,
+            Some(Ok(execution)) => self.state.xdnd().is_some_and(|xdnd| xdnd.still_at(execution)),
+        }
+    }
+
+    pub(crate) fn sweep_xdnd(&self) -> Result<(), X11SetupSocketError> {
+        sweep_xdnd(&self.state, &self.routing)
     }
 
     fn route_outcome(

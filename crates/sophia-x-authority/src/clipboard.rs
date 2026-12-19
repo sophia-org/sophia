@@ -67,6 +67,8 @@ pub struct PendingClipboardSelection {
     /// The client that sent ConvertSelection, once dispatch records it.
     pub client: Option<u64>,
     pub(crate) offer: Option<ClipboardMimeOffer>,
+    /// Set for an Xdnd drop: a DragAndDrop transfer of XdndSelection.
+    pub(crate) drag: Option<crate::xdnd::XdndExecution>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

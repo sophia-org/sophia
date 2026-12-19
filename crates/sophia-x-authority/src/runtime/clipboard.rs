@@ -39,7 +39,7 @@ impl XAuthorityRuntime {
          let transfer = &request.transfer;
          let pending = self.pending_clipboard.get(&transfer.transfer)?;
          let retained = &pending.portal_request.request;
-         if transfer.kind != sophia_protocol::PortalTransferKind::Clipboard
+         if transfer.kind != pending_kind(pending)
              || transfer.source_namespace != retained.source_namespace
              || transfer.target_namespace != retained.target_namespace
              || transfer.generation != retained.generation
@@ -114,10 +114,15 @@ impl XAuthorityRuntime {
              .get(&grant.transfer)
              .ok_or(ClipboardSelectionExecutionError::UnknownTransfer)?;
          if grant.state != sophia_protocol::PortalGrantState::Active
+             || grant.kind != pending_kind(pending)
              || grant.source_generation != pending.portal_request.request.generation
              || grant.source_namespace != pending.portal_request.request.source_namespace
              || grant.target_namespace != pending.portal_request.request.target_namespace
          {
+             return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
+         }
+         // A drop's source is asked only while that drop is still current.
+         if pending.drag.is_some_and(|drag| !self.xdnd_transfer_current(&drag, grant.transfer)) {
              return Err(ClipboardSelectionExecutionError::StaleOwnerGeneration);
          }
          let failure = pending.portal_request.failure;
@@ -132,7 +137,9 @@ impl XAuthorityRuntime {
          time: crate::XTimestamp,
          limit: usize,
      ) -> Result<ClipboardSelectionProxy, ClipboardSelectionExecutionError> {
-         if grant.kind != sophia_protocol::PortalTransferKind::Clipboard
+         // A drag grant reaches only the pending drop it was made for.
+         if !matches!(grant.kind, sophia_protocol::PortalTransferKind::Clipboard
+                 | sophia_protocol::PortalTransferKind::DragAndDrop)
              || grant.state != sophia_protocol::PortalGrantState::Active {
              return Err(ClipboardSelectionExecutionError::Denied);
          }
@@ -318,7 +325,15 @@ impl XAuthorityRuntime {
              return Ok(fail(ClipboardSelectionExecutionError::PayloadTooLarge));
          }
          let selection_name = atoms.name(failure.selection);
-         if selection_name != Some("PRIMARY") && selection_name != Some("CLIPBOARD") {
+         // Revalidated under the runtime immediately before the effect.
+         let selection_allowed = if let Some(drag) = pending.drag {
+             grant.kind == sophia_protocol::PortalTransferKind::DragAndDrop
+                 && selection_name == Some("XdndSelection")
+                 && self.xdnd_transfer_current(&drag, transfer)
+         } else {
+             selection_name == Some("PRIMARY") || selection_name == Some("CLIPBOARD")
+         };
+         if !selection_allowed {
              return Ok(fail(ClipboardSelectionExecutionError::UnsupportedTarget));
          }
          let target_name = pending.portal_request.request.target.as_str();
@@ -435,6 +450,9 @@ impl XAuthorityRuntime {
              return Ok(fail(ClipboardSelectionExecutionError::Property));
          }
          let property = pending.portal_request.property;
+         if let Some(drag) = &pending.drag {
+             self.xdnd_note_delivered(drag);
+         }
          if let Some(offer) = next_offer {
              self.clipboard_offers.insert((pending.namespace, failure.requestor, failure.selection), offer);
          }
@@ -488,4 +506,12 @@ impl XAuthorityRuntime {
              },
          })
      }
+}
+
+fn pending_kind(pending: &PendingClipboardSelection) -> sophia_protocol::PortalTransferKind {
+    if pending.drag.is_some() {
+        sophia_protocol::PortalTransferKind::DragAndDrop
+    } else {
+        sophia_protocol::PortalTransferKind::Clipboard
+    }
 }

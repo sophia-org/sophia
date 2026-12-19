@@ -348,6 +348,12 @@ fn run_bound_routed_frontend(
         crate::clipboard_files::ClipboardFileCoordinator::start(settings, executor, payloads)
             .map(Arc::new).map_err(|error| X11SetupSocketError::new(format!("clipboard files: {error}")))
     }).transpose()?;
+    let _xdnd_sweeper = if clipboard.is_some() && frontend.state.xdnd().is_some() {
+        Some(XdndSweeper::start(frontend.clipboard_executor(&broker))
+            .map_err(|error| X11SetupSocketError::new(format!("xdnd sweeper: {error}")))?)
+    } else {
+        None
+    };
     if let Some(wake) = frontend.config.owner_wake.notifier() {
         ordered_egress.owner_wake.set(wake);
     }

@@ -346,6 +346,15 @@ pub enum XClientEvent {
         event_mask: u32,
         propagate: bool,
     },
+    /// An Xdnd message the authority relays between namespaces. Encoded by
+    /// the recipient's writer, in its byte order, as a format-32
+    /// ClientMessage marked sent, as every Xdnd message is.
+    XdndMessage {
+        sequence: u16,
+        window: u32,
+        message_type: u32,
+        data: [u32; 5],
+    },
     /// `XFixesSelectionNotify`: a selection's ownership changed.
     ///
     /// `window` is the window the recipient named when it subscribed, not the

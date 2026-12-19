@@ -52,6 +52,7 @@ mod transport;
 mod window;
 mod wire;
 mod x11_socket;
+mod xdnd;
 
 pub use atom::*;
 pub use client_output::*;

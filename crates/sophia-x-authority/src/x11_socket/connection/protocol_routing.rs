@@ -7,6 +7,7 @@ fn route_x11_dispatch_protocol_outputs(
     byte_order: XByteOrder,
     output: &mut XDispatchResult,
 ) -> Result<(), X11SetupSocketError> {
+    relay_xdnd_messages(state, routing, namespace, client, byte_order, output)?;
     capture_clipboard_proxy_payload(state, routing, namespace, client, byte_order, output)?;
     advance_clipboard_recipient_incr(state, routing, namespace, client, output)?;
     route_sent_events(state, routing, client, output)?;

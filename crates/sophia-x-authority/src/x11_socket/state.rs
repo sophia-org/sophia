@@ -20,6 +20,8 @@ pub struct X11CoreSocketServerState {
     clipboard_incr_reachable: Arc<AtomicBool>,
     /// The ceiling both X clipboard adapters advertise to the portal owner.
     clipboard_payload_limit: Arc<AtomicUsize>,
+    /// Cross-namespace Xdnd, present only with both a hit test and a portal.
+    xdnd: Arc<std::sync::OnceLock<crate::xdnd::XdndPortal>>,
 }
 
 #[cfg(unix)]
@@ -99,6 +101,7 @@ impl Default for X11CoreSocketServerState {
             clipboard_payload_limit: Arc::new(AtomicUsize::new(
                 crate::MAX_CLIPBOARD_TEXT_HANDOFF_BYTES,
             )),
+            xdnd: Default::default(),
         }
     }
 }
@@ -227,6 +230,24 @@ impl X11CoreSocketServerState {
             .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
             .set_policy_map_deferred(deferred);
         Ok(())
+    }
+
+    /// Fail-closed: without both a Session hit test and a clipboard portal no
+    /// proxy is advertised and XdndSelection never leaves its namespace.
+    fn configure_xdnd(&self, config: &XServerFrontendConfig) -> Result<(), X11SetupSocketError> {
+        let (Some(targets), Some(portal)) = (config.drag_targets.clone(), config.clipboard_portal.clone()) else {
+            return Ok(());
+        };
+        let _ = self.xdnd.set(crate::xdnd::XdndPortal { targets, portal, idle: config.drag_idle });
+        self.runtime
+            .lock()
+            .map_err(|_| X11SetupSocketError::new("X11 authority runtime lock poisoned"))?
+            .enable_xdnd();
+        Ok(())
+    }
+
+    pub(crate) fn xdnd(&self) -> Option<&crate::xdnd::XdndPortal> {
+        self.xdnd.get()
     }
 
     /// Set before any clipboard coordinator reads the advertised ceiling.

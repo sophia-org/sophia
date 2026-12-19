@@ -75,6 +75,11 @@ impl PortalSource for XClipboardSource {
             Err(TryLockError::WouldBlock) => return Err(PortalTransferFailure::Pressure),
             Err(TryLockError::Poisoned(_)) => return Err(PortalTransferFailure::Source),
         };
+        // A drop is rechecked against the presented target before any byte
+        // is asked of its source.
+        if !self.executor.drag_target_current(grant.transfer) {
+            return Err(PortalTransferFailure::Cancelled);
+        }
         let limit = usize::try_from(
             wait.clipboard_payload_limit
                 .min(self.clipboard_payload_limit()),
@@ -144,6 +149,7 @@ struct SelectionHandler {
 impl PortalPayloadHandler for SelectionHandler {
     fn supports(&self, kind: sophia_protocol::PortalTransferKind) -> bool {
         ClipboardPayloadHandler.supports(kind)
+            || kind == sophia_protocol::PortalTransferKind::DragAndDrop
     }
 
     fn bind_offer(
@@ -161,7 +167,7 @@ impl PortalPayloadHandler for SelectionHandler {
             return Ok(None);
         }
         OfferedPayloadHandler {
-            kind: sophia_protocol::PortalTransferKind::Clipboard,
+            kind: request.transfer.kind,
             lookup: |_: &PortalRequest| offer.clone(),
         }
         .bind_offer(request)

@@ -546,6 +546,16 @@ pub fn encode_x_client_event(byte_order: XByteOrder, event: XClientEvent) -> Vec
             out = bytes.to_vec();
             put_u16(byte_order, &mut out[2..4], sequence);
         }
+        XClientEvent::XdndMessage { sequence, window, message_type, data } => {
+            out[0] = 33 | 0x80;
+            out[1] = 32;
+            put_u16(byte_order, &mut out[2..4], sequence);
+            put_u32(byte_order, &mut out[4..8], window);
+            put_u32(byte_order, &mut out[8..12], message_type);
+            for (slot, value) in out[12..32].chunks_exact_mut(4).zip(data) {
+                put_u32(byte_order, slot, value);
+            }
+        }
         XClientEvent::ShapeNotify {
             sequence,
             kind,

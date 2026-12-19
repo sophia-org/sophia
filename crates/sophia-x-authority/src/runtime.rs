@@ -23,6 +23,8 @@ use crate::{
 };
 
 include!("runtime/clipboard.rs");
+include!("runtime/xdnd.rs");
+include!("runtime/xdnd_transfer.rs");
 include!("runtime/clipboard_targets.rs");
 include!("runtime/clipboard_recipient_incr.rs");
 include!("runtime/clipboard_incr.rs");
@@ -225,6 +227,7 @@ pub struct XAuthorityRuntime {
     clipboard_incr_sweeping: bool,
     clipboard_incr: BTreeMap<crate::XResourceId, ClipboardIncr>,
     next_clipboard_proxy: u32,
+    xdnd: crate::xdnd::XdndState,
     software_buffers: XSoftwareBufferStore,
     raster_store: XAuthorityRasterStore,
     pending_raster_command: Option<XAuthorityRasterCommand>,
@@ -392,6 +395,7 @@ impl Default for XAuthorityRuntime {
             clipboard_incr_sweeping: false,
             clipboard_incr: Default::default(),
             next_clipboard_proxy: 0,
+            xdnd: Default::default(),
             software_buffers: Default::default(),
             raster_store: Default::default(),
             pending_raster_command: None,
@@ -861,6 +865,7 @@ impl XAuthorityRuntime {
                                 delivering: false,
                                 client: None,
                                 offer,
+                                drag: None,
                             },
                         );
                         if let Some(command) = XAuthorityPortalCommand::from_portal_command(command)

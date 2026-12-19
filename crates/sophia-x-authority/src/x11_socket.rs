@@ -178,6 +178,7 @@ include!("x11_socket/connection/private_service.rs");
 include!("x11_socket/connection/timed_present.rs");
 include!("x11_socket/connection/protocol_routing.rs");
 include!("x11_socket/connection/clipboard_capture.rs");
+include!("x11_socket/connection/xdnd.rs");
 include!("x11_socket/connection/clipboard_recipient.rs");
 include!("x11_socket/connection/colormap_routing.rs");
 include!("x11_socket/connection/lifetime.rs");

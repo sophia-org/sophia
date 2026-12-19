@@ -724,6 +724,7 @@ impl XAuthorityRuntime {
          self.windows
              .apply(XWindowLifecycleEvent::Destroyed { id: window })?;
          self.resources.remove(window);
+         self.xdnd_retire_ineligible();
          self.window_allocation.hints.remove(&surface);
          self.window_allocation.preferences.remove(&surface);
          self.input_authority_mut().forget_query_window(namespace, window);

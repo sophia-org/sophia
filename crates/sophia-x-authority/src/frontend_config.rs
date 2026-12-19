@@ -15,9 +15,20 @@ const DEFAULT_MAX_CONCURRENT_CLIENTS: NonZeroUsize = match NonZeroUsize::new(16)
     None => unreachable!(),
 };
 
+/// Session's answer to where an Xdnd drag is: the surface its presented
+/// scene shows under a root point, from actual pointer hits with compositor
+/// occlusion. Called from X dispatch without X locks held; it must not
+/// block. X resolves the surface to its own window and client and rechecks it
+/// at Position, Drop, Convert and execution.
+pub trait XServerFrontendDragTargets: Send + Sync {
+    fn presented_surface_at(&self, root_x: i16, root_y: i16) -> Option<sophia_protocol::SurfaceId>;
+}
+
 #[derive(Clone)]
 pub struct XServerFrontendConfig {
     pub(crate) clipboard_portal: Option<crate::XClipboardPortal>,
+    pub(crate) drag_targets: Option<Arc<dyn XServerFrontendDragTargets>>,
+    pub(crate) drag_idle: std::time::Duration,
     pub(crate) clipboard_incr_threshold: Option<usize>,
     pub(crate) clipboard_streaming: bool,
     pub(crate) service_wake: Option<sophia_wake::WakeSlot>,
@@ -122,6 +133,8 @@ impl XServerFrontendConfig {
         }
         Ok(Self {
             clipboard_portal: None,
+            drag_targets: None,
+            drag_idle: crate::xdnd::XDND_IDLE,
             clipboard_incr_threshold: None,
             clipboard_streaming: false,
             service_wake: None,
@@ -150,6 +163,21 @@ impl XServerFrontendConfig {
     /// Enable the private file requester with an explicit owner policy.
     pub fn with_clipboard_portal(mut self, portal: crate::XClipboardPortal) -> Self {
         self.clipboard_portal = Some(portal);
+        self
+    }
+
+    /// Enable cross-namespace Xdnd copy through the clipboard portal's policy
+    /// and fence. Without it, and without a clipboard portal, drags stay
+    /// within one namespace exactly as before.
+    pub fn with_drag_targets(mut self, targets: Arc<dyn XServerFrontendDragTargets>) -> Self {
+        self.drag_targets = Some(targets);
+        self
+    }
+
+    /// Test plumbing: how long an idle drag or unconsumed drop survives.
+    #[doc(hidden)]
+    pub fn with_drag_idle_for_tests(mut self, idle: std::time::Duration) -> Self {
+        self.drag_idle = idle;
         self
     }
 

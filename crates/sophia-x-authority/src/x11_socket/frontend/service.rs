@@ -78,6 +78,7 @@ impl XServerFrontend {
         state.set_policy_map_deferred(config.policy_map_deferred())?;
         state.set_client_toplevel_placement(config.client_toplevel_placement())?;
         state.configure_clipboard(config.clipboard_incr_threshold, config.clipboard_streaming)?;
+        state.configure_xdnd(&config)?;
         state.latch_pixmap_texture_support()?;
         let (worker_completion_sender, worker_completions) = std::sync::mpsc::channel();
         let (worker_admission_event_sender, worker_admission_events) = std::sync::mpsc::channel();

@@ -114,9 +114,21 @@ struct XNamespaceInputAuthority {
     /// Physical buttons currently held, bit `n - 1` for button `n`, as the
     /// button routing observes them: what SetPointerMapping's Busy asks.
     pub held_physical_buttons: u16,
+    /// Buttons held from physical-origin presses only, and the surface owner
+    /// the first of them pressed on: the gesture an Xdnd source must hold.
+    /// Synthetic and XTEST presses never set it.
+    gesture_buttons: u16,
+    gesture_client: Option<u64>,
     /// Keys currently down, one bit per keycode, the union over the seats
     /// that reported through this namespace: what QueryKeymap reports.
     pub pressed_keys: [u8; 32],
+}
+
+impl XNamespaceInputAuthority {
+    fn end_gesture(&mut self) {
+        self.gesture_buttons = 0;
+        self.gesture_client = None;
+    }
 }
 
 /// Told whenever the active pointer grab may have been installed, changed or
@@ -132,6 +144,8 @@ impl std::fmt::Debug for XPointerGrabSignal {
 
 #[derive(Clone, Debug, Default)]
 pub struct XInputAuthorityState {
+    /// Advanced with every security epoch; an armed drag is bound to one.
+    security_epoch: u64,
     pointer_grab_signal: Option<XPointerGrabSignal>,
     namespaces: BTreeMap<NamespaceId, XNamespaceInputAuthority>,
     xi_selections: BTreeMap<(NamespaceId, u64, XResourceId, u16), Vec<u32>>,
@@ -268,6 +282,61 @@ impl XInputAuthorityState {
         }
     }
 
+    /// A routed button: always held state, and a gesture only when the
+    /// press is physical, for the surface owner that took it.
+    pub(crate) fn observe_routed_button(
+        &mut self,
+        namespace: NamespaceId,
+        physical: u8,
+        pressed: bool,
+        gesture_client: Option<u64>,
+    ) {
+        self.observe_physical_button(namespace, physical, pressed);
+        if let Some(client) = gesture_client {
+            self.observe_gesture_button(namespace, client, physical, pressed);
+        }
+    }
+
+    fn observe_gesture_button(
+        &mut self,
+        namespace: NamespaceId,
+        client: u64,
+        physical: u8,
+        pressed: bool,
+    ) {
+        // Only buttons 1..=16 are represented; any other press arms nothing.
+        let Some(bit) = physical
+            .checked_sub(1)
+            .and_then(|shift| 1u16.checked_shl(u32::from(shift)))
+        else {
+            return;
+        };
+        let state = self.namespaces.entry(namespace).or_default();
+        if pressed {
+            if state.gesture_buttons == 0 {
+                state.gesture_client = Some(client);
+            }
+            state.gesture_buttons |= bit;
+        } else {
+            state.gesture_buttons &= !bit;
+        }
+    }
+
+    /// The client whose surface took the held physical press, if any.
+    pub(crate) fn gesture_client(&self, namespace: NamespaceId) -> Option<u64> {
+        // Unused admission ends with the grab its press began: a later grab
+        // without a new physical press finds nothing to rearm.
+        self.namespaces
+            .get(&namespace)
+            .filter(|state| state.gesture_buttons != 0)
+            .and_then(|state| state.gesture_client)
+            .filter(|client| {
+                self.namespaces[&namespace]
+                    .pointer
+                    .is_some_and(|grab| grab.owner == *client)
+            })
+    }
+
     pub fn held_physical_buttons(&self, namespace: NamespaceId) -> u16 {
         self.namespaces
             .get(&namespace)
@@ -303,6 +372,7 @@ impl XInputAuthorityState {
             state.pointer_passive_detail = None;
             state.freeze.pointer = None;
             state.pointer_activation = PointerActivationState::Absent;
+            state.end_gesture();
         }
     }
 
@@ -507,7 +577,9 @@ impl XInputAuthorityState {
     /// or frozen delivery is allowed to cross the transition.
     pub fn advance_security_epoch(&mut self) {
         self.pointer_grab_changed();
+        self.security_epoch = self.security_epoch.wrapping_add(1);
         for state in self.namespaces.values_mut() {
+            state.end_gesture();
             state.pointer_activation = PointerActivationState::Changing;
             state.keyboard_activation = KeyboardActivationState::Changing;
             state.query = XPointerQueryState::default();
@@ -519,6 +591,10 @@ impl XInputAuthorityState {
             state.pointer_activation = PointerActivationState::Absent;
             state.keyboard_activation = KeyboardActivationState::Absent;
         }
+    }
+
+    pub(crate) fn security_epoch(&self) -> u64 {
+        self.security_epoch
     }
 
     pub fn server_owner(&self, namespace: NamespaceId) -> Option<u64> {
@@ -721,6 +797,7 @@ impl XInputAuthorityState {
             state.pointer_passive_detail = None;
             state.freeze.pointer = None;
             state.pointer_activation = PointerActivationState::Absent;
+            state.end_gesture();
             return ended;
         }
         None
@@ -762,7 +839,11 @@ impl XInputAuthorityState {
                         .store(true, std::sync::atomic::Ordering::Release);
                 }
             }
+            if state.gesture_client == Some(owner) {
+                state.end_gesture();
+            }
             if state.pointer.is_some_and(|grab| grab.owner == owner) {
+                state.end_gesture();
                 state.pointer_activation = PointerActivationState::Changing;
                 state.pointer = None;
                 state.pointer_implicit = false;
