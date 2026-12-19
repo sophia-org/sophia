@@ -76,6 +76,7 @@ fn plan() -> HeadCompositionPlan {
             width: 1_920,
             height: 1_080,
         },
+        target_scale: 1,
         target_transform: OutputTransform::Normal,
         mapping: OutputHeadMapping::Fit,
         transform: HeadLogicalTransform {

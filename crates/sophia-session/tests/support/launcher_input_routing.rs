@@ -8,12 +8,32 @@ fn route_overlay_input(
     keyboard: &mut LauncherKeyboard,
     pointer: &mut SessionPointerPlacement,
 ) -> PhysicalInputRouteReport {
+    let (report, targets) = route_focused_overlay(
+        events,
+        capture,
+        keyboard,
+        pointer,
+        &InputFocusState::new(),
+        &[],
+    );
+    assert!(targets.is_empty());
+    report
+}
+
+pub(in crate::live_session) fn route_focused_overlay(
+    events: Vec<InputEventPacket>,
+    capture: &mut LauncherCapture,
+    keyboard: &mut LauncherKeyboard,
+    pointer: &mut SessionPointerPlacement,
+    focus: &InputFocusState,
+    committed: &[CommittedSurfaceState],
+) -> (PhysicalInputRouteReport, Vec<(SurfaceId, InputEventKind)>) {
     let (sender, receiver) = sync_channel(8);
     let (mut repeat, keymap) = test_key_repeat_parts();
     let report = route_input_events_with_launcher(
         events,
-        &InputFocusState::new(),
-        &[],
+        focus,
+        committed,
         &[],
         &Default::default(),
         &Default::default(),
@@ -57,8 +77,13 @@ fn route_overlay_input(
         None,
     )
     .unwrap();
-    assert_eq!(receiver.try_iter().count(), 0);
-    report
+    (
+        report,
+        receiver
+            .try_iter()
+            .map(|event| (event.request.target_surface, event.request.kind))
+            .collect(),
+    )
 }
 
 #[test]
@@ -267,22 +292,19 @@ fn native_capture_uses_real_text_composition_and_retains_modal_pointer_accountin
     let mut pointer = SessionPointerPlacement::default();
     let report = route_overlay_input(events, &mut capture, &mut keyboard, &mut pointer);
     assert_eq!(pointer.position(), Some(Point { x: 10.0, y: 20.0 }));
-    assert_eq!(report.launcher_events.len(), 3);
-    for (record, (kind, text)) in report.launcher_events.iter().zip([
-        (NativeLauncherInputKind::Text, "a"),
-        (NativeLauncherInputKind::Accept, ""),
-        (NativeLauncherInputKind::Next, ""),
-    ]) {
-        assert_eq!(
-            record.input,
-            LauncherInput::Native {
-                binding,
-                command: NativeLauncherCommand::Input {
-                    kind,
-                    text: text.into()
-                }
-            }
-        );
+    let input = |kind, text: &str| NativeLauncherCommand::Input {
+        kind,
+        text: text.into(),
+    };
+    let expected = [
+        input(NativeLauncherInputKind::Text, "a"),
+        input(NativeLauncherInputKind::Accept, ""),
+        NativeLauncherCommand::Dismiss,
+        input(NativeLauncherInputKind::Next, ""),
+    ];
+    assert_eq!(report.launcher_events.len(), expected.len());
+    for (record, command) in report.launcher_events.iter().zip(expected) {
+        assert_eq!(record.input, LauncherInput::Native { binding, command });
     }
     assert_eq!(report.pointer_events, 4);
     assert_eq!(report.pointer_buttons_observed, 2);

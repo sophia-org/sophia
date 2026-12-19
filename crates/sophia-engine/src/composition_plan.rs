@@ -248,6 +248,8 @@ pub struct HeadCompositionPlan {
     pub head: RenderHeadId,
     pub target_generation: u64,
     pub native_size: Size,
+    /// Part of the presentation owner's output identity, even for pixel-space damage.
+    pub target_scale: u32,
     pub target_transform: OutputTransform,
     pub mapping: OutputHeadMapping,
     pub transform: HeadLogicalTransform,
@@ -707,6 +709,7 @@ pub fn build_head_composition_plan(
         head: target.head,
         target_generation: target.target_generation,
         native_size: target.native_size,
+        target_scale: target.scale,
         target_transform: target.transform,
         mapping: target.mapping,
         transform,
@@ -731,7 +734,7 @@ pub fn head_output_damage_snapshot(plan: &HeadCompositionPlan) -> OutputFrameDam
     let output = HeadlessOutput {
         id: plan.output,
         size: plan.native_size,
-        scale: 1,
+        scale: plan.target_scale,
     };
     let mut surfaces = Vec::with_capacity(plan.layers.len());
     let mut display_list = CompositorDisplayList::empty(plan.output);

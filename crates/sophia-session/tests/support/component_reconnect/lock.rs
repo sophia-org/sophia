@@ -1,7 +1,7 @@
 use super::*;
 use crate::live_session::LiveIndicatorAdmission;
 
-fn lock_cover() -> sophia_engine::SessionLockCover {
+pub(super) fn lock_cover() -> sophia_engine::SessionLockCover {
     sophia_engine::SessionLockCover::fill(
         sophia_engine::SessionLockEpoch::from_raw(1).unwrap(),
         sophia_engine::CompositorRgb8 {

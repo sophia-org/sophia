@@ -29,6 +29,15 @@ impl SessionContentFixture {
         &mut self.runtime
     }
 
+    /// Supply the committed viewports before submitting the first frame.
+    pub fn with_viewports(mut self, viewports: &[(OutputId, sophia_protocol::Rect)]) -> Self {
+        self.runtime
+            .outputs
+            .replace_logical_viewports(viewports)
+            .unwrap();
+        self
+    }
+
     pub fn admit(
         &mut self,
         frame: LiveShellContentFrame,

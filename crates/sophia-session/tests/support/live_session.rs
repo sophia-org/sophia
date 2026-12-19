@@ -1434,7 +1434,7 @@ fn a_cause_naming_a_withdrawn_surface_is_not_submitted() {
 mod application_lease_routing;
 
 #[path = "launcher_input_routing.rs"]
-mod launcher_input_routing;
+pub(super) mod launcher_input_routing;
 
 #[path = "window_allocation.rs"]
 mod window_allocation;

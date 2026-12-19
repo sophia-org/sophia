@@ -35,18 +35,24 @@ impl LauncherCapture {
         let Some(binding) = self.native else {
             return Ok((false, None));
         };
-        if let InputEventKind::PointerButton { button, pressed } = event.kind {
+        let command = if let InputEventKind::PointerButton { button, pressed } = event.kind {
             let key = (event.seat, event.device, true, button);
             if pressed {
                 if self.swallowed.len() >= 1024 && !self.swallowed.contains(&key) {
                     return Err("native launcher capture capacity exhausted");
                 }
-                self.swallowed.insert(key);
+                // An unlocated press cannot establish that it missed the launcher.
+                (self.swallowed.insert(key)
+                    && button == crate::CHROME_PRIMARY_BUTTON
+                    && event
+                        .global_position
+                        .is_some_and(|p| p.x.is_finite() && p.y.is_finite()))
+                .then_some(NativeLauncherCommand::Dismiss)
             } else {
                 self.swallowed.remove(&key);
+                None
             }
-        }
-        let command = if let InputEventKind::PointerAxis { vertical_v120, .. } = event.kind {
+        } else if let InputEventKind::PointerAxis { vertical_v120, .. } = event.kind {
             self.wheel = self.wheel.saturating_add(vertical_v120);
             let kind = if self.wheel >= 120 {
                 Some(Kind::Next)

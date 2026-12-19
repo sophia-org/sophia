@@ -181,6 +181,49 @@ fn expired_permit_retires_only_its_grant_while_another_output_awaits_completion(
 }
 
 #[test]
+fn component_root_includes_heads_above_and_left_of_zero() {
+    use crate::live_session::wm_root_bounds;
+    let left = Rect {
+        x: -64,
+        y: -8,
+        width: 64,
+        height: 32,
+    };
+    let right = Rect {
+        x: 0,
+        y: 0,
+        width: 32,
+        height: 16,
+    };
+    let bounds = [(output().id, left), (OutputId::from_raw(2), right)];
+    let root = wm_root_bounds(&bounds).unwrap();
+    assert_eq!(root, Rect { width: 96, ..left });
+    let band = sophia_engine::shell_reservation_band(
+        ShellV1WorkAreaReservation {
+            edge: ShellV1ReservationEdge::Top,
+            thickness_px: 2,
+        },
+        root,
+        left,
+    )
+    .unwrap();
+    assert_eq!((band.span.start, band.span.end, band.depth), (-64, 0, 2));
+    assert_eq!(
+        wm_root_bounds(&[
+            (
+                output().id,
+                Rect {
+                    x: i32::MIN,
+                    ..left
+                }
+            ),
+            bounds[1]
+        ]),
+        None
+    );
+}
+
+#[test]
 fn replacement_preserves_each_output_until_its_own_presentation() {
     let mut h = Harness::new();
     let heads = panel_heads();

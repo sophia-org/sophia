@@ -136,6 +136,7 @@ fn plan(lease: &sophia_runtime::ContentResourceLease, provisional: bool) -> Head
         head: RenderHeadId::from_raw(1),
         target_generation: 1,
         native_size: VIEW,
+        target_scale: 1,
         target_transform: OutputTransform::Normal,
         mapping: OutputHeadMapping::Fit,
         transform: HeadLogicalTransform {

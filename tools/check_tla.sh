@@ -54,7 +54,8 @@ for model in RetainedCompositionAdmission NativeSessionLifecycle TabDescriptorPr
 done
 
 for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReusesEpoch \
-    ShellComponentAdmissionConflict ShellComponentAdmissionStaleFocus ShellComponentAdmissionEarlyRelease; do
+    ShellComponentAdmissionConflict ShellComponentAdmissionStaleFocus ShellComponentAdmissionEarlyRelease \
+    ShellComponentAdmissionLostRelease; do
     case "$control" in
         ShellGpuLaunchAdmission*) model=ShellGpuLaunchAdmission ;;
         ShellComponentAdmission*) model=ShellComponentAdmission ;;
@@ -74,6 +75,7 @@ for control in ShellGpuLaunchAdmissionKeepsLostGrant ShellGpuLaunchAdmissionReus
         ShellComponentAdmissionConflict) invariant=ConflictsRefuseAll ;;
         ShellComponentAdmissionStaleFocus) invariant=FocusIsCurrent ;;
         ShellComponentAdmissionEarlyRelease) invariant=ExactCustody ;;
+        ShellComponentAdmissionLostRelease) invariant=DismissalOwnsRelease ;;
     esac
     grep -Eq "Invariant $invariant is violated(\.| by the initial state:)" "$log" || { cat "$log"; exit 1; }
 done

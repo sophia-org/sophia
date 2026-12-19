@@ -31,7 +31,12 @@ pub(in crate::live_session) fn prepare_on(
     let bounds = crate::live_session::wm_output_bounds(outputs);
     let root = crate::live_session::wm_root_bounds(&bounds).unwrap();
     let bands = candidate_bands(&bundle, &allocations, &bounds, root).unwrap();
-    fixture.admit(frame, LiveShellContentLayer::Shell).unwrap();
+    let layer = if transport.supports_native_launcher() {
+        LiveShellContentLayer::Launcher
+    } else {
+        LiveShellContentLayer::Shell
+    };
+    fixture.admit(frame, layer).unwrap();
     let grant = transport.content_grant().unwrap();
     transport
         .content_prepared(

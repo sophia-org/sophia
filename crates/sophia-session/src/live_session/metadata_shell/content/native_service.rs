@@ -9,6 +9,9 @@ mod allocation;
 mod closing;
 #[path = "native_service/input.rs"]
 mod input;
+#[cfg(all(test, unix))]
+#[path = "../../../../tests/support/component_reconnect/launcher_submission.rs"]
+mod launcher_submission;
 #[path = "native_service/opening.rs"]
 mod opening;
 

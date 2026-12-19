@@ -91,25 +91,23 @@ pub(super) fn wm_output_bounds(
 /// when the bounds do not describe a usable root, which the callers report
 /// rather than reserving against a rectangle they invented.
 pub(super) fn wm_root_bounds(bounds: &[(sophia_protocol::OutputId, Rect)]) -> Option<Rect> {
-    bounds
-        .iter()
-        .try_fold(
-            Rect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            },
-            |root, (_, bounds)| {
-                Some(Rect {
-                    x: 0,
-                    y: 0,
-                    width: root.width.max(bounds.x.checked_add(bounds.width)?),
-                    height: root.height.max(bounds.y.checked_add(bounds.height)?),
-                })
-            },
-        )
-        .filter(|root| !root.is_empty())
+    let (mut x, mut y, mut right, mut bottom) = (0, 0, 0, 0);
+    for (_, output) in bounds {
+        if output.is_empty() {
+            return None;
+        }
+        x = x.min(output.x);
+        y = y.min(output.y);
+        right = right.max(output.x.checked_add(output.width)?);
+        bottom = bottom.max(output.y.checked_add(output.height)?);
+    }
+    let root = Rect {
+        x,
+        y,
+        width: right.checked_sub(x)?,
+        height: bottom.checked_sub(y)?,
+    };
+    (!root.is_empty()).then_some(root)
 }
 
 /// Native output authority state retained from read-only startup validation.

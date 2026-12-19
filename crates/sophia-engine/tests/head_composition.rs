@@ -143,6 +143,24 @@ fn target(head: u64, width: i32, height: i32, mapping: OutputHeadMapping) -> Hea
 }
 
 #[test]
+fn native_damage_keeps_each_mirror_heads_own_scale() {
+    let head = target(1, 1920, 1080, OutputHeadMapping::Fit);
+    let scaled = HeadRenderTarget {
+        head: RenderHeadId::from_raw(2),
+        scale: 2,
+        ..head
+    };
+    let plans = build_output_head_plans(&scene(), &[head, scaled]).unwrap();
+    for (plan, target) in plans.iter().zip([head, scaled]) {
+        let output = head_output_damage_snapshot(plan).output;
+        assert_eq!(
+            (output.size, output.scale),
+            (target.native_size, target.scale)
+        );
+    }
+}
+
+#[test]
 fn unequal_mirror_heads_select_native_density_variants_from_one_scene() {
     let snapshot = scene();
     let plans = build_output_head_plans(

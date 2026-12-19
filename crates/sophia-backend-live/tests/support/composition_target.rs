@@ -42,7 +42,7 @@ impl Target {
                             head: RenderHeadId::from_raw(output.id.raw()),
                             target_generation: 1,
                             native_size: output.size,
-                            scale: 1,
+                            scale: output.scale,
                             refresh_millihz: 60_000,
                             transform: OutputTransform::Normal,
                             mapping: OutputHeadMapping::Fit,

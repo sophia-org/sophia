@@ -27,6 +27,8 @@ mod budget;
 #[cfg(feature = "experimental-native-frame-transaction")]
 #[path = "component_reconnect/bundled_probe.rs"]
 mod bundled_probe;
+#[path = "component_reconnect/coordination.rs"]
+mod coordination;
 #[path = "component_reconnect/gpu.rs"]
 mod gpu;
 #[path = "component_reconnect/lock.rs"]

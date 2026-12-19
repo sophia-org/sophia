@@ -133,6 +133,69 @@ fn replacement_and_revocation_preserve_consumed_sequences() {
         (false, None)
     );
 }
+
+#[test]
+fn outside_press_dismisses_the_presented_launcher_and_owns_the_release() {
+    let mut capture = LauncherCapture::default();
+    capture.present_native(Some(binding()));
+    let mut click = event(InputEventKind::PointerButton {
+        button: 272,
+        pressed: true,
+    });
+    click.global_position = Some(Point {
+        x: f64::NAN,
+        y: 0.0,
+    });
+    assert_eq!(
+        capture.route_native_pointer_fallback(&click).unwrap(),
+        (true, None)
+    );
+    click.kind = InputEventKind::PointerButton {
+        button: 272,
+        pressed: false,
+    };
+    assert_eq!(
+        capture.route_native_pointer_fallback(&click).unwrap(),
+        (true, None)
+    );
+    click.kind = InputEventKind::PointerButton {
+        button: 272,
+        pressed: true,
+    };
+    click.global_position = Some(Point { x: -4.0, y: 9.0 });
+    let (consumed, command) = capture.route_native_pointer_fallback(&click).unwrap();
+    assert!(consumed);
+    assert_eq!(
+        command
+            .expect("outside press must close the launcher")
+            .input,
+        LauncherInput::Native {
+            binding: binding(),
+            command: NativeLauncherCommand::Dismiss,
+        }
+    );
+    assert_eq!(
+        capture.route_native_pointer_fallback(&click).unwrap(),
+        (true, None)
+    );
+    capture.present_native(None);
+    let mut next = binding();
+    next.grant.content_grant_epoch += 1;
+    capture.present_native(Some(next));
+    click.kind = InputEventKind::PointerButton {
+        button: 272,
+        pressed: false,
+    };
+    assert_eq!(
+        capture.route(&click, None, None, false, false),
+        (true, None)
+    );
+    assert_eq!(
+        capture.route(&click, None, None, false, false),
+        (false, None)
+    );
+}
+
 #[test]
 fn pointer_targets_precede_modal_fallback_and_wheel_does_not_cross_focus() {
     let mut capture = LauncherCapture::default();
