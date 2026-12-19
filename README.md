@@ -116,7 +116,9 @@ X11 applications                   Native applications
 
 The two branches use separate roles on the shared 9P core. A native recipient can read a granted object in its own file tree. Revocation stops further reads, even through an open file. File descriptors travel on a separate channel. The window manager never sees the payload.
 
-**Today** the X clipboard and screen capture use 9P over sockets. Negotiated local rings for portals are under test. Changing the transport leaves permissions intact. The [portal plan](docs/notes/plans/queue-16-portals-and-confined-applications.md#t046) covers larger transfers, drag-and-drop, file and URI handoff, trusted prompts and notifications. The general native application frontend is still planned.
+**Today** the X clipboard and screen capture use 9P over sockets. In a software guest, two independent X clients also [copied a drop across namespaces](docs/namespaces-and-portals.md#cross-namespace-xdnd-copy). The source explicitly addressed a proxy. Ordinary toolkits still need a way to continue the drag when the pointer leaves the source's input scope.
+
+Negotiated local rings for portals are under test. Changing the transport leaves permissions intact. The [portal plan](docs/notes/plans/queue-16-portals-and-confined-applications.md#t046) covers larger transfers, file and URI handoff, trusted prompts and notifications. The general native application frontend is still planned.
 
 ### Geometry and pixels together
 

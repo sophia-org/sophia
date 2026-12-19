@@ -156,18 +156,22 @@ Clipboard, drag-and-drop, file handoff, screen capture, screen recording, URI
 open and notification share the request/grant lifecycle and custody rules.
 Family handlers own semantic validation and supported execution forms.
 
-Session has two live paths.
+Session has three delivery paths.
 
 * The [X clipboard](namespaces-and-portals.md#x11-clipboard-and-primary-reference-flow)
   handles `TARGETS` and up to 64 KiB of text or binary data by default.
   With `--clipboard-v2`, both X adapters can negotiate up to 1 MiB.
   Either end can use `INCR`.
+* [Xdnd copy](namespaces-and-portals.md#cross-namespace-xdnd-copy)
+  uses the same 9P coordinator. An explicit rule allows one direction.
+  Each `DragAndDrop` grant covers one drop of up to 64 KiB.
+  The receiving client selects one type from the ordered offer.
 * An [approved observer](portal-client-files.md#output-capture-bindings)
   can request a completed output image. The coordinator validates a
   64-byte description. The recipient reads the separately retained RGBA
   frame under the same grant, up to 64 MiB.
 
-Drag-and-drop, file handoff, URI opening and notifications have request
+File handoff, URI opening and notifications have request
 and decision logic. They still need live delivery and provider tests,
 including trusted prompt attribution. Unsupported operations fail closed.
 Screen recording and descriptor handoff also need their own delivery

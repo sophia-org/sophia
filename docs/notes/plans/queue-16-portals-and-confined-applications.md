@@ -320,6 +320,13 @@ negotiated type. Recheck on drop and delivery. Exercise a change of
 target during drag, cancellation and a non-first offer. Refuse move
 and link. A foreign window or arbitrary ClientMessage grants no access.
 
+The [independent clients](../investigations/r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md)
+copied the fourth offered type through Session and the 9P owner.
+The [wire tests](../investigations/r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md#one-conversion)
+cover cancellation, pressure, ownership changes and refusal. Keep the
+64 KiB limit even when clipboard v2 is enabled. Ordinary toolkit drags
+still need a way to continue after Session ends the source input lease.
+
 ### t362
 
 Exercise file open and save with explicit source and destination grants.

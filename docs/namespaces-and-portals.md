@@ -797,6 +797,11 @@ shared-to-B does not allow A-to-B. There is no per-paste prompt. The
 [portal files contract](sophia-portal-files.md) records the private transport,
 execution fence and remaining installation/physical-acceptance boundary.
 
+`--xdnd-rule=shared:confined-7` permits an [Xdnd copy](#cross-namespace-xdnd-copy)
+from shared to group 7. Drag and clipboard rules have separate limits
+of sixteen pairs each. Neither permission implies the other. Without
+any drag rule, Session leaves Xdnd entirely within each namespace.
+
 In normal sessions, `--confined-application=APP_ID:GROUP_ID` maps a registered
 application to a configured group. The application must also appear in the
 selected catalog. Catalog launches, shortcuts and secondary startup launches
@@ -927,6 +932,53 @@ Unknown states fail closed.
 The policy provider receives only sanitized request facts. A deterministic
 headless provider supplies allow/deny decisions for tests. A later prompt UI is
 an interchangeable policy provider, not authority or Engine logic.
+
+## Cross-namespace Xdnd copy
+
+The source must own `XdndSelection`, hold a physical button press on
+its own surface and own the associated pointer grab when it sends
+`XdndEnter`. A synthetic press cannot start a drag. The source addresses
+a proxy on its own root. An existing root drop site takes precedence.
+The target sees a different local proxy as the source. Neither side
+learns a foreign XID.
+
+Session reports only the surface under the current physical pointer.
+The root coordinates in `XdndPosition` must match that point. During a
+grab, lock, input quarantine or compositor capture, the hit is unavailable.
+The X authority checks the mapped target and its Xdnd properties,
+the directional rule and the current input and lock epochs.
+Changing targets sends `XdndLeave` and requires a new acceptance.
+The source gets a status without a target rectangle.
+
+The source can list up to 256 atoms. X keeps the supported MIME types
+in order, removes duplicates and excludes URI lists and special file
+types. More than sixteen usable types invalidates the entire offer.
+The current target must answer the last forwarded position with
+`XdndStatus` accepting copy. A drop permits one conversion by that
+client into its own window, choosing any offered type. When two drops
+or a local selection could match, the drop timestamp disambiguates them.
+Move and link are refused.
+
+The [portal service](portal-authority.md#what-session-can-deliver)
+binds a revision 1 `DragAndDrop` grant to the source generation,
+destination and selected type. Its 64 KiB limit holds even with
+`--clipboard-v2`. The authority checks the presented target again
+at drop and delivery. A success in `XdndFinished` requires that the
+recipient property was written. The frontend bounds concurrent drags
+at sixteen and expires idle state after 30 seconds. A transfer has
+its own shorter deadline.
+
+A rejected conversion spends the permit once the recipient and drop
+are unambiguous. It cannot retry with a different window or type.
+A late position cannot extend the drop's lifetime. Reclaiming the
+source root or changing the target proxy stops a pending delivery.
+
+The [wire tests](../crates/sophia-x-authority/tests/x11_wire/xdnd_copy.rs)
+and software guests use clients that send explicit messages to the
+proxy. The source loses its input lease on leaving its scope. Ordinary
+toolkits that rely on motion and release events outside that scope
+still need a way to continue the drag. Session never forwards that
+input to the old owner just because it owns the selection.
 
 ## X11 Clipboard And PRIMARY Reference Flow
 

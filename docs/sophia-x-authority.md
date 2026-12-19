@@ -695,7 +695,13 @@ explicit and evidence-driven:
   lower the threshold to exercise chunk delivery and revocation.
   The [revision 2 tests](../crates/sophia-x-authority/tests/x11_wire/clipboard_stream.rs)
   use the ordinary threshold. With `--clipboard-v2`, both X adapters
-  can negotiate a 1 MiB paste. Full Xdnd execution remains open.
+  can negotiate a 1 MiB paste.
+- [Xdnd copy across namespaces](namespaces-and-portals.md#cross-namespace-xdnd-copy)
+  requires a separate directional rule. The authority relays explicit
+  drag messages through scoped proxies and uses a revision 1 portal
+  transfer for the selected type. Independent clients exercised the
+  full route in a software guest. Ordinary toolkit drags across the
+  input boundary and file or URI handoff remain open.
 - Render is advertised at 0.10; the requests within it that are not
   implemented are declined by name, as the compatibility matrix lists. Sync
   advertises 3.1 with its own error base (188: Counter, Alarm, Fence; t357)

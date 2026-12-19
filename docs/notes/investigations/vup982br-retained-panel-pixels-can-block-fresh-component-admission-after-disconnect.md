@@ -21,6 +21,10 @@ new candidates off heads awaiting a rescan. All 259 receipts matched
 in three revision 10 guests. Keep the [physical check](746b2np8-contained-gpu-proof-separates-observed-device-exclusion-from-native-retirement.md#hotplug-package-december-18)
 separate from the [transition tests](#acceptance-review-december-18).
 
+The [runtime deadline check](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md#shutdown-while-both-clients-are-still-mapped)
+also covers WM replies and native retirement with two mapped clients.
+Two further guests held a key through shutdown and observed its release.
+
 The [t262 proposal](../decisions/zfy6k1ex-reject-a-late-shell-candidate-that-names-its-expired-permit.md)
 leaves current revisions unchanged. The [pending limit repair](#pending-slot-ownership-december-18)
 prevents two grants claiming the last slot. The transport now
