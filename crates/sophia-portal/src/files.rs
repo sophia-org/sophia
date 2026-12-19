@@ -107,6 +107,7 @@ pub struct PortalRequesterAdmission {
 /// executes it. The recipient must recheck its own source/recipient identity
 /// and report the actual outcome through `settle_execution` exactly once.
 pub struct PortalFileExecution {
+    pub payload_limit: u64,
     /// The selected type is in the request. The full offer stays with its owner.
     pub offered_types: Option<std::sync::Arc<[String]>>,
     pub request: PortalRequest,

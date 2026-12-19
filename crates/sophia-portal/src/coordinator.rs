@@ -8,7 +8,8 @@ use crate::{
 };
 use sophia_protocol::{
     NamespaceContext, NamespaceId, PortalBrokerResponseDecision, PortalGrant, PortalGrantState,
-    PortalRequest, PortalTransfer, PortalTransferId, portal_files::PortalFileLimits,
+    PortalRequest, PortalTransfer, PortalTransferId, PortalTransferKind,
+    portal_files::{PortalFileLimits, PortalFileRevision},
 };
 use std::{
     sync::{
@@ -49,6 +50,10 @@ pub enum PortalTransferFailure {
 
 /// Collection may wait off the Session owner thread, bounded by `wait`.
 pub trait PortalSource: Send + Sync {
+    /// Registration ceiling. The owner selects the limit for each conversion.
+    fn clipboard_payload_limit(&self) -> u64 {
+        PortalFileRevision::V1.payload_limit()
+    }
     /// Serialize source replacement with a retained recipient read. Sources
     /// protected entirely by the common execution fence may use this default;
     /// independently replaceable outputs must hold their own generation guard.
@@ -86,6 +91,10 @@ pub trait PortalSource: Send + Sync {
 }
 
 pub trait PortalRecipient: Send + Sync {
+    /// Registration ceiling. The owner selects the limit for each conversion.
+    fn clipboard_payload_limit(&self) -> u64 {
+        PortalFileRevision::V1.payload_limit()
+    }
     /// Must revalidate retained protocol identity and never wait for network
     /// progress. The common owner holds the security fence around this effect.
     fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool;
@@ -98,6 +107,7 @@ pub trait PortalRecipient: Send + Sync {
 /// lease; a requester cannot turn a decoded grant into retained authority.
 #[derive(Clone)]
 pub struct PortalAccessLease {
+    clipboard_payload_limit: u64,
     request: PortalRequest,
     grant: PortalGrant,
     revision: u64,
@@ -108,6 +118,9 @@ pub struct PortalAccessLease {
     accepted: Arc<AtomicBool>,
 }
 impl PortalAccessLease {
+    pub fn clipboard_payload_limit(&self) -> u64 {
+        self.clipboard_payload_limit
+    }
     /// Called only by the recipient inside the common execution fence. Do not
     /// call with_access here: acceptance is published after installation.
     pub(crate) fn capture_frame(&self) -> Option<Arc<crate::capture_frame::PortalCaptureFrame>> {
@@ -160,6 +173,7 @@ impl PortalAccessLease {
 }
 
 pub struct PortalCollection {
+    pub clipboard_payload_limit: u64,
     pub deadline: Instant,
     pub revision: u64,
     pub fence: PortalExecutionFence,
@@ -181,12 +195,16 @@ impl PortalCollection {
 }
 
 struct Authority {
+    streaming: bool,
     policy: Arc<dyn PortalPolicy>,
     source: Arc<dyn PortalSource>,
     handler: Arc<dyn PortalPayloadHandler>,
     fence: PortalExecutionFence,
 }
 impl PortalFileAuthority for Authority {
+    fn clipboard_streaming(&self) -> bool {
+        self.streaming
+    }
     fn delivery_fence(&self) -> Option<&PortalExecutionFence> {
         Some(&self.fence)
     }
@@ -248,7 +266,14 @@ impl PortalTransferCoordinator {
         fence: PortalExecutionFence,
         limits: PortalFileLimits,
     ) -> std::io::Result<Self> {
+        let streaming = u64::from(limits.max_payload_bytes)
+            == PortalFileRevision::V1.payload_limit()
+            && source
+                .clipboard_payload_limit()
+                .min(recipient.clipboard_payload_limit())
+                >= PortalFileRevision::ClipboardV2.payload_limit();
         let authority = Authority {
+            streaming,
             policy: policy.clone(),
             source: source.clone(),
             handler,
@@ -271,6 +296,7 @@ impl PortalTransferCoordinator {
             move |work| {
                 let accepted = Arc::new(AtomicBool::new(false));
                 let lease = PortalAccessLease {
+                    clipboard_payload_limit: work.payload_limit,
                     request: work.request.clone(),
                     grant: work.grant.clone(),
                     revision: work.authority_revision,
@@ -315,7 +341,18 @@ impl PortalTransferCoordinator {
                     }
                     let transfer = work.transfer.transfer;
                     let result = (|| {
+                        let revision =
+                            if streaming && work.transfer.kind == PortalTransferKind::Clipboard {
+                                PortalFileRevision::ClipboardV2
+                            } else {
+                                PortalFileRevision::V1
+                            };
                         let wait = PortalCollection {
+                            clipboard_payload_limit: if revision == PortalFileRevision::V1 {
+                                u64::from(limits.max_payload_bytes)
+                            } else {
+                                revision.payload_limit()
+                            },
                             deadline: Instant::now() + Duration::from_secs(2),
                             revision: work.revision,
                             fence: worker_fence.clone(),
@@ -337,7 +374,7 @@ impl PortalTransferCoordinator {
                             )
                             .map_err(|_| PortalTransferFailure::Transport)?;
                         let mut client = connection
-                            .into_client(wait.remaining()?)
+                            .into_revision(wait.remaining()?, revision)
                             .map_err(|_| PortalTransferFailure::Transport)?;
                         let PortalBrokerResponseDecision::Allowed(grant) = client
                             .request(request.clone())

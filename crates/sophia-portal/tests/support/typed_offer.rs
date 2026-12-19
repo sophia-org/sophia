@@ -143,3 +143,100 @@ fn exact_second_choice_survives_custody_and_failed_replacements() {
         assert_eq!(recipient.objects.read(qid, 0, 64), Err(Errno::ESTALE));
     }
 }
+
+#[test]
+fn larger_collection_requires_both_adapters_and_the_owner() {
+    const V1: u64 = 65_536;
+    const V2: u64 = 1_048_576;
+    struct Producer {
+        limit: u64,
+        observed: Mutex<Vec<u64>>,
+    }
+    impl PortalSource for Producer {
+        fn clipboard_payload_limit(&self) -> u64 {
+            self.limit
+        }
+        fn generation(&self, _: &PortalRequest) -> Option<u64> {
+            Some(9)
+        }
+        fn collect(
+            &self,
+            request: &PortalRequest,
+            _: &PortalGrant,
+            wait: &PortalCollection,
+        ) -> Result<Vec<u8>, PortalTransferFailure> {
+            wait.remaining()?;
+            self.observed
+                .lock()
+                .unwrap()
+                .push(wait.clipboard_payload_limit);
+            Ok(vec![0xff; request.transfer.byte_size as usize])
+        }
+    }
+    struct Sink {
+        limit: u64,
+        installed: Mutex<Option<(usize, u64)>>,
+    }
+    impl PortalRecipient for Sink {
+        fn clipboard_payload_limit(&self) -> u64 {
+            self.limit
+        }
+        fn execute(&self, work: &PortalFileExecution, lease: PortalAccessLease) -> bool {
+            *self.installed.lock().unwrap() =
+                Some((work.payload.len(), lease.clipboard_payload_limit()));
+            true
+        }
+        fn failed(&self, _: PortalTransferId, _: PortalTransferFailure) {}
+    }
+    for (source, target, cap, expected) in [
+        (V1, V2, V1, V1),
+        (V2, V1, V1, V1),
+        (V2, V2, 4096, 4096),
+        (V2, V2, V1, V2),
+    ] {
+        let producer = Arc::new(Producer {
+            limit: source,
+            observed: Mutex::default(),
+        });
+        let sink = Arc::new(Sink {
+            limit: target,
+            installed: Mutex::default(),
+        });
+        let mut limits = PortalFileLimits::defaults(1);
+        limits.max_payload_bytes = cap as u32;
+        let coordinator = PortalTransferCoordinator::start(
+            Arc::new(Policy {
+                source_live: AtomicBool::new(true),
+                target_live: AtomicBool::new(true),
+                allowed: AtomicBool::new(true),
+            }),
+            producer.clone(),
+            sink.clone(),
+            Arc::new(OfferedPayloadHandler {
+                kind: PortalTransferKind::Clipboard,
+                lookup: |_: &PortalRequest| {
+                    Some(Arc::<[String]>::from(["text/plain".into(), BINARY.into()]))
+                },
+            }),
+            PortalExecutionFence::default(),
+            limits,
+        )
+        .unwrap();
+        let send = |id, size| {
+            coordinator
+                .enqueue(transfer(id, PortalTransferKind::Clipboard, size))
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+        };
+        assert_eq!(send(1, expected), Ok(()));
+        assert_eq!(send(2, V2 + 1), Err(PortalTransferFailure::Denied));
+        if expected < V2 {
+            assert_eq!(send(3, V1 + 1), Err(PortalTransferFailure::Denied));
+        }
+        assert_eq!(*producer.observed.lock().unwrap(), [expected]);
+        assert_eq!(
+            *sink.installed.lock().unwrap(),
+            Some((expected as usize, expected))
+        );
+    }
+}

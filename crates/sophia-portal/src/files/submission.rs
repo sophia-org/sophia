@@ -259,6 +259,11 @@ impl<A: PortalFileAuthority> PortalFileExport<A> {
             if execute {
                 let upload = self.upload.take().unwrap();
                 self.execution = Some(PortalFileExecution {
+                    payload_limit: if revision == Some(PortalFileRevision::ClipboardV2) {
+                        PortalFileRevision::ClipboardV2.payload_limit()
+                    } else {
+                        u64::from(self.limits.max_payload_bytes)
+                    },
                     offered_types: c.terminal.get_mut(&transfer).and_then(Option::take),
                     request: self
                         .lifecycle

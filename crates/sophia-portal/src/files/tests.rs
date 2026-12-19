@@ -44,6 +44,7 @@ fn history_and_faults_do_not_prevent_parking_but_pending_custody_does() {
     let source = NamespaceId::from_raw(1);
     let target = NamespaceId::from_raw(2);
     export.execution = Some(PortalFileExecution {
+        payload_limit: PORTAL_FILE_MAX_PAYLOAD_BYTES,
         offered_types: None,
         request: PortalRequest {
             transfer: PortalTransfer {
