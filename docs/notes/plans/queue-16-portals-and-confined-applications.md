@@ -24,6 +24,10 @@ grant and recovery gates.
 
 ## t046
 
+The [software guest checks](#integrated-t046-exit) passed on December 19.
+The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+still require an identified release.
+
 On October 14, after t319 acceptance, niltempus explicitly included the
 remaining portal paths in the core architecture to finish before Engine
 optimization. This promotes the existing scope to implementation and
@@ -353,6 +357,12 @@ Bind replacement, activation and dismissal to sender and generation.
 Test hostile text, queue and rate limits, spoofed labels, expired actions
 and provider replacement. Actions never execute caller-supplied commands.
 
+The [protected notification peers](../investigations/07hdfca6-only-a-presented-action-can-settle-a-notification.md)
+replaced a notice and selected its second action in both directions
+between C and Rust. Session checked the presented target and rejected
+late and foreign acknowledgements. The backend supplied display
+completion. An installed check remains with the edge provider.
+
 ### Integrated t046 exit
 
 Require the six capability proofs above. Join X and 9P sources and
@@ -362,3 +372,8 @@ t142 and t319 evidence within its scope. Record attended checks of
 changed workflows on an identified signed release before promotion
 under t045. Named application integration stays outside Sophia.
 Screen recording remains a separate capability.
+
+The [December 19 software guest](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md)
+joined X and 9P in both directions and exercised protected providers,
+ring negotiation and revocation. It supplied the edge presentation
+and capture frames. Keep the attended check open.

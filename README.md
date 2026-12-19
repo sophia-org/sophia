@@ -118,7 +118,7 @@ The two branches use separate roles on the shared 9P core. A native recipient ca
 
 **Today** the X clipboard and screen capture use 9P over sockets. In a software guest, two independent X clients also [copied a drop across namespaces](docs/namespaces-and-portals.md#cross-namespace-xdnd-copy). The source explicitly addressed a proxy. Ordinary toolkits still need a way to continue the drag when the pointer leaves the source's input scope.
 
-Negotiated local rings for portals are under test. Changing the transport leaves permissions intact. The [portal plan](docs/notes/plans/queue-16-portals-and-confined-applications.md#t046) covers larger transfers, file and URI handoff, trusted prompts and notifications. The general native application frontend is still planned.
+Independent C and Rust clients have tested [permission prompts](docs/portal-policy-files.md), [file and URI handoff](docs/portal-handoff-files.md) and [notifications](docs/portal-notification-files.md) with Session. These trials still need checks on an installed desktop. The [portal plan](docs/notes/plans/queue-16-portals-and-confined-applications.md#t046) tracks that work and the local ring trials. The general native application frontend is still planned.
 
 ### Geometry and pixels together
 

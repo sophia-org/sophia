@@ -1,0 +1,131 @@
+---
+id: qmoovd2e
+date: 2026-12-19
+kind: investigation
+status: investigating
+tags: [investigation, portals, session, x11]
+---
+# Checking the X and 9P portal paths in a software guest
+
+## What ran
+
+A fresh QEMU guest booted Linux 6.18.65_1 under KVM. It had four
+virtual CPUs, 5,632 MiB of memory and a serial log. It had no display,
+network, host filesystem share, physical GPU or seat. The tests ran
+as an unprivileged user. The guest powered off after the last suite.
+
+The [integrated portal check](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit)
+used the production X authority, Session issuer and 9P portal owner.
+The suites used private fixtures for namespaces and policy. Each
+tested a specific route. They did not share a login or a desktop.
+Session supplied the capture images and edge presentation outcomes.
+
+The signed host is `a84b3790a89b7c322eddda4741acb94b268c6363`.
+It pins C `be4c6d4` and Rust `3e6eb9e`. The same 105 tests passed
+on three fresh boots, one before signing and two afterwards. The
+kernel, base image, overlay, three test binaries, six C peers and
+three scripts matched by SHA-256 across all three boots. The counts
+below exclude child tests that a parent launched.
+
+| Suite | Passed |
+| --- | ---: |
+| Portal files, transport and independent C requester | 27 |
+| Protected policy, handoff and notification peers | 6 |
+| Provisioned observer and portal client | 2 |
+| Authenticated recipient, clipboard and capture | 27 |
+| X11 clipboard, adapters and drag-and-drop | 43 |
+
+## What crossed the boundary
+
+* The [X and 9P adapters](../../../crates/sophia-x-authority/tests/x11_wire/portal_adapters.rs)
+  moved a registered offer from a 9P source to an X recipient. The
+  reverse direction retained a revocable 9P object from an X source.
+  The [clipboard checks](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_stream.rs)
+  exercised both selections and byte orders, the 64 KiB and 1 MiB
+  limits, the second type in an offer and retirement of unread data.
+* Eighteen [Xdnd cases](../../../crates/sophia-x-authority/tests/x11_wire/xdnd_copy.rs)
+  covered copy, cancellation, changes of owner or target, stale status
+  and pressure. Clients sent explicit messages to the proxy. The
+  [ordinary drag source](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md)
+  can still lose motion and release at the namespace boundary.
+* The [Session recipient checks](../../../crates/sophia-session/tests/support/namespace_portal_dispatch.rs)
+  exercised capture and clipboard files. Lock cut off queued and active
+  capture requests. Revoking a supplied image during a read hid the
+  partial image. A changed generation and a replacement also retired
+  old reads.
+* The [decision provider](zpi87t8y-one-provider-decision-releases-one-portal-request.md)
+  allowed one operation, denied another and disconnected with a
+  question pending. Both SDKs ran [open, save and four URI schemes](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md).
+  The tests checked the saved file and the exact value delivered to the
+  admitted handler. They launched no browser, mail client or dialler.
+* For [notifications](07hdfca6-only-a-presented-action-can-settle-a-notification.md),
+  C and Rust took turns sending and presenting. A fresh ticket replaced
+  the first notice and the sender got its second action. A late or
+  foreign receipt could not select it.
+
+## Transport evidence
+
+The [private requester](../../../crates/sophia-portal/tests/support/portal_transport.rs)
+transferred 32 and 65,536 bytes on both sockets and rings. A stalled
+switch released its reservation. When reservations ran out, the
+admitted socket remained usable and a later connection could switch.
+A legacy requester could leave the side channel unused. These checks
+establish delivery and recovery. They do not compare performance.
+
+The [independent issuer checks](../../../crates/sophia-session/tests/support/independent_observer.rs)
+exercised the ring trial. The C peer reported ring selection for both
+inspection and the portal client. The Rust peer kept a watch pending
+while reading a supplied frame. Revocation ended both pending reads.
+Swapping offers between two connections under the same grant failed.
+
+The prompt, file handoff and notification trials used dedicated socket
+connections. Open and save also required an independently authenticated
+descriptor channel. All these runs leave the
+[transport defaults](../../portal-authority.md#private-requester-transport-trial-december-18)
+unchanged.
+
+## Compatibility and retained evidence
+
+On the host, the same Session and portal test binaries also ran
+clients rebuilt from the previous signed pins in `16ccdd9a2`.
+C `9147560` and Rust `a8138ff` each passed three requester tests
+and 25 observer and recipient tests. The previous C policy and
+handoff peers passed two further tests. Both SDKs selected rings
+for the enabled inspection and portal roles. These 58 checks cover
+clients that predate the new notification files.
+
+Logs and checksums are under `~/.local/state/t331/t046-ckitJNaY/`.
+The complete runs are in `guest/05.log` through `guest/07.log`, with
+matching `.sha256` and `.exit` files. The log for the previous clients
+is `prior-pins-1.log`.
+
+The first two boots lacked compiler headers for the protected C
+bootstrap. Adding the compiler's versioned include path and using
+the bootstrap's optimization flags for header discovery fixed the
+guest image. Neither client changed. The checks retain the kernel,
+image and executable hashes, the guest scripts and the serial logs.
+
+## Limits of this evidence
+
+The [installed clipboard](../milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md)
+and [mirrored capture](hok3zvgt-deliver-the-admitted-observer-output-status-and-capture-path.md)
+checks still apply to the paths they exercised. The guest did not
+test a physical gesture, attribution on screen or a user-selected
+file.
+
+## Attended checks before daily use
+
+Record the signed release ID, provider revisions and session ID for
+each check. Use test content. Preserve the outcomes without copying
+clipboard text, paths or messages into the record.
+
+The two edge trials require separate configurations. Both need an
+independent edge with a presented action target.
+
+| Workflow | Evidence still needed |
+| --- | --- |
+| [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction. Allow one paste, deny the next and lock during a pending request. Verify that unrelated work continues. |
+| [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
+| [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
+| [Clipboard](../plans/queue-16-portals-and-confined-applications.md#t359) | Check both selections with a second type, a transfer over the negotiated limit and preservation of the previous value on failure. |
+| [Drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md) | Trace the same physical gesture across the input boundary. Check the accepted copy, a cancelled drop and refusal of move and link. |

@@ -193,11 +193,22 @@ Session supports these delivery paths.
   object or a handler. The recipient can choose an offered type.
   Files use an independently verified descriptor channel. Descriptors
   never travel on the 9P stream.
+* The [notification trial](portal-notification-files.md) admits a sender
+  and a presenter on separate 9P connections. Session attributes the
+  notice to its sender's namespace. An action takes effect only after
+  the edge acknowledges a click on the same presented target in time.
+  The sender receives an action index or a terminal status. No label
+  can run a command or answer a policy question.
 
-Notification delivery and screen recording still need their own paths.
+Screen recording still needs its own path.
 Approving a clipboard request grants no other rights.
 
 ## Evidence and limits
+
+The [December 19 software guest](notes/investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md)
+tested X to 9P and 9P to X, independent C and Rust providers, socket
+delivery and the ring trial. The guest supplied display completion and
+the capture images. The new provider workflows await an installed run.
 
 The [installed clipboard check](notes/milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md)
 passed for confined Firefox to shared Kitty using both `CLIPBOARD` and

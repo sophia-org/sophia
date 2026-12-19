@@ -962,6 +962,28 @@ for its admitted scheme as data. No URI or label runs a command.
 The [protected peer checks](notes/investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md)
 use explicit direction grants and private fixtures.
 
+## Notification trial
+
+The trial is off by default. For example,
+`--notification-rule=sender:presenter@registered:policy` allows the
+registered issuer `policy` to provision two independent observer
+recipes, `sender` and `presenter`. The issuer must be allowed to issue
+both recipes and to keep at least two grants live. This rule grants
+notification rights only in the named direction. It leaves ordinary
+observer connections unchanged.
+
+Select a dedicated edge component. It needs a presented action target
+before either grant can be issued. A session can have one notification
+rule. It cannot combine that rule with `--clipboard-prompt`.
+
+The sender writes to `notify-v1`. The presenter reads `notices-v1`
+and draws the sender's namespace number separately from the untrusted
+text. Session checks the current target and the exact action receipt.
+A replacement takes a new ticket, even when the text stays the same.
+Losing the edge or locking the session invalidates both grants.
+See the [file contract](portal-notification-files.md) for limits and
+the [independent clients](notes/investigations/07hdfca6-only-a-presented-action-can-settle-a-notification.md) for the checks.
+
 ## Cross-namespace Xdnd copy
 
 The source must own `XdndSelection`, hold a physical button press on
