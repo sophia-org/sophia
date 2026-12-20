@@ -143,6 +143,32 @@ script, input hashes and serial logs. The guest lacked the requested
 Compose locale and the launcher logged a stale connection at shutdown.
 These runs made no keyboard or launcher shutdown acceptance claim.
 
+## Repeating on the panel candidate, December 19
+
+Two fresh boots used the test binaries from `e5132c4b9`, C
+`444bdc45` and Rust `3e6eb9e`. The first 15 input hashes matched
+across boots. Each run passed 107 top-level checks. The five suites
+above now have 27, 6, 2, 27 and 45 tests respectively. Both clients
+completed open, save and all four URI handoffs. Omitting an open or
+tel result, the 45-test result or the final exit failed replay.
+
+Separate boots used the release executable, Lom and Bemenu from
+the [four-role run](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#repeating-the-four-roles-december-19).
+Two policy boots delivered conversions 1 and 3 and preserved the
+destination on 2, 4 and 5. Two expiry boots withdrew generation 2
+and returned action zero. In two loss boots both clients observed
+`ESTALE` and a replacement edge acknowledged its presentation.
+
+The initial edge fixture retired after five seconds even in the
+expiry case. The session exited cleanly despite the failed client.
+The corrected fixture retires only the first edge in the loss case.
+Replay requires the client results, the expected number of edge
+acknowledgements and both grant endings. The logs and verifiers are
+in `portal/`, `policy/` and `notice/` under
+`~/.local/state/t331/overnight-2cPxADUT/` on crunch. The failed
+fixture runs are in `notice/initial/`. The [attended checks](#attended-checks-before-daily-use)
+still need a release with those providers.
+
 ## Limits of this evidence
 
 The [installed clipboard](../milestones/5ux6kxmj-t142-confined-group-portal-acceptance-on-the-installed-v4-session.md)
