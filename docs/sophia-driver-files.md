@@ -1,0 +1,87 @@
+# Window driver files
+
+**Private trial, version 1.** This specifies the file boundary of the
+[t364 window driver](sophia-9p-authority.md#injected-input-target).
+No installed Session grants this role. Keep the driver separate from
+inspection, commands, XTEST, clipboard and capture. The grant excludes
+trusted surfaces and other namespaces. Driving a terminal or another
+application with account authority can confer that authority. Use only
+disposable, confined applications for this trial.
+
+## Connection and discovery
+
+The owner supplies one authenticated, connected [9P2000.L stream](sophia-9p-profile.md)
+for one driver, one target namespace, one seat and one grant generation.
+Use one attach with empty names and no afid. Attach arguments cannot select
+the grant. A second attach is busy. A wire reset after attach ends the grant.
+There is no listener lookup, delegation, reconnect or automatic retry.
+
+Walk `inject` from the root. List its directories with `Treaddir`. There
+are at most 1,024. Each window name is exactly 16 lowercase hexadecimal ASCII
+digits, excluding all zeroes. Treat these names as opaque. They carry no
+XID, coordinates, process ID or title. A name never refers to a replacement
+window. An unknown or out-of-scope name gives `ENOENT`. Each directory has
+one file, `input`. Open it read/write (flags 2). Directory opens use flags 0.
+Window retirement makes its old fids stale. Revocation makes every fid stale
+and cancels outstanding work. An ended stream cannot be used to recover an
+outcome.
+
+## Request
+
+One write holds one complete 16-byte record. Use offset zero. The server
+ignores offsets. Integers are little-endian. Reserved fields must be zero.
+Reject unknown kinds, invalid field combinations, short writes and tails.
+
+| Offset | Bytes | Meaning |
+| ---: | ---: | --- |
+| 0 | 2 | Total length, 16 |
+| 2 | 1 | Kind, 1 key, 2 button, 3 motion |
+| 3 | 1 | 1 press, 0 release. Zero for motion |
+| 4 | 4 | Unsigned evdev code. Key 1–767, pointer button 272–276, zero for motion |
+| 8 | 4 | Signed local x in logical pixels. Zero for key |
+| 12 | 4 | Signed local y in logical pixels. Zero for key |
+
+Positions use the window's top left as the origin. Increasing y points down.
+A drag may leave the window. The driver supplies no global position, clock,
+identity, repeat, text or event origin. The server checks eligibility at
+commit. A valid encoding alone never authorizes a transition.
+
+## Result
+
+A full `Rwrite` means accepted. The driver has one result cell across
+all its opens. Until it is free, another write returns `EAGAIN`. Read from
+the same open with count 16. A read waits for a pending decision, consumes
+a terminal result once and returns zero bytes when that open owns no
+request. A count below 16 gives `EINVAL` and consumes nothing.
+
+| Offset | Bytes | Meaning |
+| ---: | ---: | --- |
+| 0 | 8 | Nonzero unsigned sequence, increasing within this grant |
+| 8 | 4 | Outcome, 1 applied, 2 cancelled |
+| 12 | 4 | Cause, zero for applied, 1–7 for cancelled |
+
+Cancellation causes are 1 not targetable, 2 protected action, 3 epoch
+changed, 4 grant ended, 5 target retired, 6 expired, 7 delivery unavailable.
+Reject unknown values and mismatched outcomes and causes. Applied means
+the delivery owner committed the transition. Observe the application's
+response separately. Revocation can prevent even a terminal reply from
+reaching the client.
+
+A refused write has no result. A short or lost reply can leave the outcome
+unknown. Never repeat an uncertain write. Flush cancels a waiting read,
+and clunk discards its claim on the cell. Neither cancels an accepted
+transition. Follow the [delivery rules](sophia-9p-authority.md#the-terminal-outcome)
+for ordering, transport loss and guarded replies. Never log keycodes or
+positions in the journal.
+
+## Examples
+
+The four lines are a key press, a button press, a motion outside the
+window and an applied result for sequence 1.
+
+```text
+10 00 01 01 1e 00 00 00 00 00 00 00 00 00 00 00
+10 00 02 01 10 01 00 00 0c 00 00 00 22 00 00 00
+10 00 03 00 00 00 00 00 ff ff ff ff 00 00 00 00
+01 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00
+```

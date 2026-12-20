@@ -181,8 +181,9 @@ remains distinct from headless tests with simulated completion.
 
 ## Injected input (target)
 
-This section is the reviewed design for t320. The crate serves no
-injection file and Session issues no driver grant. The
+This section is the reviewed design for t320. The
+[private window driver trial](sophia-driver-files.md) fixes its first
+wire records for t364. No installed Session issues a driver grant. The
 [seam decision](notes/decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
 was accepted on 2026-12-01. The
 [synthetic input principles](notes/decisions/htm85gg0-admission-ingress-and-provenance-for-synthetic-input.md)
@@ -245,8 +246,8 @@ device, serial, time, origin or target: the file fixes the target, and the
 authority supplies the rest. Coordinates are local to the window; a driver is
 given no desktop coordinates and learns none.
 
-The injected record is the event body of the application authority's
-routed-input encoding, which is not yet designed. When it is, a key, button
+The injected record defines the event body for the application authority's
+future routed-input encoding. In that encoding a key, button
 or motion delivered to an application and the record a driver writes use the
 same kind numbers and body layout, so one description serves both. The
 routed encoding adds what delivery needs and the driver may not set. Nothing
