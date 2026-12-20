@@ -2,7 +2,7 @@
 id: 4p56e67s
 date: 2026-09-22
 kind: investigation
-status: investigating
+status: resolved
 tags: [investigation, tooling, paths]
 ---
 # The checkout rename left absolute paths that break a gate and a guard
@@ -39,29 +39,33 @@ would falsify retained evidence. `docs/research-log.md` and the 2026-08 source
 note refer to the `sophia-stack-project` GitHub organization and the
 `sophia-stack.org` domain, which the rename did not touch.
 
-## Finding and resolution
+## Resolution, December 20
 
-An absolute path to one developer's tree is not a location, it is an
-assumption about the machine. Each site should derive its path from the
-checkout, as `HERE.parents[2]` and `CARGO_MANIFEST_DIR` already do elsewhere,
-or take it from configuration. The sibling guard is the interesting case: it
-must keep refusing a checkout that is not the selected source, so it wants a
-repair that preserves the refusal rather than one that relaxes the comparison
-to make the current layout pass.
+The September sibling guard and its test moved out of Sophia in
+`be0ed2ff6`. The integration checkout now checks a clean signed Sophia
+revision before staging its exact Git tree. Product artifacts have their
+own commit and digest checks. Changing the name of a directory no longer
+selects a dependency.
 
-Not yet implemented; this note records the survey only.
+At niltempus `c6e44e56a`, the real `check_sophia_source` accepted a
+detached checkout named `replacement` at the pin `58a481ebc` and refused
+its clean parent `c3c2ae9ec` for a revision mismatch. All twelve tests in
+`dock_launcher`, `physical_inputs`, `product_artifact` and
+`session_tty3_launcher` passed offline with devices hidden. The dock fixture
+checks the profile, artifact identities and refusal paths with supplied
+session effects. No physical launcher ran.
 
-## Validation and remaining work
+The probe now finds its bundle from the script directory. The bootstrap
+instructions use the integration checkout for both Kitty commands. The
+output gate example runs from the Sophia root. The old panel document
+is gone and validation no longer uses the renamed path. The repository's
+optional cache service now links the tools of the checkout that installed
+it. The pruner protects that checkout's own target by directory identity.
 
-Open as t151 in [todo.md](../../../todo.md). The dock-mode claim above is read
-from the script, not yet reproduced by running the gate, and the exit path
-should be confirmed before the repair. A repair wants the dock gate exercised
-in both the matching and the deliberately mismatched arrangement, so the guard
-is shown still to refuse.
-
-## Connections
-
-- [X11 conformance gate](wzxlxbok-independent-x11-socket-conformance-exposes-missing-client-completions.md)
-  owns t057, where the first instance was found and repaired.
-- [t082 pinentry](iux6ctsy-pinentry-submission-stalls-before-gui-exit-and-input-recovery-remains-blocked.md)
-  owns its own probe bundle path; this survey does not claim its cause.
+A fixture under a checkout name containing a space checked the bundle,
+the service arguments, refusal on a missing keep file and a dry run with
+two protected targets and one stale disposable target. A separate install
+fixture used private service directories and stand-in privilege and service
+commands. Crunch already runs dev-hygiene. No service was installed or
+changed and no live capture ran. The logs and checks are under
+`~/.local/state/t331/t151-153-kgrQ7c8c/` on crunch.

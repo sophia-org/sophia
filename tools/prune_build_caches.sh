@@ -66,6 +66,8 @@ kept_by_list() {
     return 1
 }
 
+script=$(realpath -e "$0")
+own_target=$(realpath -m "${script%/*}/../target")
 now=$(date +%s)
 cutoff=$(( now - DAYS * 86400 ))
 total_kb=0
@@ -76,7 +78,7 @@ say "scanning:${ROOTS} (threshold: ${DAYS}d)"
 [ "$APPLY" -eq 1 ] || say "DRY RUN - nothing will be deleted; pass --apply to act"
 say ""
 
-# NUL-delimited so paths with spaces survive.
+# Read one target per line so paths with spaces survive.
 targets=$(mktemp)
 trap 'rm -f "$targets"' EXIT
 for root in $ROOTS; do
@@ -88,7 +90,7 @@ while IFS= read -r dir; do
     [ -d "$dir" ] || continue
     scanned=$(( scanned + 1 ))
 
-    if kept_by_list "$dir"; then
+    if [ "$dir" -ef "$own_target" ] || kept_by_list "$dir"; then
         say "keep (listed)  $dir"
         continue
     fi

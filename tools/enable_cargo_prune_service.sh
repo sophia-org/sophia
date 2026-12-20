@@ -44,7 +44,9 @@ fi
 command -v snooze >/dev/null 2>&1 || fail "snooze is still not on PATH after install"
 
 echo "Installing the service (sudo required)"
-sudo cp -r "$SERVICE_SRC" "$SERVICE_DST"
+sudo mkdir -p "$SERVICE_DST"
+sudo cp -r "$SERVICE_SRC/." "$SERVICE_DST/"
+sudo ln -sfnT "$ROOT_DIR/tools" "$SERVICE_DST/tools"
 sudo chmod +x "$SERVICE_DST/run" "$SERVICE_DST/log/run"
 sudo mkdir -p "$LOG_DIR"
 sudo chown "$svc_user:$svc_user" "$LOG_DIR"

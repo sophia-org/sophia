@@ -96,15 +96,18 @@ backend tick, and runtime commit counts, nonzero composed pixels, and
 
 ## Guarded Kitty-Only TTY3 Session
 
-Run the supported physical operator session from TTY3 with:
+The niltempus integration checkout owns this launcher. Prepare its pinned
+Sophia tree and export absolute paths for `SOPHIA_ROOT`, `SOPHIA_BIN`,
+`SOPHIA_SESSION_PREFLIGHT` and `SOPHIA_PROFILE_CHECK_XTASK`. Save your work
+and end any graphical session first. From TTY3 in the integration checkout, run
 
 ```sh
-~/dev/sophia-stack/tools/start_sophia_kitty_tty3.sh
+./tools/session/start_sophia_kitty_tty3.sh
 ```
 
 The launcher verifies `/dev/tty3`, temporarily stops the active runit display
-manager, and restores it on exit. The supervised wrapper builds optimized
-Sophia, verifies exclusive TTY/DRM/input conditions, temporarily stops keyd,
+manager, and restores it on exit. The supervised wrapper uses the prepared
+binaries, verifies exclusive TTY/DRM/input conditions, temporarily stops keyd,
 and requires one Ctrl-Alt-Backspace chord to arm the independent recovery
 guard. A second chord terminates the session without depending on Sophia input
 routing.
@@ -118,10 +121,11 @@ Durable session, guard, and recovery logs remain under
 `~/.local/state/sophia/kitty-session/`, with launcher output in
 `/tmp/sophia-kitty-tty3-launch.log`.
 
-Stop the session from another TTY, from the Sophia checkout, with:
+To stop from another TTY, set the same `SOPHIA_ROOT` and run this from the
+integration checkout.
 
 ```sh
-tools/stop_sophia_kitty_session.sh
+./tools/session/stop_sophia_kitty_session.sh
 ```
 
 The wrapper owns the session process group and restores the text TTY and `keyd`

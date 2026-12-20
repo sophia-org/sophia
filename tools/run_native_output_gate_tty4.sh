@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Physical output-authority gate. Run it from tty4, not from the terminal you work in.
 #
-#   Ctrl+Alt+F4, log in, then:
-#     ~/dev/sophia-stack/tools/run_native_output_gate_tty4.sh
+#   Ctrl+Alt+F4, log in, then run from the Sophia checkout:
+#     ./tools/run_native_output_gate_tty4.sh
 #
 # Three phases, each read-only unless the last is explicitly armed:
 #

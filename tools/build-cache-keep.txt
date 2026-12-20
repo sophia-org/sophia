@@ -2,9 +2,7 @@
 # A target whose path contains any line here is never pruned,
 # regardless of age. Blank lines and # comments ignored.
 
-# The working tree's own target - rebuilding it is the expensive one,
-# and it is the only target here that is continuously in use.
-/home/niltempus/dev/sophia-stack/target
+# The pruner always preserves its own checkout's target directory.
 
 # Deliberately NOT kept:
 #
