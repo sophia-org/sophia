@@ -9,7 +9,7 @@ use crate::client::{ClientError, SessionClient};
 use sophia_9p::Errno;
 use std::{
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{Receiver, SyncSender, TryRecvError, sync_channel},
     },
@@ -27,6 +27,7 @@ pub enum Error {
 }
 
 struct Shared {
+    owner_wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
     reserved: AtomicUsize,
     closed: AtomicBool,
 }
@@ -85,6 +86,29 @@ pub struct ConnectionOwner {
     client: SessionClient,
 }
 impl ConnectionOwner {
+    /// Wait only on the supervision thread, after polling both queues.
+    /// Active exchanges can progress on either socket edge. Retained results
+    /// and cancellations also need a bounded turn without a socket event.
+    pub fn wait_for_work(
+        &self,
+        wake: std::os::fd::BorrowedFd<'_>,
+        deadline: Instant,
+    ) -> std::io::Result<bool> {
+        let shared = &self.queue.shared;
+        if shared.owner_wake.get().is_none() || shared.closed.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        let mut until = deadline;
+        if shared.reserved.load(Ordering::Acquire) != 0 {
+            until = until.min(Instant::now() + Duration::from_millis(20));
+        }
+        if let Some(work) = &self.queue.active {
+            until = until.min(work.deadline);
+        }
+        self.client.wait_for_work(wake, until)?;
+        Ok(true)
+    }
+
     pub fn poll(&mut self, now: Instant) -> Result<(), ClientError> {
         self.queue.poll(&mut self.client, now)
     }
@@ -102,6 +126,7 @@ impl Drop for ConnectionOwner {
 pub fn channel() -> (Ingress, Owner) {
     let (sender, receiver) = sync_channel(CAPACITY);
     let shared = Arc::new(Shared {
+        owner_wake: OnceLock::new(),
         reserved: AtomicUsize::new(0),
         closed: AtomicBool::new(false),
     });
@@ -122,6 +147,18 @@ pub fn channel() -> (Ingress, Owner) {
 }
 
 impl Ingress {
+    /// Install the sole consumer's notification before publishing the queue.
+    /// All existing and future clones share it, independently of reply wakes.
+    pub fn set_owner_wake(&self, wake: impl Fn() + Send + Sync + 'static) -> bool {
+        self.shared.owner_wake.set(Box::new(wake)).is_ok()
+    }
+
+    fn notify_owner(&self) {
+        if let Some(wake) = self.shared.owner_wake.get() {
+            wake();
+        }
+    }
+
     pub fn is_open(&self) -> bool {
         !self.shared.closed.load(Ordering::Acquire)
     }
@@ -129,6 +166,7 @@ impl Ingress {
     /// the connection owner closes the actual stream on its next bounded turn.
     pub fn invalidate(&self) {
         self.shared.closed.store(true, Ordering::Release);
+        self.notify_owner();
     }
     pub fn with_wake(mut self, wake: impl Fn() + Send + Sync + 'static) -> Self {
         self.wake = Some(Arc::new(wake));
@@ -168,6 +206,7 @@ impl Ingress {
             wake: self.wake.clone(),
         };
         self.sender.try_send(work).map_err(|_| Error::Closed)?;
+        self.notify_owner();
         Ok(Ticket {
             result,
             state,

@@ -80,6 +80,14 @@ impl UnlockAgentLauncher for FactotumLauncher {
 }
 
 impl UnlockAgent for FactotumAgent {
+    fn wait_for_work(
+        &self,
+        wake: std::os::fd::BorrowedFd<'_>,
+        deadline: Instant,
+    ) -> std::io::Result<bool> {
+        self.owner.wait_for_work(wake, deadline)
+    }
+
     fn launch_ingress(&self) -> Option<Ingress> {
         Some(self.ingress.clone())
     }

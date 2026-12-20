@@ -11,9 +11,11 @@
 use crate::session_lock::{SessionUnlockAttempt, SessionUnlockVerdict};
 use crate::session_lock_input::{SessionUnlockAuthenticator, SessionUnlockUnavailable};
 use sophia_factotum::secret::SecretBytes;
+use sophia_wake::{SignalSender, Wake, WakeSlot};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
 mod launch_service;
@@ -27,6 +29,12 @@ pub trait UnlockAgent: Send {
     /// Scripted or PAM-only agents need not expose a launch service.
     fn launch_ingress(&self) -> Option<sophia_factotum::launch::queue::Ingress> {
         None
+    }
+    /// Wait on the private transport and local work signal until the deadline.
+    /// Return true after a wait, or false to retain the bounded progress cadence.
+    /// Pending deadlines and buffered work must keep progressing.
+    fn wait_for_work(&self, _wake: BorrowedFd<'_>, _deadline: Instant) -> std::io::Result<bool> {
+        Ok(false)
     }
     /// Queue one login without waiting. An error decides nothing and retires
     /// this agent. The supervisor admits only one active login at a time.
@@ -68,7 +76,7 @@ impl UnlockSupervision {
 
 pub struct SupervisedAuthenticator {
     launch_service: LaunchService,
-    attempts: SyncSender<(SessionUnlockAttempt, SecretBytes)>,
+    attempts: SignalSender<(SessionUnlockAttempt, SecretBytes)>,
     verdicts: Receiver<Verdict>,
     available: Arc<AtomicBool>,
     /// Includes queued, active and undelivered attempts. Slots are released
@@ -85,10 +93,15 @@ impl SupervisedAuthenticator {
         wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
         let (attempts, pending) = sync_channel(1);
+        let work_wake = Wake::new()?;
+        let slot = WakeSlot::default();
+        slot.set(work_wake.notifier());
+        let attempts = SignalSender::new(attempts, slot);
         let (verdicts_sender, verdicts) = sync_channel(2);
         let available = Arc::new(AtomicBool::new(false));
         let launch_service = LaunchService::default();
         let supervisor = Supervisor {
+            work_wake,
             launcher,
             supervision,
             pending,
@@ -155,6 +168,7 @@ impl SessionUnlockAuthenticator for SupervisedAuthenticator {
 }
 
 struct Supervisor<L> {
+    work_wake: Wake,
     launch_service: LaunchService,
     launcher: L,
     supervision: UnlockSupervision,
@@ -178,14 +192,19 @@ impl<L: UnlockAgentLauncher> Supervisor<L> {
         loop {
             match self.launcher.launch() {
                 Ok(mut agent) => {
-                    if !self.launch_service.publish(agent.launch_ingress()) {
+                    let ingress = agent.launch_ingress();
+                    let wake = self.work_wake.notifier();
+                    let can_wait = ingress
+                        .as_ref()
+                        .is_some_and(|queue| queue.set_owner_wake(move || wake.notify()));
+                    if !self.launch_service.publish(ingress) {
                         return;
                     }
                     self.available.store(true, Ordering::Release);
                     crate::session_println!(
                         "sophia_live_session_lock schema=1 status=authenticator_ready"
                     );
-                    let stop = self.serve(&mut agent, &mut restart);
+                    let stop = self.serve(&mut agent, &mut restart, can_wait);
                     self.launch_service.withdraw();
                     self.available.store(false, Ordering::Release);
                     // Dropping the agent ends its process.
@@ -209,11 +228,10 @@ impl<L: UnlockAgentLauncher> Supervisor<L> {
         }
     }
 
-    fn serve(&mut self, agent: &mut L::Agent, restart: &mut Duration) -> Stop {
+    fn serve(&mut self, agent: &mut L::Agent, restart: &mut Duration, mut can_wait: bool) -> Stop {
         let mut pending = None;
-        // This is a supervision-thread readiness cadence, not an Engine timer
-        // or a latency budget. It also bounds how long owner drop waits while
-        // PAM has an unanswered read. Process liveness retains its own cadence.
+        // Keep bounded turns during PAM or launch work and for agents without
+        // a readiness wait. Process liveness has its own deadline.
         let turn = self
             .supervision
             .liveness
@@ -221,6 +239,11 @@ impl<L: UnlockAgentLauncher> Supervisor<L> {
             .max(Duration::from_millis(1));
         let mut liveness = Instant::now() + self.supervision.liveness;
         loop {
+            // A publication after clear stays readable, even if it lands just
+            // before the wait. A publication before clear is checked below.
+            if can_wait && self.work_wake.clear().is_err() {
+                can_wait = false;
+            }
             match agent.poll_login() {
                 Ok(Some(accepted)) => {
                     let Some(attempt) = pending.take() else {
@@ -263,7 +286,28 @@ impl<L: UnlockAgentLauncher> Supervisor<L> {
                 }
                 liveness = Instant::now() + self.supervision.liveness;
             }
-            match self.pending.recv_timeout(turn) {
+            let next = if can_wait {
+                match self.pending.try_recv() {
+                    Ok(attempt) => Ok(attempt),
+                    Err(TryRecvError::Disconnected) => Err(RecvTimeoutError::Disconnected),
+                    Err(TryRecvError::Empty) => {
+                        let deadline = if pending.is_some() {
+                            liveness.min(Instant::now() + turn)
+                        } else {
+                            liveness
+                        };
+                        match agent.wait_for_work(self.work_wake.as_fd(), deadline) {
+                            Ok(true) => continue,
+                            Err(_) => can_wait = false,
+                            Ok(false) => {}
+                        }
+                        self.pending.recv_timeout(turn)
+                    }
+                }
+            } else {
+                self.pending.recv_timeout(turn)
+            };
+            match next {
                 Ok((attempt, secret)) => {
                     if pending.is_some() {
                         drop(secret);

@@ -53,6 +53,39 @@ impl SessionClient {
         }
     }
 
+    /// Keep socket access here. Only queued bytes need writable interest.
+    pub(crate) fn wait_for_work(
+        &self,
+        wake: std::os::fd::BorrowedFd<'_>,
+        deadline: Instant,
+    ) -> std::io::Result<()> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let pipeline = self
+            .pipeline
+            .as_ref()
+            .ok_or(std::io::ErrorKind::BrokenPipe)?;
+        let interest = pipeline
+            .io_interest()
+            .map_err(|_| std::io::ErrorKind::InvalidData)?;
+        if interest.immediate {
+            return Ok(());
+        }
+        let mut flags = PollFlags::IN;
+        if interest.writable {
+            flags |= PollFlags::OUT;
+        }
+        let mut fds = [
+            PollFd::new(pipeline, flags),
+            PollFd::from_borrowed_fd(wake, PollFlags::IN),
+        ];
+        let timeout = Timespec::try_from(deadline.saturating_duration_since(Instant::now()))
+            .map_err(std::io::Error::other)?;
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub fn closed(&self) -> bool {
         self.pipeline.is_none()
     }

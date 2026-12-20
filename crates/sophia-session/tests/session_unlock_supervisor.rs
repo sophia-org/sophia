@@ -466,3 +466,98 @@ fn dropping_during_startup_cannot_publish_a_late_launch_service() {
         "closed Session cannot republish late launch authority"
     );
 }
+
+#[test]
+fn idle_supervision_wakes_for_launch_login_and_peer_close() {
+    use sophia_factotum::launch::{queue, wire::Command};
+    use std::io::{ErrorKind, Read};
+    use std::os::{fd::BorrowedFd, unix::net::UnixStream};
+    use std::sync::mpsc;
+
+    struct IdleAgent {
+        ingress: queue::Ingress,
+        _owner: queue::Owner,
+        socket: UnixStream,
+        waiting: mpsc::Sender<()>,
+        login: bool,
+    }
+    impl UnlockAgent for IdleAgent {
+        fn launch_ingress(&self) -> Option<queue::Ingress> {
+            Some(self.ingress.clone())
+        }
+        fn wait_for_work(&self, wake: BorrowedFd<'_>, deadline: Instant) -> std::io::Result<bool> {
+            use rustix::event::{PollFd, PollFlags};
+            self.waiting.send(()).unwrap();
+            let mut fds = [
+                PollFd::from_borrowed_fd(wake, PollFlags::IN),
+                PollFd::new(&self.socket, PollFlags::IN),
+            ];
+            sophia_wake::wait(&mut fds, Some(deadline)).map(|_| true)
+        }
+        fn begin_login(&mut self, _: &[u8]) -> Result<(), String> {
+            self.login = true;
+            Ok(())
+        }
+        fn poll_login(&mut self) -> Result<Option<bool>, String> {
+            match self.socket.read(&mut [0u8; 1]) {
+                Ok(0) => Err("peer closed".into()),
+                Ok(_) => Ok(None),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    Ok(std::mem::take(&mut self.login).then_some(true))
+                }
+                Err(e) => Err(e.to_string()),
+            }
+        }
+        fn gone(&mut self) -> bool {
+            false
+        }
+    }
+    struct Once(Option<IdleAgent>);
+    impl UnlockAgentLauncher for Once {
+        type Agent = IdleAgent;
+        fn launch(&mut self) -> Result<IdleAgent, String> {
+            self.0.take().ok_or("gone".into())
+        }
+    }
+    let (socket, peer) = UnixStream::pair().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let (waiting, sleeps) = mpsc::channel();
+    let (ingress, owner) = queue::channel();
+    let launcher = Once(Some(IdleAgent {
+        ingress,
+        _owner: owner,
+        socket,
+        waiting,
+        login: false,
+    }));
+    let mut auth = SupervisedAuthenticator::start(
+        launcher,
+        UnlockSupervision {
+            liveness: Duration::from_secs(30),
+            ..UnlockSupervision::SESSION
+        },
+        || {},
+    )
+    .unwrap();
+    let wait = || sleeps.recv_timeout(Duration::from_secs(2)).unwrap();
+    wait();
+    let conn = auth.launch_service().current().unwrap();
+    let now = Instant::now();
+    let _ticket = conn
+        .ingress
+        .submit(
+            Command::Initialize { session: 1 },
+            now,
+            now + Duration::from_secs(5),
+        )
+        .unwrap();
+    wait();
+    auth.begin(attempt(1), "fixture").unwrap();
+    assert_eq!(
+        verdict(&mut auth),
+        (attempt(1), SessionUnlockVerdict::Accepted)
+    );
+    wait();
+    drop(peer);
+    until(|| !auth.available(), "peer EOF while idle");
+}

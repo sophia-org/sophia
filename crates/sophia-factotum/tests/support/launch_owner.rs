@@ -570,3 +570,41 @@ fn relay_observed_turn(server: &mut relay::RelayServer, maximum: Duration) {
     drop(fds);
     server.turn_observed(observation, Instant::now()).unwrap();
 }
+
+#[test]
+fn wakeable_owner_services_active_requests_and_rejects_invalidated_queue() {
+    use std::os::fd::AsFd;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut fixture = Fixture::new();
+    let (wake, _peer) = UnixStream::pair().unwrap();
+    let wait = |fixture: &Fixture, until| fixture.owner.wait_for_work(wake.as_fd(), until).unwrap();
+    let prior_clone = fixture.ingress.clone();
+    assert!(!wait(&fixture, Instant::now()));
+    let notices = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&notices);
+    assert!(fixture.ingress.set_owner_wake(move || {
+        count.fetch_add(1, Ordering::Release);
+    }));
+    assert!(!prior_clone.set_owner_wake(|| panic!("replaced owner")));
+    assert!(wait(&fixture, Instant::now()));
+
+    let end = deadline();
+    let mut ticket = prior_clone
+        .submit(Command::Initialize { session: 1 }, Instant::now(), end)
+        .unwrap();
+    assert_eq!(notices.load(Ordering::Acquire), 1);
+    // The local wake stays silent. The first poll only queues the write,
+    // so progress requires the pipeline's writable and readable interests.
+    loop {
+        fixture.step(end);
+        if let Some(response) = ticket.take(Instant::now()).unwrap() {
+            assert!(matches!(response, Response::Done));
+            break;
+        }
+        assert!(wait(&fixture, end));
+    }
+    fixture.step(end);
+    prior_clone.invalidate();
+    assert!(!wait(&fixture, Instant::now()));
+    assert_eq!(notices.load(Ordering::Acquire), 2);
+}
