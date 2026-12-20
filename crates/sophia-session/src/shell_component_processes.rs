@@ -139,6 +139,11 @@ impl ShellComponentProcesses {
             #[cfg(feature = "native-session")]
             if let Some(authentication) = self.slots[slot].authentication.as_mut() {
                 authentication.start(spec, policy)?;
+                crate::session_println!(
+                    "sophia_shell_component schema=1 status=launch_requested slot={} connection_epoch={}",
+                    key.slot,
+                    key.grant.connection_epoch
+                );
                 return Ok(key);
             }
             let process = self.slots[slot]
@@ -213,6 +218,17 @@ impl ShellComponentProcesses {
             };
             match result {
                 Ok(Some(SupervisorEvent::ProcessExited)) => {
+                    let exit = match process.exit_status() {
+                        Some(status) if status.success() => "success",
+                        Some(status) if status.code().is_some() => "failure",
+                        Some(_) => "signal",
+                        None => "unknown",
+                    };
+                    crate::session_println!(
+                        "sophia_shell_component schema=1 status=process_exited slot={} connection_epoch={} exit={exit}",
+                        key.slot,
+                        key.grant.connection_epoch
+                    );
                     slot.process = None;
                     *event = Some(ComponentProcessEvent::ProcessRetired(
                         key,

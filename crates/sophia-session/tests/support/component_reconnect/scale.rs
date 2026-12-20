@@ -197,7 +197,7 @@ fn stale_presentation_records_both_outputs_before_revocation() {
                 "sophia_shell_component schema=1 status=candidate_stale slot=0 connection_epoch=1 content_grant_epoch=1 source=bar stage=presentation",
                 "sophia_shell_component schema=1 status=panel_feedback slot=0 connection_epoch=1 content_grant_epoch=1 output=1 output_generation=1 pending_generation=0 presented_generation=1",
                 "sophia_shell_component schema=1 status=panel_feedback slot=0 connection_epoch=1 content_grant_epoch=1 output=2 output_generation=1 pending_generation=2 presented_generation=0",
-                "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 content_grant_epoch=1",
+                "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 content_grant_epoch=1 source=bar stage=presentation cause=candidate_stale",
             ],
             "{log}"
         );

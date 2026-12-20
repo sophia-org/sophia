@@ -75,6 +75,9 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "catalog_failed"
                 | "dock_failed"
                 | "service_failed"
+                | "process_exited"
+                | "launch_requested"
+                | "negotiating"
                 | "candidate_stale"
                 | "panel_feedback"
                 | "retired_presentation"
@@ -82,17 +85,29 @@ pub(super) fn field(record: &str, key: &str, value: &str) -> bool {
                 | "input_rejected"
         ),
         ("sophia_shell_component", "source") => {
-            matches!(value, "wire" | "bar" | "edge" | "combined")
+            matches!(value, "wire" | "bar" | "edge" | "combined" | "gpu_binding")
         }
-        ("sophia_shell_component", "stage") => content_stage(value),
+        ("sophia_shell_component", "stage") => value == "unavailable" || content_stage(value),
+        ("sophia_shell_component", "exit") => {
+            matches!(value, "success" | "failure" | "signal" | "unknown")
+        }
         (
             "sophia_shell_component",
             "output" | "output_generation" | "pending_generation" | "presented_generation",
         ) => number(u64::MAX),
-        // The approved cause codes, taken from the module that emits them so
-        // the vocabulary cannot drift from the allowlist that admits it.
         ("sophia_shell_component", "cause") => {
             crate::component_start_cause::StartCause::ALL.contains(&value)
+                || matches!(
+                    value,
+                    "disconnected"
+                        | "candidate_stale"
+                        | "candidate"
+                        | "allocation"
+                        | "store"
+                        | "queue_full"
+                        | "codec"
+                        | "transport"
+                )
         }
         ("sophia_shell_component", "role") => {
             matches!(value, "bar" | "application_launcher" | "dock" | "edge")

@@ -255,6 +255,7 @@ impl LiveWmSession {
             .wm_process
             .clone()
             .ok_or("desktop profile activation requires a public WM process")?;
+        let launching = Instant::now();
         let runtime = match prepared.start_runtime(config, &process, Some(key), authentication.as_deref_mut()) {
             Ok(runtime) => runtime,
             Err(error) => {
@@ -268,6 +269,8 @@ impl LiveWmSession {
                 return Err(error);
             }
         };
+        let launch_usec = launching.elapsed().as_micros();
+        let negotiating = Instant::now();
         let failure = if let Some(context) = authentication {
             context.wait_negotiated(&runtime.worker)
         } else { match runtime.worker.event_timeout(Duration::from_secs(5)) {
@@ -279,6 +282,10 @@ impl LiveWmSession {
                 Some("policy profile admission worker disconnected".to_owned())
             }
         }};
+        crate::session_println!(
+            "sophia_live_wm_startup schema=1 launch_usec={launch_usec} negotiation_usec={}",
+            negotiating.elapsed().as_micros()
+        );
         if let Some(reason) = failure {
             drop(runtime);
             config.desktop_profile_activation = prepared.reject_policy_startup(

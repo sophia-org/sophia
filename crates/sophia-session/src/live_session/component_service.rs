@@ -172,7 +172,7 @@ pub(super) fn service_components(
                         if let Some(gpu) = gpu
                             && let Err(error) = components.record_gpu_binding(key, gpu)
                         {
-                            components.fail_service(key, &error)?;
+                            components.fail_service_at(key, "gpu_binding", error.as_ref())?;
                             continue;
                         }
                         if welcome.capabilities

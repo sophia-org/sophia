@@ -186,6 +186,7 @@ pub(crate) fn run_persistent_xterm_session(
         sophia_backend_live::NativeLibinputDeviceMap::new(SeatId::from_raw(SESSION_SEAT_RAW))
             .with_keyboard_device(DeviceId::from_raw(SESSION_KEYBOARD_DEVICE_RAW))
             .with_pointer_device(DeviceId::from_raw(SESSION_POINTER_DEVICE_RAW));
+    let opening = Instant::now();
     let mut physical_input = open_session_physical_input(
         &config,
         device_map,
@@ -195,9 +196,10 @@ pub(crate) fn run_persistent_xterm_session(
         &owner_wake.notifier(),
     )?;
     if let Some(physical_input) = physical_input.as_ref() {
+        let open_usec = opening.elapsed().as_micros();
         let policy = physical_input.policy_report();
         crate::session_println!(
-            "sophia_live_session_input_pipeline schema=4 status=poller_ready source={} seat={} devices={} active={} keyboards={} pointers={} touch={} tap_capable={} tap_enabled={} pointer_configured={} settings_unsupported={}",
+            "sophia_live_session_input_pipeline schema=4 status=poller_ready source={} seat={} devices={} active={} keyboards={} pointers={} touch={} tap_capable={} tap_enabled={} pointer_configured={} settings_unsupported={} open_usec={open_usec}",
             if policy.udev_managed { "udev" } else { "paths" },
             config.input_seat.as_deref().unwrap_or("explicit"),
             policy.devices_added,

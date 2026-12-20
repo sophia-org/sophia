@@ -174,6 +174,12 @@ impl ShellComponentProcesses {
                             let _ = launches.revoke(started.registration, now);
                             let _ = process.request_termination();
                             failures.push(ComponentProcessEvent::Failed(key, error));
+                        } else {
+                            crate::session_println!(
+                                "sophia_shell_component schema=1 status=negotiating slot={} connection_epoch={}",
+                                key.slot,
+                                key.grant.connection_epoch
+                            );
                         }
                     }
                     Err(error) => {

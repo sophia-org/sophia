@@ -1,4 +1,4 @@
-//! Approved cause codes for a refused shell-component start.
+//! Approved cause codes for shell-component startup and service failures.
 //!
 //! A start failure reports `reason={error}`, which is free text that evidence
 //! reduction drops -- correctly, since arbitrary error text must not be
@@ -120,6 +120,32 @@ pub(crate) fn negotiation(error: &sophia_runtime::ShellTransportError) -> StartC
         Transport::Endpoint(Endpoint::UnauthorizedPeer { .. }) => StartCause::PeerIdentity,
         Transport::Io(_) | Transport::Endpoint(Endpoint::Io(_)) => StartCause::WireIo,
         _ => StartCause::Other,
+    }
+}
+
+/// Keep the classification independent of the error's display text.
+#[cfg(feature = "native-session")]
+pub(crate) fn service(
+    source: &str,
+    error: Option<&sophia_runtime::ShellTransportError>,
+) -> &'static str {
+    use sophia_runtime::ShellTransportError as Transport;
+    match error {
+        Some(Transport::NotConnected) => "disconnected",
+        Some(Transport::Io(_)) => "wire_io",
+        Some(Transport::ContentCandidate(sophia_runtime::ContentCandidateError::Stale)) => {
+            "candidate_stale"
+        }
+        Some(Transport::ContentCandidate(_)) => "candidate",
+        Some(Transport::ContentAllocation(_)) => "allocation",
+        Some(Transport::ContentStore(_)) => "store",
+        Some(Transport::ContentQueueSaturated | Transport::ActivationQueueSaturated) => {
+            "queue_full"
+        }
+        Some(Transport::Codec(_)) => "codec",
+        Some(_) => "transport",
+        None if source == "gpu_binding" => "evidence",
+        None => "other",
     }
 }
 

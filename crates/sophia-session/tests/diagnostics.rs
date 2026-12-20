@@ -934,6 +934,11 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "sophia_shell_components_shutdown schema=1 status=quiescent",
         "sophia_shell_component schema=1 status=retired_presentation connection_epoch=3 content_grant_epoch=3 output=2 output_generation=1 presented_generation=68",
         "sophia_shell_component schema=1 status=service_failed slot=1",
+        "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=1 content_grant_epoch=1 source=wire stage=idle cause=disconnected",
+        "sophia_shell_component schema=1 status=service_failed slot=0 connection_epoch=3 content_grant_epoch=3 source=gpu_binding stage=unavailable cause=evidence",
+        "sophia_shell_component schema=1 status=process_exited slot=0 connection_epoch=1 exit=signal",
+        "sophia_shell_component schema=1 status=launch_requested slot=0 connection_epoch=3",
+        "sophia_shell_component schema=1 status=negotiating slot=0 connection_epoch=3",
         "sophia_shell_component schema=1 status=negotiation_failed slot=1 connection_epoch=2 content_grant_epoch=2 cause=accept_timeout",
         "sophia_shell_component schema=1 status=negotiation_failed slot=1 cause=attach_timeout",
         "sophia_shell_component schema=1 status=negotiation_failed slot=1 cause=hello_timeout",
@@ -962,6 +967,7 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         "stage=private",
         "cause=private",
         "source=private",
+        "exit=42",
         "pending_generation=-1",
         "presented_generation=18446744073709551616",
         "slot=4",
@@ -983,6 +989,21 @@ fn independent_component_evidence_is_bounded_and_payload_free() {
         reduced_record("sophia_other gpu_mode=direct role=bar slot=0"),
         Some("sophia_other".into())
     );
+}
+
+#[test]
+fn startup_timings_survive_without_seat_or_process_details() {
+    for record in [
+        "sophia_live_wm_startup schema=1 launch_usec=407 negotiation_usec=82",
+        "sophia_live_session_input_pipeline schema=4 open_usec=605000",
+    ] {
+        assert_eq!(
+            reduced_record(&format!(
+                "{record} seat=private executable=/secret open_usec=bad"
+            )),
+            Some(record.into())
+        );
+    }
 }
 
 #[test]

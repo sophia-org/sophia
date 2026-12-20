@@ -39,11 +39,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let devices =
         sophia_backend_live::NativeLibinputDeviceMap::new(SeatId::from_raw(SESSION_SEAT_RAW))
             .with_keyboard_device(DeviceId::from_raw(SESSION_KEYBOARD_DEVICE_RAW));
+    let opening = Instant::now();
     let mut poller = if let Some(seat_name) = input_seat.as_deref() {
         sophia_backend_live::open_native_libinput_udev_poller(seat_name, devices, 64)?
     } else {
         sophia_backend_live::open_native_libinput_path_poller(&input_devices, devices, 64)?
     };
+    let open_usec = opening.elapsed().as_micros();
     let policy = poller.reader().policy_report();
     // Path-based polling can open a pointer alone. It cannot protect a session
     // that is about to take over the display, even if no handshake is required.
@@ -56,7 +58,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         EmergencyChordState::awaiting_arm()
     };
     crate::session_println!(
-        "sophia_session_input_guard schema=2 status=ready source={} seat={} devices={} keyboards={}",
+        "sophia_session_input_guard schema=2 status=ready source={} seat={} devices={} keyboards={} open_usec={open_usec}",
         if policy.udev_managed { "udev" } else { "paths" },
         input_seat.as_deref().unwrap_or("explicit"),
         policy.devices_added,

@@ -8,6 +8,20 @@
 
 use super::{StartCause, classify};
 
+#[cfg(feature = "native-session")]
+#[test]
+fn service_failures_keep_the_transport_category_without_parsing_error_text() {
+    use sophia_runtime::ShellTransportError;
+    let io = ShellTransportError::Io("private cause=disconnected slot=3".into());
+    assert_eq!(super::service("wire", Some(&io)), "wire_io");
+    assert_eq!(
+        super::service("bar", Some(&ShellTransportError::NotConnected)),
+        "disconnected"
+    );
+    assert_eq!(super::service("gpu_binding", None), "evidence");
+    assert_eq!(super::service("bar", None), "other");
+}
+
 /// The exact messages the start path raises, paired with the code each must
 /// receive. Taken from component_session.rs, component_launch.rs, gpu.rs and
 /// component_lifecycle.rs.
