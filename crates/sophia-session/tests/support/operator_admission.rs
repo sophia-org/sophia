@@ -574,12 +574,24 @@ fn independent_ssh_client_signs_its_own_channel_and_scope() {
 
 #[test]
 fn protected_checkpoint_across_session_replacement() {
+    checkpoint_process(
+        "operator_admission::checkpoint_child",
+        std::process::Stdio::null(),
+    );
+}
+
+fn checkpoint_process(test: &str, input: std::process::Stdio) -> Vec<u8> {
     // Only namespace root writes the disposable file. No host privileges,
     // desktop devices, network or writable host path enter the child.
-    let result = std::process::Command::new("/usr/bin/timeout")
+    let mut sandbox = std::process::Command::new("/usr/bin/timeout");
+    sandbox.args(["25s", "/usr/bin/bwrap"]);
+    if test == "operator_admission::checkpoint_child" {
+        // The disposable launcher maps its own namespace UID 0 once more
+        // for the writer. Only the outer user namespace needs SETFCAP.
+        sandbox.args(["--cap-add", "CAP_SETFCAP"]);
+    }
+    let result = sandbox
         .args([
-            "25s",
-            "/usr/bin/bwrap",
             "--die-with-parent",
             "--unshare-all",
             "--uid",
@@ -600,53 +612,103 @@ fn protected_checkpoint_across_session_replacement() {
             "/tmp",
         ])
         .arg(std::env::current_exe().unwrap())
-        .args([
-            "--ignored",
-            "operator_admission::checkpoint_child",
-            "--nocapture",
-        ])
+        .args(["--ignored", test, "--nocapture"])
+        .stdin(input)
         .output()
         .unwrap();
     assert!(
         result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
         "{result:?}"
     );
+    result.stderr
+}
+
+#[test]
+#[ignore = "called by the private launcher with only a policy descriptor"]
+fn checkpoint_writer() {
+    use std::{io::Write, os::fd::AsFd};
+    assert_eq!(rustix::process::geteuid().as_raw(), 0);
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/tmp")
+    );
+    rustix::io::fcntl_setfd(io::stdin(), rustix::io::FdFlags::CLOEXEC).unwrap();
+    assert!(!std::path::Path::new("/tmp/receipts").exists());
+    assert!(!std::path::Path::new("/tmp/policies").exists());
+    let policy = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
+    let (f, _, lock, c) = fixture();
+    let mut seat =
+        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, policy, None)
+            .unwrap();
+    for who in [Signer::new(1), Signer::new(2)] {
+        who.enroll(&mut seat, who.policy(c.clone()), &lock, &c);
+    }
+    // The harness dedicates this private pipe to the clean handoff.
+    io::stderr()
+        .write_all(&seat.close_checkpoint().unwrap())
+        .unwrap();
 }
 
 #[test]
 #[ignore = "run by protected_checkpoint_across_session_replacement in a fresh user namespace"]
 fn checkpoint_child() {
     use std::{
-        fs::{File, OpenOptions, Permissions},
-        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+        fs::{DirBuilder, File, Permissions},
+        os::unix::fs::{DirBuilderExt, PermissionsExt},
     };
     assert_eq!(rustix::process::geteuid().as_raw(), 0);
-    let path = std::env::temp_dir().join("operator-test-policy");
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/tmp")
+    );
+    let directory = |name| {
+        DirBuilder::new().mode(0o700).create(name).unwrap();
+        File::open(name).unwrap()
+    };
+    let policies = directory("policies");
+    let receipts = directory("receipts");
+    let path = std::path::Path::new("policies/policy");
+    let resume = || CheckpointCustodian::resume(&policies, &receipts);
+    assert!(resume().is_err());
+    assert!(CheckpointCustodian::create(&policies, &policies).is_err());
+    let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+    assert!(owner.expected().is_none());
+    assert!(CheckpointCustodian::create(&policies, &receipts).is_err());
+    assert!(resume().is_err());
+    let old = checkpoint_process("operator_admission::checkpoint_writer", file.into())
+        .try_into()
         .unwrap();
-    let open = || File::options().read(true).write(true).open(&path).unwrap();
+    owner.commit(old).unwrap();
+    let held = File::open("receipts/receipt").unwrap();
+    held.try_lock().unwrap();
+    assert!(resume().is_err());
+    drop(held);
+    let receipt_path = std::path::Path::new("receipts/receipt");
+    std::fs::set_permissions(receipt_path, Permissions::from_mode(0o640)).unwrap();
+    assert!(resume().is_err());
+    std::fs::set_permissions(receipt_path, Permissions::from_mode(0o600)).unwrap();
+    std::fs::write(receipt_path, [old.as_slice(), &[0]].concat()).unwrap();
+    assert!(resume().is_err());
+    std::fs::write(receipt_path, old).unwrap();
+    let open = || File::options().read(true).write(true).open(path).unwrap();
     let (f, _, lock, c) = fixture();
     let a = Signer::new(1);
     let b = Signer::new(2);
-    let mut seat =
-        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, file, None).unwrap();
+    let stale = std::fs::read(path).unwrap();
+    let (owner, policy) = resume().unwrap();
+    assert_eq!(owner.expected(), Some(old));
+    assert!(std::fs::read("receipts/receipt").unwrap().is_empty());
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &f.coordinator,
+        policy,
+        owner.expected(),
+    )
+    .unwrap();
     assert!(
-        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, open(), None)
+        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, open(), Some(old))
             .is_err()
     );
-    for who in [&a, &b] {
-        who.enroll(&mut seat, who.policy(c.clone()), &lock, &c);
-    }
-    let old = seat.close_checkpoint().unwrap();
-    let stale = std::fs::read(&path).unwrap();
-    let mut seat =
-        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, open(), Some(old))
-            .unwrap();
     seat.remove(b.principal());
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     let streams = seat
@@ -656,6 +718,7 @@ fn checkpoint_child() {
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), c);
     let receipt = seat.close_checkpoint().unwrap();
+    owner.commit(receipt).unwrap();
     assert!(client.commands().is_err());
     drop(f);
     let fresh = Fixture::new();
@@ -668,7 +731,18 @@ fn checkpoint_child() {
         )
     };
     assert!(restore(old).is_err());
-    let mut seat = restore(receipt).unwrap();
+    let current = std::fs::read(path).unwrap();
+    std::fs::write(path, &stale).unwrap();
+    assert!(resume().is_err());
+    std::fs::write(path, current).unwrap();
+    let (owner, policy) = resume().unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &fresh.coordinator,
+        policy,
+        owner.expected(),
+    )
+    .unwrap();
     assert!(
         seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
             .is_err()
@@ -686,17 +760,43 @@ fn checkpoint_child() {
     );
     seat.stop(a.principal());
     let committed = seat.close_checkpoint().unwrap();
-    let mut seat = restore(committed).unwrap();
+    owner.commit(committed).unwrap();
+    let latest = std::fs::read(path).unwrap();
+    let (owner, policy) = resume().unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &fresh.coordinator,
+        policy,
+        owner.expected(),
+    )
+    .unwrap();
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     assert!(
         seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
             .is_err()
     );
     drop(seat); // No clean checkout receipt on crash.
+    drop(owner);
     assert!(restore(committed).is_err());
-    std::fs::write(&path, &stale).unwrap();
+    std::fs::write(path, latest).unwrap();
+    assert!(resume().is_err());
+    assert!(CheckpointCustodian::create(&policies, &receipts).is_err());
+    std::fs::write(path, &stale).unwrap();
     assert!(restore(committed).is_err());
-    std::fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(path, Permissions::from_mode(0o644)).unwrap();
     assert!(restore(old).is_err());
-    std::fs::remove_file(path).unwrap();
+    let policies = directory("bad-commit");
+    let receipts = directory("other");
+    let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+    let seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &fresh.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
+    let mut digest = seat.close_checkpoint().unwrap();
+    digest[0] ^= 1;
+    assert!(owner.commit(digest).is_err());
+    assert!(CheckpointCustodian::resume(&policies, &receipts).is_err());
 }

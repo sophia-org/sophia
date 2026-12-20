@@ -29,22 +29,58 @@ Factotum connection and supervisor custody. The supervised WM trial
 checks the grant at commit. Only projections that need no frontend
 negotiation qualify.
 
-An optional clean restart uses a trusted launcher-supplied file and a
-separately retained receipt. Interrupted ownership disables restoration.
-The next integration work is to establish that custody in the installed
-launcher and provide protected confirmation, an indicator and an immediate
-stop. Keep signing isolated per agent. The SSH proof test used an external
+The private launcher now keeps a separate locked receipt across a Session
+handoff. Interrupted ownership disables restoration. The installed launcher
+still needs protected directory selection, a private handoff and clean
+exit reporting. Provide protected confirmation, an indicator and an
+immediate stop. Keep signing isolated per agent. The SSH proof test used an external
 client and a restricted test relay over a socket pair. A production relay
 must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Launcher custody on crunch, 2026-12-20
+
+The [checkpoint trial](../../sophia-operator-security.md#policy-checkpoints)
+extends Sophia `2e8cdb235`. Run
+`cargo-slot sophia cargo test --locked --offline -p sophia-session --features native-session --lib operator_admission`.
+The seven cases in `custody-final.log` passed. The restart case runs
+both ignored checkpoint helpers inside disposable user namespaces.
+Only the outer test launcher needs permission to map its own namespace
+UID zero into the nested writer. The first nested run failed at that
+mapping in `custody2.log`. No host privilege or desktop device was used.
+
+The writer enrolled two agents with Factotum and returned its digest
+through a private test pipe. Neither directory was visible to it. The
+launcher checked the saved bytes independently. Subsequent owners
+restored policy, removed one agent and withdrew the other's standing
+consent. A competing lock, excess permissions, a trailing receipt byte,
+a mismatched digest and a stale policy all prevented restoration or
+commit. Restoring even the last clean policy after interrupted ownership
+failed because the receipt had already been consumed.
+
+Under `~/.local/state/t331/t364-identity-1eFWI8N5/`, `custody.sha256`
+identifies the three changed Rust files. The device-hidden
+`(umask 022 && cargo-slot sophia cargo xtask check)` passed in
+`custody-gate.log`, including all six scanout archives. The two live
+pixel checks lacked devices. In `custody-peers.log` the offline rebuild
+matched the original SSH peer hash. Both digest examples, the two SSH
+proofs and the separate supervised C and Rust SDK runs passed again.
+
+The fixture uses temporary filesystems. It checks ordering and refusal
+after interruption, without simulating a power loss or a rollback of
+both protected stores. It does not install a privileged service.
+
 ## Identity trial on crunch, 2026-12-20
 
 Sophia was on `be405ffe4` with local changes. Evidence lives under
 `~/.local/state/t331/t364-identity-1eFWI8N5/`. See `sources.sha256` and
-`peers.sha256` for exact inputs. The earlier trial sections below describe
+`peers.sha256` for exact inputs. The signed trial revisions are Sophia
+`2e8cdb235`, C SDK `b71e044d939ef8670ea74a0c97f7ee67f959c151` and Rust
+SDK `a5b16cdf6a192b8093df676fb17cd0cc7dcb6970`. The SDK revisions are
+on their respective `dev/t364-operator` branches. Release pins are unchanged.
+The earlier trial sections below describe
 the pre-authenticated grant owner at their respective revisions.
 
 - `admission6.log` covers seven tests with the real Factotum export and

@@ -3,6 +3,7 @@
 //! Consume the previous checkpoint durably *before* using any permission.
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
+use rustix::fs::{Mode, OFlags, openat};
 use sha2::{Digest, Sha256};
 use sophia_protocol::admin_files::{
     ADMIN_CATALOG_MAX_BYTES, decode_admin_catalog, encode_admin_catalog,
@@ -16,6 +17,127 @@ use std::{
 const MAGIC: &[u8; 8] = b"SOPHOP01";
 const LIMIT: usize = 64 + MAX_ENROLLED * (ADMIN_CATALOG_MAX_BYTES + 96) + MAX_RETIRED * 41;
 
+fn protected(file: &File) -> io::Result<()> {
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1 {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+fn contents(file: &mut File) -> io::Result<Vec<u8>> {
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    file.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT {
+        return Err(denied());
+    }
+    Ok(bytes)
+}
+
+/// Held only by the trusted launcher. The two directory handles must be
+/// independently protected and dedicated to this owner, desktop and policy.
+pub struct CheckpointCustodian {
+    receipt: File,
+    policy: File,
+    expected: Option<[u8; 32]>,
+}
+
+impl CheckpointCustodian {
+    /// Explicit provisioning only. Never retry a failed resume as creation.
+    pub fn create(policy: &File, receipts: &File) -> io::Result<(Self, File)> {
+        Self::prepare(policy, receipts, true)
+    }
+
+    /// Give Session only the returned policy file and the expected digest.
+    pub fn resume(policy: &File, receipts: &File) -> io::Result<(Self, File)> {
+        Self::prepare(policy, receipts, false)
+    }
+
+    fn prepare(policy_dir: &File, receipt_dir: &File, create: bool) -> io::Result<(Self, File)> {
+        let a = policy_dir.metadata()?;
+        let b = receipt_dir.metadata()?;
+        if (a.dev(), a.ino()) == (b.dev(), b.ino())
+            || [&a, &b]
+                .iter()
+                .any(|m| !m.is_dir() || m.uid() != 0 || m.mode() & 0o7777 != 0o700)
+        {
+            return Err(denied());
+        }
+        let open = |dir: &File, name: &str, flags: OFlags| -> io::Result<File> {
+            let file = File::from(openat(
+                dir,
+                name,
+                flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+                Mode::RUSR | Mode::WUSR,
+            )?);
+            protected(&file)?;
+            Ok(file)
+        };
+        let flags = if create {
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL
+        } else {
+            OFlags::RDWR
+        };
+        let receipt = open(receipt_dir, "receipt", flags)?;
+        receipt.try_lock().map_err(|_| denied())?;
+        let session = open(policy_dir, "policy", flags)?;
+        // A dup would share Session's file lock and offset.
+        let mut policy = open(policy_dir, "policy", OFlags::RDONLY)?;
+        let source = session.metadata()?;
+        let check = policy.metadata()?;
+        if (source.dev(), source.ino()) != (check.dev(), check.ino()) {
+            return Err(denied());
+        }
+        policy.try_lock().map_err(|_| denied())?;
+        let expected = if create {
+            policy_dir.sync_all()?;
+            receipt_dir.sync_all()?;
+            None
+        } else {
+            let mut digest = [0; 32];
+            receipt.read_exact_at(&mut digest, 0)?;
+            if receipt.metadata()?.len() != 32
+                || <[u8; 32]>::from(Sha256::digest(contents(&mut policy)?)) != digest
+            {
+                return Err(denied());
+            }
+            // A previous policy copy must not work after a crash, even if
+            // the policy volume is restored to its last clean snapshot.
+            receipt.set_len(0)?;
+            receipt.sync_all()?;
+            Some(digest)
+        };
+        policy.unlock()?;
+        Ok((
+            Self {
+                receipt,
+                policy,
+                expected,
+            },
+            session,
+        ))
+    }
+
+    pub fn expected(&self) -> Option<[u8; 32]> {
+        self.expected
+    }
+
+    /// Call only after clean Session exit with its close_checkpoint result.
+    /// Dropping the custodian without this step leaves recovery disabled.
+    pub fn commit(mut self, digest: [u8; 32]) -> io::Result<()> {
+        self.policy.try_lock().map_err(|_| denied())?;
+        protected(&self.policy)?;
+        protected(&self.receipt)?;
+        let bytes = contents(&mut self.policy)?;
+        if !bytes.starts_with(MAGIC) || <[u8; 32]>::from(Sha256::digest(bytes)) != digest {
+            return Err(denied());
+        }
+        self.receipt.write_all_at(&digest, 0)?;
+        self.receipt.sync_all()
+    }
+}
+
 impl AuthenticatedSeat {
     /// Startup only. The trusted launcher keeps the directory and the
     /// last successful receipt outside this user's control. Never infer
@@ -24,37 +146,19 @@ impl AuthenticatedSeat {
     pub fn open_checkpoint(
         desktop: Desktop,
         launches: &LaunchCoordinator,
-        file: File,
-        expected: Option<[u8; 32]>,
-    ) -> io::Result<Self> {
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1
-        {
-            return Err(denied());
-        }
-        Self::checkout(desktop, launches, file, expected)
-    }
-
-    fn checkout(
-        desktop: Desktop,
-        launches: &LaunchCoordinator,
         mut file: File,
         expected: Option<[u8; 32]>,
     ) -> io::Result<Self> {
+        protected(&file)?;
+        rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::CLOEXEC)?;
         file.try_lock().map_err(|_| denied())?;
         if rustix::fs::fcntl_getfl(&file)?.contains(rustix::fs::OFlags::APPEND) {
             return Err(denied());
         }
-        file.rewind()?;
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take((LIMIT + 1) as u64)
-            .read_to_end(&mut bytes)?;
+        let bytes = contents(&mut file)?;
         let mut seat = Self::new(desktop, launches)?;
         match expected {
-            Some(digest)
-                if bytes.len() <= LIMIT && <[u8; 32]>::from(Sha256::digest(&bytes)) == digest =>
-            {
+            Some(digest) if <[u8; 32]>::from(Sha256::digest(&bytes)) == digest => {
                 seat.restore(&bytes)?
             }
             None if bytes.is_empty() => (),

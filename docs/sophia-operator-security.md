@@ -320,27 +320,41 @@ holds. Revocation cannot undo a commit or recall data already delivered.
 
 ### Policy checkpoints
 
-The default seat starts empty. For clean restarts the trusted launcher
-may supply an exclusive, preopened root-owned regular file with mode
-`0600`, one link and a protected parent directory. The launcher must
-independently retain the last successful SHA-256 receipt for this owner,
-desktop and policy. Supply no receipt only for a new, empty file. A hash
-stored beside a client-writable file provides no such protection.
+The default seat starts empty. The private trial provides
+`CheckpointCustodian` for the trusted launcher. The installed launcher
+does not yet use it. Perform all storage operations outside the live
+owner loop. Stop and removal end access immediately without disk I/O.
 
-At startup `open_checkpoint` locks the file, verifies the receipt and
-validates the bounded records. It invalidates the on-disk checkpoint and
-syncs that change before returning a usable seat. A crash during ownership
-therefore requires trusted recovery. Never load an older copy to recover
-availability. Stop and removal end access immediately without disk I/O.
+1. **Provision once.** The launcher selects two different preopened,
+   root-owned `0700` directories dedicated to this owner, desktop and
+   policy authority. Keep the receipt outside the policy backup and
+   restore path. `create` exclusively creates `policy` in the first
+   directory and `receipt` in the second. Both must be root-owned,
+   single-link regular files with mode `0600`. Only the first launch
+   accepts an empty policy without an expected digest.
+2. **Resume.** The launcher locks the receipt for the whole session.
+   `resume` checks that its exact 32 bytes match the SHA-256 digest of
+   the bounded policy file. It empties the receipt and syncs the change
+   before handing off the policy. A restored policy copy alone can no
+   longer revive consent after a crash.
+3. **Hand off.** Give Session only the policy descriptor and expected
+   digest over the protected launch path. Close extra descriptor copies.
+   Keep both directories and the receipt descriptor out of Session and
+   its children. `open_checkpoint` locks the policy, rechecks the digest,
+   validates the records and durably invalidates the file before use.
+4. **Close.** Session retires all attempts and grants. `close_checkpoint`
+   saves the policy, key generations, revocations and attempt counter.
+   It syncs the body before marking the checkpoint complete. After clean
+   Session exit the launcher calls `commit` with that Session's returned
+   digest. It must regain the policy lock, match the saved bytes and
+   sync the new receipt before reporting success.
 
-At clean shutdown `close_checkpoint` first retires all attempts and grants.
-It saves the policy, key generations, revocations and attempt counter.
-It syncs the body before marking the checkpoint complete. Store the returned
-receipt out of reach of clients before reporting durable success. Perform
-both operations outside the live owner loop. Never reuse the receipt after
-a change of owner or policy authority. The installed launcher does not yet
-provide this custody. No private key, stream, pending approval or grant
-survives a restart.
+On failure disable restoration and require trusted recovery. Never
+fall back to creation or load an earlier policy. No private key, stream,
+pending approval or grant survives a restart. The digest cannot detect a
+joint rollback of both files. Protect the launcher and its independent
+receipt store against that rollback. Never reuse the directory pair after
+a change of owner or policy authority.
 
 ## Acceptance checks
 

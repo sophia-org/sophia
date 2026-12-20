@@ -18,6 +18,7 @@ use std::{
 mod binding;
 mod checkpoint;
 pub use binding::*;
+pub use checkpoint::CheckpointCustodian;
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
