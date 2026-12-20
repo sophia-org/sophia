@@ -123,6 +123,10 @@ impl OperatorInspectionSource {
 }
 
 impl OperatorInspection {
+    pub fn visibility(&self) -> crate::OperatorVisibility {
+        crate::OperatorVisibility(Arc::downgrade(&self.lease))
+    }
+
     pub fn bind_launch(
         &self,
         custody: crate::LaunchCustody,

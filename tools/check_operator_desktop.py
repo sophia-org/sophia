@@ -6,9 +6,53 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+import time
+
+
+# Public SSH fingerprint of the disposable Signer::new(42) fixture.
+TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
+
+
+def review(console, actions):
+    """The invocation preauthorizes this fixture only, for the exact named actions."""
+    commands = sorted(set(actions))
+    with console.makefile("rb") as frames:
+        policy = None
+        for stage in ("enroll", "admit", "active"):
+            frame = json.loads(frames.readline(4096))
+            if (not isinstance(frame, dict) or frame.pop("stage") != stage
+                    or frame.pop("lease") != (0 if stage == "enroll" else 10000)):
+                raise ValueError("wrong approval stage or duration")
+            receipt = frame.pop("receipt")
+            if (not isinstance(receipt, list) or len(receipt) != 16
+                    or not all(type(b) is int and 0 <= b < 256 for b in receipt)
+                    or frame["key"] != TRIAL_KEY or frame["commands"] != commands
+                    or not all(type(frame[k]) is int and 0 < frame[k] < 2**64
+                               for k in ("inspection", "catalog", "expires"))
+                    or not time.time() < frame["expires"] <= time.time() + 3600
+                    or (policy is not None and policy != frame)):
+                raise ValueError("unapproved operator or scope")
+            if stage == "enroll":
+                policy = frame
+                print("Disposable desktop | test agent 42 | isolated | one invocation")
+                print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
+                print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
+                print("Permitted actions", *commands, flush=True)
+            elif stage == "admit":
+                print("Verified for up to 10 seconds | no typing, capture or clipboard", flush=True)
+            else:
+                print("CONTROL ARMED | test agent 42 | Ctrl+C ends this disposable run", flush=True)
+            console.sendall(bytes(receipt))
+        if frames.readline(16) != b"active\n":
+            raise ValueError("no grant confirmation")
+        print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)
+        if frames.readline(16) != b"stopped\n":
+            raise ValueError("no stop confirmation")
+        print("CONTROL STOPPED", flush=True)
 
 
 def build_session():
@@ -88,9 +132,23 @@ test -f /tmp/workload-done
 cat /tmp/witness
 """,
     ]
-    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
-    log = result.stdout
+    # Only the inherited, private test barrier can request an acknowledgement.
+    # Application output never drives the owner console.
+    owner, child = socket.socketpair()
+    with owner, child, tempfile.TemporaryFile() as output:
+        with subprocess.Popen(cmd, stdin=child, stdout=output, stderr=subprocess.STDOUT) as process:
+            child.close()
+            owner.settimeout(12)
+            try:
+                review(owner, args.action)
+            except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
+                owner.close()
+                process.wait()
+                output.seek(0)
+                print(output.read().decode(errors="replace"), file=sys.stderr)
+                raise SystemExit(f"desktop check failed during review ({error})") from error
+        output.seek(0)
+        log = output.read().decode()
     focus = re.findall(r"^operator_window (.)$", log, re.MULTILINE)
     expected = ["AB"[i % 2] for i in range(2 + len(args.action))]
     required = [
@@ -99,9 +157,9 @@ cat /tmp/witness
         "status=clean protocol_errors=0 pending_wm=0 pending_actions=0 pending_input=0 wm_degraded=false",
         "status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed",
     ]
-    if result.returncode or focus != expected or any(check not in log for check in required):
+    if process.returncode or focus != expected or any(check not in log for check in required):
         print(log, file=sys.stderr)
-        raise SystemExit(f"desktop check failed (exit {result.returncode}, focus {focus}, expected {expected})")
+        raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
         if line.startswith(("operator_trial ", "sophia_live_session_health ", "sophia_live_session_cleanup ")):
             print(line)

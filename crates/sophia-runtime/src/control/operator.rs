@@ -25,6 +25,33 @@ pub struct OperatorIdentity {
     pub profile: OperatorProfile,
 }
 
+/// Retiring a display ends this exact lease under the commit fence, even
+/// when the Session owner has not yet observed the display transition.
+#[must_use]
+pub struct OperatorVisibility(pub(crate) std::sync::Weak<Lease>);
+
+impl OperatorVisibility {
+    /// Attach the trusted presenter's idle channel before releasing streams.
+    /// EOF, unexpected data or a poll failure retires the display.
+    pub fn watch(&self, channel: std::os::unix::net::UnixStream) -> io::Result<()> {
+        let lost = || io::Error::other("operator display lost");
+        let lease = self.0.upgrade().ok_or_else(lost)?;
+        lease
+            .display
+            .set(channel.into())
+            .map_err(|_| io::Error::other("display already bound"))?;
+        lease.live().map(drop).ok_or_else(lost)
+    }
+}
+
+impl Drop for OperatorVisibility {
+    fn drop(&mut self) {
+        if let Some(lease) = self.0.upgrade() {
+            lease.end();
+        }
+    }
+}
+
 pub(crate) struct Lease {
     pub identity: OperatorIdentity,
     pub deadline: Instant,
@@ -33,6 +60,7 @@ pub(crate) struct Lease {
     /// none. The descriptor outlives the process, so a retained stream in
     /// another process cannot keep the grant alive.
     pub(crate) child: Option<OwnedFd>,
+    display: std::sync::OnceLock<OwnedFd>,
     launch: std::sync::OnceLock<(crate::LaunchCustody, Arc<std::sync::atomic::AtomicBool>)>,
 }
 
@@ -44,6 +72,7 @@ impl Lease {
             deadline,
             active: Mutex::new(true),
             child: None,
+            display: std::sync::OnceLock::new(),
             launch: std::sync::OnceLock::new(),
         }
     }
@@ -74,11 +103,12 @@ impl Lease {
             .ok_or_else(|| io::Error::other("expired operator launch"))
     }
 
-    /// The end of the bound process is final: it latches like a revocation.
+    /// Process exit and display loss latch like an explicit revocation.
     pub fn live(&self) -> Option<MutexGuard<'_, bool>> {
         let mut active = self.active.lock().ok()?;
         if *active
-            && (self.child.as_ref().is_some_and(exited)
+            && (self.child.as_ref().is_some_and(signalled)
+                || self.display.get().is_some_and(signalled)
                 || self.launch.get().is_some_and(|(custody, registered)| {
                     !registered.load(std::sync::atomic::Ordering::Acquire)
                         || !custody.is_live().unwrap_or(false)
@@ -96,16 +126,15 @@ impl Lease {
     }
 }
 
-/// A pidfd is readable once its process has exited. Any failure to ask
-/// counts as an exit.
-fn exited(child: &OwnedFd) -> bool {
+/// Both a live pidfd and an idle display channel must stay quiet.
+fn signalled(fd: &OwnedFd) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let now = Timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     loop {
-        let mut fds = [PollFd::new(child, PollFlags::IN)];
+        let mut fds = [PollFd::new(fd, PollFlags::IN)];
         match poll(&mut fds, Some(&now)) {
             Ok(0) => return false,
             Err(rustix::io::Errno::INTR) => (),
@@ -123,6 +152,10 @@ pub struct OperatorCommands {
 }
 
 impl OperatorCommands {
+    pub fn visibility(&self) -> OperatorVisibility {
+        OperatorVisibility(Arc::downgrade(&self.lease))
+    }
+
     pub fn bind_launch(
         &self,
         custody: crate::LaunchCustody,
@@ -141,7 +174,7 @@ impl OperatorCommands {
             Ok(_) | Err(rustix::io::Errno::CHILD) => (),
             Err(_) => return Err(io::Error::other("operator binding is not a pidfd")),
         }
-        if exited(child) {
+        if signalled(child) {
             return Err(io::Error::other("operator child already exited"));
         }
         Ok(())

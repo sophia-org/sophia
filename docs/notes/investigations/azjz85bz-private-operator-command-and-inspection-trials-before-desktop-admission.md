@@ -18,11 +18,13 @@ defines the signed statement, channel checks and private control records.
 No installed Session issues grants. Keep the task open.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
-now drives a real external WM and observes focus in X11. Use it for
-bounded navigation regressions. Keep the application witness separate
-from the agent's 9P observations. The test owner supplies consent and
-transport facts. No trusted personal prompt, physical takeover or input
-grant follows from the test.
+drives a real external WM and observes focus in X11. The launcher checks
+the fixed test identity and scope, then acknowledges each review and
+the activity indicator over a private test channel. Use it for bounded
+navigation regressions. Keep the application witness separate from
+the agent's 9P observations. The [owner checks](#owner-display-and-stop-on-crunch-2026-12-20)
+exercise display loss and stop. Personal approval and hardware input
+remain unverified.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -39,13 +41,78 @@ negotiation qualify.
 The private launcher now keeps a separate locked receipt across a Session
 handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
-exit reporting. Provide protected confirmation, an indicator and an
-immediate stop. Keep signing isolated per agent. The SSH proof test used an external
+exit reporting. Next, bind the [review and indicator](../../sophia-operator-security.md#review-visibility-and-local-stop)
+to protected display completion on all required outputs. Verify local
+takeover during output changes. Keep signing isolated per agent. The SSH proof test used an external
 client and a restricted test relay over a socket pair. A production relay
 must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Owner display and stop on crunch, 2026-12-20
+
+These changes extend Sophia `74d42527e`. The test owner runs outside the
+agent sandbox. The [runner](../../../tools/check_operator_desktop.py) pins
+the disposable key and preauthorizes only the scope in the invocation.
+It displays the exact actions and inspection generation, acknowledges
+activity before grant issuance and reports stop after withdrawal. The
+active display owns a revocation handle to that one lease. Discarding it
+also fences a prepared commit without waiting for the next Session poll.
+
+Local records are under `~/.local/state/t331/t364-owner-ui-B6rNboxm/`.
+See `sources.sha256` for the implementation and test identities.
+
+* `watch.log` covers seven lifetime tests including display retirement
+  between claim and commit, combined inspection and inspection alone.
+* The same run covers the ten automatic admission tests. A stale
+  display could neither open nor end a later grant. Changing the command
+  subset, catalog generation or lock epoch before presentation prevented
+  issuance. The local input test exercised motion and Pause in one batch,
+  repeats, a different keyboard's release, device removal and ordinary
+  activity. It observed withdrawal for just the stopped principal.
+* `watched-ssh.log` covers an offline rebuild of the independent SSH test peer,
+  the signed-statement examples and enrollment and admission over
+  separate test transports. The peer received a working command stream
+  after the test owner acknowledged the indicator. The initial build at
+  the end of `watched-desktop.log` could not read VCS status in the
+  scratch directory. The rerun used `go build -buildvcs=false`.
+* The launcher originally displayed active status before it acknowledged
+  presentation. Withholding the acknowledgment exposed the misleading
+  status. The launcher now distinguishes readiness from grant issuance.
+  With `withhold.py` the launcher reported armed, closed its channel
+  before confirmation and failed the trial. Session issued no grant and
+  the agent ran no command (`withheld.log`).
+* Closing the display immediately after grant confirmation exposed a
+  second gap (`display-loss.py`, `display-loss.log`). The agent read the
+  command list before the owner detected the loss. Inspection failed
+  on attach and no action ran. The lease now checks the private display
+  channel directly on each access. `watch.log` includes a regression
+  that closes the far end between reads without an intervening owner poll.
+  In three reruns the agent failed to establish its command client before
+  reading the catalog. The pre-grant disconnect also refused access
+  (`loss-checks.log`, `display-loss-after-*.log`, `withhold-after-1.log`).
+* `watched-desktop.log` covers the final launcher and test binary, including
+  the separate owner runs with both SDK peers and the admission tests.
+  One, two and eight actions passed against the Xlib
+  witness. Two ordinary X11 clients also exchanged focus and returned
+  to the original window (`apps-pair.log`). The two 9P streams refused
+  further access after stop. Session reported clean teardown. As in the
+  earlier baseline, the raw log from the missing witness check records
+  authenticator closure and a stale WM reply during shutdown.
+  `artifacts.sha256` identifies the local fixtures and executables.
+* The final device-hidden `cargo xtask check` passed with six build jobs
+  and umask 022 (`workspace-final.log`). All six direct scanout archives
+  passed. Without a render node the check could not prove buffer-age
+  equivalence or GLX/EGL first-frame and pixmap-export pixels.
+
+The launcher assumes a trusted test harness. Its private console uses
+scripted preauthorization and may be redirected. It cannot prove a human
+saw a prompt or that a protected overlay covered an output. Pause was
+tested with constructed poller records. This supplies no physical key
+or GPU evidence. Locked admission and installed operator grants remain
+disabled. The [t364 exits](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+still apply.
 
 ## Disposable desktop on crunch, 2026-12-20
 

@@ -15,12 +15,16 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 enum Event {
     Challenge(Box<Challenge>),
+    Review(Box<Statement>),
+    Display(Box<Indicator>),
     Granted(OperatorStreams),
     Stopped,
 }
 
 enum Reply {
     Proof(u64, Vec<u8>),
+    Approved(Box<Statement>),
+    Visible(Box<Indicator>),
     Stop,
 }
 
@@ -33,6 +37,8 @@ enum Phase {
 }
 
 struct Trial {
+    console: UnixStream,
+    indicator: Option<Box<Indicator>>,
     signer: Signer,
     scope: Vec<String>,
     events: SyncSender<Event>,
@@ -85,9 +91,14 @@ impl OperatorHost for Trial {
         public: &LivePublicPolicyState,
     ) {
         if self.phase == Phase::Active {
+            if !console_connected(&self.console) {
+                seat.indicator_lost(self.indicator.as_ref().unwrap());
+                self.phase = Phase::Stopped;
+                return;
+            }
             match self.replies.try_recv() {
                 Ok(Reply::Stop) => {
-                    seat.stop(self.signer.principal());
+                    assert!(seat.stop_current());
                     eprintln!("operator_trial status=stopped");
                     self.phase = Phase::Stopped;
                     self.events.try_send(Event::Stopped).unwrap();
@@ -132,8 +143,46 @@ impl OperatorHost for Trial {
             self.phase = Phase::Proving;
             return;
         }
-        if let Ok(Reply::Proof(attempt, proof)) = self.replies.try_recv() {
-            seat.submit_proof(attempt, &proof).unwrap();
+        if let Ok(reply) = self.replies.try_recv() {
+            match reply {
+                Reply::Proof(attempt, proof) => seat.submit_proof(attempt, &proof).unwrap(),
+                Reply::Approved(s) if s.purpose == Purpose::Enroll => {
+                    assert!(
+                        seat.settle(&s, Decision::ConfirmEnrollment, lock, catalog)
+                            .unwrap()
+                            .is_none()
+                    );
+                    seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
+                        .unwrap();
+                }
+                Reply::Approved(s) => {
+                    let display = seat
+                        .settle(&s, Decision::ApproveOnce, lock, catalog)
+                        .unwrap()
+                        .unwrap();
+                    self.events
+                        .try_send(Event::Display(Box::new(display)))
+                        .unwrap();
+                }
+                Reply::Visible(display) => {
+                    if !console_connected(&self.console) {
+                        seat.indicator_lost(&display);
+                        self.phase = Phase::Stopped;
+                        return;
+                    }
+                    let streams = seat
+                        .presented(&display, Some(source), lock, catalog)
+                        .unwrap();
+                    display.watch(self.console.try_clone().unwrap()).unwrap();
+                    self.indicator = Some(display);
+                    seat.set_owner_wake(self.wake.as_ref().unwrap().clone());
+                    eprintln!("operator_trial status=active profile=isolated consent=once");
+                    self.events.try_send(Event::Granted(streams)).unwrap();
+                    self.phase = Phase::Active;
+                    return;
+                }
+                Reply::Stop => panic!("agent started before approval"),
+            }
         }
         match seat.poll(lock, catalog).unwrap() {
             None => (),
@@ -142,21 +191,7 @@ impl OperatorHost for Trial {
                 .try_send(Event::Challenge(Box::new(ch)))
                 .unwrap(),
             Some(Progress::Verified(s)) => {
-                if s.purpose == Purpose::Enroll {
-                    seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
-                        .unwrap();
-                    seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
-                        .unwrap();
-                } else {
-                    let streams = seat
-                        .settle(&s, Decision::ApproveOnce, Some(source), lock, catalog)
-                        .unwrap()
-                        .unwrap();
-                    seat.set_owner_wake(self.wake.as_ref().unwrap().clone());
-                    eprintln!("operator_trial status=active profile=isolated consent=once");
-                    self.events.try_send(Event::Granted(streams)).unwrap();
-                    self.phase = Phase::Active;
-                }
+                self.events.try_send(Event::Review(Box::new(s))).unwrap()
             }
         }
     }
@@ -196,7 +231,13 @@ fn delegated_desktop() {
     scope.dedup();
     let (events, rx) = sync_channel(1);
     let (tx, replies) = sync_channel(1);
+    // Private test launcher only. Never inherit its channel into an application.
+    let stdin = std::io::stdin();
+    rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
+    let console = UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap());
     let trial = Trial {
+        console: console.try_clone().unwrap(),
+        indicator: None,
         events,
         replies,
         signer: Signer::new(42),
@@ -204,7 +245,7 @@ fn delegated_desktop() {
         wake: None,
         phase: Phase::Waiting,
     };
-    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions));
+    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions, console));
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // The test executable cannot re-exec as a broker.
@@ -214,12 +255,49 @@ fn delegated_desktop() {
     worker.join().unwrap();
 }
 
+// An unexpected message, EOF or failure ends this one-use display.
+fn console_connected(console: &UnixStream) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(console, PollFlags::IN)];
+    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+}
+
+// Test barrier to the launcher outside the disposable desktop. Keep all
+// formatting and waits on the worker, never inside the Session owner loop.
+fn show(console: &mut UnixStream, stage: &str, s: &Statement) {
+    use ssh_key::{HashAlg, PublicKey, public::Ed25519PublicKey};
+    let key = PublicKey::from(Ed25519PublicKey(s.policy.key));
+    let mut receipt = [0u8; 16];
+    assert_eq!(
+        rustix::rand::getrandom(&mut receipt, rustix::rand::GetRandomFlags::NONBLOCK).unwrap(),
+        receipt.len()
+    );
+    let frame = serde_json::json!({
+        "stage": stage,
+        "receipt": receipt,
+        "key": key.fingerprint(HashAlg::Sha256).to_string(),
+        "expires": s.policy.expires_unix,
+        "lease": s.lease_ms,
+        "catalog": s.policy.commands.generation,
+        "inspection": s.policy.inspection,
+        "commands": s.policy.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
+    });
+    writeln!(console, "{frame}").unwrap();
+    let mut answer = [0u8; 16];
+    console.read_exact(&mut answer).unwrap();
+    assert!(answer == receipt, "launcher did not acknowledge this frame");
+}
+
 fn operate(
     rx: Receiver<Event>,
     replies: SyncSender<Reply>,
     scope: Vec<String>,
     actions: Vec<String>,
+    mut console: UnixStream,
 ) {
+    let timeout = Some(Duration::from_secs(2));
+    console.set_read_timeout(timeout).unwrap();
+    console.set_write_timeout(timeout).unwrap();
     let signer = Signer::new(42);
     let next = || rx.recv_timeout(Duration::from_secs(8)).unwrap();
     for purpose in [Purpose::Enroll, Purpose::Admit] {
@@ -251,10 +329,30 @@ fn operate(
         replies
             .send(Reply::Proof(s.attempt, signer.sign(&ch)))
             .unwrap();
+        let Event::Review(verified) = next() else {
+            panic!()
+        };
+        assert!(*verified == *s);
+        show(
+            &mut console,
+            if purpose == Purpose::Enroll {
+                "enroll"
+            } else {
+                "admit"
+            },
+            s,
+        );
+        replies.send(Reply::Approved(verified)).unwrap();
     }
+    let Event::Display(indicator) = next() else {
+        panic!()
+    };
+    show(&mut console, "active", indicator.statement());
+    replies.send(Reply::Visible(indicator)).unwrap();
     let Event::Granted(streams) = next() else {
         panic!()
     };
+    console.write_all(b"active\n").unwrap();
     // Only these two 9P streams and a private test barrier enter the agent.
     let mut command = std::process::Command::new("/usr/bin/bwrap");
     let (mut barrier, child_end) = UnixStream::pair().unwrap();
@@ -313,6 +411,7 @@ fn operate(
     let ready = barrier.read_exact(&mut token);
     replies.send(Reply::Stop).unwrap();
     assert!(matches!(next(), Event::Stopped));
+    console.write_all(b"stopped\n").unwrap();
     if ready.is_ok() && token == [1] {
         barrier.write_all(&[2]).unwrap();
     } else {

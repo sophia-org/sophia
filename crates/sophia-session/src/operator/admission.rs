@@ -87,6 +87,26 @@ pub enum Decision {
     InvokeStandingAssistant,
 }
 
+/// Session-owned request to display the activity indicator. It carries
+/// neither a grant nor an endpoint. Retain it until the display retires.
+#[must_use]
+pub struct Indicator {
+    statement: Statement,
+    visible: std::sync::OnceLock<sophia_runtime::OperatorVisibility>,
+}
+
+impl Indicator {
+    pub fn statement(&self) -> &Statement {
+        &self.statement
+    }
+
+    /// For an out-of-process presenter, bind its idle channel immediately
+    /// after presentation and before handing either stream to the client.
+    pub fn watch(&self, channel: std::os::unix::net::UnixStream) -> io::Result<()> {
+        self.visible.get().ok_or_else(denied)?.watch(channel)
+    }
+}
+
 struct Record {
     policy: Policy,
     generation: u64,
@@ -98,6 +118,7 @@ enum State {
     Challenged,
     Verifying(Ticket),
     Verified,
+    AwaitingIndicator,
 }
 
 struct Pending {
@@ -385,33 +406,32 @@ impl AuthenticatedSeat {
         }
     }
 
-    /// The trusted owner returns exactly what was presented. Enrollment and
-    /// replacement never issue streams. Every grant consumes a second proof.
+    /// The trusted owner returns the exact review it approved. Enrollment
+    /// finishes here. Even a standing invocation must first show activity.
     pub fn settle(
         &mut self,
         approved: &Statement,
         decision: Decision,
-        inspection: Option<OperatorInspectionSource>,
         lock: &SessionLockState,
         catalog: &ControlCatalog,
-    ) -> io::Result<Option<OperatorStreams>> {
+    ) -> io::Result<Option<Indicator>> {
         self.observe(lock, catalog.generation);
         let p = self.pending.as_ref().ok_or_else(denied)?;
         if !matches!(p.state, State::Verified) || p.statement != *approved {
             return Err(denied());
         }
-        let p = self.pending.take().ok_or_else(denied)?;
-        let policy = p.statement.policy;
+        let mut p = self.pending.take().ok_or_else(denied)?;
+        let policy = &p.statement.policy;
         if !current(&policy.commands, catalog) || validate_control_catalog(catalog).is_err() {
             return Err(denied());
         }
         if approved.purpose == Purpose::Enroll {
-            if decision != Decision::ConfirmEnrollment || inspection.is_some() {
+            if decision != Decision::ConfirmEnrollment {
                 return Err(denied());
             }
             self.clear_record(policy.principal, Some(policy.key));
             self.records.push(Record {
-                policy,
+                policy: p.statement.policy,
                 generation: approved.credential,
                 expires: p.expires,
             });
@@ -420,9 +440,42 @@ impl AuthenticatedSeat {
         let record = self.record(policy.principal).ok_or_else(denied)?;
         if decision == Decision::ConfirmEnrollment
             || record.generation != approved.credential
-            || record.policy != policy
+            || record.policy != *policy
             || (decision == Decision::InvokeStandingAssistant
                 && policy.consent != AssistantConsent::AlwaysAllowWhileUnlocked)
+        {
+            return Err(denied());
+        }
+        p.state = State::AwaitingIndicator;
+        self.pending = Some(p);
+        Ok(Some(Indicator {
+            statement: approved.clone(),
+            visible: std::sync::OnceLock::new(),
+        }))
+    }
+
+    /// Only the protected presenter can report visibility. Recheck custody,
+    /// policy and time after the display delay, before creating any stream.
+    pub fn presented(
+        &mut self,
+        indicator: &Indicator,
+        inspection: Option<OperatorInspectionSource>,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<OperatorStreams> {
+        self.observe(lock, catalog.generation);
+        let approved = indicator.statement();
+        let p = self.pending.as_ref().ok_or_else(denied)?;
+        if !matches!(p.state, State::AwaitingIndicator) || p.statement != *approved {
+            return Err(denied());
+        }
+        let p = self.pending.take().ok_or_else(denied)?;
+        let policy = p.statement.policy;
+        let record = self.record(policy.principal).ok_or_else(denied)?;
+        if record.generation != approved.credential
+            || record.policy != policy
+            || !current(&policy.commands, catalog)
+            || validate_control_catalog(catalog).is_err()
             || inspection
                 .as_ref()
                 .map(OperatorInspectionSource::generation)
@@ -450,11 +503,17 @@ impl AuthenticatedSeat {
             Some(policy.profile),
             Some(cutoff),
         )?;
+        // A combined view shares the command lease. Install both fences
+        // before handing out either descriptor.
+        let grant = self.grants.active.as_ref().ok_or_else(denied)?;
+        let visibility = match (&grant.commands, &grant.inspection) {
+            (Some(commands), _) => commands.visibility(),
+            (_, Some(view)) => view.visibility(),
+            _ => return Err(denied()),
+        };
+        indicator.visible.set(visibility).map_err(|_| denied())?;
         if let Origin::Protected(worker) = &p.peer.origin {
-            // A combined view shares the command lease. Install the registration
-            // fence before handing out either descriptor.
             let (custody, active) = worker.operator_custody();
-            let grant = self.grants.active.as_ref().ok_or_else(denied)?;
             let bound = match (&grant.commands, &grant.inspection) {
                 (Some(commands), _) => commands.bind_launch(custody, active),
                 (_, Some(view)) => view.bind_launch(custody, active),
@@ -470,7 +529,29 @@ impl AuthenticatedSeat {
             lock_epoch: approved.lock_epoch,
             expires_unix: policy.expires_unix,
         });
-        Ok(Some(streams))
+        Ok(streams)
+    }
+
+    /// A late loss report from an earlier display cannot end its successor.
+    pub fn indicator_lost(&mut self, indicator: &Indicator) {
+        if indicator.statement.seat == self.seat && indicator.statement.attempt == self.last {
+            self.interrupt();
+        }
+    }
+
+    /// Explicit local stop withdraws the named principal's standing consent
+    /// as well as ending pending work. Other enrollments are unchanged.
+    pub(crate) fn stop_current(&mut self) -> bool {
+        let Some(principal) = self
+            .pending
+            .as_ref()
+            .map(|p| p.statement.policy.principal)
+            .or_else(|| self.grants.active.as_ref().map(|g| g.identity.principal))
+        else {
+            return false;
+        };
+        self.stop(principal);
+        true
     }
 
     fn clear_record(&mut self, principal: Principal, keep_key: Option<[u8; 32]>) {
@@ -519,7 +600,7 @@ impl AuthenticatedSeat {
 
     pub fn cancel(&mut self) {
         if let Some(p) = self.pending.take()
-            && !matches!(p.state, State::Beginning(_) | State::Verified)
+            && matches!(p.state, State::Challenged | State::Verifying(_))
         {
             // A discarded result cannot authorize anything. Factotum expires
             // the challenge even if the bounded cancellation queue is full.

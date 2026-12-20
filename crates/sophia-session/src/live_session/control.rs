@@ -17,6 +17,7 @@ trait OperatorHost: Send {
 }
 
 struct LiveControlState {
+    operator_stop_keys: std::collections::BTreeSet<sophia_protocol::DeviceId>,
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
     service: Option<sophia_runtime::ControlService>,
@@ -76,6 +77,7 @@ impl LiveControlState {
             None
         };
         Self {
+            operator_stop_keys: Default::default(),
             operator_host: None,
             operator: None,
             service,

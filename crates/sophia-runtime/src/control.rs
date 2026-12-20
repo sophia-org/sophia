@@ -3,7 +3,9 @@ mod admission;
 mod client;
 mod files;
 pub(crate) mod operator;
-pub use operator::{OperatorCommands, OperatorIdentity, OperatorPrincipal, OperatorProfile};
+pub use operator::{
+    OperatorCommands, OperatorIdentity, OperatorPrincipal, OperatorProfile, OperatorVisibility,
+};
 
 pub use admin_client::AdminClient;
 

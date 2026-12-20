@@ -64,6 +64,53 @@ fn inspection() -> InspectionService {
 }
 
 #[test]
+fn display_disconnect_fences_the_next_read_without_an_owner_poll() {
+    let (service, stream) = OperatorCommands::issue(identity(), deadline(), catalog(7)).unwrap();
+    let display = service.visibility();
+    let (owner, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    display.watch(owner).unwrap();
+    let mut client = sophia_runtime::AdminClient::over(stream).unwrap();
+    assert_eq!(client.commands().unwrap(), catalog(7));
+    drop(peer);
+    assert!(client.commands().is_err());
+    assert!(!service.active());
+}
+
+#[test]
+fn retiring_the_indicator_fences_a_claim_and_the_combined_view() {
+    let expires = deadline();
+    let source = inspection();
+    let (service, mut stream) = OperatorCommands::issue(identity(), expires, catalog(7)).unwrap();
+    let (reader, _view) = source
+        .operator_source()
+        .unwrap()
+        .issue(identity(), expires, Some(&service))
+        .unwrap();
+    let displayed = service.visibility();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    assert_eq!(call(&mut stream, &version())[4], 101);
+    assert_eq!(call(&mut stream, &attach())[4], 105);
+    let mut peer = Client::attached(stream);
+    peer.invoke(1, 7);
+    let prepared = ticket(&service);
+    claim(&prepared);
+    assert!(reader.active());
+    drop(displayed);
+    assert!(!prepared.commit_operator(7, || panic!("indicator retired")));
+    assert!(!service.active() && !reader.active());
+    let (other, _view) = source
+        .operator_source()
+        .unwrap()
+        .issue(identity(), expires, None)
+        .unwrap();
+    assert!(other.active());
+    drop(other.visibility());
+    assert!(!other.active());
+}
+
+#[test]
 fn child_exit_refuses_a_prepared_commit_and_later_commands() {
     let (process, pidfd) = child();
     let (service, mut peer) = commands(pidfd);

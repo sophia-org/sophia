@@ -305,6 +305,7 @@ fn advance_application_input_security_epoch(
 }
 
 struct PhysicalInputRoutingContext<'a> {
+    control: &'a mut LiveControlState,
     /// Set while the session lock holds the seat; every event then goes to
     /// the lock router and none of the fields below routes anything.
     session_lock: Option<&'a mut crate::session_lock_input::SessionLockInput>,
@@ -373,8 +374,14 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     poller: &mut P,
     context: PhysicalInputRoutingContext<'_>,
 ) -> Result<PhysicalInputRouteReport, Box<dyn std::error::Error>> {
-    let events = poller.poll_ready()?;
+    let mut events = poller.poll_ready()?;
+    preempt_operator(
+        context.control.operator.as_mut(),
+        &mut context.control.operator_stop_keys,
+        &mut events,
+    );
     let PhysicalInputRoutingContext {
+        control: _,
         session_lock,
         policy_presentation,
         focus,
@@ -483,6 +490,41 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         frame_interval,
         policy_presentation,
     )
+}
+
+/// Only the local poller enters here. Stop wins over motion in the same
+/// batch. Match releases by device even after the owner has gone away.
+fn preempt_operator(
+    mut operator: Option<&mut crate::operator::AuthenticatedSeat>,
+    held: &mut std::collections::BTreeSet<sophia_protocol::DeviceId>,
+    events: &mut Vec<sophia_protocol::InputEventPacket>,
+) {
+    use sophia_protocol::InputEventKind;
+    const KEY_PAUSE: u32 = 119;
+    if events.is_empty() || (operator.is_none() && held.is_empty()) {
+        return;
+    }
+    events.retain(|event| match event.kind {
+        InputEventKind::Key { keycode: KEY_PAUSE, pressed: false } => !held.remove(&event.device),
+        InputEventKind::Key { keycode: KEY_PAUSE, pressed: true } => {
+            if held.contains(&event.device) {
+                return false;
+            }
+            if operator.as_mut().is_some_and(|owner| owner.stop_current()) {
+                held.insert(event.device);
+                return false;
+            }
+            true
+        }
+        InputEventKind::DeviceRemoved => {
+            held.remove(&event.device);
+            true
+        }
+        _ => true,
+    });
+    if let Some(operator) = operator {
+        operator.interrupt();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

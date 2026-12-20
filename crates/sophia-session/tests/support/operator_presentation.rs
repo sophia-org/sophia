@@ -1,0 +1,136 @@
+use super::*;
+use crate::live_session::preempt_operator;
+use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
+
+fn pause(device: u64, pressed: bool) -> InputEventPacket {
+    InputEventPacket {
+        serial: 1,
+        seat: SeatId::from_raw(1),
+        device: DeviceId::from_raw(device),
+        time_msec: 1,
+        kind: InputEventKind::Key {
+            keycode: 119,
+            pressed,
+        },
+        global_position: None,
+        target_surface: None,
+        local_position: None,
+    }
+}
+
+#[test]
+fn stale_indicators_cannot_open_or_end_a_later_grant() {
+    let (_f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    a.enroll(&mut seat, a.policy(c.clone()), &lock, &c);
+    let review = |seat: &mut AuthenticatedSeat| {
+        let s = a.prove(seat, a.request(), &lock, &c);
+        let indicator = seat
+            .settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
+            .unwrap()
+            .unwrap();
+        assert!(indicator.statement() == &s);
+        assert!(seat.settle(&s, Decision::ApproveOnce, &lock, &c).is_err());
+        indicator
+    };
+    let old = review(&mut seat);
+    seat.indicator_lost(&old);
+    assert!(seat.presented(&old, None, &lock, &c).is_err());
+    let current = review(&mut seat);
+    assert!(seat.presented(&old, None, &lock, &c).is_err());
+    let streams = seat.presented(&current, None, &lock, &c).unwrap();
+    assert!(seat.presented(&current, None, &lock, &c).is_err());
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    seat.indicator_lost(&old);
+    assert_eq!(client.commands().unwrap(), c);
+    // No intervening Seat poll or explicit revocation.
+    drop(current);
+    assert!(client.commands().is_err());
+}
+
+#[test]
+fn lock_or_catalog_change_during_display_wait_prevents_issuance() {
+    let (_f, mut seat, mut lock, c) = fixture();
+    let a = Signer::new(1);
+    a.enroll(&mut seat, a.policy(c.clone()), &lock, &c);
+    for change in 0..3 {
+        let s = a.prove(&mut seat, a.request(), &lock, &c);
+        let mut stale = s.clone();
+        stale.lease_ms += 1;
+        assert!(
+            seat.settle(&stale, Decision::ApproveOnce, &lock, &c)
+                .is_err()
+        );
+        let display = seat
+            .settle(&s, Decision::ApproveOnce, &lock, &c)
+            .unwrap()
+            .unwrap();
+        let mut changed = c.clone();
+        match change {
+            0 => changed.commands.clear(),
+            1 => changed.generation += 1,
+            _ => {
+                lock.lock().unwrap();
+            }
+        }
+        assert!(seat.presented(&display, None, &lock, &changed).is_err());
+        assert!(seat.presented(&display, None, &lock, &c).is_err());
+    }
+}
+
+#[test]
+fn local_pause_precedes_routing_and_withdraws_only_the_current_consent() {
+    let (_f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    let b = Signer::new(2);
+    for signer in [&a, &b] {
+        signer.enroll(&mut seat, signer.policy(c.clone()), &lock, &c);
+    }
+    let invoke = |seat: &mut AuthenticatedSeat, signer: &Signer| {
+        let s = signer.prove(seat, signer.request(), &lock, &c);
+        seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
+    };
+    let mut held = Default::default();
+    let motion = InputEventPacket {
+        kind: InputEventKind::PointerMotion,
+        ..pause(2, false)
+    };
+    let first = invoke(&mut seat, &a).unwrap().unwrap();
+    let mut events = vec![motion.clone()];
+    preempt_operator(Some(&mut seat), &mut held, &mut events);
+    assert!(seat.presented(&first, None, &lock, &c).is_err());
+    // Ordinary physical activity kept standing consent.
+    let display = invoke(&mut seat, &a).unwrap().unwrap();
+    let streams = seat.presented(&display, None, &lock, &c).unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), c);
+    let mut events = vec![
+        motion.clone(),
+        pause(1, true),
+        pause(1, true),
+        pause(2, false),
+    ];
+    preempt_operator(Some(&mut seat), &mut held, &mut events);
+    assert_eq!(events, [motion, pause(2, false)]);
+    assert!(client.commands().is_err());
+    assert!(invoke(&mut seat, &a).is_err());
+    let mut events = vec![pause(1, false)];
+    preempt_operator(None, &mut held, &mut events);
+    assert!(events.is_empty() && held.is_empty());
+    let display = invoke(&mut seat, &b).unwrap().unwrap();
+    let mut events = vec![
+        pause(1, true),
+        InputEventPacket {
+            kind: InputEventKind::DeviceRemoved,
+            ..pause(1, false)
+        },
+    ];
+    preempt_operator(Some(&mut seat), &mut held, &mut events);
+    assert!(held.is_empty());
+    assert_eq!(events.len(), 1);
+    assert!(seat.presented(&display, None, &lock, &c).is_err());
+    assert!(invoke(&mut seat, &b).is_err());
+    let mut events = vec![pause(1, true), pause(1, false)];
+    preempt_operator(Some(&mut seat), &mut held, &mut events);
+    assert_eq!(events.len(), 2);
+}

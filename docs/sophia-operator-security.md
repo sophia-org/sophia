@@ -10,9 +10,10 @@ owner can occupy the native control slot.
 
 **No installed Session issues these grants.** The trials supply the trusted
 owner decisions, the protected launch or relay and the checkpoint custodian.
-Production still needs their integration, a trusted prompt, an indicator
-and a physical stop. All locked admissions currently fail. Remote-only
-control, hardware verification and application input remain targets.
+Production still needs their integration, a protected display for review
+and activity, and physical stop qualification. All locked admissions
+currently fail. Remote-only control, hardware verification and
+application input remain targets.
 
 ## Disposable desktop check
 
@@ -32,12 +33,25 @@ with bubblewrap and nested user namespaces. The launcher creates a
 six-second Session with private filesystems, no host input devices,
 no network, XTEST disabled and both host listeners disabled. The
 [test owner](../crates/sophia-session/tests/support/operator_desktop.rs)
-supplies a disposable identity, relay observations and one-time decisions.
-Factotum verifies both signatures. The agent runs in another sandbox with
+supplies a disposable identity and relay observations. Factotum verifies
+both signatures. The agent runs in another sandbox with
 only command and inspection streams and a private stop handshake. It has
 no X connection. It checks the exact catalog, invokes each command once,
 waits for the matching focus change and checks both streams after stop.
 An uncertain command ends the test. Never retry it in the same desktop.
+
+Invoking the launcher preauthorizes the fixed test agent for that command
+set and read-only WM inspection in one disposable Session. The launcher
+checks the fixture's pinned SSH fingerprint, expiry, exact command set,
+catalog and inspection generations and ten-second lease. It checks the
+same scope again before acknowledging the activity indicator. A private
+inherited test channel carries a fresh receipt for each step. Session
+marks the descriptor close-on-exec before starting clients. Application
+output cannot acknowledge a prompt. The launcher prints the scope and
+activity outside the test desktop. `CONTROL ARMED` precedes acknowledgment.
+`CONTROL ACTIVE` requires a grant confirmation. `CONTROL STOPPED` follows
+revocation. Ctrl+C ends the run. The console does not read approval
+keystrokes, including synthetic ones.
 
 The [X11 witness](../tools/probes/operator_focus.c) reports focus events
 independently. To check another workload, pass `--workload PATH` with a
@@ -51,8 +65,9 @@ health and cleanup. Use only synthetic data. The supplied workload and
 WM are part of the test apparatus and must be trusted for their evidence.
 
 This exercises the test build only. The fixture key and channel observations
-carry no authority in another Session. Test logs cannot serve as a protected
-indicator. The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-desktop-on-crunch-2026-12-20)
+carry no authority in another Session. The console can run redirected.
+Its acknowledgments cannot prove physical visibility or human consent.
+The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#owner-display-and-stop-on-crunch-2026-12-20)
 records the checks and the remaining admission work.
 
 ## Who controls access
@@ -113,8 +128,9 @@ Client and signer                Session                 Factotum
         |<-- challenge -------------|<-- fresh challenge ----|
         |--- proof ---------------->|--- verify proof ------>|
         |                           |<-- verdict ------------|
-        |                    recheck custody,                |
-        |                    consent and epoch               |
+        |                    check consent                   |
+        |                    await indicator                 |
+        |                    recheck authority               |
         |<-- approved 9P streams ---|                        |
 ```
 
@@ -136,8 +152,9 @@ to Factotum's private control interface.
 3. **Authorize.** Session checks current enrollment, custody, confinement,
    lock state, policy and catalog. Require the owner's consent for the exact
    profile and scope. Repeat the checks after any prompt. Changed scope
-   or catalog requires a new decision. Keep a protected activity indicator
-   and physical stop available throughout control.
+   or catalog requires a new decision. Wait for the protected display to
+   confirm the activity indicator. Keep it and the physical stop available
+   throughout control.
 4. **Issue.** Give the admitted client only its approved
    [9P exports](sophia-operator-files.md#transport-and-operations). Separate
    inspection, commands, input, capture, streaming and each clipboard
@@ -151,6 +168,47 @@ to Factotum's private control interface.
    the result independently. After an uncertain outcome never replay
    the request. Record local grant IDs, decisions and reasons without
    secrets, authentication transcripts, typed content, pixels or clipboard data.
+
+### Review, visibility and local stop
+
+The [authenticated seat](../crates/sophia-session/src/operator/admission.rs)
+keeps the verified statement until the trusted owner returns the exact
+decision. Cancel a rejected review. A confirmed enrollment stores policy
+and returns no grant. For admission, `settle` consumes approval and returns
+an `Indicator` tied to the same statement. This also applies to a standing
+Assistant. No stream exists at this point.
+
+Only the owner may call `presented`. It must wait for confirmation from
+the trusted display and keep that indicator alive until the grant ends.
+Session rechecks the pending attempt, credential, lock epoch, deadline,
+channel custody, current commands and inspection generation. It issues
+the streams once. Delayed or duplicate confirmations cannot restore a
+grant. No 9P command reports visibility or makes an owner decision.
+
+For a separate presenter, bind its private idle connection with
+`Indicator::watch` before releasing either stream. Discard the grant
+on failure. Each lease check polls that connection under the commit
+fence. EOF, unexpected data or a poll failure ends access even between
+Session polls. Only the presenter may hold the far end. Keeping a
+connection open cannot establish that an output still shows the indicator.
+
+Report display loss with `indicator_lost` even while presentation is
+pending. Once issued, dropping the indicator itself ends the lease under
+the same fence that authorizes a command commit. Inspection shares that
+fence for a combined grant. A stale indicator cannot cancel the next
+invocation. A production presenter must report loss when its protected
+surface disappears or coverage becomes uncertain, including on output
+changes. Keep it outside application capture and remote input.
+
+When Session polls local input it handles interruption before routing the
+batch. Pause (Linux key code 119) during an attempt or active grant stops
+that principal and withdraws its standing preference. Stop takes precedence
+over motion in the same batch. Session consumes the key's repeats and
+release from the same device, and forgets the hold on device removal.
+Pause otherwise keeps its usual meaning. Other local activity interrupts
+access and leaves consent intact. Use the named stop operation to withdraw
+consent while idle. The local input path can end access but cannot approve
+it. A virtual input device reaching this path is no proof of a human.
 
 ## Credential protocol
 
@@ -410,6 +468,8 @@ required observations for the target, separate from the
 | Supply an SSH login alone, a signature for another purpose, an absent channel binding or a touch-only unlock. | Refuse each at its own gate. Never prompt for a weaker substitute. |
 | Replace or expire a key, try to enroll the retired key again, or substitute another launch. | Reject reuse and mismatched proofs. A replacement needs approval. |
 | Change scope during a prompt or request elevation under standing consent. | No broader grant. Reapprove the exact scope without extending key lifetime. |
+| Delay the indicator on one head, replay an earlier confirmation or lose display coverage during a pending command. | Wait for every current head. Refuse stale confirmation. Loss ends both streams and prevents the pending effect. |
+| Interrupt locally, then press Pause during a fresh invocation with standing consent. | Interruption stops the first grant. Pause also withdraws the selected principal's consent. No stop key reaches an application. |
 | Interrupt with a command pending, transfer a stream outside custody or lose the relay while a copy survives. | No later effect or disclosure under the ended grant. |
 | Stop an idle Assistant, interrupt persistence, restart or restore a stale policy. | No automatic access or revival of withdrawn consent. |
 | Attempt remote-only entry as an agent, lose the human holder, attach a head or take over locally. | Only a freshly verified human can enter. Every head stays covered until authorized local takeover ends remote access. |

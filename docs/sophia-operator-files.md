@@ -2,8 +2,10 @@
 
 **Private trial, Linux, t364.** The Session library can issue a command stream,
 an inspection stream or both to a test client. No installed profile, launcher,
-network service or lock provider issues these streams. The trial starts *after*
-principal authentication and confinement. It does not implement either.
+network service or lock provider issues these streams. The low-level file
+service takes a verified principal. The native Session trial uses the
+[authenticated seat](sophia-operator-security.md#one-admission) to check
+proof and custody before handing out any stream.
 
 ## Authority
 
@@ -23,17 +25,20 @@ stream. At least one must be present. Session operations are never eligible.
 All three profiles are limited to the exact grants above in this trial.
 The seat accepts at most 16 enrollments and one active operator. Replacing
 policy revokes the active operator first. Invalid policy leaves the seat
-disabled. By default the owner asks every time. One-time approval creates
-one connection immediately and cannot be replayed.
+disabled. By default the owner asks every time. One-time approval applies
+to one attempt. The authenticated seat also requires confirmation of the
+[activity indicator](sophia-operator-security.md#review-visibility-and-local-stop)
+before issuing streams. Losing the indicator ends access.
 
 Only an individually enrolled confined Assistant on a personal desktop can
 have **Always allow while unlocked**. The trusted owner can invoke that
-assistant again without asking, subject to the same scope and five-minute
-limit on each new grant. A client cannot set consent or invoke itself.
+assistant again without asking, subject to fresh proof, the activity
+indicator, the same scope and a five-minute limit on each new grant.
+A client cannot set consent or invoke itself.
 Lock ends the grant but retains this preference. Unlock and reconnect
 never issue a grant. An explicit stop withdraws the active assistant's
-preference too. To withdraw consent while idle, replace the enrollment
-policy. The trial holds preferences in memory for the life of the seat.
+preference too. The authenticated owner can stop a named principal
+even while idle. The low-level seat holds preferences in memory.
 Production must bind saved preferences to a verified identity and approved
 scope outside client write access. A numeric trial ID cannot serve as a
 durable identity.
@@ -86,9 +91,10 @@ Never wait for a WM reply inside the fence. Loss after dispatch can leave
 the client uncertain. Never replay. An acknowledgment alone cannot establish
 a change in application state. Observe the result independently.
 
-The Session owner trial can run with both host listeners disabled. It
-interrupts current access when it observes local physical input. This
-leaves the enrollment in place. The next invocation needs a fresh grant.
+The Session owner trial can run with both host listeners disabled.
+Session interrupts access before routing local input. Pressing Pause
+during an attempt or grant also withdraws that principal's standing
+consent. The enrollment remains. The next invocation needs a fresh grant.
 The owner commits only projections that can settle immediately, such as
 a focus change between settled windows. If an action needs a resize,
 admission or presentation-state negotiation, the owner refuses the

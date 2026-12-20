@@ -1,6 +1,8 @@
 //! Real shared Factotum control and disposable test signers. The harness
 //! supplies relay observations. These tests make no SSH transport claim.
 use super::lock_provider_factotum::Fixture;
+#[path = "operator_presentation.rs"]
+mod presentation;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
 use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};
@@ -17,6 +19,7 @@ use std::{
 
 pub(super) struct Signer {
     seed: u8,
+    visible: Cell<Option<Indicator>>,
     enrolled: Cell<bool>,
     connection: Cell<u64>,
 }
@@ -25,6 +28,7 @@ impl Signer {
     pub(super) fn new(seed: u8) -> Self {
         Self {
             seed,
+            visible: Cell::new(None),
             enrolled: Cell::new(false),
             connection: Cell::new(0),
         }
@@ -109,12 +113,12 @@ impl Signer {
     ) {
         let s = self.prove(seat, Request::Enroll(policy), lock, catalog);
         assert!(
-            seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
+            seat.settle(&s, Decision::ConfirmEnrollment, lock, catalog)
                 .unwrap()
                 .is_none()
         );
         assert!(
-            seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
+            seat.settle(&s, Decision::ConfirmEnrollment, lock, catalog)
                 .is_err()
         );
     }
@@ -144,9 +148,15 @@ impl Signer {
             self.enroll(seat, p, lock, catalog);
         }
         let s = self.prove(seat, self.request(), lock, catalog);
-        seat.settle(&s, Decision::ApproveOnce, inspection, lock, catalog)
+        let indicator = seat
+            .settle(&s, Decision::ApproveOnce, lock, catalog)
             .unwrap()
-            .unwrap()
+            .unwrap();
+        let streams = seat
+            .presented(&indicator, inspection, lock, catalog)
+            .unwrap();
+        self.visible.set(Some(indicator));
+        streams
     }
 }
 
@@ -206,10 +216,11 @@ fn disjoint_principals_fresh_proof_and_withdrawal_even_while_idle() {
     );
     assert!(seat.begin(a.request(), b.peer(), &lock, &c).is_err());
     let s = a.prove(&mut seat, a.request(), &lock, &c);
-    let streams = seat
-        .settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+    let indicator = seat
+        .settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
         .unwrap()
         .unwrap();
+    let streams = seat.presented(&indicator, None, &lock, &c).unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), c);
     seat.remove(b.principal());
@@ -224,14 +235,15 @@ fn disjoint_principals_fresh_proof_and_withdrawal_even_while_idle() {
     seat.stop(a.principal());
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     assert!(
-        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+        seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
             .is_err()
     );
     let s = a.prove(&mut seat, a.request(), &lock, &c);
-    let streams = seat
-        .settle(&s, Decision::ApproveOnce, None, &lock, &c)
+    let indicator = seat
+        .settle(&s, Decision::ApproveOnce, &lock, &c)
         .unwrap()
         .unwrap();
+    let streams = seat.presented(&indicator, None, &lock, &c).unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     seat.remove(a.principal());
     assert!(client.commands().is_err());
@@ -259,13 +271,14 @@ fn reapproval_changes_scope_without_renewing_the_key() {
     let next = a.prove(&mut seat, a.request(), &lock, &c);
     assert_ne!(next.credential, old.credential);
     assert!(
-        seat.settle(&old, Decision::InvokeStandingAssistant, None, &lock, &c)
+        seat.settle(&old, Decision::InvokeStandingAssistant, &lock, &c)
             .is_err()
     );
-    let streams = seat
-        .settle(&next, Decision::InvokeStandingAssistant, None, &lock, &c)
+    let indicator = seat
+        .settle(&next, Decision::InvokeStandingAssistant, &lock, &c)
         .unwrap()
         .unwrap();
+    let streams = seat.presented(&indicator, None, &lock, &c).unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), c);
     seat.remove(a.principal());
@@ -326,26 +339,17 @@ fn lock_round_trip_takeover_and_stale_prompt_retire_proof() {
     let attempt = lock.begin_attempt().unwrap();
     lock.settle(attempt, SessionUnlockVerdict::Accepted);
     assert!(lock.observe_unlocked(true));
-    assert!(
-        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
-            .is_err()
-    );
+    assert!(seat.settle(&s, Decision::ApproveOnce, &lock, &c).is_err());
     let next = a.prove(&mut seat, a.request(), &lock, &c);
-    assert!(
-        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
-            .is_err()
-    );
+    assert!(seat.settle(&s, Decision::ApproveOnce, &lock, &c).is_err());
     seat.interrupt();
     assert!(
-        seat.settle(&next, Decision::ApproveOnce, None, &lock, &c)
+        seat.settle(&next, Decision::ApproveOnce, &lock, &c)
             .is_err()
     );
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     seat.observe(&lock, c.generation + 1);
-    assert!(
-        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
-            .is_err()
-    );
+    assert!(seat.settle(&s, Decision::ApproveOnce, &lock, &c).is_err());
     lock.lock().unwrap();
     assert!(seat.begin(a.request(), a.peer(), &lock, &c).is_err());
 }
@@ -377,9 +381,9 @@ fn replacement_retires_old_key_and_expired_credential_cannot_enroll() {
     );
     let s = new.prove(&mut seat, old.request(), &lock, &c);
     assert!(
-        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+        seat.settle(&s, Decision::ApproveOnce, &lock, &c)
             .unwrap()
-            .is_some()
+            .is_some_and(|shown| seat.presented(&shown, None, &lock, &c).is_ok())
     );
 }
 
@@ -462,9 +466,13 @@ fn protected_registration_ends_access_before_child_exit() {
         } else {
             Decision::ApproveOnce
         };
-        grant = seat.settle(&s, decision, None, &lock, &c).unwrap();
+        grant = seat
+            .settle(&s, decision, &lock, &c)
+            .unwrap()
+            .map(|shown| (seat.presented(&shown, None, &lock, &c).unwrap(), shown));
     }
-    let mut client = AdminClient::over(grant.unwrap().commands.unwrap()).unwrap();
+    let (streams, _display) = grant.unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), c);
     f.coordinator.revoke(r, Instant::now()).unwrap();
     // No Session poll between withdrawal and the retained read.
@@ -505,6 +513,7 @@ fn independent_ssh_client_signs_its_own_channel_and_scope() {
         + 600;
     let principal = Principal::ConfinedAgent(NonZeroU64::MIN);
     let mut client = None;
+    let mut _display = None;
     let mut pinned = None;
     for decision in [Decision::ConfirmEnrollment, Decision::ApproveOnce] {
         let mut key = [0; 32];
@@ -557,7 +566,11 @@ fn independent_ssh_client_signs_its_own_channel_and_scope() {
         let Progress::Verified(s) = progress(&mut seat, &lock, &c).unwrap() else {
             panic!()
         };
-        let streams = seat.settle(&s, decision, None, &lock, &c).unwrap();
+        let streams = seat.settle(&s, decision, &lock, &c).unwrap().map(|shown| {
+            let streams = seat.presented(&shown, None, &lock, &c).unwrap();
+            _display = Some(shown);
+            streams
+        });
         if decision == Decision::ConfirmEnrollment {
             assert!(streams.is_none());
         } else {
@@ -711,10 +724,11 @@ fn checkpoint_child() {
     );
     seat.remove(b.principal());
     let s = a.prove(&mut seat, a.request(), &lock, &c);
-    let streams = seat
-        .settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+    let indicator = seat
+        .settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
         .unwrap()
         .unwrap();
+    let streams = seat.presented(&indicator, None, &lock, &c).unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), c);
     let receipt = seat.close_checkpoint().unwrap();
@@ -743,10 +757,7 @@ fn checkpoint_child() {
         owner.expected(),
     )
     .unwrap();
-    assert!(
-        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
-            .is_err()
-    );
+    assert!(seat.settle(&s, Decision::ApproveOnce, &lock, &c).is_err());
     assert!(seat.begin(b.request(), b.peer(), &lock, &c).is_err());
     assert!(
         seat.begin(Request::Enroll(b.policy(c.clone())), b.peer(), &lock, &c)
@@ -754,9 +765,9 @@ fn checkpoint_child() {
     );
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     assert!(
-        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+        seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
             .unwrap()
-            .is_some()
+            .is_some_and(|shown| seat.presented(&shown, None, &lock, &c).is_ok())
     );
     seat.stop(a.principal());
     let committed = seat.close_checkpoint().unwrap();
@@ -772,7 +783,7 @@ fn checkpoint_child() {
     .unwrap();
     let s = a.prove(&mut seat, a.request(), &lock, &c);
     assert!(
-        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+        seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &c)
             .is_err()
     );
     drop(seat); // No clean checkout receipt on crash.
