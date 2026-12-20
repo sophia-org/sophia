@@ -10,6 +10,7 @@ enum Step {
     Offered,
     Submitted(Receiver<Result<(), Failure>>),
     Receipt(Box<PortalAccessLease>),
+    Cancelled { _side: Option<Arc<OwnedFd>> },
     End,
 }
 
@@ -113,6 +114,10 @@ impl Opened {
             .map_err(|_| Errno::EINVAL)?;
         if selected.index() == 0 {
             source.cancel();
+            // The peer checks for premature EOF until it reads Rwrite on the other socket.
+            self.state = Step::Cancelled {
+                _side: side.cloned(),
+            };
             return Ok(40);
         }
         source

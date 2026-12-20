@@ -16,8 +16,8 @@ use std::{
 const MODES: [&str; 6] = ["open", "save", "http", "https", "mailto", "tel"];
 fn operation(mode: &str) -> (Operation, &'static str) {
     match mode {
-        "open" => (Operation::Open, ""),
-        "save" => (Operation::Save, ""),
+        "open" | "cancel_open" => (Operation::Open, ""),
+        "save" | "cancel_save" => (Operation::Save, ""),
         "http" => (Operation::Http, "http://example.test/a"),
         "https" => (Operation::Https, "https://example.test/b"),
         "mailto" => (Operation::Mailto, "mailto:user@example.test"),
@@ -31,6 +31,12 @@ fn protected_handoff_rust_peer() {
     for mode in MODES {
         run_role(None, None, false, Some(mode));
     }
+}
+
+#[test]
+fn protected_handoff_cancel_preserves_source_and_leaves_no_save() {
+    run_role(None, None, false, Some("cancel_open"));
+    run_role(None, None, false, Some("cancel_save"));
 }
 
 #[test]
@@ -151,7 +157,9 @@ impl Trial {
     pub(super) fn check(self) {
         match self.mode {
             "save" => assert_eq!(std::fs::read(self.root.join("output")).unwrap(), b"saved"),
-            "open" => assert_eq!(std::fs::read(self.root.join("input")).unwrap(), b"opened"),
+            "open" | "cancel_open" => {
+                assert_eq!(std::fs::read(self.root.join("input")).unwrap(), b"opened");
+            }
             _ => assert_eq!(std::fs::read_dir(&self.root).unwrap().count(), 0),
         }
         eprintln!("protected handoff mode={} passed", self.mode);
@@ -162,7 +170,9 @@ impl Trial {
 #[ignore = "independent handoff peer inside the protected issuer"]
 fn handoff_client_child() {
     use sophia_portal_client::handoff::{Handoff, Status, seal};
-    let (op, expected) = operation(&std::env::var("SOPHIA_TEST_HANDOFF").unwrap());
+    let mode = std::env::var("SOPHIA_TEST_HANDOFF").unwrap();
+    let (op, expected) = operation(&mode);
+    let cancel = matches!(mode.as_str(), "cancel_open" | "cancel_save");
     let end = Instant::now() + Duration::from_secs(9);
     let (grant, names, admitted) = admitted_portal(end);
     let side = if op.file() {
@@ -205,11 +215,15 @@ fn handoff_client_child() {
                     1
                 };
                 let file = (op == Operation::Save).then(|| seal(b"saved").unwrap());
-                client.choose(id, index, file.as_ref(), now).unwrap();
+                if cancel {
+                    client.choose(id, 0, None, now).unwrap();
+                } else {
+                    client.choose(id, index, file.as_ref(), now).unwrap();
+                }
                 assert!(client.choose(id, index, file.as_ref(), now).is_err());
             }
             Status::Opened(f) => {
-                assert_eq!(op, Operation::Open);
+                assert_eq!(mode, "open");
                 let mut bytes = [0; 6];
                 f.read_exact_at(&mut bytes, 0).unwrap();
                 assert!(
@@ -220,14 +234,17 @@ fn handoff_client_child() {
                 break;
             }
             Status::Saved(n) => {
-                assert_eq!((op, n), (Operation::Save, 5));
+                assert_eq!((mode.as_str(), n), ("save", 5));
                 break;
             }
             Status::Uri(uri) => {
                 assert!(uri == expected);
                 break;
             }
-            Status::Cancelled => panic!("unexpected cancellation"),
+            Status::Cancelled => {
+                assert!(cancel, "unexpected cancellation of {mode}");
+                break;
+            }
         }
     }
     assert!(client.poll(Instant::now()).is_err());

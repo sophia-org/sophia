@@ -497,6 +497,27 @@ mod local {
     }
 
     #[test]
+    fn cancellation_keeps_the_channel_quiet_until_the_open_is_released() {
+        use rustix::net::{RecvFlags, recv};
+
+        let dir = Dir::new();
+        let (gate, _grant, mut session, offer) =
+            setup(Item::save(dir.pin(), "out".into()).unwrap());
+        let (peer, side) = pair();
+        let cancel = offer.select(0, 0).unwrap().encode();
+        assert_eq!(session.select(0, &cancel, Some(&side)), Ok(40));
+        drop(side);
+        let receive = || recv(&peer, &mut [0u8; 1], RecvFlags::DONTWAIT);
+        assert_eq!(receive(), Err(rustix::io::Errno::AGAIN));
+        assert_eq!(session.select(0, &cancel, None), Err(Errno::ESTALE));
+        assert_eq!(receipt(&mut session), Err(Errno::ESTALE));
+        drop(session);
+        assert_eq!(receive().unwrap().0, 0);
+        assert_eq!(gate.effects.load(Ordering::Relaxed), 0);
+        assert_eq!(dir.count(), 0);
+    }
+
+    #[test]
     fn a_file_selection_requires_the_right_packet_order() {
         let dir = Dir::new();
         fs::write(dir.0.join("source"), b"source").unwrap();
