@@ -2,7 +2,7 @@
 id: t8yckbbq
 date: 2026-12-19
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, portals, handoff]
 ---
 # One grant opens or saves a file or delivers a URI to its handler
@@ -10,10 +10,46 @@ tags: [investigation, portals, handoff]
 ## Current resumption
 
 The [file and URI trial](../../portal-handoff-files.md) reached the
-Session issuer with both SDKs. Each client used a dedicated,
-authenticated portal root.
-The operator supplied the object and both directions of authority in a
-test. No installed desktop selected a file or opened an application.
+Session issuer with both SDKs. The [cancellation check](#cancelling-a-file-handoff-december-20)
+also exercises a client that declines the offer after pairing its file
+channel. Session supplied the object and both directions of authority
+in a test. No installed desktop selected a file or opened an application.
+
+## Cancelling a file handoff, December 20
+
+The first guest at `c8022003b` passed all 116 checks. Its protected
+clients always selected a type. The owner had a cancellation test for
+a URI, which has no descriptor socket.
+
+When the protected Rust client in `sophia-session/tests/support/portal_handoff.rs`
+cancelled, four saves and one open ended in a protocol error.
+The owner accepted the cancellation and dropped the descriptor socket
+before returning the write count. The client checks that socket while
+it waits for the 9P reply. A socket pair in `sophia-portal/tests/support/handoff.rs`
+reproduced the early EOF without depending on the order of the two
+processes.
+
+In `sophia-portal/src/handoff/view.rs` the open file now holds the
+idle socket after cancellation. The owner cancels the work
+immediately. A second selection and a receipt read both return
+`ESTALE`. Releasing the open closes the socket. The protected client
+received the cancellation acknowledgement for both operations. The
+source retained its contents and the save directory stayed empty.
+
+Two fresh boots of the patched guest each passed 118 top-level checks.
+These include the socket and protected cancellation cases. Both SDKs
+also completed open, save, http, https, mailto and tel. The C suite
+passed 126 scenarios, the Rust SDK passed seven handoff tests and the
+model again visited 56 states and rejected all five controls. Replay
+matched all ten program hashes in each guest and rejected nine altered
+results per patched boot.
+
+The fix is `b714e5508`. A separate C peer using the pinned library
+also cancelled open, received no file or receipt and could not select
+again. The offline workspace gate, default Session and portal tests
+and both crates' documentation builds passed. The signed record is in
+`~/.local/state/t331/t362-review-mQ2Xb0Ht/` on crunch. Verify the
+manifest and run `python3 -IB verify.py` there.
 
 ## One effect per selection
 
@@ -66,7 +102,6 @@ hashes are in `~/.local/state/t331/t362-GHc9TbUi/`.
 
 ## Remaining evidence
 
-Keep [t362](../plans/queue-16-portals-and-confined-applications.md#t362)
-with the [integrated workflow](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit).
-An installed operator selection and attended use on an identified
-release remain separate checks. The trial has no default recipe.
+The [integrated workflow](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit)
+still requires [operator selection on an identified release](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use).
+The trial has no default recipe.

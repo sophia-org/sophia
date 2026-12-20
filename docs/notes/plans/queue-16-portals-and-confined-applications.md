@@ -350,8 +350,10 @@ through admitted handlers. Verify the actual effect and reject replay.
 
 The [protected C and Rust peers](../investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md)
 opened a sealed snapshot, saved to a new name and received each of the
-four URI schemes. Session supplied the approvals. The installed workflow
-still needs an operator selection and an identified release.
+four URI schemes. The [cancellation checks](../investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
+verified that the client can decline an open or save without an early
+disconnect or a second selection. Session supplied the approvals.
+Keep operator selection on an identified release with [t046](#integrated-t046-exit).
 
 ### t363
 
