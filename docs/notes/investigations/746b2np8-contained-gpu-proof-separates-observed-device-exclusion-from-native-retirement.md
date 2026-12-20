@@ -31,9 +31,15 @@ At the [next installed login](#installed-login-december-18) both
 monitors showed the desktop without reseating the cable.
 For the [launcher retry](#launcher-handshake-december-18), check
 `cause` on the next failed negotiation after the diagnostic ships.
-Verify automatic removal and return outside Sophia before repeating
-the physical test. The earlier physical package cannot identify
-a borrowed primary framebuffer.
+The [December 19 checks](#hdmi-detection-december-19) stopped before
+Sophia started. AMDGPU failed to read the iGPU monitor's EDID during
+the cable swap. Direct reads on the same HDMI bus failed even at one
+byte. [Two earlier runs](#dell-p2319h-on-crunch) identified this Dell
+on the same iGPU under Linux 6.18.60_1. Keep DP-2 connected and
+preserve the working boot settings. Verify automatic removal and
+return before repeating the physical test.
+The earlier physical package cannot identify a borrowed primary
+framebuffer.
 
 [Native retirement tracing](#native-retirement-tracing-december-18)
 now covers flip replacement, topology handoff and cleanup retries.
@@ -70,10 +76,85 @@ authenticated child and grant from device admission through native release.
 Keep the full child and parent records for that run. Daily diagnostics
 omit process IDs and do not archive child output.
 
+## HDMI detection, December 19
+
+On crunch, all five preflight checks ended with HDMI-A-2 disconnected
+in automatic mode. The second stopped on the initial reading. Each of
+the other four recorded one card1 change in both the kernel and udev.
+Between 7.2 and 19.3 seconds after that change, AMDGPU logged
+`EDID err: 2` and `No EDID read.` The timestamps measure time since
+the event. We have no independent timestamp for cable insertion.
+All five checks restored force-on. None started Sophia.
+
+Linux 6.18 calls [status 2](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/amd/display/dc/dc_types.h#L114-L122)
+`EDID_NO_RESPONSE`. [AMDGPU stops HDMI detection](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/amd/display/dc/link/link_detection.c#L998-L1013)
+on that result. In automatic mode the [DDC probe](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/drm_edid.c#L2596-L2611)
+can fail before DRM consults the firmware override. With force-on
+restored, the 128 bytes in sysfs matched the configured EDID file.
+That match cannot establish that the monitor answered.
+
+The filtered messages, timing table and checksums are in
+`~/.local/state/t331/t097-kernel-O0HAtarl/readings-8EaWeVIT`.
+The tty4 cable comparison (`~/t097-cable`) recorded one card1 change.
+AMDGPU logged the same error after the unplugged sample and 4.8 seconds
+before the operator confirmed reconnection. HDMI-A-2 still read
+disconnected 12 seconds after confirmation. The check restored force-on.
+All six files verified in
+`~/.local/state/t331/t097-cable-NqDKH6D7/swap-C8BvZFQh`.
+No session ran during the swap.
+
+At 11:28 on the same boot, `~/t097-ddc` verified that HDMI-A-2 on
+`0000:16:00.0` used I²C bus 9. With HDMI disabled and force-on
+restored, `edid-decode` 1.32.0 reported `Input/output error` on a
+direct bus read. It returned no EDID to compare with the override.
+The helper removed the temporary `i2c-dev` module. See
+`~/.local/state/t331/t097-ddc-rc7NOCQH/reading-1vit0mQZ` and its
+checksum file.
+
+The [utility](https://github.com/gjasny/v4l-utils/blob/v4l-utils-1.32.0/utils/edid-decode/ddc.cpp#L137-L163)
+starts with two 128-byte blocks. [DRM](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/drm_edid.c#L2497-L2508)
+probes with one byte. The [AMDGPU transfer path](https://github.com/torvalds/linux/blob/v6.18/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c#L8214-L8255)
+can return the same error for several failures.
+
+At 11:41, with Sophia stopped and HDMI scanout disabled, `~/t097-probe`
+read from offset zero at EDID address `0x50` on the same adapter.
+It requested 1, 128, 256 and 1 bytes in that order. All four attempts
+returned `EIO` (errno 5). The zero exit status records completion of
+the probe. No read succeeded. The helper removed `i2c-dev`.
+The result and checksums are in
+`~/.local/state/t331/t097-probe-2tafCO62/reading-bNk3C0Q6` and
+`reading-bNk3C0Q6.sha256`. A limit on large reads alone cannot explain
+the two one-byte failures. This test does not distinguish a driver
+failure from a physical communication fault or establish how the bus
+behaves during active HDMI scanout.
+
+The attended launcher (`~/t097-seat`) now uses
+`~/.local/state/t331/t097-reprobe-u87ffsr4/start`. Of the 20 pinned
+inputs, only the path to `panel.kdl` in `desktop.kdl` changed. The
+launcher excludes the initial recovery window from the measured cycle.
+
+## Dell P2319H on crunch
+
+On November 4, two Niri runs identified the Dell P2319H on HDMI-A-2
+at 1920×1080, 60 Hz. Both used the iGPU at `0000:16:00.0`. In the
+same comparison, both XLibre logs recorded Linux `6.18.60_1`, card1
+and the full 256-byte Dell EDID on HDMI-2. Neither kernel command line
+specified a forced display or an EDID override. Both EDID blocks passed
+their checksums. The complete EDID matched the October 24 hash from
+card0 HDMI-A-1. See `~/.local/state/t331/cpu-ref-01/runs/` on crunch
+(`niri{1,2}/outputs.json`, `native-postflight.json` and
+`xlibre{1,2}/Xorg.log`) and `t339-gpu-profile-16/display-discovery.json`
+under the same evidence root.
+
+The generic 128-byte override dates from November 8. The December 19
+failures occurred on `6.18.68_1`. These observations establish prior
+identification on the same port. They do not isolate a kernel regression
+or rule out a later fault in the HDMI connection. The older kernel is a
+useful comparison with the same cables and display settings.
+
 ## Hotplug package, December 18
 
-On crunch, log out of the desktop, sign in on tty4 and run
-`~/t097-seat`. It points to
+On December 18, `~/t097-seat` on crunch pointed to
 `~/.local/state/t331/t097-feedback-e4lXNsXd/start`. This one-shot
 test of an uninstalled pair replaces the earlier
 `t097-scanout-tQFx1hyM` package. Keep Sophia slot 1 and Lom slot 2
