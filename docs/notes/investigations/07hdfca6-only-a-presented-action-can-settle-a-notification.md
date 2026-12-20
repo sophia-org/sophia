@@ -12,7 +12,9 @@ tags: [investigation, portals, notifications]
 The [December 20 checks](#expiry-and-provider-replacement-december-20)
 exercised independent grants under a presented edge. A separate
 [paired test](#independent-peers) supplied the activation and dismissal
-choices. The [installed check](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+choices. Two [guest rehearsals](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notification-rehearsal-december-20)
+then exercised clicks on fixed labels and revocation at lock.
+The [installed check](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
 still requires someone to verify the attribution and choose an action.
 
 ## Expiry and provider replacement, December 20

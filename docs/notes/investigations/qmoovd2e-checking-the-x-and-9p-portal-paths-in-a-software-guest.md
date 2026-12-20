@@ -15,8 +15,44 @@ checks, drag cancellation and a copy between monitors. The
 attended check. The remaining [workflows](#attended-checks-before-daily-use)
 are notifications and file and URI handoff.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
-Its ordinary profile has a bar and launcher. The notification check
-needs an independent provider on a presented edge.
+Its ordinary profile has a bar and launcher. The
+[notification rehearsal](#notification-rehearsal-december-20) used a
+separate test profile. The next check is on tty4.
+
+## Notification rehearsal, December 20
+
+Two QEMU boots used the installed release `niltempus-22323d2dc94f5acfaffd`
+at `a525ffa1f` with a test edge and independent presenter and sender
+grants. Both had a 2560 × 1440 left display and a 1920 × 1080 right
+display. The C SDK at `444bdc45` passed its 53 notification scenarios.
+
+The presenter checked each synthetic notice. Numeric reports from
+untrusted session output selected one of four fixed displays on the
+edge. This tests the placement of namespace 5 beside literal sender
+text. It cannot establish trustworthy attribution for arbitrary content.
+The reports carried no choices. The edge used the presented 9P action
+target to acknowledge each mouse click in the guest.
+
+* Ready replaced Preparing on notice 77. Clicking Show returned
+  activation at generation two, index two.
+* Clicking Dismiss on notice 78 returned dismissal with index zero.
+* Super+Escape during notice 79 covered both outputs. Both the sender
+  and presenter reported stale grants. Neither received another choice.
+
+The four visible strips matched across boots. Both displays were black
+in the locked frames. All four grants ended and the probe and Session
+exited zero. The X error tally was clean. Bemenu reported a stale
+acknowledgement during shutdown in the first boot. The lock helper and
+WM reported closure after bounded completion. An earlier calibration
+boot reported retired startup authority just after the probe reported
+success. It does not count toward the two passes.
+
+Under `~/.local/state/t331/t046-notify-fCVsfzI6/` verify the signed
+manifest, run `python3 -IB replay.py` for the pins and tty4 filter and
+`python3 -IB seat/verify.py --guests` for the logs and frames. Each
+boot rejected 16 altered logs. The one-shot `~/t046-notify` passed
+profile and launch checks. Physical input and visible attribution
+still need operator confirmation.
 
 ## Clipboard prompt on tty4, December 20
 
