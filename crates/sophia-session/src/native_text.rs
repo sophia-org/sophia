@@ -211,7 +211,13 @@ impl NativeTextSeat {
             }
             return;
         }
-        let Some(binding) = &self.binding else { return };
+        let Some(binding) = &self.binding else {
+            // Keep a held shortcut out of the next editor even if it began between leases.
+            if pressed && self.suppressed.len() < SESSION_CLIENT_PRESSED_KEY_CAPACITY {
+                self.suppressed.insert(pair);
+            }
+            return;
+        };
         let key = SessionClientPressedKey {
             seat: self.seat,
             surface: binding.surface,

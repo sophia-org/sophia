@@ -367,6 +367,40 @@ fn native_text_compose_and_former_modifier_stay_with_the_original_lease() {
 }
 
 #[test]
+fn native_text_press_before_focus_stays_suppressed_until_release() {
+    let mut seat = seat("");
+    let presenter = Scene::new();
+    let scene = presenter.view();
+    stroke(&mut seat, &scene, 1, 18, true, Physical, false);
+    check_fresh_editor(&mut seat, &scene, 0, 18);
+}
+
+#[test]
+fn native_text_control_held_between_editors_cannot_turn_a_chord_into_text() {
+    let mut seat = seat("");
+    let presenter = Scene::new();
+    let scene = presenter.view();
+    let (_old, _) = editor(&mut seat, &scene, false, 0);
+    let unfocused = InputFocusState::new();
+    let mut gap = presenter.view();
+    gap.focused = &unfocused;
+    stroke(&mut seat, &gap, 1, 29, true, Physical, true);
+    assert_eq!(seat.ended(), Some(End::Replaced));
+
+    let (mut fresh, _) = editor(&mut seat, &scene, false, 2);
+    // Ctrl+E spans the focus change. Only the following plain E can commit.
+    for (key, down) in [(18, true), (18, false), (29, false)] {
+        stroke(&mut seat, &scene, 3, key, down, Physical, false);
+    }
+    assert_eq!(seat.receipt_deadline(), None);
+    stroke(&mut seat, &scene, 4, 18, true, Physical, false);
+    let commit = next(&mut seat, &scene, &mut fresh, 4);
+    assert_eq!((commit.kind, commit.text.as_str()), (Kind::Commit, "e"));
+    ack(&mut fresh, &commit);
+    settle(&mut seat, &scene, &mut fresh, 4);
+}
+
+#[test]
 fn native_text_method_stall_does_not_block_another_lease() {
     let mut a = seat("");
     let second = SeatId::from_raw(2);
@@ -471,7 +505,7 @@ fn native_text_in_flight_composition_cannot_cross_a_lease_boundary() {
 fn check_fresh_editor(seat: &mut NativeTextSeat, scene: &TextScene<'_>, old: u64, held: u32) {
     let (mut fresh, lease) = editor(seat, scene, true, 3);
     assert_ne!(lease, old);
-    // A duplicate down and its release still belong to the retired lease.
+    // The original press predates this lease, so ignore duplicate down and release.
     for down in [true, false] {
         stroke(seat, scene, 4, held, down, Physical, false);
     }
