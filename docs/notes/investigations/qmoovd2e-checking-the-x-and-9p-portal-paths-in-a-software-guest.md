@@ -12,10 +12,45 @@ tags: [investigation, portals, session, x11]
 The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
 checks, drag cancellation and a copy between monitors. The remaining
 [attended checks](#attended-checks-before-daily-use) cover permission
-prompts, notifications and file and URI handoff.
+prompts, notifications and file and URI handoff. The
+[permission prompt](#clipboard-prompt-rehearsal-december-20) is ready for tty4.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The policy and notification
 checks each need an independent provider on a presented edge.
+
+## Clipboard prompt rehearsal, December 20
+
+Two 45-second guests used the installed `niltempus-22323d2dc94f5acfaffd`
+executables and four private test clients built with C SDK `444bdc45`.
+The original observer recipe had no X endpoint. The registered issuer
+now has its own confined X group, 9. It opens a window before the
+other clients start. Once the separate edge has presented an action
+target, the issuer provisions an independent observer and opens
+[`policy-v1`](../../portal-policy-files.md) over authenticated 9P.
+The edge cannot answer a question.
+
+The prompt showed the clipboard direction from namespace 2 to 3.
+Those identifiers came from Session. The source and recipient ran in
+groups 7 and 8. While the first question waited, both clocks updated
+and the launcher opened and closed. A right click gave no answer.
+The first left click allowed one paste. The recipient verified all
+five test bytes. Denying the second and locking during the third
+preserved the old value each time. Only one request reached the source.
+
+The recipient recorded the third refusal as locking began. Both outputs
+went black. The provider's local deadline elapsed later without an
+answer. Both sessions returned zero and removed their namespaces.
+Bemenu reported a stale acknowledgement during shutdown. The lock
+helper and WM reported closure after bounded completion.
+
+On crunch, check the signed manifest in
+`~/.local/state/t331/t046-prompt-0ZGODCHT/` and run
+`python3 -IB seat/verify.py --guests`. Replay checked seven frames and
+rejected 14 altered logs per guest. The one-shot `~/t046-prompt` needs
+an active tty4 login with the desktop logged out. Stay present through
+automatic exit. No credentials are needed. The attended result remains
+open. This trial covers the test window in its own group and makes no
+claim about recognizing prompts among arbitrary applications.
 
 ## Physical drag on tty4, December 20
 
