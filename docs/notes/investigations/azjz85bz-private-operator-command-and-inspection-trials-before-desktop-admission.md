@@ -17,6 +17,13 @@ excludes vendor identities. The [security protocol](../../sophia-operator-securi
 defines the signed statement, channel checks and private control records.
 No installed Session issues grants. Keep the task open.
 
+The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
+now drives a real external WM and observes focus in X11. Use it for
+bounded navigation regressions. Keep the application witness separate
+from the agent's 9P observations. The test owner supplies consent and
+transport facts. No trusted personal prompt, physical takeover or input
+grant follows from the test.
+
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
 SSHSIG proof, including an Assistant with standing consent. The default
@@ -39,6 +46,68 @@ must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Disposable desktop on crunch, 2026-12-20
+
+With the test host based on Sophia `11a4ded7b`, run the
+[desktop check](../../sophia-operator-security.md#disposable-desktop-check).
+The read-only external WM came from release
+`niltempus-22323d2dc94f5acfaffd`. Session, the metadata broker and Factotum
+were built from the working tree. No installed Session took part.
+Local evidence is under `~/.local/state/t331/t364-desktop-xgvLBh68/`.
+
+The owner selected the Isolated profile, two settled windows and only
+the requested policy commands. It enrolled a fixture principal and
+approved a fresh ten-second grant after two Factotum proofs. The trusted
+test relay lives in the Session process. Its pidfd and supplied channel
+values cannot establish a real SSH connection or independent custody
+of a protected signing key. The agent received the two live 9P streams
+in a separate sandbox. No app socket, authority file, host control or
+inspection endpoint was available there.
+
+The agent compared the visible catalog to the exact approved subset.
+For each command it checked the commit and then read fresh inspection
+snapshots until focus moved. The X11 application independently reported
+focus changes. The owner stopped the grant with both streams still open.
+The agent could no longer read commands or walk to the snapshot.
+
+The local `run` script pins the external WM and layout. It accepts the
+commands to grant in execution order. With no arguments it moves to the
+previous column and back. Set `ev` to the evidence directory above.
+The following results use the same source
+files identified by `sources.sha256`. See `artifacts.sha256` for executable
+identities.
+
+| Run | Result |
+| --- | --- |
+| `single.log`, `pair.log`, `alternating.log`, `replay.log` | One, two and eight actions committed. The two-window Xlib witness reported A then B on startup and one alternation per action. A new Session repeated the pair. |
+| `apps.log`, `apps-pair.log` | With `--workload "$ev/two-clients"`, two separate ordinary X11 clients ran. Their supervisor sampled X input focus. It observed B to A and B to A to B in separate runs. Sampling can miss short transitions. |
+| `silent.log` | Suppressing only the application report failed the runner despite a committed command, a successful stop and host exit zero. |
+| `logout.log`, `not-in-the-catalog.log` | A Session operation and an unknown name each failed the scope check before a grant. |
+| `domain.log`, `sdk.log` | All four sandbox selection checks passed. Both existing independent SDK peers passed the separate supervised owner check. They did not run in this new desktop fixture. |
+
+The first workspace run caught duplicate sandbox selection. The next
+flagged in-source test hooks. The final version keeps the fixture under
+test support, with one private `OperatorHost` interface and one broker
+launcher. The installed entry point supplies no host. The checks remained
+unchanged. See `retested.log` for the final trials and `gate3.log` for
+the passing device-hidden `cargo-slot sophia cargo xtask check` with
+umask 022 and six build jobs. All six scanout archives passed. Buffer age
+and first-frame pixel checks lacked a render device.
+
+The successful runs ended with zero protocol errors, pending WM work,
+actions and input. Session reaped the application groups and frontend
+workers, revoked the namespace and removed X authority. After bounded
+completion the authenticator reported `Closed` and the WM reported
+`remote=116` during shutdown. See `silent.log` and the earlier
+`baseline4.log` without an operator. No claim about clean client exit
+follows from Session cleanup.
+
+This supplies part of the [automation evidence](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).
+The test has no physical device, remote connection, protected prompt,
+trusted indicator, independent physical stop, window input or release
+acceptance. In particular it cannot verify a selector, a drag, the lock
+screen or keyboard delivery. Keep those exits open.
 
 ## Launcher custody on crunch, 2026-12-20
 

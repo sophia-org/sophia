@@ -30,7 +30,7 @@ impl Signer {
         }
     }
 
-    fn principal(&self) -> Principal {
+    pub(super) fn principal(&self) -> Principal {
         Principal::ConfinedAgent(NonZeroU64::new(u64::from(self.seed)).unwrap())
     }
 
@@ -38,7 +38,7 @@ impl Signer {
         Ed25519Keypair::from_seed(&[self.seed; 32])
     }
 
-    fn sign(&self, challenge: &Challenge) -> Vec<u8> {
+    pub(super) fn sign(&self, challenge: &Challenge) -> Vec<u8> {
         let key = PrivateKey::new(KeypairData::Ed25519(self.key()), "").unwrap();
         let (name, bytes) = challenge.signing_input(&challenge.statement).unwrap();
         SshSig::sign(&key, name, HashAlg::Sha512, &bytes)
@@ -48,7 +48,7 @@ impl Signer {
             .into_bytes()
     }
 
-    fn peer(&self) -> Peer {
+    pub(super) fn peer(&self) -> Peer {
         let serial = self.connection.get() + 1;
         self.connection.set(serial);
         let mut session_id = vec![self.seed; 32];
@@ -65,7 +65,7 @@ impl Signer {
         )
     }
 
-    fn policy(&self, commands: ControlCatalog) -> Policy {
+    pub(super) fn policy(&self, commands: ControlCatalog) -> Policy {
         Policy {
             principal: self.principal(),
             key: self.key().public.0,
@@ -119,7 +119,7 @@ impl Signer {
         );
     }
 
-    fn request(&self) -> Request {
+    pub(super) fn request(&self) -> Request {
         Request::Admit {
             principal: self.principal(),
             lease_ms: 10_000,

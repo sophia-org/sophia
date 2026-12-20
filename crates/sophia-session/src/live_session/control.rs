@@ -1,4 +1,23 @@
+/// Trusted in-process owner. Only Session startup can supply one. No
+/// configuration, control ticket or application can install an owner.
+trait OperatorHost: Send {
+    fn validate(&self, config: &PersistentXtermSessionConfig) -> Result<(), Box<dyn std::error::Error>>;
+    fn connect(
+        &mut self,
+        launches: &crate::launch_authentication::LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+    ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
+    fn service(
+        &mut self,
+        seat: &mut crate::operator::AuthenticatedSeat,
+        lock: &crate::session_lock::SessionLockState,
+        catalog: &sophia_protocol::ControlCatalog,
+        public: &LivePublicPolicyState,
+    );
+}
+
 struct LiveControlState {
+    operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
     service: Option<sophia_runtime::ControlService>,
     catalog: std::sync::Arc<sophia_protocol::ControlCatalog>,
@@ -57,6 +76,7 @@ impl LiveControlState {
             None
         };
         Self {
+            operator_host: None,
             operator: None,
             service,
             catalog: std::sync::Arc::new(sophia_protocol::ControlCatalog {
@@ -253,6 +273,9 @@ impl LiveControlState {
         }
         if let Some(operator) = &mut self.operator {
             operator.observe(lock, self.catalog.generation);
+            if let Some(host) = &mut self.operator_host {
+                host.service(operator, lock, &self.catalog, public);
+            }
         }
         if !self.published && let Some(service) = &self.service {
             self.published = service.publish(

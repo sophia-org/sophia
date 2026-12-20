@@ -14,6 +14,47 @@ Production still needs their integration, a trusted prompt, an indicator
 and a physical stop. All locked admissions currently fail. Remote-only
 control, hardware verification and application input remain targets.
 
+## Disposable desktop check
+
+Use [the operator check](../tools/check_operator_desktop.py) to run a focus
+task without a desktop login. Supply a trusted external 9P WM, its layout
+and one to eight registered policy commands. Choose a sequence that moves
+focus between two settled windows on every step. For example, with the
+appropriate names from that WM's catalog, run
+
+```sh
+cargo-slot sophia python3 tools/check_operator_desktop.py \
+  --wm "$wm" --layout "$layout" "$previous" "$next"
+```
+
+This needs the offline Rust dependencies, a C compiler, Xlib and Linux
+with bubblewrap and nested user namespaces. The launcher creates a
+six-second Session with private filesystems, no host input devices,
+no network, XTEST disabled and both host listeners disabled. The
+[test owner](../crates/sophia-session/tests/support/operator_desktop.rs)
+supplies a disposable identity, relay observations and one-time decisions.
+Factotum verifies both signatures. The agent runs in another sandbox with
+only command and inspection streams and a private stop handshake. It has
+no X connection. It checks the exact catalog, invokes each command once,
+waits for the matching focus change and checks both streams after stop.
+An uncertain command ends the test. Never retry it in the same desktop.
+
+The [X11 witness](../tools/probes/operator_focus.c) reports focus events
+independently. To check another workload, pass `--workload PATH` with a
+trusted self-contained test executable. It runs as the test application
+inside the disposable Session, outside the agent sandbox. Open two windows,
+wait for A to receive focus before mapping B, then keep them alive. Write
+one line to standard error per observed focus change, `operator_window A`
+or `operator_window B`. The runner expects A, B and one alternation per
+command. It bounds the workload at four seconds, then checks Session
+health and cleanup. Use only synthetic data. The supplied workload and
+WM are part of the test apparatus and must be trusted for their evidence.
+
+This exercises the test build only. The fixture key and channel observations
+carry no authority in another Session. Test logs cannot serve as a protected
+indicator. The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#disposable-desktop-on-crunch-2026-12-20)
+records the checks and the remaining admission work.
+
 ## Who controls access
 
 The desktop owner enrolls each human device or confined agent locally.

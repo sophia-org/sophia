@@ -25,7 +25,7 @@ impl LiveMetadataBroker {
         Self::start_executable(&executable, bubblewrap)
     }
 
-    fn start_executable(
+    pub(super) fn start_executable(
         executable: &std::path::Path,
         bubblewrap: &std::path::Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {

@@ -1,0 +1,385 @@
+//! Manual conformance host for a bounded disposable Session. Only a test
+//! launcher can supply the signer and relay observations. No public endpoint.
+use super::operator_admission::Signer;
+use super::*;
+use crate::operator::*;
+use crate::session_lock::SessionLockState;
+use sophia_9p_client::client::{Client, ClientLimits};
+use sophia_factotum::operator::Purpose;
+use sophia_protocol::{ControlCatalog, ControlOutcome, ControlOwner, inspection::*};
+use sophia_runtime::{AdminClient, OperatorProfile};
+use std::io::{Read, Write};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+
+enum Event {
+    Challenge(Box<Challenge>),
+    Granted(OperatorStreams),
+    Stopped,
+}
+
+enum Reply {
+    Proof(u64, Vec<u8>),
+    Stop,
+}
+
+#[derive(PartialEq)]
+enum Phase {
+    Waiting,
+    Proving,
+    Active,
+    Stopped,
+}
+
+struct Trial {
+    signer: Signer,
+    scope: Vec<String>,
+    events: SyncSender<Event>,
+    replies: Receiver<Reply>,
+    wake: Option<sophia_wake::Notifier>,
+    phase: Phase,
+}
+
+impl OperatorHost for Trial {
+    fn validate(
+        &self,
+        config: &PersistentXtermSessionConfig,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        assert!(
+            !config.native_scanout
+                && config.input_devices.is_empty()
+                && config.input_seat.is_none()
+        );
+        assert!(
+            config
+                .max_runtime
+                .is_some_and(|d| d <= Duration::from_secs(60))
+        );
+        assert!(!config.admit_xtest && config.factotum.is_some());
+        assert_ne!(
+            config.control_access,
+            sophia_config::DesktopControlAccess::HostAdmin
+        );
+        assert_ne!(
+            config.inspection_access,
+            sophia_config::DesktopInspectionAccess::HostAdmin
+        );
+        Ok(())
+    }
+
+    fn connect(
+        &mut self,
+        launches: &crate::launch_authentication::LaunchCoordinator,
+        wake: sophia_wake::Notifier,
+    ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
+        self.wake = Some(wake);
+        Ok(AuthenticatedSeat::new(Desktop::Disposable, launches)?)
+    }
+
+    fn service(
+        &mut self,
+        seat: &mut AuthenticatedSeat,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+        public: &LivePublicPolicyState,
+    ) {
+        if self.phase == Phase::Active {
+            match self.replies.try_recv() {
+                Ok(Reply::Stop) => {
+                    seat.stop(self.signer.principal());
+                    eprintln!("operator_trial status=stopped");
+                    self.phase = Phase::Stopped;
+                    self.events.try_send(Event::Stopped).unwrap();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+                _ => {
+                    seat.interrupt();
+                    self.phase = Phase::Stopped;
+                }
+            }
+            return;
+        }
+        if self.phase == Phase::Stopped {
+            return;
+        }
+        if !public.configured || public.reducer.scene().surfaces.len() < 2 {
+            return;
+        }
+        let Some(source) = public
+            .inspection
+            .as_ref()
+            .and_then(|i| i.service.operator_source())
+        else {
+            return;
+        };
+        if self.phase == Phase::Waiting {
+            let mut permitted = catalog.clone();
+            permitted
+                .commands
+                .retain(|c| c.owner == ControlOwner::Policy && self.scope.contains(&c.name));
+            assert_eq!(
+                permitted.commands.len(),
+                self.scope.len(),
+                "unavailable or ineligible action in requested scope"
+            );
+            let mut policy = self.signer.policy(permitted);
+            policy.profile = OperatorProfile::Isolated;
+            policy.consent = AssistantConsent::AskEveryTime;
+            policy.inspection = std::num::NonZeroU64::new(source.generation());
+            seat.begin(Request::Enroll(policy), self.signer.peer(), lock, catalog)
+                .unwrap();
+            self.phase = Phase::Proving;
+            return;
+        }
+        if let Ok(Reply::Proof(attempt, proof)) = self.replies.try_recv() {
+            seat.submit_proof(attempt, &proof).unwrap();
+        }
+        match seat.poll(lock, catalog).unwrap() {
+            None => (),
+            Some(Progress::Challenge(ch)) => self
+                .events
+                .try_send(Event::Challenge(Box::new(ch)))
+                .unwrap(),
+            Some(Progress::Verified(s)) => {
+                if s.purpose == Purpose::Enroll {
+                    seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
+                        .unwrap();
+                    seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
+                        .unwrap();
+                } else {
+                    let streams = seat
+                        .settle(&s, Decision::ApproveOnce, Some(source), lock, catalog)
+                        .unwrap()
+                        .unwrap();
+                    seat.set_owner_wake(self.wake.as_ref().unwrap().clone());
+                    eprintln!("operator_trial status=active profile=isolated consent=once");
+                    self.events.try_send(Event::Granted(streams)).unwrap();
+                    self.phase = Phase::Active;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a supplied, isolated, device-hidden Session and two independent application windows"]
+fn delegated_desktop() {
+    let _ = crate::install_session_output(crate::SessionOutput::new(
+        |line| eprintln!("{line}"),
+        |line| eprintln!("{line}"),
+    ));
+    let args = [
+        "--no-input",
+        "--session-mode=normal",
+        "--session-start=terminal",
+        "--session-app=terminal=/probe/focus",
+        "--session-action-app=terminal=terminal",
+        "--session-app=browser=/usr/bin/true",
+        "--session-action-app=browser=browser",
+        "--max-runtime-ms=6000",
+        "--wm-interface=sophia_wm_v1",
+        "--wm-transport=9p2000.L",
+        "--wm-process=/build/wm",
+        "--config=/probe/core.kdl",
+        "--desktop-profile=/probe/desktop.kdl",
+        "--display=:95",
+        "--factotum-agent=/build/sophia-factotum",
+        "--factotum-pam-helper=/helper/pam",
+    ]
+    .map(String::from);
+    let actions: Vec<String> =
+        serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS").unwrap()).unwrap();
+    assert!(!actions.is_empty() && actions.len() <= 8);
+    let mut scope = actions.clone();
+    scope.sort();
+    scope.dedup();
+    let (events, rx) = sync_channel(1);
+    let (tx, replies) = sync_channel(1);
+    let trial = Trial {
+        events,
+        replies,
+        signer: Signer::new(42),
+        scope: scope.clone(),
+        wake: None,
+        phase: Phase::Waiting,
+    };
+    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions));
+    let mut stage = crate::diagnostics::SessionRunStage::Startup;
+    run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
+        // The test executable cannot re-exec as a broker.
+        LiveMetadataBroker::start_executable(std::path::Path::new("/build/sophia"), bubblewrap)
+    })
+    .unwrap();
+    worker.join().unwrap();
+}
+
+fn operate(
+    rx: Receiver<Event>,
+    replies: SyncSender<Reply>,
+    scope: Vec<String>,
+    actions: Vec<String>,
+) {
+    let signer = Signer::new(42);
+    let next = || rx.recv_timeout(Duration::from_secs(8)).unwrap();
+    for purpose in [Purpose::Enroll, Purpose::Admit] {
+        let Event::Challenge(ch) = next() else {
+            panic!()
+        };
+        let s = &ch.statement;
+        assert_eq!(s.purpose, purpose);
+        assert_eq!(s.desktop, Desktop::Disposable);
+        assert_eq!(s.policy.profile, OperatorProfile::Isolated);
+        assert_eq!(s.policy.consent, AssistantConsent::AskEveryTime);
+        assert_eq!(s.policy.principal, signer.principal());
+        assert!(s.policy.inspection.is_some());
+        assert!(
+            s.policy
+                .commands
+                .commands
+                .iter()
+                .all(|c| c.owner == ControlOwner::Policy)
+        );
+        assert!(
+            s.policy
+                .commands
+                .commands
+                .iter()
+                .map(|c| &c.name)
+                .eq(&scope)
+        );
+        replies
+            .send(Reply::Proof(s.attempt, signer.sign(&ch)))
+            .unwrap();
+    }
+    let Event::Granted(streams) = next() else {
+        panic!()
+    };
+    // Only these two 9P streams and a private test barrier enter the agent.
+    let mut command = std::process::Command::new("/usr/bin/bwrap");
+    let (mut barrier, child_end) = UnixStream::pair().unwrap();
+    let commands = streams.commands.unwrap();
+    let view = streams.inspection.unwrap();
+    command
+        .args([
+            "--die-with-parent",
+            "--unshare-user",
+            "--unshare-all",
+            "--disable-userns",
+            "--cap-drop",
+            "ALL",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--symlink",
+            "usr/lib64",
+            "/lib64",
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--chdir",
+            "/tmp",
+            "--ro-bind",
+        ])
+        .arg(std::env::current_exe().unwrap())
+        .args(["/agent", "--clearenv", "--setenv", "COMMAND_FD"])
+        .arg(commands.as_raw_fd().to_string())
+        .args(["--setenv", "VIEW_FD"])
+        .arg(view.as_raw_fd().to_string())
+        .args(["--setenv", "ACTIONS"])
+        .arg(serde_json::to_string(&actions).unwrap())
+        .args([
+            "/agent",
+            "--ignored",
+            "--exact",
+            "live_session::tests::operator_desktop::agent",
+            "--nocapture",
+        ])
+        .stdin(std::process::Stdio::from(OwnedFd::from(child_end)));
+    sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, commands.into(), Some(view.into()))
+        .unwrap();
+    let mut child = command.spawn().unwrap();
+    drop(command);
+    barrier
+        .set_read_timeout(Some(Duration::from_secs(9)))
+        .unwrap();
+    let mut token = [0];
+    let ready = barrier.read_exact(&mut token);
+    replies.send(Reply::Stop).unwrap();
+    assert!(matches!(next(), Event::Stopped));
+    if ready.is_ok() && token == [1] {
+        barrier.write_all(&[2]).unwrap();
+    } else {
+        let _ = child.kill();
+    }
+    assert!(child.wait().unwrap().success() && token == [1]);
+}
+
+#[test]
+#[ignore = "receives two private 9P streams from delegated_desktop"]
+fn agent() {
+    assert!(std::env::var_os("DISPLAY").is_none());
+    assert!(!std::path::Path::new("/tmp/.X11-unix").exists());
+    let actions: Vec<String> = serde_json::from_str(&std::env::var("ACTIONS").unwrap()).unwrap();
+    let mut scope = actions.clone();
+    scope.sort();
+    scope.dedup();
+    let stream = |name| {
+        let fd: i32 = std::env::var(name).unwrap().parse().unwrap();
+        assert!(fd >= 3);
+        UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap())
+    };
+    let mut client = AdminClient::over(stream("COMMAND_FD")).unwrap();
+    let permitted = client.commands().unwrap();
+    assert!(permitted.commands.iter().map(|c| &c.name).eq(&scope));
+    eprintln!("operator_trial commands={scope:?} inspection=granted");
+    let mut view = Client::over(stream("VIEW_FD"), ClientLimits::default()).unwrap();
+    let root = view.attach(b"", b"").unwrap();
+    let mut observe = || {
+        let mut file = view.walk(&root, &[b"snapshot"]).unwrap();
+        view.open(&mut file, false).unwrap();
+        let bytes = view
+            .read_to_end(&file, INSPECTION_MAX_SNAPSHOT_BYTES)
+            .unwrap();
+        view.clunk(file).unwrap();
+        let snapshot = decode_inspection_snapshot(&bytes).unwrap().snapshot;
+        assert_eq!(snapshot.state, InspectionState::Ready);
+        assert_eq!(snapshot.surfaces.len(), 2);
+        snapshot.outputs[0].focus.unwrap()
+    };
+    let mut focus = observe();
+    for name in actions {
+        let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
+        let outcome = client.invoke(command.clone()).unwrap();
+        eprintln!(
+            "operator_trial action={name:?} outcome={:?} before={focus:?}",
+            outcome.1
+        );
+        assert_eq!(outcome.1, ControlOutcome::Committed);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let after = observe();
+            if after != focus {
+                eprintln!("operator_trial observed={after:?}");
+                focus = after;
+                break;
+            }
+            assert!(Instant::now() < deadline, "focus unchanged");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
+    barrier.write_all(&[1]).unwrap();
+    let mut token = [0];
+    barrier.read_exact(&mut token).unwrap();
+    assert_eq!(token, [2]);
+    assert!(client.commands().is_err());
+    assert!(view.walk(&root, &[b"snapshot"]).is_err());
+    eprintln!("operator_trial stop=pass");
+}

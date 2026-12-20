@@ -2,6 +2,15 @@ pub(crate) fn run_persistent_xterm_session(
     args: &[String],
     stage: &mut crate::diagnostics::SessionRunStage,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_session(args, stage, None, LiveMetadataBroker::start)
+}
+
+fn run_session(
+    args: &[String],
+    stage: &mut crate::diagnostics::SessionRunStage,
+    operator_host: Option<Box<dyn OperatorHost>>,
+    start_broker: impl FnOnce(&std::path::Path) -> Result<LiveMetadataBroker, Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let Some(startup::Prepared {
         mut config,
         development_admission,
@@ -9,6 +18,9 @@ pub(crate) fn run_persistent_xterm_session(
     else {
         return Ok(());
     };
+    if let Some(host) = &operator_host {
+        host.validate(&config)?;
+    }
     record_loaded_session_profiles(&config)?;
     let prepared_public_launch = LiveWmSession::prepare_public_launch(&mut config)?;
     let terminal = if config.client.is_none() {
@@ -171,6 +183,10 @@ pub(crate) fn run_persistent_xterm_session(
             launches: &mut authenticated_launches, namespace: wm_namespace,
             wake: &owner_wake, registration: None,
         })?;
+    if let Some(mut host) = operator_host {
+        scripting.operator = Some(host.connect(&authenticated_launches, owner_wake.notifier())?);
+        scripting.operator_host = Some(host);
+    }
     let mut output_authority_capabilities = None;
     let mut startup_output_activation = None;
     let mut startup_fallback_connector = None;
@@ -427,7 +443,7 @@ pub(crate) fn run_persistent_xterm_session(
     let mut metadata_broker = config
         .wm_process
         .is_some()
-        .then(|| LiveMetadataBroker::start(&config.bubblewrap))
+        .then(|| start_broker(&config.bubblewrap))
         .transpose()?;
     let mut component_catalog = component_catalog::ComponentCatalog::default();
     let mut session_launches = SessionLaunchQueue::default();
