@@ -16,8 +16,31 @@ attended check. The remaining [workflows](#attended-checks-before-daily-use)
 are notifications and file and URI handoff.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The
-[notification rehearsal](#notification-rehearsal-december-20) used a
-separate test profile. The next check is on tty4.
+[notification trial on tty4](#notifications-on-tty4-december-20) passed
+the action and lock checks in a separate test profile. Visible
+attribution still needs operator confirmation.
+
+## Notifications on tty4, December 20
+
+Session `20261220T191505Z` on crunch used the
+[rehearsed profile](#notification-rehearsal-december-20) with release
+`niltempus-22323d2dc94f5acfaffd` at `a525ffa1f`. All seven edge frames
+had kernel completion timestamps. The edge reported source namespace
+5 for the four notices. The sender received action two on generation
+two of notice 77 and dismissal with index zero on notice 78.
+
+With notice 79 pending, the lock shortcut covered both heads. The
+presenter and sender then reported stale grants without another choice.
+All four grants ended. The probe and Session returned zero. Session
+drained in 29 ms with a clean X error tally. Bemenu reported a stale
+acknowledgement after the drain. The lock helper and WM reported closure
+after bounded completion. tty4 recovered its keyboard and terminal
+settings without an emergency exit.
+
+Verify the signed manifest in `~/.local/state/t331/t046-notify-seat-IxT8CQTS/`
+and run `bash replay` there. It checks the original record by hash
+and rejects 16 altered logs. The logs cannot establish whether the
+operator could distinguish the namespace from the sender's text.
 
 ## Notification rehearsal, December 20
 
