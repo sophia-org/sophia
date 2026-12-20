@@ -104,6 +104,7 @@ hashes are in `~/.local/state/t331/t362-GHc9TbUi/`.
 
 ## Remaining evidence
 
-The [integrated workflow](../plans/queue-16-portals-and-confined-applications.md#integrated-t046-exit)
+The [release check](../plans/queue-16-portals-and-confined-applications.md#release-acceptance)
 still requires [operator selection on an identified release](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use).
-The trial has no default recipe.
+The [partial trial](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#partial-handoff-on-tty4-december-20)
+verified one open. The trial has no default recipe.

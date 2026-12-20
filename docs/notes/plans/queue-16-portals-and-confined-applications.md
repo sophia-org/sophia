@@ -21,6 +21,28 @@ Historical candidate identities in the details require revalidation before use.
 Promote a confined daily-driver group only after Kitty and Firefox pass their
 grant and recovery gates.
 
+### Release acceptance
+
+Group the remaining attended checks in one session on an identified
+signed release before promotion. Record the release, provider revisions,
+session, grants, observed effects and recovery. Retain the earlier
+[portal evidence](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#current-resumption)
+within its scope. Repeat affected workflows when the candidate changes.
+
+* Verify each application's grants and recovery in the confined group.
+  Keep named application integration outside Sophia.
+* Verify [file and URI selection](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+  with the release's selector. Include the open, save, cancellation
+  without publication and receipt by the selected handler. The private
+  fixture cannot qualify the release.
+
+Use admitted 9P operations for setup, execution, observation and cleanup
+where available. Record unavailable operations and any observations that
+still need a person. The [administration export](../../scripting.md)
+does not provide arbitrary application input. Track delegated input in
+[t364](jsschoen-converge-public-roles-on-one-9p-core.md#t364).
+Keep synthetic input results separate from physical device claims.
+
 
 ## t046
 
@@ -31,8 +53,9 @@ The [tty4 retry](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-i
 verified both selections, cancellation and a copy between monitors on
 the installed release. The operator confirmed the visible sequence
 for cancellation and copy.
-The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-for notifications and file and URI handoff remain open.
+The [notification check](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notifications-on-tty4-december-20)
+also passed. The [release check](#release-acceptance) retains the remaining
+file and URI selection evidence required before daily use.
 
 On October 14, after t319 acceptance, niltempus explicitly included the
 remaining portal paths in the core architecture to finish before Engine
@@ -360,7 +383,7 @@ opened a sealed snapshot, saved to a new name and received each of the
 four URI schemes. The [cancellation checks](../investigations/t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
 verified that the client can decline an open or save without an early
 disconnect or a second selection. Session supplied the approvals.
-Keep operator selection on an identified release with [t046](#integrated-t046-exit).
+Verify operator selection on the signed release at [t045](#release-acceptance).
 
 ### t363
 
@@ -374,20 +397,23 @@ replaced a notice and selected its second action in both directions
 between C and Rust. Session checked the presented target and rejected
 late and foreign acknowledgements. The paired tests supplied display
 completion. In [four virtual desktops](../investigations/07hdfca6-only-a-presented-action-can-settle-a-notification.md#expiry-and-provider-replacement-december-20)
-the clients handled expiry and loss of a presented edge. Keep the
-installed attribution and action checks with [t046](#integrated-t046-exit).
+the clients handled expiry and loss of a presented edge. The
+[attended trial](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notifications-on-tty4-december-20)
+checked visible attribution, activation, dismissal and revocation at lock.
 
 ### Integrated t046 exit
 
 Require the six capability proofs above. Join X and 9P sources and
 recipients through the real coordinator, run generic software guest
 workflows and retain evidence for each transport. Reuse the installed
-t142 and t319 evidence within its scope. Record attended checks of
-changed workflows on an identified signed release before promotion
-under t045. Named application integration stays outside Sophia.
+t142 and t319 evidence within its scope. Run software regressions in
+isolated guests. [t045](#release-acceptance) requires attended checks of
+changed workflows on an identified signed release before promotion.
+Named application integration stays outside Sophia.
 Screen recording remains a separate capability.
 
 The [December 19 software guest](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md)
 joined X and 9P in both directions and exercised protected providers,
 ring negotiation and revocation. It supplied the edge presentation
-and capture frames. Keep the attended check open.
+and capture frames. The [December 20 regression](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#automated-regression-december-20)
+repeated the checks with file cancellation included.

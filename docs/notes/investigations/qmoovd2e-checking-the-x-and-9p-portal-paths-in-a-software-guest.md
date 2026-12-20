@@ -2,7 +2,7 @@
 id: qmoovd2e
 date: 2026-12-19
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, portals, session, x11]
 ---
 # Checking the X and 9P portal paths in a software guest
@@ -15,11 +15,47 @@ checks, drag cancellation and a copy between monitors. The
 [notifications](#notifications-on-tty4-december-20) passed their
 attended checks in separate test profiles.
 
-[File and URI handoff](#attended-checks-before-daily-use) remains.
-The [signed test candidate](#handoff-through-the-launcher-december-20)
-is ready for tty4 on crunch.
+The [automated suite](#automated-regression-december-20) covers the
+integrated software paths. The [partial run](#partial-handoff-on-tty4-december-20)
+established only the open. Keep [file and URI handoff](#attended-checks-before-daily-use)
+with [t045 release acceptance](../plans/queue-16-portals-and-confined-applications.md#release-acceptance).
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
 in `b714e5508`.
+
+## Automated regression, December 20
+
+On crunch, `sophia-check-portals` builds the current checkout offline,
+boots two isolated guests and checks the results against the pinned
+SDKs and expected cases. Neither guest needs a desktop login, physical
+display or input device. The runner depends on the local guest images,
+kernel and signed t362 suite. Review those pins and the expected cases
+when the suite changes.
+
+At `8cad8d5f4` both boots passed 118 top-level checks each. They covered
+the handoff owner, portal files, independent C and Rust providers,
+transport selection and revocation, X and 9P clipboard transfers in
+both directions and Xdnd. Each replay matched ten executable hashes
+and rejected nine altered results, including lost cancellation evidence.
+
+Verify the signed manifests under `~/.local/state/t331/` in
+`t046-regression-7DB1j27F/` and `t046-check-bmYjYLpq/`. Run
+`bash replay` in the first directory to check both boots and the
+partial session below. The suite uses supplied approvals. It cannot
+show that a person picked a file or handler.
+
+## Partial handoff on tty4, December 20
+
+Session `20261220T193100Z` ran the [private candidate](#handoff-through-the-launcher-december-20).
+The first launch received one grant, verified the opened snapshot
+and exited zero. Session rejected the next selection. The log does
+not identify the rejected choice. No second grant appeared. The
+scratch directory contained only the two unchanged sources.
+
+The 55-second deadline ended the session. Console and keyboard
+settings recovered. The full verifier rejected the run. It provides
+no evidence of a save, a cancelled save or delivery to a URI handler.
+Use the automated regression for development. Do not repeat the
+timed sequence to qualify the release.
 
 ## Handoff through the launcher, December 20
 
@@ -445,7 +481,10 @@ Record the signed release ID, provider revisions and session ID for
 each check. Use test content. Preserve the outcomes without copying
 clipboard text, paths or messages into the record.
 
-For [file and URI handoff](../../portal-handoff-files.md), compare the
-operator's four choices with the launcher transactions, the scratch
-source and save results, cancellation without a file and receipt by the
-chosen handler. Keep the trial profile separate from the ordinary desktop.
+During [t045](../plans/queue-16-portals-and-confined-applications.md#release-acceptance),
+compare the [file and URI](../../portal-handoff-files.md) choices with
+the grants, the scratch source and save results, cancellation without
+a file and receipt by the chosen handler. Check the actual release's
+selector. Its absence blocks promotion. The test build's launcher and
+the [administrative command catalog](../../scripting.md) cannot supply
+that evidence.
