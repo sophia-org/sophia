@@ -7,6 +7,8 @@ They do not revive work, close a current milestone, or change acceptance gates.
 
 ## Milestone records
 
+- 2026-12-20 [Shell software checks and deferred physical HDMI recovery](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md)
+
 - 2026-12-18 [Automatic inspection transport and deferred panel CPU qualification](../milestones/8y3bqv9n-separate-the-inspection-transport-default-from-panel-cpu-qualification.md)
 
 - 2026-11-07: [Lean SFT commits, publication hold and deferred event reads qualified](../milestones/dcamg9hl-qualify-lean-sft-commits-publication-hold-and-deferred-event-reads.md) — three negotiated or opt-in SFT options, each a separately demonstrated bar-workload saving; the lean frame wakes the owner four times per frame.

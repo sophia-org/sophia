@@ -92,8 +92,10 @@ native retirement, and refuse saturation without losing prior accepted work.
 Reconcile it with the existing CPU pool instead of inventing a second unbounded
 ledger. Neither this ledger nor per-import limits count all driver VRAM.
 
-Exit: device-hidden policy/launch negative tests and models pass; a separately
-authorized contained GPU proof verifies actual selected-device access, exclusion
+The [December 20 software exit](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md)
+requires device-hidden policy and launch negative tests, accounting checks
+and models. The [deferred physical proof in t366](../investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md#t366)
+requires separately authorized verification of actual selected-device access, exclusion
 of other devices, matching Lom adapter, and retirement/backing accounting.
 Retain a capability/prerequisite record for an unmodified distribution kernel;
 report untested driver combinations. A fake cgroup/controller fixture or a bool
@@ -417,6 +419,11 @@ preserve local withdrawal, parent receipts, stale-allocation refusal, consumed
 release obligations and independent source/backing retirement.
 
 ### t100
+
+The [December 20 decision](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md)
+accepts the deterministic production-owner and private transport checks
+for this software exit. Physical removal, return and visible recovery
+remain with [t366](../investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md#t366).
 
 The [last flip at shutdown](../investigations/vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#last-flip-before-revocation-december-18)
 can complete after the shell's last visit. Session now gives a live

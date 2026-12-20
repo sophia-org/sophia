@@ -222,8 +222,9 @@ remains separately labelled.
 ### Device-hidden integration, December 19
 
 niltempus approved work on the software path while automatic HDMI
-detection on crunch is unresolved. Keep the t097 and t100 acceptance
-gates in place. The [two-component checks](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#placement-and-focus-december-19)
+detection on crunch is unresolved. The [December 20 scope decision](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md)
+uses the t097 and t100 software results for this dependency.
+The [two-component checks](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#placement-and-focus-december-19)
 exercise admission, presentation, dismissal and cleanup. Use them
 for the [additional provider and text contracts](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md).
 Recheck on the accepted lifecycle candidate before closing this row.

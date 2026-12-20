@@ -3,6 +3,14 @@
 This document records the path for bootstrapping a Sophia live session while
 keeping a reliable development control plane.
 
+## Monitor reconnects
+
+Leave monitors connected during a live session when practical. On crunch,
+the motherboard HDMI display stayed dark at login after a cable disconnect
+and reconnect, even though Linux reported it enabled. [Reseating the cable
+restored the picture once](notes/investigations/6173hq54-hdmi-can-stay-dark-after-reconnecting-a-monitor-on-crunch.md).
+Recovery is unreliable.
+
 ## Control Plane
 
 Do not run Codex inside the first Sophia live session. Keep Codex, git, logs,
