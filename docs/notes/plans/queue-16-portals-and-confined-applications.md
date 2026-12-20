@@ -365,8 +365,10 @@ and provider replacement. Actions never execute caller-supplied commands.
 The [protected notification peers](../investigations/07hdfca6-only-a-presented-action-can-settle-a-notification.md)
 replaced a notice and selected its second action in both directions
 between C and Rust. Session checked the presented target and rejected
-late and foreign acknowledgements. The backend supplied display
-completion. An installed check remains with the edge provider.
+late and foreign acknowledgements. The paired tests supplied display
+completion. In [four virtual desktops](../investigations/07hdfca6-only-a-presented-action-can-settle-a-notification.md#expiry-and-provider-replacement-december-20)
+the clients handled expiry and loss of a presented edge. Keep the
+installed attribution and action checks with [t046](#integrated-t046-exit).
 
 ### Integrated t046 exit
 

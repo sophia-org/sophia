@@ -2,10 +2,50 @@
 id: 07hdfca6
 date: 2026-12-19
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, portals, notifications]
 ---
 # Only a presented action can activate or dismiss a notice
+
+## Current resumption
+
+The [December 20 checks](#expiry-and-provider-replacement-december-20)
+exercised independent grants under a presented edge. A separate
+[paired test](#independent-peers) supplied the activation and dismissal
+choices. The [installed check](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+still requires someone to verify the attribution and choose an action.
+
+## Expiry and provider replacement, December 20
+
+Four QEMU boots used the all-feature release built at `fcd0d6623`
+with C SDK `444bdc45` and Rust SDK `3e6eb9e1`. Only notes and task
+records changed through `c8022003b`. Each guest had two virtual displays.
+After the edge confirmed presentation, Session granted the presenter
+and sender separate access. The presenter checked the replacement
+notice at generation two with both labels.
+
+* In two boots the presenter withdrew the notice after ten seconds.
+  The sender received expiry for generation two with action zero.
+* In two boots the edge exited while the notice was live. Both clients
+  received `ESTALE` and the presenter cleared its buffered notice.
+  The replacement edge acknowledged a new presentation at epoch four.
+
+All grants ended and all four sessions cleaned up. The launcher reported
+`stale=1` at bounded shutdown after the clients finished. Replay checked
+the guest executable hashes and rejected 32 altered results across
+the four logs. The model again visited 200 states and rejected all
+five controls.
+
+Two [portal suite boots](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
+also ran both C and Rust pairings with the file cancellation fix.
+Each selected the second action. The Rust pair exercised dismissal,
+foreign and late receipts, replacement, lock and reconnection.
+
+At `b714e5508` the eight notice owner tests and nine notification
+integration tests passed. The pinned C SDK passed 53 scenarios and
+the Rust SDK passed seven notification tests. The signed record is in
+`~/.local/state/t331/t363-review-GuqAvchx/` on crunch. Verify the
+manifest and run `python3 -IB notice/verify.py` there.
 
 ## What the sender can learn
 
