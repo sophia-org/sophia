@@ -7,6 +7,54 @@ tags: [investigation, portals, session, x11]
 ---
 # Checking the X and 9P portal paths in a software guest
 
+## Current resumption
+
+The [combined guest](#clipboard-and-drop-in-one-login-december-20)
+ran clipboard and drag through the same two X clients. The
+[attended checks](#attended-checks-before-daily-use) remain open.
+The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
+Its ordinary profile has a bar and launcher. The policy and notification
+checks each need an independent provider on a presented edge.
+
+## Clipboard and drop in one login, December 20
+
+In a QEMU session the shared source and a recipient in confined group 7
+first tested CLIPBOARD and PRIMARY. On each selection the recipient chose
+the second data type, checked all 1 MiB of binary contents through INCR
+and tried the same conversion again. The owner refused the repeat.
+With a fresh offer the source declared a lower bound of 1 MiB and sent
+one byte more. The old recipient property survived both refusals for
+overflow.
+
+The same clients then exercised a drag. The source sent Enter under the
+press. The target held its answer until it received button release at
+the offered point. The source received no release. In the copy case it
+sent Drop after the positive status and the recipient obtained the
+fourth allowed type. In the cancellation case the source sent Leave
+and a later conversion failed. Move, link, a missing rule and a reversed
+rule all failed without delivery.
+
+The current build at `58d083fa2` passed those cases. A separate guest
+ran the installed Sophia executable from `niltempus-22323d2dc94f5acfaffd`
+at `a525ffa1f`. Its two-gesture rehearsal cancelled the first drag and
+copied the second. In two dual-output boots, ten captures per boot
+confirmed the source stayed blue and the target changed from green to
+amber, green, amber and purple. The 45-second boot used the exact
+clients prepared for a local run. The source knows the test point in
+advance. [Toolkit discovery after lease loss](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md#ordinary-drag-sources-december-19)
+remains unresolved.
+
+Session drained and removed both clients. The guests lacked pixmap
+texture export. The lock helper reported closure and the WM reported
+a stale connection after bounded completion. These runs give no lock
+or accelerated rendering result.
+
+The signed record on crunch is `~/.local/state/t331/t046-review-ceVdG0sG/`.
+After checking its manifest, run `python3 -IB verify.py` and
+`python3 -IB seat/verify.py --guests`. The separate `seat/start` needs
+the active local tty4 with the desktop logged out and both cables
+connected. Record the visible outcome separately from the client logs.
+
 ## What ran
 
 A fresh QEMU guest booted Linux 6.18.65_1 under KVM. It had four

@@ -25,6 +25,8 @@ grant and recovery gates.
 ## t046
 
 The [software guest checks](#integrated-t046-exit) passed on December 19.
+The [December 20 rehearsal](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#clipboard-and-drop-in-one-login-december-20)
+joined clipboard and drag in one login and checked both virtual outputs.
 The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
 still require an identified release.
 
