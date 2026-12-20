@@ -78,7 +78,6 @@ refused, never silently downgraded (`docs/sophia-shell-v1-direction.md`).
 | At most one each of Bar, ApplicationLauncher, Dock and Edge | `crates/sophia-config/src/shell_components.rs` (`MAX_SHELL_COMPONENTS`) |
 | Bar = Legacy, Dock = PersistentCatalog, Launcher = NativeLauncher, Edge = Edge | `crates/sophia-session/src/shell_component_connections.rs` |
 | Negotiation per profile: Bar up to r6 with bit 0; Launcher exactly r7 with bits 5, 7, 8, 11; Dock exactly r8 with bits 1, 5, 7, 8, 12 | `crates/sophia-runtime/src/shell_transport/negotiation_policy.rs`, `native_launcher.rs`, `catalog_candidates.rs` |
-| [Edge](#edge-provider-trial-t109) requires exactly r10 and bits 1, 7, 8 and 15 | `crates/sophia-runtime/src/shell_transport/negotiation_policy.rs` |
 | One private 0700 endpoint per component, one active peer, protected launch under Bubblewrap | `crates/sophia-runtime/src/policy_socket.rs`, `crates/sophia-session/src/live_session/metadata_shell/component_session.rs` |
 | Supervisor evidence filters accept; afid verification joins Factotum identity and current launch custody | `shell_component_processes/authentication.rs`, `live_session/metadata_shell/authentication.rs`, `shell_transport/files.rs` |
 | One registry for all components, 64 MiB, four active epochs, sixteen retained | `crates/sophia-runtime/src/shell_content/epoch_registry.rs` |
@@ -119,15 +118,9 @@ of each new grant.
 | Other roles, dock selected, fewer than four | 4 | 4 | 8 | 5 |
 | Other roles, no dock | 4 | 4 | 12 | 8 |
 
-With four single-slot image rings, the stores reserve 53 MiB and the rings
-can use another 10 MiB plus headers within the same 64 MiB. Leaving the
-edge role out preserves all previous grants.
-
-With [frame transactions](sophia-frame-transactions-wire.md) enabled and
-an edge provider selected, Session budgets a second image slot for the bar
-before any role connects. For a bar, launcher and edge provider, the bar's
-retiring limit drops to 4 MiB. With all four roles, the bar gets 7 MiB
-resident and 3 MiB retiring. The other roles keep the limits above.
+With all four selected, the resource stores reserve 53 MiB. Four single-slot
+image rings can use another 10 MiB plus headers within the same 64 MiB.
+Leaving the new role out preserves all previous grants.
 
 | Limit | Prototype |
 | --- | --- |
@@ -159,10 +152,10 @@ owns every transfer: `begin` (200), `chunk` (274), `end` (309), `cancel` (353),
 A renderer holds a lease. `ResourceReleased` is sent once, when no consumer
 remains. Revocation aborts incomplete transfers and keeps referenced storage.
 
-No descriptor crosses the 9P stream. The original byte upload path copies
-premultiplied BGRA pixels in-band (ADR 6ndjwffd §4). The edge provider
-uses the [revision 10 owned ring](#revision-10-owned-ring-cpu-images)
-and its separate image channel. It cannot fall back to byte uploads.
+No descriptor crosses the shell wire today. There is no SCM_RIGHTS, memfd,
+DMA-BUF or sync file. Pixels are premultiplied BGRA copied in-band
+(ADR 6ndjwffd §4). Lom and Provlita render on the GPU, read back, and upload
+bytes.
 
 ## Operation matrix
 

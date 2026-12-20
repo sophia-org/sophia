@@ -958,7 +958,9 @@ selection arguments are refused;
 ambient `SOPHIA_SHELL_CONFIG` is not inherited by explicitly selected components.
 
 The optional [edge provider](sophia-shell-files.md#edge-provider-trial-t109)
-uses CPU images and discrete input. Enable `content` and `content-input`
+requires revision 10 and capability mask `0x8182`. It uses discrete input
+and sends CPU images through the [owned ring](sophia-owned-ring.md).
+It cannot fall back to byte uploads. Enable `content` and `content-input`
 and add one component to `session`. For example,
 
 ```kdl
@@ -976,6 +978,8 @@ application catalog. Selecting all four components reduces the maximum
 resource size of the other three to 3 MiB per resource. Check each client's
 limits before changing the configuration. Older hosts refuse the new role.
 
+With four single-slot rings, the [content limits](sophia-shell-files.md#content-limits)
+allow 53 MiB for the stores and 10 MiB plus headers for the rings.
 When frame transactions are enabled, Session budgets two image slots
 for the bar before any component connects. With a bar, launcher and edge
 provider, the bar can retain 4 MiB of retiring images. Adding a dock
