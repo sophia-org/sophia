@@ -2,7 +2,7 @@
 id: 3g6vzokc
 date: 2026-09-22
 kind: investigation
-status: investigating
+status: resolved
 tags: [investigation, tooling, qemu]
 ---
 # The QEMU verifier's page-flip coverage check can fail a sound run
@@ -35,9 +35,9 @@ Nothing about the second run was otherwise unhealthy: the harness completed,
 `runtime_max_surfaces=2`, and the persistent live-session verifier passed. Only
 this assertion turned it red.
 
-## Finding and resolution
+## September hypotheses
 
-Not yet diagnosed. Two readings to separate:
+The original runs admitted two explanations.
 
 - The assertion is too strict for the software-GPU guest, where a kernel
   page-flip timestamp within the window is a matter of timing rather than
@@ -51,12 +51,42 @@ margin, but it has not been shown, and a gate check should not be loosened on
 parsimony alone. Re-run several times on unchanged code and read the
 distribution of `timestamps=` before deciding which reading holds.
 
-## Validation and remaining work
+## Decision, December 20
 
-Open as t153 in [todo.md](../../../todo.md). This did not affect t119's
-result: the gate's red/green discrimination for that task is the harness exit
-and the pointer proof, both of which held across all runs; this assertion is
-downstream and independent of routing.
+Keep the positive timestamp requirement and both zero error counts. Zero
+fallbacks and zero pending events alone are also possible when the clock
+has no samples. Such a run cannot prove kernel timing coverage. The old
+zero remains a failed observation. Its cause is unknown.
+
+On crunch, runs 02–19 used one unchanged image and verifier. The Sophia
+binary came from the overnight release build at production source
+`e5132c4b9` (SHA-256
+`73f0fcb42065a93d86c62305d896b4fb5cedfb54e9feddb486dc815ca64ec8cb`).
+The harness, guest init and verifier were from `a525ffa1f`. The guest
+used Linux 6.18.65_1, KVM, two virtual CPUs, 4096 MiB, two software
+virtio GPUs, two xterms and the normal 300 ticks. The first attempt
+with 2048 MiB failed to unpack the image and supplied no clock data.
+
+| Kernel timestamps | 25 | 26 | 27 | 28 | 29 | 30 | 32 | 34 | 35 | 36 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Completed guests | 1 | 2 | 2 | 3 | 3 | 1 | 2 | 1 | 1 | 1 |
+
+All 17 completed guests recorded positive kernel counts, median 29,
+with no pending events or fallbacks. Run 02 passed unchanged. Independently
+substituting zero timestamps, one fallback or one pending event made the
+same verifier reject that record for incomplete clock coverage.
+
+Eleven runs passed the full verifier. In 08, 10, 11, 13, 17 and 19,
+CPU composition peaked at 44–48 ms against the 25 ms limit. In 09 the
+input pipeline flushed 14 events but the terminal received zero of six
+expected bytes. The guest exited before pointer readiness and produced
+no final clock record. Neither issue is resolved by the clock decision.
+Keep both input and composition checks intact. These are virtual runs.
+
+The exact input hashes, commands, full logs, status codes, replay controls
+and distribution are in `~/.local/state/t331/t151-153-kgrQ7c8c/` on crunch.
+The earlier t119 discrimination depended on the harness and pointer
+proof, independently of this clock check.
 
 ## Connections
 
