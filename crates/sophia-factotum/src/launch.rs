@@ -47,6 +47,8 @@ pub enum Refusal {
     RandomUnavailable,
     ClockReversed,
     Closed,
+    /// An operator proof did not verify. Its challenge is already spent.
+    Proof,
 }
 
 struct Registered {

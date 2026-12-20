@@ -1,6 +1,6 @@
 {
     let mut profile_output_rebuild_requested = false;
-    scripting.service(wm_session.as_mut(), &layout, output, logout_requested);
+    scripting.service(wm_session.as_mut(), &layout, output, &session_lock, logout_requested);
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;
@@ -937,7 +937,7 @@
                 let _ = wm.poll_restart(&mut layout, output)?;
             } else {
                 let previous_focus = focus.focused_surface(seat);
-                if let Some(result) = layout.stage(proposal, &mut session_controls)? {
+                if let Some(result) = wm.stage_policy(&mut layout, proposal, &mut session_controls)? {
                     pending_wm_update = Some(apply_wm_commit_result!(result, previous_focus));
                 } else if public_projection
                     && wm.trigger_public_proof_fault(PublicPolicyFaultPoint::FrontendPending)

@@ -14,7 +14,7 @@ use sophia_protocol::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-fn test_layer(surface: SurfaceId, geometry: Rect) -> LayerSnapshot {
+pub(super) fn test_layer(surface: SurfaceId, geometry: Rect) -> LayerSnapshot {
     LayerSnapshot {
         input_region: None,
         translation: None,

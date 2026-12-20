@@ -4,7 +4,8 @@
 **Status:** experimental session control service and `sophia msg` implemented
 for registered policy actions and confirmed WM restart. Control is disabled by
 default; `session { control "host-admin"; }` enables it at session startup.
-Profile reload, shell commands, and delegated access remain future work.
+The [private operator trial](sophia-operator-files.md) reuses the command
+records for delegated policy actions. No installed session issues these grants.
 
 Sophia supports the architectural goal of a scriptable display server with
 replaceable window-manager and shell clients. Scripts request deliberate

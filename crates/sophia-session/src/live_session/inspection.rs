@@ -40,12 +40,13 @@ impl LiveWmSession {
         &mut self,
         config: &mut PersistentXtermSessionConfig,
         session_generation: u64,
+        operator: bool,
     ) {
         config.inspection_socket = None;
         let host = config.inspection_access == sophia_config::DesktopInspectionAccess::HostAdmin;
         let observer = config.core_config_state.active().session.namespace_policy.recipes.values()
             .any(|recipe| recipe.profile == sophia_config::namespace_policy::NamespaceRecipeProfile::Observer);
-        if !host && !observer {
+        if !host && !observer && !operator {
             return;
         }
         let Some(public) = self.public.as_mut() else {

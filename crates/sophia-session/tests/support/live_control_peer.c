@@ -1,5 +1,5 @@
 /* Independent C SDK fixture for Session control settlement and WM replacement.
- * One empty output, one action, exact profile echo. No product policy, rendering
+ * One output with zero or two windows, one action, exact profile echo. No product policy, rendering
  * or physical acceptance: the Rust owner test deliberately withholds commit.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -19,7 +19,7 @@
 
 static struct sophia_ws *session;
 static uint64_t deadline;
-static int recovery;
+static int recovery, delegated, move_window;
 static struct sophia_9p_client role_wire, relay_wire;
 static void *role_storage, *relay_storage;
 
@@ -183,9 +183,34 @@ static void cycle(uint16_t expected_outcome) {
   assert(!sophia_wf_snapshot_output_decode(r->sections[0].rows,
                                          r->sections[0].bytes, &snapshot_output));
   assert(snapshot_output.output == request.outputs[0]);
-  /* The parent supplies an empty scene; adding surfaces needs a policy peer. */
-  for (i = 0; i < r->section_count; ++i)
-    assert(r->sections[i].kind != 2);
+  uint8_t placements[2 * SOPHIA_WF_PROJECTION_PLACEMENT_BYTES];
+  for (i = 0; i < r->section_count; ++i) {
+    if (r->sections[i].kind != 2) continue;
+    assert(delegated && r->sections[i].count == 2);
+    for (unsigned j = 0; j < 2; ++j) {
+      struct sophia_wf_snapshot_surface s;
+      struct sophia_wf_projection_placement p = {0};
+      assert(!sophia_wf_snapshot_surface_decode(
+          r->sections[i].rows + j * SOPHIA_WF_SNAPSHOT_SURFACE_BYTES,
+          SOPHIA_WF_SNAPSHOT_SURFACE_BYTES, &s));
+      p.surface_index = s.surface_index;
+      p.surface_generation = s.surface_generation;
+      p.state_generation = s.state_generation;
+      p.x = s.x + move_window;
+      p.y = s.y;
+      p.width = s.width;
+      p.height = s.height;
+      p.transform = 1;
+      assert(!sophia_wf_projection_placement_encode(
+          placements + j * SOPHIA_WF_PROJECTION_PLACEMENT_BYTES,
+          SOPHIA_WF_PROJECTION_PLACEMENT_BYTES, &p));
+      ++output.placement_count;
+      if (j == (request.cause == SOPHIA_WF_ACTION && snapshot_output.focus_index == 1)) {
+        output.focus_index = s.surface_index;
+        output.focus_generation = s.surface_generation;
+      }
+    }
+  }
   assert(!sophia_ws_next_transaction(session, &transaction));
   reply.header.kind = SOPHIA_WF_PROJECTION;
   reply.value.projection = (struct sophia_wf_projection){
@@ -194,6 +219,10 @@ static void cycle(uint16_t expected_outcome) {
   assert(!sophia_wf_projection_output_encode(row, sizeof(row), &output));
   reply.section_count = 1;
   reply.sections[0] = (struct sophia_wf_section){1, 1, row, sizeof(row)};
+  if (output.placement_count) {
+    reply.section_count = 2;
+    reply.sections[1] = (struct sophia_wf_section){2, 2, placements, sizeof(placements)};
+  }
   assert(!sophia_ws_snapshot_release(session));
   submit(&reply);
   r = event(SOPHIA_WF_PROJECTION_OUTCOME);
@@ -216,8 +245,9 @@ int main(int argc, char **argv) {
   size_t bytes = sophia_ws_storage_bytes(config.msize);
   void *storage = malloc(bytes);
   int fd;
-  assert(argc == 1 || (argc == 2 && !strcmp(argv[1], "--recovery")));
-  recovery = argc == 2;
+  delegated = argc == 2 && !strcmp(argv[1], "--operator");
+  recovery = argc == 2 && !strcmp(argv[1], "--recovery");
+  assert(argc == 1 || recovery || delegated);
   assert(socket_path && !getenv("SOPHIA_WM_SOCKET") && !getenv("SOPHIA_CONTROL_SOCKET"));
   assert(strlen(socket_path) < sizeof(address.sun_path));
   address.sun_family = AF_UNIX;
@@ -237,6 +267,16 @@ int main(int argc, char **argv) {
     cycle(2);
     cycle(4);
     cycle(1);
+    return 0;
+  }
+  if (delegated) {
+    cycle(1); /* Seed the first focus. */
+    cycle(1); /* Focus the second window. */
+    move_window = 1;
+    cycle(3); /* A move requires a frontend control. */
+    move_window = 0;
+    cycle(3); /* Refused after local takeover. */
+    cycle(3); /* Refused after catalog invalidation. */
     return 0;
   }
   for (;;)

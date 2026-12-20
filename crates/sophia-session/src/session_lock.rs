@@ -110,6 +110,12 @@ impl SessionLockState {
         self.phase
     }
 
+    /// A lock followed by unlock must still invalidate an outstanding proof.
+    #[cfg(feature = "native-session")]
+    pub(crate) fn last_lock_epoch(&self) -> u64 {
+        self.last_epoch.map_or(0, SessionLockEpoch::raw)
+    }
+
     /// Whether physical input belongs to the lock rather than to the
     /// desktop: in every phase but `Unlocked`.
     pub const fn holds_input(&self) -> bool {

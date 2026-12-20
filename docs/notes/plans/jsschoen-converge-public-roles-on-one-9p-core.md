@@ -695,6 +695,57 @@ authority records. [t364](#t364) takes up the driver implementation.
 
 ## t364
 
+The [private trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md) records the current implementation and limits.
+
+### Delivery order
+
+1. Follow the [operator security design](../../sophia-operator-security.md)
+   for locally controlled cryptographic principals, permission profiles,
+   trusted takeover and revocation. Exclude vendor identities.
+   Check the lock and control models with negative controls. Require a dedicated
+   security domain for each automated operator. Never treat an existing login
+   shell as a confined agent.
+2. Qualify the [private command and inspection trial](../../sophia-operator-files.md).
+   Bind grants to a verified principal, the issuing process or restricted SSH
+   relay and the current Session. Keep policy outside client write access.
+   Disable shell, forwarding, PTY and user startup files for the relay.
+   Show a protected indicator and provide an immediate physical stop.
+   Ask each time by default. Allow standing consent only for an individually
+   verified Assistant invoked while unlocked. Persist it in protected policy
+   and withdraw it on explicit stop. Require fresh approval for elevation.
+   Keep separate grants
+   for inspection, commands, input, capture, streaming and each clipboard direction.
+3. Deliver the window driver below. Then coordinate opt-in semantic actions
+   with [t112](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t112).
+   Keep accessibility disclosure bounded, redacted and revocable. Speech,
+   AI reasoning and orchestration belong to external clients.
+4. Add a separate desktop input grant for Operator mode. Support application
+   launch, window management, scrolling and multi-output input. Keep ordinary
+   synthetic input away from trusted confirmation and emergency paths.
+   Driving unrestricted terminals or applications carries effective account
+   authority. Provide a distinct bounded stream of completed frames, resync
+   on output changes and drop obsolete frames without delaying control.
+   A person must be able to interrupt an assistant while it acts. Prioritize
+   trusted local input over pending actions, retire synthetic holds and
+   discard queued effects on takeover. A stop remains in effect until
+   explicit reauthorization. Exercise this with a slow stream and a drag
+   in progress. Require no microphone or speech implementation in Sophia.
+5. Qualify remote-only access last. A preauthorized human must authenticate
+   afresh with Factotum through PAM or a user-verified hardware credential.
+   Bind the verdict to the connection, attempt and lock epoch. Keep all
+   physical heads covered and physical input on the lock and takeover paths.
+   Present ordinary applications separately offscreen. An explicitly enabled
+   agent depends on that human connection. Loss, expiry or revocation of the
+   holder relocks. Local authentication ends all remote authority first.
+
+Keep each stage disabled by default until its checks pass. Exercise reconnect,
+hotplug, suspend, slow readers, authorization loss and trusted takeover on a
+disposable installed session over 9P. Keep human-only evidence separate.
+The existing automation exit below remains required. Interactive access also
+needs proof of physical privacy and safe recovery across output changes.
+
+### Automation
+
 A remote operator or AI agent should be able to discover permitted actions,
 perform one and verify its effect over 9P2000.L. Today [`sophia msg`](../../scripting.md)
 uses the [administration export](../../sophia-admin-files.md) for desktop
@@ -721,6 +772,11 @@ Native delivery requires the application frontend to resolve a presented
 window at commit. Focus changes must never redirect a request.
 
 ### Exit
+
+Run the [admission checks](../../sophia-operator-security.md#acceptance-checks)
+with vendor services unreachable. Enroll two agents running the same
+executable. Revoke one, restart Session and prove the other can still
+authenticate independently. Neither may recover a live grant on restart.
 
 Exercise independent C and Rust clients against an installed test session,
 including a remote operator and an automated agent. Discover and run a

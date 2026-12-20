@@ -88,7 +88,35 @@ pub(super) fn run(args: &[String]) -> i32 {
             json,
         );
     };
-    let mut client = match AdminClient::connect(&path) {
+    execute(AdminClient::connect(&path), command, json)
+}
+
+pub(super) fn operator(args: &[String]) -> i32 {
+    let json = args.first().is_some_and(|arg| arg == "--json");
+    let command = match &args[usize::from(json)..] {
+        [verb] if verb == "commands" => None,
+        [verb, name] if verb == "policy" => Some(ControlCommand {
+            owner: ControlOwner::Policy,
+            name: name.clone(),
+        }),
+        _ => {
+            return failure(
+                "operator expects commands or policy NAME with a connected socket on stdin",
+                false,
+                json,
+            );
+        }
+    };
+    let client = super::operator_stream().and_then(AdminClient::over);
+    execute(client, command, json)
+}
+
+fn execute(
+    client: std::io::Result<AdminClient>,
+    command: Option<ControlCommand>,
+    json: bool,
+) -> i32 {
+    let mut client = match client {
         Ok(client) => client,
         Err(error) => return failure(&error.to_string(), false, json),
     };

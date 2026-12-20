@@ -229,6 +229,11 @@ impl LaunchCoordinator {
         self.current.as_ref().is_some_and(|c| c.book.ready())
     }
 
+    pub(crate) fn operator_connection(&self) -> Option<(u64, Ingress)> {
+        let c = self.current.as_ref()?;
+        (c.book.ready() && c.ingress.is_open()).then(|| (c.generation, c.ingress.clone()))
+    }
+
     pub fn reserve(&mut self, policy: LaunchPolicy, now: Instant) -> Result<Registration, Error> {
         self.reserve_with_audiences(
             policy,

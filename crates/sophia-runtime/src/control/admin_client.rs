@@ -23,7 +23,11 @@ pub struct AdminClient {
 
 impl AdminClient {
     pub fn connect(path: &Path) -> io::Result<Self> {
-        let stream = super::client::connect_stream(path)?;
+        Self::over(super::client::connect_stream(path)?)
+    }
+
+    /// Use the supplied connected command stream exclusively. No endpoint lookup.
+    pub fn over(stream: std::os::unix::net::UnixStream) -> io::Result<Self> {
         let limits = PipelineLimits {
             msize: 65536,
             max_outstanding: 2,

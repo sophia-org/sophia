@@ -26,6 +26,9 @@ mod mirror_gate_session_config;
 #[path = "live_control.rs"]
 mod live_control_tests;
 
+#[path = "operator_admission.rs"]
+mod operator_admission;
+
 #[path = "policy_file_recovery.rs"]
 mod policy_file_recovery;
 

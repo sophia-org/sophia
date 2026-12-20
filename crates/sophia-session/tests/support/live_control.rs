@@ -8,6 +8,16 @@ use std::sync::Arc;
 #[test]
 #[ignore = "runs a supervised policy process in bubblewrap; tools/check_control_protocol.sh --live-owner"]
 fn real_owner_commits_actions_and_confirms_replacement_commit() {
+    owner_run(false);
+}
+
+#[test]
+#[ignore = "runs a supervised policy process in bubblewrap; tools/check_control_protocol.sh --live-owner"]
+fn real_owner_commits_delegated_focus_and_fences_takeover() {
+    owner_run(true);
+}
+
+fn owner_run(delegated: bool) {
     let _ = crate::install_session_output(crate::SessionOutput::new(
         |line| eprintln!("{line}"),
         |line| eprintln!("{line}"),
@@ -20,15 +30,26 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
         "live_control_peer.c",
     );
     let profile = root.join("desktop.kdl");
-    std::fs::write(&profile, "schema 1\nsession { control \"host-admin\"; }\n").unwrap();
+    std::fs::write(
+        &profile,
+        if delegated {
+            "schema 1\n"
+        } else {
+            "schema 1\nsession { control \"host-admin\"; }\n"
+        },
+    )
+    .unwrap();
     std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let mut config = super::session_config_tests::isolated_session_config(&[
+    let mut args = vec![
         format!("--desktop-profile={}", profile.display()),
         format!("--wm-process={}", executable.display()),
         "--wm-interface=sophia_wm_v1".into(),
         "--wm-transport=9p2000.L".into(),
-    ])
-    .unwrap();
+    ];
+    if delegated {
+        args.push("--wm-process-arg=--operator".into());
+    }
+    let mut config = super::session_config_tests::isolated_session_config(&args).unwrap();
     config.wm_socket_path = root.join("wm.sock");
     config.factotum = Some(SessionFactotum {
         agent: "/unused/fixture-agent".into(),
@@ -55,8 +76,10 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
         .unwrap()
         .unwrap();
     let mut layout = PersistentLiveLayout::default();
+    let lock = crate::session_lock::SessionLockState::new();
     let mut scripting = LiveControlState {
-        service: Some(config.control_transport.bind(root).unwrap()),
+        operator: None,
+        service: (!delegated).then(|| config.control_transport.bind(root).unwrap()),
         catalog: Arc::new(sophia_protocol::ControlCatalog {
             generation: 1,
             commands: Vec::new(),
@@ -68,6 +91,18 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
         requests: SessionControlRequests::default(),
         published: false,
     };
+    if delegated {
+        wm.start_inspection(&mut config, 1, true);
+        assert!(config.inspection_socket.is_none());
+        scripting.operator = Some(
+            crate::operator::AuthenticatedSeat::new(
+                crate::operator::Desktop::Disposable,
+                &auth.coordinator,
+            )
+            .unwrap(),
+        );
+        seed_windows(&mut layout);
+    }
     let deadline = Instant::now() + Duration::from_secs(5);
     while wm.committed == 0 {
         auth.tick();
@@ -88,7 +123,11 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
         wm.pointer_focus_enabled(),
         "startup must retain the negotiated pointer-focus capability"
     );
-    scripting.service(Some(&mut wm), &layout, output, false);
+    scripting.service(Some(&mut wm), &layout, output, &lock, false);
+    if delegated {
+        delegated_focus(&mut scripting, &mut layout, &mut wm, output, &lock, &wake);
+        return;
+    }
     let socket = scripting
         .service
         .as_ref()
@@ -133,7 +172,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
         let mut held_proposal = None;
         while held_proposal.is_none() {
             auth.tick();
-            scripting.service(Some(&mut wm), &layout, output, false);
+            scripting.service(Some(&mut wm), &layout, output, &lock, false);
             wm.poll_restart(&mut layout, output).unwrap();
             wm.poll_wm_authentication(&mut auth.coordinator, wake.notifier(), &mut layout, output)
                 .unwrap();
@@ -155,7 +194,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
             "scripts cannot claim physical input evidence"
         );
         while !client.is_finished() {
-            scripting.service(Some(&mut wm), &layout, output, false);
+            scripting.service(Some(&mut wm), &layout, output, &lock, false);
             assert!(Instant::now() < deadline, "terminal scripting outcome");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -184,7 +223,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
     let before = wm.committed;
     let deadline = Instant::now() + Duration::from_secs(3);
     while wm.public.as_ref().unwrap().control_tickets.is_empty() {
-        scripting.service(Some(&mut wm), &layout, output, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false);
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -203,7 +242,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
 
     // reload-profile raises the owner loop's reload request and settles only
     // on the reload owner's outcome, never on hand-off.
-    scripting.service(Some(&mut wm), &layout, output, false);
+    scripting.service(Some(&mut wm), &layout, output, &lock, false);
     let path = socket.clone();
     let reload = std::thread::spawn(move || {
         invoke(
@@ -217,7 +256,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut requested = SessionControlRequests::default();
     while !requested.reload_profile {
-        scripting.service(Some(&mut wm), &layout, output, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false);
         requested = scripting.take_session_requests();
         assert!(Instant::now() < deadline, "reload request raised");
         std::thread::sleep(Duration::from_millis(1));
@@ -226,7 +265,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
     assert!(!reload.is_finished(), "a handed-off reload is not settled");
     scripting.settle_reload(DesktopProfileReloadOutcome::Unchanged, &wm);
     while !reload.is_finished() {
-        scripting.service(Some(&mut wm), &layout, output, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false);
         assert!(Instant::now() < deadline, "reload settlement");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -245,7 +284,7 @@ fn real_owner_commits_actions_and_confirms_replacement_commit() {
     });
     let mut requested = SessionControlRequests::default();
     while !logout.is_finished() {
-        scripting.service(Some(&mut wm), &layout, output, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false);
         let taken = scripting.take_session_requests();
         requested.logout |= taken.logout;
         assert!(Instant::now() < deadline, "logout settlement");
@@ -280,4 +319,187 @@ fn pump(
     // A configuration receipt alone does not make its catalog available.
     wm.settle_desktop_reload(config, true).unwrap();
     std::thread::sleep(Duration::from_millis(1));
+}
+
+fn seed_windows(layout: &mut PersistentLiveLayout) {
+    let client = sophia_protocol::AuthorityClientId::from_raw(1);
+    let mut batch = crate::live_session::wm_update_coordinator_batch(TransactionId::from_raw(1));
+    batch.client = Some(client);
+    for index in 1..=2 {
+        let surface = SurfaceId::new(index, 1);
+        let geometry = Rect {
+            x: (index as i32 - 1) * 360 + 20,
+            y: 40,
+            width: 300,
+            height: 200,
+        };
+        add_test_surface_route(&mut batch, surface, client);
+        batch.surface_presentations.push(
+            sophia_protocol::AuthoritySurfacePresentationObservation {
+                surface,
+                role: sophia_protocol::SurfacePresentationRole::PolicyManaged,
+                kind: sophia_protocol::LayoutNodeKind::Toplevel,
+                placement_preference: sophia_protocol::SurfacePlacementPreference::Default,
+                owner: None,
+                stack_rank: index,
+                mapped: true,
+                geometry,
+                constraints: sophia_protocol::SurfaceConstraints {
+                    min_size: None,
+                    max_size: None,
+                },
+                generation: 1,
+            },
+        );
+        let layer = wm_session_tests::test_layer(surface, geometry);
+        layout
+            .layout_epochs
+            .record_committed(surface, layer.source_size);
+        layout.layers.insert(surface, layer);
+    }
+    layout.observe_authority_batch(&batch);
+}
+
+fn delegated_focus(
+    scripting: &mut LiveControlState,
+    layout: &mut PersistentLiveLayout,
+    wm: &mut LiveWmSession,
+    output: sophia_engine::HeadlessOutput,
+    lock: &crate::session_lock::SessionLockState,
+    wake: &OwnerWake,
+) {
+    use std::os::fd::OwnedFd;
+    use std::process::{Command, Stdio};
+    let peer = std::env::var_os("SOPHIA_OPERATOR_PEER");
+    let signer = super::operator_admission::Signer::new(42);
+    let observer = super::operator_admission::Signer::new(43);
+    assert!(scripting.service.is_none());
+    let mut commands = (*scripting.catalog).clone();
+    commands
+        .commands
+        .retain(|c| c.owner == ControlOwner::Policy);
+    assert_eq!(commands.commands.len(), 1);
+    let grant =
+        |scripting: &mut LiveControlState,
+         inspection: Option<sophia_runtime::inspection::OperatorInspectionSource>| {
+            let mut scope = commands.clone();
+            if inspection.is_some() {
+                scope.commands.clear();
+            }
+            // The trusted fixture supplies transport facts. Both signers
+            // prove enrollment and every invocation through real Factotum.
+            let operator = scripting.operator.as_mut().unwrap();
+            operator.interrupt();
+            let signer = if inspection.is_some() {
+                &observer
+            } else {
+                &signer
+            };
+            let streams =
+                signer.isolated_grant(operator, lock, &scripting.catalog, scope, inspection);
+            scripting.set_owner_wake(&wake.notifier());
+            streams
+        };
+    let focus = |wm: &mut LiveWmSession, scripting: &mut LiveControlState| {
+        wm.service_inspection(false);
+        let public = wm.public.as_ref().unwrap();
+        let scene = inspection_snapshot(public, 1, public.connection_epoch);
+        assert_eq!(scene.state, InspectionState::Ready);
+        assert_eq!(scene.surfaces.len(), 2);
+        if let Some(peer) = &peer {
+            let source = public
+                .inspection
+                .as_ref()
+                .unwrap()
+                .service
+                .operator_source()
+                .unwrap();
+            let stream = grant(scripting, Some(source)).inspection.unwrap();
+            let output = Command::new(peer)
+                .args(["-", "-", "operator-view"])
+                .stdin(Stdio::from(OwnedFd::from(stream)))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let decoded =
+                sophia_protocol::inspection::decode_inspection_snapshot(&output.stdout).unwrap();
+            assert_eq!(decoded.snapshot, scene);
+        }
+        scene.outputs[0].focus.unwrap().index
+    };
+    assert_eq!(focus(wm, scripting), 1);
+    let mut controls = SessionControlQueue::default();
+    let pid = rustix::process::Pid::from_raw(wm.supervisor.child_id().unwrap() as i32).unwrap();
+    for expected in [
+        ControlOutcome::Committed,
+        ControlOutcome::Rejected,
+        ControlOutcome::Denied,
+        ControlOutcome::Stale,
+    ] {
+        let stream = grant(scripting, None).commands.unwrap();
+        let commands = commands.clone();
+        let external = peer
+            .clone()
+            .filter(|_| expected == ControlOutcome::Committed);
+        let child = std::thread::spawn(move || {
+            if let Some(peer) = external {
+                let status = Command::new(peer)
+                    .args(["-", "-", "operator-owner"])
+                    .stdin(Stdio::from(OwnedFd::from(stream)))
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                return;
+            }
+            let mut client = AdminClient::over(stream).unwrap();
+            assert_eq!(client.commands().unwrap(), commands);
+            let outcome = client.invoke(commands.commands[0].clone());
+            if expected == ControlOutcome::Denied {
+                assert!(outcome.is_err() || outcome.unwrap().1 == ControlOutcome::Denied);
+            } else {
+                assert_eq!(outcome.unwrap().1, expected);
+            }
+        });
+        let before = wm.topology_policy_commit_serial();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let proposal = loop {
+            scripting.service(Some(wm), layout, output, lock, false);
+            if let Some(proposal) = wm.poll_request(layout, output, true).unwrap() {
+                break proposal;
+            }
+            assert!(!child.is_finished() && Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(
+            proposal.focus.unwrap().index(),
+            if expected == ControlOutcome::Committed {
+                2
+            } else {
+                1
+            }
+        );
+        if expected == ControlOutcome::Denied {
+            scripting.interrupt_operator();
+        }
+        if expected == ControlOutcome::Stale {
+            wm.public.as_mut().unwrap().control_generation = 0;
+        }
+        let result = wm.stage_policy(layout, proposal, &mut controls).unwrap();
+        assert_eq!(controls.pending_len(), 0);
+        if expected != ControlOutcome::Committed {
+            assert!(result.is_none());
+            assert_eq!(wm.topology_policy_commit_serial(), before);
+        } else {
+            let settled = wm
+                .apply_commit_result(result.unwrap(), None, output.id)
+                .unwrap();
+            assert!(settled.physical_action.is_none() && settled.session_action.is_none());
+            assert_eq!(wm.topology_policy_commit_serial(), before + 1);
+        }
+        child.join().unwrap();
+        assert_eq!(focus(wm, scripting), 2);
+        assert!(layout.pending.is_none());
+        assert!(wm.public.as_ref().unwrap().control_tickets.is_empty());
+    }
+    policy_file_recovery::assert_peer_success(pid);
 }

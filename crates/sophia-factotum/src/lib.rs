@@ -49,6 +49,7 @@ pub mod jobs;
 pub mod keyring;
 pub mod launch;
 pub mod logbuf;
+pub mod operator;
 pub mod pam_helper;
 pub mod pam_wire;
 pub mod proto;

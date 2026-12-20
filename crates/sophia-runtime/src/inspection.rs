@@ -3,6 +3,8 @@
 
 mod authenticated;
 mod export;
+mod operator;
+pub use operator::{OperatorInspection, OperatorInspectionSource};
 mod publication;
 mod worker;
 

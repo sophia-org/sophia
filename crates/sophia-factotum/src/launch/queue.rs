@@ -147,6 +147,11 @@ pub fn channel() -> (Ingress, Owner) {
 }
 
 impl Ingress {
+    /// Generation numbers alone can coincide across distinct Session owners.
+    pub fn same_connection(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
     /// Install the sole consumer's notification before publishing the queue.
     /// All existing and future clones share it, independently of reply wakes.
     pub fn set_owner_wake(&self, wake: impl Fn() + Send + Sync + 'static) -> bool {
@@ -319,7 +324,11 @@ impl Owner {
         let Some(work) = self.waiting.as_ref() else {
             return Ok(());
         };
-        if !work.cleanup && (work.state.cancelled.load(Ordering::Acquire) || now >= work.deadline) {
+        // Session sends an operator cancel and drops its ticket at once. The
+        // drop must not suppress the cancel; only its deadline does.
+        let abandoned = work.state.cancelled.load(Ordering::Acquire)
+            && !matches!(work.command, Command::OperatorCancel { .. });
+        if !work.cleanup && (abandoned || now >= work.deadline) {
             let work = self.waiting.take().expect("waiting request");
             let _ = work.result.try_send(Err(Error::Deadline));
             return Ok(());
@@ -364,6 +373,7 @@ fn cleanup(command: Command) -> Option<Command> {
             })
         }
         Command::Activate { launch } => Some(Command::Retire { launch }),
+        Command::OperatorBegin { binding, .. } => Some(Command::OperatorCancel { binding }),
         _ => None,
     }
 }

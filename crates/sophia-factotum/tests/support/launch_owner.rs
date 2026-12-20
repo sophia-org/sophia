@@ -78,6 +78,46 @@ fn delegation() -> Delegation {
 }
 
 #[test]
+fn an_abandoned_operator_begin_is_cancelled_remotely() {
+    use sophia_factotum::operator::Purpose;
+    let mut f = Fixture::new();
+    f.initialize();
+    let end = deadline();
+    let begin = Command::OperatorBegin {
+        purpose: Purpose::Admit,
+        binding: [7; 32],
+        key: [9; 32],
+    };
+    let abandoned = f.submit(begin, end);
+    // The queue answers in order, so this result proves the begin ran.
+    let after = f.submit(Command::OperatorCancel { binding: [8; 32] }, end);
+    assert!(matches!(f.answer(after, end), Ok(Response::Done)));
+    assert!(matches!(f.exchange(begin), Err(Error::Remote(Errno(16)))));
+    drop(abandoned);
+    assert!(matches!(f.exchange(begin), Ok(Response::Challenge(_))));
+}
+
+#[test]
+fn a_dropped_operator_cancel_is_still_sent() {
+    use sophia_factotum::operator::Purpose;
+    let mut f = Fixture::new();
+    f.initialize();
+    let end = deadline();
+    let begin = Command::OperatorBegin {
+        purpose: Purpose::Admit,
+        binding: [7; 32],
+        key: [9; 32],
+    };
+    let mut held = f.submit(begin, end);
+    while held.take(Instant::now()).unwrap().is_none() {
+        f.step(end);
+    }
+    drop(f.submit(Command::OperatorCancel { binding: [7; 32] }, end));
+    // Had the drop suppressed the cancel, the binding would still be busy.
+    assert!(matches!(f.exchange(begin), Ok(Response::Challenge(_))));
+}
+
+#[test]
 fn unread_results_hold_all_verification_slots_until_consumed() {
     let mut f = Fixture::new();
     f.initialize();

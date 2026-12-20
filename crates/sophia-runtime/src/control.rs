@@ -2,6 +2,8 @@ mod admin_client;
 mod admission;
 mod client;
 mod files;
+pub(crate) mod operator;
+pub use operator::{OperatorCommands, OperatorIdentity, OperatorPrincipal, OperatorProfile};
 
 pub use admin_client::AdminClient;
 
@@ -23,11 +25,12 @@ pub const CONTROL_MAX_PENDING: usize = 16;
 
 struct TicketState {
     // 0 queued, 3 asks for a fresh admission check, 4 checked, 1 dispatched,
-    // 2 cancelled. The worker performs all peer inspection outside the owner.
+    // 2 cancelled, 5 operator commit taken. Only the worker inspects peers.
     phase: AtomicU8,
     outcome: AtomicU16,
     settled: AtomicBool,
     wake: Arc<UnixStream>,
+    operator: Option<Arc<operator::Lease>>,
 }
 
 #[derive(Clone)]
@@ -41,9 +44,22 @@ pub struct ControlTicket {
 }
 
 impl ControlTicket {
+    pub fn operator(&self) -> Option<OperatorIdentity> {
+        self.state.operator.as_ref().map(|grant| grant.identity)
+    }
+
     /// Claim only immediately before dispatch. A cancelled queued request
     /// cannot subsequently take effect, even if its event remained buffered.
     pub fn claim(&self) -> bool {
+        let _live = if let Some(grant) = &self.state.operator {
+            let Some(live) = grant.live() else {
+                self.finish(ControlOutcome::Denied);
+                return false;
+            };
+            Some(live)
+        } else {
+            None
+        };
         if self
             .state
             .phase
@@ -57,20 +73,70 @@ impl ControlTicket {
             .compare_exchange(4, 1, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
+    /// Serialize one short, nonblocking owner effect with grant revocation.
+    /// Never wait for another party or re-enter the grant inside the closure.
+    /// A proposal may have been prepared earlier, while authority was valid.
+    pub fn commit_operator(
+        &self,
+        current_catalog: u64,
+        apply: impl FnOnce() -> ControlOutcome,
+    ) -> bool {
+        let Some(grant) = self.state.operator.as_ref() else {
+            return false;
+        };
+        if self
+            .state
+            .phase
+            .compare_exchange(1, 5, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        let Some(live) = grant.live() else {
+            self.finish(ControlOutcome::Denied);
+            return false;
+        };
+        if self.state.settled.load(Ordering::Acquire)
+            || self.received.elapsed() >= files::COMMAND_TIMEOUT
+        {
+            drop(live);
+            self.finish(ControlOutcome::TimedOut);
+            return false;
+        }
+        if self.generation != current_catalog {
+            drop(live);
+            self.finish(ControlOutcome::Stale);
+            return false;
+        }
+        let outcome = apply();
+        drop(live);
+        self.finish(outcome);
+        true
+    }
+
     pub fn dispatched(&self) -> bool {
-        self.state.phase.load(Ordering::Acquire) == 1
+        matches!(self.state.phase.load(Ordering::Acquire), 1 | 5)
     }
     pub fn cancelled(&self) -> bool {
         self.state.phase.load(Ordering::Acquire) == 2
     }
     pub fn finish(&self, outcome: ControlOutcome) {
         self.cancel_queued();
-        let _ = self.state.outcome.compare_exchange(
-            0,
-            outcome as u16,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
+        if self
+            .state
+            .outcome
+            .compare_exchange(0, outcome as u16, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            && let Some(identity) = self.operator()
+        {
+            tracing::info!(
+                ?identity,
+                request = self.request,
+                catalog = self.generation,
+                ?outcome,
+                "operator command settled"
+            );
+        }
         self.state.settled.store(true, Ordering::Release);
         wake(&self.state.wake);
     }

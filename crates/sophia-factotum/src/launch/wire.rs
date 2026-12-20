@@ -1,8 +1,12 @@
 //! Private Session–Factotum control records, not the child's afid transcript.
 //! Little-endian records: version u32, kind u32, then the exact body. Kind 9
 //! adds a bounded audience set; the original single-audience kind 2 is unchanged.
+//! Kinds 10 to 12 carry the operator key proof: a begin naming the purpose
+//! (1 enroll, 2 admit), binding and raw Ed25519 key; a verify with the binding
+//! and a length-prefixed armored signature; and a cancel by binding.
 
 use super::{Audiences, Delegation, MAX_AUDIENCES, Nonce, Verdict};
+use crate::operator::{MAX_PROOF_BYTES, Proof, Purpose};
 use sophia_9p::{
     ConnectionId, Errno,
     authentication::{Attempt, Identity},
@@ -10,13 +14,14 @@ use sophia_9p::{
 
 pub const VERSION: u32 = 1;
 pub const MAX_RECORD_BYTES: usize = 44 + 8 * MAX_AUDIENCES;
+// The largest operator verify record fills the existing bound exactly.
+const _: () = assert!(8 + 32 + 4 + MAX_PROOF_BYTES == MAX_RECORD_BYTES);
 pub const ATTACH: &[u8] = b"sophia-launch-v1";
 
+// Owner commands stay Copy for cancellation custody. The two inline payloads,
+// an audience set and an operator proof, are each bounded near 512 bytes and
+// the queue holds at most 32 commands.
 #[derive(Clone, Copy)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "owner commands retain Copy cancellation custody; the inline audience set is bounded to 64 values and the queue to 32 commands"
-)]
 pub enum Command {
     Initialize {
         session: u64,
@@ -46,6 +51,18 @@ pub enum Command {
     Cancel {
         attempt: Attempt,
     },
+    OperatorBegin {
+        purpose: Purpose,
+        binding: [u8; 32],
+        key: [u8; 32],
+    },
+    OperatorVerify {
+        binding: [u8; 32],
+        proof: Proof,
+    },
+    OperatorCancel {
+        binding: [u8; 32],
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +85,9 @@ impl Command {
             Self::Relay { .. } => 6,
             Self::Take { .. } => 7,
             Self::Cancel { .. } => 8,
+            Self::OperatorBegin { .. } => 10,
+            Self::OperatorVerify { .. } => 11,
+            Self::OperatorCancel { .. } => 12,
         };
         let mut b = header(kind);
         match self {
@@ -100,6 +120,25 @@ impl Command {
                 b.extend(nonce.0);
             }
             Self::Take { attempt } | Self::Cancel { attempt } => attempt_to(&mut b, attempt),
+            Self::OperatorBegin {
+                purpose,
+                binding,
+                key,
+            } => {
+                let purpose: u32 = match purpose {
+                    Purpose::Enroll => 1,
+                    Purpose::Admit => 2,
+                };
+                b.extend(purpose.to_le_bytes());
+                b.extend(binding);
+                b.extend(key);
+            }
+            Self::OperatorVerify { binding, proof } => {
+                b.extend(binding);
+                b.extend((proof.as_bytes().len() as u32).to_le_bytes());
+                b.extend(proof.as_bytes());
+            }
+            Self::OperatorCancel { binding } => b.extend(binding),
         }
         b
     }
@@ -152,6 +191,26 @@ impl Command {
                     audiences,
                 }
             }
+            10 => Self::OperatorBegin {
+                purpose: match r.u32()? {
+                    1 => Purpose::Enroll,
+                    2 => Purpose::Admit,
+                    _ => return Err(Errno::EINVAL),
+                },
+                binding: r.take()?,
+                key: r.take()?,
+            },
+            11 => {
+                let binding = r.take()?;
+                let length = usize::try_from(r.u32()?).map_err(|_| Errno::EINVAL)?;
+                // The declared length must account for the rest of the record.
+                let armor = r.rest(length)?;
+                Self::OperatorVerify {
+                    binding,
+                    proof: Proof::new(armor).ok_or(Errno::EINVAL)?,
+                }
+            }
+            12 => Self::OperatorCancel { binding: r.take()? },
             _ => return Err(Errno::EINVAL),
         };
         r.end()?;
@@ -239,6 +298,12 @@ impl<'a> Reader<'a> {
         let (v, rest) = self.0.split_at_checked(N).ok_or(Errno::EINVAL)?;
         self.0 = rest;
         v.try_into().map_err(|_| Errno::EINVAL)
+    }
+    fn rest(&mut self, length: usize) -> Result<&'a [u8], Errno> {
+        if self.0.len() != length {
+            return Err(Errno::EINVAL);
+        }
+        Ok(std::mem::take(&mut self.0))
     }
     fn u32(&mut self) -> Result<u32, Errno> {
         Ok(u32::from_le_bytes(self.take()?))

@@ -200,7 +200,7 @@ impl LaunchClient {
 
 fn correlated(command: Command, response: Response) -> bool {
     match (command, response) {
-        (Command::Begin { .. }, Response::Challenge(_))
+        (Command::Begin { .. } | Command::OperatorBegin { .. }, Response::Challenge(_))
         | (Command::Take { .. }, Response::Pending) => true,
         (Command::Take { attempt }, Response::Verified(verdict)) => verdict.attempt == attempt,
         (
@@ -210,7 +210,9 @@ fn correlated(command: Command, response: Response) -> bool {
             | Command::Activate { .. }
             | Command::Retire { .. }
             | Command::Relay { .. }
-            | Command::Cancel { .. },
+            | Command::Cancel { .. }
+            | Command::OperatorVerify { .. }
+            | Command::OperatorCancel { .. },
             Response::Done,
         ) => true,
         _ => false,

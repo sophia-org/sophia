@@ -794,6 +794,7 @@ fn run_session_loop_inner(
     }
     macro_rules! advance_application_epoch {
         () => {{
+            scripting.interrupt_operator();
             if let Some(targets) = drag_targets {
                 targets.clear();
             }

@@ -13,11 +13,24 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
+enum Admission {
+    Host(Arc<HostDomain>, Peer),
+    Operator(Arc<operator::Lease>),
+}
+
+impl Admission {
+    fn check(&self, excluded: &[u32]) -> Result<(), Errno> {
+        match self {
+            Self::Host(domain, peer) => domain.check(peer, excluded).map_err(|_| Errno::EACCES),
+            Self::Operator(grant) => grant.live().map(|_| ()).ok_or(Errno::EACCES),
+        }
+    }
+}
+
 struct Shared {
-    domain: HostDomain,
     session_id: [u64; 2],
     view: Arc<Mutex<View>>,
     requests: sophia_wake::SignalSender<ControlTicket>,
@@ -34,10 +47,10 @@ impl Shared {
         Ok(start)
     }
 
-    fn authorized(&self, peer: &Peer) -> bool {
+    fn authorized(&self, peer: &Admission) -> bool {
         self.view
             .lock()
-            .is_ok_and(|view| self.domain.check(peer, &view.excluded).is_ok())
+            .is_ok_and(|view| peer.check(&view.excluded).is_ok())
     }
 }
 
@@ -84,8 +97,8 @@ pub(super) fn run(
     requests: sophia_wake::SignalSender<ControlTicket>,
     owner_wake: sophia_wake::WakeSlot,
 ) {
+    let domain = Arc::new(domain);
     let shared = Rc::new(RefCell::new(Shared {
-        domain,
         session_id,
         view,
         requests,
@@ -138,13 +151,17 @@ pub(super) fn run(
                 let Ok(view) = shared.view.lock() else {
                     break;
                 };
-                shared.domain.admit(&stream, &view.excluded)
+                domain.admit(&stream, &view.excluded)
             };
             let Ok(peer) = admitted else { continue };
             if started.elapsed() >= FRAME_TIMEOUT {
                 continue;
             }
-            let Ok(export) = AdminExport::new(shared.clone(), peer, next_id) else {
+            let Ok(export) = AdminExport::new(
+                shared.clone(),
+                Admission::Host(domain.clone(), peer),
+                next_id,
+            ) else {
                 continue;
             };
             next_id += 1;
@@ -166,6 +183,85 @@ pub(super) fn run(
     for peer in &mut peers {
         peer.close();
     }
+    for ticket in &shared.borrow().active {
+        ticket.expire();
+    }
+}
+
+pub(super) fn serve_operator(
+    stream: UnixStream,
+    mut wake_rx: UnixStream,
+    wake: Arc<UnixStream>,
+    grant: Arc<operator::Lease>,
+    catalog: ControlCatalog,
+    requests: sophia_wake::SignalSender<ControlTicket>,
+    owner_wake: sophia_wake::WakeSlot,
+) {
+    let mut nonce = [0_u8; 16];
+    if rustix::rand::getrandom(&mut nonce, rustix::rand::GetRandomFlags::empty()) != Ok(16)
+        || nonce == [0; 16]
+    {
+        return;
+    }
+    let shared = Rc::new(RefCell::new(Shared {
+        session_id: [
+            u64::from_le_bytes(nonce[..8].try_into().unwrap()),
+            u64::from_le_bytes(nonce[8..].try_into().unwrap()),
+        ],
+        view: Arc::new(Mutex::new(View {
+            catalog: Arc::new(catalog),
+            excluded: Vec::new(),
+        })),
+        requests,
+        wake,
+        owner_wake,
+        active: Vec::with_capacity(1),
+        next_qid: 1,
+    }));
+    let Ok(export) = AdminExport::new(
+        shared.clone(),
+        Admission::Operator(grant.clone()),
+        grant.identity.generation.get(),
+    ) else {
+        return;
+    };
+    let limits = Limits::new(64 * 1024, 1024, 8, 16, 128 * 1024, 1).unwrap();
+    let Ok(mut server) = Server::new(export, limits) else {
+        return;
+    };
+    if server.adopt(stream).is_err() {
+        return;
+    }
+    let mut peer = Connection {
+        server,
+        wire_started: None,
+    };
+    while grant.live().is_some() && peer.turn() {
+        let mut fds = peer.server.poll_fds();
+        fds.push(rustix::event::PollFd::new(
+            &wake_rx,
+            rustix::event::PollFlags::IN,
+        ));
+        if let Some(pidfd) = &grant.child {
+            fds.push(rustix::event::PollFd::new(
+                pidfd,
+                rustix::event::PollFlags::IN,
+            ));
+        }
+        let timeout = grant
+            .deadline
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(25));
+        match rustix::event::poll(&mut fds, Some(&timeout.try_into().unwrap())) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => (),
+            Err(_) => break,
+        }
+        drop(fds);
+        let mut scratch = [0; 128];
+        while wake_rx.read(&mut scratch).is_ok_and(|n| n != 0) {}
+    }
+    grant.end();
+    peer.close();
     for ticket in &shared.borrow().active {
         ticket.expire();
     }

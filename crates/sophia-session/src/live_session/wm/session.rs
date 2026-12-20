@@ -161,6 +161,7 @@ struct LiveWmProposal {
 }
 
 struct LiveWmCommitResult {
+    operator_committed: bool,
     update: WmTransactionUpdate,
     source: Option<LiveWmProposalSource>,
     policy_settlement: Option<LivePolicySettlementIdentity>,

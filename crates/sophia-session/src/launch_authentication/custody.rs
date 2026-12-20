@@ -18,10 +18,21 @@ pub struct WorkerAuthority {
     active: Arc<AtomicBool>,
     ingress: Ingress,
     custody: LaunchCustody,
+    confined_client: bool,
     grant: Option<Arc<super::grants::Life>>,
 }
 
 impl WorkerAuthority {
+    /// Neither host clients nor independent observation grants are confined
+    /// operator launches, even if they use the same authentication service.
+    pub(crate) fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {
+        (self.confined_client && self.ingress.same_connection(ingress) && self.live().ok()?)
+            .then(|| (self.identity(), self.audience))
+    }
+
+    pub(crate) fn operator_custody(&self) -> (LaunchCustody, Arc<AtomicBool>) {
+        (self.custody.clone(), self.active.clone())
+    }
     pub(super) fn for_grant(
         session: u64,
         delegation: Delegation,
@@ -35,6 +46,7 @@ impl WorkerAuthority {
             audience,
             ingress,
             custody: life.issuer_custody()?,
+            confined_client: false,
             grant: Some(life),
             active: Arc::new(AtomicBool::new(true)),
         })
@@ -212,6 +224,10 @@ impl LaunchBook {
             active: record.worker_active.clone(),
             ingress,
             custody,
+            confined_client: record.role == ProtectionDomainRole::NamespaceClient
+                && supervisor.protection_evidence().is_some_and(|e| {
+                    e.roles.len() == 1 && e.roles.contains(&ProtectionDomainRole::NamespaceClient)
+                }),
             grant: None,
         })
     }

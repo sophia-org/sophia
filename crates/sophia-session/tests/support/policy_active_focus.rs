@@ -110,6 +110,7 @@ fn empty_active_output_releases_previous_keyboard_focus_only_after_commit() {
                 .wm
                 .apply_commit_result(
                     LiveWmCommitResult {
+                        operator_committed: false,
                         update: WmTransactionUpdate {
                             commit: TransactionCommit {
                                 transaction,

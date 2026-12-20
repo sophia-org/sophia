@@ -104,6 +104,9 @@ macro_rules! drain_physical_input {
                     frame_interval: $frame_interval,
                 },
             )?;
+            if report.events != 0 {
+                scripting.interrupt_operator();
+            }
             routed_input_saturation.merge(report.ingress_saturation);
             cursor_service.routed(report.pointer_cursor_target);
             let event_timings = poller.drain_event_timings();

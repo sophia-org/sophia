@@ -128,6 +128,7 @@ fn a_projection_from_the_retired_connector_cannot_settle_after_replacement_affin
         .update_output_work_areas_for_realization(&layout, &[output], &policy)
         .unwrap();
     let result = LiveWmCommitResult {
+        operator_committed: false,
         update: WmTransactionUpdate {
             commit: TransactionCommit {
                 transaction: proposal.transaction,
@@ -184,6 +185,7 @@ fn assert_refusal_expects_no_operation(stale: bool) {
     }
     // Supplied layout outcome: a unit control of the owner command only.
     let result = LiveWmCommitResult {
+        operator_committed: false,
         update: WmTransactionUpdate {
             commit: TransactionCommit {
                 transaction: proposal.transaction,

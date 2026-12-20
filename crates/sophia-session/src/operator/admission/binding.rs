@@ -1,0 +1,137 @@
+//! Canonical public facts signed by a protected operator. No descriptor,
+//! key handle, or caller assertion of successful verification crosses here.
+use super::*;
+use sha2::{Digest, Sha256};
+use sophia_factotum::operator::{message, namespace};
+use sophia_protocol::admin_files::encode_admin_catalog;
+
+/// Authority ceiling chosen by the trusted owner. A fresh scoped credential
+/// proof is needed even when the owner remembers the Assistant preference.
+#[derive(Clone, Eq, PartialEq)]
+pub struct Policy {
+    pub principal: Principal,
+    pub key: [u8; 32],
+    pub expires_unix: u64,
+    pub profile: OperatorProfile,
+    pub consent: AssistantConsent,
+    pub commands: ControlCatalog,
+    pub inspection: Option<NonZeroU64>,
+}
+
+#[derive(Clone, Eq, PartialEq)]
+pub enum Channel {
+    Launch {
+        principal: u64,
+        namespace: u64,
+        launch: u64,
+        audience: u64,
+    },
+    Ssh {
+        host_key_sha256: [u8; 32],
+        session_id: Vec<u8>,
+    },
+}
+
+#[derive(Clone, Eq, PartialEq)]
+pub struct Statement {
+    pub purpose: Purpose,
+    pub seat: [u8; 32],
+    pub session: u64,
+    pub attempt: u64,
+    pub credential: u64,
+    pub lock_epoch: u64,
+    pub desktop: Desktop,
+    pub policy: Policy,
+    pub channel: Channel,
+    pub lease_ms: u64,
+}
+
+impl Statement {
+    /// Only policy actions can appear. The canonical catalog carries both
+    /// generation and lengths. A peer must reconstruct this from its own
+    /// expected scope and channel before it signs.
+    pub fn binding(&self) -> io::Result<[u8; 32]> {
+        let mut hash = Sha256::new();
+        hash.update(b"sophia-operator-v1\0");
+        hash.update([match self.purpose {
+            Purpose::Enroll => 1,
+            Purpose::Admit => 2,
+        }]);
+        hash.update(self.seat);
+        for value in [self.session, self.attempt, self.credential, self.lock_epoch] {
+            hash.update(value.to_le_bytes());
+        }
+        hash.update([match self.desktop {
+            Desktop::Disposable => 1,
+            Desktop::Personal => 2,
+        }]);
+        let p = &self.policy;
+        let (kind, id) = match p.principal {
+            Principal::HumanDevice(id) => (1u8, id),
+            Principal::ConfinedAgent(id) => (2, id),
+        };
+        hash.update([kind]);
+        hash.update(id.get().to_le_bytes());
+        hash.update(p.key);
+        hash.update(p.expires_unix.to_le_bytes());
+        hash.update([match p.profile {
+            OperatorProfile::Isolated => 1,
+            OperatorProfile::Assistant => 2,
+            OperatorProfile::Operator => 3,
+        }]);
+        hash.update([u8::from(
+            p.consent == AssistantConsent::AlwaysAllowWhileUnlocked,
+        )]);
+        hash.update(self.lease_ms.to_le_bytes());
+        hash.update(p.inspection.map_or(0, NonZeroU64::get).to_le_bytes());
+        match &self.channel {
+            Channel::Launch {
+                principal,
+                namespace,
+                launch,
+                audience,
+            } => {
+                hash.update([1]);
+                for value in [principal, namespace, launch, audience] {
+                    hash.update(value.to_le_bytes());
+                }
+            }
+            Channel::Ssh {
+                host_key_sha256,
+                session_id,
+            } => {
+                if !matches!(session_id.len(), 32 | 48 | 64)
+                    || *host_key_sha256 == [0; 32]
+                    || session_id.iter().all(|b| *b == 0)
+                {
+                    return Err(denied());
+                }
+                hash.update([2]);
+                hash.update(host_key_sha256);
+                hash.update([session_id.len() as u8]);
+                hash.update(session_id);
+            }
+        }
+        hash.update(encode_admin_catalog(&p.commands).map_err(|_| denied())?);
+        Ok(hash.finalize().into())
+    }
+}
+
+pub struct Challenge {
+    pub statement: Statement,
+    pub nonce: [u8; 32],
+}
+
+impl Challenge {
+    /// For an independent signer that has checked the destination, channel
+    /// and operation against its own request. No private key enters Session.
+    pub fn signing_input(&self, expected: &Statement) -> io::Result<(&'static str, Vec<u8>)> {
+        if self.statement != *expected {
+            return Err(denied());
+        }
+        Ok((
+            namespace(expected.purpose),
+            message(expected.purpose, expected.binding()?, self.nonce),
+        ))
+    }
+}

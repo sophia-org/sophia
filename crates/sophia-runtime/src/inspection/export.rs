@@ -13,6 +13,7 @@ mod authentication;
 enum Admission {
     Host { domain: Arc<HostDomain>, peer: Peer },
     Authenticated(Option<ConnectionId>),
+    Operator(Arc<crate::control::operator::Lease>),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -81,6 +82,14 @@ impl InspectionExport {
         let generation = shared.generation.load(Ordering::SeqCst);
         Self::with_admission(shared, generation, Admission::Host { domain, peer })
     }
+    pub(super) fn operator(
+        shared: Arc<Shared>,
+        generation: u64,
+        lease: Arc<crate::control::operator::Lease>,
+    ) -> Result<Self, InspectionError> {
+        Self::with_admission(shared, generation, Admission::Operator(lease))
+    }
+
     pub fn authenticated(shared: Arc<Shared>, generation: u64) -> Result<Self, InspectionError> {
         Self::with_admission(shared, generation, Admission::Authenticated(None))
     }
@@ -126,6 +135,7 @@ impl InspectionExport {
                     .is_ok(),
                 // The wrapper owns authentication and current grant checks.
                 Admission::Authenticated(_) => true,
+                Admission::Operator(lease) => lease.live().is_some(),
             }
     }
     fn current(&self) -> Result<Arc<Snapshot>, Errno> {
@@ -183,13 +193,32 @@ impl Export for InspectionExport {
     type Node = Node;
     type Handle = Handle;
 
-    #[cfg(all(
-        feature = "observer-transport",
-        target_pointer_width = "64",
-        target_has_atomic = "64"
-    ))]
     fn guard_read_delivery(&self, _: &Node) -> bool {
-        self.transport.is_some()
+        #[cfg(all(
+            feature = "observer-transport",
+            target_pointer_width = "64",
+            target_has_atomic = "64"
+        ))]
+        if self.transport.is_some() {
+            return true;
+        }
+        matches!(self.admission, Admission::Operator(_))
+    }
+
+    fn with_delivery<T>(
+        &mut self,
+        access: &Access<'_, Node>,
+        deliver: impl FnOnce() -> T,
+    ) -> Result<T, Errno> {
+        self.check(access)?;
+        if let Admission::Operator(lease) = &self.admission {
+            let _active = lease.live().ok_or(Errno::ESTALE)?;
+            if !self.shared.valid(self.generation) {
+                return Err(Errno::ESTALE);
+            }
+            return Ok(deliver());
+        }
+        Ok(deliver())
     }
 
     #[cfg(all(
@@ -202,15 +231,14 @@ impl Export for InspectionExport {
     }
 
     fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
-        let Admission::Host { peer, .. } = &self.admission else {
-            return Err(Errno::EACCES);
-        };
-        if self.attached.is_some()
-            || !self.authorized()
-            || !context
+        let admitted = match &self.admission {
+            Admission::Host { peer, .. } => context
                 .peer
-                .is_some_and(|p| p.pid > 0 && p.pid as u32 == peer.pid)
-        {
+                .is_some_and(|p| p.pid > 0 && p.pid as u32 == peer.pid),
+            Admission::Operator(_) => true,
+            Admission::Authenticated(_) => false,
+        };
+        if self.attached.is_some() || !admitted || !self.authorized() {
             return Err(Errno::EACCES);
         }
         // Neither aname nor uname can request a role, another root or epoch.

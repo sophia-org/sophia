@@ -1,0 +1,702 @@
+//! Real shared Factotum control and disposable test signers. The harness
+//! supplies relay observations. These tests make no SSH transport claim.
+use super::lock_provider_factotum::Fixture;
+use crate::{operator::*, session_lock::*};
+use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
+use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};
+use ssh_key::{
+    HashAlg, LineEnding, PrivateKey, SshSig,
+    private::{Ed25519Keypair, KeypairData},
+};
+use std::{
+    cell::Cell,
+    io,
+    num::NonZeroU64,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+pub(super) struct Signer {
+    seed: u8,
+    enrolled: Cell<bool>,
+    connection: Cell<u64>,
+}
+
+impl Signer {
+    pub(super) fn new(seed: u8) -> Self {
+        Self {
+            seed,
+            enrolled: Cell::new(false),
+            connection: Cell::new(0),
+        }
+    }
+
+    fn principal(&self) -> Principal {
+        Principal::ConfinedAgent(NonZeroU64::new(u64::from(self.seed)).unwrap())
+    }
+
+    fn key(&self) -> Ed25519Keypair {
+        Ed25519Keypair::from_seed(&[self.seed; 32])
+    }
+
+    fn sign(&self, challenge: &Challenge) -> Vec<u8> {
+        let key = PrivateKey::new(KeypairData::Ed25519(self.key()), "").unwrap();
+        let (name, bytes) = challenge.signing_input(&challenge.statement).unwrap();
+        SshSig::sign(&key, name, HashAlg::Sha512, &bytes)
+            .unwrap()
+            .to_pem(LineEnding::LF)
+            .unwrap()
+            .into_bytes()
+    }
+
+    fn peer(&self) -> Peer {
+        let serial = self.connection.get() + 1;
+        self.connection.set(serial);
+        let mut session_id = vec![self.seed; 32];
+        session_id[..8].copy_from_slice(&serial.to_le_bytes());
+        Peer::relay(
+            rustix::process::pidfd_open(
+                rustix::process::getpid(),
+                rustix::process::PidfdFlags::empty(),
+            )
+            .unwrap(),
+            self.key().public.0,
+            [3; 32],
+            session_id,
+        )
+    }
+
+    fn policy(&self, commands: ControlCatalog) -> Policy {
+        Policy {
+            principal: self.principal(),
+            key: self.key().public.0,
+            expires_unix: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 3600,
+            profile: OperatorProfile::Assistant,
+            consent: AssistantConsent::AlwaysAllowWhileUnlocked,
+            commands,
+            inspection: None,
+        }
+    }
+
+    fn prove(
+        &self,
+        seat: &mut AuthenticatedSeat,
+        request: Request,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> Statement {
+        seat.begin(request, self.peer(), lock, catalog).unwrap();
+        let challenge = challenge(seat, lock, catalog);
+        assert!(challenge.statement.policy.key == self.key().public.0);
+        seat.submit_proof(challenge.statement.attempt, &self.sign(&challenge))
+            .unwrap();
+        let Progress::Verified(s) = progress(seat, lock, catalog).unwrap() else {
+            panic!("missing verdict")
+        };
+        assert!(s == challenge.statement);
+        s
+    }
+
+    fn enroll(
+        &self,
+        seat: &mut AuthenticatedSeat,
+        policy: Policy,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) {
+        let s = self.prove(seat, Request::Enroll(policy), lock, catalog);
+        assert!(
+            seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            seat.settle(&s, Decision::ConfirmEnrollment, None, lock, catalog)
+                .is_err()
+        );
+    }
+
+    fn request(&self) -> Request {
+        Request::Admit {
+            principal: self.principal(),
+            lease_ms: 10_000,
+        }
+    }
+
+    pub(super) fn isolated_grant(
+        &self,
+        seat: &mut AuthenticatedSeat,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+        scope: ControlCatalog,
+        inspection: Option<OperatorInspectionSource>,
+    ) -> OperatorStreams {
+        if !self.enrolled.replace(true) {
+            let mut p = self.policy(scope);
+            p.profile = OperatorProfile::Isolated;
+            p.consent = AssistantConsent::AskEveryTime;
+            p.inspection = inspection
+                .as_ref()
+                .and_then(|src| NonZeroU64::new(src.generation()));
+            self.enroll(seat, p, lock, catalog);
+        }
+        let s = self.prove(seat, self.request(), lock, catalog);
+        seat.settle(&s, Decision::ApproveOnce, inspection, lock, catalog)
+            .unwrap()
+            .unwrap()
+    }
+}
+
+fn progress(
+    seat: &mut AuthenticatedSeat,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+) -> io::Result<Progress> {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        if let Some(p) = seat.poll(lock, catalog)? {
+            return Ok(p);
+        }
+        assert!(Instant::now() < deadline, "Factotum admission deadline");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn challenge(
+    seat: &mut AuthenticatedSeat,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+) -> Challenge {
+    let Progress::Challenge(c) = progress(seat, lock, catalog).unwrap() else {
+        panic!("missing challenge")
+    };
+    c
+}
+
+fn fixture() -> (Fixture, AuthenticatedSeat, SessionLockState, ControlCatalog) {
+    let f = Fixture::new();
+    let seat = AuthenticatedSeat::new(Desktop::Personal, &f.coordinator).unwrap();
+    let catalog = ControlCatalog {
+        generation: 5,
+        commands: vec![ControlCommand {
+            owner: ControlOwner::Policy,
+            name: "focus next".into(),
+        }],
+    };
+    (f, seat, SessionLockState::new(), catalog)
+}
+
+#[test]
+fn disjoint_principals_fresh_proof_and_withdrawal_even_while_idle() {
+    let (_f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    let b = Signer::new(2);
+    for s in [&a, &b] {
+        assert!(seat.begin(s.request(), s.peer(), &lock, &c).is_err());
+        s.enroll(&mut seat, s.policy(c.clone()), &lock, &c);
+    }
+    let mut duplicate = a.policy(c.clone());
+    duplicate.principal = b.principal();
+    assert!(
+        seat.begin(Request::Enroll(duplicate), a.peer(), &lock, &c)
+            .is_err()
+    );
+    assert!(seat.begin(a.request(), b.peer(), &lock, &c).is_err());
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    let streams = seat
+        .settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+        .unwrap()
+        .unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), c);
+    seat.remove(b.principal());
+    assert_eq!(client.commands().unwrap(), c);
+    seat.interrupt();
+    assert!(client.commands().is_err());
+    assert!(seat.begin(b.request(), b.peer(), &lock, &c).is_err());
+    assert!(
+        seat.begin(Request::Enroll(b.policy(c.clone())), b.peer(), &lock, &c)
+            .is_err()
+    );
+    seat.stop(a.principal());
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    assert!(
+        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+            .is_err()
+    );
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    let streams = seat
+        .settle(&s, Decision::ApproveOnce, None, &lock, &c)
+        .unwrap()
+        .unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    seat.remove(a.principal());
+    assert!(client.commands().is_err());
+}
+
+#[test]
+fn reapproval_changes_scope_without_renewing_the_key() {
+    let (_f, mut seat, lock, mut c) = fixture();
+    let a = Signer::new(1);
+    let mut policy = a.policy(c.clone());
+    a.enroll(&mut seat, policy.clone(), &lock, &c);
+    let old = a.prove(&mut seat, a.request(), &lock, &c);
+    seat.stop(a.principal());
+    c.generation += 1;
+    c.commands[0].name = "focus previous".into();
+    assert!(seat.begin(a.request(), a.peer(), &lock, &c).is_err());
+    policy.commands = c.clone();
+    let mut extended = policy.clone();
+    extended.expires_unix += 1;
+    assert!(
+        seat.begin(Request::Enroll(extended), a.peer(), &lock, &c)
+            .is_err()
+    );
+    a.enroll(&mut seat, policy.clone(), &lock, &c);
+    let next = a.prove(&mut seat, a.request(), &lock, &c);
+    assert_ne!(next.credential, old.credential);
+    assert!(
+        seat.settle(&old, Decision::InvokeStandingAssistant, None, &lock, &c)
+            .is_err()
+    );
+    let streams = seat
+        .settle(&next, Decision::InvokeStandingAssistant, None, &lock, &c)
+        .unwrap()
+        .unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), c);
+    seat.remove(a.principal());
+    assert!(
+        seat.begin(Request::Enroll(policy), a.peer(), &lock, &c)
+            .is_err()
+    );
+}
+
+#[test]
+fn substituted_key_channel_scope_and_reused_signatures_are_refused() {
+    let (_f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    let b = Signer::new(2);
+    a.enroll(&mut seat, a.policy(c.clone()), &lock, &c);
+    let mut old = None;
+    for i in 0..5 {
+        seat.begin(a.request(), a.peer(), &lock, &c).unwrap();
+        let mut ch = challenge(&mut seat, &lock, &c);
+        let id = ch.statement.attempt;
+        let proof = match i {
+            0 => b.sign(&ch),
+            1 => {
+                old = Some(a.sign(&ch));
+                let expected = ch.statement.clone();
+                let Channel::Ssh { session_id, .. } = &mut ch.statement.channel else {
+                    panic!()
+                };
+                session_id[0] ^= 1;
+                assert!(ch.signing_input(&expected).is_err());
+                a.sign(&ch)
+            }
+            2 => old.take().unwrap(),
+            3 => {
+                ch.statement.policy.profile = OperatorProfile::Operator;
+                a.sign(&ch)
+            }
+            _ => {
+                ch.statement.purpose = sophia_factotum::operator::Purpose::Enroll;
+                a.sign(&ch)
+            }
+        };
+        seat.submit_proof(id, &proof).unwrap();
+        assert!(seat.submit_proof(id, &proof).is_err());
+        assert!(progress(&mut seat, &lock, &c).is_err());
+    }
+    a.connection.set(0);
+    assert!(seat.begin(a.request(), a.peer(), &lock, &c).is_err());
+}
+
+#[test]
+fn lock_round_trip_takeover_and_stale_prompt_retire_proof() {
+    let (_f, mut seat, mut lock, c) = fixture();
+    let a = Signer::new(1);
+    a.enroll(&mut seat, a.policy(c.clone()), &lock, &c);
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    lock.lock().unwrap();
+    let attempt = lock.begin_attempt().unwrap();
+    lock.settle(attempt, SessionUnlockVerdict::Accepted);
+    assert!(lock.observe_unlocked(true));
+    assert!(
+        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+            .is_err()
+    );
+    let next = a.prove(&mut seat, a.request(), &lock, &c);
+    assert!(
+        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+            .is_err()
+    );
+    seat.interrupt();
+    assert!(
+        seat.settle(&next, Decision::ApproveOnce, None, &lock, &c)
+            .is_err()
+    );
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    seat.observe(&lock, c.generation + 1);
+    assert!(
+        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+            .is_err()
+    );
+    lock.lock().unwrap();
+    assert!(seat.begin(a.request(), a.peer(), &lock, &c).is_err());
+}
+
+#[test]
+fn replacement_retires_old_key_and_expired_credential_cannot_enroll() {
+    let (_f, mut seat, lock, c) = fixture();
+    let old = Signer::new(1);
+    let new = Signer::new(2);
+    let mut p = old.policy(c.clone());
+    p.expires_unix = 1;
+    assert!(
+        seat.begin(Request::Enroll(p), old.peer(), &lock, &c)
+            .is_err()
+    );
+    old.enroll(&mut seat, old.policy(c.clone()), &lock, &c);
+    let mut replacement = new.policy(c.clone());
+    replacement.principal = old.principal();
+    new.enroll(&mut seat, replacement, &lock, &c);
+    assert!(seat.begin(old.request(), old.peer(), &lock, &c).is_err());
+    assert!(
+        seat.begin(
+            Request::Enroll(old.policy(c.clone())),
+            old.peer(),
+            &lock,
+            &c
+        )
+        .is_err()
+    );
+    let s = new.prove(&mut seat, old.request(), &lock, &c);
+    assert!(
+        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn protected_registration_ends_access_before_child_exit() {
+    use crate::launch_authentication::{LaunchPolicy, Phase};
+    use sophia_runtime::{
+        ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
+        SupervisedProcessKind,
+    };
+    let (mut f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    let role = ProtectionDomainRole::NamespaceClient;
+    let r = f
+        .coordinator
+        .reserve(
+            LaunchPolicy {
+                principal: 77,
+                namespace: 2,
+                audience: 2,
+                role,
+            },
+            Instant::now(),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while f.coordinator.phase(r) != Some(Phase::Ready) {
+        assert!(Instant::now() < deadline);
+        f.tick();
+    }
+    let mut child = ProcessSupervisor::new(
+        SupervisedProcessKind::NamespaceClient,
+        ProcessLaunchSpec::new("/usr/bin/sleep")
+            .arg("20")
+            .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap()),
+    );
+    child
+        .start_with_launch_channel(f.coordinator.take_channel(r, Instant::now()).unwrap())
+        .unwrap();
+    while !f
+        .coordinator
+        .activate(r, &mut child, Instant::now())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline);
+        f.tick();
+    }
+    let worker = f
+        .coordinator
+        .worker_authority(r, &mut child, Instant::now())
+        .unwrap();
+    let (_second, other_seat, _, _) = fixture();
+    assert!(other_seat.protected_peer(worker.clone()).is_err());
+    let mut grant = None;
+    for request in [Request::Enroll(a.policy(c.clone())), a.request()] {
+        seat.begin(
+            request,
+            seat.protected_peer(worker.clone()).unwrap(),
+            &lock,
+            &c,
+        )
+        .unwrap();
+        let ch = challenge(&mut seat, &lock, &c);
+        assert!(matches!(
+            ch.statement.channel,
+            Channel::Launch {
+                principal: 77,
+                namespace: 2,
+                audience: 2,
+                ..
+            }
+        ));
+        seat.submit_proof(ch.statement.attempt, &a.sign(&ch))
+            .unwrap();
+        let Progress::Verified(s) = progress(&mut seat, &lock, &c).unwrap() else {
+            panic!()
+        };
+        let decision = if s.lease_ms == 0 {
+            Decision::ConfirmEnrollment
+        } else {
+            Decision::ApproveOnce
+        };
+        grant = seat.settle(&s, decision, None, &lock, &c).unwrap();
+    }
+    let mut client = AdminClient::over(grant.unwrap().commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), c);
+    f.coordinator.revoke(r, Instant::now()).unwrap();
+    // No Session poll between withdrawal and the retained read.
+    assert!(client.commands().is_err());
+    assert!(child.poll().unwrap().is_none());
+    assert!(seat.protected_peer(worker).is_err());
+    child.request_termination().unwrap();
+    while child.poll().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// An independent client and relay supply real SSH transport observations.
+/// The test sends neither the digest nor any secret to the peer.
+#[test]
+#[ignore = "requires SOPHIA_OPERATOR_SSH_PEER, a supplied SSH interoperability peer"]
+fn independent_ssh_client_signs_its_own_channel_and_scope() {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let (_f, mut seat, lock, c) = fixture();
+    let mut peer = Command::new("/usr/bin/timeout")
+        .arg("25s")
+        .arg(std::env::var_os("SOPHIA_OPERATOR_SSH_PEER").unwrap())
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = rustix::process::Pid::from_raw(peer.id() as i32).unwrap();
+    let mut input = peer.stdin.take().unwrap();
+    let mut output = peer.stdout.take().unwrap();
+    let expires = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 600;
+    let principal = Principal::ConfinedAgent(NonZeroU64::MIN);
+    let mut client = None;
+    let mut pinned = None;
+    for decision in [Decision::ConfirmEnrollment, Decision::ApproveOnce] {
+        let mut key = [0; 32];
+        let mut host = [0; 32];
+        let mut n = [0; 1];
+        output.read_exact(&mut key).unwrap();
+        output.read_exact(&mut host).unwrap();
+        output.read_exact(&mut n).unwrap();
+        assert!(matches!(n[0], 32 | 48 | 64));
+        let mut transport = vec![0; usize::from(n[0])];
+        output.read_exact(&mut transport).unwrap();
+        assert!(pinned.get_or_insert((key, host)) == &(key, host));
+        let peer = Peer::relay(
+            rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).unwrap(),
+            key,
+            host,
+            transport,
+        );
+        let request = if decision == Decision::ConfirmEnrollment {
+            Request::Enroll(Policy {
+                principal,
+                key,
+                expires_unix: expires,
+                profile: OperatorProfile::Assistant,
+                consent: AssistantConsent::AskEveryTime,
+                commands: c.clone(),
+                inspection: None,
+            })
+        } else {
+            Request::Admit {
+                principal,
+                lease_ms: 10000,
+            }
+        };
+        seat.begin(request, peer, &lock, &c).unwrap();
+        let ch = challenge(&mut seat, &lock, &c);
+        input.write_all(&ch.statement.seat).unwrap();
+        input
+            .write_all(&ch.statement.session.to_le_bytes())
+            .unwrap();
+        input.write_all(&expires.to_le_bytes()).unwrap();
+        input.write_all(&ch.nonce).unwrap();
+        let mut len = [0; 4];
+        output.read_exact(&mut len).unwrap();
+        let len = u32::from_le_bytes(len) as usize;
+        assert!((1..=sophia_factotum::operator::MAX_PROOF_BYTES).contains(&len));
+        let mut proof = vec![0; len];
+        output.read_exact(&mut proof).unwrap();
+        seat.submit_proof(ch.statement.attempt, &proof).unwrap();
+        let Progress::Verified(s) = progress(&mut seat, &lock, &c).unwrap() else {
+            panic!()
+        };
+        let streams = seat.settle(&s, decision, None, &lock, &c).unwrap();
+        if decision == Decision::ConfirmEnrollment {
+            assert!(streams.is_none());
+        } else {
+            let mut reader = AdminClient::over(streams.unwrap().commands.unwrap()).unwrap();
+            assert_eq!(reader.commands().unwrap(), c);
+            client = Some(reader);
+        }
+        input.write_all(&[1]).unwrap();
+    }
+    drop(input);
+    assert!(peer.wait().unwrap().success());
+    assert!(client.unwrap().commands().is_err());
+}
+
+#[test]
+fn protected_checkpoint_across_session_replacement() {
+    // Only namespace root writes the disposable file. No host privileges,
+    // desktop devices, network or writable host path enter the child.
+    let result = std::process::Command::new("/usr/bin/timeout")
+        .args([
+            "25s",
+            "/usr/bin/bwrap",
+            "--die-with-parent",
+            "--unshare-all",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--ro-bind",
+            "/",
+            "/",
+            "--clearenv",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--chdir",
+            "/tmp",
+        ])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "operator_admission::checkpoint_child",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{result:?}"
+    );
+}
+
+#[test]
+#[ignore = "run by protected_checkpoint_across_session_replacement in a fresh user namespace"]
+fn checkpoint_child() {
+    use std::{
+        fs::{File, OpenOptions, Permissions},
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
+    assert_eq!(rustix::process::geteuid().as_raw(), 0);
+    let path = std::env::temp_dir().join("operator-test-policy");
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap();
+    let open = || File::options().read(true).write(true).open(&path).unwrap();
+    let (f, _, lock, c) = fixture();
+    let a = Signer::new(1);
+    let b = Signer::new(2);
+    let mut seat =
+        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, file, None).unwrap();
+    assert!(
+        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, open(), None)
+            .is_err()
+    );
+    for who in [&a, &b] {
+        who.enroll(&mut seat, who.policy(c.clone()), &lock, &c);
+    }
+    let old = seat.close_checkpoint().unwrap();
+    let stale = std::fs::read(&path).unwrap();
+    let mut seat =
+        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, open(), Some(old))
+            .unwrap();
+    seat.remove(b.principal());
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    let streams = seat
+        .settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+        .unwrap()
+        .unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), c);
+    let receipt = seat.close_checkpoint().unwrap();
+    assert!(client.commands().is_err());
+    drop(f);
+    let fresh = Fixture::new();
+    let restore = |digest| {
+        AuthenticatedSeat::open_checkpoint(
+            Desktop::Personal,
+            &fresh.coordinator,
+            open(),
+            Some(digest),
+        )
+    };
+    assert!(restore(old).is_err());
+    let mut seat = restore(receipt).unwrap();
+    assert!(
+        seat.settle(&s, Decision::ApproveOnce, None, &lock, &c)
+            .is_err()
+    );
+    assert!(seat.begin(b.request(), b.peer(), &lock, &c).is_err());
+    assert!(
+        seat.begin(Request::Enroll(b.policy(c.clone())), b.peer(), &lock, &c)
+            .is_err()
+    );
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    assert!(
+        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+            .unwrap()
+            .is_some()
+    );
+    seat.stop(a.principal());
+    let committed = seat.close_checkpoint().unwrap();
+    let mut seat = restore(committed).unwrap();
+    let s = a.prove(&mut seat, a.request(), &lock, &c);
+    assert!(
+        seat.settle(&s, Decision::InvokeStandingAssistant, None, &lock, &c)
+            .is_err()
+    );
+    drop(seat); // No clean checkout receipt on crash.
+    assert!(restore(committed).is_err());
+    std::fs::write(&path, &stale).unwrap();
+    assert!(restore(committed).is_err());
+    std::fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+    assert!(restore(old).is_err());
+    std::fs::remove_file(path).unwrap();
+}

@@ -253,6 +253,7 @@ impl PersistentLiveLayout {
             matched_surfaces,
         );
         LiveWmCommitResult {
+            operator_committed: false,
             update: pending.update,
             source: pending.source,
             policy_settlement: pending.policy_settlement,

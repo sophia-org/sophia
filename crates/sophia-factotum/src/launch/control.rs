@@ -1,15 +1,18 @@
 //! One exclusive private control handle. A write reserves its bounded response
-//! before another command can run; clunk drops every delegation and attempt.
+//! before another command can run; clunk drops every delegation, attempt and
+//! operator challenge.
 
 use super::{
     LaunchAuthority, Refusal,
     wire::{Command, Response},
 };
+use crate::operator::Challenges;
 use sophia_9p::Errno;
 use std::time::Instant;
 
 pub struct LaunchControl {
     authority: Option<LaunchAuthority>,
+    operator: Challenges,
     response: Option<Vec<u8>>,
     origin: Instant,
 }
@@ -24,6 +27,7 @@ impl Default for LaunchControl {
     fn default() -> Self {
         Self {
             authority: None,
+            operator: Challenges::default(),
             response: None,
             origin: Instant::now(),
         }
@@ -84,6 +88,26 @@ impl LaunchControl {
                     .map(|v| v.map_or(Response::Pending, Response::Verified));
             }
             Command::Cancel { attempt } => owner.cancel(attempt, now)?,
+            // The launch owner's clock and closure rules apply first.
+            Command::OperatorBegin {
+                purpose,
+                binding,
+                key,
+            } => {
+                owner.expire(now)?;
+                return self
+                    .operator
+                    .begin(purpose, binding, key, now)
+                    .map(Response::Challenge);
+            }
+            Command::OperatorVerify { binding, proof } => {
+                owner.expire(now)?;
+                self.operator.verify(binding, &proof, now)?;
+            }
+            Command::OperatorCancel { binding } => {
+                owner.expire(now)?;
+                self.operator.cancel(binding, now);
+            }
         }
         Ok(Response::Done)
     }
@@ -95,7 +119,7 @@ fn errno(r: Refusal) -> Errno {
         Refusal::Stale => Errno::ESTALE,
         Refusal::Busy => Errno(16),
         Refusal::Capacity | Refusal::Reserved | Refusal::RandomUnavailable => Errno::EAGAIN,
-        Refusal::Audience => Errno::EACCES,
+        Refusal::Audience | Refusal::Proof => Errno::EACCES,
         Refusal::ClockReversed | Refusal::Closed => Errno::EIO,
     }
 }

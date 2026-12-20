@@ -96,6 +96,10 @@ candidates that role may exchange.
   [administrative files](sophia-admin-files.md) carry it.
   The session service and `sophia msg` implement policy actions, confirmed
   restart, `reload-profile` and `logout`; delegated access remains unadvertised.
+- [Operator security](sophia-operator-security.md) specifies the private
+  enrollment and SSHSIG trial, the Session-only Factotum extensions and
+  the remaining remote access requirements. The [operator file contract](sophia-operator-files.md)
+  describes the command and inspection streams after admission.
 - [Read-only WM inspection](sophia-wm-inspection.md) specifies the independently
   enabled host observer, sanitized records, bounded cursors and `sophia inspect wm`.
 - [Sophia Indicator Descriptor](sophia-indicator-descriptor.md) defines the

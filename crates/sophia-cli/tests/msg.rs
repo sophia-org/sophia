@@ -118,3 +118,127 @@ fn cli_requires_explicit_discovery_and_valid_syntax() {
         }
     }
 }
+
+#[test]
+fn delegated_cli_uses_only_its_connected_stream() {
+    use std::process::Stdio;
+    let cli = env!("CARGO_BIN_EXE_sophia");
+    let id = OperatorIdentity {
+        principal: sophia_runtime::OperatorPrincipal::ConfinedAgent(2.try_into().unwrap()),
+        generation: 3.try_into().unwrap(),
+        profile: OperatorProfile::Isolated,
+    };
+    let catalog = ControlCatalog {
+        generation: 5,
+        commands: vec![ControlCommand {
+            owner: ControlOwner::Policy,
+            name: "focus next".into(),
+        }],
+    };
+    for (args, expected) in [
+        (vec!["commands"], "focus next"),
+        (vec!["policy", "focus next"], "committed"),
+    ] {
+        let (service, stream) =
+            OperatorCommands::issue(id, Instant::now() + Duration::from_secs(5), catalog.clone())
+                .unwrap();
+        let child = Command::new(cli)
+            .args(["operator", "--json"])
+            .args(&args)
+            .env(SOPHIA_CONTROL_SOCKET_ENV, "/unreachable")
+            .stdin(Stdio::from(std::os::fd::OwnedFd::from(stream)))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if args.len() == 2 {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let ticket = loop {
+                assert!(Instant::now() < deadline);
+                if let Some(ticket) = service.try_request() {
+                    break ticket;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert_eq!(ticket.operator(), Some(id));
+            while !ticket.claim() {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(ticket.commit_operator(5, || ControlOutcome::Committed));
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8(out.stdout).unwrap().contains(expected));
+    }
+    for args in [["session", "logout"], ["--socket", "/unused"]] {
+        assert!(
+            !Command::new(cli)
+                .arg("operator")
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+}
+
+#[test]
+fn operator_inspection_receives_a_private_snapshot_without_command_access() {
+    use sophia_runtime::inspection::*;
+    use sophia_session::{operator::*, session_lock::SessionLockState};
+    let mut source = InspectionService::private().unwrap();
+    source.fence(9, None).unwrap();
+    let snapshot = InspectionSnapshot {
+        session_generation: 4,
+        wm_epoch: 9,
+        scene_generation: 6,
+        selected_capabilities: 0,
+        wire: InspectionWire::CurrentIpc,
+        state: InspectionState::Ready,
+        outputs: vec![],
+        surfaces: vec![],
+    };
+    source.publisher().publish(snapshot.clone(), None).unwrap();
+    let principal = Principal::ConfinedAgent(std::num::NonZeroU64::MIN);
+    let commands = ControlCatalog {
+        generation: 8,
+        commands: Vec::new(),
+    };
+    let mut seat = OperatorSeat::new(Desktop::Disposable);
+    seat.replace_policy(vec![Enrollment {
+        principal,
+        profile: OperatorProfile::Isolated,
+        assistant_consent: AssistantConsent::default(),
+        peer: rustix::process::pidfd_open(
+            rustix::process::getpid(),
+            rustix::process::PidfdFlags::empty(),
+        )
+        .unwrap(),
+        commands: commands.clone(),
+        inspection: source.operator_source(),
+    }])
+    .unwrap();
+    let streams = seat
+        .connect(
+            principal,
+            &SessionLockState::new(),
+            &commands,
+            Duration::from_secs(10),
+        )
+        .unwrap();
+    assert!(streams.commands.is_none());
+    let output = Command::new(env!("CARGO_BIN_EXE_sophia"))
+        .args(["operator", "inspect", "--json", "snapshot"])
+        .env(SOPHIA_WM_INSPECT_SOCKET_ENV, "/unreachable")
+        .stdin(std::process::Stdio::from(std::os::fd::OwnedFd::from(
+            streams.inspection.unwrap(),
+        )))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(
+        decode_inspection_snapshot(&output.stdout).unwrap().snapshot,
+        snapshot
+    );
+}

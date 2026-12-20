@@ -40,6 +40,7 @@ code, and accepting a design does not qualify a release.
 
 | Record | Status | Scope |
 | --- | --- | --- |
+| [Operator and agent principals](../decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md) | Accepted 2026-12-20 | The owner controls identity locally. Factotum verifies credentials and Session grants access. Admission remains a design target. |
 | [Independent shell components](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md) | Accepted 2026-12-17 | Select up to one bar, launcher and dock, or one descriptor client. The [ownership audit](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md) covers role negotiation, retry and replacement. Physical acceptance remains separate. |
 | [Desktop readiness](../decisions/adr0001-separate-desktop-readiness-from-application-proofs.md) | Accepted, recorded retrospectively | Application acceptance has a separate lifecycle. |
 | [Desktop composition](../decisions/adr0002-session-owns-desktop-composition.md) | Accepted, recorded retrospectively | Session owns component selection and restart. |

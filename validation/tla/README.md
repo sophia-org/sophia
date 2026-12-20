@@ -433,6 +433,23 @@ rules (`SessionLockStaleVerdict`, `SessionLockRelockKeepsAttempt`,
 run is bounded decision evidence: three epochs, four attempts and two provider
 connections, not a refinement proof of the Rust reducer.
 
+`OperatorRemoteControl.tla` checks the t364 authority rules. Every head of a
+locked console stays covered, including a newly attached head. Remote-only
+access requires a fresh human verdict bound to the current connection,
+attempt and control epoch. A late verdict cannot restore access. Local
+takeover, lock, remote relock and loss or revocation of the remote owner
+clear grants and active agent consent. Only a present owner can enable an agent.
+The model omits the trusted owner's standing preference for an Assistant.
+An agent cannot unlock. The owner checks queued work again at commit.
+
+The standard run covers four epochs, two connections, two attempts, one
+queued effect and one head. Eleven negative controls in `tools/check_tla.sh`
+each remove one rule and must violate the corresponding invariant. This
+checks safety only. Lock and local unlock each take one step here.
+`SessionLock.tla` handles local authentication and cover proof. The model
+omits capture, clipboard, window targeting and local input separation.
+It does not verify the Rust implementation.
+
 `ShellContentBundleComposition.tla` models the seam between the two shell
 models rather than merging them. The work-area model carries `candidateReady`
 as an opaque boolean and proves a presented bundle was ready, coherent and

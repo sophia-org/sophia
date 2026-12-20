@@ -11,6 +11,7 @@ description = "Rust port of 9front's factotum authentication agent for Sophia"
 rustix = { workspace = true, features = ["event", "mm", "net", "process", "rand", "std"] }
 sophia-9p = { path = "../sophia-9p" }
 sophia-9p-client = { workspace = true }
+ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"] }
 tracing.workspace = true
 zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 

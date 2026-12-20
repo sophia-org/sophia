@@ -1,4 +1,5 @@
 struct LiveControlState {
+    operator: Option<crate::operator::AuthenticatedSeat>,
     service: Option<sophia_runtime::ControlService>,
     catalog: std::sync::Arc<sophia_protocol::ControlCatalog>,
     signature: Option<(u64, u64, bool)>,
@@ -56,6 +57,7 @@ impl LiveControlState {
             None
         };
         Self {
+            operator: None,
             service,
             catalog: std::sync::Arc::new(sophia_protocol::ControlCatalog {
                 generation: 1,
@@ -73,6 +75,9 @@ impl LiveControlState {
     /// The control worker rings the owner after queuing a ticket and after a
     /// claim's admission recheck. The service lives as long as the session.
     pub(super) fn set_owner_wake(&self, notifier: &sophia_wake::Notifier) {
+        if let Some(operator) = &self.operator {
+            operator.set_owner_wake(notifier.clone());
+        }
         if let Some(service) = self.service.as_ref() {
             service.set_owner_wake(notifier.clone());
         }
@@ -82,6 +87,12 @@ impl LiveControlState {
     /// to settle, and that settling does not ring the owner.
     pub(super) fn owner_work_pending(&self) -> bool {
         self.next.is_some()
+    }
+
+    fn interrupt_operator(&mut self) {
+        if let Some(operator) = &mut self.operator {
+            operator.interrupt();
+        }
     }
 
     pub(super) fn take_session_requests(&mut self) -> SessionControlRequests {
@@ -160,13 +171,15 @@ impl LiveControlState {
         wm: Option<&mut LiveWmSession>,
         layout: &PersistentLiveLayout,
         output: sophia_engine::HeadlessOutput,
+        lock: &crate::session_lock::SessionLockState,
         stopping: bool,
     ) {
         use sophia_protocol::{ControlCommand, ControlOutcome as O, ControlOwner};
-        let Some(service) = self.service.as_ref() else {
+        if self.operator.is_none() && self.service.is_none() {
             return;
-        };
-        if stopping || !service.is_running() {
+        }
+        if stopping || self.service.as_ref().is_some_and(|service| !service.is_running()) {
+            self.operator.take();
             if let Some(ticket) = self.next.take() {
                 ticket.finish(O::Unavailable);
             }
@@ -181,12 +194,14 @@ impl LiveControlState {
             return;
         }
         let Some(wm) = wm else {
+            self.operator.take();
             return;
         };
         let replacement_pending = wm.control_restart.is_some()
             || wm.authenticated_restart_pending()
             || (wm.authentication.is_some() && wm.force_transport_restart);
         let Some(public) = wm.public.as_mut() else {
+            self.operator.take();
             return;
         };
         let ready = public.configured
@@ -201,6 +216,7 @@ impl LiveControlState {
         if self.signature.as_ref() != Some(&signature) {
             let Some(generation) = self.catalog.generation.checked_add(1) else {
                 self.service.take();
+                self.operator.take();
                 return;
             };
             let mut commands = if ready {
@@ -235,7 +251,10 @@ impl LiveControlState {
             self.signature = Some(signature);
             self.published = false;
         }
-        if !self.published {
+        if let Some(operator) = &mut self.operator {
+            operator.observe(lock, self.catalog.generation);
+        }
+        if !self.published && let Some(service) = &self.service {
             self.published = service.publish(
                 self.catalog.clone(),
                 &wm.supervisor.peer_id().into_iter().collect::<Vec<_>>(),
@@ -261,12 +280,17 @@ impl LiveControlState {
             return;
         }
         if self.next.is_none() {
-            self.next = service.try_request();
+            self.next = self.service.as_ref().and_then(|service| service.try_request())
+                .or_else(|| self.operator.as_mut()?.try_request(lock, self.catalog.generation));
         }
         let Some(ticket) = self.next.take() else {
             return;
         };
         if ticket.cancelled() {
+            return;
+        }
+        if ticket.operator().is_some() && ticket.command.owner != ControlOwner::Policy {
+            ticket.finish(O::Denied);
             return;
         }
         if ticket.generation != self.catalog.generation {

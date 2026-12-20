@@ -133,6 +133,8 @@ pub mod namespace_views;
 pub mod native_output_completion;
 #[cfg(feature = "native-session")]
 pub mod native_text;
+#[cfg(target_os = "linux")]
+pub mod operator;
 pub mod private_input;
 pub mod resize_transaction;
 pub mod resource_sampling;

@@ -93,7 +93,9 @@ pub struct Client {
 }
 impl Client {
     pub fn new(path: &std::path::Path) -> Self {
-        let mut stream = connect(path);
+        Self::attached(connect(path))
+    }
+    pub fn attached(mut stream: UnixStream) -> Self {
         opened(&mut stream, 1, b"info");
         let info = decode_admin_info(body(&call(&mut stream, &read(4, 1, 0, 512)))).unwrap();
         assert_eq!(call(&mut stream, &clunk(5, 1))[4], 121);

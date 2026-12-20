@@ -1,0 +1,364 @@
+# Operator and agent security
+
+**Private Linux trial for [t364](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).**
+The [identity decision](notes/decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md)
+places credentials under local control. With `native-session`, Session's
+`AuthenticatedSeat` verifies enrollment and each admission through Factotum
+before issuing the [command and inspection streams](sophia-operator-files.md).
+The lower-level grant owner takes a verified principal. Only the authenticated
+owner can occupy the native control slot.
+
+**No installed Session issues these grants.** The trials supply the trusted
+owner decisions, the protected launch or relay and the checkpoint custodian.
+Production still needs their integration, a trusted prompt, an indicator
+and a physical stop. All locked admissions currently fail. Remote-only
+control, hardware verification and application input remain targets.
+
+## Who controls access
+
+The desktop owner enrolls each human device or confined agent locally.
+Sophia must work with vendor services unreachable, from first enrollment
+through key replacement, recovery and revocation. Vendor accounts, sign-in
+tokens, cloud directories and manufacturer attestations play no part in
+identifying a principal or granting it rights. An application can use a
+service independently. Changing that service's account has no effect on
+Sophia's enrollment and may be invisible to Sophia.
+
+| Record | Owner and meaning | Lifetime |
+| --- | --- | --- |
+| Principal | The owner names one human device or confined agent. Session assigns a local identity and fixes its kind. | Until removed. Never reuse the identity. |
+| Credential | The owner binds a public key to a principal. Factotum verifies proof of possession. | Until expiry, replacement or revocation. |
+| Consent | Session records the owner's decision for this principal, profile, exact actions and disclosure scope. | One invocation by default. Only a confined Assistant may have standing consent while unlocked. |
+| Grant | Session authorizes specific operations for this admission, with a deadline and a generation. | Ends on interruption, expiry or revocation. Never restored. |
+
+For example, two copies of the same assistant can run as **Reader** and
+**Writer**. Each has its own key and protection domain. Reader may inspect
+the window list. Writer may request a focus change. Removing Writer leaves
+Reader's enrollment intact. If both services can use the same credential,
+Sophia cannot tell which one signed. Isolate their keys so neither can
+act as the other.
+
+## Trust and enrollment
+
+Trust Session, Factotum, the protected owner interface and the OS isolation
+that protects them. A remote deployment also trusts its relay to maintain
+channel custody and report the transport binding accurately. Treat clients,
+applications and the network as untrusted. A compromised host can subvert
+these checks. Anyone able to use an enrolled signer can act as that
+principal. A signature cannot establish intent or confinement.
+
+1. From a protected local interface the owner chooses a human device or a
+   confined agent. Verify its key against an independent trusted display or
+   a credential provisioned under the owner's control. Require proof of
+   possession before activating it. Reject ambiguous key bindings,
+   credentials recorded as revoked and unattended first use. A label,
+   UID, process ID or application name cannot establish identity.
+2. Show the local name, type, key fingerprint, desktop, profile, operations,
+   disclosure scope, credential expiry and consent duration. Use dedicated
+   keys separate from personal SSH login, Git signing and other agents' keys.
+   Keep private keys with the protected signer. An application gets no
+   general signing interface.
+3. Store enrollment and consent under Session's control. Clients, including
+   clients with the same Unix UID, must be unable to edit or roll back
+   approval. Default to disabled if current policy cannot be established.
+   A prompt must reject synthetic input and stay outside capture.
+
+## One admission
+
+```text
+Client and signer                Session                 Factotum
+        |                           |                        |
+        |--- request -------------->|--- begin attempt ----->|
+        |<-- challenge -------------|<-- fresh challenge ----|
+        |--- proof ---------------->|--- verify proof ------>|
+        |                           |<-- verdict ------------|
+        |                    recheck custody,                |
+        |                    consent and epoch               |
+        |<-- approved 9P streams ---|                        |
+```
+
+Session mediates the challenge and reply over the protected path. The
+arrows show logical ownership and ordering. Clients have no direct access
+to Factotum's private control interface.
+
+1. **Bind the attempt.** Session records the intended desktop, current
+   Session, control or lock epoch, connection, protected launch or relay,
+   expected principal, credential generation and requested scope. Give
+   each attempt a unique reference and bounded lifetime. Bound outstanding
+   attempts and retries. A client cannot select its own authority.
+2. **Authenticate.** Factotum correlates fresh proof with that attempt and
+   the authenticated channel. Session consumes a successful verdict once
+   for exactly the pending attempt. Refuse stale, missing, conflicting or
+   unverifiable evidence. Cancel on timeout, disconnect or a change of
+   authority. Never fall back to a login name, an inherited shell or a
+   weaker authentication path.
+3. **Authorize.** Session checks current enrollment, custody, confinement,
+   lock state, policy and catalog. Require the owner's consent for the exact
+   profile and scope. Repeat the checks after any prompt. Changed scope
+   or catalog requires a new decision. Keep a protected activity indicator
+   and physical stop available throughout control.
+4. **Issue.** Give the admitted client only its approved
+   [9P exports](sophia-operator-files.md#transport-and-operations). Separate
+   inspection, commands, input, capture, streaming and each clipboard
+   direction. Cap each grant at five minutes on a monotonic clock. No
+   automatic renewal. A connected descriptor is transferable. Keep it
+   inside the admitted domain and end access on loss of custody, even
+   when the original process still lives.
+5. **Commit.** Check authority on retained reads and again immediately
+   before each effect, serialized with revocation. Recheck the grant,
+   epoch, deadline, catalog and exact target. Retire stale work. Observe
+   the result independently. After an uncertain outcome never replay
+   the request. Record local grant IDs, decisions and reasons without
+   secrets, authentication transcripts, typed content, pixels or clipboard data.
+
+## Credential protocol
+
+Use [SSH-format Ed25519 keys](https://www.rfc-editor.org/rfc/rfc8709.html)
+for both paths. Factotum verifies a fresh [OpenSSH SSHSIG](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.sshsig)
+directly against the enrolled key. Require a Sophia-specific namespace
+for desktop admission. Keep enrollment and human verification distinct
+purposes. Reject a signature issued for any other purpose.
+
+1. Factotum generates a fresh unpredictable challenge for the pending
+   attempt. Bind the proof to the challenge, purpose, Session and desktop,
+   principal and credential generation, attempt, epoch, channel, requested
+   profile and exact scope. Session retains the original request.
+2. The protected signer checks the intended destination, purpose, channel
+   and scope against its own current request before signing. Never offer
+   a service that signs arbitrary challenges for a caller.
+3. Factotum verifies the signature over the expected values. Ignore any
+   claim to identity from the signature envelope. Require the embedded
+   key to match the current enrollment. Retire the attempt on failure
+   or consumption. Issue a new challenge on retry.
+
+### Signed bytes
+
+Version 1 uses a standard armored SSHSIG with an Ed25519 public key,
+an empty reserved field and SHA-512 as the SSHSIG hash. The namespaces
+are `sophia-operator-enroll-v1` and `sophia-operator-admit-v1`.
+The message is exactly 64 bytes. Concatenate the SHA-256 digest of
+the following statement with the 32 random bytes from Factotum. The signer
+must reconstruct the statement, including the channel it actually sees.
+Never ask it to sign an opaque digest supplied over the network.
+
+Concatenate the rows in order without padding. Integers are unsigned,
+little-endian. Single-byte tags have no length prefix.
+
+| Field | Bytes |
+| --- | --- |
+| Domain and purpose | ASCII `sophia-operator-v1`, one zero byte, then 1 for enrollment or 2 for admission |
+| Seat | 32 fresh random bytes per seat instance |
+| Generations | Four u64 values for the Factotum connection, attempt, credential and last lock epoch. The epoch starts at zero. Enrollment uses its attempt number as the credential generation. |
+| Desktop and principal | One byte for disposable 1 or personal 2, one for human device 1 or confined agent 2, then the nonzero local ID as u64 |
+| Credential | 32 raw public key bytes and expiry in Unix seconds as u64 |
+| Scope | Profile byte for Isolated 1, Assistant 2 or Operator 3, followed by consent byte for ask 0 or standing 1 |
+| Lease and disclosure | Two u64 values for the requested milliseconds (zero on enrollment) and the WM inspection generation (zero disables inspection) |
+| Channel | Exactly one of the encodings below |
+| Actions | Exact [administrative catalog](sophia-admin-files.md) bytes from `encode_admin_catalog`, including the final newline. Only sorted, unique policy actions from the current generation qualify. |
+
+The local channel is byte 1 followed by the launch principal, namespace,
+launch generation and role audience, each u64. The SSH channel is byte 2,
+the 32-byte SHA-256 digest of the SSH host key blob, a one-byte length
+and the 32, 48 or 64 bytes of the negotiated session identifier. Reject
+missing bindings. The launch principal and the enrolled identity are
+distinct. One names a process registration and the other survives it.
+
+#### Encoding examples
+
+These are independent encoding checks with synthetic bytes. Each example
+uses a 32-byte seat filled with hex `11`, key bytes `22`, host digest
+bytes `33` and a 32-byte SSH session identifier filled with `44`.
+Use connection generation 1, credential generation 1, lock epoch 0,
+personal desktop, confined agent 1, expiry 2000000000, Assistant,
+ask every time and no inspection. Append these two ASCII lines with LF
+after each, including the last.
+
+```text
+v1 catalog 5 1
+v1 command policy 10:focus next
+```
+
+Each statement is 265 bytes. Compare the digest before concatenating the
+nonce. The examples reuse fixed byte patterns solely to check encoding.
+Real admissions require fresh transport and challenge values.
+
+| Purpose | Attempt | Lease in ms | SHA-256 in hex |
+| --- | --- | --- | --- |
+| Enroll | 1 | 0 | `d1f5c14690efd2877d83e3fa118eb18ca6105b84cdc980cd1a60b2174d0696eb` |
+| Admit | 2 | 10000 | `dce907a4817b67cfb7e645ee7a8679c594f94d2901009f1575e084c705443cb2` |
+
+### Private Factotum extensions
+
+These three commands extend the [private owner view](factotum-launch-authentication.md#private-owner-view)
+after initialization. Use its version 1 header, response kinds and
+556-byte record cap. They are unavailable to ordinary role clients.
+
+| Kind | Body after the header | Success |
+| --- | --- | --- |
+| 10 OperatorBegin | purpose u32 (1 or 2), statement digest [32], public key [32] | Challenge containing a new nonce |
+| 11 OperatorVerify | digest [32], armor length u32, 1–512 ASCII bytes | Done after verification |
+| 12 OperatorCancel | digest [32] | Done, including when absent |
+
+Session allows one attempt per seat and counts 30 seconds from submission,
+including the approval step. Factotum keeps at most eight challenges on
+the control handle for 30 seconds each. A duplicate digest gets `EBUSY`.
+Capacity or entropy failure gets `EAGAIN`. Bad framing gets `EINVAL`.
+The first well-framed verification consumes the challenge before checking
+the signature. Failure gets `EACCES`. A missing or expired challenge gets
+`ESTALE`. Abandoning the request cancels the attempt. Dropping the control
+handle discards the table. No failed path admits a client.
+
+Only the owner can settle the exact verified statement. Confirming enrollment
+issues no stream. A separate admission needs one-time approval or a trusted
+invocation of a standing Assistant. Withdrawal while idle is supported.
+
+To change scope or restore standing consent after a stop, repeat enrollment
+with a fresh proof and explicit owner confirmation. The same unexpired
+key can stay with the same principal. Keep its original expiry and assign
+a new generation. Changing the expiry requires a replacement key. A key
+retired by replacement or removal cannot be enrolled again.
+
+The seat holds at most 16 current credentials, 256 current and retired
+keys combined and 4,096 SSH transport identifiers. It refuses new entries
+at capacity without evicting revocations. Stop and removal remain available.
+
+### Local launch
+
+Reuse [Factotum launch authentication](factotum-launch-authentication.md)
+for launch, namespace and audience checks. That exchange establishes
+custody of a provisioned channel. Deliver the challenge only on the
+protected path for this launch and bind the response to its generation
+and audience. Restrict each agent's signer to its own protection domain.
+If Session signs on behalf of any launch it admits, the signature adds
+no independent credential check. A pidfd tracks process lifetime only.
+Refuse admission until both credential and confinement checks pass.
+Local launches need no SSH listener. The trial requires a protected
+namespace client on the seat's own Factotum connection. A host process,
+an observation grant or another role fails this check. The command and
+inspection workers check the registration, supervisor custody and peer
+lifetime before operations. The test signer is supplied separately.
+
+### Remote relay
+
+Use [SSH public-key authentication](https://www.rfc-editor.org/rfc/rfc4252.html#section-7)
+with the enrolled key and a host key verified independently at enrollment.
+Keep relay keys out of ordinary login authorization.
+The SSH signature covers the transport session identifier. SSH can
+[multiplex channels](https://www.rfc-editor.org/rfc/rfc4254.html#section-5),
+so require a fresh authenticated transport for each admission and bind
+only its designated relay to that attempt. Close the transport when the
+attempt fails or the grant ends. Disable arbitrary commands, shell, PTY, forwarding, user
+startup files and client control of the relay environment. A
+[forced command alone](https://man.openbsd.org/sshd_config#ForceCommand)
+leaves forwarding available.
+
+SSH login can precede the desktop attempt. Require the separate Factotum
+proof after Session creates that attempt. The transport and admission
+keys must match the same enrollment. Include the verified host key
+fingerprint and the [SSH session identifier](https://www.rfc-editor.org/rfc/rfc4253.html#section-7.2).
+Both endpoints must obtain the identifier independently from their own
+SSH transport. A host fingerprint is shared by many connections.
+[SSH_CONNECTION](https://man.openbsd.org/ssh.1#SSH_CONNECTION) contains
+addresses and ports. Neither substitutes for the session identifier.
+
+Some SSH libraries expose this value, for example
+[ConnMetadata.SessionID](https://pkg.go.dev/golang.org/x/crypto/ssh#ConnMetadata).
+An independent client and server exercised this path over a socket pair.
+The installed relay and its protected handoff remain open. Refuse remote
+admission if either endpoint lacks a verified
+binding. A limit on [concurrent sessions](https://man.openbsd.org/sshd_config#MaxSessions)
+alone cannot enforce one admission over the lifetime of a transport.
+
+### Why use SSH keys
+
+[Nostr](https://github.com/nostr-protocol/nips/blob/master/01.md) also
+gives users control of keys. [NIP-42](https://github.com/nostr-protocol/nips/blob/master/42.md)
+uses a signed challenge and relay URL to authenticate a client to a relay.
+Sophia already plans a direct SSH relay. Both choices require Sophia to
+bind the proof to its own attempt, enforce consent and revoke grants.
+The SSH proposal uses one credential format for that relay and local
+agents without introducing Nostr event handling or tying a private
+desktop identity to a public account.
+
+## Consent, lock and takeover
+
+- **Isolated** runs on a disposable desktop. **Assistant** gets only the
+  selected operations. Ask each time by default. A trusted owner may
+  invoke an individually enrolled Assistant with **Always allow while
+  unlocked** for the same scope. No client can invoke itself. An agent
+  needs fresh explicit approval for **Operator** on each connection.
+  Driving an unrestricted terminal can convey the owner's account authority.
+- **Locked** ends active grants. Remote-only entry requires a preauthorized
+  human device and fresh human verification through Factotum, using local
+  PAM or a user-verified hardware credential. Bind the verdict to the
+  connection, attempt and lock epoch. A device signature alone cannot
+  unlock. An agent can never become the human holder. For the proposed
+  [FIDO Ed25519 option](https://man.openbsd.org/ssh-keygen#FIDO_AUTHENTICATOR),
+  Factotum must check signed evidence of fresh user verification on a
+  credential the owner enrolled for that purpose. Touch alone proves only
+  presence. A key type alone cannot establish hardware custody.
+- **Remote-only** keeps the [physical console covered](sophia-lock-files.md#authority),
+  including new heads. Present ordinary applications offscreen. Reserve
+  local input for lock and takeover. Any agent needs explicit enablement
+  by the current human holder. Loss, expiry or revocation of that holder
+  ends all dependent grants and leaves the console locked. Local
+  authentication ends remote authority before removing covers.
+
+## Ending access
+
+Invalidate the affected grants and pending attempts before accepting more
+work. Close their streams, cancel pending effects and release synthetic
+holds. Revocation cannot undo a commit or recall data already delivered.
+
+| Event | What a later admission requires |
+| --- | --- |
+| Local interruption, custody loss, expiry, disconnect, suspend or lock | Fresh authentication and a new grant. A standing preference alone cannot start work. |
+| Explicit stop, including withdrawal while idle | Withdraw standing consent for that principal. Require explicit reauthorization. |
+| Key expiry, loss or principal removal | Disable the binding locally, end dependent access and reject further proof with that credential. Keep a protected revocation record. Recovery uses trusted local enrollment. |
+| Key replacement | Verify the replacement locally, mark the former key revoked and reapprove scope. Never transfer a live grant. |
+| Restart, unlock or reconnect | Restore no live access. Only independently validated, current policy can inform a new decision. |
+
+### Policy checkpoints
+
+The default seat starts empty. For clean restarts the trusted launcher
+may supply an exclusive, preopened root-owned regular file with mode
+`0600`, one link and a protected parent directory. The launcher must
+independently retain the last successful SHA-256 receipt for this owner,
+desktop and policy. Supply no receipt only for a new, empty file. A hash
+stored beside a client-writable file provides no such protection.
+
+At startup `open_checkpoint` locks the file, verifies the receipt and
+validates the bounded records. It invalidates the on-disk checkpoint and
+syncs that change before returning a usable seat. A crash during ownership
+therefore requires trusted recovery. Never load an older copy to recover
+availability. Stop and removal end access immediately without disk I/O.
+
+At clean shutdown `close_checkpoint` first retires all attempts and grants.
+It saves the policy, key generations, revocations and attempt counter.
+It syncs the body before marking the checkpoint complete. Store the returned
+receipt out of reach of clients before reporting durable success. Perform
+both operations outside the live owner loop. Never reuse the receipt after
+a change of owner or policy authority. The installed launcher does not yet
+provide this custody. No private key, stream, pending approval or grant
+survives a restart.
+
+## Acceptance checks
+
+Run on a disposable Session with vendor services unreachable. These are
+required observations for the target, separate from the
+[private trial evidence](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md).
+
+| Exercise | Required result |
+| --- | --- |
+| Enroll Reader and Writer from one executable. Change external accounts, revoke Writer, restart. | No external account changes authority. Reader can authenticate afresh. Writer cannot. Neither grant returns. |
+| Present an old proof on another connection to the same host, after a lock transition or through a second SSH channel. | No grant. A delayed verdict cannot revive the attempt. |
+| Supply an SSH login alone, a signature for another purpose, an absent channel binding or a touch-only unlock. | Refuse each at its own gate. Never prompt for a weaker substitute. |
+| Replace or expire a key, try to enroll the retired key again, or substitute another launch. | Reject reuse and mismatched proofs. A replacement needs approval. |
+| Change scope during a prompt or request elevation under standing consent. | No broader grant. Reapprove the exact scope without extending key lifetime. |
+| Interrupt with a command pending, transfer a stream outside custody or lose the relay while a copy survives. | No later effect or disclosure under the ended grant. |
+| Stop an idle Assistant, interrupt persistence, restart or restore a stale policy. | No automatic access or revival of withdrawn consent. |
+| Attempt remote-only entry as an agent, lose the human holder, attach a head or take over locally. | Only a freshly verified human can enter. Every head stays covered until authorized local takeover ends remote access. |
+
+The [remote control model](../validation/tla/OperatorRemoteControl.tla)
+covers authority transitions under [bounded assumptions](../validation/tla/README.md).
+It does not verify credentials, storage, the implementation or physical privacy.

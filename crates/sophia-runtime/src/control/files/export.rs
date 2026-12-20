@@ -32,7 +32,7 @@ pub(super) enum Handle {
 
 pub(super) struct AdminExport {
     shared: Rc<RefCell<Shared>>,
-    peer: Peer,
+    peer: Admission,
     id: u64,
     base_qid: u64,
     attached: Option<ConnectionId>,
@@ -46,7 +46,7 @@ pub(super) struct AdminExport {
 }
 
 impl AdminExport {
-    pub fn new(shared: Rc<RefCell<Shared>>, peer: Peer, id: u64) -> Result<Self, Errno> {
+    pub fn new(shared: Rc<RefCell<Shared>>, peer: Admission, id: u64) -> Result<Self, Errno> {
         let base_qid = shared.borrow_mut().qids(5)?;
         Ok(Self {
             shared,
@@ -114,10 +114,7 @@ impl AdminExport {
         // still checks its current generation and claims immediately at dispatch.
         let view_handle = shared.view.clone();
         let view = view_handle.lock().map_err(|_| Errno::EIO)?;
-        shared
-            .domain
-            .check(&self.peer, &view.excluded)
-            .map_err(|_| Errno::EACCES)?;
+        self.peer.check(&view.excluded).map_err(|_| Errno::EACCES)?;
         shared
             .active
             .retain(|t| !t.state.settled.load(Ordering::Acquire));
@@ -153,6 +150,10 @@ impl AdminExport {
                     outcome: AtomicU16::new(0),
                     settled: AtomicBool::new(false),
                     wake: shared.wake.clone(),
+                    operator: match &self.peer {
+                        Admission::Host(..) => None,
+                        Admission::Operator(grant) => Some(grant.clone()),
+                    },
                 }),
             };
             // Queue refusal changes neither the watermark nor the visible result.
@@ -191,9 +192,8 @@ impl Export for AdminExport {
     fn attach(&mut self, context: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
         if self.attached.is_some()
             || !self.shared.borrow().authorized(&self.peer)
-            || !context
-                .peer
-                .is_some_and(|p| p.pid > 0 && p.pid as u32 == self.peer.pid)
+            || matches!(&self.peer, Admission::Host(_, peer)
+                if !context.peer.is_some_and(|p| p.pid > 0 && p.pid as u32 == peer.pid))
         {
             return Err(Errno::EACCES);
         }
@@ -230,11 +230,14 @@ impl Export for AdminExport {
         self.check(access)?;
         let shared = self.shared.borrow();
         let view = shared.view.lock().map_err(|_| Errno::EIO)?;
-        shared
-            .domain
-            .check(&self.peer, &view.excluded)
-            .map_err(|_| Errno::ESTALE)?;
-        Ok(deliver())
+        self.peer.check(&view.excluded).map_err(|_| Errno::ESTALE)?;
+        match &self.peer {
+            Admission::Host(..) => Ok(deliver()),
+            Admission::Operator(grant) => {
+                let _live = grant.live().ok_or(Errno::ESTALE)?;
+                Ok(deliver())
+            }
+        }
     }
 
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {

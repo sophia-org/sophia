@@ -43,7 +43,7 @@ fn developer_launch_requires_both_host_administration_and_explicit_recipe_permis
     assert!(LiveDeveloperLaunches::start(config,wake.notifier()).unwrap().socket_path().is_none(),"recipe permission cannot imply host administration");
     config.control_access=sophia_config::DesktopControlAccess::HostAdmin;
     config.inspection_access=sophia_config::DesktopInspectionAccess::Disabled;
-    fixture.wm.start_inspection(config,31);
+    fixture.wm.start_inspection(config,31, false);
     let registry=factotum::namespaces();
     let mut applications=LiveApplicationLaunches::prepare(config,registry.clone(),&BTreeMap::new(),Path::new("/unused"),31,Some(&fixture.wm)).unwrap();
     let mut auth=factotum::Fixture::with_namespaces(registry);

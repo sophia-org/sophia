@@ -130,13 +130,9 @@ impl LiveWmSession {
             });
         }
 
-        let prepared = public.prepared.take();
-        let outcome = if layout_committed && prepared == Some(settlement) {
-            let staged = public
-                .staged
-                .take()
-                .ok_or("public projection committed without its staged reducer successor")?;
-            public.reducer.commit_staged(staged)
+        public.prepared = None;
+        let outcome = if result.operator_committed {
+            sophia_protocol::PolicyProjectionOutcome::Committed
         } else if layout_committed {
             let staged = public
                 .staged
@@ -315,4 +311,64 @@ fn policy_projections_place_surface(
                 .iter()
                 .any(|placement| placement.surface == surface)
     })
+}
+
+impl LiveWmSession {
+    fn stage_policy(
+        &mut self,
+        layout: &mut PersistentLiveLayout,
+        proposal: LiveWmProposal,
+        controls: &mut SessionControlQueue,
+    ) -> Result<Option<LiveWmCommitResult>, Box<dyn std::error::Error>> {
+        use sophia_protocol::{ControlOutcome, PolicyProjectionOutcome, PolicyRequestCause};
+        let public = self.public.as_mut().ok_or("missing policy owner")?;
+        let ticket = public.in_flight_request.as_ref().and_then(|request| match request.cause {
+            PolicyRequestCause::Action { activation_serial, .. }
+            | PolicyRequestCause::OutputAction { activation_serial, .. } => {
+                public.control_tickets.get(&activation_serial)
+            }
+            _ => None,
+        });
+        let Some(ticket) = ticket.filter(|t| t.operator().is_some()) else {
+            return layout.stage(proposal, controls);
+        };
+        let identity = proposal.policy_settlement.ok_or("missing delegated projection")?;
+        // Staging a resize can send client controls before settlement. Only
+        // admit projections that need no asynchronous frontend work.
+        let synchronous = layout.pending.is_none()
+            && !identity.session_operation
+            && !identity.expect_session_operation
+            && proposal.update.commit.outcome == TransactionOutcome::Committed
+            && proposal.layers.len() == layout.layers.len()
+            && proposal.layers.iter().all(|layer| {
+                layout.layers.get(&layer.surface).is_some_and(|current| current.geometry == layer.geometry)
+                    && !layout.surface_awaits_visual_candidate(layer.surface)
+                    && layout.layout_epochs.pending_target(layer.surface).is_none()
+            })
+            && proposal.requested_sizes.iter().all(|(surface, size)| {
+                layout.layout_epochs.committed_size(*surface) == Some(*size)
+            })
+            && proposal.presentation_states.iter().all(|(surface, state)| {
+                layout.committed_policy_presentations.get(surface) == Some(state)
+            });
+        if !synchronous {
+            self.reject_staged_presentation(identity)?;
+            return Ok(None);
+        }
+        let staged = public.staged.take().ok_or("missing staged delegated projection")?;
+        let mut result = None;
+        ticket.commit_operator(public.control_generation, || {
+            if public.reducer.commit_staged(staged) != PolicyProjectionOutcome::Committed {
+                return ControlOutcome::Rejected;
+            }
+            let mut committed = layout.commit_proposal(proposal);
+            committed.operator_committed = true;
+            result = Some(committed);
+            ControlOutcome::Committed
+        });
+        if result.is_none() {
+            self.reject_staged_presentation(identity)?;
+        }
+        Ok(result)
+    }
 }

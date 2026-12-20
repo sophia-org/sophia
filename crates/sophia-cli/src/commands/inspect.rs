@@ -22,14 +22,30 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let options = Options::parse(args)?;
-    let mut client = Client::connect(&options.socket, ClientLimits::default())?;
+    let client = Client::connect(&options.socket, ClientLimits::default())?;
+    inspect(client, options.operation, options.json)
+}
+
+pub(super) fn operator(args: &[String]) -> Result<()> {
+    let json = args.first().is_some_and(|arg| arg == "--json");
+    let operation = match &args[usize::from(json)..] {
+        [verb] if verb == "snapshot" => Operation::Snapshot,
+        [verb] if verb == "status" => Operation::Status,
+        [verb] if verb == "watch" => Operation::Watch,
+        _ => return Err("operator inspect expects status, snapshot or watch".into()),
+    };
+    let client = Client::over(super::operator_stream()?, ClientLimits::default())?;
+    inspect(client, operation, json)
+}
+
+fn inspect(mut client: Client, operation: Operation, json: bool) -> Result<()> {
     let root = client.attach(b"", b"")?;
     let api = read_object(&mut client, &root, "api")?;
     if api != inspection_api_text().as_bytes() {
         return Err("endpoint does not implement sophia_wm_inspection_v1".into());
     }
     let mut out = stdout().lock();
-    match options.operation {
+    match operation {
         Operation::Ls => {
             let mut directory = client.walk(&root, &[])?;
             client.open(&mut directory, true)?;
@@ -43,7 +59,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             {
                 return Err("inspection root vocabulary changed".into());
             }
-            render::listing(&mut out, &entries, options.json)?;
+            render::listing(&mut out, &entries, json)?;
             client.clunk(directory)?;
         }
         Operation::Stat(name) => {
@@ -53,20 +69,20 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                 client.walk(&root, &[name.as_bytes()])?
             };
             let attr = client.getattr(&file)?;
-            render::stat(&mut out, &name, &attr, options.json)?;
+            render::stat(&mut out, &name, &attr, json)?;
             client.clunk(file)?;
         }
         Operation::Status => {
             let status = decode_inspection_status(&read_object(&mut client, &root, "status")?)?;
-            render::status(&mut out, &status, options.json)?;
+            render::status(&mut out, &status, json)?;
         }
         Operation::Snapshot => {
             let snapshot =
                 decode_inspection_snapshot(&read_object(&mut client, &root, "snapshot")?)?;
-            render::snapshot(&mut out, &snapshot, options.json)?;
+            render::snapshot(&mut out, &snapshot, json)?;
         }
         Operation::Watch => {
-            if let Err(error) = watch(&mut client, &root, &mut out, options.json) {
+            if let Err(error) = watch(&mut client, &root, &mut out, json) {
                 return Err(format!(
                     "inspection watch stopped ({error}); reopen explicitly after a gap or revocation"
                 )

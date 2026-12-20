@@ -334,6 +334,7 @@ impl PersistentLiveLayout {
             pending.requested_sizes.len(),
         );
         Ok(Some(LiveWmCommitResult {
+            operator_committed: false,
             update: WmTransactionUpdate {
                 commit: TransactionCommit {
                     transaction: pending.transaction,

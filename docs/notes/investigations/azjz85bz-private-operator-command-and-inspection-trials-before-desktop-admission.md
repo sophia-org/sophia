@@ -1,0 +1,245 @@
+---
+id: azjz85bz
+date: 2026-12-20
+kind: investigation
+status: investigating
+tags: [investigation]
+---
+# Private operator command and inspection trials before desktop admission
+
+## Current resumption
+
+The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
+private Linux trial now authenticates locally enrolled human devices and
+confined agents through Factotum. The
+[identity decision](../decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md)
+excludes vendor identities. The [security protocol](../../sophia-operator-security.md)
+defines the signed statement, channel checks and private control records.
+No installed Session issues grants. Keep the task open.
+
+A trusted owner chooses a key and scope, then confirms enrollment only
+after verifying possession. Each invocation requires a separate fresh
+SSHSIG proof, including an Assistant with standing consent. The default
+is to ask. Stop also withdraws standing consent while idle. Reapproving
+scope or consent requires fresh proof and confirmation. It preserves
+the original key expiry and advances the generation. Lock ends
+access, and unlock cannot restore a grant. The seat refuses entry while
+locked. A protected launch must still have its original registration,
+Factotum connection and supervisor custody. The supervised WM trial
+checks the grant at commit. Only projections that need no frontend
+negotiation qualify.
+
+An optional clean restart uses a trusted launcher-supplied file and a
+separately retained receipt. Interrupted ownership disables restoration.
+The next integration work is to establish that custody in the installed
+launcher and provide protected confirmation, an indicator and an immediate
+stop. Keep signing isolated per agent. The SSH proof test used an external
+client and a restricted test relay over a socket pair. A production relay
+must keep its custody tied to one authenticated transport and retire it
+on loss. A copied descriptor remains usable during its original grant.
+The test cannot identify who holds a copy. Neither remote-only control
+nor physical privacy follows from these results.
+
+## Identity trial on crunch, 2026-12-20
+
+Sophia was on `be405ffe4` with local changes. Evidence lives under
+`~/.local/state/t331/t364-identity-1eFWI8N5/`. See `sources.sha256` and
+`peers.sha256` for exact inputs. The earlier trial sections below describe
+the pre-authenticated grant owner at their respective revisions.
+
+- `admission6.log` covers seven tests with the real Factotum export and
+  supervised connection owner. A supplied test signer demonstrated
+  rejection of the wrong key, channel, purpose, changed profile, old
+  proof, late approval, lock round trip, expired credential and reused
+  transport. Two agents sharing a process had independent permissions.
+  Replacement retired the old key. The reapproval case failed before
+  the fix in `reapproval-before.log`. After a stop the owner could
+  approve a different catalog on the same key. An expiry extension,
+  the old decision and reuse after removal were refused.
+  A protected namespace client in
+  Bubblewrap lost its retained command stream at registration withdrawal
+  before process exit or another Session poll. The client was a sleeper.
+  The signer was supplied by the harness.
+- The checkpoint parent runs its child in a new user namespace with a
+  private temporary filesystem. The trial restored only current policy
+  across two Factotum owners, refused a removed key, cleared idle consent,
+  closed the original stream and refused stale, abandoned or overly
+  permissive files. This exercises a supplied checkpoint and receipt.
+  It makes no claim of protection from a compromised launcher.
+- `focus-final.log` covers the independent SSH peer, the two supervised
+  owner runs, 19 runtime, Session and CLI cases and 103 Factotum tests
+  including OpenSSH. Use the earlier C and Rust peer wrappers. The SDKs
+  only consume admitted 9P streams. A test signer performs the proofs on
+  each invocation. The separate command and observation checks passed
+  again for each SDK in `sdk-direct.log`. After the reapproval change,
+  the SSH and both supervised SDK runs passed again in `owner-final.log`.
+  No SDK or vendored record changes were needed.
+- The first lint run found a leftover import in the supervised owner
+  fixture. After removal, focused all-feature Clippy passed with warnings
+  denied in `clippy3.log`.
+- The first workspace check reached the development seat bootstrap
+  fixture in `gate.log`. The inherited `0002` umask created a group-writable
+  test bundle. The bootstrap correctly refused that directory. All three
+  bootstrap tests passed under `0022` in `bootstrap-022.log`. The host
+  configuration and the bootstrap trust checks stayed unchanged.
+- With devices hidden, `(umask 022 && cargo-slot sophia cargo xtask check)`
+  passed on the final source in `gate2.log`. This includes the all-feature
+  workspace tests, SDK checks, Clippy with warnings denied and six of
+  six archived scanout runs. Neither buffer-age pixel equivalence nor
+  GLX/EGL first-frame and pixmap-export pixels were exercised on hardware.
+
+### Independent SSH proof
+
+The retained `ssh-fixture/` source uses Go's SSH implementation and
+OpenSSH signing. The temporary peer was removed after checking its
+hash in `peers.sha256`. Build outside the evidence directory with
+`GOPROXY=off CGO_ENABLED=0 go build -buildvcs=false -o "$peer" .`
+from that module. Set `SOPHIA_OPERATOR_SSH_PEER` to the absolute path of
+the resulting executable and run
+`cargo-slot sophia cargo test --locked --offline -p sophia-session --features native-session --lib operator_admission::independent_ssh -- --ignored --nocapture`
+in a disposable sandbox. For the recorded run the network was isolated,
+devices hidden and temporary storage private.
+
+The helper ran two SSH handshakes over Unix socket pairs with fresh keys
+per run and a fresh transport per proof. Client and server independently
+obtained the same 32-byte session identifier in each round. The client
+derived the digest from its own channel and scope. The Session test sent
+only the seat identifier, session generation, expiry and challenge. The
+SSH peer supplied a signature to Factotum for enrollment and another for
+admission. The test read the approved command list locally, then lost access
+on relay exit. No command or pixel stream crossed SSH. Wrong host and
+client keys were refused. No network listener, login or system SSH
+configuration participated.
+
+The independent Go encoder also reproduced both
+[encoding examples](../../sophia-operator-security.md#encoding-examples)
+in `vectors.log`. From `ssh-fixture/` run
+`GOPROXY=off CGO_ENABLED=0 go test -v -run TestPrivateOperatorVectors`.
+
+## Owner trial on crunch, 2026-12-20
+
+Evidence lives under `~/.local/state/t331/t364-owner-8VPRuOI2/`.
+The disposable owner uses Session's real command queue, proposal reducer,
+layout, inspection publisher and a supervised C SDK policy process. The
+fixture supplies two mapped surfaces and the Factotum test service. No
+display server, physical input device or installed Session was involved.
+The harness acts as the trusted relay and supplies its own pidfd. It
+passes individual streams to the isolated SDK clients on standard input.
+The separate lifetime tests bind a child process directly.
+
+With `SOPHIA_OPERATOR_PEER` set to the isolated C or Rust peer wrapper,
+run the device-hidden `cargo-slot sophia cargo test --locked --offline -p
+sophia-session --features native-session --lib
+live_control_tests::real_owner_commits_delegated -- --ignored`. The
+default owner case uses the in-process administrative client. Only the
+external cases exercise the two SDK readers against the inspection export.
+The action changes the committed policy focus from surface 1 to 2. A
+local interruption between proposal and commit cancels the return
+action. The test calls the same interrupt method as the input loop. It proves
+neither physical priority nor actual keyboard delivery.
+
+Both clients passed in `sdk-final-c.log` and `sdk-final-rs.log`. For each
+client the owner also ran three negative cases with the in-process command
+client. A one-pixel move, local activity and an invalidated catalog all
+left the commit serial and focus unchanged with no frontend controls
+queued. The C policy peer checked every projection outcome before exiting.
+Each SDK reader compared the resulting snapshots again. Three additional
+runs per SDK passed in `repeat-owner.log` before the final helper extraction.
+
+`focus.log` covers 48 top-level tests, including the five process lifetime
+cases. `default-final.log` covers both default owner cases. The previously
+existing policy recovery test passed in `recovery.log`. The SDK checks
+passed in `sdk-c.log` and `sdk-rs.log`. Workspace formatting and focused
+Clippy passed after correcting an unnecessary conversion. The first
+builds also caught missing commit fields in fixtures and a closure borrow
+in inspection startup. Use `sources.sha256`, `c.sha256`, `rs.sha256` and
+`peers.sha256` for the changed sources and external clients. The base
+commits are the same as in the initial evidence.
+
+The first workspace gate reached the layout check and refused a 1,001-line
+owner loop. Moving interruption to `LiveControlState` brought it to 999
+lines. The device-hidden `cargo-slot sophia cargo xtask check` rerun passed
+in `gate2.log` with unchanged layout limits and six verified direct scanout
+archives. The gate reported no device for buffer-age pixel equivalence or
+GLX/EGL first-frame and pixmap-export pixels. Neither is a physical pass.
+
+## Enrollment boundary
+
+The review in `consent-review.txt` identifies the existing pieces.
+`NamespacePolicyConfig::select_application` chooses a recipe by catalog
+identity. That name alone cannot distinguish accounts using the same
+application. `WorkerAuthority` checks the current registration, ingress
+and launch custody. Those facts end with the launch. The independent
+grant recipe currently permits observation only. Keep it that way.
+
+An approval that survives a restart needs a stable subject, its exact
+approved actions, the disclosure scope and a trusted way to withdraw it.
+Recheck the current catalog and launch at each invocation. A file editable
+by the client cannot supply approval. Factotum's confirm path remains
+closed without a trusted prompt. Until this boundary is resolved, do
+not restore approvals from a process number, desktop file or account name
+supplied by the client.
+
+## Assistant consent follow-up on crunch, 2026-12-20
+
+See `~/.local/state/t331/t364-policy-AJEigyhd/`. The first compile caught a
+misplaced field in the CLI fixture. After correction the device-hidden
+rerun passed 43 top-level tests across eight targets (`focus2.log`).
+The namespace test ran its own child. Both isolated SDK peers from the
+initial trial passed the separate operator test again. The SDK contract
+checks, workspace formatting and focused Session and CLI Clippy passed.
+See `sources.sha256` for the consent changes. The full gate and model
+results below predate this change. The model excludes stored preferences.
+
+## Initial evidence on crunch, 2026-12-20
+
+The worktrees were Sophia on `be405ffe4`, C on `444bdc4` in
+`~/dev/sdk-c-t364` and Rust on `3e6eb9e` in `~/dev/sdk-rs-t364`.
+All three include local changes. The source manifests and logs are under
+`~/.local/state/t331/t364-VoQAerHf/`. Use `sources.sha256`, `c.sha256` and
+`rs.sha256` with the corresponding checkout. No vendor pins changed.
+
+The independently built C and Rust SDK peers each attached to the real
+exports, read the first snapshot, discovered just one command, rejected
+logout, requested focus next and read a second snapshot with changed
+focus. The fixture applied the change to its two-surface projection.
+`interop.log` covers the initial run. In `isolated-c-3.log` and
+`isolated-rs-3.log` each client ran under Bubblewrap with separate namespaces,
+no home or host network, a cleared environment and only the binary, loader
+and supporting libraries mounted. Each received the appropriate socket on
+standard input. The first two launcher attempts failed before the C peer
+started, first on namespace options and then on the library search path.
+
+The C SDK check and Rust admin client tests passed. Focused Clippy passed.
+Each SDK also passed all five host administration cases in
+`admin-interop.log`. The five private runtime controls passed 30 consecutive
+runs with five test threads (`repeat.log`).
+The earlier overlapping builds in `unit.log` and `check.log` compiled test
+sources against older library artifacts. The focused rerun in `unit2.log`
+passed. The isolated runs also cover revocation after command preparation.
+
+The device-hidden `cargo-slot sophia cargo xtask check` rerun exited zero
+(`check2.log`). The gate checked the workspace, pinned SDK, Clippy, layout
+and all six promoted direct scanout archives. It reported no device for
+buffer-age pixel equivalence and GLX/EGL first-frame and pixmap-export
+pixels. Neither GPU check has a result from this run. The separately built
+operator peers ran outside that gate.
+
+## Model and limits
+
+The [remote control model](../../../validation/tla/OperatorRemoteControl.tla)
+passed TLC 1.7.4 with four epochs, two connections, two attempts and one
+effect. The standard one-head configuration visited 967,424 distinct states.
+The second run increased only the head bound to two and visited 1,934,848.
+With two heads and two queued effects TLC visited 11,905,280 distinct
+states without an invariant violation. All eleven negative controls failed
+their named invariants. The isolated operator block of `tools/check_tla.sh`
+also passed. See `tla/`.
+The first draft preserved grants after takeover. The checked model clears
+grants and agent consent on takeover, lock and loss of the remote owner.
+
+The model checks safety under those bounds. It does not establish that the
+Rust implementation refines the model or that physical outputs stay covered.
+The [trial contract](../../sophia-operator-files.md) grants no synthetic input
+or pixels. Application delivery, trusted UI, media, remote authentication
+and physical acceptance remain open.

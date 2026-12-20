@@ -91,6 +91,7 @@ fn protected_c_sdk_recovers_after_stale_and_timed_out_projections() {
                 public.reducer.observe_scene(scene).unwrap();
             }
             let result = LiveWmCommitResult {
+                operator_committed: false,
                 update: WmTransactionUpdate {
                     commit: TransactionCommit {
                         transaction: proposal.transaction,
@@ -106,7 +107,13 @@ fn protected_c_sdk_recovers_after_stale_and_timed_out_projections() {
             assert_eq!(wm.topology_policy_commit_serial(), 0);
         }
     }
-    // Zero exit proves the peer decoded all three exact terminal outcomes.
+    assert_peer_success(pid);
+    assert_eq!(wm.restarts, 0);
+    assert_eq!(wm.public.as_ref().unwrap().connection_epoch, 1);
+}
+
+pub(super) fn assert_peer_success(pid: rustix::process::Pid) {
+    // Zero exit proves the peer decoded the terminal outcomes.
     // Observe only; the production supervisor retains reaping ownership.
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -118,12 +125,10 @@ fn protected_c_sdk_recovers_after_stale_and_timed_out_projections() {
         )
         .unwrap()
         {
-            assert_eq!(status.exit_status(), Some(0), "C recovery peer: {status:?}");
+            assert_eq!(status.exit_status(), Some(0), "C policy peer: {status:?}");
             break;
         }
         assert!(Instant::now() < deadline, "C peer receives final outcome");
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(wm.restarts, 0);
-    assert_eq!(wm.public.as_ref().unwrap().connection_epoch, 1);
 }

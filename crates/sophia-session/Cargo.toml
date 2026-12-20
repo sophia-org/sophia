@@ -32,6 +32,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"] }
 sophia-portal-client.workspace = true
 sophia-text-client.workspace = true
 tracing-subscriber.workspace = true

@@ -74,6 +74,12 @@ pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::err
     if args.first().is_some_and(|arg| arg == "inspect") {
         return inspect::run(&args[1..]);
     }
+    if args.first().is_some_and(|arg| arg == "operator") {
+        if args.get(1).is_some_and(|arg| arg == "inspect") {
+            return inspect::operator(&args[2..]);
+        }
+        std::process::exit(msg::operator(&args[1..]));
+    }
     if session_prepare::try_run(args)? {
         return Ok(());
     }
@@ -101,4 +107,12 @@ pub(crate) fn run(args: &[String], verbose: bool) -> Result<(), Box<dyn std::err
     }
     help::print(verbose);
     Ok(())
+}
+
+fn operator_stream() -> std::io::Result<std::os::unix::net::UnixStream> {
+    use std::os::fd::AsFd;
+    let stream =
+        std::os::unix::net::UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    stream.peer_addr()?;
+    Ok(stream)
 }

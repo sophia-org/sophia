@@ -28,6 +28,11 @@ struct Observation {
 }
 
 impl LaunchCustody {
+    /// Copy the exact peer handle held since activation, without a PID lookup.
+    pub fn try_clone_peer(&self) -> io::Result<OwnedFd> {
+        self.inner.peer.try_clone()
+    }
+
     pub(super) fn new(active: Arc<AtomicBool>, wrapper: OwnedFd, peer: OwnedFd) -> Self {
         Self {
             inner: Arc::new(Observation {

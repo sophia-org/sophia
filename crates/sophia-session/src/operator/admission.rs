@@ -1,0 +1,582 @@
+//! One nonblocking operator admission at a time on Session's existing
+//! Factotum ingress. The trusted owner controls launch/relay custody, the
+//! approved policy, and the final decision. No IPC client can call these.
+use super::*;
+use crate::launch_authentication::{LaunchCoordinator, WorkerAuthority};
+use sophia_factotum::{
+    launch::{
+        queue::{Ingress, Ticket},
+        wire::{Command, Response},
+    },
+    operator::{CHALLENGE_MSEC, Proof, Purpose},
+};
+use std::{
+    os::fd::OwnedFd,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+mod binding;
+mod checkpoint;
+pub use binding::*;
+
+const MAX_ENROLLED: usize = 16;
+const MAX_RETIRED: usize = 256;
+const MAX_TRANSPORTS: usize = 4096;
+
+enum Origin {
+    /// Live registration selected by Session, never by the child.
+    Protected(WorkerAuthority),
+    /// Only the restricted relay can supply these transport facts. Each
+    /// authenticated SSH transport can carry a single admission.
+    Relay {
+        authenticated_key: [u8; 32],
+        host_key_sha256: [u8; 32],
+        session_id: Vec<u8>,
+    },
+}
+
+pub struct Peer {
+    pidfd: OwnedFd,
+    origin: Origin,
+}
+
+impl Peer {
+    /// Trusted transport observations only. Never populate these from
+    /// connection metadata in the operator's request.
+    pub fn relay(
+        pidfd: OwnedFd,
+        authenticated_key: [u8; 32],
+        host_key_sha256: [u8; 32],
+        session_id: Vec<u8>,
+    ) -> Self {
+        Self {
+            pidfd,
+            origin: Origin::Relay {
+                authenticated_key,
+                host_key_sha256,
+                session_id,
+            },
+        }
+    }
+
+    fn live(&self, ingress: &Ingress) -> bool {
+        OperatorCommands::check_peer(&self.pidfd).is_ok()
+            && match &self.origin {
+                Origin::Protected(worker) => worker.operator_launch(ingress).is_some(),
+                Origin::Relay { .. } => true,
+            }
+    }
+}
+
+pub enum Request {
+    Enroll(Policy),
+    Admit { principal: Principal, lease_ms: u64 },
+}
+
+pub enum Progress {
+    Challenge(Challenge),
+    /// A trusted prompt must display the exact verified statement.
+    Verified(Statement),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Decision {
+    ConfirmEnrollment,
+    ApproveOnce,
+    InvokeStandingAssistant,
+}
+
+struct Record {
+    policy: Policy,
+    generation: u64,
+    expires: Instant,
+}
+
+enum State {
+    Beginning(Ticket),
+    Challenged,
+    Verifying(Ticket),
+    Verified,
+}
+
+struct Pending {
+    state: State,
+    statement: Statement,
+    binding: [u8; 32],
+    peer: Peer,
+    deadline: Instant,
+    expires: Instant,
+}
+
+struct Holder {
+    peer: Peer,
+    lock_epoch: u64,
+    expires_unix: u64,
+}
+
+pub struct AuthenticatedSeat {
+    grants: OperatorSeat,
+    seat: [u8; 32],
+    session: u64,
+    ingress: Ingress,
+    last: u64,
+    records: Vec<Record>,
+    retired: Vec<([u8; 32], Principal)>,
+    transports: Vec<Vec<u8>>,
+    pending: Option<Pending>,
+    holder: Option<Holder>,
+    checkpoint: Option<std::fs::File>,
+}
+
+fn remaining(expires_unix: u64) -> io::Result<Duration> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| denied())?;
+    Duration::from_secs(expires_unix)
+        .checked_sub(now)
+        .filter(|d| !d.is_zero())
+        .ok_or_else(denied)
+}
+
+impl AuthenticatedSeat {
+    pub fn new(desktop: Desktop, launches: &LaunchCoordinator) -> io::Result<Self> {
+        let (session, ingress) = launches.operator_connection().ok_or_else(denied)?;
+        let mut seat = [0; 32];
+        if rustix::rand::getrandom(&mut seat, rustix::rand::GetRandomFlags::NONBLOCK)? != seat.len()
+        {
+            return Err(denied());
+        }
+        Ok(Self {
+            grants: OperatorSeat::new(desktop),
+            seat,
+            session,
+            ingress,
+            last: 0,
+            records: Vec::new(),
+            retired: Vec::new(),
+            transports: Vec::new(),
+            pending: None,
+            holder: None,
+            checkpoint: None,
+        })
+    }
+
+    pub fn protected_peer(&self, worker: WorkerAuthority) -> io::Result<Peer> {
+        worker.operator_launch(&self.ingress).ok_or_else(denied)?;
+        Ok(Peer {
+            pidfd: worker.operator_custody().0.try_clone_peer()?,
+            origin: Origin::Protected(worker),
+        })
+    }
+
+    fn record(&self, principal: Principal) -> Option<&Record> {
+        self.records
+            .iter()
+            .find(|r| r.policy.principal == principal)
+    }
+
+    fn channel(&mut self, peer: &Peer, key: [u8; 32]) -> io::Result<Channel> {
+        match &peer.origin {
+            Origin::Protected(worker) => {
+                let (id, audience) = worker.operator_launch(&self.ingress).ok_or_else(denied)?;
+                Ok(Channel::Launch {
+                    principal: id.principal,
+                    namespace: id.namespace,
+                    launch: id.launch,
+                    audience,
+                })
+            }
+            Origin::Relay {
+                authenticated_key,
+                host_key_sha256,
+                session_id,
+            } => {
+                if key != *authenticated_key
+                    || !matches!(session_id.len(), 32 | 48 | 64)
+                    || self.transports.len() >= MAX_TRANSPORTS
+                    || self.transports.contains(session_id)
+                {
+                    return Err(denied());
+                }
+                self.transports.push(session_id.clone());
+                Ok(Channel::Ssh {
+                    host_key_sha256: *host_key_sha256,
+                    session_id: session_id.clone(),
+                })
+            }
+        }
+    }
+
+    /// Reserve one invocation. A failed rotation never changes an enrollment.
+    pub fn begin(
+        &mut self,
+        request: Request,
+        peer: Peer,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<()> {
+        self.observe(lock, catalog.generation);
+        if lock.holds_input()
+            || self.pending.is_some()
+            || self.holder.is_some()
+            || !peer.live(&self.ingress)
+            || validate_control_catalog(catalog).is_err()
+        {
+            return Err(denied());
+        }
+        let now = Instant::now();
+        let attempt = self.last.checked_add(1).ok_or_else(denied)?;
+        let (purpose, policy, credential, expires, lease_ms) = match request {
+            Request::Enroll(p) => {
+                let existing = self.record(p.principal);
+                if p.key == [0; 32]
+                    || (existing.is_none() && self.records.len() == MAX_ENROLLED)
+                    || self.retired.iter().any(|(key, id)| {
+                        *key == p.key || (*id == p.principal && existing.is_none())
+                    })
+                    || !eligible(
+                        self.grants.desktop,
+                        p.principal,
+                        p.profile,
+                        p.consent,
+                        &p.commands,
+                        p.inspection.is_some(),
+                    )
+                {
+                    return Err(denied());
+                }
+                let lifetime = remaining(p.expires_unix)?;
+                let expires = if let Some(r) = self.records.iter().find(|r| r.policy.key == p.key) {
+                    // Reapproving scope never transfers or renews the key.
+                    if r.policy.principal != p.principal
+                        || r.policy.expires_unix != p.expires_unix
+                        || now >= r.expires
+                    {
+                        return Err(denied());
+                    }
+                    r.expires
+                } else {
+                    // Reserve room to revoke every live key even when full.
+                    if self.retired.len() + self.records.len() >= MAX_RETIRED {
+                        return Err(denied());
+                    }
+                    now.checked_add(lifetime).ok_or_else(denied)?
+                };
+                (Purpose::Enroll, p, attempt, expires, 0)
+            }
+            Request::Admit {
+                principal,
+                lease_ms,
+            } => {
+                let r = self.record(principal).ok_or_else(denied)?;
+                if lease_ms == 0
+                    || Duration::from_millis(lease_ms) > MAX_LEASE
+                    || now >= r.expires
+                    || remaining(r.policy.expires_unix).is_err()
+                {
+                    return Err(denied());
+                }
+                (
+                    Purpose::Admit,
+                    r.policy.clone(),
+                    r.generation,
+                    r.expires,
+                    lease_ms,
+                )
+            }
+        };
+        if !current(&policy.commands, catalog) {
+            return Err(denied());
+        }
+        let channel = self.channel(&peer, policy.key)?;
+        let statement = Statement {
+            purpose,
+            seat: self.seat,
+            session: self.session,
+            attempt,
+            credential,
+            lock_epoch: lock.last_lock_epoch(),
+            desktop: self.grants.desktop,
+            policy,
+            channel,
+            lease_ms,
+        };
+        let binding = statement.binding()?;
+        let deadline = expires.min(now + Duration::from_millis(CHALLENGE_MSEC));
+        let ticket = self
+            .ingress
+            .submit(
+                Command::OperatorBegin {
+                    purpose,
+                    binding,
+                    key: statement.policy.key,
+                },
+                now,
+                deadline,
+            )
+            .map_err(|_| denied())?;
+        self.last = attempt;
+        self.pending = Some(Pending {
+            state: State::Beginning(ticket),
+            statement,
+            binding,
+            peer,
+            deadline,
+            expires,
+        });
+        Ok(())
+    }
+
+    /// Every challenge and prompt result names the exact attempt it answers.
+    pub fn submit_proof(&mut self, attempt: u64, armor: &[u8]) -> io::Result<()> {
+        let p = self.pending.as_mut().ok_or_else(denied)?;
+        if p.statement.attempt != attempt || !matches!(p.state, State::Challenged) {
+            return Err(denied());
+        }
+        let ticket = Proof::new(armor).and_then(|proof| {
+            self.ingress
+                .submit(
+                    Command::OperatorVerify {
+                        binding: p.binding,
+                        proof,
+                    },
+                    Instant::now(),
+                    p.deadline,
+                )
+                .ok()
+        });
+        let Some(ticket) = ticket else {
+            self.cancel();
+            return Err(denied());
+        };
+        p.state = State::Verifying(ticket);
+        Ok(())
+    }
+
+    pub fn poll(
+        &mut self,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<Option<Progress>> {
+        self.observe(lock, catalog.generation);
+        let p = self.pending.as_mut().ok_or_else(denied)?;
+        let result = match &mut p.state {
+            State::Beginning(t) | State::Verifying(t) => t.take(Instant::now()),
+            _ => return Ok(None),
+        };
+        match result {
+            Ok(None) => Ok(None),
+            Ok(Some(Response::Challenge(nonce))) if matches!(p.state, State::Beginning(_)) => {
+                p.state = State::Challenged;
+                Ok(Some(Progress::Challenge(Challenge {
+                    statement: p.statement.clone(),
+                    nonce: nonce.0,
+                })))
+            }
+            Ok(Some(Response::Done)) if matches!(p.state, State::Verifying(_)) => {
+                p.state = State::Verified;
+                Ok(Some(Progress::Verified(p.statement.clone())))
+            }
+            _ => {
+                self.cancel();
+                Err(denied())
+            }
+        }
+    }
+
+    /// The trusted owner returns exactly what was presented. Enrollment and
+    /// replacement never issue streams. Every grant consumes a second proof.
+    pub fn settle(
+        &mut self,
+        approved: &Statement,
+        decision: Decision,
+        inspection: Option<OperatorInspectionSource>,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<Option<OperatorStreams>> {
+        self.observe(lock, catalog.generation);
+        let p = self.pending.as_ref().ok_or_else(denied)?;
+        if !matches!(p.state, State::Verified) || p.statement != *approved {
+            return Err(denied());
+        }
+        let p = self.pending.take().ok_or_else(denied)?;
+        let policy = p.statement.policy;
+        if !current(&policy.commands, catalog) || validate_control_catalog(catalog).is_err() {
+            return Err(denied());
+        }
+        if approved.purpose == Purpose::Enroll {
+            if decision != Decision::ConfirmEnrollment || inspection.is_some() {
+                return Err(denied());
+            }
+            self.clear_record(policy.principal, Some(policy.key));
+            self.records.push(Record {
+                policy,
+                generation: approved.credential,
+                expires: p.expires,
+            });
+            return Ok(None);
+        }
+        let record = self.record(policy.principal).ok_or_else(denied)?;
+        if decision == Decision::ConfirmEnrollment
+            || record.generation != approved.credential
+            || record.policy != policy
+            || (decision == Decision::InvokeStandingAssistant
+                && policy.consent != AssistantConsent::AlwaysAllowWhileUnlocked)
+            || inspection
+                .as_ref()
+                .map(OperatorInspectionSource::generation)
+                != policy.inspection.map(NonZeroU64::get)
+        {
+            return Err(denied());
+        }
+        let ttl = Duration::from_millis(approved.lease_ms);
+        let cutoff = p
+            .expires
+            .min(Instant::now() + remaining(policy.expires_unix)?.min(ttl));
+        self.grants.replace_policy(vec![Enrollment {
+            principal: policy.principal,
+            profile: policy.profile,
+            assistant_consent: policy.consent,
+            commands: policy.commands,
+            inspection,
+            peer: p.peer.pidfd.try_clone()?,
+        }])?;
+        let streams = self.grants.issue(
+            policy.principal,
+            lock,
+            catalog,
+            ttl,
+            Some(policy.profile),
+            Some(cutoff),
+        )?;
+        if let Origin::Protected(worker) = &p.peer.origin {
+            // A combined view shares the command lease. Install the registration
+            // fence before handing out either descriptor.
+            let (custody, active) = worker.operator_custody();
+            let grant = self.grants.active.as_ref().ok_or_else(denied)?;
+            let bound = match (&grant.commands, &grant.inspection) {
+                (Some(commands), _) => commands.bind_launch(custody, active),
+                (_, Some(view)) => view.bind_launch(custody, active),
+                _ => Err(denied()),
+            };
+            if let Err(error) = bound {
+                self.interrupt();
+                return Err(error);
+            }
+        }
+        self.holder = Some(Holder {
+            peer: p.peer,
+            lock_epoch: approved.lock_epoch,
+            expires_unix: policy.expires_unix,
+        });
+        Ok(Some(streams))
+    }
+
+    fn clear_record(&mut self, principal: Principal, keep_key: Option<[u8; 32]>) {
+        if let Some(i) = self
+            .records
+            .iter()
+            .position(|r| r.policy.principal == principal)
+        {
+            let old = self.records.swap_remove(i);
+            if Some(old.policy.key) != keep_key {
+                self.retired.push((old.policy.key, principal));
+            }
+        }
+    }
+
+    /// Withdraw even when idle. Other principals retain their approvals.
+    pub fn stop(&mut self, principal: Principal) {
+        if let Some(r) = self
+            .records
+            .iter_mut()
+            .find(|r| r.policy.principal == principal)
+        {
+            r.policy.consent = AssistantConsent::AskEveryTime;
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.statement.policy.principal == principal)
+        {
+            self.cancel();
+        }
+        if self
+            .grants
+            .active
+            .as_ref()
+            .is_some_and(|g| g.identity.principal == principal)
+        {
+            self.interrupt();
+        }
+    }
+
+    pub fn remove(&mut self, principal: Principal) {
+        self.stop(principal);
+        self.clear_record(principal, None);
+    }
+
+    pub fn cancel(&mut self) {
+        if let Some(p) = self.pending.take()
+            && !matches!(p.state, State::Beginning(_) | State::Verified)
+        {
+            // A discarded result cannot authorize anything. Factotum expires
+            // the challenge even if the bounded cancellation queue is full.
+            let now = Instant::now();
+            let _ = self.ingress.submit(
+                Command::OperatorCancel { binding: p.binding },
+                now,
+                now + Duration::from_secs(1),
+            );
+        }
+    }
+
+    pub fn interrupt(&mut self) {
+        self.cancel();
+        self.holder = None;
+        self.grants.interrupt();
+        self.grants.enrolled.clear();
+    }
+
+    pub fn observe(&mut self, lock: &SessionLockState, generation: u64) {
+        self.grants.observe(lock, generation);
+        let epoch = lock.last_lock_epoch();
+        if !self.ingress.is_open()
+            || lock.holds_input()
+            || self.pending.as_ref().is_some_and(|p| {
+                p.statement.lock_epoch != epoch
+                    || p.statement.policy.commands.generation != generation
+                    || Instant::now() >= p.deadline
+                    || !p.peer.live(&self.ingress)
+                    || remaining(p.statement.policy.expires_unix).is_err()
+            })
+            || self.holder.as_ref().is_some_and(|h| {
+                h.lock_epoch != epoch
+                    || self.grants.active.is_none()
+                    || !h.peer.live(&self.ingress)
+                    || remaining(h.expires_unix).is_err()
+            })
+        {
+            self.interrupt();
+        }
+    }
+
+    pub fn try_request(
+        &mut self,
+        lock: &SessionLockState,
+        generation: u64,
+    ) -> Option<ControlTicket> {
+        self.observe(lock, generation);
+        self.grants.try_request(lock, generation)
+    }
+
+    pub fn set_owner_wake(&self, notifier: sophia_wake::Notifier) {
+        self.grants.set_owner_wake(notifier);
+    }
+}
+
+impl Drop for AuthenticatedSeat {
+    fn drop(&mut self) {
+        self.interrupt();
+    }
+}
