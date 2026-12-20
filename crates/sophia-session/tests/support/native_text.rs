@@ -413,10 +413,17 @@ fn native_text_method_stall_does_not_block_another_lease() {
 }
 
 #[test]
-fn native_text_peer_loss_and_method_replacement_cancel_composition() {
-    for disconnected in [false, true] {
+fn native_text_in_flight_composition_cannot_cross_a_lease_boundary() {
+    for reason in [
+        End::PeerLost,
+        End::Revoked,
+        End::Replaced,
+        End::OutputLost,
+        End::Pressure,
+    ] {
         let mut seat = seat("");
         let presenter = Scene::new();
+        let unfocused = InputFocusState::new();
         let mut scene = presenter.view();
         let (peer, es) = endpoint(1);
         let (provider, ms) = endpoint(2);
@@ -430,19 +437,50 @@ fn native_text_peer_loss_and_method_replacement_cancel_composition() {
         stroke(&mut seat, &scene, 1, 18, true, Physical, false);
         let question = next(&mut seat, &scene, &mut method, 1);
         assert_eq!(question.kind, Kind::Compose);
-        let reason = if disconnected {
+        if reason == End::PeerLost {
             drop(method);
-            End::PeerLost
         } else {
-            scene.method = Some(admission(3, 6));
             let mut late = Record::new(Kind::Commit, question.id);
             late.text = "late".into();
             method.answer(&late).unwrap();
             let _ = method.poll().unwrap();
+            match reason {
+                End::Revoked => scene.method = Some(admission(3, 6)),
+                End::Replaced => scene.focused = &unfocused,
+                End::OutputLost => scene.presented = None,
+                End::Pressure => {
+                    // The unanswered Compose occupies one of sixteen records.
+                    for _ in 1..16 {
+                        stroke(&mut seat, &scene, 2, 20, true, Physical, false);
+                        stroke(&mut seat, &scene, 2, 20, false, Physical, false);
+                    }
+                    assert_eq!(seat.ended(), None);
+                    stroke(&mut seat, &scene, 2, 20, true, Physical, false);
+                }
+                _ => unreachable!(),
+            }
             seat.turn(&scene, 2).unwrap();
-            End::Revoked
-        };
+        }
         let end = next(&mut seat, &scene, &mut editor, 2);
         assert_eq!((end.kind, end.code), (Kind::End, reason as u16));
+        assert_eq!(seat.receipt_deadline(), None);
+        check_fresh_editor(&mut seat, &presenter.view(), focus.id.lease, 18);
     }
+}
+
+fn check_fresh_editor(seat: &mut NativeTextSeat, scene: &TextScene<'_>, old: u64, held: u32) {
+    let (mut fresh, lease) = editor(seat, scene, true, 3);
+    assert_ne!(lease, old);
+    // A duplicate down and its release still belong to the retired lease.
+    for down in [true, false] {
+        stroke(seat, scene, 4, held, down, Physical, false);
+    }
+    stroke(seat, scene, 5, 30, true, Physical, false);
+    let key = next(seat, scene, &mut fresh, 5);
+    assert_eq!((key.kind, key.code, key.keycode), (Kind::Key, 1, 30));
+    ack(&mut fresh, &key);
+    let commit = next(seat, scene, &mut fresh, 5);
+    assert_eq!((commit.kind, commit.text.as_str()), (Kind::Commit, "a"));
+    ack(&mut fresh, &commit);
+    settle(seat, scene, &mut fresh, 5);
 }

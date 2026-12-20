@@ -20,10 +20,73 @@ controls and exercises a fourth owner. A separate
 [two-output guest](#edge-replacement-december-19) now starts an edge
 beside the frame bar and launcher, then replaces it. The
 [inside-edge check](#inside-edges-december-19) adds the dock and
-exercises all four roles across output removal and return. Repeat on
-the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
+exercises all four roles across output removal and return. The
+[open launcher runs](#open-launcher-and-provider-recovery-december-19)
+keep an application active and interrupt the dock and edge separately.
+Repeat on the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 closes.
+
+## Open launcher and provider recovery, December 19
+
+Run the [component checks](../../../tools/check_native_components.sh)
+from the checkout with `cargo-slot sophia tools/check_native_components.sh`.
+They check configuration, work areas, the integrated descriptor client
+and independent C file clients once. Three passes then create fresh
+Session connections for placement, dismissal, budgets, authentication,
+replacement and [text focus](k1opar43-presented-text-focus-and-scoped-composition.md#joined-checks).
+Each selected group must report a passing test in each pass. With the
+display and input devices hidden, 23 tests passed once and all 40
+Session tests passed on each repeat.
+
+The [four-role test](../../../crates/sophia-session/tests/support/component_reconnect/edge.rs)
+leaves an edge action unanswered, presents the launcher and disconnects
+the edge. The bar presents again. The replacement receives a new grant
+while the dock stays connected and launcher focus stays with the same
+presentation. After shutdown, the last four bytes remain charged until
+the test drops the held image. These checks supply admission and frame
+completion. The protected SDK tests exercise authentication separately.
+
+Three software guests ran Sophia `2e70328f2` with Lom, Bemenu and two
+C SDK peers. The launcher started a keyboard probe. The last completed
+frame on output 1 before each removal and return still carried the
+launcher's updated candidate. The probe received the next letter after
+each change and after Escape. It received the Super presses that began
+the shortcuts, and none of the letters typed in the menu.
+
+| Run | Provider paused before acknowledgement | Bytes still charged on replacement | Bar receipts | Completed frames released |
+| --- | --- | ---: | ---: | ---: |
+| 02 | Neither | — | 90/90 | 165/165 |
+| 03 | Edge | 102,400 | 90/90 | 173/173 |
+| 04 | Dock | 163,840 | 90/90 | 187/187 |
+
+In each fault run, the provider waited 2.8 seconds and killed itself.
+The bar kept presenting during the pause. Only the failed provider
+reconnected after the crash. Its retiring allowance fell by the
+outstanding charge. The replacement presented and acknowledged its
+frame, and the launcher opened again. No scanouts were abandoned.
+All 69 screenshots kept the strips on output 1.
+
+The first driver assumed a fixed connection order and missed the
+launcher. Run 01 has no input verdict. Runs 02–04 follow the negotiated
+epochs. Seven changes to copies of the logs made the verifier reject
+leaked input, an unreleased endpoint, a missing storage charge and
+missing acknowledgements, frame releases, bar progress or negotiation.
+See `~/.local/state/t331/t107-VgoiU1us/` for the external peer source,
+driver, hashes, screenshots, verifier and controls. This checks recovery
+in a guest. Installed latency and physical acceptance remain open.
+
+The separate C sanitizer run exposed a record restoration bug at SDK
+`be4c6d4`. With GCC 14, assigning the saved offer back to the caller
+changed padding after its slot number. A test that filled the unused
+offer with a fixed byte caught the change even on a busy queue.
+SDK [`444bdc4`](https://github.com/sophia-org/sophia-desktop-sdk-c/commit/444bdc45af4fbd9ed94d72c1a23adcf4f694594c)
+restores the header and offer with `memcpy`. All 87 C file tests passed
+with AddressSanitizer and UndefinedBehaviorSanitizer under GCC and
+Clang. The mapped-buffer
+test expects a child to die by SIGSEGV, so the sanitizer left that
+signal to the kernel. The three guests used the earlier SDK. Sophia
+now pins the signed fix.
 
 ## Inside edges, December 19
 

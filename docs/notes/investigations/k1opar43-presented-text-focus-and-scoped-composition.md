@@ -40,6 +40,17 @@ The tests use real socket pairs and the shared server, supplied
 admissions, simulated presentation and deterministic physical packets.
 They establish no installed focus, input method UI or injection grant.
 
+Both pairings now hold the last key through output loss. The new editor
+receives neither a duplicate press nor the old release. Its first fresh
+press produces one key record and one commit. A separate
+[Session test](../../../crates/sophia-session/tests/support/native_text.rs)
+leaves a composition request outstanding, then disconnects the method,
+replaces it, withdraws focus, removes the output or overflows the queue.
+The original request occupies one of 16 slots. A late reply cannot
+replace the terminal reason or reach the next editor. The
+[component checks](../../../tools/check_native_components.sh) repeat
+both tests on fresh connections.
+
 The [owner tests](../../../crates/sophia-9p-authority/tests/support/text.rs)
 cover stale revisions, replay, UTF-8 boundaries, pressure and a revoked
 partial send. The [Session controls](../../../crates/sophia-session/tests/support/native_text.rs)

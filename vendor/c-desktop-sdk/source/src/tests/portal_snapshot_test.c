@@ -24,8 +24,8 @@ static void open_file(struct sophia_ps_fetch *s, uint32_t iounit) {
   assert(!reply(s, 13, NULL, iounit, 1));
 }
 int main(void) {
-  const char *records[] = {"sophia-portal-client version=1 epoch=1 "
-                           "request=unavailable fd_transfer=none\n",
+  const char *records[] = {("sophia-portal-client version=1 epoch=1 "
+                            "request=unavailable fd_transfer=none\n"),
                            "\1", "request=unavailable transfer=ready\n"};
   const unsigned char idle[32] = {1};
   const size_t lengths[] = {strlen(records[0]), 32, strlen(records[2])};

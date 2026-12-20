@@ -111,7 +111,9 @@ static void frame_image_session(void)
         struct sophia_ss_ring_image m = frame_image(&r);
         uint64_t ticket = 0, offer = 0;
         int fd = frame_image_ready(&t, &f, &r);
-        before = r;
+        /* An absent offer still has caller-owned bytes, including padding. */
+        memset(&r.value.frame.commit.image, 0x5a, sizeof r.value.frame.commit.image);
+        memcpy(&before, &r, sizeof r);
         memset(sophia_ss_image_ring_pixels(&t.img, 0), 7, 8);
         if (test == 0) {
             struct sophia_ss_reservation reserved;
@@ -235,11 +237,12 @@ static void frame_image_worker(void)
     struct image_rig t;
     struct ring_worker w;
     struct sophia_ss_frame_stream f = {0};
-    struct sophia_sf_record r = image_frame_record(), before = r;
+    struct sophia_sf_record r = image_frame_record(), before;
     struct sophia_ss_ring_image m = frame_image(&r);
     struct sophia_ss_reservation held;
     uint64_t ticket = 0, offer = 0;
     int fd = frame_image_ready(&t, &f, &r);
+    memcpy(&before, &r, sizeof r);
     m.width = m.height = 16;
     ring_worker_start(&w, &t);
     ring_steps(&t, 8); /* The owner drives while the worker holds the payload. */

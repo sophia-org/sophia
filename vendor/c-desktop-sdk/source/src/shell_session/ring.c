@@ -558,16 +558,17 @@ int sophia_ss_frame_submit_ring(struct sophia_ss_image *img, struct sophia_ss_fr
     if (record->value.frame.commit.has_image) return SOPHIA_9P_ARGUMENT;
     status = prepare_offer(img, slot, m, &o, encoded_offer);
     if (status) return status == SOPHIA_IPR_AGAIN || status == SOPHIA_IPR_BUSY ? SOPHIA_9P_BUSY : SOPHIA_9P_ARGUMENT;
-    saved_header = record->header;
-    saved_image = record->value.frame.commit.image;
+    /* Struct assignment may discard the caller's padding bytes. */
+    memcpy(&saved_header, &record->header, sizeof saved_header);
+    memcpy(&saved_image, &record->value.frame.commit.image, sizeof saved_image);
     record->header.epoch = session->files.epoch;
     record->header.submission = 1;
     record->header.sequence = 0;
     record->value.frame.commit.image = o;
     record->value.frame.commit.has_image = 1;
     status = sophia_sf_encode_revision(bytes, sizeof bytes, SOPHIA_SFT_REVISION, record, &n);
-    record->header = saved_header;
-    record->value.frame.commit.image = saved_image;
+    memcpy(&record->header, &saved_header, sizeof saved_header);
+    memcpy(&record->value.frame.commit.image, &saved_image, sizeof saved_image);
     record->value.frame.commit.has_image = 0;
     if (status || !session->files.have_limits || n > session->files.limits.max_candidate_bytes)
         return SOPHIA_9P_ARGUMENT;

@@ -49,10 +49,8 @@ fn native_text_c_and_rust_exchange_roles_across_real_files() {
             .spawn()
             .unwrap();
         let mut client = start(&mut seat, &scene, rust, role, TEXT | METHOD, 0);
-        for key in [18, 20] {
-            for down in [true, false] {
-                stroke(&mut seat, &scene, 1, key, down, Physical, false);
-            }
+        for (key, down) in [(18, true), (18, false), (20, true)] {
+            stroke(&mut seat, &scene, 1, key, down, Physical, false);
         }
         let before = Selection {
             cursor: 5,
@@ -124,6 +122,7 @@ fn native_text_c_and_rust_exchange_roles_across_real_files() {
             child.try_wait().unwrap()
         });
         assert!(status.success());
+        check_fresh_editor(&mut seat, &presenter.view(), end.id.lease, 20);
     }
     std::fs::remove_file(&peer).unwrap();
     std::fs::remove_dir(peer.parent().unwrap()).unwrap();

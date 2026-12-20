@@ -1,23 +1,16 @@
-tree 988ba2c3ba5f051a9e0b4641c3bf961a33527890
-parent 71b16d40dbdd0a30d385edeea9027d44c6161bc9
-author Mason Green <mason@greenm01.net> 1797711733 -0500
-committer Mason Green <mason@greenm01.net> 1797711733 -0500
+tree 1fecfe4e61249587cf7588a6623e5c1872b7560d
+parent be4c6d4a084d11f74b1d1fd86a5be59a537069cf
+author Mason Green <mason@greenm01.net> 1797740087 -0500
+committer Mason Green <mason@greenm01.net> 1797740087 -0500
 gpgsig -----BEGIN PGP SIGNATURE-----
  
- iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaybndRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGJxDAD/V8snZvU5aDW7D+7Gg4B+
- TIiCCRRQXpCOBEyZn9nJCTkBAOSkwbX/Sc8xV6OnNqef2UN7AFERC6orC/Iv8BUS
- 6TwO
- =9pjj
+ iJEEABYIADkWIQR+I2QUnoHdebKT6m9XGEu2KoAAYgUCaydWNxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQVxhLtiqAAGIZKwD+NcF6sKb9gHP+5uZjEYTi
+ 9+sCm8OwlywrZbvLjQ3cvEYA/Rw5tgsYJEIIBgA2jqfasU1GMyEeZ+62u2pLylYX
+ 79kK
+ =KjpK
  -----END PGP SIGNATURE-----
 
-Order joined notification peers through optional report files (t363)
+Restore the caller's exact frame record after ring submission (t107)
 
-notification_peer gains an optional SOPHIA_TEST_REPORTS directory for a
-paired host run. The presenter creates an empty ready file after its
-open succeeds and waits for published before its first poll. On its first
-valid generation 2 display it renames target into place with the index 2
-target ID, its grant and generation 2 as little-endian u64 words. The
-sender waits for ready before publishing and creates published after
-the generation 2 Rwrite. Both waits use the existing overall deadline.
-Without the variable the peer behaves as before. Test peer only.
+Use byte copies to preserve header and image padding on both busy and accepted submissions. Fill the unused image with a sentinel to catch changes. Disambiguate the intentional string join in the portal snapshot test for strict Clang builds.

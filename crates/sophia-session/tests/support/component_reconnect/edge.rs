@@ -269,6 +269,48 @@ fn edge_actions_release_their_own_credit_without_an_indicator_effect() {
 }
 
 #[test]
+fn replacing_a_stalled_edge_preserves_launcher_focus_and_panel_progress() {
+    let mut h = Harness::inventory(4, None);
+    let (bar, mut panel, pixels) = h.connect(0);
+    let (dock, dock_peer) = wire::connect(&mut h.owner, 2);
+    h.candidate(bar, &mut panel, 1);
+    h.backend.simulate_submit(output().id);
+    h.complete(bar, &mut panel, 1);
+    let (old, mut peer, target) = present(&mut h, 0);
+    let held = h
+        .owner
+        .with_service(old, |_, t| {
+            t.lease_content_resource(old.grant, RESOURCE).unwrap()
+        })
+        .unwrap();
+    // Leave an action unanswered while the launcher acquires focus.
+    h.issue_published(old, &mut peer);
+    let (menu, launcher, focus) = coordination::present_launcher(&mut h, &[output()]);
+    drop(peer);
+    h.service_until_revoked(old);
+    assert_eq!(issue(&mut h, &target), None);
+    h.candidate(bar, &mut panel, 2);
+    h.backend.simulate_submit(output().id);
+    h.complete(bar, &mut panel, 2);
+    let (new, replacement, _) = present(&mut h, 4);
+    assert_ne!(new.grant, old.grant);
+    assert_eq!(issue(&mut h, &target), None);
+    assert_eq!(
+        h.owner.phase(dock).unwrap(),
+        ComponentConnectionPhase::Connected
+    );
+    h.owner
+        .with_service(menu, |_, t| {
+            assert_eq!(t.native_launcher_focus(), Some(focus));
+        })
+        .unwrap();
+    drop((pixels, panel, dock_peer, launcher, replacement));
+    assert_eq!(coordination::retire(&mut h).memory.backing, 4);
+    drop(held);
+    assert!(h.owner.collect().quiescent());
+}
+
+#[test]
 fn edge_replacement_has_no_use_for_a_predecessors_target() {
     let mut h = Harness::inventory(4, None);
     let provider = crate::namespace_launch::issuer::PortalProvider::policy("inspect".into());

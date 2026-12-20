@@ -58,7 +58,7 @@ fn launcher_frame(grant: ContentGrant) -> ShellFileNativeCandidate {
     }
 }
 
-fn present_launcher(
+pub(super) fn present_launcher(
     h: &mut Harness,
     heads: &[HeadlessOutput],
 ) -> (
