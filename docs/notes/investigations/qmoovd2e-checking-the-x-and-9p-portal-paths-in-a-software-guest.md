@@ -9,12 +9,42 @@ tags: [investigation, portals, session, x11]
 
 ## Current resumption
 
-The [combined guest](#clipboard-and-drop-in-one-login-december-20)
-ran clipboard and drag through the same two X clients. The
-[attended checks](#attended-checks-before-daily-use) remain open.
+The [installed run](#clipboard-on-tty4-december-20) passed both clipboard
+checks. Repeat the drag with the corrected clients. The remaining
+[attended checks](#attended-checks-before-daily-use) are open.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The policy and notification
 checks each need an independent provider on a presented edge.
+
+## Clipboard on tty4, December 20
+
+On crunch, session `20261220T183237Z` used the installed release
+`niltempus-22323d2dc94f5acfaffd` on Linux 6.18.68_1. The shared source
+and confined recipient repeated the [clipboard checks](../plans/queue-16-portals-and-confined-applications.md#t359)
+from the [combined guest](#clipboard-and-drop-in-one-login-december-20).
+For both CLIPBOARD and PRIMARY the second data type matched at 1 MiB.
+The owner refused a repeat conversion. Sending one byte over the limit
+left the recipient’s old value intact.
+
+The source aborted on its first button press before sending XdndEnter.
+It asserted that every press was a left press without the SendEvent bit.
+The record lacks both fields. A right click reproduced the assertion
+in a guest. Session still returned zero on tty4. It drained in 74 ms,
+reported no X protocol errors and restored the terminal and keyboard.
+The lock and WM diagnostics below appeared after bounded completion.
+
+The corrected clients ignore unrelated buttons. Two guests ran the
+exact replacement clients, one with extra clicks and wheel events.
+Both cancelled the first drag and copied the second. Replay checked
+ten screen captures per guest and rejected 14 altered logs per guest.
+It requires a separate output crossing for each physical drag. Start
+on the right monitor because blue extends onto the left monitor.
+
+The signed record in `~/.local/state/t331/t046-retry-zGyhIpnK/` pins
+the original tty4 logs by hash. Run `python3 -IB first.py` and
+`python3 -IB seat/verify.py --guests` there after checking the manifest.
+Use `~/t046-retry` from tty4 with the desktop logged out. Record the
+visible colors separately.
 
 ## Clipboard and drop in one login, December 20
 
@@ -51,9 +81,8 @@ or accelerated rendering result.
 
 The signed record on crunch is `~/.local/state/t331/t046-review-ceVdG0sG/`.
 After checking its manifest, run `python3 -IB verify.py` and
-`python3 -IB seat/verify.py --guests`. The separate `seat/start` needs
-the active local tty4 with the desktop logged out and both cables
-connected. Record the visible outcome separately from the client logs.
+`python3 -IB seat/verify.py --guests`. The original `seat/start` has
+already run.
 
 ## What ran
 
@@ -242,5 +271,4 @@ It had no issuer to provision either portal grant.
 | [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction. Allow one paste, deny the next and lock during a pending request. Verify that unrelated work continues. |
 | [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
 | [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
-| [Clipboard](../plans/queue-16-portals-and-confined-applications.md#t359) | Check both selections with a second type, a transfer over the negotiated limit and preservation of the previous value on failure. |
 | [Drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md) | Trace the same physical gesture across the input boundary. Check the accepted copy, a cancelled drop and refusal of move and link. |
