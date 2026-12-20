@@ -26,8 +26,39 @@ keep an application active and interrupt the dock and edge separately.
 The [December 20 repeat](#placement-and-input-december-20) checks the
 [t106 software exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 on the [accepted lifecycle candidate](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md).
-The [conformance audit](#conformance-audit-december-20) covers
+The [edge review](#edge-admission-december-20) confirms admission and
+replacement with the same four roles. The [conformance audit](#conformance-audit-december-20) covers
 progress during both crashes and the remaining service measurements.
+
+## Edge admission, December 20
+
+The [t109 trial](../../sophia-shell-files.md#edge-provider-trial-t109)
+met its software exit at `330941e9d`. The host ran 64 selected tests
+with all features and repeated the exact edge offer test with default
+features. Both protected SDK clients negotiated fresh grants after
+replacement. The pinned C SDK at `444bdc45` passed its edge profile test.
+Rust `3e6eb9e1` passed 175 client tests across four suites.
+
+* [Configuration](../../../crates/sophia-config/tests/shell_components.rs)
+  refused a second provider, conflicting reservations and direct GPU
+  access. The [ring budget test](../../../crates/sophia-session/tests/support/component_ring_budget.rs)
+  kept the frame bar and edge within 64 MiB. A retained ring blocked
+  replacement until release.
+* The [four peers](../../../crates/sophia-session/tests/support/component_reconnect/edge.rs)
+  refused foreign resource use and stale targets. The bar progressed
+  at the edge action limit. Losing one output preserved the other
+  allocation. Replacing a stalled edge preserved launcher focus.
+* Admission and work-area models explored 167,912 and 12,278 distinct
+  states respectively. Five controls caught conflicting reservations,
+  early release, lost dismissal, stale focus and focus given to the edge.
+
+The [three guest runs](#placement-and-input-december-20) used the same
+sources and SDKs. Replaying the signed evidence reproduced the results.
+During the edge stall the two outputs received three and four panel
+receipts respectively. Each received another before replacement.
+These counts establish progress only. They do not measure latency,
+qualify an installed provider or grant trusted prompt authority.
+See `~/.local/state/t331/t109-close-GVUlbiqk/` on crunch.
 
 ## Placement and input, December 20
 
