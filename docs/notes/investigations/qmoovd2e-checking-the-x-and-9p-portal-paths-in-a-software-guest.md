@@ -10,13 +10,13 @@ tags: [investigation, portals, session, x11]
 ## Current resumption
 
 The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
-checks, drag cancellation and a copy between monitors. The remaining
-[attended checks](#attended-checks-before-daily-use) cover permission
-prompts, notifications and file and URI handoff. Only the visible
-outcome needs confirmation for the [permission prompt](#clipboard-prompt-on-tty4-december-20).
+checks, drag cancellation and a copy between monitors. The
+[permission prompt](#clipboard-prompt-on-tty4-december-20) passed its
+attended check. The remaining [workflows](#attended-checks-before-daily-use)
+are notifications and file and URI handoff.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
-Its ordinary profile has a bar and launcher. The policy and notification
-checks each need an independent provider on a presented edge.
+Its ordinary profile has a bar and launcher. The notification check
+needs an independent provider on a presented edge.
 
 ## Clipboard prompt on tty4, December 20
 
@@ -40,8 +40,9 @@ recovered its terminal and keyboard settings.
 
 Verify the signed manifest in `~/.local/state/t331/t046-prompt-seat-uo1g6Ogn/`
 and run `bash replay` there. It checks the original record by hash and
-rejects 15 altered logs. Confirm the visible direction, launcher and
-lock coverage separately.
+rejects 15 altered logs. Mason confirmed that the prompt showed
+Namespace 2 → Namespace 3, the launcher opened and closed while the
+question waited, and both monitors went black on lock.
 
 ## Clipboard prompt rehearsal, December 20
 
@@ -357,6 +358,5 @@ It had no issuer to provision either portal grant.
 
 | Workflow | Evidence still needed |
 | --- | --- |
-| [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction, launcher opening and dismissal, and both screens going black at lock in the [tty4 run](#clipboard-prompt-on-tty4-december-20). |
 | [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
 | [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |

@@ -13,8 +13,9 @@ The [policy file](../../portal-policy-files.md) can hold one clipboard
 conversion for a separate decision. The [edge admission review](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-admission-december-20)
 and [four software boots](#waiting-for-a-decision-december-20) meet the
 [t360 software exit](../plans/queue-16-portals-and-confined-applications.md#t360).
-The [installed checks](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-still require a visible prompt, human decisions and a lock during a request.
+The [attended tty4 check](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#clipboard-prompt-on-tty4-december-20)
+verified the displayed direction, one approval, one denial and cancellation
+on lock with the installed release and private test clients.
 
 ## Waiting for a decision, December 20
 

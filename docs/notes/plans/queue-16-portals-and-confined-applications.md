@@ -32,7 +32,7 @@ verified both selections, cancellation and a copy between monitors on
 the installed release. The operator confirmed the visible sequence
 for cancellation and copy.
 The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-for prompts, notifications and handoff remain open.
+for notifications and file and URI handoff remain open.
 
 On October 14, after t319 acceptance, niltempus explicitly included the
 remaining portal paths in the core architecture to finish before Engine
@@ -328,8 +328,9 @@ owner. While one decision waited, an unrelated pair and the presented
 edge made progress. The edge completion was simulated. The
 [December 20 guests](../investigations/zpi87t8y-one-provider-decision-releases-one-portal-request.md#waiting-for-a-decision-december-20)
 also exercised input and rendering during the wait and rejected approval
-after edge replacement. Keep the [installed prompt check](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-with the integrated t046 workflow.
+after edge replacement. The [installed prompt check](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#clipboard-prompt-on-tty4-december-20)
+passed with operator confirmation of the direction, launcher response
+and lock coverage on both monitors.
 
 ### t361
 
