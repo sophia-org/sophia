@@ -319,8 +319,11 @@ responsive. Keep credential entry separate.
 The [independent policy providers](../investigations/zpi87t8y-one-provider-decision-releases-one-portal-request.md)
 exercised both decisions and disconnect through the issuer and portal
 owner. While one decision waited, an unrelated pair and the presented
-edge made progress. The edge completion was simulated. Keep the
-installed check with t109.
+edge made progress. The edge completion was simulated. The
+[December 20 guests](../investigations/zpi87t8y-one-provider-decision-releases-one-portal-request.md#waiting-for-a-decision-december-20)
+also exercised input and rendering during the wait and rejected approval
+after edge replacement. Keep the [installed prompt check](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+with the integrated t046 workflow.
 
 ### t361
 

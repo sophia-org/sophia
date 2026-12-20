@@ -2,7 +2,7 @@
 id: zpi87t8y
 date: 2026-12-19
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, portals, native-components]
 ---
 # One provider decision releases one portal request
@@ -10,11 +10,47 @@ tags: [investigation, portals, native-components]
 ## Current resumption
 
 The [policy file](../../portal-policy-files.md) can hold one clipboard
-conversion for a separate decision. The [Session test](../../../crates/sophia-session/tests/support/policy_provider.rs)
-exercises an independent grant with each SDK. The [X11 check](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_files.rs)
-exercises both selections with a supplied provider. Neither check
-displays a real prompt. The [t360 exit](../plans/queue-16-portals-and-confined-applications.md#t360)
-still depends on the edge role. Keep installed acceptance separate.
+conversion for a separate decision. The [edge admission review](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-admission-december-20)
+and [four software boots](#waiting-for-a-decision-december-20) meet the
+[t360 software exit](../plans/queue-16-portals-and-confined-applications.md#t360).
+The [installed checks](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
+still require a visible prompt, human decisions and a lock during a request.
+
+## Waiting for a decision, December 20
+
+Four two-output QEMU boots used the all-feature release build of
+Sophia `fcd0d6623`, C SDK `444bdc45` and Rust SDK `3e6eb9e1`. The
+independent provider checked the owner's clipboard direction from
+namespace 2 to 3. It held the first question for 3.5 seconds. During
+each wait, virtual keyboard input opened the launcher, changed its
+contents and dismissed it. The desktop below the bar returned to its
+original pixels. Both panels continued updating. All 36 presentations
+during the four waits matched guest kernel completions.
+
+* In two boots the provider allowed one paste, denied the second,
+  allowed the third and disconnected during the fourth. Only the two
+  approvals reached the source. The other three attempts, including
+  one after disconnect, preserved the recipient's original property.
+* In two more boots the edge exited while the first question waited.
+  The owner denied the transfer. The replacement presented under a
+  fresh grant before the original provider answered. Its late approval
+  returned `ESTALE`. A second paste also failed and the source received
+  no requests.
+
+All four sessions cleaned up. The launcher reported `stale=1` at
+shutdown after the paste checks. Replay rejected changed direction,
+missing kernel timestamps, an unexpected delivery and a missing denial
+or stale response in each boot. The provider supplied decisions.
+The screenshots check launcher responsiveness only.
+
+The [Session check](../../../crates/sophia-session/tests/support/policy_provider.rs)
+passed three times with each protected SDK peer. An unrelated transfer
+finished while the Rust peer held a decision. Three owner tests,
+19 [X11 clipboard tests](../../../crates/sophia-x-authority/tests/x11_wire/clipboard_files.rs),
+five Rust policy tests and the C policy suite passed. The model again
+visited 590 states and rejected all four controls. On crunch, check the
+signed manifest in `~/.local/state/t331/t360-review-gcnqgDaR/` and run
+`python3 -IB verify.py` there.
 
 ## Owner and provider
 
