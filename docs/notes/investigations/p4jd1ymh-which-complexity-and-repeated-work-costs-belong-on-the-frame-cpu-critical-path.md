@@ -9,7 +9,7 @@ tags: [investigation, performance, shell, custody]
 
 ## Question
 
-Mason asked for quadratic loops and other optimization footguns during W2
+niltempus asked for quadratic loops and other optimization footguns during W2
 qualification. This is a bounded read-only source review, not a repository-wide
 complexity audit. Keep W2's frozen experiment isolated from any new candidate.
 
@@ -123,7 +123,7 @@ the diagnostic Settle timer surrounds every reconcile call, so its inclusive
 
 ## Collection candidate: device-free correctness gate closed
 
-Mason's subsequent "proceed on critical path" authorized the narrow candidate.
+niltempus's subsequent "proceed on critical path" authorized the narrow candidate.
 Signed local commit `75ff298ab46058f78b2ff0fc1454010116f537c5` on
 `cpu/collect-idle` in `~/dev/sophia-cpu-collect-idle` has exact base
 `d9116ff0905fab5c8bc01a71228ecc9e1a7a0a6d`. Four production lines add the guard

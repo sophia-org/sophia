@@ -75,7 +75,7 @@ settings without an emergency exit.
 
 Verify the signed manifest in `~/.local/state/t331/t046-notify-seat-IxT8CQTS/`
 and run `bash replay` there. It checks the original record by hash
-and rejects 16 altered logs. Mason confirmed that `Namespace 5` appeared
+and rejects 16 altered logs. niltempus confirmed that `Namespace 5` appeared
 distinct from the literal `<System>` sender text. This completes the
 attended notification check for the four fixed displays.
 
@@ -135,7 +135,7 @@ recovered its terminal and keyboard settings.
 
 Verify the signed manifest in `~/.local/state/t331/t046-prompt-seat-uo1g6Ogn/`
 and run `bash replay` there. It checks the original record by hash and
-rejects 15 altered logs. Mason confirmed that the prompt showed
+rejects 15 altered logs. niltempus confirmed that the prompt showed
 Namespace 2 → Namespace 3, the launcher opened and closed while the
 question waited, and both monitors went black on lock.
 
@@ -197,7 +197,7 @@ gestures. It rejected 40 altered records. The signed evidence in
 and retry package by hash. Check the manifest and run `python3 -IB verify.py`
 there.
 
-Mason confirmed that the target changed from green to amber, back to
+niltempus confirmed that the target changed from green to amber, back to
 green after cancellation, then to amber and finally purple on copy.
 This completes the attended [drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md)
 check with the two test clients.

@@ -25,7 +25,7 @@ BGRA output are hypotheses to select from that evidence, not qualified changes.
 The default-off copy reference remains available; no further repeat of the
 completed direct-fill comparison is scheduled.
 
-Mason's clarification is two native pixel movers: CPU shared-memory pixels and
+niltempus's clarification is two native pixel movers: CPU shared-memory pixels and
 GPU buffers. The application chooses, with user preference where supported;
 Sophia still enforces permissions and negotiated capabilities. Direct fill is
 the intended default **within the selected pure-CPU path**, after qualification.
@@ -333,7 +333,7 @@ its manifest is
 
 ### Completed native reference qualification
 
-Mason ran the package once. Both arms completed and passed their sealed
+niltempus ran the package once. Both arms completed and passed their sealed
 postflights: each produced 100 rendered Lom presentations and one dock
 presentation, with 71 stable process-binding checks. The exact diagnostic
 startup line selects each arm; both used the same pinned runtime. The bar had

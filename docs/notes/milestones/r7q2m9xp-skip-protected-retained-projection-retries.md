@@ -9,7 +9,7 @@ tags: [milestone, rendering, performance]
 
 ## Result or change
 
-Mason approved integrating `a26dd0a4b`, based on adopted `8d694554c`, after
+niltempus approved integrating `a26dd0a4b`, based on adopted `8d694554c`, after
 retained-layer saving and changing-strip nonregression qualification.
 The periodic native service pass now avoids rebuilding retained frames when
 every logical output owns a protected retirement: admission would suppress

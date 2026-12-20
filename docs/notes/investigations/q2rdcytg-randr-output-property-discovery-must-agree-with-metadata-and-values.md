@@ -113,12 +113,12 @@ integration `bb70f1e`. The owner reported successful graphical client startup.
 That run did not establish whether the earlier RANDR workaround was disabled.
 The candidate's complete checksum manifest verified before installation.
 
-On 2026-12-20 Mason ran the check in a graphical terminal on crunch with
+On 2026-12-20 niltempus ran the check in a graphical terminal on crunch with
 `niltempus-22323d2dc94f5acfaffd` at Sophia `a525ffa1f` and integration
 `7feaa0f5e`. The running executable matched the installed release. With
 `SDL_VIDEODRIVER=x11` and `SDL_VIDEO_X11_XRANDR=1`, `ffplay` initialized
 OpenGL, created a 640×360 BGR888 texture and reached 4.90 seconds of the
-five-second pattern. Mason saw moving bars in a horizontal strip. This
+five-second pattern. niltempus saw moving bars in a horizontal strip. This
 satisfies t325 for graphical startup and rendering with RANDR enabled.
 
 The separate `xrandr --current --prop` query reported two connected outputs

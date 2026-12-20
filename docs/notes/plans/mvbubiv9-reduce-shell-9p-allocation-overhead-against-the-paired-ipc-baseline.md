@@ -72,10 +72,10 @@ authority checks. There is no established Session CPU floor or aggregate savings
 estimate. Existing contracts and the completed t331 exit remain unchanged.
 
 W2's device-free lifecycle proof is closed at signed local `7cc36ebde` and its
-policy design corrections at `951ec54df`. Mason subsequently directed execution
+policy design corrections at `951ec54df`. niltempus subsequently directed execution
 of the follow-up plan: t344 puts W2 wiring, S1 proof/wiring, single-submit peer
 qualification, cost attribution and the frame-stream design on the immediate
-parallel path. Native launches remain serial and Mason-owned; no candidate is
+parallel path. Native launches remain serial and niltempus-owned; no candidate is
 promoted by that authorization. Release-overlap completed all four arms with
 combined bounds [-55, +25] µs/frame and no promotion.
 

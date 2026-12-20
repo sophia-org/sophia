@@ -9,7 +9,7 @@ tags: [investigation, performance, benchmark, shell]
 
 ## Question and decision
 
-Mason requested apples-to-apples benchmarks so that Sophia optimization is guided
+niltempus requested apples-to-apples benchmarks so that Sophia optimization is guided
 by comparable work. Put the CPU-produced comparison first on the immediate
 critical path, GPU-path qualification second, and further native optimization
 experiments after those gates. W3 and single-submit decisions may continue as
@@ -99,7 +99,7 @@ must not be inferred from CPU render/readback spans.
 Use fresh packages and retain all attempts, failures and arms. Before sealing,
 freeze exact signed source/build/artifact identities, producer receipts, workload,
 run order, accounting scope, anchors and refusal rules. Root reviews/seals;
-Mason launches native attempts serially through SSH/PAM/VT. Pause builds during
+niltempus launches native attempts serially through SSH/PAM/VT. Pause builds during
 captures. This documentation change authorizes no native launch.
 
 Report client, server and combined CPU with the same bound-process scope; retain
@@ -212,8 +212,8 @@ in place; launch check-only does not replay that fixture.
 02 is sealed with 110 files and 196 external pins. Manifest SHA256:
 `d17d5ef1997ea9663cf66ecda5b0b737bc5f2e02c3d9ced9be89ef21dd88808a`.
 All six user-level SSH/idle-VT checks and both schema4 descriptor checks pass.
-The sudo wrapper could not authenticate without Mason's terminal; no attempt
-was started. Run from Mason's terminal:
+The sudo wrapper could not authenticate without niltempus's terminal; no attempt
+was started. Run from niltempus's terminal:
 
 ```sh
 bash ~/.local/state/t331/desktop-matched-cpu-02/run.sh --check-only

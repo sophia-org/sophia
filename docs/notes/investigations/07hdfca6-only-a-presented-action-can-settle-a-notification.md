@@ -15,7 +15,7 @@ exercised independent grants under a presented edge. A separate
 choices. Two [guest rehearsals](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notification-rehearsal-december-20)
 then exercised clicks on fixed labels and revocation at lock.
 The [tty4 trial](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notifications-on-tty4-december-20)
-repeated the sequence on two physical displays. Mason confirmed that
+repeated the sequence on two physical displays. niltempus confirmed that
 the namespace appeared distinct from the sender's text.
 
 ## Expiry and provider replacement, December 20

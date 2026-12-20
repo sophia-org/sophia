@@ -57,7 +57,7 @@ implementation. URL syntax grants no authority and has no measured CPU benefit.
 
 ### First implementation profile
 
-Mason selected the bounded fast path: one logical output and one outstanding
+niltempus selected the bounded fast path: one logical output and one outstanding
 frame per stream, zero or one new CPU image plus retained layers in a complete
 scene, at most one predecessor-retirement intent, and the existing two-slot ring.
 Multi-region updates requiring several new images, GPU images and other
@@ -185,7 +185,7 @@ buffering latency. Qualify retained multilayer content separately.
 
 ## Rust implementation and optimization criteria
 
-Mason requested deliberate use of Rust's performance facilities on 2026-11-04.
+niltempus requested deliberate use of Rust's performance facilities on 2026-11-04.
 Apply them to the actual frame path from the first implementation, while retaining
 the measured, bounded design:
 

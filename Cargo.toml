@@ -63,7 +63,7 @@ resolver = "3"
 exclude = ["vendor/rust-desktop-sdk/source"]
 
 [workspace.package]
-authors = ["Mason Austin Green"]
+authors = ["niltempus"]
 edition = "2024"
 license = "BSD-3-Clause"
 version = "0.1.0"

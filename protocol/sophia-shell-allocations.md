@@ -1,6 +1,6 @@
 # Shell extension allocations
 
-Authoritative identifier decision, 2026-10-29, following Mason's approval to
+Authoritative identifier decision, 2026-10-29, following niltempus's approval to
 resolve W2 allocation. This ledger assigns identifiers; it does not declare a
 codec, SDK, host policy or release integrated. Existing measured binaries and
 vendored snapshots retain their historical contracts and evidence.

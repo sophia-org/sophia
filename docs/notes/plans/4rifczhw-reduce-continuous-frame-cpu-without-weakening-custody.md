@@ -10,7 +10,7 @@ tags: [plan, shell, performance, custody]
 
 Reduce Sophia's CPU per completed frame for the changing 1920×24 owned-ring
 panel without weakening immutable acceptance, admission, authority freshness,
-revocation or release-after-last-lease. Mason requested this plan on October 28,
+revocation or release-after-last-lease. niltempus requested this plan on October 28,
 2026, after the matched desktop comparison and the architectural review with
 Muse and Claude.
 
@@ -6664,7 +6664,7 @@ lane. These accounting bounds and their workload limits are recorded in the
 [FrameCommit architecture](../../native-frame-transactions.md). This is a historical
 design checkpoint; the November 8 resumption above owns the next investigation.
 
-Mason authorized protocol redesign and TLA+ modeling first. The
+niltempus authorized protocol redesign and TLA+ modeling first. The
 [proposed decision](../decisions/dwm37bn6-submit-native-frames-as-bounded-transactions-over-the-existing-shell-transport.md)
 keeps 9P control and owned-ring pixels, while combining capture/admission intent
 into a bounded transaction. Its finite model passes; no runtime protocol changed
@@ -6702,7 +6702,7 @@ reserves the discrete GPU for Mini's optimizer worker. Parallel device-free
 Sophia work can proceed; integrated-GPU measurements need their own qualified
 package and do not replace the existing discrete-GPU baseline.
 
-This status supersedes the CPU-first sequencing below. Mason accepted the
+This status supersedes the CPU-first sequencing below. niltempus accepted the
 bounded retained-region implementation with its h24 limit. Lom master
 `8c225acecd21bdbee85c20cd43b0873c44b66aa2` now includes the owner, full-frame
 fallback, fixture sequence and matched cadence driver. The
@@ -6741,7 +6741,7 @@ the independent receipt is
 Next, finish the [GPU qualification contract](../investigations/nb3mgbwc-what-must-match-before-comparing-gpu-buffers-across-sophia-niri-and-xlibre.md):
 device-free import/refusal/lifetime controls, fresh signed releases and link
 receipts, then a sealed untimed consumer-pixel qualification across Sophia,
-niri and XLibre. The attended display run is Mason's next boundary. Only a
+niri and XLibre. The attended display run is niltempus's next boundary. Only a
 passed saved-data audit permits the matched GPU timing package. A current
 CPU-versus-Wayland claim also needs a refreshed matched CPU baseline; neither
 CPU result above substitutes for it. All historical sources, releases and
@@ -6809,7 +6809,7 @@ sealed evidence remain immutable.
 
 Historical heading retained for links; use [current resumption](#current-resumption-november-8).
 
-Mason restored CPU redraw cost to the near-term critical path after the
+niltempus restored CPU redraw cost to the near-term critical path after the
 direct-fill closeout. This order supersedes the historical GPU-first ordering
 below. Direct fill is landed and qualified within explicit CPU mode; it does
 not finish CPU rendering optimization. The fixed h512 reverse-order repeat
@@ -6918,7 +6918,7 @@ written-only, and the collect lane stays closed inconclusive.
 
 ## Owner approval and W2 allocation, October 29
 
-Mason approved the next sequence: retain the matched CPU reference; complete
+niltempus approved the next sequence: retain the matched CPU reference; complete
 GPU-buffer compatibility mapping; implement and qualify the smallest matched
 GPU path; run its separate comparison; use both references to select attributable
 optimizations; resolve the canonical W3 standing-credit design gaps before a
@@ -6926,7 +6926,7 @@ prototype. These are successive gates, not permission to bypass producer parity,
 correctness, package sealing or attended native execution. Do not bundle W2,
 single-submit or other optimizations into the producer comparison.
 
-Mason also requested resolution of W2's protocol allocation. Root assigned it
+niltempus also requested resolution of W2's protocol allocation. Root assigned it
 **shell r12 / bit 17**, while adopting and preserving **draw r11 / bit 16** from
 t341's unmerged contract. The authoritative
 [shell extension allocation ledger](../../../protocol/sophia-shell-allocations.md)
@@ -7083,7 +7083,7 @@ startup/source evidence, not a native mode or capture qualification. Receipts:
 `~/.local/state/matched-gpu-sophia-environment-01/` (58 entries, manifest
 `e29fa433ffb648348b9c9115ed6a39e837c96af66077e68c9d9be0f69972de37`).
 
-**Immediate order, Mason's October 30 instruction:** CPU direct-fill
+**Immediate order, niltempus's October 30 instruction:** CPU direct-fill
 custody design/adoption before further GPU implementation. Do not let the
 GPU qualification or direct-render follow-up displace or delay CPU work.
 Existing holds, sealed packages, W2 trees and evidence remain untouched.
@@ -7262,7 +7262,7 @@ reproduced and isolated to group-writable checkout KDL inputs, as recorded below
 That closes their cause, not a new candidate's full test gate. The three focused
 planner tests passed and their mutation failed.
 
-Mason said “Implement the plan” on October 28. The lanes below are now active
+niltempus said “Implement the plan” on October 28. The lanes below are now active
 in parallel, rather than waiting for W2's native result. Claude owns W2 wiring
 in its isolated host, peer and runner trees. Host wiring is signed at
 `88c1cda50`, peer counters and SDK repin at `b12b0a1c`; runner wiring and
@@ -7283,7 +7283,7 @@ Producer owns single-submit source/build receipts and a fresh unsealed ABBA;
 transport owns an opt-in baseline attribution diagnostic. Muse owns a written
 bounded frame-stream design, not a production protocol change. Coordinate
 through herdr; source notes and receipts are authoritative and mem0 is an index.
-No agent changes another lane's checkout or a frozen package. Mason launches
+No agent changes another lane's checkout or a frozen package. niltempus launches
 native attempts over SSH with sudo, one at a time; builds pause during captures.
 Local SDK/import pins and missing C parity are permitted only as explicitly
 recorded diagnostic exceptions, never as public protocol allocation or merge
@@ -7297,7 +7297,7 @@ Historical ordering retained for existing links; use [current resumption](#curre
 The October 30 CPU redraw priority above supersedes this ordering. The table
 retains prior dispositions; it does not reopen completed or regressed candidates.
 
-The task ledger is `todo.md` t344. Mason's October 29 priority is the
+The task ledger is `todo.md` t344. niltempus's October 29 priority is the
 [matched-producer benchmark](../investigations/iq4zf50w-how-do-we-compare-sophia-xlibre-and-niri-with-matched-pixel-producers.md):
 CPU-filled shared-memory comparison first, GPU-buffer qualification second,
 then further native optimization experiments. Written W3 and single-submit
@@ -7314,7 +7314,7 @@ reviews may continue; they do not bypass these measurement gates.
 | Cost attribution | Complete diagnostic | Two arms validated; use separate inclusive scopes and thread windows to rank investigations, never as additive savings. |
 | Empty owner work | Closed: inconclusive CPU, no promotion | [Collection guard and proofs](../investigations/p4jd1ymh-which-complexity-and-repeated-work-costs-belong-on-the-frame-cpu-critical-path.md) are signed at `75ff298ab` on a separate `d9116ff0` lane. Source review and runtime tests pass; diagnostic02 qualifies actual skip/scan movement. CPU ABBA combined [-35,+45] us/frame is inconclusive; no repeat or sub-resolution benefit claim. Settlement state, expiry caching and authority checks are unchanged. |
 | Frame stream / W3 | Written reconciliation complete; authority decisions pending | Signed `dbe426932` records the post-W2 trace and six contract gaps. Resolve them against canonical `tubnycgx`; implementation/live wiring stays held. Matched benchmarks precede further native experiments. |
-| Single-submit disposition | Codex / Mason, written review | Decide fork maintenance versus upstream API while matched benchmarks are qualified. Combined CPU remains inconclusive; no integration or promotion from the peer interval alone. |
+| Single-submit disposition | Codex / niltempus, written review | Decide fork maintenance versus upstream API while matched benchmarks are qualified. Combined CPU remains inconclusive; no integration or promotion from the peer interval alone. |
 | Integration gates | Codex / Claude, active read-only | Map minimal W2 C parity, public SDK pin and protocol allocation work, including the t341 boundary. No publication/source changes from this mapping; preserve frozen evidence and review the concrete proposal. |
 
 W2 off/on confirmation has completed; no further W2 measurement is scheduled.
@@ -7397,7 +7397,7 @@ Both read-only reviews and sealed check-only gates pass. Manifest SHA-256:
 (140files,37external pins). Root receipt `diagnostic-seal-review-02.json` in the
 same collect-idle evidence directory has SHA-256
 `cb080f6f2633363947797a7a0480de6728afbf2ad70d25738d116757514c65fd`.
-Mason completed02, both arms passed postflight and root saved-data audit, and
+niltempus completed02, both arms passed postflight and root saved-data audit, and
 mechanism qualification is closed. Across three interior observations per arm,
 baseline executed 46942 scans (45743 eligible); candidate skipped 45819 of
 47019 calls and executed 1200 scans. Candidate skip fraction is 97.45%.
@@ -7417,14 +7417,14 @@ gates passed without launching Session. Root receipt `cpu-seal-review-01.json`
 has SHA-256 `2179f7f8e88d2358708f8e2165712724419cd48035766fa76c551e2cc0e22849`.
 Original host `3897c98c` and guard-only host `682a781f` use the same feature recipe;
 peer `e730fef6` and runner `62df9c30` are fixed. No diagnostic host enters this ABBA.
-Mason launches with `bash ~/.local/state/t331/continuous-collect-idle-01/run.sh`.
+niltempus launches with `bash ~/.local/state/t331/continuous-collect-idle-01/run.sh`.
 Builds, tests and mutations are held through the native attempt and root audit.
 One ABBA remains the benefit/regression screen;
 if inconclusive, stop this lane and move to W3. A100ns/walk estimate is a prior,
 not a measurement: neither counter movement nor an unresolved CPU interval
 establishes a sub-resolution gain. No repeated tiny-gain hunt. Builds are serial
 and use separate cargo slots;
-no other optimization is bundled, and Mason alone launches native packages.
+no other optimization is bundled, and niltempus alone launches native packages.
 
 The CPU ABBA subsequently completed all four arms. Root independently checked
 raw tick brackets, native anchors and joins, executable/device/inode/argv and
@@ -7446,7 +7446,7 @@ owned-ring pixel upload. It does not exercise the experimental shell Draw protoc
 or direct DMA-BUF transport. Native-run hold is lifted after audit; frozen W2 and
 sealed packages stay untouched. Next work is written/source-trace only.
 
-Mason requested the next two decisions on the immediate critical path after
+niltempus requested the next two decisions on the immediate critical path after
 collect-idle qualification. First, W3's written reconciliation must use the
 existing [standing-credit design](../investigations/tubnycgx-can-a-bounded-frame-stream-cut-per-frame-control-exchanges-without-weakening-custody.md),
 trace post-W2 demand/permit dependencies, and retain bounded credits, expiry,
@@ -7647,7 +7647,7 @@ evidence differ. Manifest SHA-256 is
 (116 files, 534 pins). Root receipt
 `~/.local/state/t331/continuous-cpu-optimization-01/w2-effect/package03-seal-review.json`
 has SHA-256 `e8e37dc998438de1151d17cdf483d87ddbd92c8a3ca583915f54da288401f3aa`.
-Launch remains Mason's through `continuous-retire-on-present-03/run.sh`; the
+Launch remains niltempus's through `continuous-retire-on-present-03/run.sh`; the
 build/test/mutation hold lasts through the attempt and saved-data audit.
 
 ### W2 confirmation result, October 28
@@ -7902,7 +7902,7 @@ For each approved experiment:
 3. If new diagnostic instrumentation is needed, propose it separately on the
    pinned baseline. Diagnostic CPU is not silently compared with uninstrumented
    CPU. A counter should identify the mechanism, not count wrapper calls alone.
-4. Root reviews and seals a fresh no-overwrite package; Mason launches through
+4. Root reviews and seals a fresh no-overwrite package; niltempus launches through
    the existing SSH/PAM/VT handoff. Old attempts and failures stay intact.
 5. Use the same changing strip, two slots, 2120 frames and kernel completion
    anchors 120→2120 (2000 intervals), DP-1 at actual 119.88 Hz, VRR off. Preserve

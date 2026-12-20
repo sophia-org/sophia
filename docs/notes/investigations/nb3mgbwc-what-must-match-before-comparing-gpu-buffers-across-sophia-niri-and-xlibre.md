@@ -298,7 +298,7 @@ completed; its old worker remains disabled until device isolation is qualified.
 **October 31 sequencing:** Lom's bounded CPU dirty updates are merged at
 `8c225acecd21bdbee85c20cd43b0873c44b66aa2`, after the opaque pixel qualification
 and matched cadence audit. The h512 combined result is a reduction; h24 remains
-inconclusive. Mason accepted promotion with that limit. The
+inconclusive. niltempus accepted promotion with that limit. The
 [current plan](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md#october-31-bounded-cpu-dirty-updates-landed-gpu-qualification-resumes)
 now resumes this untimed GPU qualification before any matched GPU timing.
 A current CPU-versus-Wayland comparison still needs a refreshed matched CPU run.
@@ -1146,7 +1146,7 @@ this an entirely green full suite. Clippy and fmt pass. Receipts are under
 `9dff8f7a3204416eb4ae53ddedae3887a9b19bee44deceee09509a860a9a5917`, manifest SHA
 `e29fa433ffb648348b9c9115ed6a39e837c96af66077e68c9d9be0f69972de37`, 58 entries.
 
-Mason's new order is recorded in [the critical path](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md):
+niltempus's new order is recorded in [the critical path](../plans/4rifczhw-reduce-continuous-frame-cpu-without-weakening-custody.md):
 finish this in-progress source gate, then production Vello CPU/Sparse Strips
 slot custody and direct-fill adoption before further GPU work. Retain slice
 upload for already-owned pixels, one frame in flight and Session's acceptance

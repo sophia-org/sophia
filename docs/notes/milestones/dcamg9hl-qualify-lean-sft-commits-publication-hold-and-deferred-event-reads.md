@@ -9,7 +9,7 @@ tags: [milestone, shell, performance, custody]
 
 ## Result or change
 
-Mason approved integrating three separately qualified Sophia Frame Transaction
+niltempus approved integrating three separately qualified Sophia Frame Transaction
 (SFT) steps on the changing 1920×24 owned-ring bar at iGPU HDMI-A-2 60 Hz,
 each a negotiated or opt-in option that leaves the default r13 path unchanged:
 

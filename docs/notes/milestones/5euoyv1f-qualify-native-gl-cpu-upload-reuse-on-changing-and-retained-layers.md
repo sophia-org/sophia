@@ -9,7 +9,7 @@ tags: [milestone, rendering, performance]
 
 ## Result or change
 
-Mason approved integrating the native GL CPU upload reuse candidate after the
+niltempus approved integrating the native GL CPU upload reuse candidate after the
 changing-strip nonregression check, retained-layer CPU comparison, and final
 pixel/custody checks. This completes that bounded implementation and measurement
 slice; it does not close the overall CPU-gap task or establish general desktop

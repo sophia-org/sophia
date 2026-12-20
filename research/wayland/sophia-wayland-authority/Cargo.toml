@@ -3,7 +3,7 @@ name = "sophia-wayland-authority"
 version = "0.1.0"
 edition = "2024"
 license = "BSD-3-Clause"
-authors = ["Mason Austin Green"]
+authors = ["niltempus"]
 rust-version = "1.96"
 
 [dependencies]

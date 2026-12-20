@@ -14,7 +14,7 @@ The refreshed changing-strip comparison found Sophia at 1032.5–1075 combined
 not closed that gap. These are measured lane-specific accounting bounds, not
 universal compositor rankings or a cost breakdown of individual protocol steps.
 
-On 2026-11-04 Mason authorized protocol design changes and TLA+ modeling first,
+On 2026-11-04 niltempus authorized protocol design changes and TLA+ modeling first,
 with atomic tear-free rendering and security preserved. The objective is to
 beat the measured Niri lane by eliminating redundant frame coordination, while
 keeping the existing image and transport foundations.
@@ -61,7 +61,7 @@ saving is unmeasured; mandatory capture/validation/rendering and new reservation
 bookkeeping remain. The 350 µs combined target is an engineering budget, not a
 forecast. Batching must not add unacceptable latency or weaken fairness.
 
-Mason also requires deliberate Rust optimization during implementation:
+niltempus also requires deliberate Rust optimization during implementation:
 ownership and bounded reuse, compile-time fixed work, vectorizable kernels and
 measured SIMD specialization with safe feature dispatch/fallbacks. The
 [implementation criteria](../../native-frame-transactions.md#rust-implementation-and-optimization-criteria)
@@ -94,7 +94,7 @@ This closes passive codec parity only. Host wire admission, owning clients,
 real Lom/reference producers, implementation traces and native qualification
 remain open; no stream is exposed or enabled by importing the codecs.
 
-**Proposed, not adopted.** Mason's authorization permits design and modeling; it
+**Proposed, not adopted.** niltempus's authorization permits design and modeling; it
 does not establish a final wire grammar, implementation acceptance or speedup.
 The [separate allocation ledger](../../../protocol/sophia-shell-allocations.md)
 now assigns r13 / bit 18 and the initial SFT record kinds for default-off
