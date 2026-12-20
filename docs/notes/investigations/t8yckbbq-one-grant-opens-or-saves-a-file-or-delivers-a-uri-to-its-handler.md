@@ -13,7 +13,9 @@ The [file and URI trial](../../portal-handoff-files.md) reached the
 Session issuer with both SDKs. The [cancellation check](#cancelling-a-file-handoff-december-20)
 also exercises a client that declines the offer after pairing its file
 channel. Session supplied the object and both directions of authority
-in a test. No installed desktop selected a file or opened an application.
+in a test. A [guest rehearsal](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#handoff-through-the-launcher-december-20)
+then exercised a choice through the native launcher in a private test
+build. The installed desktop still has no default selector.
 
 ## Cancelling a file handoff, December 20
 

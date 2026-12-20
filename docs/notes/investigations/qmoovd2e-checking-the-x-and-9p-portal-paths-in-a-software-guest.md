@@ -16,8 +16,45 @@ checks, drag cancellation and a copy between monitors. The
 attended checks in separate test profiles.
 
 [File and URI handoff](#attended-checks-before-daily-use) remains.
+The [signed test candidate](#handoff-through-the-launcher-december-20)
+is ready for tty4 on crunch.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
 in `b714e5508`.
+
+## Handoff through the launcher, December 20
+
+Candidate `t046-handoff-03021984e230` uses `a657f8c5d` with a private
+test patch and the supporting programs from `niltempus-22323d2dc94f5acfaffd`.
+The ordinary desktop has no selector for these grants. In this build
+Session pins two scratch sources and two possible save destinations.
+The edge shows instructions. A choice in the native launcher supplies
+the registered application identity and transaction. Session checks
+the stage, recipe and live portal interval before giving the pending
+issuer one approval. Each handler receives an independent grant.
+
+Four two-output QEMU boots exercised the final build. Virtual keyboard
+input selected one of two sources, one of two destinations, cancellation
+of a separate save and one of two local HTTPS handlers. The menu captures
+showed all seven labels across the boots. Both clients checked the
+selected snapshot and refused a write to it. The chosen save contained
+the expected bytes. The sources retained their contents and the cancelled
+save left no file. Only the selected handler received the synthetic URI.
+Repeating the last choice in one boot failed without a fifth grant.
+The separate protected C and Rust tests covered all four URI schemes.
+
+The four clients in each run exited zero. Session reported
+`exit_before_admission` for each because catalog admission expects a
+surface and these observers open no window. The checks require successful
+process exits, matching grant and receipt results and the scratch effects.
+They make no claim about first-window admission. The first three guests
+reported zero and powered down before the supervising shell returned 143.
+The fourth ran alone. Both Session and its wrapper returned zero.
+
+In `~/.local/state/t331/t046-handoff-VwqFXW97/` verify the signed manifest
+and run `python3 -IB seat/verify.py --guests` and `python3 -IB check-seat.py`.
+The second command tests the console verifier with synthetic files and
+recovery records. The one-shot `~/t046-handoff` passed profile and launch
+checks. The test build has no effect on the installed release.
 
 ## Notifications on tty4, December 20
 
@@ -408,13 +445,7 @@ Record the signed release ID, provider revisions and session ID for
 each check. Use test content. Preserve the outcomes without copying
 clipboard text, paths or messages into the record.
 
-The handoff trial needs an independent edge with a presented action
-target. A
-[separate guest](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-replacement-december-19)
-verified presentation and replacement alongside the bar and launcher.
-It had no issuer to provision either portal grant.
-
-For [file and URI handoff](../../portal-handoff-files.md), exercise
-operator selection, open and save in a scratch directory, cancellation
-without a file and receipt by the chosen handler. The fixture supplied
-the approvals. Session has no default selector.
+For [file and URI handoff](../../portal-handoff-files.md), compare the
+operator's four choices with the launcher transactions, the scratch
+source and save results, cancellation without a file and receipt by the
+chosen handler. Keep the trial profile separate from the ordinary desktop.
