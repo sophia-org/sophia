@@ -2,7 +2,7 @@
 id: q2rdcytg
 date: 2026-10-11
 kind: investigation
-status: awaiting-physical-acceptance
+status: resolved
 tags: [investigation, x11, randr]
 ---
 # RANDR output property discovery must agree with metadata and values
@@ -110,17 +110,27 @@ correlated invalid-output error. No live display was contacted.
 On 2026-10-11 the installed release `niltempus-0d5efc327de170ae2fe8`
 was verified as the running normal Session, at Sophia `d8a42c66f` and
 integration `bb70f1e`. The owner reported successful graphical client startup.
-The independent client owner is checking the invocation's RANDR setting;
-successful startup alone does not establish removal of the earlier workaround.
+That run did not establish whether the earlier RANDR workaround was disabled.
 The candidate's complete checksum manifest verified before installation.
 
-t325 requires an installed candidate's ordinary graphical startup and rendering
-with RANDR enabled and no RANDR-disable workaround. Candidate preparation and
-installation are separate from this deterministic result. Do not stop an
-existing client or change a private launcher to perform that acceptance.
-General RANDR conformance, writable properties, EDID supply, native mode
-management, unrelated client-backend initialization and package startup faults
-remain outside this repair.
+On 2026-12-20 Mason ran the check in a graphical terminal on crunch with
+`niltempus-22323d2dc94f5acfaffd` at Sophia `a525ffa1f` and integration
+`7feaa0f5e`. The running executable matched the installed release. With
+`SDL_VIDEODRIVER=x11` and `SDL_VIDEO_X11_XRANDR=1`, `ffplay` initialized
+OpenGL, created a 640×360 BGR888 texture and reached 4.90 seconds of the
+five-second pattern. Mason saw moving bars in a horizontal strip. This
+satisfies t325 for graphical startup and rendering with RANDR enabled.
+
+The separate `xrandr --current --prop` query reported two connected outputs
+and two `non-desktop` properties. It also warned about gamma size on both
+outputs. The [X authority](../../../crates/sophia-x-authority/src/dispatch/extensions/randr.rs)
+returns size zero for a valid CRTC. Gamma control, EDID, writable
+properties and window geometry remain outside this acceptance.
+
+The signed run record on crunch is
+`~/.local/state/t331/t151-153-kgrQ7c8c/attended-CpxBKL/`. Its
+`SHA256SUMS` digest is
+`2d48184048bb8f0a7c8570aef7607e18861eb1ee6282d5b5d2efb312f55beb63`.
 
 ## Connections
 
