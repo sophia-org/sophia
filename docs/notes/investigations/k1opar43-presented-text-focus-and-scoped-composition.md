@@ -2,17 +2,50 @@
 id: k1opar43
 date: 2026-12-19
 kind: investigation
-status: investigating
+status: closed
 tags: [investigation, input, native-components, protocol]
 ---
 # Presented text focus and scoped composition
 
 ## Current resumption
 
-The [t111 trial](../../native-text-files.md) now has [joined checks](#joined-checks)
-for presented focus, composition and held keys. The ordinary root stays
-empty. No desktop starts the trial. Keep the [t106 dependency](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t111)
-and physical acceptance separate from these device-free results.
+The [t111 trial](../../native-text-files.md) covers presented focus,
+composition and [keys held between editors](#keys-held-between-editors-december-20).
+The [t106 software checks](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#placement-and-input-december-20)
+cover the launcher and component handoff. The ordinary application root
+stays empty. No desktop starts the text trial.
+
+## Keys held between editors, December 20
+
+At `ecdaee0d1` a consumed Control press could coincide with loss of
+editor focus. [Session](../../../crates/sophia-session/src/native_text.rs)
+retired the previous lease, found no current binding and forgot the
+press. Pressing E while Control was still down queued an edit for the
+new editor. The earlier test pressed Control while the old editor still
+had focus, so retirement already knew about the held modifier.
+
+Session now keeps the device and keycode in its bounded set of suppressed
+presses until release or device removal. The [regression tests](../../../crates/sophia-session/tests/support/native_text.rs)
+check that Ctrl+E queues nothing across the gap, a fresh E commits once,
+and a press before first focus produces no duplicate press or release
+in the new editor. The wire format and SDK grants are unchanged.
+
+At `2bb289a6c` all nine text cases passed with `native-session` alone
+and again with all features. The default build omits the trial. Its
+Session library and keyboard suites passed 75 tests with one ignored.
+The offline `cargo xtask check` passed, including Clippy and the SDK
+checks. The first attempt caught a mismatch in the separate shell
+contract. Commit `515634d68` moved that guidance to the configuration
+guide and restored the contract shared by both SDKs.
+
+The [joined checks](#joined-checks) used C `444bdc45` and Rust
+`3e6eb9e1` on real 9P streams with supplied admissions, deterministic
+input and simulated presentation. The focus model again visited 380
+states and rejected all four controls. The two new Session tests cover
+presses outside a lease, which the model omits. See the signed evidence
+in `~/.local/state/t331/t111-close-NeQ4rdRg/` on crunch. This satisfies
+the [trial exit](../plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t111).
+Installed keyboard routing and input-method UI remain outside its scope.
 
 ## Joined checks
 

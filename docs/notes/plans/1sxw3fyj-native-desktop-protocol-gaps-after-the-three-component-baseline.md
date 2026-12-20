@@ -56,6 +56,8 @@ maps the launcher, X keyboard and held-key controls to the
 The [joined checks](../investigations/k1opar43-presented-text-focus-and-scoped-composition.md#joined-checks)
 use the same editor and method files in both directions with C and Rust.
 Their inputs are deterministic and their presentation is simulated.
+The [December 20 checks](../investigations/k1opar43-presented-text-focus-and-scoped-composition.md#keys-held-between-editors-december-20)
+also cover a shortcut begun between editors and a press before first focus.
 
 **General native text and input methods.** Owner: Engine/input authority and
 Session focus admission. Depends on t106. Specify text/edit/focus beyond the
