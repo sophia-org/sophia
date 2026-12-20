@@ -9,12 +9,39 @@ tags: [investigation, portals, session, x11]
 
 ## Current resumption
 
-The [installed run](#clipboard-on-tty4-december-20) passed both clipboard
-checks. Repeat the drag with the corrected clients. The remaining
-[attended checks](#attended-checks-before-daily-use) are open.
+The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
+checks, drag cancellation and a copy between monitors. Confirm what was
+visible and continue the [attended checks](#attended-checks-before-daily-use).
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The policy and notification
 checks each need an independent provider on a presented edge.
+
+## Physical drag on tty4, December 20
+
+On crunch, session `20261220T184408Z` used the corrected clients on
+`niltempus-22323d2dc94f5acfaffd` at `a525ffa1f`. Both clipboard checks
+passed again. The clients ignored two right-button gestures. Each of
+the next two left presses started a drag. Move and link were refused
+both times. The target withheld its answer until release at the
+upper-left corner.
+
+The first drag started in the blue strip on DP-2. The pointer left the
+source window on that same output. The source sent Leave and the
+recipient's subsequent conversion failed. The second drag started on
+HDMI-A-2 and crossed to DP-2. The recipient selected the fourth type,
+matched the payload and acknowledged the copy. Session drained in 73 ms,
+reported no X protocol errors and returned zero. tty4 recovered its
+terminal and keyboard settings.
+
+The original verifier failed because it counted all four pointer lease
+crossings as drags. Only one of the two output crossings belonged to a
+left press. A separate replay paired all eight button events with their
+four leases and applied the original drag checks to the two left-button
+gestures. It rejected 40 altered records. The signed evidence in
+`~/.local/state/t331/t046-physical-IDdkJjlD/` binds the original logs
+and retry package by hash. Check the manifest and run `python3 -IB verify.py`
+there. Client logs record the requested colors. The operator still needs
+to confirm what appeared on screen.
 
 ## Clipboard on tty4, December 20
 
@@ -37,14 +64,13 @@ The corrected clients ignore unrelated buttons. Two guests ran the
 exact replacement clients, one with extra clicks and wheel events.
 Both cancelled the first drag and copied the second. Replay checked
 ten screen captures per guest and rejected 14 altered logs per guest.
-It requires a separate output crossing for each physical drag. Start
-on the right monitor because blue extends onto the left monitor.
+The original verifier expected two output crossings. Blue extends
+onto the left monitor.
 
 The signed record in `~/.local/state/t331/t046-retry-zGyhIpnK/` pins
 the original tty4 logs by hash. Run `python3 -IB first.py` and
 `python3 -IB seat/verify.py --guests` there after checking the manifest.
-Use `~/t046-retry` from tty4 with the desktop logged out. Record the
-visible colors separately.
+The one-shot retry has already run.
 
 ## Clipboard and drop in one login, December 20
 
@@ -271,4 +297,4 @@ It had no issuer to provision either portal grant.
 | [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction. Allow one paste, deny the next and lock during a pending request. Verify that unrelated work continues. |
 | [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
 | [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
-| [Drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md) | Trace the same physical gesture across the input boundary. Check the accepted copy, a cancelled drop and refusal of move and link. |
+| [Drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md) | Confirm the visible color sequence from the [tty4 retry](#physical-drag-on-tty4-december-20). |

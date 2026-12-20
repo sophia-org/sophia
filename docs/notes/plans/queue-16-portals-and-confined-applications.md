@@ -27,8 +27,11 @@ grant and recovery gates.
 The [software guest checks](#integrated-t046-exit) passed on December 19.
 The [December 20 rehearsal](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#clipboard-and-drop-in-one-login-december-20)
 joined clipboard and drag in one login and checked both virtual outputs.
+The [tty4 retry](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#physical-drag-on-tty4-december-20)
+verified both selections, cancellation and a copy between monitors on
+the installed release. Visible presentation awaits confirmation.
 The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-still require an identified release.
+for prompts, notifications and handoff remain open.
 
 On October 14, after t319 acceptance, niltempus explicitly included the
 remaining portal paths in the core architecture to finish before Engine
