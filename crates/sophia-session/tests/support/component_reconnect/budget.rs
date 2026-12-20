@@ -85,6 +85,16 @@ fn check_permit_lifetime(revision: u16) {
 
 #[test]
 fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
+    check_saturated_reconnect(10);
+}
+
+#[cfg(feature = "experimental-native-frame-transaction")]
+#[test]
+fn revision_13_reconnect_recovers_every_credit_after_saturated_growth() {
+    check_saturated_reconnect(13);
+}
+
+fn check_saturated_reconnect(revision: u16) {
     let mut h = Harness::new();
     let heads: Vec<_> = (1..=16)
         .map(|id| HeadlessOutput {
@@ -93,10 +103,32 @@ fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
         })
         .collect();
     h.backend = SessionContentFixture::new(&heads).unwrap();
-    let (key, mut peer) = wire::connect(&mut h.owner, 0);
-    scale::publish(&mut h, key, &mut peer, &heads[..1], None);
+    #[cfg(feature = "experimental-native-frame-transaction")]
+    if revision == 13 {
+        h.owner.enable_frame_transactions(false, false).unwrap();
+    }
+    let mut previous = ContentGrant::default();
+    for _ in 0..3 {
+        let (key, peer) = wire::connect_revision(&mut h.owner, 0, revision);
+        assert!(key.grant.connection_epoch > previous.connection_epoch);
+        assert!(key.grant.content_grant_epoch > previous.content_grant_epoch);
+        previous = key.grant;
+        saturate_panel(&mut h, &heads, key, peer);
+        h.service_until_revoked(key);
+        assert!(h.owner.collect().quiescent());
+        assert!(h.owner.with_service(key, |_, _| ()).is_err());
+    }
+}
+
+fn saturate_panel(
+    h: &mut Harness,
+    heads: &[HeadlessOutput],
+    key: ComponentConnectionKey,
+    mut peer: ShellConnection,
+) {
+    scale::publish(h, key, &mut peer, &heads[..1], None);
     let request = wire::panel_request(key.grant, OUTPUT, 1);
-    scale::allocate(&mut h, key, &mut peer, &heads[..1], &request);
+    scale::allocate(h, key, &mut peer, &heads[..1], &request);
     // These releases survive the topology change. Accepting all 16
     // demands at once would leave only one credit for the first grant.
     for id in 1..=47 {
@@ -106,7 +138,7 @@ fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
             ContentResourceId { id, ..RESOURCE },
         );
     }
-    let facts = scale::publish(&mut h, key, &mut peer, &heads, None);
+    let facts = scale::publish(h, key, &mut peer, heads, None);
     let last = facts.outputs.last().unwrap().output;
     let demand = |output, demand_id, reason| {
         ShellContentRecord::FrameDemand(ContentFrameDemand {
@@ -124,7 +156,7 @@ fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
             }
         })
         .unwrap();
-    h.service_on(&heads);
+    h.service_on(heads);
     assert_eq!(
         h.owner.phase(key).unwrap(),
         ComponentConnectionPhase::Connected
@@ -143,7 +175,7 @@ fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
         .unwrap();
     // The deferred demand now fills the last slot. Replacing it with
     // withdrawal and cancelling permit 1 both use existing credits.
-    h.service_on(&heads);
+    h.service_on(heads);
     h.owner
         .with_service(key, |_, t| {
             assert_eq!(t.content_accounting().response_records, 64);
@@ -160,7 +192,7 @@ fn growth_to_sixteen_outputs_leaves_room_to_grant_and_cancel() {
             );
         })
         .unwrap();
-    h.service_on(&heads);
+    h.service_on(heads);
     h.owner
         .with_service(key, |_, t| {
             assert_eq!(read(t, &mut peer), (OUTPUT, 1, 1, 3));

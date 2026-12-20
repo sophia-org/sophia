@@ -27,6 +27,33 @@ Repeat on the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 closes.
 
+## Repeating the four roles, December 19
+
+The [component checks](../../../tools/check_native_components.sh)
+now repeat device loss, lock, negotiation refusal, bundled copies,
+two- and three-role replacement and [saturated reconnect](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#reconnect-with-a-full-reply-budget-december-19).
+The 23 initial checks and three passes of 55 Session checks passed.
+Skipping just the revision 13 pressure test failed the gate with
+54 passing tests, even though the other budget tests still ran.
+
+Three software guests used the release build of Sophia `e5132c4b9`
+with C SDK `444bdc45`. Each change began with the launcher open.
+The application received the next key after each change. The
+baseline, edge crash and dock crash matched
+92, 92 and 89 bar receipts. Each of the 483 completed frames had a
+release. Each binding matched the retired head and target generation.
+All 69 screenshots passed. Each reduced grant accounted for its old
+image within both the source and backing limits.
+
+In the first attempt, negotiation preceded topology settlement by
+four log lines. The driver missed it and typed into the next opening.
+The corrected driver waits for both records after each output change,
+in either order. The fault checks require an abnormal exit, the role's
+disconnect and release of its endpoint before recovery. Both a signal
+and a failure status occurred. Eleven altered logs failed replay.
+See `~/.local/state/t331/overnight-2cPxADUT/four/` on crunch, including
+`early/` for the failed attempt. The installed checks remain open.
+
 ## Open launcher and provider recovery, December 19
 
 Run the [component checks](../../../tools/check_native_components.sh)

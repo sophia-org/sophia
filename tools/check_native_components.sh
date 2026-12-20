@@ -12,6 +12,11 @@ cargo test --locked --offline --all-features \
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 set -- reconnect_tests::coordination:: reconnect_tests::edge:: \
+    reconnect_tests::gpu:: reconnect_tests::lock:: reconnect_tests::wire:: \
+    reconnect_tests::bundled_probe:: \
+    two_role_panel_reconnect_progresses_after_all_old_native_work_completes \
+    fully_connected_three_role_replacement_keeps_neighbors_and_exact_completion \
+    revision_13_reconnect_recovers_every_credit_after_saturated_growth \
     reconnect_tests::reservations:: reconnect_tests::scale:: reconnect_tests::budget:: \
     shell_component_connections::tests:: shell_component_processes::authentication::tests::sdk:: \
     native_text::

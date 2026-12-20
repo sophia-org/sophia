@@ -51,12 +51,38 @@ native detach. Session accounts for completed frames before it clears
 the projections. Keep the receipt check strict during topology changes.
 Keep separate credits for late replies in the proposal. A
 [shared credit](#one-shared-rejection-december-18) delayed a valid
-candidate until expiry. The conservative 16-output case still
+candidate until expiry. The proposed 16-output case still
 exceeds 64 records. Admission across output changes remains open.
 
 [Independent stream progress](#independent-output-progress-december-18)
 and [launcher revocation](#pending-event-read-december-18) have separate
 coverage.
+
+## Reconnect with a full reply budget, December 19
+
+The [pressure test](../../../crates/sophia-session/tests/support/component_reconnect/budget.rs)
+now runs three connections on the same owner for each of revisions 10
+and 13. Each grows from one output to sixteen with 47 image releases
+still owed. At 64 response records the peer replaces the last demand
+and cancels the first permit. It reads the cancellation and the new
+grant, then drops with one permit and fourteen demands outstanding.
+Collection reaches zero and the old key no longer works. Each successor
+repeats the full load. These are private connections with a supplied
+backend. The extra late-reply credits in the proposal remain untested.
+
+In two software guests, Sophia `e5132c4b9` and Lom `dd1f45a` ran the
+revision 13 panel without direct GPU access. The guests removed and
+returned output 2 at different clock phases. All 87 and 88 panel
+receipts matched presentations. The verifier joined 110 and 111
+scanout retirements, with peak observed backing of 491,520 bytes
+and no pending acknowledgement. The clock changed on each present
+output in all three phases.
+
+On crunch, `~/.local/state/t331/overnight-2cPxADUT/lean/` holds the
+records. The sibling `pinned/` profile uses the same executable and
+requests direct access. It passed the offline profile and launch
+checks with devices hidden. Automatic HDMI detection, real adapter
+selection and physical retirement still need the attended check.
 
 ## Earlier recovery checks
 
