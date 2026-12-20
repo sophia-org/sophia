@@ -110,36 +110,10 @@ fn receipt_for(
     delivery: u64,
 ) -> AuthorityInputDeliveryOutcome {
     let wanted = AuthorityInputDeliveryId::from_raw(delivery);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        match deliveries.recv_timeout(Duration::from_millis(50)) {
-            Ok(receipt) if receipt.delivery == wanted => return receipt.outcome,
-            // NOT DISCARDED. Skipping past a receipt nobody asked for would
-            // swallow exactly the duplicate a case is trying to rule out, and
-            // the case that was waiting would pass on the next one.
-            Ok(other) => panic!(
-                "a receipt arrived for {:?} while {delivery} was owed one; nothing here may discard it",
-                other.delivery
-            ),
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => {
-                panic!("the delivery channel closed before a receipt for delivery {delivery}")
-            }
-        }
-    }
-    panic!("no receipt for delivery {delivery} within 5 s");
-}
-
-/// One value from the service's runner thread, within the existing 5 s.
-///
-/// Fails naming which way it failed: nothing within the bound, or a sender
-/// dropped first, which `recv_timeout` reports at once.
-fn answered<T>(goal: &str, from: &Receiver<T>) -> T {
-    from.recv_timeout(Duration::from_secs(5))
-        .unwrap_or_else(|error| match error {
-            RecvTimeoutError::Timeout => panic!("{goal}: nothing arrived within 5 s"),
-            RecvTimeoutError::Disconnected => panic!("{goal}: its sender was dropped first"),
-        })
+    let receipt = answered(&format!("receipt for delivery {delivery}"), deliveries);
+    // Skipping an unexpected receipt would hide a duplicate.
+    assert_eq!(receipt.delivery, wanted, "the next receipt must be for the owed delivery");
+    receipt.outcome
 }
 
 /// One real press and release through a leased producer.

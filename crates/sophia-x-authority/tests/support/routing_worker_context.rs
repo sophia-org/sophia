@@ -843,9 +843,7 @@ fn a_stop_reaches_a_worker_whose_destination_is_still_held() {
                 std::thread::Builder::new().spawn(|| {})
             })
         });
-        entered
-            .recv_timeout(Duration::from_secs(3))
-            .expect("the spawn began and is holding the slot");
+        received("the spawn began and is holding the slot", &entered, || started.is_finished());
         // WITNESSED WHILE THE SLOT IS HELD: this is the interval, not a guess
         // about one.
         context.cancel();

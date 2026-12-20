@@ -134,6 +134,21 @@ fn wait_until(
     panic!("{goal}: {why}; last seen: {}", seen());
 }
 
+/// Wait on the channel when the test does not own the sending thread.
+/// Count unanswered polls so time descheduled between them costs no attempts.
+fn answered<T>(goal: &str, from: &std::sync::mpsc::Receiver<T>) -> T {
+    use std::sync::mpsc::RecvTimeoutError;
+    const POLLS: usize = 100;
+    for _ in 0..POLLS {
+        match from.recv_timeout(Duration::from_millis(50)) {
+            Ok(value) => return value,
+            Err(RecvTimeoutError::Disconnected) => panic!("{goal}: sender disconnected"),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+    panic!("{goal}: no answer after {POLLS} polls");
+}
+
 /// Receive what another thread sends, through `wait_until`.
 ///
 /// For a sender on another thread only: a message already sent is a plain

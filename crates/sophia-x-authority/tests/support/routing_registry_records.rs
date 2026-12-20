@@ -612,9 +612,7 @@ fn a_real_submit_paused_before_acceptance_is_not_answered_by_a_close() {
     drop(held);
 
     // The producer resumes, is refused, and takes its own command back.
-    let refused = refusals
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .expect("the producer to be answered");
+    let refused = received("the producer to be answered", &refusals, || submitting.is_finished());
     submitting.join().expect("the producer thread");
 
     assert_eq!(

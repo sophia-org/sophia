@@ -521,9 +521,7 @@ fn a_fence_waits_for_a_handover_already_admitted() {
     // does it.
     admitted.try_send(capsule).expect("an admitted handover");
     drop(admitted);
-    let outcome = fenced
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("the close completes once the handover is done");
+    let outcome = received("the close completes once the handover is done", &fenced, || closer.is_finished());
     assert_eq!(outcome, PrivateHandoverFence::Established);
     closer.join().expect("the closing thread");
 
@@ -896,8 +894,8 @@ fn a_producer_waiting_on_the_ledger_is_not_holding_the_handover_gate() {
     });
     for _ in 0..40 {
         assert_eq!(
-            answers.recv_timeout(std::time::Duration::from_secs(2)),
-            Ok(Some(PrivateHandoverRefusal::Fenced)),
+            received("the gate probe", &answers, || prober.is_finished()),
+            Some(PrivateHandoverRefusal::Fenced),
             "the gate must answer while a producer waits on the ledger: a \
              producer holding it across that wait would block every other \
              producer for this endpoint"
@@ -912,9 +910,7 @@ fn a_producer_waiting_on_the_ledger_is_not_holding_the_handover_gate() {
 
     drop(ledger);
     assert_eq!(
-        produced
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the producer completes once the ledger is free"),
+        received("the producer completes once the ledger is free", &produced, || producer.is_finished()),
         Some(false)
     );
     let frontend = producer.join().expect("the producing thread");

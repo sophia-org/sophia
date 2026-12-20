@@ -786,7 +786,7 @@ fn losing_a_connection_gives_up_its_writers_and_then_its_registration() {
     // reverse, so the registration went while its workers were still running.
     drop(owned);
     assert_eq!(
-        samples.recv_timeout(std::time::Duration::from_secs(2)),
+        samples.try_recv(),
         Ok(true),
         "the writers stopped while the registration they served was still there"
     );

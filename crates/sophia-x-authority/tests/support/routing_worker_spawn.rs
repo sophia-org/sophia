@@ -63,8 +63,8 @@ fn a_transaction_that_fails_after_the_spawn_cancels_rather_than_forgets() {
         "and no permit was ever published"
     );
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("stopped"),
+        answered("worker reports stopped", &seen),
+        "stopped",
         "so the worker leaves rather than waiting for a permission nobody will give"
     );
     let handle = slot
@@ -90,10 +90,7 @@ fn a_second_start_is_refused_from_the_handle_that_is_already_owned() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
 
     let mut spawned_again = false;
     let outcome = start_connection_worker(&slot, &stop, &wake, || {
@@ -143,18 +140,15 @@ fn a_stop_after_a_permit_still_takes_the_worker_out() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
 
     // Through the real cancellation: the connection's own stop, and a wake so
     // it looks. A cancellation that only cleared the permit would leave this
     // worker exactly where it is.
     cancel_connection_worker(&stop, &wake);
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("stopped"),
+        answered("worker reports stopped", &seen),
+        "stopped",
         "the permit did not keep it running"
     );
     let handle = slot.lock().expect("readable").handle.take().expect("owned");
@@ -201,8 +195,8 @@ fn a_worker_that_cannot_be_permitted_is_cancelled_rather_than_declared_started()
     assert!(!state.started, "and nothing was permitted");
     drop(state);
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("stopped"),
+        answered("worker reports stopped", &seen),
+        "stopped",
         "so the worker leaves"
     );
     let handle = slot
@@ -229,10 +223,7 @@ fn a_worker_handed_on_to_be_joined_does_not_leave_its_slot_free() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
 
     // The handle goes to a joiner, and nothing is joined yet.
     let handed = hand_worker_to_joiner(&slot);
@@ -309,8 +300,8 @@ fn a_worker_not_yet_at_its_first_look_is_not_stranded_by_the_handoff() {
     drop(state);
     wake.ready.notify_all();
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted"),
+        answered("worker reports permitted", &seen),
+        "permitted",
         "the worker got the permission it was granted"
     );
     handed.join().expect("the first worker");
@@ -335,10 +326,7 @@ fn a_poisoned_slot_still_hands_over_the_worker_it_owns() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
 
     // A holder panics inside the slot.
     let holder = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -528,10 +516,7 @@ fn a_departure_says_which_of_the_three_histories_it_found() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
     assert_eq!(
         depart_connection(&slot, &stop, &wake),
         PrivateDeparture::WorkerRunning
@@ -558,10 +543,7 @@ fn a_departure_says_which_of_the_three_histories_it_found() {
         }),
         PrivateStartupOutcome::Started
     );
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(5)),
-        Ok("permitted")
-    );
+    assert_eq!(answered("worker reports permitted", &seen), "permitted");
     let handed = hand_worker_to_joiner(&slot).handle.expect("its handle");
     assert_eq!(
         depart_connection(&slot, &stop, &wake),

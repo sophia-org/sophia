@@ -68,15 +68,13 @@ fn settlement_storage_is_reserved_before_work_is_accepted() {
     drop(owed);
     assert_eq!(durable.owed().expect("a readable owner"), 1);
     assert_eq!(
-        receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
-            .unwrap(),
+        receiver.try_recv().unwrap(),
         review_settlement_expected(9800)
     );
     assert_eq!(durable.drive().answered, 1);
     assert_eq!(
         receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
+            .try_recv()
             .expect("the accepted work survives"),
         review_settlement_expected(9801)
     );
@@ -199,9 +197,7 @@ fn review_owner_saturation_cannot_discard_two_already_accepted_controls() {
 
     // Drain the prefill, then drive.
     assert_eq!(
-        receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
-            .unwrap(),
+        receiver.try_recv().unwrap(),
         review_settlement_expected(9900)
     );
     let mut settled = Vec::new();
@@ -293,7 +289,7 @@ fn a_failed_instances_queue_can_still_be_answered() {
     assert_eq!(durable.recover_failed().expect("a readable owner"), 1);
     assert_eq!(
         receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
+            .try_recv()
             .expect("the work the failed instance had accepted"),
         review_settlement_expected(9950)
     );
@@ -368,7 +364,7 @@ fn recovering_a_failed_queue_takes_the_completion_record_before_it_answers() {
     assert_eq!(durable.recover_failed().expect("a readable owner"), 1);
     assert_eq!(
         receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
+            .try_recv()
             .expect("the work the failed instance had accepted"),
         completion_ack(
             configure(client, surface, 9970),

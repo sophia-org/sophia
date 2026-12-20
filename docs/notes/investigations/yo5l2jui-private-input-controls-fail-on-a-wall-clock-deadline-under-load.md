@@ -510,6 +510,36 @@ passed with the delayed placeholder. A 12 s sleeper exhausted the
 ceiling in all three and each diagnostic named the missing exit.
 Production supervision and termination deadlines are unchanged.
 
+### Receipts and worker replies, December 19
+
+The [delivery helper](../../../crates/sophia-x-authority/tests/support/m3_acceptance_c.rs)
+still tested a five-second deadline before polling the receipt channel.
+A receiver that resumed after that deadline could reject a receipt
+already queued. The shared [channel check](../../../crates/sophia-x-authority/tests/support/routing_places_and_homes.rs)
+now allows 100 unanswered polls of 50 ms each. It fails immediately on
+disconnect. The next receipt must belong to the requested delivery.
+Skipping a duplicate would defeat that check.
+
+An isolated probe extracted the receipt functions from `e5132c4b9`
+and the change. It used a real channel and stand-in receipt fields.
+After the first empty poll it paused the receiving thread for 5.1 s.
+The sender posted after 200 ms. The original loop reported no receipt.
+The changed loop returned the expected outcome. Separate checks on the
+unchanged helper body rejected a different delivery, a disconnected
+sender and silence through the poll limit. See `wait-check.py` and
+`wait-check.log` in `~/.local/state/t331/overnight-2cPxADUT/` on crunch.
+
+Worker startup tests use the same bounded channel check. Where the
+test owns the other thread, the routing checks use its completion as
+an early failure signal. Checks after synchronous delivery or a join
+read immediately. The second cleanup visitor must finish while the
+first still holds the record. The test drops the parent lock and
+joins both threads before asserting that observation.
+
+All 1,380 X authority library tests passed. Deliberate absence windows,
+the synchronous frozen-release steps and production launcher and xterm
+deadlines are unchanged. The ledger still names those command paths.
+
 Open work is tracked as t115, t130, t131 and t132 in `todo.md`.
 
 ## Connections

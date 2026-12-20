@@ -291,15 +291,9 @@ fn a_second_visit_through_one_right_is_refused_while_the_first_is_inside() {
             });
 
             // THE SECOND ASKING OF THE SAME RECORD.
-            let (done, returned) = channel();
             let asked = Arc::clone(&record);
-            let second = scope.spawn(move || {
-                asked.run_synchronous_cleanup();
-                let _ = done.send(());
-            });
-            let second_returned = returned
-                .recv_timeout(std::time::Duration::from_secs(3))
-                .is_ok();
+            let second = scope.spawn(move || asked.run_synchronous_cleanup());
+            let second_returned = waited_for(|| second.is_finished());
             let standing_meanwhile = registry.occupancy.state_of(client);
             // BOUND, NOT CONSUMED. An attempt that succeeded is a live
             // registration whose own ending needs the table this thread is

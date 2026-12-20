@@ -53,7 +53,7 @@ fn a_control_credit_is_released_exactly_once_when_its_outcome_is_recorded() {
     // The writer's own path, with the registry the route registry installed.
     let routed = channels
         .control
-        .recv_timeout(std::time::Duration::from_millis(500))
+        .try_recv()
         .expect("the routed control");
     let X11RoutedControl::Authority {
         command, completion, ..
@@ -293,7 +293,7 @@ fn a_command_queued_to_a_writer_is_never_cancelled_as_unexecuted() {
     assert!(
         channels
             .control
-            .recv_timeout(std::time::Duration::from_millis(500))
+            .try_recv()
             .is_ok(),
         "the command reached a client writer's queue"
     );
@@ -342,7 +342,7 @@ fn a_rejected_control_leaves_no_record_behind_to_answer_again() {
     assert!(report.pending.is_empty(), "the rejection was delivered");
     assert_eq!(
         ack_receiver
-            .recv_timeout(std::time::Duration::from_millis(500))
+            .try_recv()
             .expect("the rejection")
             .acknowledgement
             .outcome,
@@ -458,7 +458,7 @@ fn a_recorded_outcome_is_republished_once_the_channel_drains() {
 
     let routed = channels
         .control
-        .recv_timeout(std::time::Duration::from_millis(500))
+        .try_recv()
         .expect("the routed control");
     let X11RoutedControl::Authority {
         command, completion, ..
@@ -1134,7 +1134,7 @@ fn a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied() {
     // Drained, the retained outcome goes out once. The writer has already
     // gone, so nothing can apply the command a second time.
     assert_eq!(
-        acks.recv_timeout(std::time::Duration::from_millis(500))
+        acks.try_recv()
             .unwrap()
             .acknowledgement
             .transaction,
@@ -1142,7 +1142,7 @@ fn a_full_channel_retains_the_outcome_of_an_effect_a_writer_really_applied() {
     );
     assert_eq!(private.republish_owed_acknowledgements(), 1);
     let republished = acks
-        .recv_timeout(std::time::Duration::from_millis(500))
+        .try_recv()
         .expect("the retained outcome");
     assert_eq!(
         republished.acknowledgement.transaction,
