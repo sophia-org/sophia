@@ -10,8 +10,9 @@ tags: [investigation, portals, session, x11]
 ## Current resumption
 
 The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
-checks, drag cancellation and a copy between monitors. Confirm what was
-visible and continue the [attended checks](#attended-checks-before-daily-use).
+checks, drag cancellation and a copy between monitors. The remaining
+[attended checks](#attended-checks-before-daily-use) cover permission
+prompts, notifications and file and URI handoff.
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The policy and notification
 checks each need an independent provider on a presented edge.
@@ -40,8 +41,12 @@ four leases and applied the original drag checks to the two left-button
 gestures. It rejected 40 altered records. The signed evidence in
 `~/.local/state/t331/t046-physical-IDdkJjlD/` binds the original logs
 and retry package by hash. Check the manifest and run `python3 -IB verify.py`
-there. Client logs record the requested colors. The operator still needs
-to confirm what appeared on screen.
+there.
+
+Mason confirmed that the target changed from green to amber, back to
+green after cancellation, then to amber and finally purple on copy.
+This completes the attended [drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md)
+check with the two test clients.
 
 ## Clipboard on tty4, December 20
 
@@ -297,4 +302,3 @@ It had no issuer to provision either portal grant.
 | [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction. Allow one paste, deny the next and lock during a pending request. Verify that unrelated work continues. |
 | [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
 | [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
-| [Drag and drop](r38llczz-copying-an-xdnd-drop-after-the-source-pointer-lease-ends.md) | Confirm the visible color sequence from the [tty4 retry](#physical-drag-on-tty4-december-20). |

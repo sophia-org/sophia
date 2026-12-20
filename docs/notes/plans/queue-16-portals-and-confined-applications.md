@@ -29,7 +29,8 @@ The [December 20 rehearsal](../investigations/qmoovd2e-checking-the-x-and-9p-por
 joined clipboard and drag in one login and checked both virtual outputs.
 The [tty4 retry](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#physical-drag-on-tty4-december-20)
 verified both selections, cancellation and a copy between monitors on
-the installed release. Visible presentation awaits confirmation.
+the installed release. The operator confirmed the visible sequence
+for cancellation and copy.
 The [attended checks](../investigations/qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
 for prompts, notifications and handoff remain open.
 
