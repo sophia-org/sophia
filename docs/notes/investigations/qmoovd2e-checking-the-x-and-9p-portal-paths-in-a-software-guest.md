@@ -12,11 +12,36 @@ tags: [investigation, portals, session, x11]
 The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
 checks, drag cancellation and a copy between monitors. The remaining
 [attended checks](#attended-checks-before-daily-use) cover permission
-prompts, notifications and file and URI handoff. The
-[permission prompt](#clipboard-prompt-rehearsal-december-20) is ready for tty4.
+prompts, notifications and file and URI handoff. Only the visible
+outcome needs confirmation for the [permission prompt](#clipboard-prompt-on-tty4-december-20).
 The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
 Its ordinary profile has a bar and launcher. The policy and notification
 checks each need an independent provider on a presented edge.
+
+## Clipboard prompt on tty4, December 20
+
+Session `20261220T185816Z` on crunch ran the [rehearsed clients](#clipboard-prompt-rehearsal-december-20)
+with release `niltempus-22323d2dc94f5acfaffd` at `a525ffa1f`.
+The provider reported namespace 2 to 3 on all three questions.
+While the first waited, both panels updated and the kernel recorded
+completion of the launcher's frame on DP-2.
+
+The first approval delivered five bytes. Denial left the recipient's
+previous value intact. With the third question pending, Session locked
+and reported coverage of both heads. The recipient then reported
+another refusal with its previous value intact. Only one request
+reached the source. The third question remained unanswered until
+the provider's X connection closed at shutdown.
+
+Session drained in 42 ms and returned zero. Bemenu reported a stale
+acknowledgement after the drain. The lock helper and WM reported closure
+after bounded completion. The X protocol error tally was clean and tty4
+recovered its terminal and keyboard settings.
+
+Verify the signed manifest in `~/.local/state/t331/t046-prompt-seat-uo1g6Ogn/`
+and run `bash replay` there. It checks the original record by hash and
+rejects 15 altered logs. Confirm the visible direction, launcher and
+lock coverage separately.
 
 ## Clipboard prompt rehearsal, December 20
 
@@ -46,10 +71,8 @@ helper and WM reported closure after bounded completion.
 On crunch, check the signed manifest in
 `~/.local/state/t331/t046-prompt-0ZGODCHT/` and run
 `python3 -IB seat/verify.py --guests`. Replay checked seven frames and
-rejected 14 altered logs per guest. The one-shot `~/t046-prompt` needs
-an active tty4 login with the desktop logged out. Stay present through
-automatic exit. No credentials are needed. The attended result remains
-open. This trial covers the test window in its own group and makes no
+rejected 14 altered logs per guest. The one-shot `~/t046-prompt` has
+already run. This trial covers the test window in its own group and makes no
 claim about recognizing prompts among arbitrary applications.
 
 ## Physical drag on tty4, December 20
@@ -334,6 +357,6 @@ It had no issuer to provision either portal grant.
 
 | Workflow | Evidence still needed |
 | --- | --- |
-| [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction. Allow one paste, deny the next and lock during a pending request. Verify that unrelated work continues. |
+| [Permission prompt](../../portal-policy-files.md) | Confirm the displayed direction, launcher opening and dismissal, and both screens going black at lock in the [tty4 run](#clipboard-prompt-on-tty4-december-20). |
 | [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
 | [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
