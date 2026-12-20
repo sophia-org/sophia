@@ -25,7 +25,47 @@ exercises all four roles across output removal and return. The
 keep an application active and interrupt the dock and edge separately.
 Repeat on the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
-closes.
+closes. The [conformance audit](#conformance-audit-december-20) covers
+progress during both crashes and the remaining service measurements.
+
+## Conformance audit, December 20
+
+The [repeat check](../../../tools/check_native_components.sh) ran the
+Session library three times but left the real file peers and process
+scheduler to the full workspace suite. It now requires seven more
+passing cases on every pass. These exercise alternating first contact,
+a stalled launcher, foreign and stale acknowledgements, retained bytes,
+independent wakeups, reaping and bounded retries. A pass that skips
+the stalled launcher must fail even if every other test succeeds.
+
+The [four-role runs](#repeating-the-four-roles-december-19) supply a
+separate test of progress. For both the edge and dock crashes, the bar
+kept connection and content epochs 10 and 10. Each output had three
+panel receipts during the pause, one between the crash and replacement
+negotiation, then 29 more. Each receipt matched a native binding with a
+kernel timestamp and a released frame. Removing the second output's
+receipts failed the check in each run. These are counts within guest
+log intervals. They do not measure input latency or physical scanout.
+
+The [t107 exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t107)
+remains open. The [handshake](../../../crates/sophia-session/src/shell_component_connections.rs)
+rotates the first visit, and [Session](../../../crates/sophia-session/src/shell_component_processes.rs)
+caps negotiation at 64 KiB per connection. Neither that limit nor the
+64-record pressure fixture measures the [32-record service target](../decisions/f64wqfh2-independent-native-launcher-admission-and-presented-input-contract.md#three-component-decision-december-17)
+during ordinary dispatch. Count work per connected peer during a busy
+round and repeat on the accepted t106 candidate. The
+[Engine test](../../../crates/sophia-engine/tests/frame_service.rs)
+checks idle outputs in isolation. Exercise one idle neighbor while the
+other output is busy in the joined test. Both clocks were active in the
+crash trials.
+
+On crunch, `cargo xtask check` at `1bcea629e` passed with devices
+hidden. The expanded script on that tree passed 23 initial tests,
+then 55 library tests, five file peer tests and two process tests on
+each of three passes. Skipping the stalled launcher case failed on
+the first pass. See `~/.local/state/t331/t151-153-kgrQ7c8c/` for
+`check.log`, `expanded.log`, `missing.log` and `per-output.py`. The
+replay reads the earlier guest logs below.
 
 ## Repeating the four roles, December 19
 

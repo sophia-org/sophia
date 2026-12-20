@@ -19,10 +19,18 @@ set -- reconnect_tests::coordination:: reconnect_tests::edge:: \
     revision_13_reconnect_recovers_every_credit_after_saturated_growth \
     reconnect_tests::reservations:: reconnect_tests::scale:: reconnect_tests::budget:: \
     shell_component_connections::tests:: shell_component_processes::authentication::tests::sdk:: \
+    file_negotiation::bounded_negotiation_visits_both_peers_and_alternates_first_owner \
+    raw_files::stalled_launcher_preserves_openings_while_bar_reads_its_own_limits \
+    raw_files::a_neighbor_or_retired_launcher_cannot_ack_the_current_opening \
+    retained_launcher_bytes_tighten_replacement_while_bar_uploads \
+    combined_wait_keeps_components_independent_across_replacement \
+    joined_session_retains_failed_attempt_until_reap_and_exact_cleanup \
+    component_scheduler_skips_unready_role_and_bounds_retries \
     native_text::
 for pass in 1 2 3; do
     echo "Native component pass $pass"
-    if ! cargo test --locked --offline --all-features -p sophia-session --lib -- "$@" >"$log"; then
+    if ! cargo test --locked --offline --all-features -p sophia-session --lib \
+        --test shell_component_connections_files --test shell_component_processes -- "$@" >"$log"; then
         cat "$log"
         exit 1
     fi
