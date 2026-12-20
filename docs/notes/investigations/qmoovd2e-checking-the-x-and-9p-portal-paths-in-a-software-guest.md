@@ -11,14 +11,13 @@ tags: [investigation, portals, session, x11]
 
 The [tty4 retry](#physical-drag-on-tty4-december-20) passed both clipboard
 checks, drag cancellation and a copy between monitors. The
-[permission prompt](#clipboard-prompt-on-tty4-december-20) passed its
-attended check. The remaining [workflows](#attended-checks-before-daily-use)
-are notifications and file and URI handoff.
-The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20).
-Its ordinary profile has a bar and launcher. The
-[notification trial on tty4](#notifications-on-tty4-december-20) passed
-the action and lock checks in a separate test profile. Visible
-attribution still needs operator confirmation.
+[permission prompt](#clipboard-prompt-on-tty4-december-20) and
+[notifications](#notifications-on-tty4-december-20) passed their
+attended checks in separate test profiles.
+
+[File and URI handoff](#attended-checks-before-daily-use) remains.
+The installed release predates the [file cancellation fix](t8yckbbq-one-grant-opens-or-saves-a-file-or-delivers-a-uri-to-its-handler.md#cancelling-a-file-handoff-december-20)
+in `b714e5508`.
 
 ## Notifications on tty4, December 20
 
@@ -39,8 +38,9 @@ settings without an emergency exit.
 
 Verify the signed manifest in `~/.local/state/t331/t046-notify-seat-IxT8CQTS/`
 and run `bash replay` there. It checks the original record by hash
-and rejects 16 altered logs. The logs cannot establish whether the
-operator could distinguish the namespace from the sender's text.
+and rejects 16 altered logs. Mason confirmed that `Namespace 5` appeared
+distinct from the literal `<System>` sender text. This completes the
+attended notification check for the four fixed displays.
 
 ## Notification rehearsal, December 20
 
@@ -74,8 +74,7 @@ Under `~/.local/state/t331/t046-notify-fCVsfzI6/` verify the signed
 manifest, run `python3 -IB replay.py` for the pins and tty4 filter and
 `python3 -IB seat/verify.py --guests` for the logs and frames. Each
 boot rejected 16 altered logs. The one-shot `~/t046-notify` passed
-profile and launch checks. Physical input and visible attribution
-still need operator confirmation.
+profile and launch checks before the [tty4 trial](#notifications-on-tty4-december-20).
 
 ## Clipboard prompt on tty4, December 20
 
@@ -409,13 +408,13 @@ Record the signed release ID, provider revisions and session ID for
 each check. Use test content. Preserve the outcomes without copying
 clipboard text, paths or messages into the record.
 
-The two edge trials require separate configurations. Both need an
-independent edge with a presented action target. A
+The handoff trial needs an independent edge with a presented action
+target. A
 [separate guest](faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#edge-replacement-december-19)
 verified presentation and replacement alongside the bar and launcher.
 It had no issuer to provision either portal grant.
 
-| Workflow | Evidence still needed |
-| --- | --- |
-| [Notification](../../portal-notification-files.md) | Check attribution beside untrusted text. Replace a notice, activate its second label, dismiss a fresh notice and lock while another is visible. Verify the corresponding sender results. |
-| [File and URI handoff](../../portal-handoff-files.md) | Exercise operator selection, open and save in a scratch directory, cancellation without a file and receipt by the chosen handler. The fixture supplied the approvals. Session has no default selector. |
+For [file and URI handoff](../../portal-handoff-files.md), exercise
+operator selection, open and save in a scratch directory, cancellation
+without a file and receipt by the chosen handler. The fixture supplied
+the approvals. Session has no default selector.

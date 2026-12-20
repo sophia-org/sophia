@@ -14,8 +14,9 @@ exercised independent grants under a presented edge. A separate
 [paired test](#independent-peers) supplied the activation and dismissal
 choices. Two [guest rehearsals](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notification-rehearsal-december-20)
 then exercised clicks on fixed labels and revocation at lock.
-The [installed check](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#attended-checks-before-daily-use)
-still requires someone to verify the attribution and choose an action.
+The [tty4 trial](qmoovd2e-checking-the-x-and-9p-portal-paths-in-a-software-guest.md#notifications-on-tty4-december-20)
+repeated the sequence on two physical displays. Mason confirmed that
+the namespace appeared distinct from the sender's text.
 
 ## Expiry and provider replacement, December 20
 
