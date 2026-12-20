@@ -667,7 +667,7 @@ fn run_session_loop_inner(
     let mut shell_proof_restart_triggered = false;
     // Carries the shell's committed work-area claim from the shell phase to
     // the WM phase within one tick.
-    let mut shell_work_area_bands: Option<Vec<sophia_protocol::OutputReservation>> = None;
+    let mut shell_work_area_bands: Option<Vec<sophia_engine::ShellReservationBand>> = None;
     let mut shell_band_scratch = Vec::new();
     let mut output_bounds = runtime.as_ref().map_or_else(
         || wm_output_bounds(&outputs),

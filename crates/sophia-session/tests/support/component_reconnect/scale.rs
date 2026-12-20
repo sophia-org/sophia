@@ -299,7 +299,7 @@ fn scale_replacement_cannot_reuse_a_submitted_or_displayed_panel_grant() {
             let bands = h.owner.work_area_bands();
             if displayed && !remove {
                 assert_eq!(bands.len(), 1);
-                assert_eq!((bands[0].span.end, bands[0].depth), (32, 1));
+                assert_eq!((bands[0].band.span.end, bands[0].band.depth), (32, 1));
             } else {
                 assert!(bands.is_empty());
             }
@@ -416,7 +416,10 @@ fn scale_replacement(release: bool) {
     );
     let bands = h.owner.work_area_bands();
     assert_eq!(bands.len(), 1);
-    assert_eq!((resized.allowed_reservation_extent, bands[0].depth), (4, 2));
+    assert_eq!(
+        (resized.allowed_reservation_extent, bands[0].band.depth),
+        (4, 2)
+    );
     h.backend.simulate_completion(heads[1].id);
     h.service_on(&heads);
     h.owner
@@ -521,7 +524,7 @@ fn returning_output_rejects_stale_requests_and_replaces_its_reservation_on_recon
     h.complete(key, &mut peer, 1);
     let inherited = h.owner.work_area_bands();
     assert_eq!(inherited.len(), 1);
-    assert_eq!(inherited[0].depth, 2);
+    assert_eq!(inherited[0].band.depth, 2);
     h.owner.stop(key).unwrap();
     drop(peer);
     h.owner
@@ -549,5 +552,5 @@ fn returning_output_rejects_stale_requests_and_replaces_its_reservation_on_recon
     assert_eq!(areas[0].work.unwrap().height, heads[0].size.height - 1);
     assert_eq!(areas[1].work, Some(areas[1].full));
     assert_eq!(replaced.len(), 1);
-    assert_eq!(replaced[0].depth, 1);
+    assert_eq!(replaced[0].band.depth, 1);
 }

@@ -198,36 +198,46 @@ impl SurfaceOutputReservationState {
     }
 }
 
+/// A shell band has root-relative geometry but only reserves its own output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ShellReservationBand {
+    pub output: OutputId,
+    pub band: OutputReservation,
+}
+
 pub fn reduce_output_work_areas(
     root: Rect,
     outputs: impl IntoIterator<Item = (OutputId, Rect)>,
     surface_reservations: &[SurfaceOutputReservations],
-    shell_reservations: &[OutputReservation],
+    shell_reservations: &[ShellReservationBand],
 ) -> Vec<OutputWorkArea> {
-    // Two authorities reserve work area: X-side struts arrive per surface,
-    // shell claims arrive as bands the coordinator already realized. Both
-    // reduce identically once flattened.
-    let reservations = surface_reservations
+    let struts = surface_reservations
         .iter()
         .filter(|surface| surface.is_valid())
-        .flat_map(|surface| surface.reservations.iter().copied())
-        .chain(shell_reservations.iter().copied())
-        .filter(|reservation| reservation_within_root(*reservation, root))
+        .flat_map(|surface| &surface.reservations)
         .collect::<Vec<_>>();
     outputs
         .into_iter()
-        .map(|(output, full)| OutputWorkArea {
-            output,
-            full,
-            work: reduce_output_work_area(root, full, &reservations),
+        .map(|(output, full)| {
+            // An inside edge can span a whole neighboring output on its
+            // way to the root boundary. Only struts apply across outputs.
+            let bands = shell_reservations
+                .iter()
+                .filter(|claim| claim.output == output)
+                .map(|claim| &claim.band);
+            OutputWorkArea {
+                output,
+                full,
+                work: reduce_output_work_area(root, full, struts.iter().copied().chain(bands)),
+            }
         })
         .collect()
 }
 
-pub fn reduce_output_work_area(
+pub fn reduce_output_work_area<'a>(
     root: Rect,
     output: Rect,
-    reservations: &[OutputReservation],
+    reservations: impl IntoIterator<Item = &'a OutputReservation>,
 ) -> Option<Rect> {
     if root.is_empty() || output.is_empty() || !rect_contains(root, output) {
         return None;
@@ -237,7 +247,7 @@ pub fn reduce_output_work_area(
     let mut top = 0;
     let mut bottom = 0;
     for reservation in reservations
-        .iter()
+        .into_iter()
         .copied()
         .filter(|reservation| reservation_within_root(*reservation, root))
     {

@@ -7,7 +7,7 @@ use sophia_backend_live::{
     LiveProductionCpuScene, LiveProductionNativeScanout, LiveProductionVisualRuntime,
 };
 use sophia_engine::{HeadlessOutput, PresentedContentBinding, PresentedContentTarget};
-use sophia_protocol::{ContentGrant, OutputId, OutputReservation, Rect, SessionApplicationId};
+use sophia_protocol::{ContentGrant, OutputId, Rect, SessionApplicationId};
 use sophia_runtime::{ShellTransportConnection, ShellTransportError};
 
 type ServiceResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -127,7 +127,7 @@ impl CatalogComponentService {
             active_children,
         )?)
     }
-    pub fn presented_work_area_bands(&self) -> Option<Vec<OutputReservation>> {
+    pub fn presented_work_area_bands(&self) -> Option<Vec<sophia_engine::ShellReservationBand>> {
         self.content
             .has_presented_content()
             .then(|| self.content.work_area_bands())

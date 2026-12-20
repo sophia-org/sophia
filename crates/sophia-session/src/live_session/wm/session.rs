@@ -119,7 +119,7 @@ struct LiveWmSession {
     /// The shell's presented work-area claim, mirrored here because the WM
     /// session owns the reduction. The coordinator that admits it lives with
     /// the shell connection; this is the committed result only.
-    shell_reservation_bands: Vec<sophia_protocol::OutputReservation>,
+    shell_reservation_bands: Vec<sophia_engine::ShellReservationBand>,
     shell_indicator_publication: Option<std::sync::Arc<sophia_engine::PolicyIndicatorPublication>>,
     shortcuts: Option<WmShortcutRouter>,
     command_registry: SessionCommandRegistry,

@@ -7,23 +7,7 @@ impl LiveWmSession {
         primary: sophia_engine::HeadlessOutput,
         policy: Option<&output_realization::OutputPolicyLayout>,
     ) -> Result<LiveWmRequestAdmission, Box<dyn std::error::Error>> {
-        let root = full_bounds.iter().try_fold(
-            Rect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            },
-            |root, (_, bounds)| {
-                Some(Rect {
-                    x: 0,
-                    y: 0,
-                    width: root.width.max(bounds.x.checked_add(bounds.width)?),
-                    height: root.height.max(bounds.y.checked_add(bounds.height)?),
-                })
-            },
-        );
-        let Some(root) = root.filter(|root| !root.is_empty()) else {
+        let Some(root) = crate::live_session::wm_root_bounds(full_bounds) else {
             return Err("public WM output topology has no valid root bounds".into());
         };
         let reduced = sophia_engine::reduce_output_work_areas(
@@ -69,12 +53,11 @@ impl LiveWmSession {
             primary.id
         };
         let next_bounds = full_bounds.iter().copied().collect::<BTreeMap<_, _>>();
-        let mut next_work_areas = public.work_areas.clone();
-        next_work_areas.retain(|output, _| next_live.contains(output));
+        let mut next_work_areas = BTreeMap::new();
         for area in reduced {
-            let Some(work) = area.work else {
-                continue;
-            };
+            let work = area
+                .work
+                .ok_or("live WM output work-area reduction rejected an output")?;
             next_work_areas.insert(area.output, work);
         }
         let mut policy_changed = false;

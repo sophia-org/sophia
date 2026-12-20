@@ -34,7 +34,7 @@ fn reservation_changes_preserve_realized_output_positions() {
         SurfacePresentationRole::ClientPositioned,
         true,
     );
-    for (large_x, small_x) in [(1920, 0), (0, 2560)] {
+    for (large_x, small_x) in [(1920, 0), (0, 2560), (-2560, 0)] {
         let bounds = [(large, large_x), (small, small_x)].map(|(o, x)| {
             (
                 o.id,
@@ -53,25 +53,26 @@ fn reservation_changes_preserve_realized_output_positions() {
         let active = fixture.wm.public.as_ref().unwrap().active_output;
         for shell in [true, false] {
             for depth in [24, 32, 0] {
-                let bands: Vec<_> = (depth > 0)
-                    .then_some(OutputReservation {
-                        edge: OutputEdge::Top,
-                        depth,
-                        span: AxisSpan {
-                            start: large_x,
-                            end: large_x + 2560,
-                        },
-                    })
-                    .into_iter()
-                    .collect();
+                let band = (depth > 0).then_some(OutputReservation {
+                    edge: OutputEdge::Top,
+                    depth,
+                    span: AxisSpan {
+                        start: large_x,
+                        end: large_x + 2560,
+                    },
+                });
                 if shell {
-                    fixture.wm.set_shell_reservation_bands(&bands);
+                    let claim = band.map(|band| sophia_engine::ShellReservationBand {
+                        output: large.id,
+                        band,
+                    });
+                    fixture.wm.set_shell_reservation_bands(claim.as_slice());
                 } else {
                     layout
                         .output_reservations
                         .observe_reservations(SurfaceOutputReservations {
                             surface: dock,
-                            reservations: bands,
+                            reservations: band.into_iter().collect(),
                         });
                 }
                 fixture

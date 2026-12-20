@@ -6,7 +6,7 @@ use sophia_backend_live::{
 use sophia_engine::{
     HeadlessOutput, PolicyIndicatorPublication, PresentedContentBinding, PresentedContentTarget,
 };
-use sophia_protocol::{ContentGrant, OutputId, OutputReservation, Rect};
+use sophia_protocol::{ContentGrant, OutputId, Rect};
 use sophia_runtime::{ShellTransportConnection, ShellTransportError};
 
 type ServiceResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -193,7 +193,7 @@ impl PanelComponentService {
             .service_indicator_request(transport, &mut self.indicators, admit)
     }
 
-    pub fn work_area_bands(&self) -> Vec<OutputReservation> {
+    pub fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {
         self.content.work_area_bands()
     }
 }

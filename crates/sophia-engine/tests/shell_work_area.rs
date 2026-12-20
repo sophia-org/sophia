@@ -1,6 +1,6 @@
 use sophia_engine::{
-    ShellReservationRefusal, ShellWorkAreaCoordinator, reduce_output_work_areas,
-    shell_reservation_band,
+    ShellReservationBand, ShellReservationRefusal, ShellWorkAreaCoordinator,
+    reduce_output_work_areas, shell_reservation_band,
 };
 use sophia_protocol::{
     OutputEdge, OutputId, Rect, ShellV1ReservationEdge, ShellV1WorkAreaReservation,
@@ -77,6 +77,34 @@ fn an_admitted_bottom_claim_reduces_only_its_output() {
 }
 
 #[test]
+fn inside_edge_reserves_only_the_claiming_output() {
+    let (root, outputs) = two_outputs();
+    let mut coordinator = ShellWorkAreaCoordinator::new();
+    let claim = ShellV1WorkAreaReservation {
+        edge: ShellV1ReservationEdge::Right,
+        thickness_px: 32,
+    };
+    coordinator
+        .admit(1, 1, 1, outputs[0].0, Some(claim), root, &outputs)
+        .unwrap();
+    assert!(coordinator.commit(1, 1));
+    let areas = reduce_output_work_areas(
+        root,
+        outputs.iter().copied(),
+        &[],
+        &coordinator.active_bands(),
+    );
+    assert_eq!(
+        areas[0].work,
+        Some(Rect {
+            width: 2528,
+            ..outputs[0].1
+        })
+    );
+    assert_eq!(areas[1].work, Some(outputs[1].1));
+}
+
+#[test]
 fn a_claim_on_the_second_output_measures_depth_through_the_root() {
     let (root, outputs) = two_outputs();
     let band = shell_reservation_band(bottom(28), root, outputs[1].1).unwrap();
@@ -106,7 +134,15 @@ fn a_shorter_output_claims_through_the_taller_root() {
     };
     let band = shell_reservation_band(bottom(28), root, output).unwrap();
     assert_eq!(band.depth, 360 + 28);
-    let areas = reduce_output_work_areas(root, [(OutputId::from_raw(1), output)], &[], &[band]);
+    let areas = reduce_output_work_areas(
+        root,
+        [(OutputId::from_raw(1), output)],
+        &[],
+        &[ShellReservationBand {
+            output: OutputId::from_raw(1),
+            band,
+        }],
+    );
     assert_eq!(
         areas[0].work,
         Some(Rect {
@@ -345,7 +381,7 @@ fn a_rejected_bundle_preserves_the_presented_claim() {
     coordinator.reject_prepared();
     assert!(!coordinator.commit(1, 2));
     assert_eq!(coordinator.presented().unwrap().candidate_generation, 1);
-    assert_eq!(coordinator.active_bands()[0].depth, 28);
+    assert_eq!(coordinator.active_bands()[0].band.depth, 28);
 }
 
 #[test]
@@ -366,7 +402,15 @@ fn shell_bands_compose_with_x_side_struts_in_one_reduction() {
         }],
     };
     let shell_band = shell_reservation_band(bottom(28), root, outputs[0].1).unwrap();
-    let areas = reduce_output_work_areas(root, outputs.iter().copied(), &[strut], &[shell_band]);
+    let areas = reduce_output_work_areas(
+        root,
+        outputs.iter().copied(),
+        &[strut],
+        &[ShellReservationBand {
+            output: outputs[0].0,
+            band: shell_band,
+        }],
+    );
     assert_eq!(
         areas[0].work,
         Some(Rect {

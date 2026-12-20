@@ -15,6 +15,7 @@
 //! forbids. Only a later exact bundle — a fresh candidate that reserves
 //! differently or not at all — changes the presented claim.
 
+use crate::ShellReservationBand;
 use sophia_protocol::{
     AxisSpan, OutputEdge, OutputId, OutputReservation, Rect, ShellV1ReservationEdge,
     ShellV1WorkAreaReservation,
@@ -177,9 +178,12 @@ impl ShellWorkAreaCoordinator {
     }
 
     /// The bands the work-area reduction must subtract.
-    pub fn active_bands(&self) -> Vec<OutputReservation> {
+    pub fn active_bands(&self) -> Vec<ShellReservationBand> {
         self.presented
-            .map(|presented| presented.band)
+            .map(|presented| ShellReservationBand {
+                output: presented.output,
+                band: presented.band,
+            })
             .into_iter()
             .collect()
     }

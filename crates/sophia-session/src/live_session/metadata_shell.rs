@@ -673,7 +673,7 @@ impl LiveMetadataShell {
     }
 
     /// The shell's committed work-area claim, as bands the reduction consumes.
-    pub(super) fn work_area_bands(&self) -> Vec<sophia_protocol::OutputReservation> {
+    pub(super) fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {
         if self.content.owns_work_area() {
             self.content.work_area_bands()
         } else {

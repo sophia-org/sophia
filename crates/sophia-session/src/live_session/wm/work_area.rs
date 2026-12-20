@@ -19,7 +19,7 @@ impl LiveWmSession {
     /// made it against the same realized topology.
     pub(super) fn set_shell_reservation_bands(
         &mut self,
-        bands: &[sophia_protocol::OutputReservation],
+        bands: &[sophia_engine::ShellReservationBand],
     ) -> bool {
         if self.shell_reservation_bands == bands {
             return false;
@@ -98,40 +98,6 @@ impl LiveWmSession {
         if output_ids != bound_ids || bound_ids.len() != full_bounds.len() {
             return Err("live WM output bounds do not cover the logical outputs".into());
         }
-        let root = full_bounds.iter().try_fold(
-            Rect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            },
-            |root, (_, bounds)| {
-                Some(Rect {
-                    x: 0,
-                    y: 0,
-                    width: root.width.max(bounds.x.checked_add(bounds.width)?),
-                    height: root.height.max(bounds.y.checked_add(bounds.height)?),
-                })
-            },
-        );
-        let Some(root) = root.filter(|root| !root.is_empty()) else {
-            return Err("live WM output topology has no valid root bounds".into());
-        };
-        let work_areas = sophia_engine::reduce_output_work_areas(
-            root,
-            full_bounds.iter().copied(),
-            &layout.active_output_reservations(),
-            &self.shell_reservation_bands,
-        );
-        let work_bounds = work_areas
-            .iter()
-            .map(|area| {
-                area.work
-                    .map(|work| (area.output, work))
-                    .ok_or("live WM output work-area reduction rejected an output")
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let _ = work_bounds;
         self.update_public_work_areas_at(layout, outputs, full_bounds, primary, policy)
     }
 }

@@ -267,8 +267,13 @@ fn retired_left_launcher_cannot_activate_on_the_surviving_scaled_panel() {
     );
     let bands = h.owner.work_area_bands();
     assert_eq!(bands.len(), 1);
+    assert_eq!(bands[0].output, heads[1].id);
     assert_eq!(
-        (bands[0].span.start, bands[0].span.end, bands[0].depth),
+        (
+            bands[0].band.span.start,
+            bands[0].band.span.end,
+            bands[0].band.depth
+        ),
         (0, 32, 2)
     );
     let (key, launcher, binding) = present_launcher(&mut h, &heads);

@@ -18,10 +18,46 @@ now cover a late panel frame and a launcher that stops acknowledging
 input. The [edge trial](#edge-provider-december-19) retains these
 controls and exercises a fourth owner. A separate
 [two-output guest](#edge-replacement-december-19) now starts an edge
-beside the frame bar and launcher, then replaces it. Repeat on
+beside the frame bar and launcher, then replaces it. The
+[inside-edge check](#inside-edges-december-19) adds the dock and
+exercises all four roles across output removal and return. Repeat on
 the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
 before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
 closes.
+
+## Inside edges, December 19
+
+Two 1280 × 800 virtual displays exposed a fatal error in the installed
+desktop at `37e2cc90a`. On the left display, two C SDK clients presented
+a 32-pixel bottom dock and a 32-pixel right edge. Session then rejected
+the right display's work area before the first unplug. The edge depth
+includes the distance to the desktop boundary. Dropping the output ID
+made that depth cover the entire right display.
+
+The [Engine regression](../../../crates/sophia-engine/tests/shell_work_area.rs)
+reproduced the empty neighbor. Shell reservations now keep their output ID
+through reduction. X11 struts still apply across outputs. The
+[WM check](../../../crates/sophia-session/tests/support/output_realization_policy.rs)
+also covers a display starting at a negative coordinate.
+
+Two software guest runs each negotiated the Lom bar, Bemenu launcher,
+dock and edge on two displays, one and two again. Each retired all eight
+superseded endpoints. Both C peers acknowledged their presentation in
+each layout. All 20 screenshots placed the strips exclusively on the
+first display, with the edge covering the shared corner. Both transitions
+drained in each run with zero abandoned scanouts.
+
+| Guest | Bar receipts matched | Completed frames released |
+| --- | ---: | ---: |
+| 02 | 90/90 | 113/113 |
+| 03 | 86/86 | 109/109 |
+
+The launcher stayed closed. Old clients reported stale or closed
+connections during teardown. Session finished with no pending outcome
+acknowledgements and clean shutdown. These runs used development builds
+and software scanout. See `~/.local/state/t331/t106-four-AgnRR8jB/` for
+the installed baseline (01), both reruns (02 and 03), the final source
+diff (03), hashes, screenshots and `verify.py`.
 
 ## Edge provider, December 19
 

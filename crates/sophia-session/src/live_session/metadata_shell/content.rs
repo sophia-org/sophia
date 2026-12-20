@@ -218,7 +218,7 @@ impl LiveContentSession {
         });
     }
 
-    pub(super) fn work_area_bands(&self) -> Vec<sophia_protocol::OutputReservation> {
+    pub(super) fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {
         let mut bands = Vec::new();
         self.append_work_area_bands(&mut bands);
         bands
@@ -226,14 +226,16 @@ impl LiveContentSession {
 
     pub(super) fn append_work_area_bands(
         &self,
-        bands: &mut Vec<sophia_protocol::OutputReservation>,
+        bands: &mut Vec<sophia_engine::ShellReservationBand>,
     ) {
-        bands.extend(
-            self.work_area
-                .values()
-                .flatten()
-                .filter_map(|claim| claim.band),
-        );
+        for (&output, claims) in &self.work_area {
+            bands.extend(claims.iter().filter_map(|claim| {
+                Some(sophia_engine::ShellReservationBand {
+                    output,
+                    band: claim.band?,
+                })
+            }));
+        }
     }
 
     pub(super) const fn owns_work_area(&self) -> bool {

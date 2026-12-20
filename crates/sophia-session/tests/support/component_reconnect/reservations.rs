@@ -145,7 +145,7 @@ fn expired_permit_retires_only_its_grant_while_another_output_awaits_completion(
     h.service_on(&heads[..1]);
     let left = h.owner.work_area_bands();
     assert_eq!(left.len(), 1);
-    assert_eq!((left[0].span.start, left[0].depth), (0, 1));
+    assert_eq!((left[0].band.span.start, left[0].band.depth), (0, 1));
     h.service_on(&heads);
     assert_eq!(h.owner.work_area_bands(), left);
 
@@ -172,7 +172,10 @@ fn expired_permit_retires_only_its_grant_while_another_output_awaits_completion(
     h.owner.with_service(launcher, |_, _| ()).unwrap();
     let bands = h.owner.work_area_bands();
     assert_eq!(
-        bands.iter().map(|band| band.depth).collect::<Vec<_>>(),
+        bands
+            .iter()
+            .map(|claim| claim.band.depth)
+            .collect::<Vec<_>>(),
         [2, 2]
     );
     let replaced = h.owner.collect();
@@ -256,7 +259,10 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
                 })
                 .unwrap();
             let bands = h.owner.work_area_bands();
-            let observed: Vec<_> = bands.iter().map(|b| (b.span.start, b.depth)).collect();
+            let observed: Vec<_> = bands
+                .iter()
+                .map(|b| (b.band.span.start, b.band.depth))
+                .collect();
             let expected = match (extent, index) {
                 (1, 0) => vec![(0, 1)],
                 (1, 1) => vec![(0, 1), (64, 1)],
@@ -290,7 +296,7 @@ fn replacement_preserves_each_output_until_its_own_presentation() {
     h.service_on(&heads[1..]);
     let bands = h.owner.work_area_bands();
     assert_eq!(bands.len(), 1);
-    assert_eq!((bands[0].span.start, bands[0].depth), (0, 3));
+    assert_eq!((bands[0].band.span.start, bands[0].band.depth), (0, 3));
     // The removed head's old claim must not reappear when it returns.
     h.service();
     assert!(h.owner.work_area_bands().is_empty());

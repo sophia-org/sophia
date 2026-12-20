@@ -958,13 +958,13 @@ impl ShellComponentSession {
     }
 
     /// A successor replaces each output's reservation at its own first presentation.
-    pub fn work_area_bands(&self) -> Vec<sophia_protocol::OutputReservation> {
+    pub fn work_area_bands(&self) -> Vec<sophia_engine::ShellReservationBand> {
         let mut bands = Vec::new();
         self.write_work_area_bands(&mut bands);
         bands
     }
 
-    pub fn write_work_area_bands(&self, bands: &mut Vec<sophia_protocol::OutputReservation>) {
+    pub fn write_work_area_bands(&self, bands: &mut Vec<sophia_engine::ShellReservationBand>) {
         bands.clear();
         for ready in self.ready.iter().flatten() {
             match &ready.service {
