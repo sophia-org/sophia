@@ -314,6 +314,27 @@ Fences, priorities, `Await` and alarms still wait for a client trace.
 
 The second and third parts proceed only behind a client trace that sends them.
 
+## t365
+
+**Per-output gamma control and RandR reporting.** During the
+[installed discovery check](../investigations/q2rdcytg-randr-output-property-discovery-must-agree-with-metadata-and-values.md#acceptance),
+`xrandr` warned about gamma size on both outputs. Capture the client's
+requests before changing the replies. Today Sophia exposes no ramps.
+
+Discover the gamma lookup tables each active DRM/KMS controller supports.
+Keep color adjustment under Session authorization. Define how calibration
+and night light compose, how outputs sharing one controller are handled,
+and how to restore the previous state on revocation or device handoff.
+Keep RandR read-only. Report only the ramp that applies to the output.
+Keep zero and empty replies where no ramp is exposed.
+
+Exit when the advertised length matches all three channels on supported
+and unsupported outputs, an authorized adjustment affects only its intended
+display, and unauthorized or stale requests leave the display unchanged.
+Test failed commits, unplug and return, VT switches and logout. Verify
+readback and visible restoration on two displays. Record the client trace
+and the hardware used in the compatibility matrix.
+
 ## Connections
 
 - [The X11 compatibility matrix](../../x11-compatibility-matrix.md) records

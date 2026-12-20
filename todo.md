@@ -98,3 +98,5 @@ Keep fence-waiting Present pixmaps eligible for equal-target full-update scrappi
 2026-12-17 Serve XInput 2.1's XIWarpPointer, XISetFocus, XIAllowEvents, passive grabs (carrying their XI2 mask) and XIGetSelectedEvents through the core paths; answer the property and client-pointer requests locally and refuse hierarchy changes. +candidate +x11 @development id:t356 order:356 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t356)
 
 2026-12-17 Give SYNC 3.1 its error base and fence requests; build Await, AwaitFence and alarms only behind a client trace that sends them. +candidate +x11 @development id:t357 order:357 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t357)
+
+2026-12-20 Add Session-authorized per-output gamma control, discover DRM/KMS lookup tables and report effective ramps through read-only RandR. +candidate +x11 +display @planning id:t365 order:365 [details](docs/notes/plans/i0kdi787-make-advertised-x11-extension-versions-honest.md#t365)
