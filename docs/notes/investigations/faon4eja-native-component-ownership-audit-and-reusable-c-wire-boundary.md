@@ -23,10 +23,49 @@ beside the frame bar and launcher, then replaces it. The
 exercises all four roles across output removal and return. The
 [open launcher runs](#open-launcher-and-provider-recovery-december-19)
 keep an application active and interrupt the dock and edge separately.
-Repeat on the accepted [t100 candidate](vup982br-retained-panel-pixels-can-block-fresh-component-admission-after-disconnect.md#current-resumption)
-before [t106](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
-closes. The [conformance audit](#conformance-audit-december-20) covers
+The [December 20 repeat](#placement-and-input-december-20) checks the
+[t106 software exit](../plans/ptil1ejw-modular-native-shell-components-and-independent-launcher-critical-path.md#t106)
+on the [accepted lifecycle candidate](../milestones/ri9ra3bi-defer-physical-hdmi-recovery-after-shell-software-checks.md).
+The [conformance audit](#conformance-audit-december-20) covers
 progress during both crashes and the remaining service measurements.
+
+## Placement and input, December 20
+
+At `0e2e450d3` the [component checks](../../../tools/check_native_components.sh)
+passed 23 initial cases and 62 cases on each of three fresh passes.
+With devices hidden, 37 Engine tests and 1,332 Session library tests
+passed. The library run skipped 83 opt-in or helper cases.
+Both protected-process tests passed separately. The first filter also
+ran their child directly, which failed without its parent's socket.
+The repeat selected only the two parents.
+
+The [two-peer tests](../../../crates/sophia-session/tests/support/component_reconnect/coordination.rs)
+exercise unequal scale and a negative origin with simulated completions.
+Removing the left launcher invalidated its target. Releasing over the
+right panel did nothing, then a fresh click worked. The retained image
+stayed charged until the last reader let go. With the input queues full,
+Escape, outside dismissal and receipt expiry each restored fresh input
+to the application. Revoking the stalled launcher preserved the panel's
+reservation and let its submitted frame finish once.
+
+Three fresh QEMU boots used the [same four roles](#repeating-the-four-roles-december-19)
+with Sophia `e5132c4b9` and the pinned SDKs. The production sources,
+manifests and SDKs matched `0e2e450d3`. Each boot started an application,
+removed and restored a virtual output with the launcher open, then
+dismissed a new opening with Escape. Only fresh keys reached the
+application after each change. In separate boots the edge and dock
+stalled and exited. Only the failed role restarted. Both outputs
+received panel updates during each stall and before replacement.
+
+All 271 panel receipts matched. Each of 482 completed frames had a
+guest kernel timestamp and a matching release. All 69 screenshots
+passed. Replay rejected altered input, grants, accounting, timestamps,
+frame ownership and missing progress on the second output. Each output
+had one virtual head. Physical timing, HDMI recovery and installed
+desktop acceptance remain separate.
+
+On crunch, see `~/.local/state/t331/t106-close-kaEnwIzt/`. Check the
+signed `SHA256SUMS` and run `bash verify` there to replay the results.
 
 ## Conformance audit, December 20
 

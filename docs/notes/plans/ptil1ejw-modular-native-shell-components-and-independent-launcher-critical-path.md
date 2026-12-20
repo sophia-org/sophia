@@ -227,9 +227,10 @@ uses the t097 and t100 software results for this dependency.
 The [two-component checks](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#placement-and-focus-december-19)
 exercise admission, presentation, dismissal and cleanup. Use them
 for the [additional provider and text contracts](1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md).
-Recheck on the accepted lifecycle candidate before closing this row.
-The installed desktop and the confined group still require their
-attended runs.
+The [December 20 repeat](../investigations/faon4eja-native-component-ownership-audit-and-reusable-c-wire-boundary.md#placement-and-input-december-20)
+on the accepted lifecycle candidate met the software exit with simulated
+completion and three four-role guest boots. The installed desktop and
+the confined group still require their attended runs.
 
 ## t107
 
