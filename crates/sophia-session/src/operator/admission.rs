@@ -92,6 +92,16 @@ impl Peer {
         }
     }
 
+    fn custody(&self) -> Arc<OperatorCustody> {
+        match &self.origin {
+            Origin::Protected(worker) => {
+                let (custody, active) = worker.operator_custody();
+                Arc::new(OperatorCustody::Protected(custody, active))
+            }
+            Origin::Relay { custody, .. } => Arc::clone(custody),
+        }
+    }
+
     fn live(&self, ingress: &Ingress) -> bool {
         OperatorCommands::check_peer(&self.pidfd).is_ok()
             && match &self.origin {
@@ -263,17 +273,19 @@ impl AuthenticatedSeat {
             .find(|r| r.policy.principal == principal)
     }
 
+    fn launch_channel(&self, worker: &WorkerAuthority) -> io::Result<Channel> {
+        let (id, audience) = worker.operator_launch(&self.ingress).ok_or_else(denied)?;
+        Ok(Channel::Launch {
+            principal: id.principal,
+            namespace: id.namespace,
+            launch: id.launch,
+            audience,
+        })
+    }
+
     fn channel(&mut self, peer: &Peer, key: [u8; 32]) -> io::Result<Channel> {
         match &peer.origin {
-            Origin::Protected(worker) => {
-                let (id, audience) = worker.operator_launch(&self.ingress).ok_or_else(denied)?;
-                Ok(Channel::Launch {
-                    principal: id.principal,
-                    namespace: id.namespace,
-                    launch: id.launch,
-                    audience,
-                })
-            }
+            Origin::Protected(worker) => self.launch_channel(worker),
             Origin::Relay {
                 authenticated_key,
                 host_key_sha256,
@@ -674,13 +686,7 @@ impl AuthenticatedSeat {
         let cutoff = p
             .expires
             .min(Instant::now() + remaining(policy.expires_unix)?.min(ttl));
-        let custody = match &p.peer.origin {
-            Origin::Protected(worker) => {
-                let (custody, active) = worker.operator_custody();
-                Arc::new(OperatorCustody::Protected(custody, active))
-            }
-            Origin::Relay { custody, .. } => Arc::clone(custody),
-        };
+        let custody = p.peer.custody();
         let streams = if approved.window.is_some() || policy.desktop_access.is_some() {
             self.issue_control(indicator, &p.peer, custody, cutoff)?
         } else {

@@ -13,6 +13,8 @@ use sophia_factotum::{
 };
 use std::fmt::Write;
 
+mod dependent;
+use dependent::Dependent;
 mod offscreen;
 pub use offscreen::Offscreen;
 
@@ -30,6 +32,7 @@ pub struct Cover {
 pub struct Approval<'a> {
     seat: &'a mut AuthenticatedSeat,
     enrollment: Statement,
+    agent: Option<Dependent>,
     next_epoch: u64,
     lease_ms: u64,
     user: String,
@@ -82,6 +85,7 @@ impl AuthenticatedSeat {
     pub fn review_remote<'a>(
         &'a mut self,
         enrollment: &Statement,
+        agent: Option<(Principal, WorkerAuthority)>,
         lock: &SessionLockState,
         lease_ms: u64,
         user: String,
@@ -131,7 +135,7 @@ impl AuthenticatedSeat {
         for byte in host {
             write!(fingerprint, "{byte:02x}").expect("format into String");
         }
-        let notice = LiveSessionNotice::new(vec![
+        let mut lines = vec![
             format!("Remote access on the next lock  |  Disposable  |  Human device {id}"),
             format!(
                 "Key fingerprint  |  {}",
@@ -143,6 +147,7 @@ impl AuthenticatedSeat {
                 enrollment.credential, p.expires_unix
             ),
             format!("Fresh PAM verification for {user}  |  Once, up to {lease_ms} ms"),
+            "Human device permission ceiling".into(),
             if access.input() {
                 "Desktop input with account authority"
             } else {
@@ -155,13 +160,22 @@ impl AuthenticatedSeat {
                 "No frames"
             }
             .into(),
-            "No agents, clipboard, commands or inspection  |  Local console stays locked".into(),
-        ])
-        .ok_or_else(denied)?;
-        let deadline = record.expires.min(Instant::now() + Duration::from_secs(30));
+            "No clipboard, commands or inspection  |  Local console stays locked".into(),
+        ];
+        let mut deadline = record.expires.min(Instant::now() + Duration::from_secs(30));
+        let agent = if let Some((principal, worker)) = agent {
+            let agent = Dependent::review(self, principal, worker, enrollment, &mut lines)?;
+            deadline = deadline.min(agent.expires);
+            Some(agent)
+        } else {
+            lines.push("Human device only  |  No agents".into());
+            None
+        };
+        let notice = LiveSessionNotice::new(lines).ok_or_else(denied)?;
         let approval = Approval {
             seat: self,
             enrollment: enrollment.clone(),
+            agent,
             next_epoch: lock.last_lock_epoch().checked_add(1).ok_or_else(denied)?,
             lease_ms,
             user,
@@ -176,27 +190,60 @@ impl AuthenticatedSeat {
     }
 }
 
-fn binding(statement: &Statement) -> io::Result<[u8; 32]> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Signer {
+    Human,
+    Agent,
+}
+
+fn binding(
+    statement: &Statement,
+    agent: Option<&Statement>,
+    signer: Signer,
+) -> io::Result<[u8; 32]> {
     let mut hash = Sha256::new();
-    hash.update(b"sophia-operator-remote-v1\0");
+    match (signer, agent) {
+        (Signer::Human, None) => hash.update(b"sophia-operator-remote-v1\0"),
+        (Signer::Human, Some(_)) => hash.update(b"sophia-operator-enable-v1\0"),
+        (Signer::Agent, Some(_)) => hash.update(b"sophia-operator-dependent-v1\0"),
+        _ => return Err(denied()),
+    }
     hash.update(statement.binding()?);
+    if let Some(agent) = agent {
+        hash.update(agent.binding()?);
+    }
     Ok(hash.finalize().into())
 }
 
 pub struct RemoteChallenge {
     pub statement: Statement,
+    pub agent: Option<Statement>,
+    pub signer: Signer,
     pub nonce: [u8; 32],
 }
 
 impl RemoteChallenge {
     /// Sign only after independently checking this request and SSH transport.
-    pub fn signing_input(&self, expected: &Statement) -> io::Result<(&'static str, Vec<u8>)> {
-        if self.statement != *expected || expected.purpose != Purpose::Admit {
+    pub fn signing_input(
+        &self,
+        expected: &Statement,
+        agent: Option<&Statement>,
+        signer: Signer,
+    ) -> io::Result<(&'static str, Vec<u8>)> {
+        if self.statement != *expected
+            || expected.purpose != Purpose::Admit
+            || self.agent.as_ref() != agent
+            || self.signer != signer
+        {
             return Err(denied());
         }
         Ok((
             namespace(Purpose::Admit),
-            message(Purpose::Admit, binding(expected)?, self.nonce),
+            message(
+                Purpose::Admit,
+                binding(expected, agent, signer)?,
+                self.nonce,
+            ),
         ))
     }
 }
@@ -226,6 +273,7 @@ pub struct Attempt<'a> {
     lock: SessionLockState,
     cover: Cover,
     binding: [u8; 32],
+    signer: Signer,
     deadline: Instant,
     phase: Phase,
 }
@@ -263,7 +311,7 @@ impl<'a> Approval<'a> {
         {
             return Err(denied());
         }
-        let deadline = expires.min(now + remaining(s.policy.expires_unix)?.min(ttl));
+        let mut deadline = expires.min(now + remaining(s.policy.expires_unix)?.min(ttl));
         let channel = seat.channel(&peer, s.policy.key)?;
         if channel.source() != s.channel.source() {
             return Err(denied());
@@ -273,7 +321,13 @@ impl<'a> Approval<'a> {
         s.attempt = seat.last.checked_add(1).ok_or_else(denied)?;
         s.lock_epoch = epoch.raw();
         s.lease_ms = self.lease_ms;
-        let binding = binding(s)?;
+        if let Some(agent) = self.agent.as_mut() {
+            deadline = deadline.min(agent.bind(s, now)?);
+            if !agent.live(&seat.ingress) || now >= deadline {
+                return Err(denied());
+            }
+        }
+        let binding = binding(s, self.agent.as_ref().map(|a| &a.statement), Signer::Human)?;
         let ticket = seat
             .ingress
             .submit(
@@ -293,14 +347,15 @@ impl<'a> Approval<'a> {
             lock: lock.clone(),
             cover,
             binding,
+            signer: Signer::Human,
             deadline,
             phase: Phase::Beginning(ticket),
         })
     }
 }
 
-/// Only the authenticated relay supplies these responses. A local lock
-/// submission can never answer a remote prompt.
+/// Route each signature from the challenged peer and PAM only from the
+/// human relay. Local lock submissions never answer remote prompts.
 pub enum Reply {
     Signature(Box<Proof>),
     Pam([u8; 32], SecretBytes),
@@ -338,6 +393,10 @@ impl Attempt<'_> {
             || now >= self.deadline
             || !owner.seat.ingress.is_open()
             || !self.peer.live(&owner.seat.ingress)
+            || owner
+                .agent
+                .as_ref()
+                .is_some_and(|a| !a.live(&owner.seat.ingress))
             || remaining(owner.enrollment.policy.expires_unix).is_err()
         {
             return Err(denied());
@@ -384,10 +443,15 @@ impl Attempt<'_> {
                     self.phase = Phase::Challenged;
                     Ok(Some(Event::Challenge(Box::new(RemoteChallenge {
                         statement: owner.enrollment.clone(),
+                        agent: owner.agent.as_ref().map(|a| a.statement.clone()),
+                        signer: self.signer,
                         nonce: nonce.0,
                     }))))
                 }
                 Some(Response::Done) if matches!(self.phase, Phase::Verifying(_)) => {
+                    if self.signer == Signer::Agent {
+                        return self.authenticated();
+                    }
                     self.phase = Phase::WaitingForPam;
                     Ok(Some(Event::Prompt(self.binding)))
                 }
@@ -396,15 +460,41 @@ impl Attempt<'_> {
             Phase::CheckingPam => match owner.pam.take_login(now).map_err(|_| denied())? {
                 None => Ok(None),
                 Some(LoginVerdict::Accepted) => {
-                    let notice = self.activity_notice()?;
-                    self.phase = Phase::Holder(notice.clone());
-                    Ok(Some(Event::Authenticated(notice)))
+                    let Some(agent) = &owner.agent else {
+                        return self.authenticated();
+                    };
+                    self.signer = Signer::Agent;
+                    self.binding = binding(&owner.enrollment, Some(&agent.statement), self.signer)?;
+                    let command = Command::OperatorBegin {
+                        purpose: Purpose::Admit,
+                        binding: self.binding,
+                        key: agent.statement.policy.key,
+                    };
+                    self.phase = Phase::Beginning(
+                        owner
+                            .seat
+                            .ingress
+                            .submit(
+                                command,
+                                now,
+                                self.deadline
+                                    .min(now + Duration::from_millis(CHALLENGE_MSEC)),
+                            )
+                            .map_err(|_| denied())?,
+                    );
+                    Ok(None)
                 }
                 _ => Err(denied()),
             },
             Phase::Ended => Err(denied()),
             _ => Ok(None),
         }
+    }
+
+    fn authenticated(&mut self) -> io::Result<Option<Event>> {
+        let notice = self.activity_notice()?;
+        self.phase = Phase::Holder(notice.clone());
+        Ok(Some(Event::Authenticated(notice)))
     }
 
     pub fn end(&mut self) {

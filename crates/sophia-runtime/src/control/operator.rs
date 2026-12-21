@@ -34,9 +34,16 @@ impl OperatorVisibility {
     /// Attach the trusted presenter's idle channel before releasing streams.
     /// Presenter exit, EOF, unexpected data or a poll failure retires it.
     pub fn watch(&self, channel: std::os::unix::net::UnixStream) -> io::Result<()> {
-        let lost = || io::Error::other("operator display lost");
-        let lease = self.0.upgrade().ok_or_else(lost)?;
         let presenter = sophia_linux_peer::socket_peer_pidfd(channel.as_fd())?;
+        self.watch_peer(channel, presenter)
+    }
+
+    /// Bind the holder's idle transport and supervised relay under the
+    /// delivery fence. The socket creator need not be the relay.
+    pub fn watch_peer(&self, channel: UnixStream, presenter: OwnedFd) -> io::Result<()> {
+        OperatorCommands::check_peer(&presenter)?;
+        let lost = || io::Error::other("operator watch lost");
+        let lease = self.0.upgrade().ok_or_else(lost)?;
         lease
             .displays
             .iter()
@@ -84,7 +91,7 @@ pub(crate) struct Lease {
     /// none. The descriptor outlives the process, so a retained stream in
     /// another process cannot keep the grant alive.
     pub(crate) child: Option<OwnedFd>,
-    // Compositor coverage and, when present, the external owner console.
+    // Compositor coverage and either the external console or the remote holder.
     displays: [std::sync::OnceLock<(UnixStream, OwnedFd)>; 2],
     custody: std::sync::OnceLock<Arc<OperatorCustody>>,
 }

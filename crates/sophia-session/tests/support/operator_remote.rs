@@ -57,7 +57,7 @@ fn agent_cannot_arm_a_remote_lock() {
         );
     });
     assert!(
-        seat.review_remote(&s, &lock, 10000, "fixture".into(), client)
+        seat.review_remote(&s, None, &lock, 10000, "fixture".into(), client)
             .is_err()
     );
     server.join().unwrap();
@@ -78,18 +78,65 @@ fn next(a: &mut Attempt<'_>, lock: &SessionLockState, cover: Cover) -> io::Resul
 #[ignore = "requires SOPHIA_REMOTE_PAM_HELPER and SOPHIA_DESKTOP_C/RUST in a device-hidden test namespace"]
 fn remote_holder_never_unlocks_the_console() {
     restart::assert_offline();
-    let f = Fixture::new();
+    let mut f = Fixture::new();
     let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
     let unlocked = SessionLockState::new();
     let catalog = restart::catalog();
     let signer = Signer::new(8);
     let s = enrolled(&signer, &mut seat, true, &unlocked, &catalog);
+    use sophia_runtime::{ProcessLaunchSpec, ProtectionDomainRole, ProtectionDomainSpec};
+    let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
+        .arg("60")
+        .protection_domain(
+            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+        );
+    let (registration, mut child, worker) =
+        protected_process(&mut f.coordinator, fixture_policy(77), spec).unwrap();
+    let delegate = Signer::new(19);
+    let mut policy = delegate.policy(ControlCatalog {
+        generation: catalog.generation,
+        commands: vec![],
+    });
+    policy.profile = OperatorProfile::Operator;
+    policy.desktop_access = Some(DesktopAccess::Frames);
+    policy.consent = AssistantConsent::AskEveryTime;
+    seat.begin(
+        Request::Enroll(policy),
+        seat.protected_peer(worker.clone()).unwrap(),
+        &unlocked,
+        &catalog,
+    )
+    .unwrap();
+    let ch = challenge(&mut seat, &unlocked, &catalog);
+    seat.submit_proof(ch.statement.attempt, &delegate.sign(&ch))
+        .unwrap();
+    let Progress::Verified(agent_record) = progress(&mut seat, &unlocked, &catalog).unwrap() else {
+        panic!()
+    };
+    seat.settle(
+        &agent_record,
+        Decision::ConfirmEnrollment,
+        &unlocked,
+        &catalog,
+    )
+    .unwrap();
     let mut lock = unlocked.clone();
     lock.lock().unwrap();
     let epoch = lock.cover_epoch().unwrap();
     for case in [
-        "replaced", "ordinary", "binding", "denied", "pending", "loss", "head", "local", "notice",
+        "replaced",
+        "ordinary",
+        "binding",
+        "denied",
+        "pending",
+        "loss",
+        "head",
+        "local",
+        "notice",
         "pause",
+        "agent_wrong_key",
+        "agent_loss",
+        "agent_revoke",
     ] {
         let scratch = Scratch::new();
         let module = if case == "denied" {
@@ -116,11 +163,22 @@ fn remote_holder_never_unlocks_the_console() {
         };
         let (client, server) = UnixStream::pair().unwrap();
         let agent = std::thread::spawn(move || serve(config, server));
+        let delegated = case.starts_with("agent_");
+        let selected = delegated.then(|| (delegate.principal(), worker.clone()));
         let mut review = seat
-            .review_remote(&s, &unlocked, 10000, "fixture".into(), client)
+            .review_remote(&s, selected, &unlocked, 10000, "fixture".into(), client)
             .unwrap();
         let mut display = TrialDisplay::new();
         display.set_notice(Some(review.notice())).unwrap();
+        if delegated {
+            assert!(
+                display
+                    .receipt()
+                    .presented_lines()
+                    .iter()
+                    .any(|l| l.contains("Agent  |  Frames only"))
+            );
+        }
         review.track(display.receipt()).unwrap();
         if case == "replaced" {
             display.clear();
@@ -142,7 +200,25 @@ fn remote_holder_never_unlocks_the_console() {
             panic!()
         };
         let key = PrivateKey::new(KeypairData::Ed25519(signer.key()), "").unwrap();
-        let (name, mut bytes) = ch.signing_input(&ch.statement).unwrap();
+        let expected_agent = delegated.then(|| Statement {
+            policy: agent_record.policy.clone(),
+            credential: agent_record.credential,
+            channel: agent_record.channel.clone(),
+            ..ch.statement.clone()
+        });
+        if delegated {
+            assert!(
+                ch.signing_input(&ch.statement, None, remote::Signer::Human)
+                    .is_err()
+            );
+        }
+        let (name, mut bytes) = ch
+            .signing_input(
+                &ch.statement,
+                expected_agent.as_ref(),
+                remote::Signer::Human,
+            )
+            .unwrap();
         if case == "ordinary" {
             bytes[..32].copy_from_slice(&ch.statement.binding().unwrap());
         }
@@ -176,6 +252,36 @@ fn remote_holder_never_unlocks_the_console() {
                 }
                 _ => {
                     submitted.unwrap();
+                    if delegated {
+                        let Event::Challenge(request) = next(&mut a, &lock, cover).unwrap() else {
+                            panic!("missing agent proof")
+                        };
+                        let (name, bytes) = request
+                            .signing_input(
+                                &ch.statement,
+                                expected_agent.as_ref(),
+                                remote::Signer::Agent,
+                            )
+                            .unwrap();
+                        let key = if case == "agent_wrong_key" {
+                            key
+                        } else {
+                            PrivateKey::new(KeypairData::Ed25519(delegate.key()), "").unwrap()
+                        };
+                        let armor = SshSig::sign(&key, name, HashAlg::Sha512, &bytes)
+                            .unwrap()
+                            .to_pem(LineEnding::LF)
+                            .unwrap();
+                        let proof = Box::new(Proof::new(armor.as_bytes()).unwrap());
+                        a.turn(&lock, Some(cover), 5, Some(Reply::Signature(proof)))
+                            .unwrap();
+                        if case == "agent_wrong_key" {
+                            assert!(next(&mut a, &lock, cover).is_err());
+                            drop(a);
+                            agent.join().unwrap().unwrap();
+                            continue;
+                        }
+                    }
                     let Event::Authenticated(notice) = next(&mut a, &lock, cover).unwrap() else {
                         panic!()
                     };
@@ -186,7 +292,11 @@ fn remote_holder_never_unlocks_the_console() {
                     assert!(display.coverage() == cover);
                     display.complete_mirror(mirror);
                     let receipt = display.receipt();
-                    assert!(receipt.presented_lines()[0].contains("Account input and frames"));
+                    assert!(receipt.presented_lines()[0].contains(if delegated {
+                        "Agent 19  |  Frames only"
+                    } else {
+                        "Account input and frames"
+                    }));
                     let (mut remote, streams) = a
                         .open(
                             &lock,
@@ -197,6 +307,8 @@ fn remote_holder_never_unlocks_the_console() {
                             sophia_protocol::DeviceId::from_raw(99),
                         )
                         .unwrap();
+                    assert_eq!(streams.input.is_none(), delegated);
+                    assert!(streams.frames.is_some());
                     if matches!(case, "loss" | "notice") {
                         super::super::application_lease_routing::remote_peers(
                             &mut remote,
@@ -222,6 +334,21 @@ fn remote_holder_never_unlocks_the_console() {
                             assert!(held.is_empty() && events == [motion]);
                         }
                         "loss" => drop(signer.relays.borrow_mut().pop().unwrap()),
+                        "agent_loss" | "agent_revoke" => {
+                            // Drop custody after the owner check, before the next 9P pump.
+                            remote
+                                .turn(&lock, Some(cover), 5, |control| {
+                                    control.pump()?;
+                                    if case == "agent_loss" {
+                                        drop(signer.relays.borrow_mut().pop().unwrap());
+                                    } else {
+                                        f.coordinator.revoke(registration, Instant::now()).unwrap();
+                                    }
+                                    assert!(control.pump().is_err());
+                                    Ok(())
+                                })
+                                .unwrap();
+                        }
                         "notice" => display.clear(),
                         "head" => changed.presented.heads += 1,
                         "local" => {
@@ -240,7 +367,7 @@ fn remote_holder_never_unlocks_the_console() {
                             .turn(&lock, Some(cover), 5, DesktopControl::pump)
                             .is_err()
                     );
-                    for mut stream in [streams.input.unwrap(), streams.frames.unwrap()] {
+                    for mut stream in streams.input.into_iter().chain(streams.frames) {
                         stream.set_nonblocking(true).unwrap();
                         assert_eq!(std::io::Read::read(&mut stream, &mut [0]).unwrap(), 0);
                     }
@@ -258,5 +385,11 @@ fn remote_holder_never_unlocks_the_console() {
         ));
         drop(a);
         agent.join().unwrap().unwrap();
+    }
+    child.request_termination().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while child.poll().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

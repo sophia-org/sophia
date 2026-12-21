@@ -75,6 +75,8 @@ The [remote verification check](#remote-verification-on-crunch-2026-12-21)
 authenticates one preapproved human device. The [locked activity check](#locked-activity-on-crunch-2026-12-21)
 now requires the retired indicator on every simulated mirror before
 issuing input and frame streams to the test peers.
+The [dependent agent check](#dependent-agent-on-crunch-2026-12-21)
+binds a narrower grant to both a remote human and a protected launch.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -141,6 +143,27 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Dependent agent on crunch, 2026-12-21
+
+The [holder trial](../../../crates/sophia-session/tests/support/operator_remote.rs)
+selected a frames-only agent under an input and frames ceiling. The
+owner review named the launch and showed the narrower scope. The human
+challenge required both statements. After PAM, Factotum refused the
+human key in place of the agent's. With both proofs the lock line
+named agent 19 and the owner received only a frame socket.
+
+The owner first serviced the grant, then dropped the human relay or
+revoked the protected registration within that same turn. Both cases
+refused the next pump before another owner observation and closed the
+socket. The console stayed locked.
+
+Evidence on crunch is in `~/.local/state/t331/t364-dependent.mUw6gkRA/final.log`.
+The protected process was a supervised sleeper. The harness held the
+test keys, supplied the SSH observations and retained the socket.
+This checks the [dependent authorization](../../sophia-operator-security.md#dependent-agent)
+and custody path. A client inside that launch still needs to sign and
+consume the stream in an installed disposable session.
 
 ## Locked activity on crunch, 2026-12-21
 

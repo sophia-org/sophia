@@ -29,21 +29,22 @@ impl<'a> Attempt<'a> {
         let Principal::HumanDevice(id) = policy.principal else {
             return Err(denied());
         };
-        let scope = match policy.desktop_access {
-            Some(DesktopAccess::Frames) => "Frames only",
-            Some(DesktopAccess::Input) => "Account input only",
-            Some(DesktopAccess::InputAndFrames) => "Account input and frames",
-            _ => return Err(denied()),
+        let line = if let Some(agent) = &self.owner.agent {
+            let Principal::ConfinedAgent(recipient) = agent.statement.policy.principal else {
+                return Err(denied());
+            };
+            let scope = dependent::scope(&agent.statement.policy)?;
+            format!("Locked  |  Human {id}  |  Agent {recipient}  |  {scope}  |  Pause to stop")
+        } else {
+            let scope = dependent::scope(policy)?;
+            format!("Locked  |  Remote human {id}  |  {scope}  |  Pause to stop")
         };
-        LiveSessionNotice::lock_activity(
-            self.cover.presented.epoch,
-            format!("Locked  |  Remote human {id}  |  {scope}  |  Pause to stop"),
-        )
-        .ok_or_else(denied)
+        LiveSessionNotice::lock_activity(self.cover.presented.epoch, line).ok_or_else(denied)
     }
 
     /// The owner passes the retired lock receipt after authentication. A
-    /// failed handoff spends this attempt. Pass the streams only to its relay.
+    /// failed handoff spends this attempt. Pass the streams only to the
+    /// reviewed launch when delegated, otherwise to the authenticated relay.
     pub fn open(
         mut self,
         lock: &SessionLockState,
@@ -63,17 +64,31 @@ impl<'a> Attempt<'a> {
         let Origin::Relay { custody, .. } = &self.peer.origin else {
             return Err(denied());
         };
+        let (statement, peer) = match &self.owner.agent {
+            Some(agent) => (&agent.statement, &agent.peer),
+            None => (&self.owner.enrollment, &self.peer),
+        };
         let indicator = Indicator {
-            statement: self.owner.enrollment.clone(),
+            statement: statement.clone(),
             visible: std::sync::OnceLock::new(),
         };
         let grant = self
             .owner
             .seat
-            .issue_control(&indicator, &self.peer, Arc::clone(custody), self.deadline)?
+            .issue_control(&indicator, peer, peer.custody(), self.deadline)?
             .desktop
             .ok_or_else(denied)?;
         indicator.watch(shown.watch()?)?;
+        if self.owner.agent.is_some() {
+            let OperatorCustody::Relay(watch) = custody.as_ref() else {
+                return Err(denied());
+            };
+            indicator
+                .visible
+                .get()
+                .ok_or_else(denied)?
+                .watch_peer(watch.try_clone()?, self.peer.pidfd.try_clone()?)?;
+        }
         let (control, streams) = grant.open(1, seat, device)?;
         Ok((
             Offscreen {

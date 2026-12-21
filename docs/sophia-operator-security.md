@@ -1777,7 +1777,9 @@ No listener or login path starts this trial.
 1. While unlocked, review one existing human device enrollment separately
    for the next lock. Show the SSH host hash, key fingerprint, credential
    generation and expiry, account, duration and exact input and frame
-   permissions. Exclude agents, launch and other scopes. Start accepting a
+   permissions. Default to human-only access. A single
+   [dependent agent](#dependent-agent) requires separate selection
+   during this review. Exclude application launch and other scopes. Start accepting a
    trusted owner decision only after every head shows this review. Confirm
    within 30 seconds using continuous coverage of that installation.
    Drop the review on refusal. The approval is memory-only and single use,
@@ -1828,7 +1830,7 @@ the presentation. A lost indicator closes the watch checked under the
 same lease as input delivery and frame reads.
 
 Hand the reviewed [desktop streams](sophia-desktop-files.md) to the
-authenticated relay once. Keep the service inside the trusted owner.
+sole approved recipient once. Keep the service inside the trusted owner.
 Use only the separate offscreen application composition, matched
 projection and application routes. Never supply physical scanout,
 provider images, local input or lock prompts to this service. The
@@ -1840,7 +1842,40 @@ and preserve the remaining events for the physical lock. Keep pumping
 while idle. On loss or stop, close both streams and retry `stop` until
 held controls drain. Remove the indicator after revocation. Keep the
 lock in force until independent local authentication completes.
-The trial has no dependent agent admission or personal desktop path.
+The trial has no personal desktop path.
+
+### Dependent agent
+
+For a delegated turn, the trusted owner must select one already
+enrolled [confined agent](../crates/sophia-session/src/operator/admission/remote/dependent.rs)
+and its protected launch before locking. Display the agent's identifier,
+key fingerprint, credential generation and expiry, application, namespace,
+launch, audience and exact scope alongside the human device ceiling.
+Refuse a different enrollment source, extra rights or another catalog
+generation. The human remains the holder. Only the agent receives
+streams. No agent may use a remote relay as its launch registration.
+
+Use the same seat, session, attempt, lock epoch and requested duration for
+both desktop admission statements. The agent statement uses its own
+policy, credential generation and live launch channel. Each signer must
+independently check the pair against its intended action. For each proof
+hash the ASCII domain below, one zero byte, the 32-byte human desktop
+binding and the 32-byte agent desktop binding in that order with SHA-256.
+Sign the digest followed by a fresh Factotum nonce under
+`sophia-operator-admit-v1`.
+
+1. The human device signs `sophia-operator-enable-v1` to authorize
+   that agent for this attempt only. Use this digest to correlate the
+   human PAM response. Never route the PAM prompt to the agent.
+2. After fresh human verification, challenge the protected launch under
+   `sophia-operator-dependent-v1`. Verify with the enrolled agent key.
+   Neither signature permits a human-only session or another delegation.
+3. Retire the activity line naming both principals and the agent's
+   rights before giving the streams to that launch. Use the earlier
+   credential deadline and the original human lease. Check both process
+   lifetimes, the human transport, the agent registration and the
+   compositor watch under the delivery fence. Loss of either party
+   ends the whole attempt. Never fall back to a human grant.
 
 ## Ending access
 
