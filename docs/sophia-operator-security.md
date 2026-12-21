@@ -568,6 +568,14 @@ at the press point. The relay shuts down transport writes even when
 the test owner holds another descriptor. Both streams must end without
 a motion result.
 
+For loss of the locked display during the same drag, add
+`--display-loss rebind` or `--display-loss suspend`. The owner replaces
+one simulated output or suspends and resumes the same outputs in place
+of supplying local motion. Either change invalidates the previous
+topology and activity receipt. Require a new all-head lock receipt in
+the original lock epoch. Even with coverage restored and the relay
+connected, the old holder must fail before the pending motion commits.
+
 This exercises installed software with no physical scanout or input.
 It proves neither a real user's presence nor privacy on physical heads.
 

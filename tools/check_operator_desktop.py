@@ -273,22 +273,23 @@ def toggle_passed(log, rounds, right, role="toggle"):
                 "operator_trial launch")) for line in log.splitlines()))
 
 
-def desktop_lines(stop=None, keys=False):
+def desktop_lines(stop=None, keys=False, display_loss=None):
     """The peer, host and witness verdicts. A stop lands while the fifth event, a motion, is pending."""
+    cause = f" display=supplied-{display_loss}" if display_loss else " takeover=supplied-motion"
     cut = " interrupted=drag" if stop else ""
     return ["operator_trial input_peer=exited" if keys else "operator_trial desktop_peer=exited",
             f"operator_trial desktop_input=pass applied={2 if keys else 4 if stop else 6} origin=synthetic grant=1{cut}"
-            + (" takeover=supplied-motion" if stop else ""),
+            + (cause if stop else ""),
             f"operator_desktop_witness status=pass target=B{cut}"]
 
 
-def desktop_passed(log, rounds, stop=None, keys=False):
+def desktop_passed(log, rounds, stop=None, keys=False, display_loss=None):
     """Each verdict once per round, for this exact mode, and no other verdict."""
     lines = log.splitlines()
     prefixes = (("operator_trial desktop_peer=", "operator_trial input_peer=", "operator_trial frame_peer="),
                 "operator_trial desktop_input=", "operator_desktop_witness ")
     return all([line for line in lines if line.startswith(prefix)] == [exact] * rounds
-               for prefix, exact in zip(prefixes, desktop_lines(stop, keys)))
+               for prefix, exact in zip(prefixes, desktop_lines(stop, keys, display_loss)))
 
 
 LAUNCH_LINES = ["operator_trial launch_peer=exited",
@@ -306,14 +307,14 @@ def launch_passed(log, rounds):
                                          "operator_trial capture_peer=", "operator_trial frame_peer=")) for line in lines))
 
 
-def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False):
+def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, display_loss=None):
     sessions = log.split("operator_trial checkpoint=committed")
     if len(sessions) != rounds + 1:
         return False
     for session in sessions[:-1]:
         layouts = re.findall(r"^sophia_live_wm schema=1 status=layout_committed transaction=\d+ surfaces=(\d+) ",
                              session, re.MULTILINE)
-        if "2" not in layouts or layouts[-1] != "0" or (desktop and not desktop_passed(session, 1, stop, keys)):
+        if "2" not in layouts or layouts[-1] != "0" or (desktop and not desktop_passed(session, 1, stop, keys, display_loss)):
             return False
         # The launched window joins the two startup windows in the same Session.
         if launch and ("3" not in layouts or not launch_passed(session, 1)):
@@ -537,8 +538,9 @@ exec /build/trial launch
             or (args.window_peer and (not window_passed(log, rounds, args.stop_during, args.edit, args.display_loss)
                 or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
                        for session in log.split("operator_trial checkpoint=committed")[:-1])))
-            or (desktop and not desktop_passed(log, rounds, args.stop_during, keys))
-            or ((frames or desktop or capture) and not frames_drained(log, rounds, desktop, args.stop_during, keys=keys))
+            or (desktop and not desktop_passed(log, rounds, args.stop_during, keys, args.display_loss))
+            or ((frames or desktop or capture) and not frames_drained(
+                log, rounds, desktop, args.stop_during, keys=keys, display_loss=args.display_loss))
             or (launch and not frames_drained(log, rounds, False, launch=True))
             or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
@@ -635,11 +637,12 @@ if __name__ == "__main__":
                         " With --desktop-peer, drag only")
     parser.add_argument("--display-loss", choices=("rebind", "suspend"),
                         help="simulate rebind or suspend and resume on the indicator display only"
-                        " during a window stop check")
+                        " during a window or locked SSH desktop stop check")
     parser.add_argument("action", nargs="*", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
-    if options.display_loss and not (options.window_peer and options.stop_during):
-        parser.error("--display-loss needs --window-peer and --stop-during")
+    if options.display_loss and not (options.stop_during and (
+            options.window_peer or (options.desktop_peer and options.ssh_relay))):
+        parser.error("--display-loss needs --stop-during and either --window-peer or a locked SSH desktop")
     if options.edit and (not options.window_peer or options.stop_during):
         parser.error("--edit requires --window-peer without --stop-during")
     if options.disconnect and not options.ssh_relay:

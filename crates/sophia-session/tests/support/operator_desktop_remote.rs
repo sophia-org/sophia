@@ -32,6 +32,7 @@ pub(super) struct Active {
     lock: SessionLockState,
     holder: remote::Offscreen<'static>,
     pub(super) disconnected: bool,
+    stopped: bool,
     pub(super) generation: u64,
 }
 
@@ -186,7 +187,7 @@ impl Entry {
                 Step::Verify(Box::new(approval.begin(
                     peer,
                     lock,
-                    screen.coverage(),
+                    screen.current_cover().ok_or("lock cover lost")?,
                     catalog,
                 )?))
             }
@@ -203,7 +204,7 @@ impl Entry {
                     )),
                     _ => return Err("unexpected remote reply".into()),
                 };
-                let cover = screen.coverage();
+                let cover = screen.current_cover().ok_or("lock cover lost")?;
                 match attempt.turn(lock, Some(cover), catalog.generation, response)? {
                     Some(remote::Event::Challenge(ch)) => {
                         require(
@@ -232,6 +233,7 @@ impl Entry {
                             lock: lock.clone(),
                             holder,
                             disconnected: false,
+                            stopped: false,
                             generation: catalog.generation,
                         };
                         eprintln!(
@@ -257,14 +259,14 @@ impl Active {
         &mut self,
         service: impl FnOnce(&mut DesktopControl) -> TrialResult,
     ) -> TrialResult {
-        let cover = self.display.coverage();
+        let cover = self.display.current_cover();
         if self.disconnected {
             self.stop();
             return Ok(());
         }
         let result = self
             .holder
-            .turn(&self.lock, Some(cover), self.generation, |control| {
+            .turn(&self.lock, cover, self.generation, |control| {
                 service(control).map_err(|e| std::io::Error::other(e.to_string()))
             });
         if let Err(error) = result {
@@ -274,6 +276,30 @@ impl Active {
             self.disconnected = true;
             self.stop();
         }
+        Ok(())
+    }
+
+    pub(super) fn replace_display(&mut self, change: DisplayChange) -> TrialResult {
+        let previous = self.display.current_cover().ok_or("missing initial lock")?;
+        require(self.holder.relay_live(), "lost relay before display change")?;
+        self.display.request.set(Some(change));
+        require(
+            self.display.presented().is_none() && self.display.request.get().is_none(),
+            "display change did not retire activity",
+        )?;
+        let cover = self.display.current_cover();
+        let next = self
+            .holder
+            .turn(&self.lock, cover, self.generation, |_| Ok(()));
+        require(
+            next.is_err()
+                && self.lock.holds_input()
+                && cover.is_some_and(|new| {
+                    new.topology != previous.topology && new.presented == previous.presented
+                }),
+            "lock coverage or remote revocation failed on replacement",
+        )?;
+        eprintln!("operator_trial remote=interrupted console=locked");
         Ok(())
     }
 
@@ -288,7 +314,7 @@ impl Active {
         self.holder.preempt(&mut Default::default(), events);
         let next = self.holder.turn(
             &self.lock,
-            Some(self.display.coverage()),
+            self.display.current_cover(),
             self.generation,
             |_| Ok(()),
         );
@@ -302,12 +328,21 @@ impl Active {
 
     pub(super) fn stop(&mut self) -> bool {
         let drained = self.holder.stop();
-        if drained && self.display.presented().is_some() {
-            self.display
-                .set_notice(None)
-                .expect("remove trial indicator");
-            assert!(self.lock.holds_input() && self.display.coverage().presented.heads == 4);
-            eprintln!("operator_trial remote=stopped console=locked");
+        if drained && !self.stopped {
+            self.stopped = true;
+            if self.display.presented().is_some() {
+                self.display
+                    .set_notice(None)
+                    .expect("remove trial indicator");
+            }
+            if self.lock.holds_input()
+                && self
+                    .display
+                    .current_cover()
+                    .is_some_and(|c| c.presented.heads == 4)
+            {
+                eprintln!("operator_trial remote=stopped console=locked");
+            }
         }
         drained
     }

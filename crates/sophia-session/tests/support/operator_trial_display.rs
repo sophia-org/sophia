@@ -38,6 +38,7 @@ pub(in crate::live_session) struct TrialDisplay {
     scene: LiveProductionCpuScene,
     screen: SessionPolicyPresentationFixture,
     outputs: [HeadlessOutput; 2],
+    topology: std::num::NonZeroU64,
     pub(super) request: ChangeRequest,
     pub(super) delay: Option<OutputId>,
 }
@@ -82,6 +83,7 @@ impl OperatorDisplay for TrialDisplay {
                 eprintln!("operator_trial display_change=failed reason={error}");
                 return None;
             }
+            self.topology = self.topology.checked_add(1)?;
             self.outputs = outputs;
             self.request.set(None);
         }
@@ -118,12 +120,18 @@ impl TrialDisplay {
 
     #[cfg(feature = "operator-trial")]
     pub(super) fn coverage(&self) -> crate::operator::remote::Cover {
-        let (owner, presented) = self.screen.lock_coverage(&self.runtime).unwrap();
-        crate::operator::remote::Cover {
-            owner: owner.try_into().unwrap(),
-            topology: std::num::NonZeroU64::MIN,
+        self.current_cover()
+            .expect("fixture did not retire the lock")
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn current_cover(&self) -> Option<crate::operator::remote::Cover> {
+        let (owner, presented) = self.screen.lock_coverage(&self.runtime)?;
+        Some(crate::operator::remote::Cover {
+            owner: owner.try_into().ok()?,
+            topology: self.topology,
             presented,
-        }
+        })
     }
 
     pub(super) fn complete_mirror(&mut self, output: OutputId) {
@@ -149,6 +157,7 @@ impl TrialDisplay {
             scene: LiveProductionCpuScene::new(outputs[0].size),
             screen: SessionPolicyPresentationFixture::new(&outputs),
             outputs,
+            topology: std::num::NonZeroU64::MIN,
             request: Default::default(),
             delay: None,
         })

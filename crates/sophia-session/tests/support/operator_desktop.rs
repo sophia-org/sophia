@@ -322,7 +322,8 @@ impl OperatorHost for Trial {
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
         if let Some(reader) = &mut self.reader {
             if self.phase == Phase::Active
-                && let Err(e) = reader.turn(scene, seat, self.stop_during == "drag")
+                && let Err(e) =
+                    reader.turn(scene, seat, self.stop_during == "drag", self.display_change)
             {
                 self.failed(seat, e);
             }
@@ -389,7 +390,7 @@ impl Trial {
                 self.reader
                     .take()
                     .unwrap()
-                    .finish(self.stop_during == "drag")?;
+                    .finish(self.stop_during == "drag", self.display_change)?;
             }
             if self.windows.as_ref().is_none_or(|w| w.drained()) {
                 self.windows.take();
@@ -761,8 +762,11 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .as_str()
     {
         "" => None,
-        mode if window_access == Some(WindowAccess::Input)
-            && matches!(stop_during.as_str(), "key" | "drag") =>
+        mode if (window_access == Some(WindowAccess::Input)
+            && matches!(stop_during.as_str(), "key" | "drag"))
+            || (desktop == Some(DesktopAccess::InputAndFrames)
+                && stop_during == "drag"
+                && std::path::Path::new("/build/ssh-relay").is_file()) =>
         {
             Some(match mode {
                 "rebind" => DisplayChange::Rebind,
@@ -770,7 +774,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                 _ => return Err("unknown display change".into()),
             })
         }
-        _ => return Err("display change needs a window stop check".into()),
+        _ => return Err("display change needs a window or locked desktop stop check".into()),
     };
     let edit = match std::env::var("SOPHIA_TRIAL_EDIT")
         .unwrap_or_default()

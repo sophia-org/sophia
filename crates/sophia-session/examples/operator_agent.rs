@@ -314,7 +314,10 @@ fn desktop_peer(
     if let Some(keys) = input {
         require_closed(&keys);
     }
-    eprintln!("operator_trial {peer}_peer=exited");
+    // The relay can report its own exit on this descriptor at the same time.
+    std::io::stderr()
+        .write_all(format!("operator_trial {peer}_peer=exited\n").as_bytes())
+        .unwrap();
 }
 
 fn main() {

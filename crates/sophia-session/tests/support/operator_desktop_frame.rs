@@ -130,6 +130,7 @@ impl Reader {
         scene: Option<DriverScene<'_>>,
         seat: &mut AuthenticatedSeat,
         interrupt: bool,
+        change: Option<DisplayChange>,
     ) -> TrialResult {
         if self.state.interrupted {
             self.stop();
@@ -140,7 +141,9 @@ impl Reader {
             Control::Remote(active) => {
                 active.turn(|control| self.state.turn(control, scene, None, interrupt))?;
                 if self.state.interrupted {
-                    // Release the service borrow before preempting the locked holder.
+                    if let Some(change) = change {
+                        return active.replace_display(change);
+                    }
                     let motion = supplied_motion();
                     let mut events = vec![motion.clone()];
                     active.preempt(&mut events)?;
@@ -158,8 +161,8 @@ impl Reader {
         }
     }
 
-    pub(super) fn finish(self, interrupt: bool) -> TrialResult {
-        self.state.finish(interrupt)
+    pub(super) fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
+        self.state.finish(interrupt, change)
     }
 }
 
@@ -270,7 +273,7 @@ impl State {
         Ok(())
     }
 
-    fn finish(self, interrupt: bool) -> TrialResult {
+    fn finish(self, interrupt: bool, change: Option<DisplayChange>) -> TrialResult {
         require(self.published.is_some(), "no completed projection")?;
         require(self.interrupted == interrupt, "missing interruption")?;
         if let Some(n) = self.applied {
@@ -284,15 +287,17 @@ impl State {
                 },
                 "incomplete desktop input",
             )?;
-            let suffix = if interrupt {
-                " interrupted=drag takeover=supplied-motion"
-            } else {
-                ""
+            let suffix = match change {
+                Some(DisplayChange::Rebind) => " interrupted=drag display=supplied-rebind",
+                Some(DisplayChange::Suspend) => " interrupted=drag display=supplied-suspend",
+                None if interrupt => " interrupted=drag takeover=supplied-motion",
+                None => "",
             };
-            eprintln!(
-                "operator_trial desktop_input=pass applied={n} origin=synthetic grant={}{suffix}",
+            let line = format!(
+                "operator_trial desktop_input=pass applied={n} origin=synthetic grant={}{suffix}\n",
                 self.generation
             );
+            std::io::stderr().write_all(line.as_bytes())?;
         }
         Ok(())
     }

@@ -123,6 +123,10 @@ class OwnerDisplay(unittest.TestCase):
             "operator_trial desktop_peer=exited",
             "operator_trial desktop_input=pass applied=4 origin=synthetic grant=1 interrupted=drag takeover=supplied-motion",
             "operator_desktop_witness status=pass target=B interrupted=drag"])
+        replaced = log(desktop_lines("drag", display_loss="rebind"))
+        self.assertTrue(desktop_passed(replaced, 1, "drag", display_loss="rebind"))
+        self.assertFalse(desktop_passed(replaced, 1, "drag", display_loss="suspend"))
+        self.assertFalse(desktop_passed(replaced, 1, "drag"))
         self.assertEqual(desktop_lines()[1:], [
             "operator_trial desktop_input=pass applied=6 origin=synthetic grant=1",
             "operator_desktop_witness status=pass target=B"])

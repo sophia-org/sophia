@@ -94,6 +94,8 @@ also drives a real X11 application over two 9P channels on one SSH
 transport while the simulated console stays locked. A
 [local interruption](#locked-takeover-on-crunch-2026-12-21) now
 ends a remote drag before the submitted motion can commit.
+[Replacing the locked display](#locked-display-replacement-on-crunch-2026-12-21)
+now ends the same drag even if all simulated heads recover.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -162,6 +164,35 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Locked display replacement on crunch, 2026-12-21
+
+The [installed SSH path](../../sophia-operator-security.md#remote-application-over-ssh)
+now passes the current lock coverage to the remote holder on each turn.
+Missing coverage ends service. The simulated display advances its
+topology on replacement and resume. The previous grant must end even
+if Session sees full coverage again before its next service turn.
+
+With an acknowledged motion waiting to commit, the C peer ran through
+output replacement and the Rust peer through suspend and resume. The
+relay was connected. The old activity line disappeared. The same lock
+epoch covered two outputs and four heads again. Both holders refused
+another turn. Both streams closed. The X11 witness saw only the cleanup
+release at the press point after button down. The Rust peer also passed
+the original local interruption case.
+
+On the first suspend run the relay printed between two fragments of
+the peer result. The launcher rejected that record. Each formatted
+desktop result now goes to the shared diagnostic stream in one write.
+The launcher still requires the exact cause and one verdict per source.
+
+`~/.local/state/t331/t364-locked-output.7whY7Csa/installed.log` records the
+initial run. `final.log` records the focused build, strict Clippy and
+three passing Sessions with clean shutdown. `final-installed.sha256`
+and `final-source-diff.sha256` identify the programs and patch against
+`8d417bf1b`. All 23 launcher tests passed. The PAM result and hardware
+events were supplied. This cannot establish privacy during a real
+mode change or prove that physical input reaches the stop path.
 
 ## One action per invocation on crunch, 2026-12-21
 
