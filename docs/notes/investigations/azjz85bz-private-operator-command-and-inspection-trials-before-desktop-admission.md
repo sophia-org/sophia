@@ -63,6 +63,8 @@ now supplies the toggle in the same process that owns the focused window. The
 separate rights, two output projections, a stalled reader and stop
 during a drag. The [installed reader](#installed-frame-reads-on-crunch-2026-12-21)
 can verify a real X11 paint on one headless CPU output. The
+[input-only check](#desktop-input-without-frames-on-crunch-2026-12-21)
+discovers the completed scene over 9P without a frame grant. The
 [combined check](#desktop-input-and-visual-feedback-on-crunch-2026-12-21)
 also drives that application and verifies its repaint at the requested
 pixels. A [mid-drag interruption](#interrupting-a-desktop-drag-on-crunch-2026-12-21)
@@ -135,6 +137,31 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Desktop input without frames on crunch, 2026-12-21
+
+The [installed input trial](../../sophia-operator-security.md#acting-on-a-disposable-desktop)
+now issues one input socket and no frame socket. Neither peer needs a
+pixel header or a harness-supplied scene number. The [input file](../../sophia-desktop-files.md#input)
+exposes up to eight triples for ordinary completed projections. This
+discloses the output count and changes in scene epoch. The owner clears
+the list on topology change and rechecks every request at commit.
+
+On crunch, `~/.local/state/t331/t364-input.H9bWvvwS/final.log` records
+the device-hidden checks and the temporary installation. Each C and
+Rust peer ran before and after Session replacement with Hagia and one
+headless CPU output. Each fresh approval had input true and frames
+false. The peer required Pause refusal and full writes followed by two
+Applied results. The confined X11 application checked both key events
+and the expected text on focused window B. No typed content was logged.
+Session stopped the stream and reported clean shutdown each round.
+The combined drag interruption and frame-only checks also passed.
+
+The six Session desktop tests include both peers checking two output
+slots in the harness. The 22 launcher checks in `python.log` include
+refusal of added frame access at each review stage. The multi-output
+projections are supplied. These runs establish neither physical input
+nor privacy on physical displays. The personal desktop stays disabled.
 
 ## Native window binding on crunch, 2026-12-21
 

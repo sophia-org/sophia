@@ -28,6 +28,8 @@ TRIAL_WINDOW = {"application_session": 1, "seat": 1, "target": "0000000000000001
 NATIVE_WINDOW = dict(TRIAL_WINDOW, namespace=4, driver_namespace=3)
 # The frame trial grants frames alone. Its peer runs where the window driver would.
 FRAME_ACCESS = {"input": False, "frames": True}
+INPUT_WARNING = ("WARNING desktop input | the peer can type and click in any ordinary window with"
+                 " this account's authority | no frames, command or clipboard grant")
 DESKTOP_WARNING = ("WARNING desktop input and frames | the peer can type and click in any ordinary"
                    " window with this account's authority and can read and save ordinary desktop"
                    " pixels | no command or clipboard grant")
@@ -52,14 +54,14 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         raise ValueError("window input takes no actions or relay")
     if toggle and (toggle not in TOGGLE_NOTICE or not native):
         raise ValueError("a toggle grant needs the native window and one known right")
-    if frames and (window or commands or relay or disconnect):
-        raise ValueError("frame access takes no actions, relay or window")
-    if desktop and not frames:
-        raise ValueError("desktop input comes only with frame access")
-    if launch and (window or frames or commands or relay or disconnect):
+    if (frames or desktop) and (window or commands or relay or disconnect):
+        raise ValueError("desktop access takes no actions, relay or window")
+    if launch and (window or frames or desktop or commands or relay or disconnect):
         raise ValueError("a launch takes no actions, relay or other grant")
     target = NATIVE_WINDOW if native else TRIAL_WINDOW
-    scoped = window or frames or launch
+    operator = frames or desktop or launch
+    scoped = window or operator
+    warning = DESKTOP_WARNING if frames else INPUT_WARNING
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
               {"principal": 42, "namespace": 5 if launch else target["driver_namespace"] if scoped else 3,
                "audience": 42})
@@ -89,12 +91,12 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
                             commands=commands, epoch=0, credential=1,
                             principal={"agent": 42}, source=source,
-                            desktop="Disposable", profile="Operator" if frames or launch else "Isolated",
+                            desktop="Disposable", profile="Operator" if operator else "Isolated",
                             consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
-            if frames:
-                expected["desktop_access"] = dict(FRAME_ACCESS, input=desktop)
+            if frames or desktop:
+                expected["desktop_access"] = dict(input=desktop, frames=frames)
             if launch:
                 expected["launch_application"] = LAUNCH_APPLICATION
             if window:
@@ -106,7 +108,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
             if stage == "enroll":
-                print("Disposable desktop | test agent 42 |", "operator" if frames or launch else "isolated",
+                print("Disposable desktop | test agent 42 |", "operator" if operator else "isolated",
                       "| one invocation")
                 print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
                 if launch:
@@ -114,7 +116,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                     print(LAUNCH_NOTICE, flush=True)
                 elif desktop:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
-                    print(DESKTOP_WARNING, flush=True)
+                    print(warning, flush=True)
                 elif frames:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
                     print("Desktop frames | the peer can read and save ordinary desktop frames"
@@ -137,7 +139,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             elif stage == "admit" and launch:
                 print("Verified for up to 10 seconds |", LAUNCH_NOTICE, flush=True)
             elif stage == "admit" and desktop:
-                print("Verified for up to 10 seconds |", DESKTOP_WARNING, flush=True)
+                print("Verified for up to 10 seconds |", warning, flush=True)
             elif stage == "admit" and frames:
                 print("Verified for up to 10 seconds | the peer can read and save ordinary desktop"
                       " frames | no input or command grant", flush=True)
@@ -208,21 +210,22 @@ def toggle_passed(log, rounds, right):
                 "operator_trial launch")) for line in log.splitlines()))
 
 
-def desktop_lines(stop=None):
+def desktop_lines(stop=None, keys=False):
     """The peer, host and witness verdicts. A stop lands while the fifth event, a motion, is pending."""
     cut = " interrupted=drag" if stop else ""
-    return ["operator_trial desktop_peer=exited",
-            f"operator_trial desktop_input=pass applied={4 if stop else 6} origin=synthetic grant=1{cut}"
+    return ["operator_trial input_peer=exited" if keys else "operator_trial desktop_peer=exited",
+            f"operator_trial desktop_input=pass applied={2 if keys else 4 if stop else 6} origin=synthetic grant=1{cut}"
             + (" takeover=supplied-motion" if stop else ""),
             f"operator_desktop_witness status=pass target=B{cut}"]
 
 
-def desktop_passed(log, rounds, stop=None):
+def desktop_passed(log, rounds, stop=None, keys=False):
     """Each verdict once per round, for this exact mode, and no other verdict."""
     lines = log.splitlines()
-    prefixes = ("operator_trial desktop_peer=", "operator_trial desktop_input=", "operator_desktop_witness ")
+    prefixes = (("operator_trial desktop_peer=", "operator_trial input_peer=", "operator_trial frame_peer="),
+                "operator_trial desktop_input=", "operator_desktop_witness ")
     return all([line for line in lines if line.startswith(prefix)] == [exact] * rounds
-               for prefix, exact in zip(prefixes, desktop_lines(stop)))
+               for prefix, exact in zip(prefixes, desktop_lines(stop, keys)))
 
 
 LAUNCH_LINES = ["operator_trial launch_peer=exited",
@@ -240,14 +243,14 @@ def launch_passed(log, rounds):
                                          "operator_trial frame_peer=")) for line in lines))
 
 
-def frames_drained(log, rounds, desktop, stop=None, launch=False):
+def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False):
     sessions = log.split("operator_trial checkpoint=committed")
     if len(sessions) != rounds + 1:
         return False
     for session in sessions[:-1]:
         layouts = re.findall(r"^sophia_live_wm schema=1 status=layout_committed transaction=\d+ surfaces=(\d+) ",
                              session, re.MULTILINE)
-        if "2" not in layouts or layouts[-1] != "0" or (desktop and not desktop_passed(session, 1, stop)):
+        if "2" not in layouts or layouts[-1] != "0" or (desktop and not desktop_passed(session, 1, stop, keys)):
             return False
         # The launched window joins the two startup windows in the same Session.
         if launch and ("3" not in layouts or not launch_passed(session, 1)):
@@ -270,11 +273,12 @@ def run(probe, args):
     toggle = args.toggle if args.semantic_peer else None
     window = bool(args.window_peer or toggle)
     native = bool(args.native_peer)
-    desktop = bool(args.desktop_peer)
-    frames = bool(args.frame_peer) or desktop
+    keys = bool(args.input_peer)
+    desktop = bool(args.desktop_peer) or keys
+    frames = bool(args.frame_peer or args.desktop_peer)
     launch = bool(args.launch_peer)
     # The launch trial starts the frame witness as the frame trials do.
-    confined = frames or launch
+    confined = frames or desktop or launch
     witness = "frame" if confined else "window" if window else "focus"
     if args.installed:
         build = args.installed.resolve()
@@ -314,7 +318,7 @@ session {{
     }}
 }}
 """)
-    elif (window and not native) or frames:
+    elif (window and not native) or frames or desktop:
         # Session launches /windows itself: a confined client sees only its own
         # program, and its private /tmp cannot return a witness file.
         (probe / "core.kdl").write_text("""schema 2
@@ -361,7 +365,8 @@ session {{ application-catalog "probe"; }}
         "--ro-bind", args.wm, "/build/wm",
         # The X witness reads the expected stop from its own name.
         "--ro-bind", workload, "/build/native-peer" if native else
-        ("/windows-edit" if args.edit else f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
+        ("/windows-input" if keys else "/windows-edit" if args.edit else
+         f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
         "--ro-bind", build / "sophia", "/build/sophia",
         "--ro-bind", build / "sophia-factotum", "/build/sophia-factotum",
         "--ro-bind", build / "sophia-factotum-pam", "/build/pam",
@@ -392,6 +397,7 @@ exec /build/trial launch
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
                          (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer"),
                          (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer"),
+                         (args.input_peer, "input-peer"),
                          (args.semantic_peer, "semantic-peer")):
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
@@ -450,8 +456,8 @@ exec /build/trial launch
             or (args.window_peer and (not window_passed(log, rounds, args.stop_during, args.edit, args.display_loss)
                 or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
                        for session in log.split("operator_trial checkpoint=committed")[:-1])))
-            or (desktop and not desktop_passed(log, rounds, args.stop_during))
-            or (frames and not frames_drained(log, rounds, desktop, args.stop_during))
+            or (desktop and not desktop_passed(log, rounds, args.stop_during, keys))
+            or ((frames or desktop) and not frames_drained(log, rounds, desktop, args.stop_during, keys=keys))
             or (launch and not frames_drained(log, rounds, False, launch=True))
             or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
@@ -481,6 +487,8 @@ exec /build/trial launch
         print("Window edit verified | application mapped three keys, toggled once and moved a marker")
     elif window:
         print("Window input verified | key, button and drag reached window B only")
+    elif keys:
+        print("Desktop input verified | key press and release reached window B | no frame grant")
     elif desktop:
         print("Desktop input verified | six synthetic events applied and witnessed"
               " | no command or clipboard grant")
@@ -518,6 +526,8 @@ if __name__ == "__main__":
                        help="SDK peer that drives one reviewed window in a confined namespace")
     peers.add_argument("--frame-peer", type=executable,
                        help="SDK peer that reads ordinary desktop frames with no input or command grant")
+    peers.add_argument("--input-peer", type=executable,
+                       help="SDK peer with desktop input only, no frame, command or clipboard grant")
     peers.add_argument("--desktop-peer", type=executable,
                        help="SDK peer with desktop input and ordinary frames, no command or clipboard grant")
     peers.add_argument("--launch-peer", type=executable,
@@ -557,9 +567,9 @@ if __name__ == "__main__":
                                  and not (options.desktop_peer and options.stop_during == "drag")):
         parser.error("--native-peer requires --window-peer. --stop-during requires --window-peer,"
                      " or drag with --desktop-peer")
-    elif options.frame_peer or options.desktop_peer or options.launch_peer:
+    elif options.frame_peer or options.input_peer or options.desktop_peer or options.launch_peer:
         if options.action or options.ssh_relay or options.workload:
-            parser.error("--frame-peer, --desktop-peer and --launch-peer take no actions, --ssh-relay"
+            parser.error("--frame-peer, --input-peer, --desktop-peer and --launch-peer take no actions, --ssh-relay"
                          " or --workload")
     elif not options.action:
         parser.error("expected one to eight policy actions")

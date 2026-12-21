@@ -264,7 +264,7 @@ impl DesktopControl {
     /// The same owner consumes the event at this decision, before its next turn.
     pub fn commit(&mut self, heads: &[DriverScene<'_>]) -> io::Result<Option<(u64, Outcome)>> {
         if heads.is_empty()
-            || heads.len() > 8
+            || heads.len() > sophia_9p_authority::desktop::MAX_OUTPUTS
             || heads.iter().enumerate().any(|(i, s)| {
                 !ordinary(s.head)
                     || s.keyboard_grab.is_some()
@@ -281,6 +281,7 @@ impl DesktopControl {
         let device = self.device;
         let elapsed = self.started.elapsed().as_millis() as u64;
         self.guarded(|service, mailbox| {
+            service.input_views(heads.iter().map(|s| (s.head.epoch, s.head.output.raw())))?;
             service.pump()?;
             let result = service.try_commit(|input, serial, deadline| {
                 let Some(scene) = heads.iter().find(|s| {

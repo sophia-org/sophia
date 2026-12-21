@@ -11,7 +11,7 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, LAUNCH_LINES, LAUNCH_NOTICE,
+from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING, LAUNCH_LINES, LAUNCH_NOTICE,
                                     NATIVE_WINDOW, TOGGLE_NOTICE, TRIAL_KEY, TRIAL_WINDOW, desktop_lines,
                                     desktop_passed, frames_drained, launch_passed, review, toggle_lines,
                                     clean_rounds, toggle_passed, window_passed)
@@ -87,7 +87,8 @@ class OwnerDisplay(unittest.TestCase):
         empty = self.enterContext(tempfile.TemporaryDirectory())
         base = [sys.executable, "-B", launcher, "--installed", empty, "--wm", sys.executable,
                 "--layout", "test"]
-        for peer, other in (("--frame-peer", "--desktop-peer"), ("--desktop-peer", "--frame-peer")):
+        for peer, other in (("--frame-peer", "--desktop-peer"), ("--desktop-peer", "--frame-peer"),
+                            ("--input-peer", "--frame-peer")):
             for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
                           ["--disconnect"], ["--command-peer", sys.executable],
                           ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
@@ -215,14 +216,14 @@ class OwnerDisplay(unittest.TestCase):
                  window=False, native=False, at=None, frames=False, desktop=False, launch=False,
                  toggle=None):
         target = NATIVE_WINDOW if native else TRIAL_WINDOW
-        actions = [] if window or frames or launch else ["focus"]
+        actions = [] if window or frames or desktop or launch else ["focus"]
         bad = None if not changes else (1 if restart else 2) if at is None else at
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
             previous = None
             if restart:
-                previous = (dict(expires=expires, catalog=1, inspection=None if window or frames or launch else 2,
+                previous = (dict(expires=expires, catalog=1, inspection=None if not actions else 2,
                                  session=7),
                             {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
@@ -243,10 +244,10 @@ class OwnerDisplay(unittest.TestCase):
                                  window_input=dict(target) if i else "ask-every-time")
                 if toggle:
                     frame.update(window_semantics=frame.pop("window_input"), toggle=toggle)
-                if frames:
+                if frames or desktop:
                     frame.update(commands=[], inspection=None, profile="Operator",
                                  source={"principal": 42, "namespace": 4, "audience": 42},
-                                 desktop_access=dict(FRAME_ACCESS, input=desktop))
+                                 desktop_access=dict(input=desktop, frames=frames))
                 if launch:
                     frame.update(commands=[], inspection=None, profile="Operator",
                                  source={"principal": 42, "namespace": 5, "audience": 42},
@@ -269,7 +270,8 @@ class OwnerDisplay(unittest.TestCase):
                 self.assertEqual(toggle == "activate", "WARNING window toggle" in output)
                 self.assertEqual(launch, output.count(LAUNCH_NOTICE) == (1 if restart else 2))
                 self.assertEqual(launch, "no input, frames, clipboard or commands" in output)
-                self.assertEqual(desktop, output.count(DESKTOP_WARNING) == (1 if restart else 2))
+                self.assertEqual(desktop and frames, output.count(DESKTOP_WARNING) == (1 if restart else 2))
+                self.assertEqual(desktop and not frames, output.count(INPUT_WARNING) == (1 if restart else 2))
                 self.assertEqual(desktop, "account's authority" in output)
                 self.assertEqual(frames and not desktop, "the peer can read and save ordinary desktop frames"
                                  " | no input or command grant" in output)
@@ -351,14 +353,18 @@ class OwnerDisplay(unittest.TestCase):
                     self.exchange(dict(desktop_access=value), at=at)
                     self.exchange(dict(desktop_access=value), window=True, at=at)
         for wrong in (dict(window=True), dict(relay=True), dict(disconnect=True)):
-            with self.assertRaisesRegex(ValueError, "frame access takes no"):
+            with self.assertRaisesRegex(ValueError, "desktop access takes no"):
                 review(None, [], frames=True, **wrong)
-        with self.assertRaisesRegex(ValueError, "frame access takes no"):
+        with self.assertRaisesRegex(ValueError, "desktop access takes no"):
             review(None, ["focus"], frames=True)
 
     def test_desktop_access_scope_is_exact_at_every_stage(self):
         for restart in (False, True):
             self.exchange(restart=restart, frames=True, desktop=True)
+            self.exchange(restart=restart, desktop=True)
+            for at in range(int(restart), 3):
+                self.exchange(dict(desktop_access=dict(input=True, frames=True)), restart,
+                              desktop=True, at=at)
         both = dict(input=True, frames=True)
         access = [FRAME_ACCESS, dict(input=True, frames=False), dict(input=False, frames=False),
                   dict(input=1, frames=1), dict(input=True), dict(frames=True),
@@ -378,7 +384,7 @@ class OwnerDisplay(unittest.TestCase):
                     continue  # Fresh in a first run. Only a restart has seen it.
                 with self.subTest(change=change, restart=restart, at=at):
                     self.exchange(change, restart, frames=True, desktop=True, at=at)
-        for wrong in (dict(), dict(window=True), dict(frames=True, window=True),
+        for wrong in (dict(launch=True), dict(window=True), dict(frames=True, window=True),
                       dict(frames=True, relay=True), dict(frames=True, disconnect=True)):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 review(None, [], desktop=True, **wrong)

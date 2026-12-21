@@ -18,7 +18,7 @@ personal desktop input remain targets. The
 X11 or native application in the [disposable installation](#single-window-input).
 The [desktop approval](#desktop-approval) reaches the disposable
 installation for [frame reads](#reading-a-disposable-desktop-frame)
-and [input with visual feedback](#acting-on-a-disposable-desktop).
+and [input with or without frames](#acting-on-a-disposable-desktop).
 
 ## Disposable desktop check
 
@@ -198,6 +198,15 @@ its retained stream to close on stop. This is one headless CPU output.
 Neither the review display nor the physical desktop supplies these pixels.
 
 #### Acting on a disposable desktop
+
+Use `--input-peer` in place of `--frame-peer` above for desktop input
+alone. This grants the same account-level input authority as the
+combined test below. The agent receives only the input socket and
+passes it on descriptor 0. The probe reads the [output identifiers](sophia-desktop-files.md#input),
+checks that synthetic Pause is refused and submits a key press and
+release. Require two Applied results and independent confirmation
+from the focused X11 window. The owner never publishes a frame to
+this grant. The input peer can observe output count and epoch changes.
 
 Use `--desktop-peer` in place of `--frame-peer` above to approve both
 input and frame reads. This mode permits typing and clicking across
@@ -1111,8 +1120,8 @@ Verify the exact `desktop_access` object with booleans `input` and
 There must be no `window_input`, `window_semantics` or `toggle` field.
 The indicator names both the granted and withheld permissions and the
 stop key. The test owner passes only the selected descriptors. The disposable
-installation accepts frames alone or input and frames together. The
-Session harness also covers input alone. Personal access remains disabled.
+installation accepts input alone, frames alone or both. Personal access
+remains disabled.
 
 The [owner](../crates/sophia-session/src/operator/admission/desktop.rs)
 serializes each turn under the lease. Supply only completed, ordinary

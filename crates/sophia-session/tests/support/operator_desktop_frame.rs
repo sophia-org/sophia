@@ -8,7 +8,8 @@ use sophia_x_authority::XWindowIngress;
 pub(super) struct Reader {
     control: DesktopControl,
     generation: NonZeroU64,
-    pending: Option<(LivePresentedInputProjection, LiveCpuComposedFrame)>,
+    frames: bool,
+    pending: Option<(LivePresentedInputProjection, Option<LiveCpuComposedFrame>)>,
     published: Option<LivePresentedInputProjection>,
     ingress: Option<XWindowIngress>,
     bound: Option<[Target; 2]>,
@@ -37,11 +38,15 @@ impl Reader {
             streams.input.is_some() == access.input() && ingress.is_some() == access.input(),
             "unexpected input grant",
         )?;
-        let stream = streams.frames.ok_or("missing frames")?;
+        require(
+            streams.frames.is_some() == access.frames(),
+            "wrong frame grant",
+        )?;
         Ok((
             Self {
                 control,
                 generation,
+                frames: access.frames(),
                 pending: None,
                 published: None,
                 ingress,
@@ -49,7 +54,7 @@ impl Reader {
                 applied: access.input().then_some(0),
                 interrupted: false,
             },
-            Event::Frame(stream, streams.input),
+            Event::Desktop(streams),
         ))
     }
 
@@ -59,7 +64,7 @@ impl Reader {
         frame: Option<&LiveCpuComposedFrame>,
     ) {
         self.pending = match (heads, frame) {
-            ([head], Some(frame)) => Some((head.clone(), frame.clone())),
+            ([head], Some(frame)) => Some((head.clone(), self.frames.then(|| frame.clone()))),
             _ => {
                 self.control.stop();
                 None
@@ -113,7 +118,9 @@ impl Reader {
             require(&head == scene.head, "frame projection replaced")?;
             // Completed software composition in this turn. No physical presentation.
             head.frame_completed = true;
-            self.control.publish(1, &head, &frame)?;
+            if let Some(frame) = frame {
+                self.control.publish(1, &head, &frame)?;
+            }
             head.frame_completed = scene.head.frame_completed;
             self.published = Some(head);
         }
@@ -174,11 +181,17 @@ impl Reader {
     }
 
     pub(super) fn finish(self, interrupt: bool) -> TrialResult {
-        require(self.published.is_some(), "no frame published")?;
+        require(self.published.is_some(), "no completed projection")?;
         require(self.interrupted == interrupt, "missing interruption")?;
         if let Some(n) = self.applied {
             require(
-                n == if interrupt { 4 } else { 6 },
+                n == if !self.frames {
+                    2
+                } else if interrupt {
+                    4
+                } else {
+                    6
+                },
                 "incomplete desktop input",
             )?;
             let suffix = if interrupt {

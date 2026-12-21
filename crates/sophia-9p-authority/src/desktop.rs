@@ -13,6 +13,8 @@ use sophia_protocol::InputEventKind;
 mod files;
 
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_OUTPUTS: usize = 8;
+const VIEW_BYTES: usize = 24 * MAX_OUTPUTS;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Role {
@@ -183,6 +185,7 @@ struct Files {
     start: Start,
     sequence: u64,
     cell: Cell,
+    views: [u8; VIEW_BYTES],
     topology: u64,
     serial: u32,
     latest: Option<Arc<Image>>,
@@ -258,6 +261,7 @@ impl Files {
 
     fn resync(&mut self, topology: u64) {
         self.topology = topology;
+        self.views.fill(0);
         self.pinned = None;
         self.latest = None;
         if matches!(self.cell, Cell::Submitted(..)) {
@@ -313,6 +317,7 @@ impl Service {
             sequence: 0,
             serial: 0,
             cell: Cell::Idle,
+            views: [0; VIEW_BYTES],
             latest: None,
             pinned: None,
             input: Peer::default(),
@@ -356,6 +361,30 @@ impl Service {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         f.resync(topology);
+        Ok(())
+    }
+
+    /// Supply only completed (scene, output) identifiers for the input peer.
+    /// A snapshot can already be stale on arrival. Commit rechecks all three IDs.
+    pub fn input_views(&mut self, heads: impl Iterator<Item = (u64, u64)>) -> io::Result<()> {
+        let f = self.0.export_mut();
+        if !f.live() || f.input.connection.is_none() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut views = [0; VIEW_BYTES];
+        let mut slots = views.chunks_exact_mut(24);
+        for (scene, output) in heads {
+            let Some(slot) = slots.next() else {
+                return Err(io::ErrorKind::InvalidInput.into());
+            };
+            if scene == 0 || output == 0 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            slot[..8].copy_from_slice(&f.topology.to_le_bytes());
+            slot[8..16].copy_from_slice(&scene.to_le_bytes());
+            slot[16..].copy_from_slice(&output.to_le_bytes());
+        }
+        f.views = views;
         Ok(())
     }
 

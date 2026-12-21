@@ -80,7 +80,7 @@ enum Event {
     Granted(OperatorStreams),
     Window(UnixStream),
     Toggle(UnixStream),
-    Frame(UnixStream, Option<UnixStream>),
+    Desktop(DesktopStreams),
     Application(UnixStream),
     Stopped,
 }
@@ -170,6 +170,7 @@ impl OperatorHost for Trial {
             "window-peer",
             "semantic-peer",
             "frame-peer",
+            "input-peer",
             "desktop-peer",
             "launch-peer",
         ] {
@@ -234,7 +235,7 @@ impl OperatorHost for Trial {
     fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress) {
         if let Some(windows) = &mut self.windows {
             windows.attach(ingress);
-        } else if self.desktop == Some(DesktopAccess::InputAndFrames) {
+        } else if self.desktop.is_some_and(DesktopAccess::input) {
             self.ingress = Some(ingress);
         }
     }
@@ -654,11 +655,13 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         launching,
         std::path::Path::new("/build/frame-peer").is_file(),
         std::path::Path::new("/build/desktop-peer").is_file(),
+        std::path::Path::new("/build/input-peer").is_file(),
     ) {
-        (false, false, false) => None,
-        (false, true, false) => Some(DesktopAccess::Frames),
-        (false, false, true) => Some(DesktopAccess::InputAndFrames),
-        (true, false, false) => Some(DesktopAccess::LaunchWitness),
+        (false, false, false, false) => None,
+        (false, true, false, false) => Some(DesktopAccess::Frames),
+        (false, false, true, false) => Some(DesktopAccess::InputAndFrames),
+        (false, false, false, true) => Some(DesktopAccess::Input),
+        (true, false, false, false) => Some(DesktopAccess::LaunchWitness),
         _ => return Err("ambiguous desktop trial".into()),
     };
     let frames = desktop.is_some();
@@ -722,6 +725,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         match (driving || frames, stop_during.as_str()) {
             (true, _) if native => "--session-app=terminal=/usr/bin/true",
             (true, "") if edit => "--session-app=terminal=/windows-edit",
+            (true, "") if desktop == Some(DesktopAccess::Input) => {
+                "--session-app=terminal=/windows-input"
+            }
             (false, "") => "--session-app=terminal=/probe/focus",
             (true, "") => "--session-app=terminal=/windows",
             (true, "key") => "--session-app=terminal=/windows-key",
@@ -877,9 +883,11 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
         send_stream(target, b'L', stream)?;
         return Ok(());
     }
-    if let Event::Frame(stream, input) = event {
-        send_stream(target, b'F', stream)?;
-        if let Some(keys) = input {
+    if let Event::Desktop(streams) = event {
+        if let Some(stream) = streams.frames {
+            send_stream(target, b'F', stream)?;
+        }
+        if let Some(keys) = streams.input {
             send_stream(target, b'I', keys)?;
         }
         return Ok(());

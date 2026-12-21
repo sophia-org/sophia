@@ -169,6 +169,12 @@ impl Export for Files {
         match (node.file, node.role) {
             (false, _) => Err(Errno::EISDIR),
             (true, Role::Frames) => self.pixels(offset, count),
+            (true, Role::Input) if offset == u64::from(RESULT) && count as usize == VIEW_BYTES => {
+                if self.views[..8] == [0; 8] {
+                    return Err(Errno::EAGAIN);
+                }
+                Ok(ReadOutcome::Ready(self.views.to_vec()))
+            }
             (true, _) if offset != 0 || count != RESULT => Err(Errno::EINVAL),
             (true, Role::Input) => Ok(self.result()),
             (true, Role::Launch) => Ok(self.started()),

@@ -427,14 +427,14 @@ static void launch(void) {
 int main(int argc, char **argv) {
     static uint8_t scratch[4096];
     const char *mode = argc == 2 ? argv[1] : "";
-    int input = !strcmp(mode, "input"), watch = !strcmp(mode, "observe"),
+    int keys = !strcmp(mode, "keys"), input = keys || !strcmp(mode, "input"), watch = !strcmp(mode, "observe"),
         stop = !strcmp(mode, "interrupt"), both = stop || !strcmp(mode, "act"),
         start = !strcmp(mode, "launch");
     if (argc != 2)
         die("arguments");
     if (!input && !watch && !both && !start && strcmp(mode, "frames"))
         die("mode");
-    end_ms = now_ms() + (watch || both || start ? 4000 : 10000);
+    end_ms = now_ms() + (watch || both || start || keys ? 4000 : 10000);
     open_stream(0, 0, start ? "launch-v1" : input ? "input-v1" : "frames-v1", input || start ? 2 : 0);
     if (both) {
         /* Standard output is the input stream here. Never print to it. */
@@ -450,17 +450,29 @@ int main(int argc, char **argv) {
     if (start) {
         launch();
     } else if (input) {
+        uint8_t views[192];
+        if (get(16, views, sizeof views) || le(views, 8) != 1)
+            die("views_refused");
+        uint64_t scene = le(views + 8, 8), output = le(views + 16, 8);
+        if (!scene || !output || (!keys && (scene != 11 || output != 1 ||
+            le(views + 24, 8) != 1 || le(views + 32, 8) != 21 || le(views + 40, 8) != 2)))
+            die("views");
+        for (size_t i = keys ? 24 : 48; i < sizeof views; i++)
+            if (views[i])
+                die("extra_view");
         /* Pause is a physical stop and is never queued. */
-        if (submit(KEY, 1, 119, 11, 1, 0, 0, 0) != E_ACCES)
+        if (submit(KEY, 1, 119, scene, output, 0, 0, 0) != E_ACCES)
             die("pause");
-        apply(KEY, 1, 30, 11, 1, 0, 0, 0);
-        apply(KEY, 0, 30, 11, 1, 0, 0, 0);
-        apply(MOTION, 0, 0, 11, 1, 12, 34, 0);
-        apply(MOTION, 0, 0, 21, 2, 8, 10, 0);
-        apply(SCROLL, 0, 0, 21, 2, 8, 10, 120);
-        apply(BUTTON, 1, 272, 21, 2, 8, 10, 0);
-        apply(MOTION, 0, 0, 21, 2, 10, 12, 0);
-        apply(BUTTON, 0, 272, 21, 2, 10, 12, 0);
+        apply(KEY, 1, 30, scene, output, 0, 0, 0);
+        apply(KEY, 0, 30, scene, output, 0, 0, 0);
+        if (!keys) {
+            apply(MOTION, 0, 0, scene, output, 12, 34, 0);
+            apply(MOTION, 0, 0, 21, 2, 8, 10, 0);
+            apply(SCROLL, 0, 0, 21, 2, 8, 10, 120);
+            apply(BUTTON, 1, 272, 21, 2, 8, 10, 0);
+            apply(MOTION, 0, 0, 21, 2, 10, 12, 0);
+            apply(BUTTON, 0, 272, 21, 2, 10, 12, 0);
+        }
     } else if (watch) {
         observe();
     } else {
@@ -478,7 +490,7 @@ int main(int argc, char **argv) {
     if (printf("desktop_peer %s pass\n", mode) < 0 || fflush(stdout))
         die("stdout");
     /* The agent keeps a clone through stop: leave without clunk or EOF. */
-    if (watch || start)
+    if (watch || start || keys)
         return 0;
     /* Hold the stream until the owner closes it. Only a clean EOF passes. */
     for (;;) {

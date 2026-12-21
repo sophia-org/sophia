@@ -56,7 +56,8 @@ static int expected(XEvent *e, int step) {
 int main(int argc, char **argv) {
     /* The runner names the expected stop, as for operator_window.c. */
     const char *name = argc > 0 ? strrchr(argv[0], '/') : NULL;
-    int drag = name && !strcmp(name + 1, "windows-drag"), last = drag ? 6 : 7;
+    int drag = name && !strcmp(name + 1, "windows-drag");
+    int last = name && !strcmp(name + 1, "windows-input") ? 2 : drag ? 6 : 7;
     Display *d = XOpenDisplay(NULL);
     if (!d)
         return 1;

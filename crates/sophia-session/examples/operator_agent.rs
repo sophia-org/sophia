@@ -305,11 +305,13 @@ fn main() {
             std::path::Path::new("/launch-peer").is_file(),
             std::path::Path::new("/frame-peer").is_file(),
             std::path::Path::new("/desktop-peer").is_file(),
+            std::path::Path::new("/input-peer").is_file(),
         ) {
-            (false, false, false) => None,
-            (false, true, false) => Some(DesktopAccess::Frames),
-            (false, false, true) => Some(DesktopAccess::InputAndFrames),
-            (true, false, false) => Some(DesktopAccess::LaunchWitness),
+            (false, false, false, false) => None,
+            (false, true, false, false) => Some(DesktopAccess::Frames),
+            (false, false, true, false) => Some(DesktopAccess::InputAndFrames),
+            (false, false, false, true) => Some(DesktopAccess::Input),
+            (true, false, false, false) => Some(DesktopAccess::LaunchWitness),
             _ => panic!("ambiguous peer"),
         };
         assert!(!(drive && desktop.is_some()));
@@ -322,16 +324,17 @@ fn main() {
                 .unwrap()
         };
         if let Some(access) = desktop {
-            let launching = access == DesktopAccess::LaunchWitness;
-            let view = receive_stream(&wire, if launching { b'L' } else { b'F' });
-            let input = access.input().then(|| receive_stream(&wire, b'I'));
-            let (peer, mode) = if launching {
-                ("launch", "launch")
-            } else if input.is_some() {
-                ("desktop", if refused() { "interrupt" } else { "act" })
-            } else {
-                ("frame", "observe")
+            let (peer, mode, tag) = match access {
+                DesktopAccess::LaunchWitness => ("launch", "launch", b'L'),
+                DesktopAccess::Input => ("input", "keys", b'I'),
+                DesktopAccess::Frames => ("frame", "observe", b'F'),
+                DesktopAccess::InputAndFrames => {
+                    ("desktop", if refused() { "interrupt" } else { "act" }, b'F')
+                }
             };
+            let view = receive_stream(&wire, tag);
+            let input =
+                (access == DesktopAccess::InputAndFrames).then(|| receive_stream(&wire, b'I'));
             let mut cmd = Command::new(format!("/{peer}-peer"));
             cmd.env_clear()
                 .arg(mode)

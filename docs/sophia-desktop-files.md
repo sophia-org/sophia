@@ -43,7 +43,20 @@ Loss of the lease before the result can leave the outcome unknown.
 
 ## Input
 
-Open `input-v1` with flags 2. Write one 48-byte record at offset zero.
+Open `input-v1` with flags 2. Read at offset 16 with count 192 for the
+latest completed output identifiers. Expect `EAGAIN` before the first
+set or after a topology change until the owner supplies a new set.
+Each of eight slots contains three u64 values in order, topology
+generation, scene epoch and output ID. All three are nonzero in a
+populated slot. Unused trailing slots contain only zeros. No slot
+identifies a window, focus, geometry or pixels. The peer can learn the
+output count and observe changes of scene epoch. This read does not
+consume an input result.
+
+Use the IDs together. A reply in transit can already be stale. The
+owner rechecks the triple at commit and returns EpochChanged on a
+mismatch. Never substitute the newest IDs into a pending action.
+Write one 48-byte record at offset zero.
 
 | Offset | Bytes | Field |
 | ---: | ---: | --- |
@@ -77,8 +90,7 @@ Engine resolves the hit or the original drag capture. Only one target
 can hold controls at a time. The trial uses untransformed application
 layers and excludes grabs, trusted review, lock, shell content and
 emergency paths. It has no command, launch, window-management, clipboard
-or inspection files. The test supplies scene identities out of band for
-input-only runs.
+or inspection files.
 
 ## Frames
 
@@ -113,11 +125,13 @@ The [C](../tools/probes/desktop_peer.c) and
 [Rust](../crates/sophia-session/examples/desktop_peer.rs) probes use the
 generic SDKs. The [Session harness](../crates/sophia-session/tests/support/desktop_control.rs)
 supplies the projections. Each input peer first runs alone with a signed
-input grant, fixed scene IDs and no frame connection. The harness also
+input grant and no frame connection. It checks the two output slots
+against the fixture. The harness also
 runs each input peer alongside each frame reader under a combined grant
 and uses the CPU renderer for the two test images.
 The [installed reader](sophia-operator-security.md#reading-a-disposable-desktop-frame)
-receives only frames. The [combined test](sophia-operator-security.md#acting-on-a-disposable-desktop)
-also drives the X11 application. Both use one isolated software output
-and require a fresh composition after approval. Neither probe is a
+receives only frames. The [input test](sophia-operator-security.md#acting-on-a-disposable-desktop)
+drives the focused X11 application without frames. The combined test
+also verifies its repaint. All use one isolated software output and
+require a fresh composition after approval. Neither probe is a
 production client.

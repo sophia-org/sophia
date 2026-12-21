@@ -309,14 +309,29 @@ fn event(
     r
 }
 
-fn input(p: &mut Peer) -> Result<(), &'static str> {
-    let (first, second) = ((11, 1), (21, 2));
+fn input(p: &mut Peer, two: bool) -> Result<(), &'static str> {
+    let Ok(views) = p.read(16, 192)? else {
+        return Err("views_refused");
+    };
+    let first = (u64_at(&views, 8), u64_at(&views, 16));
+    let second = (u64_at(&views, 32), u64_at(&views, 40));
+    if u64_at(&views, 0) != 1
+        || first.0 == 0
+        || first.1 == 0
+        || (two && (first != (11, 1) || u64_at(&views, 24) != 1 || second != (21, 2)))
+        || views[if two { 48 } else { 24 }..].iter().any(|b| *b != 0)
+    {
+        return Err("views");
+    }
     // Pause is a physical stop and is never queued.
     if p.write(&event(KEY, 1, 119, first, (0, 0), 0))? != EACCES {
         return Err("pause");
     }
     p.apply(event(KEY, 1, 30, first, (0, 0), 0))?;
     p.apply(event(KEY, 0, 30, first, (0, 0), 0))?;
+    if !two {
+        return Ok(());
+    }
     p.apply(event(MOTION, 0, 0, first, (12, 34), 0))?;
     p.apply(event(MOTION, 0, 0, second, (8, 10), 0))?;
     p.apply(event(SCROLL, 0, 0, second, (8, 10), 120))?;
@@ -502,7 +517,10 @@ fn run() -> Result<(), &'static str> {
     let (Some(_), Some(mode), None) = (args.next(), args.next(), args.next()) else {
         return Err("arguments");
     };
-    let quick = matches!(mode.as_str(), "observe" | "act" | "interrupt" | "launch");
+    let quick = matches!(
+        mode.as_str(),
+        "observe" | "act" | "interrupt" | "launch" | "keys"
+    );
     let end = Instant::now() + if quick { OBSERVE } else { TRIAL };
     if matches!(mode.as_str(), "act" | "interrupt") {
         // Standard output is the input stream here. Never print to it.
@@ -518,7 +536,8 @@ fn run() -> Result<(), &'static str> {
     }
     type Run = fn(&mut Peer) -> Result<(), &'static str>;
     let (name, flags, role): (&[u8], u32, Run) = match mode.as_str() {
-        "input" => (b"input-v1", 2, input),
+        "input" => (b"input-v1", 2, |p| input(p, true)),
+        "keys" => (b"input-v1", 2, |p| input(p, false)),
         "frames" => (b"frames-v1", 0, frames),
         "observe" => (b"frames-v1", 0, observe),
         "launch" => (b"launch-v1", 2, launch),
@@ -531,7 +550,7 @@ fn run() -> Result<(), &'static str> {
         .and_then(|()| out.flush())
         .map_err(|_| "stdout")?;
     // The agent keeps a clone through stop: leave without clunk or EOF.
-    if matches!(mode.as_str(), "observe" | "launch") {
+    if quick {
         return Ok(());
     }
     // Hold the stream until the owner closes it.
