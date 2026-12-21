@@ -25,8 +25,10 @@ launcher with a supplied seat and revoked a pending command by disconnecting.
 The [Assistant key](#local-assistant-invocation-on-crunch-2026-12-21)
 now lets the owner initiate review or invoke one registered Assistant
 without per-request manager instructions. The [supervisor](#assistant-supervisor-on-crunch-2026-12-21)
-can start the isolated signer and send the handoff. The installed greeter
-has no such integration.
+starts the isolated signer and sends the handoff. Its
+[private mounts](#launcher-mounts-on-crunch-2026-12-21) now hide the
+three storage directories before the launcher starts. The installed
+greeter has no such integration.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -153,6 +155,29 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Launcher mounts on crunch, 2026-12-21
+
+The [supervisor](../../sophia-operator-security.md#supervising-the-assistant-key)
+now isolates the signer store and the policy and receipt roots before
+executing the login child. The [disposable manager](../../../crates/sophia-session/tests/support/operator_manager.rs)
+ran with mount privileges only inside its private user namespace.
+At first login the launcher checked that every path resolved to a
+different filesystem from the containing directory, had mode 0000
+and that the signer identity could no longer be opened. The signer
+still proved possession. The launcher created the checkpoint through
+the directory handles. After logout the manager could still open
+the identity and the second login resumed the checkpoint.
+
+The focused `manager::button_executables` run passed, as did formatting
+and strict library Clippy for Session and the Linux peer crate.
+`~/.local/state/t331/t364-manager-mounts.NKTe09af/final.log`
+records the two helper hashes and the result.
+
+The manager must still secure the parent paths and rule out aliases.
+Private propagation also excludes later host mounts from this view.
+The test supplied a seat and a login child. It does not qualify the
+greeter, PAM login, physical stop or display.
 
 ## Installed clipboard on crunch, 2026-12-21
 

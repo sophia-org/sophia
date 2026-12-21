@@ -1,5 +1,5 @@
-//! For the authenticated PAM manager. Start the signer before removing
-//! access to the key store, then run the launcher inside the prepared view.
+//! For the authenticated PAM manager. Hide the protected directories in
+//! the launcher without changing the signer or the manager mount view.
 use super::*;
 use net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use std::{
@@ -16,6 +16,7 @@ pub enum AssistantStartup {
 
 pub struct AssistantSupervisor {
     signer: Child,
+    store: File,
     control: Option<OwnedFd>,
     deadline: Instant,
 }
@@ -44,6 +45,7 @@ impl AssistantSupervisor {
         }
         protected_directory(&store)?;
         let (control, input) = pair()?;
+        let signer_store = store.try_clone()?;
         let mut sandbox = Command::new("/usr/bin/bwrap");
         sandbox
             .env_clear()
@@ -79,19 +81,21 @@ impl AssistantSupervisor {
             ])
             .arg(signer)
             .args(["/signer", "--ro-bind-fd"])
-            .arg(store.as_raw_fd().to_string())
+            .arg(signer_store.as_raw_fd().to_string())
             .args(["/key", "--chdir", "/key", "/signer"]);
-        sophia_linux_peer::inherit_one_fd_on_exec(&mut sandbox, store.into())?;
+        sophia_linux_peer::inherit_one_fd_on_exec(&mut sandbox, signer_store.into())?;
         let deadline = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
         Ok(Self {
             signer: sandbox.spawn()?,
+            store,
             control: Some(control),
             deadline,
         })
     }
 
     /// Keep the same parent and PAM login. Only the Assistant key may
-    /// initiate a request. This waits through logout and checkpoint commit.
+    /// initiate a request. Keep all three roots at stable, disjoint paths
+    /// without aliases until spawn. Wait through logout and checkpoint commit.
     pub fn run(
         self,
         launcher: &Path,
@@ -129,6 +133,13 @@ impl AssistantSupervisor {
             AssistantStartup::Resume => (2, None),
             AssistantStartup::Reselect(file) => (3, Some(file)),
         };
+        protected_pair(&self.store, &policies)?;
+        protected_pair(&self.store, &receipts)?;
+        protected_pair(&policies, &receipts)?;
+        sophia_linux_peer::mask_directories_on_exec(
+            &mut command,
+            &[&self.store, &policies, &receipts],
+        )?;
         let (manager, input) = pair()?;
         let mut header = *b"SOPHLM01_";
         header[8] = mode;

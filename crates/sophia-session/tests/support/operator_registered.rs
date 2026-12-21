@@ -22,10 +22,13 @@ fn registered_executables() {
 
 fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
-    let result = Command::new("/usr/bin/timeout")
+    let mut sandbox = Command::new("/usr/bin/timeout");
+    sandbox.args(["55s", "/usr/bin/bwrap"]);
+    if launcher == "manager::button_manager" {
+        sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
+    }
+    let result = sandbox
         .args([
-            "55s",
-            "/usr/bin/bwrap",
             "--cap-add",
             "CAP_SETFCAP",
             "--die-with-parent",

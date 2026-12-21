@@ -1574,15 +1574,22 @@ and thread throughout. Keep the release and its libraries immutable.
    `/usr/lib`, loader cache and a private control socket. It gets
    separate namespaces, no capabilities and no session environment.
    This layout assumes the merged library directories used on crunch.
-2. Prepare the launcher's mount namespace. Hide the store, policy and
-   receipt roots and all other manager secrets from the account.
-   The manager owns this step. Keep the launcher and Session in the
+2. Keep the signer store, policy root and receipt root at three stable,
+   disjoint paths under manager control. Keep their parents immutable
+   during launch. Exclude aliases such as other bind mounts and hide
+   any additional manager secrets. Keep the launcher and Session in the
    authenticated login. Abandoning the supervisor stops its signer.
 3. Call `run` with the canonical launcher, profile with `button_lease_ms`,
    policy root, receipt root, keyboard and one `AssistantStartup`.
    Choose `Create(selection)`, `Resume` or `Reselect(selection)` for
-   modes 1, 2 or 3 respectively. The supervisor sends the two packets
-   above and closes its copy of the signer channel. Startup through
+   modes 1, 2 or 3 respectively. The supervisor checks the three paths
+   against the open directories and sends the two packets above.
+   Before exec the [child](../crates/sophia-linux-peer/src/lib.rs)
+   creates a private mount namespace, disables mount propagation and
+   covers each directory with an empty read-only tmpfs. Failure aborts
+   startup. The manager and signer keep their original views. Only the
+   launcher receives the policy and receipt directory handles. The
+   supervisor closes its copy of the signer channel. Startup through
    `R` must finish within 30 seconds of starting the signer.
 4. Keep PAM open while `run` waits. Signer exit closes the manager
    connection and ends approval. The launcher may still wait for normal

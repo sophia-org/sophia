@@ -191,6 +191,62 @@ pub fn cloexec_inherited_fds_on_exec(command: &mut std::process::Command) {
     }
 }
 
+/// Hide stable, manager-owned directories in the child only. The caller
+/// must exclude aliases and keep the paths and their parents immutable
+/// through spawn. Open descriptors still work until exec.
+pub fn mask_directories_on_exec(
+    command: &mut std::process::Command,
+    directories: &[&std::fs::File],
+) -> io::Result<()> {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt};
+    let mut targets = Vec::new();
+    for dir in directories {
+        let path = std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
+        let expected = dir.metadata()?;
+        let found = std::fs::symlink_metadata(&path)?;
+        if !path.is_absolute()
+            || !found.is_dir()
+            || (found.dev(), found.ino()) != (expected.dev(), expected.ino())
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        targets.push(std::ffi::CString::new(path.as_os_str().as_bytes())?);
+    }
+    // SAFETY: only raw Linux syscalls and errno in the forked child. All
+    // strings are prepared before fork and live through each syscall.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::syscall(libc::SYS_unshare, libc::CLONE_NEWNS) < 0
+                || libc::syscall(
+                    libc::SYS_mount,
+                    std::ptr::null::<libc::c_char>(),
+                    c"/".as_ptr(),
+                    std::ptr::null::<libc::c_char>(),
+                    libc::MS_REC | libc::MS_PRIVATE,
+                    std::ptr::null::<libc::c_char>(),
+                ) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            for path in &targets {
+                if libc::syscall(
+                    libc::SYS_mount,
+                    c"tmpfs".as_ptr(),
+                    path.as_ptr(),
+                    c"tmpfs".as_ptr(),
+                    libc::MS_RDONLY | libc::MS_NODEV | libc::MS_NOSUID | libc::MS_NOEXEC,
+                    c"mode=0000".as_ptr(),
+                ) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
 /// Retain exactly this owned descriptor above stdio across exec. The Command
 /// owns it until dropped. All other descriptors above stdio become CLOEXEC in
 /// the child only, including any unintentionally inheritable parent descriptor.
