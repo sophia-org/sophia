@@ -50,6 +50,8 @@ pub struct OperatorStreams {
     pub inspection: Option<UnixStream>,
     #[cfg(feature = "native-session")]
     pub input: Option<WindowGrant>,
+    #[cfg(feature = "native-session")]
+    pub desktop: Option<DesktopGrant>,
 }
 
 struct Active {
@@ -273,6 +275,8 @@ impl OperatorSeat {
         Ok(OperatorStreams {
             #[cfg(feature = "native-session")]
             input: None,
+            #[cfg(feature = "native-session")]
+            desktop: None,
             commands: command_stream,
             inspection: inspection_stream,
         })

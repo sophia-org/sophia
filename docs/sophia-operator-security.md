@@ -16,6 +16,8 @@ currently fail. Remote-only control, hardware verification and
 personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
+The [desktop approval](#desktop-approval) reaches the disposable
+installation for [frame reads](#reading-a-disposable-desktop-frame) only.
 
 ## Disposable desktop check
 
@@ -42,10 +44,12 @@ cargo build --offline --locked --features sophia-cli/native-session \
   -p sophia-cli -p sophia-factotum -p sophia-factotum-pam
 cargo build --offline --locked -p sophia-session --features operator-trial --bin sophia-operator-trial
 cargo build --offline --locked -p sophia-session --features operator-trial \
-  --example sophia-operator-agent --example sophia-operator-native
+  --example sophia-operator-agent --example sophia-operator-native --example sophia-desktop-peer
 d="$CARGO_TARGET_DIR/debug"
 install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
   "$d"/examples/sophia-operator-{agent,native} tools/check_operator_desktop.py "$dir/"
+install -m755 "$d"/examples/sophia-desktop-peer "$dir/"
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -o "$dir/sophia-operator-window"
 sdk=vendor/c-desktop-sdk/source
@@ -53,6 +57,8 @@ objects=$(mktemp -d)
 make -C "$sdk" BUILD="$objects" "$objects/libsophia-9p.a"
 cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/operator_native.c \
   "$objects/libsophia-9p.a" -o "$dir/sophia-operator-native-c"
+cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/desktop_peer.c \
+  "$objects/libsophia-9p.a" -o "$dir/sophia-desktop-peer-c"
 rm -r "$objects"
 ```
 
@@ -160,6 +166,31 @@ or `operator_window B`. The runner expects A, B and one alternation per
 command. It bounds the workload at four seconds, then checks Session
 health and cleanup. Use only synthetic data. The supplied workload and
 WM are part of the test apparatus and must be trusted for their evidence.
+
+#### Reading a disposable desktop frame
+
+With the [installed programs](#disposable-desktop-check), run
+
+```sh
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" --frame-peer "$dir/sophia-desktop-peer" --restart
+```
+
+Use `sophia-desktop-peer-c` for the C client. This mode preauthorizes
+reading and retaining ordinary application pixels for the test only.
+It excludes input, inspection, commands, SSH, other peers and workload
+overrides. A separate [frame enrollment](#desktop-approval) requires
+approval on every invocation, including after a restart.
+
+The [X11 witness](../tools/probes/operator_frame.c) opens two windows.
+The agent receives only the [frame stream](sophia-desktop-files.md#frames).
+The [owner](../crates/sophia-session/tests/support/operator_desktop_frame.rs)
+takes a fresh software composition after admission, checks its projection
+against the current confined scene and publishes a private copy.
+The reader must find the second window's test color in 32 consecutive
+pixels on one row. The agent checks the reader's completion and requires
+its retained stream to close on stop. This is one headless CPU output.
+Neither the review display nor the physical desktop supplies these pixels.
 
 #### Single-window input
 
@@ -711,6 +742,37 @@ reply delivery. Withhold the scene on cover, custody loss or any doubt.
 Losing the approval, the focused window, the seat epoch or the lease
 closes both streams. The test supplies the presentation and stream
 associations. The production desktop has no such handoff.
+
+#### Desktop approval
+
+The [private desktop files](sophia-desktop-files.md) require a distinct
+Operator enrollment on a disposable seat. Require a new signature,
+one-time approval and a protected activity notice for every admission.
+Exclude standing consent, personal seats, windows, inspection and commands.
+Driving an unrestricted application could confer the user's account
+authority. The reviewer must see that warning before allowing input.
+The recipient may retain images even after revocation.
+
+Start the statement with ASCII `sophia-operator-desktop-v1`, a zero byte
+and a permission byte. Use 1 for input, 2 for frames and 3 for both.
+Append the ordinary statement starting at purpose, without window fields.
+The checkpoint uses profile codes 7, 8 and 9 respectively. It restores
+the enrollment alone. Never infer one permission from the other.
+
+Verify the exact `desktop_access` object with booleans `input` and
+`frames` at enrollment, admission and activation. Both false is invalid.
+There must be no `window_input`, `window_semantics` or `toggle` field.
+The indicator names both the granted and withheld permissions and the
+stop key. The test owner passes only the selected descriptors. The disposable
+installation accepts only the frame-only form. Personal access remains
+disabled.
+
+The [owner](../crates/sophia-session/src/operator/admission/desktop.rs)
+serializes each turn under the lease. Supply only completed, ordinary
+application pixels and current scenes. Stop before review, lock, loss
+of coverage or local takeover. Release holds on the original target
+before accepting more work. The fixture supplies these facts. It cannot
+establish trust in a real display or keyboard.
 
 #### Encoding examples
 

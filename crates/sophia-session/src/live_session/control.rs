@@ -37,7 +37,11 @@ trait OperatorHost {
         batches: std::sync::mpsc::SyncSender<AuthorityObservedTransactionBatch>,
         acks: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
     );
-    fn composed(&mut self, heads: &[sophia_backend_live::LivePresentedInputProjection]);
+    fn composed(
+        &mut self,
+        heads: &[sophia_backend_live::LivePresentedInputProjection],
+        frame: Option<&sophia_renderer_live::LiveCpuComposedFrame>,
+    );
     fn window_turn(
         &mut self,
         seat: &mut crate::operator::AuthenticatedSeat,

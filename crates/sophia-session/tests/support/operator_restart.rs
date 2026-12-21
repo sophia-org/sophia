@@ -259,4 +259,74 @@ fn restart_child() {
         );
         owner.commit(input.close_checkpoint().unwrap()).unwrap();
     }
+
+    // A disposable checkpoint remembers which desktop permissions a principal
+    // may ask for. The earlier approval, indicator and streams stay dead.
+    for access in [
+        DesktopAccess::Input,
+        DesktopAccess::Frames,
+        DesktopAccess::InputAndFrames,
+    ] {
+        let policies = directory(&format!("desktop-policies-{access:?}"));
+        let receipts = directory(&format!("desktop-receipts-{access:?}"));
+        let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+        let mut desktop = AuthenticatedSeat::open_checkpoint(
+            Desktop::Disposable,
+            &second.coordinator,
+            file,
+            owner.expected(),
+        )
+        .unwrap();
+        let operator = Signer::new(9);
+        let mut policy = operator.policy(wide.clone());
+        policy.commands.commands.clear();
+        policy.profile = OperatorProfile::Operator;
+        policy.consent = AssistantConsent::AskEveryTime;
+        policy.desktop_access = Some(access);
+        operator.enroll(&mut desktop, policy, &lock, &wide);
+        let old = operator.prove(&mut desktop, operator.request(), &lock, &wide);
+        assert!(old.window.is_none() && old.policy.desktop_access == Some(access));
+        let old_indicator = desktop
+            .settle(&old, Decision::ApproveOnce, &lock, &wide)
+            .unwrap()
+            .unwrap();
+        let _held = desktop
+            .presented(&old_indicator, None, &lock, &wide)
+            .unwrap();
+        owner.commit(desktop.close_checkpoint().unwrap()).unwrap();
+        let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+        let mut desktop = AuthenticatedSeat::open_checkpoint(
+            Desktop::Disposable,
+            &second.coordinator,
+            file,
+            owner.expected(),
+        )
+        .unwrap();
+        assert!(!desktop.needs_notice());
+        assert!(
+            desktop
+                .presented(&old_indicator, None, &lock, &wide)
+                .is_err()
+        );
+        assert!(
+            desktop
+                .settle(&old, Decision::ApproveOnce, &lock, &wide)
+                .is_err()
+        );
+        // The restored enrollment keeps its exact scope and nothing wider.
+        let fresh = operator.prove(&mut desktop, operator.request(), &lock, &wide);
+        assert!(old.policy == fresh.policy && old.seat != fresh.seat && fresh.window.is_none());
+        assert!(
+            desktop
+                .settle(&old, Decision::ApproveOnce, &lock, &wide)
+                .is_err()
+        );
+        assert!(
+            desktop
+                .settle(&fresh, Decision::ApproveOnce, &lock, &wide)
+                .unwrap()
+                .is_some()
+        );
+        owner.commit(desktop.close_checkpoint().unwrap()).unwrap();
+    }
 }

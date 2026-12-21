@@ -26,25 +26,31 @@ TRIAL_WINDOW = {"application_session": 1, "seat": 1, "target": "0000000000000001
                 "namespace": 2, "driver": 2, "driver_namespace": 4}
 # The native trial has no confined X group. The application follows the driver.
 NATIVE_WINDOW = dict(TRIAL_WINDOW, namespace=4, driver_namespace=3)
+# The frame trial grants frames alone. Its peer runs where the window driver would.
+FRAME_ACCESS = {"input": False, "frames": True}
 
 
-def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False):
+def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
+           frames=False):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
         raise ValueError("window input takes no actions or relay")
+    if frames and (window or commands or relay or disconnect):
+        raise ValueError("frame access takes no actions, relay or window")
     target = NATIVE_WINDOW if native else TRIAL_WINDOW
+    scoped = window or frames
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
-              {"principal": 42, "namespace": target["driver_namespace"] if window else 3,
+              {"principal": 42, "namespace": target["driver_namespace"] if scoped else 3,
                "audience": 42})
-    # A window grant carries no inspection generation.
-    numbers = ("session", "catalog", "expires") if window else ("session", "inspection", "catalog", "expires")
-    with console.makefile("rb") as frames:
+    # A window or frame grant carries no inspection generation.
+    numbers = ("session", "catalog", "expires") if scoped else ("session", "inspection", "catalog", "expires")
+    with console.makefile("rb") as replies:
         policy = None
         receipts = set() if previous is None else previous[1].copy()
         stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
         for stage, decision in stages if previous is None else stages[1:]:
-            frame = json.loads(frames.readline(4096))
+            frame = json.loads(replies.readline(4096))
             if not isinstance(frame, dict):
                 raise ValueError("invalid review")
             receipt = frame.get("receipt")
@@ -52,7 +58,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                     or not all(type(b) is int and 0 <= b < 256 for b in receipt)
                     or bytes(receipt) in receipts
                     or not all(type(frame.get(k)) is int and 0 < frame[k] < 2**64 for k in numbers)
-                    or (window and frame.get("inspection", 0) is not None)
+                    or (scoped and frame.get("inspection", 0) is not None)
                     or not time.time() < frame["expires"] <= time.time() + 3600):
                 raise ValueError("unapproved operator or scope")
             receipts.add(bytes(receipt))
@@ -63,18 +69,26 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
                             commands=commands, epoch=0, credential=1,
                             principal={"agent": 42}, source=source,
-                            desktop="Disposable", profile="Isolated", consent="AskEveryTime",
+                            desktop="Disposable", profile="Operator" if frames else "Isolated",
+                            consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
+            if frames:
+                expected["desktop_access"] = FRAME_ACCESS
             if window:
                 expected["window_input"] = "ask-every-time" if stage == "enroll" else target
             # Match JSON types as well as values. Python equates true and 1.
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
             if stage == "enroll":
-                print("Disposable desktop | test agent 42 | isolated | one invocation")
+                print("Disposable desktop | test agent 42 |", "operator" if frames else "isolated",
+                      "| one invocation")
                 print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
-                if window:
+                if frames:
+                    print(f"Policy {frame['catalog']} | no WM inspection | no actions")
+                    print("Desktop frames | the peer can read and save ordinary desktop frames"
+                          " | no input or command grant", flush=True)
+                elif window:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
                     print("Window input | each target reviewed before access", flush=True)
                 else:
@@ -87,15 +101,18 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 print(f"Driver {w['driver']} | namespace {w['driver_namespace']}")
                 print("Verified for up to 10 seconds | keys, buttons and drag to this window only"
                       " | no actions, capture or clipboard", flush=True)
+            elif stage == "admit" and frames:
+                print("Verified for up to 10 seconds | the peer can read and save ordinary desktop"
+                      " frames | no input or command grant", flush=True)
             elif stage == "admit":
                 print("Verified for up to 10 seconds | no typing, capture or clipboard", flush=True)
             else:
                 print("CONTROL ARMED | test agent 42 | Ctrl+C ends this disposable run", flush=True)
             console.sendall(decision + bytes(receipt))
-        if frames.readline(16) != b"active\n":
+        if replies.readline(16) != b"active\n":
             raise ValueError("no grant confirmation")
         print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)
-        if frames.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
+        if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
         print("CONTROL STOPPED", flush=True)
         return policy, receipts
@@ -126,7 +143,8 @@ def build_session():
 def run(probe, args):
     window = bool(args.window_peer)
     native = bool(args.native_peer)
-    witness = "window" if window else "focus"
+    frames = bool(args.frame_peer)
+    witness = "frame" if frames else "window" if window else "focus"
     if args.installed:
         build = args.installed.resolve()
         agent = build / "sophia-operator-agent"
@@ -144,7 +162,7 @@ def run(probe, args):
                  build / "sophia-factotum-pam"):
         if not path.is_file() or not os.access(path, os.X_OK):
             raise SystemExit(f"missing executable: {path}")
-    if window and not native:
+    if (window and not native) or frames:
         # Session launches /windows itself: a confined client sees only its own
         # program, and its private /tmp cannot return a witness file.
         (probe / "core.kdl").write_text("""schema 2
@@ -160,7 +178,7 @@ session {
         (probe / "core.kdl").write_text("""schema 2
 session { application-catalog "probe" launch-policy="trusted-host" { application "terminal"; }; }
 """)
-    if not window:
+    if not window and not frames:
         # Let the WM settle the removals before Session's bounded shutdown.
         (probe / "focus").write_text("""#!/bin/sh
 timeout -k 1s 4s /windows 2>/tmp/witness
@@ -217,7 +235,7 @@ exec /build/trial launch
         pos = cmd.index("--chdir")
         cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
-                         (args.window_peer, "window-peer")):
+                         (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer")):
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
             pos = cmd.index("--chdir")
@@ -231,9 +249,10 @@ exec /build/trial launch
             owner.settimeout(12)
             try:
                 first = review(owner, args.action, relay=bool(args.ssh_relay),
-                               disconnect=args.disconnect, window=window, native=native)
+                               disconnect=args.disconnect, window=window, native=native, frames=frames)
                 if args.restart:
-                    review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native)
+                    review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
+                           frames=frames)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -262,6 +281,8 @@ exec /build/trial launch
         required.append("operator_trial window_peer=exited")
     if native:
         required.append("operator_trial native_peer=exited")
+    if frames:
+        required.append("operator_trial frame_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
     if (process.returncode or focus != expected or lost != int(args.disconnect)
             or "operator_window_driver status=fail" in log
@@ -280,6 +301,8 @@ exec /build/trial launch
               " press, reached window B")
     elif window:
         print("Window input verified | key, button and drag reached window B only")
+    elif frames:
+        print("Frame peer exited | frames grant only | no input or command grant")
 
 
 if __name__ == "__main__":
@@ -308,6 +331,8 @@ if __name__ == "__main__":
                         help="cut SSH after the first workload with copies of both streams held open")
     peers.add_argument("--window-peer", type=executable,
                        help="SDK peer that drives one reviewed window in a confined namespace")
+    peers.add_argument("--frame-peer", type=executable,
+                       help="SDK peer that reads ordinary desktop frames with no input or command grant")
     parser.add_argument("--native-peer", type=executable,
                         help="trusted native application witness for --window-peer")
     parser.add_argument("--stop-during", choices=("key", "drag"),
@@ -321,6 +346,9 @@ if __name__ == "__main__":
             parser.error("--window-peer takes no actions, --ssh-relay or --workload")
     elif options.stop_during or options.native_peer:
         parser.error("--stop-during and --native-peer require --window-peer")
+    elif options.frame_peer:
+        if options.action or options.ssh_relay or options.workload:
+            parser.error("--frame-peer takes no actions, --ssh-relay or --workload")
     elif not options.action:
         parser.error("expected one to eight policy actions")
     if (options.command_peer or options.observe_peer) and len(options.action) != 1:

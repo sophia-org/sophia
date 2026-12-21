@@ -20,16 +20,21 @@ use std::time::{Duration, Instant};
 
 const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
 
-fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
+fn policy(frames: bool, key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
     Policy {
         principal: PRINCIPAL,
         key,
         expires_unix: std::env::var("TRIAL_EXPIRES").unwrap().parse().unwrap(),
-        profile: OperatorProfile::Isolated,
+        profile: if frames {
+            OperatorProfile::Operator
+        } else {
+            OperatorProfile::Isolated
+        },
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (inspection == 0).then_some(WindowAccess::Input),
+        window_access: (!frames && inspection == 0).then_some(WindowAccess::Input),
+        desktop_access: frames.then_some(DesktopAccess::Frames),
     }
 }
 
@@ -89,7 +94,7 @@ fn expected_window() -> WindowInput {
     }
 }
 
-fn prove(wire: &mut UnixStream, scope: &[String], drive: bool) {
+fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, frames: bool) {
     let pair = Ed25519Keypair::from_seed(&[42; 32]);
     let commands: Vec<_> = scope
         .iter()
@@ -116,7 +121,7 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool) {
         let launch = u64::from_le_bytes(read(wire));
         let generation = u64::from_le_bytes(read(wire));
         let inspection = u64::from_le_bytes(read(wire));
-        assert_eq!(inspection == 0, drive);
+        assert_eq!(inspection == 0, drive || frames);
         let facts = (seat, session, launch, generation, inspection);
         assert_eq!(*original.get_or_insert(facts), facts);
         let statement = Statement {
@@ -129,6 +134,7 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool) {
             lock_epoch: 0,
             desktop: Desktop::Disposable,
             policy: policy(
+                frames,
                 key,
                 ControlCatalog {
                     generation,
@@ -138,7 +144,7 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool) {
             ),
             channel: Channel::Launch {
                 principal: 42,
-                namespace: if drive {
+                namespace: if drive || frames {
                     expected_window().driver_namespace.raw()
                 } else {
                     3
@@ -267,8 +273,34 @@ fn main() {
         assert!(client.wait().unwrap().success());
     } else {
         let drive = std::path::Path::new("/window-peer").is_file();
-        assert_eq!(drive, scope.is_empty());
-        prove(&mut wire, &scope, drive);
+        let frames = std::path::Path::new("/frame-peer").is_file();
+        assert!(!(drive && frames));
+        assert_eq!(drive || frames, scope.is_empty());
+        prove(&mut wire, &scope, drive, frames);
+        if frames {
+            let view = receive_stream(&wire, b'F');
+            let mut cmd = Command::new("/frame-peer");
+            cmd.env_clear()
+                .arg("observe")
+                .stdin(OwnedFd::from(view.try_clone().unwrap()));
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+            let mut child = cmd.stdout(std::process::Stdio::piped()).spawn().unwrap();
+            drop(cmd);
+            let marker = b"desktop_peer observe pass\n";
+            let mut seen = Vec::new();
+            child
+                .stdout
+                .take()
+                .unwrap()
+                .take(marker.len() as u64 + 1)
+                .read_to_end(&mut seen)
+                .unwrap();
+            assert!(child.wait().unwrap().success() && seen == marker);
+            stop_barrier(&mut wire);
+            require_closed(&view);
+            eprintln!("operator_trial frame_peer=exited");
+            return;
+        }
         if drive {
             let input = receive_stream(&wire, b'I');
             let mut cmd = Command::new("/window-peer");

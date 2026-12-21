@@ -19,7 +19,7 @@ mod record;
 #[cfg(all(test, unix))]
 #[path = "../tests/support/driver.rs"]
 mod tests;
-pub use delivery::{HeldKey, Presented};
+pub use delivery::{DesktopMailbox, HeldKey, Presented};
 pub use record::{Kind, Outcome, Transition};
 
 use sophia_input_authority::{InjectionSeat, InjectionSwitch, InjectorSlot};

@@ -75,7 +75,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub(super) fn encode(self, sequence: u64) -> Vec<u8> {
+    pub(crate) fn encode(self, sequence: u64) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(BYTES);
         bytes.extend(sequence.to_le_bytes());
         bytes.extend(if self == Self::Applied { 1u32 } else { 2u32 }.to_le_bytes());

@@ -371,13 +371,16 @@ impl AuthenticatedSeat {
             }
             out.extend(r.generation.to_le_bytes());
             out.extend(p.expires_unix.to_le_bytes());
-            out.push(match (p.profile, p.window_access) {
-                (OperatorProfile::Isolated, Some(WindowAccess::Input)) => 4,
-                (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle)) => 5,
-                (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle)) => 6,
-                (OperatorProfile::Isolated, None) => 1,
-                (OperatorProfile::Assistant, None) => 2,
-                (OperatorProfile::Operator, None) => 3,
+            out.push(match (p.profile, p.window_access, p.desktop_access) {
+                (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
+                (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
+                (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
+                (OperatorProfile::Isolated, None, None) => 1,
+                (OperatorProfile::Assistant, None, None) => 2,
+                (OperatorProfile::Operator, None, None) => 3,
+                (OperatorProfile::Operator, None, Some(DesktopAccess::Input)) => 7,
+                (OperatorProfile::Operator, None, Some(DesktopAccess::Frames)) => 8,
+                (OperatorProfile::Operator, None, Some(DesktopAccess::InputAndFrames)) => 9,
                 _ => return Err(denied()),
             });
             out.push(u8::from(
@@ -431,16 +434,18 @@ impl AuthenticatedSeat {
             };
             let generation = u64::from_le_bytes(read(&mut bytes)?);
             let expires_unix = u64::from_le_bytes(read(&mut bytes)?);
-            let (profile, window_access) = match read(&mut bytes)? {
-                [1] => (OperatorProfile::Isolated, None),
-                [2] => (OperatorProfile::Assistant, None),
-                [3] => (OperatorProfile::Operator, None),
-                [4] => (OperatorProfile::Isolated, Some(WindowAccess::Input)),
-                [5] => (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle)),
-                [6] => (
-                    OperatorProfile::Isolated,
-                    Some(WindowAccess::ActivateToggle),
-                ),
+            let window = |access| (OperatorProfile::Isolated, Some(access), None);
+            let desktop = |access| (OperatorProfile::Operator, None, Some(access));
+            let (profile, window_access, desktop_access) = match read(&mut bytes)? {
+                [1] => (OperatorProfile::Isolated, None, None),
+                [2] => (OperatorProfile::Assistant, None, None),
+                [3] => (OperatorProfile::Operator, None, None),
+                [4] => window(WindowAccess::Input),
+                [5] => window(WindowAccess::ReadToggle),
+                [6] => window(WindowAccess::ActivateToggle),
+                [7] => desktop(DesktopAccess::Input),
+                [8] => desktop(DesktopAccess::Frames),
+                [9] => desktop(DesktopAccess::InputAndFrames),
                 _ => return Err(denied()),
             };
             let consent = match read(&mut bytes)? {
@@ -468,6 +473,7 @@ impl AuthenticatedSeat {
             }
             let policy = Policy {
                 window_access,
+                desktop_access,
                 principal,
                 key,
                 expires_unix,

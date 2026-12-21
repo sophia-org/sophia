@@ -22,6 +22,7 @@ pub trait Presented {
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Source {
+    Desktop,
     Driver(ConnectionId),
     Device(DeviceId),
 }
@@ -69,7 +70,10 @@ impl Mailbox {
         let (control, down) = match request.kind {
             Key { keycode, pressed } => (Control::Key(keycode), pressed),
             PointerButton { button, pressed } => (Control::Button(button), pressed),
-            PointerMotion => {
+            PointerMotion | InputEventKind::PointerAxis { .. } => {
+                if source != Source::Desktop && request.kind != PointerMotion {
+                    return Outcome::Unavailable;
+                }
                 if self.events.len() + self.holds.len() >= EVENTS {
                     return Outcome::Unavailable;
                 }
@@ -455,5 +459,58 @@ impl DriverService {
             .get_mut(&window)?
             .events
             .pop_front()
+    }
+}
+
+/// Reserved releases use the same accounting as the window driver. One
+/// isolated operator can hold controls in only one application at a time.
+#[derive(Default)]
+pub struct DesktopMailbox {
+    target: Option<Target>,
+    queue: Mailbox,
+}
+
+impl DesktopMailbox {
+    pub fn captured(&self) -> Option<Target> {
+        self.target.filter(|_| {
+            self.queue
+                .holds
+                .keys()
+                .any(|k| matches!(k, Control::Button(_)))
+        })
+    }
+
+    pub fn deliver(&mut self, target: Target, event: &AuthorityRoutedInput) -> Outcome {
+        let r = &event.request;
+        if event.origin != AuthorityRoutedInputOrigin::Synthetic
+            || r.target_surface != target.surface
+            || !target.application.is_valid()
+            || !target.surface.is_valid()
+            || target.application.namespace.profile != sophia_protocol::NamespaceProfile::Confined
+        {
+            return Outcome::NotTargetable;
+        }
+        if !self.queue.events.is_empty() {
+            return Outcome::Unavailable;
+        }
+        if !self.queue.holds.is_empty() && self.target != Some(target) {
+            return Outcome::NotTargetable;
+        }
+        if self.queue.reserved(r.kind) {
+            return Outcome::Protected;
+        }
+        let result = self.queue.apply(Source::Desktop, r);
+        if result == Outcome::Applied {
+            self.target = Some(target);
+        }
+        result
+    }
+
+    pub fn take(&mut self) -> Option<(Target, Transition)> {
+        Some((self.target?, self.queue.events.pop_front()?))
+    }
+
+    pub fn release(&mut self) {
+        self.queue.release(|_| true);
     }
 }

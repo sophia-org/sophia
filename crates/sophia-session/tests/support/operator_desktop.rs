@@ -1,4 +1,6 @@
 //! Disposable Session with a supervised signing agent and no public endpoint.
+#[path = "operator_desktop_frame.rs"]
+mod frame;
 #[path = "operator_desktop_native.rs"]
 mod native;
 #[path = "operator_desktop_ssh.rs"]
@@ -44,16 +46,27 @@ fn request() -> Request {
     }
 }
 
-fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64, expires_unix: u64) -> Policy {
+fn policy(
+    frames: bool,
+    key: [u8; 32],
+    commands: ControlCatalog,
+    inspection: u64,
+    expires_unix: u64,
+) -> Policy {
     Policy {
         principal: PRINCIPAL,
         key,
         expires_unix,
-        profile: OperatorProfile::Isolated,
+        profile: if frames {
+            OperatorProfile::Operator
+        } else {
+            OperatorProfile::Isolated
+        },
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (inspection == 0).then_some(WindowAccess::Input),
+        window_access: (!frames && inspection == 0).then_some(WindowAccess::Input),
+        desktop_access: frames.then_some(DesktopAccess::Frames),
     }
 }
 
@@ -63,6 +76,7 @@ enum Event {
     Enrolled,
     Granted(OperatorStreams),
     Window(UnixStream),
+    Frame(UnixStream),
     Stopped,
 }
 
@@ -96,6 +110,8 @@ struct Trial {
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
     windows: Option<window::Windows>,
+    frames: bool,
+    reader: Option<frame::Reader>,
     stop_during: String,
     native: bool,
 }
@@ -133,7 +149,7 @@ impl OperatorHost for Trial {
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?;
-        for peer in ["command-peer", "observe-peer", "window-peer"] {
+        for peer in ["command-peer", "observe-peer", "window-peer", "frame-peer"] {
             let path = format!("/build/{peer}");
             if std::path::Path::new(&path).is_file() {
                 domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
@@ -164,7 +180,7 @@ impl OperatorHost for Trial {
         if !relay {
             self.agent = Some((worker, read(&mut wire)?));
         }
-        if self.scope.is_empty() {
+        if self.scope.is_empty() && !self.frames {
             require(!relay, "window trial needs a confined agent")?;
             self.windows = Some(window::Windows::new(
                 registry,
@@ -204,13 +220,26 @@ impl OperatorHost for Trial {
         }
     }
 
-    fn composed(&mut self, heads: &[sophia_backend_live::LivePresentedInputProjection]) {
+    fn composed(
+        &mut self,
+        heads: &[sophia_backend_live::LivePresentedInputProjection],
+        frame: Option<&sophia_renderer_live::LiveCpuComposedFrame>,
+    ) {
+        if let Some(reader) = &mut self.reader {
+            reader.composed(heads, frame);
+        }
         if let Some(windows) = &mut self.windows {
             windows.composed(heads);
         }
     }
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
+        if let Some(reader) = &mut self.reader {
+            if let Err(e) = reader.turn(scene) {
+                self.failed(seat, e);
+            }
+            return;
+        }
         if let Some(windows) = &mut self.windows
             && let Err(error) = windows.turn(scene, seat, self.phase == Phase::Draining)
         {
@@ -236,6 +265,7 @@ impl Trial {
     fn failed(&mut self, seat: &mut AuthenticatedSeat, error: Box<dyn std::error::Error>) {
         seat.interrupt();
         self.windows.take();
+        self.reader.take();
         self.phase = Phase::Stopped;
         eprintln!("operator_trial status=failed reason={error}");
     }
@@ -260,6 +290,7 @@ impl Trial {
         if self.phase == Phase::Active {
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
+                self.reader.take();
                 self.phase = Phase::Stopped;
                 return Ok(());
             }
@@ -278,6 +309,9 @@ impl Trial {
                             windows.finish()?;
                         } else {
                             require(seat.stop_current(), "stop did not retire grant")?;
+                        }
+                        if let Some(reader) = self.reader.take() {
+                            reader.finish()?;
                         }
                         self.console.write_all(b"stopped\n")?;
                         eprintln!("operator_trial status=stopped");
@@ -305,7 +339,9 @@ impl Trial {
         if !public.configured || public.reducer.scene().surfaces.len() < 2 {
             return Ok(());
         }
-        let source = if let Some(windows) = &self.windows {
+        let source = if self.frames {
+            None
+        } else if let Some(windows) = &self.windows {
             if windows.scope().is_none() {
                 return Ok(());
             }
@@ -348,6 +384,7 @@ impl Trial {
                 }
             } else {
                 Request::Enroll(policy(
+                    self.frames,
                     key,
                     permitted,
                     source.as_ref().map_or(0, |s| s.generation()),
@@ -380,6 +417,16 @@ impl Trial {
                     self.indicator = Some(indicator);
                     self.console.write_all(b"active\n")?;
                     seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());
+                    if self.frames {
+                        let (reader, event) = frame::Reader::start(streams)?;
+                        self.reader = Some(reader);
+                        self.events.try_send(event)?;
+                        self.phase = Phase::Active;
+                        eprintln!(
+                            "operator_trial status=active profile=operator frames=only consent=once"
+                        );
+                        return Ok(());
+                    }
                     eprintln!("operator_trial status=active profile=isolated consent=once");
                     self.events.try_send(match self.windows.as_mut() {
                         Some(windows) => windows.open(streams)?,
@@ -502,14 +549,26 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         |line| eprintln!("{line}"),
         |line| eprintln!("{line}"),
     ));
+    let frames = std::path::Path::new("/build/frame-peer").is_file();
     let driving = std::path::Path::new("/build/window-peer").is_file();
     let native = std::path::Path::new("/build/native-peer").is_file();
     require(!native || driving, "native trial requires window driver")?;
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
+    if frames {
+        require(
+            !driving
+                && !native
+                && stop_during.is_empty()
+                && ["command-peer", "observe-peer", "ssh-relay"]
+                    .iter()
+                    .all(|peer| !std::path::Path::new("/build").join(peer).exists()),
+            "incompatible frame trial",
+        )?;
+    }
     let mut args = vec![
         "--no-input",
         "--session-mode=normal",
-        match (driving, stop_during.as_str()) {
+        match (driving || frames, stop_during.as_str()) {
             (true, _) if native => "--session-app=terminal=/usr/bin/true",
             (false, "") => "--session-app=terminal=/probe/focus",
             (true, "") => "--session-app=terminal=/windows",
@@ -538,7 +597,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     }
     let actions: Vec<String> = serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS")?)?;
     require(
-        actions.is_empty() == driving
+        actions.is_empty() == (driving || frames)
             && actions.len() <= 8
             && actions.iter().all(|a| {
                 (1..=128).contains(&a.len())
@@ -567,6 +626,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         wake: None,
         phase: Phase::Waiting,
         windows: None,
+        frames,
+        reader: None,
         native,
         stop_during,
     };
@@ -584,7 +645,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     stopped
         .try_recv()
         .map_err(|_| "host did not confirm stop")?;
-    if driving {
+    if driving || frames {
         return Ok(());
     }
     require(
@@ -651,6 +712,10 @@ fn answer(
 }
 
 fn deliver(target: &UnixStream, event: Event) -> TrialResult {
+    if let Event::Frame(stream) = event {
+        send_stream(target, b'F', stream)?;
+        return Ok(());
+    }
     if let Event::Window(stream) = event {
         send_stream(target, b'I', stream)?;
         return Ok(());

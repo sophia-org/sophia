@@ -26,6 +26,9 @@ can deliver to one confined X11 window or to the second window of a
 connection. The latter supports only solid fills and synthetic input.
 The [semantic service](native-semantics-files.md) uses a separate pair of
 test streams for one opt-in toggle with distinct read and action rights.
+The [desktop trial](sophia-desktop-files.md) separates input from
+completed frame reads. The disposable installation offers frame reads
+alone. The Session harness exercises both streams.
 An operator screenshot can go directly to a client of the portal export.
 
 ## Purpose and scope

@@ -21,11 +21,13 @@ mod binding;
 mod checkpoint;
 #[path = "../../tests/support/operator_component.rs"]
 mod component;
+mod desktop;
 mod display;
 mod owner;
 mod window;
 pub use binding::*;
 pub use checkpoint::{CheckpointCustodian, SessionHandoff};
+pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
 pub use window::{Toggle, WindowGrant, WindowInput};
@@ -581,8 +583,8 @@ impl AuthenticatedSeat {
             }
             Origin::Relay { custody, .. } => Arc::clone(custody),
         };
-        let streams = if let Some(scope) = approved.window {
-            self.issue_window(indicator, &p.peer, custody, cutoff, scope)?
+        let streams = if approved.window.is_some() || policy.desktop_access.is_some() {
+            self.issue_control(indicator, &p.peer, custody, cutoff)?
         } else {
             self.grants.replace_policy(vec![Enrollment {
                 principal: policy.principal,

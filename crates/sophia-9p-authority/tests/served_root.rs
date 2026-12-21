@@ -258,3 +258,6 @@ fn revocation_refuses_a_fid_that_is_already_attached() {
     assert_eq!(served.ask(&tattach(4, b"user", b"", NOFID)).0, 105);
     assert_eq!(served.ask(&tgetattr(4)).0, 25);
 }
+
+#[path = "support/desktop.rs"]
+mod desktop;

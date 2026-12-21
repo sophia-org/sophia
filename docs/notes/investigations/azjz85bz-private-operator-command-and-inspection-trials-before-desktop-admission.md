@@ -34,8 +34,12 @@ The general application frontend and physical acceptance remain open.
 
 The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
 uses separate signed read or activation approval for one opt-in toggle.
-Only the Session harness exercises these permissions. Keep desktop-wide
-input, frame streaming and remote-only access disabled.
+Only the Session harness exercises these permissions. The
+[desktop stream check](#desktop-streams-on-crunch-2026-12-21) now covers
+separate rights, two output projections, a stalled reader and stop
+during a drag. The [installed reader](#installed-frame-reads-on-crunch-2026-12-21)
+can now verify a real X11 paint on one headless CPU output. Keep
+desktop-wide input and remote-only access disabled in the installation.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
@@ -82,6 +86,97 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Installed frame reads on crunch, 2026-12-21
+
+The [frame-only test](../../sophia-operator-security.md#reading-a-disposable-desktop-frame)
+uses a confined X11 witness, Hagia and a separate supervised reader.
+The source is one ordinary software composition after the grant.
+The [owner](../../../crates/sophia-session/tests/support/operator_desktop_frame.rs)
+checks the live projection and both application layers before publication.
+The console, signer and Session agree on an Operator grant for frames
+alone. Neither a driver nor a command or inspection stream is present.
+The simulated notices are composed separately. Nothing reads a physical
+output or exercises removal of a protected overlay on real scanout.
+
+In `~/.local/state/t331/t364-console-r1Gyq1qc/frames-installed1.log` both
+readers found the test color in B after focus moved from A to B. Each
+repeated the observation after Session replacement with new proof and
+approval. Stop closed the agent's retained connection in all four rounds.
+Six more rounds passed with the existing single-window drivers. All ten
+reported clean health and cleanup. The 11 console tests passed. See
+`frames-install-programs.sha256` for the installation.
+
+The first X witness waited for focus without drawing A. Only one
+surface appeared. Painting on expose and configure let both windows
+receive focus. The [witness](../../../tools/probes/operator_frame.c)
+keeps repainting B so that no image from before approval is needed.
+As controls, an executable that returned zero without a result was
+refused. Changing the witness fill by one blue level made both peers
+time out. See `frames-controls.log`, `frames-no-marker.log` and
+`frames-wrong-fill-{c,rust}.log`.
+
+`frames-check1.log` records the device-hidden authority and Session
+reruns, independent peer pairings, strict Clippy and layout. The hashes in
+`frames-final.sha256` matched after the checks. The full workspace run
+below predates this installed frame path. The additional path has no
+desktop input or remote-only acceptance result.
+
+## Desktop streams on crunch, 2026-12-21
+
+The [Session harness](../../../crates/sophia-session/tests/support/desktop_control.rs)
+ran with devices and outside networking hidden. Factotum verified an
+enrollment and fresh proof for each [desktop approval](../../sophia-operator-security.md#desktop-approval).
+The console checked the permission fields at every stage. The owner
+issued input, frames or both on separate [9P connections](../../sophia-desktop-files.md).
+The checkpoint test restored each exact policy and refused the old
+approval and indicator.
+
+All four C and Rust input and frame pairings completed. Each submitted
+eight transitions, including scroll and drag, across two supplied
+projections. Pause was refused. The test checked the target and local
+event at mailbox delivery. Each reader checked the CPU renderer's
+solid-color images byte for byte, including an unused byte deliberately
+changed before Session copied the image. The peers observed serials
+1 and 3 across a topology change and required EOF on stop.
+
+The stop case kept a frame pinned across 256 more publications. With
+a button held and the next motion accepted, the owner stopped both
+streams before committing that motion. The original target received
+one release at the press position. A separate
+[socket test](../../../crates/sophia-9p-authority/tests/support/desktop.rs)
+filled the frame send buffer. Input still completed. Resync invalidated
+the queued pixel reply and the core closed the stream without sending
+that reply.
+
+On crunch the logs are in `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`desktop-cpu1.log` records 42 passing authority tests, the four peer
+pairings in one independent test, 32 passing Session cases with 14
+ignored, strict Clippy and layout. `desktop-final.sha256` identifies
+the changed sources. The first raw test expected an error for a
+zero-length read. The core answers it without visiting the export.
+The stale delivery test originally expected an error reply, but a
+partly sent read requires closing the connection. Both tests now
+check the shared core's behavior.
+
+In `desktop-installed1.log` all nine console tests and six installed
+**single-window** regression rounds passed. Native and X11 each ran
+across restart. A native drag and an X11 key press were interrupted in
+separate rounds. All six reported clean health and cleanup. See
+`desktop-install-programs.sha256` for the installed program hashes.
+
+Before connecting the installed frame witness, the full device-hidden
+`cargo-slot sophia cargo xtask check` passed on tree
+`2a0333c56c83fb3ae07d4f31c03d276fc1d24360`. See `desktop-workspace.log`
+and `desktop-workspace.sha256`. The same WM replacement child reported
+a reset and the parent passed. The six direct scanout archives verified.
+The two GPU pixel checks had no device.
+
+These are software results. The fixture supplied scene identities,
+focus and the decision to stop. Its test images do not show the
+application events. A real installed desktop still needs the matching
+protected compositor handoff, application delivery, launch and window
+management. No physical output or keyboard was used.
 
 ## One accessible toggle on crunch, 2026-12-21
 

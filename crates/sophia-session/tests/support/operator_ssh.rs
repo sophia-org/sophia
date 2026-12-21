@@ -84,6 +84,7 @@ fn ssh_trial(executable: &str, watched: bool) {
                 commands: c.clone(),
                 inspection: None,
                 window_access: None,
+                desktop_access: None,
             })
         } else {
             Request::Admit {

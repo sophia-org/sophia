@@ -18,6 +18,8 @@ use sophia_9p::{
 use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId};
 
 #[cfg(unix)]
+pub mod desktop;
+#[cfg(unix)]
 pub mod driver;
 #[cfg(unix)]
 pub mod semantics;

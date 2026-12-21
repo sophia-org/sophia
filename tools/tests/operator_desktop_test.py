@@ -11,7 +11,8 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_operator_desktop import NATIVE_WINDOW, TRIAL_KEY, TRIAL_WINDOW, review, window_passed
+from check_operator_desktop import (FRAME_ACCESS, NATIVE_WINDOW, TRIAL_KEY, TRIAL_WINDOW, review,
+                                    window_passed)
 
 
 class OwnerDisplay(unittest.TestCase):
@@ -38,6 +39,18 @@ class OwnerDisplay(unittest.TestCase):
                       peer + ["--observe-peer", sys.executable], [],
                       peer + ["--stop-during", "button"], peer + ["--stop-during"],
                       ["--stop-during", "key", "focus"], ["--stop-during", "drag"]):
+            with self.subTest(extra=extra):
+                result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_frame_peer_refuses_every_other_scope(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        base = [sys.executable, "-B", launcher, "--installed", "/", "--wm", sys.executable,
+                "--layout", "test", "--frame-peer", sys.executable]
+        for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
+                      ["--disconnect"], ["--command-peer", sys.executable],
+                      ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
+                      ["--native-peer", sys.executable], ["--stop-during", "key"]):
             with self.subTest(extra=extra):
                 result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 2, result.stderr)
@@ -77,16 +90,17 @@ class OwnerDisplay(unittest.TestCase):
         self.assertFalse(window_passed(log("drag", "drag").replace("applied=3", "applied=5"), 1, "drag"))
 
     def exchange(self, changes=None, restart=False, relay=False, disconnect=False,
-                 window=False, native=False, at=None):
+                 window=False, native=False, at=None, frames=False):
         target = NATIVE_WINDOW if native else TRIAL_WINDOW
-        actions = [] if window else ["focus"]
+        actions = [] if window or frames else ["focus"]
         bad = None if not changes else (1 if restart else 2) if at is None else at
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
             previous = None
             if restart:
-                previous = (dict(expires=expires, catalog=1, inspection=None if window else 2, session=7),
+                previous = (dict(expires=expires, catalog=1, inspection=None if window or frames else 2,
+                                 session=7),
                             {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
                 if restart and not i:
@@ -104,17 +118,25 @@ class OwnerDisplay(unittest.TestCase):
                     frame.update(commands=[], inspection=None,
                                  source={"principal": 42, "namespace": target["driver_namespace"], "audience": 42},
                                  window_input=dict(target) if i else "ask-every-time")
+                if frames:
+                    frame.update(commands=[], inspection=None, profile="Operator",
+                                 source={"principal": 42, "namespace": 4, "audience": 42},
+                                 desktop_access=dict(FRAME_ACCESS))
                 if i == bad:
                     frame.update(changes)
                 peer.sendall(json.dumps(frame).encode() + b"\n")
             peer.sendall(b"active\nstopped\n")
             if changes:
                 with self.assertRaises(ValueError):
-                    review(owner, actions, previous, relay=relay, window=window, native=native)
+                    review(owner, actions, previous, relay=relay, window=window, native=native,
+                           frames=frames)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
-                review(owner, actions, previous, relay=relay, disconnect=disconnect, window=window, native=native)
+                review(owner, actions, previous, relay=relay, disconnect=disconnect, window=window, native=native,
+                       frames=frames)
                 output = display.getvalue()
+                self.assertEqual(frames, "the peer can read and save ordinary desktop frames"
+                                 " | no input or command grant" in output)
                 self.assertEqual(window, "keys, buttons and drag to this window only" in output)
                 scopes = (4, 3) if native else (2, 4)
                 self.assertEqual(window, "Window 0000000000000001 | application session 1"
@@ -168,6 +190,35 @@ class OwnerDisplay(unittest.TestCase):
             for at in (0, 1, 2):
                 self.exchange(dict(window_semantics="ask-every-time" if not at else NATIVE_WINDOW,
                                    toggle=right), window=True, native=True, at=at)
+
+    def test_frame_access_scope_is_exact_at_every_stage(self):
+        for restart in (False, True):
+            self.exchange(restart=restart, frames=True)
+        access = [dict(input=True, frames=True), dict(input=True, frames=False),
+                  dict(input=False, frames=False), dict(input=0, frames=1), dict(frames=True),
+                  dict(FRAME_ACCESS, capture=True), None, True, "ask-every-time", [FRAME_ACCESS]]
+        changes = [dict(desktop_access=value) for value in access] + [
+            dict(profile="Isolated"), dict(desktop="Personal"), dict(inspection=2),
+            dict(commands=["focus"]), dict(consent="AlwaysAllowWhileUnlocked"),
+            dict(source={"principal": 42, "namespace": 3, "audience": 42}),
+            dict(source={"ssh_host_sha256": [3] * 32}), dict(window_input="ask-every-time"),
+            dict(window_input=dict(TRIAL_WINDOW)), dict(window_semantics=dict(TRIAL_WINDOW)),
+            dict(toggle="read"), dict(capture=True)]
+        for change in changes:
+            for restart, at in ((False, 0), (False, 1), (False, 2), (True, 1), (True, 2)):
+                with self.subTest(change=change, restart=restart, at=at):
+                    self.exchange(change, restart, frames=True, at=at)
+        # No other trial accepts the field, and this one accepts nothing else.
+        for at in (0, 1, 2):
+            for value in (FRAME_ACCESS, dict(input=True, frames=True)):
+                with self.subTest(desktop_access=value, at=at):
+                    self.exchange(dict(desktop_access=value), at=at)
+                    self.exchange(dict(desktop_access=value), window=True, at=at)
+        for wrong in (dict(window=True), dict(relay=True), dict(disconnect=True)):
+            with self.assertRaisesRegex(ValueError, "frame access takes no"):
+                review(None, [], frames=True, **wrong)
+        with self.assertRaisesRegex(ValueError, "frame access takes no"):
+            review(None, ["focus"], frames=True)
 
     def test_window_input_is_refused_outside_the_window_trial(self):
         for value in ("ask-every-time", dict(TRIAL_WINDOW), None):

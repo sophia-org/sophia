@@ -6,7 +6,7 @@
 {
                 if runtime.is_none() {
                     if let Some(host) = scripting.operator_host.as_mut() {
-                        host.composed(&[]);
+                        host.composed(&[], None);
                     }
                     *runtime = Some(
                         LiveProductionVisualRuntime::new(&outputs, native_scanout.as_mut())?
@@ -153,7 +153,12 @@
                         if trial_display.is_some() && submission.composed
                             && let Some(host) = scripting.operator_host.as_mut()
                         {
-                            host.composed(runtime.input_projections());
+                            let ordinary = !session_lock.holds_input()
+                                && cursor_presentation.composition_position().is_none()
+                                && runtime.session_lock().is_none()
+                                && native_scanout.is_none()
+                                && outputs.len() == 1;
+                            host.composed(runtime.input_projections(), ordinary.then_some(&submission.composition.frame));
                         }
                         (
                             submission.tick,

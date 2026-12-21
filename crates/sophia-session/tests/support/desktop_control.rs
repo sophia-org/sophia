@@ -1,0 +1,354 @@
+use super::*;
+use op::DesktopAccess::{self, Frames, Input, InputAndFrames};
+use sophia_protocol::OutputId;
+use sophia_renderer_live::{
+    LiveCpuComposedFrame, LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame,
+};
+use std::io::{BufRead, BufReader};
+use std::sync::{Arc, mpsc};
+
+fn open(
+    access: DesktopAccess,
+) -> (
+    Approval,
+    op::Indicator,
+    op::DesktopControl,
+    op::DesktopStreams,
+) {
+    let mut owner = Approval::with_policy(None, Some(access));
+    let s = owner.signer.prove(
+        &mut owner.seat,
+        owner.signer.request(),
+        &owner.lock,
+        &owner.catalog,
+    );
+    let hash = s.binding().unwrap();
+    for other in [Input, Frames, InputAndFrames] {
+        let mut changed = s.clone();
+        changed.policy.desktop_access = Some(other);
+        assert_eq!(hash == changed.binding().unwrap(), access == other);
+    }
+    let mut invalid = s.clone();
+    invalid.desktop = op::Desktop::Personal;
+    assert!(invalid.binding().is_err());
+    invalid = s.clone();
+    invalid.policy.consent = op::AssistantConsent::AlwaysAllowWhileUnlocked;
+    assert!(invalid.binding().is_err());
+    invalid = s.clone();
+    invalid.policy.window_access = Some(op::WindowAccess::Input);
+    assert!(invalid.binding().is_err());
+    assert!(owner.answer("admit", b'A', None).is_none());
+    let Some(op::OwnerEvent::Granted(indicator, streams)) = owner.answer("active", b'V', None)
+    else {
+        panic!("not granted")
+    };
+    assert!(streams.commands.is_none() && streams.inspection.is_none() && streams.input.is_none());
+    let (ctrl, peers) = streams.desktop.unwrap().open(1, SEAT, DEVICE).unwrap();
+    assert_eq!(
+        (peers.input.is_some(), peers.frames.is_some()),
+        (access.input(), access.frames())
+    );
+    (owner, *indicator, ctrl, peers)
+}
+
+fn frame(second: bool) -> LiveCpuComposedFrame {
+    let (width, height, [blue, green, red]) = if second {
+        (32, 16, [0x44, 0x55, 0x66])
+    } else {
+        (64, 32, [0x11, 0x22, 0x33])
+    };
+    let paint = LiveCpuCompositionElementRef::Solid {
+        opacity: 255,
+        geometry: sophia_protocol::Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        },
+        color: sophia_engine::CompositorRgb8 { red, green, blue },
+    };
+    let mut image = compose_live_cpu_display_list_frame(
+        sophia_protocol::Size { width, height },
+        &[paint],
+        None,
+    )
+    .unwrap()
+    .frame;
+    // Both peers must see opaque pixels even when the unused byte is dirty.
+    Arc::make_mut(&mut image.bytes)[3] = 0x7e;
+    image
+}
+
+#[test]
+fn separate_permissions_and_coverage() {
+    let [a, _] = heads();
+    let (_owner, _indicator, mut control, _peers) = open(Input);
+    assert!(control.publish(1, &a.head, &frame(false)).is_err());
+    assert!(control.pump().is_err());
+    let (_owner, _indicator, mut control, _peers) = open(Frames);
+    control.publish(1, &a.head, &frame(false)).unwrap();
+    let mut head = Desktop::new(4);
+    head.head.policy_visible = true;
+    assert!(control.publish(1, &head.head, &frame(false)).is_err());
+    let (_owner, _indicator, mut control, _peers) = open(Frames);
+    assert!(control.commit(&[head.scene()]).is_err());
+    head.head.policy_visible = false;
+    assert!(control.pump().is_err());
+    let (_owner, indicator, mut control, _peers) = open(InputAndFrames);
+    drop(indicator);
+    assert!(control.pump().is_err());
+}
+
+fn heads() -> [Desktop; 2] {
+    let mut a = Desktop::new(4);
+    let mut b = Desktop::with_windows(
+        Target {
+            surface: SurfaceId::new(103, 1),
+            application: admission(3, 6),
+        },
+        Target {
+            surface: SurfaceId::new(104, 1),
+            application: admission(4, 7),
+        },
+    );
+    b.focus = InputFocusState::new();
+    for (d, id, epoch) in [(&mut a, 1, 11), (&mut b, 2, 21)] {
+        d.head.output = OutputId::from_raw(id);
+        d.head.epoch = epoch;
+        for layer in &mut d.head.layers {
+            layer.output = Some(d.head.output);
+        }
+    }
+    [a, b]
+}
+
+#[test]
+#[ignore = "requires SOPHIA_DESKTOP_C and SOPHIA_DESKTOP_RUST"]
+fn independent_desktop_peers() {
+    let paths = ["SOPHIA_DESKTOP_C", "SOPHIA_DESKTOP_RUST"].map(|k| std::env::var_os(k).unwrap());
+    for input in &paths {
+        for stream in &paths {
+            run(input, stream);
+        }
+    }
+}
+
+fn run(input: &std::ffi::OsStr, stream: &std::ffi::OsStr) {
+    use InputEventKind::*;
+    let [a, b] = heads();
+    let (mut owner, _indicator, mut control, peers) = open(InputAndFrames);
+    control.publish(1, &a.head, &frame(false)).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut children = [
+        (input, "input", peers.input.unwrap()),
+        (stream, "frames", peers.frames.unwrap()),
+    ]
+    .map(|(path, role, socket)| {
+        let mut child = Command::new(path)
+            .env_clear()
+            .arg(role)
+            .stdin(Stdio::from(OwnedFd::from(socket)))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = child.stdout.take().unwrap();
+        let sender = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        child
+    });
+    drop(tx);
+    let expected = [
+        (
+            a.target,
+            Key {
+                keycode: 30,
+                pressed: true,
+            },
+            0,
+            0,
+        ),
+        (
+            a.target,
+            Key {
+                keycode: 30,
+                pressed: false,
+            },
+            0,
+            0,
+        ),
+        (a.other, PointerMotion, 12, 34),
+        (b.other, PointerMotion, 8, 10),
+        (
+            b.other,
+            PointerAxis {
+                horizontal_v120: 0,
+                vertical_v120: 120,
+            },
+            8,
+            10,
+        ),
+        (
+            b.other,
+            PointerButton {
+                button: 272,
+                pressed: true,
+            },
+            8,
+            10,
+        ),
+        (b.other, PointerMotion, 10, 12),
+        (
+            b.other,
+            PointerButton {
+                button: 272,
+                pressed: false,
+            },
+            10,
+            12,
+        ),
+    ];
+    let mut next = 0;
+    let (mut acted, mut read, mut changed, mut done) = (false, false, false, false);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline && !done {
+        if !changed {
+            if let Some((serial, result)) = control.commit(&[a.scene(), b.scene()]).unwrap() {
+                assert_eq!((serial, result), (next as u64 + 1, Outcome::Applied));
+                let (target, event) = control.take().unwrap();
+                assert_eq!((target, event.kind, event.x, event.y), expected[next]);
+                next += 1;
+            }
+        } else {
+            control.pump().unwrap();
+        }
+        for msg in rx.try_iter() {
+            match msg.as_str() {
+                "desktop_peer input pass" => acted = true,
+                "desktop_peer frames first" => read = true,
+                "desktop_peer frames pass" if changed => done = true,
+                _ => panic!("unexpected response"),
+            }
+        }
+        if acted && read && !changed {
+            control.publish(1, &a.head, &frame(false)).unwrap();
+            control.resync(2).unwrap();
+            let mut changed_head = b.head.clone();
+            changed_head.epoch = 22;
+            control.publish(2, &changed_head, &frame(true)).unwrap();
+            changed = true;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    owner.seat.stop_current();
+    assert!(control.pump().is_err());
+    assert!(control.take().is_none());
+    let statuses = children.each_mut().map(|child| child.wait().unwrap());
+    assert!(statuses.iter().all(|s| s.success()) && done);
+    assert_eq!(next, 8);
+}
+
+#[test]
+fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
+    use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
+    let [a, b] = heads();
+    let (mut owner, _indicator, mut control, peers) = open(InputAndFrames);
+    control.publish(1, &a.head, &frame(false)).unwrap();
+    let end = Instant::now() + Duration::from_secs(6);
+    let peer = std::thread::spawn(move || {
+        let connect = |stream, name: &[u8], flags| {
+            let limits = PipelineLimits {
+                msize: 8192,
+                max_outstanding: 2,
+                max_fids: 2,
+                max_buffered_input: 16384,
+                max_buffered_output: 8192,
+            };
+            let mut p = Pipeline::over(stream, limits, Duration::from_secs(2)).unwrap();
+            let (t, r) = p.attach(b"", b"").unwrap();
+            assert!(matches!(p.wait(t, end).unwrap(), Reply::Attach(_)));
+            let (t, f) = p.walk(r, &[name]).unwrap();
+            assert!(matches!(p.wait(t,end).unwrap(),Reply::Walk(q) if q.len()==1));
+            let t = p.lopen(f, flags).unwrap();
+            assert!(matches!(p.wait(t, end).unwrap(), Reply::Lopen { .. }));
+            (p, f)
+        };
+        let (mut frames, file) = connect(peers.frames.unwrap(), b"frames-v1", 0);
+        let t = frames.read(file, 0, 48).unwrap();
+        assert!(matches!(frames.wait(t,end).unwrap(),Reply::Read(h) if h.len()==48));
+        // Leave the first frame pinned and both payload replies unread.
+        frames.read(file, 1 << 32, 4096).unwrap();
+        frames.read(file, (1 << 32) + 4096, 4096).unwrap();
+        frames.poll().unwrap();
+
+        let (mut input, f) = connect(peers.input.unwrap(), b"input-v1", 2);
+        for kind in [2, 3] {
+            let mut event = [0u8; 48];
+            event[0] = kind;
+            if kind == 2 {
+                event[1] = 1;
+                event[4..8].copy_from_slice(&272u32.to_le_bytes());
+            }
+            event[8] = 1;
+            event[16] = 21;
+            event[24] = 2;
+            event[32] = 8 + kind;
+            event[36] = 11;
+            let t = input.write(f, 0, &event).unwrap();
+            assert!(matches!(input.wait(t, end).unwrap(), Reply::Write(48)));
+            if kind == 2 {
+                let t = input.read(f, 0, 16).unwrap();
+                assert!(
+                    matches!(input.wait(t,end).unwrap(),Reply::Read(d) if d[8..]==[1,0,0,0,0,0,0,0])
+                );
+            }
+        }
+        (frames, input)
+    });
+    let scenes = [a.scene(), b.scene()];
+    let mut pressed = false;
+    while !peer.is_finished() && Instant::now() < end {
+        if pressed {
+            control.pump().unwrap();
+        } else if let Some(result) = control.commit(&scenes).unwrap() {
+            assert_eq!(result, (1, Outcome::Applied));
+            let (target, down) = control.take().unwrap();
+            assert_eq!(target, b.other);
+            assert_eq!(
+                down.kind,
+                InputEventKind::PointerButton {
+                    button: 272,
+                    pressed: true
+                }
+            );
+            pressed = true;
+            let image = frame(false);
+            for _ in 0..256 {
+                control.publish(1, &a.head, &image).unwrap();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _held = peer.join().unwrap();
+    assert!(pressed);
+    owner.seat.stop_current();
+    assert!(control.commit(&scenes).is_err());
+    let (target, up) = control.take().unwrap();
+    assert_eq!(target, b.other);
+    assert_eq!(
+        up.kind,
+        InputEventKind::PointerButton {
+            button: 272,
+            pressed: false
+        }
+    );
+    assert_eq!((up.x, up.y), (10, 11));
+    assert!(control.take().is_none());
+    assert!(control.pump().is_err());
+    assert!(!owner.seat.needs_notice());
+}

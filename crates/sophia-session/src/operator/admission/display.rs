@@ -123,6 +123,29 @@ impl AuthenticatedSeat {
                         w.driver.raw(),
                         w.driver_namespace.raw()
                     ));
+                } else if let Some(access) = policy.desktop_access {
+                    // State the withheld permission as plainly as the granted one.
+                    lines.push(
+                        if access.input() {
+                            "Desktop input  |  Keys, buttons, motion and scrolling in ordinary apps"
+                        } else {
+                            "No desktop input  |  No keys, buttons, motion or scroll"
+                        }
+                        .into(),
+                    );
+                    lines.push(
+                        if access.frames() {
+                            "Desktop frames  |  Can view and save ordinary app pixels"
+                        } else {
+                            "No desktop frames  |  Sees nothing shown on this desktop"
+                        }
+                        .into(),
+                    );
+                    if access.input() {
+                        lines
+                            .push("Warning  |  Input can act with this account's authority".into());
+                    }
+                    lines.push("No clipboard, launch or command files".into());
                 } else {
                     match policy.window_access {
                         Some(WindowAccess::Input) => {
@@ -171,6 +194,16 @@ impl AuthenticatedSeat {
                     _ => "Window input",
                 },
                 s.window.ok_or_else(denied)?.window.name()
+            )],
+            State::AwaitingIndicator if policy.desktop_access.is_some() => vec![format!(
+                "{}  |  {principal}  |  Pause to stop",
+                match policy.desktop_access.ok_or_else(denied)? {
+                    DesktopAccess::Input => "Desktop input with account authority  |  No frames",
+                    DesktopAccess::Frames => "Desktop frames  |  No input",
+                    DesktopAccess::InputAndFrames => {
+                        "Desktop input with account authority  |  Desktop frames"
+                    }
+                }
             )],
             State::AwaitingIndicator => vec![format!(
                 "Delegated control  |  {principal}  |  {:?}  |  Pause to stop",

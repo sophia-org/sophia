@@ -42,7 +42,7 @@ pub struct WindowGrant {
     fence: Fence,
 }
 
-struct Fence(Weak<OperatorInput>);
+pub(super) struct Fence(Weak<OperatorInput>);
 
 impl WindowGrant {
     pub fn open(
@@ -82,7 +82,7 @@ impl Drop for Fence {
 }
 
 impl Fence {
-    fn revoke(&self) {
+    pub(super) fn revoke(&self) {
         if let Some(lease) = self.0.upgrade() {
             lease.revoke();
         }
@@ -184,13 +184,12 @@ impl WindowGrant {
 }
 
 impl AuthenticatedSeat {
-    pub(super) fn issue_window(
+    pub(super) fn issue_control(
         &mut self,
         indicator: &Indicator,
         peer: &Peer,
         custody: Arc<OperatorCustody>,
         deadline: Instant,
-        scope: WindowInput,
     ) -> io::Result<OperatorStreams> {
         let s = indicator.statement();
         let generation = self
@@ -214,12 +213,28 @@ impl AuthenticatedSeat {
             .visible
             .set(lease.visibility())
             .map_err(|_| denied())?;
-        let input = WindowGrant {
-            access: s.policy.window_access.ok_or_else(denied)?,
-            generation,
-            scope,
-            deadline,
-            fence: Fence(Arc::downgrade(&lease)),
+        let fence = Fence(Arc::downgrade(&lease));
+        let (input, desktop) = match (s.window, s.policy.window_access, s.policy.desktop_access) {
+            (Some(scope), Some(access), None) => (
+                Some(WindowGrant {
+                    scope,
+                    access,
+                    generation,
+                    deadline,
+                    fence,
+                }),
+                None,
+            ),
+            (None, None, Some(access)) => (
+                None,
+                Some(DesktopGrant {
+                    access,
+                    generation,
+                    deadline,
+                    fence,
+                }),
+            ),
+            _ => return Err(denied()),
         };
         self.grants.last = generation.get();
         self.grants.active = Some(Active {
@@ -229,11 +244,12 @@ impl AuthenticatedSeat {
             inspection: None,
             catalog_generation: s.policy.commands.generation,
         });
-        tracing::info!(?identity, ?scope, access=?input.access, "window grant issued");
+        tracing::info!(?identity, window=?s.policy.window_access, desktop=?s.policy.desktop_access,"operator grant issued");
         Ok(OperatorStreams {
             commands: None,
             inspection: None,
-            input: Some(input),
+            input,
+            desktop,
         })
     }
 }

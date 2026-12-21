@@ -102,6 +102,7 @@ impl Signer {
             commands,
             inspection: None,
             window_access: None,
+            desktop_access: None,
         }
     }
 

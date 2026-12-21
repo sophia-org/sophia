@@ -16,6 +16,27 @@ pub enum WindowAccess {
     ActivateToggle,
 }
 
+/// Whole-desktop enrollment for the disposable owner fixture. It names
+/// both permissions, so a review can state the one that is withheld.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DesktopAccess {
+    /// Keys, buttons, motion and scrolling in ordinary apps. No frames.
+    Input,
+    /// Ordinary application frames. No input.
+    Frames,
+    InputAndFrames,
+}
+
+impl DesktopAccess {
+    pub fn input(self) -> bool {
+        self != Self::Frames
+    }
+
+    pub fn frames(self) -> bool {
+        self != Self::Input
+    }
+}
+
 /// Authority ceiling chosen by the trusted owner. A fresh scoped credential
 /// proof is needed even when the owner remembers the Assistant preference.
 #[derive(Clone, Eq, PartialEq)]
@@ -29,10 +50,21 @@ pub struct Policy {
     pub inspection: Option<NonZeroU64>,
     /// Window-only enrollment. Every invocation needs a named window and review.
     pub window_access: Option<WindowAccess>,
+    /// Desktop-only enrollment. It excludes commands, inspection and window access.
+    pub desktop_access: Option<DesktopAccess>,
 }
 
 impl Policy {
     pub(super) fn eligible(&self, desktop: Desktop) -> bool {
+        if self.desktop_access.is_some() {
+            return desktop == Desktop::Disposable
+                && self.profile == OperatorProfile::Operator
+                && self.consent == AssistantConsent::AskEveryTime
+                && self.commands.commands.is_empty()
+                && self.inspection.is_none()
+                && self.window_access.is_none()
+                && validate_control_catalog(&self.commands).is_ok();
+        }
         if self.window_access.is_some() {
             return desktop == Desktop::Disposable
                 && self.profile == OperatorProfile::Isolated
@@ -119,7 +151,17 @@ impl Statement {
     /// expected scope and channel before it signs.
     pub fn binding(&self) -> io::Result<[u8; 32]> {
         let mut hash = Sha256::new();
-        if let Some(access) = self.policy.window_access {
+        if let Some(access) = self.policy.desktop_access {
+            if self.window.is_some() || !self.policy.eligible(self.desktop) {
+                return Err(denied());
+            }
+            hash.update(b"sophia-operator-desktop-v1\0");
+            hash.update([match access {
+                DesktopAccess::Input => 1,
+                DesktopAccess::Frames => 2,
+                DesktopAccess::InputAndFrames => 3,
+            }]);
+        } else if let Some(access) = self.policy.window_access {
             if !self.policy.eligible(self.desktop) {
                 return Err(denied());
             }

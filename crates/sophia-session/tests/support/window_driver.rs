@@ -18,6 +18,8 @@ use std::{
 const SEAT: SeatId = SeatId::from_raw(1);
 const DEVICE: DeviceId = DeviceId::from_raw(99);
 
+#[path = "desktop_control.rs"]
+mod desktop_control;
 #[path = "x_fixture.rs"]
 mod x_fixture;
 
@@ -185,7 +187,8 @@ enum Case {
 }
 
 struct Approval {
-    access: op::WindowAccess,
+    access: Option<op::WindowAccess>,
+    desktop: Option<op::DesktopAccess>,
     _fixture: Fixture,
     seat: op::AuthenticatedSeat,
     display: TrialDisplay,
@@ -200,6 +203,9 @@ impl Approval {
         Self::with_access(op::WindowAccess::Input)
     }
     fn with_access(access: op::WindowAccess) -> Self {
+        Self::with_policy(Some(access), None)
+    }
+    fn with_policy(access: Option<op::WindowAccess>, desktop: Option<op::DesktopAccess>) -> Self {
         let fixture = Fixture::new();
         let mut seat =
             op::AuthenticatedSeat::new(op::Desktop::Disposable, &fixture.coordinator).unwrap();
@@ -214,6 +220,7 @@ impl Approval {
         seat.bind_owner(channel).unwrap();
         let mut owner = Self {
             access,
+            desktop,
             console,
             _fixture: fixture,
             seat,
@@ -224,8 +231,13 @@ impl Approval {
         };
         let mut policy = owner.signer.policy(owner.catalog.clone());
         policy.consent = op::AssistantConsent::AskEveryTime;
-        policy.profile = sophia_runtime::OperatorProfile::Isolated;
-        policy.window_access = Some(access);
+        policy.profile = if desktop.is_some() {
+            sophia_runtime::OperatorProfile::Operator
+        } else {
+            sophia_runtime::OperatorProfile::Isolated
+        };
+        policy.window_access = access;
+        policy.desktop_access = desktop;
         owner.signer.prove(
             &mut owner.seat,
             op::Request::Enroll(policy),
@@ -267,12 +279,25 @@ impl Approval {
             }),
             None => serde_json::json!("ask-every-time"),
         };
+        if self.desktop.is_none() {
+            assert!(frame.get("desktop_access").is_none());
+        }
         match self.access {
-            op::WindowAccess::Input => {
+            None => {
+                let grant = self.desktop.unwrap();
+                assert_eq!(
+                    frame["desktop_access"],
+                    serde_json::json!({"input":grant.input(),"frames":grant.frames()})
+                );
+                for name in ["window_input", "window_semantics", "toggle"] {
+                    assert!(frame.get(name).is_none());
+                }
+            }
+            Some(op::WindowAccess::Input) => {
                 assert!(frame.get("window_semantics").is_none() && frame.get("toggle").is_none());
                 assert_eq!(frame["window_input"], scope);
             }
-            right => {
+            Some(right) => {
                 assert!(frame.get("window_input").is_none());
                 assert_eq!(frame["window_semantics"], scope);
                 assert_eq!(
@@ -307,6 +332,7 @@ impl Approval {
             panic!("missing input grant")
         };
         assert!(streams.commands.is_none() && streams.inspection.is_none());
+        assert!(streams.desktop.is_none());
         (*indicator, streams.input.unwrap())
     }
 }
