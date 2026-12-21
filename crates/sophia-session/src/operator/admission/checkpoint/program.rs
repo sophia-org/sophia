@@ -141,11 +141,7 @@ impl AssistantProgram {
             _ => return Err(denied()),
         }
         self.sequence = self.sequence.checked_add(1).ok_or_else(denied)?;
-        let standing_only = packet[0] == control::STANDING_ONLY;
-        if standing_only {
-            packet[0] = 2;
-        }
-        let (op, left) = SignerInstruction::decode(&packet, self.sequence)?;
+        let (op, standing_only, left) = SignerInstruction::decode_session(packet, self.sequence)?;
         Ok((!left.is_zero()).then_some((op, standing_only)))
     }
 

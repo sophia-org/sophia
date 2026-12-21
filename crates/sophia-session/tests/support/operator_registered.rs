@@ -17,6 +17,10 @@ const PROGRAM: &str = "/assistant";
 #[test]
 #[ignore = "requires SOPHIA_ASSISTANT_SIGNER_PEER and SOPHIA_ASSISTANT_REQUESTER_PEER"]
 fn registered_executables() {
+    run_launcher("registered_launcher");
+}
+
+fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
     let result = Command::new("/usr/bin/timeout")
         .args([
@@ -74,7 +78,7 @@ fn registered_executables() {
             "/test",
             "/test",
             "--ignored",
-            &format!("{module}::registered_launcher"),
+            &format!("{module}::{launcher}"),
             "--nocapture",
         ])
         .output()
@@ -84,6 +88,10 @@ fn registered_executables() {
         "{result:?}"
     );
 }
+
+#[cfg(feature = "assistant-login")]
+#[path = "operator_manager.rs"]
+mod manager;
 
 fn pair() -> (OwnedFd, OwnedFd) {
     socketpair(
@@ -295,7 +303,14 @@ fn registered_session() {
                 continue;
             }
             assert_eq!(gestures, 2);
-            if resumed {
+            if resumed && std::env::var_os("TEST_MANAGER_LOSS").is_some() {
+                io::stderr().write_all(b"!").unwrap();
+                while seat.needs_notice() {
+                    assert!(Instant::now() < deadline);
+                    seat.observe(&lock, catalog.generation);
+                    f.tick();
+                }
+            } else if resumed {
                 use crate::live_session::tests::session_config_tests::isolated_session_config;
                 use crate::live_session::{LiveControlState, PersistentLiveLayout};
                 let mut config = isolated_session_config(&["--no-config".into()]).unwrap();

@@ -19,6 +19,11 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
+The [private login launcher](#private-login-launcher-on-crunch-2026-12-21)
+accepts a manager handoff after PAM. The disposable manager used the
+launcher with a supplied seat and revoked a pending command by disconnecting.
+The installed greeter has no such integration.
+
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
 The [window driver](#private-window-driver-on-crunch-2026-12-20) has a
@@ -122,6 +127,42 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Private login launcher on crunch, 2026-12-21
+
+The [private manager entry](../../sophia-operator-security.md#private-login-manager-entry)
+connects an authenticated manager to the [registered Assistant](#registered-assistant-startup-on-crunch-2026-12-21).
+It requires a root parent, preopened files and an isolated signer. It
+checks the login before opening the checkpoint. The manager alone sends
+the instruction for each operation. The launcher watches its parent's
+pidfd and the private socket while the presenter waits for owner input.
+
+The [process test](../../../crates/sophia-session/tests/support/operator_manager.rs)
+used separate manager and launcher processes in a disposable namespace.
+It sent the profile, roots, keyboard handle, signer control and selection
+over the real packet path. The test substituted a seat command for the
+native login command. It supplied the display, keyboard and WM catalog.
+It exercised creation, enrollment, a standing invocation, withdrawal,
+refusal of the stale invocation, one-time authorization and restart.
+After restart a stale catalog produced no statement. Fresh catalog
+approval and a separate one-time request succeeded. The manager then
+closed its channel with a command pending. Session stopped showing the
+grant, refused the claim and closed the requester's 9P stream. Both
+launches ended with clean checkpoints.
+
+Evidence in `~/.local/state/t331/t364-login.mywTVJIF` includes
+`manager-process.log` for the first run and `manager-loss.log` for the
+disconnect. `manager-binary.log` records strict library and launcher
+Clippy, the build with only the `assistant-login` feature requested and
+refusal under the ordinary UID. The executable also refused startup
+without a registered login or with mismatched modes in a namespace
+without the system bus. Neither trial created policy or receipt files.
+See `manager-denial.py` and `manager-denial.log`.
+
+The installed greeter still lacks the privileged manager call and a
+trusted source of invocation intent. No real PAM login, physical input,
+visible indicator, mode 3 selection or separate pidfd loss with a surviving
+manager socket copy was exercised. Keep the entry disabled.
 
 ## Registered Assistant startup on crunch, 2026-12-21
 

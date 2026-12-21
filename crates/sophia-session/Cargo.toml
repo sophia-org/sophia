@@ -7,6 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
+name = "sophia-assistant-login"
+path = "src/bin/assistant_login.rs"
+required-features = ["assistant-login"]
+
+[[bin]]
 name = "sophia-assistant-signer"
 path = "src/bin/assistant_signer.rs"
 required-features = ["assistant-signer"]
@@ -90,6 +95,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+assistant-login = ["native-session"]
 assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
 operator-trial = ["native-session", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]

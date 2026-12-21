@@ -5,7 +5,7 @@ use std::{os::unix::process::CommandExt, path::Path, process::Command};
 pub struct AssistantLogin {
     custodian: CheckpointCustodian,
     file: File,
-    console: UnixStream,
+    pub(super) console: UnixStream,
 }
 
 /// Keep this in the creating process, on a different thread from the
@@ -74,6 +74,24 @@ impl AssistantLogin {
         environment: &[(String, String)],
         args: &[String],
     ) -> io::Result<()> {
+        self.run_prepared(Self::command(
+            executable,
+            uid,
+            gid,
+            user,
+            environment,
+            args,
+        )?)
+    }
+
+    pub(super) fn command(
+        executable: &Path,
+        uid: u32,
+        gid: u32,
+        user: &str,
+        environment: &[(String, String)],
+        args: &[String],
+    ) -> io::Result<Command> {
         if uid == 0
             || uid == u32::MAX
             || gid == 0
@@ -95,7 +113,7 @@ impl AssistantLogin {
             .arg("_assistant-session")
             .args(args);
         crate::live_session::login::bind_child(&mut command, uid, user).map_err(|_| denied())?;
-        self.run_prepared(command)
+        Ok(command)
     }
 
     pub(crate) fn run_prepared(self, command: Command) -> io::Result<()> {

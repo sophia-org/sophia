@@ -7,6 +7,10 @@ mod control;
 mod links;
 mod login;
 pub use login::{AssistantLogin, AssistantOwner};
+#[cfg(feature = "assistant-login")]
+mod manager;
+#[cfg(feature = "assistant-login")]
+pub use manager::run_assistant_login;
 mod program;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
@@ -39,6 +43,22 @@ fn protected(file: &File) -> io::Result<()> {
         return Err(denied());
     }
     Ok(())
+}
+
+fn protected_object<T: serde::de::DeserializeOwned>(file: File, limit: u64) -> io::Result<T> {
+    protected(&file)?;
+    let flags = rustix::fs::fcntl_getfl(&file)?;
+    let size = file.metadata()?.len();
+    if size > limit || flags.intersects(OFlags::PATH | OFlags::WRONLY | OFlags::RDWR) {
+        return Err(denied());
+    }
+    let mut bytes = vec![0; size as usize];
+    file.read_exact_at(&mut bytes, 0)?;
+    // Serde also accepts positional arrays for structs.
+    if !bytes.trim_ascii_start().starts_with(b"{") || file.metadata()?.len() != size {
+        return Err(denied());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| denied())
 }
 
 fn contents(file: &mut File) -> io::Result<Vec<u8>> {

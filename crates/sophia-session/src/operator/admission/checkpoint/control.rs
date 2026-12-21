@@ -8,7 +8,7 @@ use rustix::{
 
 const MAGIC: &[u8; 8] = b"SOPHSI01";
 // Only the Session instruction channel distinguishes the consent required.
-pub(super) const STANDING_ONLY: u8 = 4;
+const STANDING_ONLY: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SignerInstruction {
@@ -70,7 +70,7 @@ pub(super) fn check_pair(fd: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn send(fd: &OwnedFd, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn send(fd: &OwnedFd, bytes: &[u8]) -> io::Result<()> {
     if !owner::quiet(fd)
         || net::send(fd, bytes, SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != bytes.len()
     {
@@ -321,6 +321,18 @@ impl SignerControl {
 }
 
 impl SignerInstruction {
+    pub(super) fn decode_session(
+        mut packet: [u8; 25],
+        seq: u64,
+    ) -> io::Result<(Self, bool, Duration)> {
+        let standing_only = packet[0] == STANDING_ONLY;
+        if standing_only {
+            packet[0] = 2;
+        }
+        let (op, left) = Self::decode(&packet, seq)?;
+        Ok((op, standing_only, left))
+    }
+
     pub(super) fn fields(self, enrolled: bool) -> io::Result<(u8, u64)> {
         match self {
             Self::Enroll if !enrolled => Ok((1, 0)),

@@ -27,6 +27,8 @@ mod owner;
 mod presenter;
 mod window;
 pub use binding::*;
+#[cfg(feature = "assistant-login")]
+pub use checkpoint::run_assistant_login;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};

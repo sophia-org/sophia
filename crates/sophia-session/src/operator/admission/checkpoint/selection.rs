@@ -87,22 +87,10 @@ impl CheckpointCustodian {
 
 impl CheckpointScope {
     pub(crate) fn read_assistant(self, file: File) -> io::Result<AssistantSelection> {
-        protected(&file)?;
-        let flags = rustix::fs::fcntl_getfl(&file)?;
-        let size = file.metadata()?.len();
-        if self.desktop != Desktop::Personal
-            || size > 4096
-            || flags.intersects(OFlags::PATH | OFlags::WRONLY | OFlags::RDWR)
-        {
+        if self.desktop != Desktop::Personal {
             return Err(denied());
         }
-        let mut bytes = vec![0; size as usize];
-        file.read_exact_at(&mut bytes, 0)?;
-        // Serde also accepts positional arrays for structs.
-        if !bytes.trim_ascii_start().starts_with(b"{") || file.metadata()?.len() != size {
-            return Err(denied());
-        }
-        let s: Selection = serde_json::from_slice(&bytes).map_err(|_| denied())?;
+        let s: Selection = protected_object(file, 4096)?;
         if s.version != 1
             || s.owner != self.owner
             || s.authority != self.authority

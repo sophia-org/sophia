@@ -1325,6 +1325,61 @@ socket even if a duplicate remains. Protect those descriptors throughout
 the launch. A crash can leave inherited copies open. Supervise both
 processes and never reattach a replacement to the same Session.
 
+#### Private login manager entry
+
+Build `sophia-assistant-login` with the `assistant-login` feature in
+`sophia-session`. This [launcher](../crates/sophia-session/src/operator/admission/checkpoint/manager.rs)
+is a child of a trusted manager that already opened the owner's local
+PAM login. Never install it setuid or invoke it from a user script. It
+opens no listener. The manager prepares the protected release and sandbox,
+keeps its protected directories outside the Session mounts, supervises the
+[isolated signer](#isolated-assistant-signer) and supplies independent owner
+intent. It must keep those processes in the same monotonic clock domain.
+
+Start the launcher as root with no arguments, a clean environment and
+only a fresh unnamed Unix `SOCK_SEQPACKET` endpoint on standard input.
+The pair must come from the root parent itself. Close unused copies.
+Pass two packets before startup. Each has eight ASCII bytes followed by
+the same mode byte and the listed descriptors in one `SCM_RIGHTS` message.
+
+| Magic | Descriptors in order |
+| --- | --- |
+| `SOPHLM01` | Protected login profile, policy directory, receipt directory, owner keyboard directory opened with `O_PATH` |
+| `SOPHLS01` | Signer control endpoint, then the [selection](#choosing-a-local-assistant) for modes 1 and 3 only |
+
+Use mode 1 only to create a new checkpoint and select a new Assistant.
+Mode 2 resumes an existing enrollment. Mode 3 resumes a checkpoint with
+a new selection. Never follow a failed resume with automatic creation.
+
+The profile is a single JSON object in a root-owned, singly linked 0600
+regular file, opened read-only, at most 65,536 bytes. Require every field
+below and reject unknown fields. The manager chooses all values.
+
+| Fields | Contents |
+| --- | --- |
+| `version` | 1 |
+| `uid`, `gid`, `user` | Nonzero login IDs and the account name |
+| `owner`, `authority` | Stable nonzero checkpoint assignments |
+| `session`, `args`, `environment` | Canonical Sophia executable, array of Session arguments and array of string pairs for the environment |
+| `agent`, `principal`, `audience` | Nonzero local agent and launch assignments for namespace 2 |
+| `program`, `sha256` | Canonical requester executable and its digest as an array of 32 byte values |
+
+Wait for the one-byte ASCII reply `R`. Send one instruction at a time
+using the 25-byte [operation layout](#launcher-control-of-the-signer)
+and a fresh sequence starting at 1 on this connection. Send 1 for
+enrollment, 2 for one-time admission, 3 for catalog reapproval or 4
+for standing invocation. The deadline is absolute and at most 30 seconds
+ahead. Wait for `Y` for an accepted statement or `N` for no statement.
+Neither reply proves a grant, command delivery or an application effect.
+Never replay an instruction. A new instruction requires fresh intent.
+
+The launcher watches both the manager process and channel during review
+and active use. Manager loss shuts down the owner console even while
+waiting for a gesture. Session can finish normally and save its checkpoint.
+Exit status reports the Session and checkpoint outcome. The launcher
+cannot establish that a manager using this interface authenticated a person
+or supplied trustworthy intent. Those remain manager responsibilities.
+
 #### Registered Assistant startup
 
 The protected launcher starts [a private child](../crates/sophia-cli/src/assistant_session.rs)

@@ -45,10 +45,10 @@ fn handoff_requires_exact_header_descriptors_and_end_of_request() {
     }
 }
 
-fn send(parent: &UnixStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) {
+pub(super) fn send(parent: &impl AsFd, bytes: &[u8], fds: &[BorrowedFd<'_>]) {
     use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
     use std::io::IoSlice;
-    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
+    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut control = SendAncillaryBuffer::new(&mut storage);
     assert!(control.push(SendAncillaryMessage::ScmRights(fds)));
     assert_eq!(
