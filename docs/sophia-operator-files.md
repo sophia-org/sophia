@@ -16,7 +16,8 @@ individually identified human device or confined agent to one profile,
 a sorted subset of registered policy commands at a particular catalog
 generation and an optional inspection source at a particular WM generation.
 An empty subset grants no command stream. A missing source grants no inspection
-stream. At least one must be present. Session operations are never eligible.
+stream. At least one must be present for a command or inspection enrollment.
+Session operations are never eligible.
 
 | Profile | Desktop | Admission |
 | --- | --- | --- |
@@ -24,7 +25,12 @@ stream. At least one must be present. Session operations are never eligible.
 | Assistant | Personal | Enrolled device or named agent with one-time or standing consent |
 | Operator | Personal | Enrolled device or explicit elevation of the named agent for this connection |
 
-All three profiles are limited to the exact grants above in this trial.
+For Isolated only, the library also accepts a separate
+[window input enrollment](sophia-operator-security.md#window-input-approval).
+It has neither commands nor inspection. A verified, approved invocation
+can open one [driver stream](sophia-driver-files.md) to the named window.
+Only the private test harness connects this stream to a delivery queue.
+The disposable desktop launcher accepts command and inspection scope only.
 The seat accepts at most 16 enrollments and one active operator. Replacing
 policy revokes the active operator first. Invalid policy leaves the seat
 disabled. By default the owner asks every time. One-time approval applies
@@ -110,6 +116,6 @@ cannot retract it or undo an earlier commit.
 ## Production gates
 
 The Sophia t364 implementation plan owns the remaining gates.
-No profile in this trial grants application input,
+No installed profile grants application input,
 global shortcuts, capture, streaming, clipboard, login or credential entry.
 Software that accepts speech uses the same grants as any other client.

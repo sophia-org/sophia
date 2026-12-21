@@ -16,6 +16,29 @@ pub struct Policy {
     pub consent: AssistantConsent,
     pub commands: ControlCatalog,
     pub inspection: Option<NonZeroU64>,
+    /// Input-only enrollment. Every invocation needs a named window and review.
+    pub window_input: bool,
+}
+
+impl Policy {
+    pub(super) fn eligible(&self, desktop: Desktop) -> bool {
+        if self.window_input {
+            return desktop == Desktop::Disposable
+                && self.profile == OperatorProfile::Isolated
+                && self.consent == AssistantConsent::AskEveryTime
+                && self.commands.commands.is_empty()
+                && self.inspection.is_none()
+                && validate_control_catalog(&self.commands).is_ok();
+        }
+        eligible(
+            desktop,
+            self.principal,
+            self.profile,
+            self.consent,
+            &self.commands,
+            self.inspection.is_some(),
+        )
+    }
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -76,6 +99,7 @@ pub struct Statement {
     pub policy: Policy,
     pub channel: Channel,
     pub lease_ms: u64,
+    pub window: Option<WindowInput>,
 }
 
 impl Statement {
@@ -84,7 +108,32 @@ impl Statement {
     /// expected scope and channel before it signs.
     pub fn binding(&self) -> io::Result<[u8; 32]> {
         let mut hash = Sha256::new();
-        hash.update(b"sophia-operator-v1\0");
+        if self.policy.window_input {
+            if !self.policy.eligible(self.desktop) {
+                return Err(denied());
+            }
+            hash.update(b"sophia-operator-window-v1\0");
+            match (self.purpose, self.window) {
+                (Purpose::Enroll, None) => (),
+                (Purpose::Admit, Some(w)) if w.valid(&self.channel) => {
+                    for n in [
+                        w.application_session.get(),
+                        w.seat.raw(),
+                        w.namespace.raw(),
+                        w.driver.raw(),
+                        w.driver_namespace.raw(),
+                    ] {
+                        hash.update(n.to_le_bytes());
+                    }
+                    hash.update(w.window.name().as_bytes());
+                }
+                _ => return Err(denied()),
+            }
+        } else if self.window.is_some() {
+            return Err(denied());
+        } else {
+            hash.update(b"sophia-operator-v1\0");
+        }
         hash.update([match self.purpose {
             Purpose::Enroll => 1,
             Purpose::Admit => 2,

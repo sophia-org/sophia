@@ -29,6 +29,7 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: Some(NonZeroU64::new(inspection).unwrap()),
+        window_input: false,
     }
 }
 
@@ -101,6 +102,7 @@ fn prove(wire: &mut UnixStream, scope: &[String]) {
         let facts = (seat, session, launch, generation, inspection);
         assert_eq!(*original.get_or_insert(facts), facts);
         let statement = Statement {
+            window: None,
             purpose,
             seat,
             session,

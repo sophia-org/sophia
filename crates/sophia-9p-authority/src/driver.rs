@@ -40,7 +40,8 @@ impl Window {
         format!("{:016x}", self.0)
     }
 
-    fn parse(name: &[u8]) -> Option<Self> {
+    /// The inverse of `name`. Only the canonical spelling parses.
+    pub fn parse(name: &[u8]) -> Option<Self> {
         if name.len() != 16
             || !name
                 .iter()
@@ -84,9 +85,20 @@ pub struct JournalEntry {
     pub decision: Decision,
 }
 
+/// The owner's liveness lock for one signed grant. Call `action` exactly
+/// once while the grant is live and never after it ends. An ended grant
+/// stays ended. The service never calls `with_live` from inside `action`.
+pub trait DriverFence: Send + Sync {
+    fn with_live(&self, action: &mut dyn FnMut());
+}
+
 struct Peer {
     transport: UnixStream,
     grant: Grant,
+    /// A window grant sees this window alone, and only under its fence.
+    only: Option<Window>,
+    /// Dropped at revocation, which lets the owner end its side.
+    fence: Option<Box<dyn DriverFence>>,
     attached: bool,
     slot: Option<InjectorSlot>,
     deadline: Instant,
@@ -106,8 +118,27 @@ impl Peer {
         matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
     }
 
-    fn live(&self) -> bool {
+    fn current(&self) -> bool {
         self.slot.as_ref().is_some_and(InjectorSlot::active) && Instant::now() < self.deadline
+    }
+
+    fn live(&self) -> bool {
+        self.current() && self.fenced(|| ()).is_some()
+    }
+
+    /// Run under the owner's fence, if any. None once that grant has ended.
+    /// Do not call `live` or `fenced` from `action`.
+    fn fenced<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
+        let Some(fence) = &self.fence else {
+            return self.only.is_none().then(action);
+        };
+        let (mut action, mut result) = (Some(action), None);
+        fence.with_live(&mut || {
+            if let Some(run) = action.take() {
+                result = Some(run());
+            }
+        });
+        result
     }
 }
 
@@ -152,6 +183,7 @@ impl Files {
         self.windows
             .get(&window)
             .is_some_and(|w| w.application.namespace.id == peer.grant.namespace)
+            && peer.only.is_none_or(|w| w == window)
     }
 
     fn record(
@@ -260,6 +292,7 @@ impl Files {
         if peer.slot.take().is_none() {
             return;
         }
+        peer.fence = None;
         self.delivery.release_driver(connection);
         if let Some(index) = self.pending.iter().position(|p| p.connection == connection) {
             let request = self.pending.remove(index).unwrap();
@@ -272,7 +305,7 @@ impl Files {
         while let Some((&id, _)) = self
             .peers
             .iter()
-            .find(|(_, p)| p.slot.is_some() && p.deadline <= now)
+            .find(|(_, p)| p.slot.is_some() && (p.deadline <= now || p.fenced(|| ()).is_none()))
         {
             self.revoke(id);
         }
@@ -324,6 +357,10 @@ impl DriverService {
         };
         let limits = Limits::new(8192, 1024, 32, 16, 32768, INJECTORS).expect("driver limits");
         Server::new(files, limits).map(Self)
+    }
+
+    pub fn seat(&self) -> SeatId {
+        self.0.export().seat
     }
 
     pub fn set_active(&mut self, active: bool) {
@@ -412,6 +449,13 @@ impl DriverService {
                 peer.cell = None;
             }
         }
+        while let Some((&id, _)) = f
+            .peers
+            .iter()
+            .find(|(_, p)| p.slot.is_some() && p.only == Some(window))
+        {
+            f.revoke(id);
+        }
     }
 
     /// The owner has already authenticated, confined and authorized this
@@ -422,6 +466,37 @@ impl DriverService {
         namespace: NamespaceId,
         deadline: Instant,
         stream: UnixStream,
+    ) -> io::Result<Grant> {
+        self.grant(driver, namespace, deadline, stream, None)
+    }
+
+    /// As `admit`, for a signed permission to one window. The grant never
+    /// widens to a sibling or a replacement and ends with the fence.
+    pub fn admit_window(
+        &mut self,
+        driver: ClientAdmissionContext,
+        namespace: NamespaceId,
+        window: Window,
+        deadline: Instant,
+        stream: UnixStream,
+        fence: Box<dyn DriverFence>,
+    ) -> io::Result<Grant> {
+        let mut live = false;
+        fence.with_live(&mut || live = true);
+        let target = self.0.export().windows.get(&window);
+        if !live || target.is_none_or(|t| t.application.namespace.id != namespace) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.grant(driver, namespace, deadline, stream, Some((window, fence)))
+    }
+
+    fn grant(
+        &mut self,
+        driver: ClientAdmissionContext,
+        namespace: NamespaceId,
+        deadline: Instant,
+        stream: UnixStream,
+        only: Option<(Window, Box<dyn DriverFence>)>,
     ) -> io::Result<Grant> {
         let f = self.0.export();
         if !driver.is_valid()
@@ -461,6 +536,8 @@ impl DriverService {
             Peer {
                 transport,
                 grant,
+                only: only.as_ref().map(|(w, _)| *w),
+                fence: only.map(|(_, fence)| fence),
                 deadline,
                 attached: false,
                 slot: Some(slot),

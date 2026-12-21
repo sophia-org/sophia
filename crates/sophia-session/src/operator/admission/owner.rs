@@ -118,7 +118,7 @@ impl Reply {
             AssistantConsent::AskEveryTime => "AskEveryTime",
             AssistantConsent::AlwaysAllowWhileUnlocked => "AlwaysAllowWhileUnlocked",
         };
-        let mut frame = serde_json::to_vec(&json!({
+        let mut review = json!({
             "stage": stage, "receipt": receipt, "principal": principal, "source": source,
             "session": s.session, "epoch": s.lock_epoch, "attempt": s.attempt,
             "credential": s.credential, "desktop": desktop,
@@ -127,7 +127,18 @@ impl Reply {
             "expires": p.expires_unix, "lease": s.lease_ms,
             "catalog": p.commands.generation, "inspection": p.inspection,
             "commands": p.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
-        }))?;
+        });
+        if p.window_input {
+            review["window_input"] = match s.window {
+                None => json!("ask-every-time"),
+                Some(w) => json!({
+                    "application_session": w.application_session,
+                    "seat": w.seat.raw(), "target": w.window.name(), "namespace": w.namespace.raw(),
+                    "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
+                }),
+            };
+        }
+        let mut frame = serde_json::to_vec(&review)?;
         frame.push(b'\n');
         // Never block the Session loop on the presenter or repeat a partial request.
         if frame.len() > 4096 || channel.write(&frame)? != frame.len() {

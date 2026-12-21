@@ -250,18 +250,22 @@ impl Files {
         if mailbox.reserved(r.kind) {
             return Outcome::Protected;
         }
-        // Scene resolution can take time. The timer need not have run.
-        if !peer.connected() {
-            return Outcome::GrantEnded;
-        }
-        let now = Instant::now();
-        if now >= peer.deadline {
-            return Outcome::GrantEnded;
-        }
-        if now >= p.deadline {
-            return Outcome::Expired;
-        }
-        let result = mailbox.apply(source, r);
+        // Scene resolution can take time. The timer need not have run, and
+        // the owner may have ended the grant. Apply under its fence.
+        let applied = peer.fenced(|| {
+            if !peer.connected() {
+                return Outcome::GrantEnded;
+            }
+            let now = Instant::now();
+            if now >= peer.deadline {
+                return Outcome::GrantEnded;
+            }
+            if now >= p.deadline {
+                return Outcome::Expired;
+            }
+            mailbox.apply(source, r)
+        });
+        let result = applied.unwrap_or(Outcome::GrantEnded);
         if result == Outcome::Applied
             && let Key { keycode, pressed } = r.kind
         {
@@ -362,22 +366,29 @@ impl DriverService {
             return false;
         }
         let peer = &f.peers[&key.source];
-        if !peer.connected() || !peer.live() {
-            f.revoke(key.source);
-            return false;
-        }
         let mailbox = f.delivery.boxes.get_mut(&key.window).unwrap();
-        if mailbox.events.len() + mailbox.holds.len() >= EVENTS || mailbox.reserved(kind) {
-            f.delivery.repeated = None;
-            return false;
-        }
-        mailbox.events.push_back(Transition {
-            kind,
-            repeat: true,
-            x: 0,
-            y: 0,
+        // None: the grant ended, possibly while the scene was consulted.
+        let delivered = peer.fenced(|| {
+            if !peer.connected() || !peer.current() {
+                return None;
+            }
+            if mailbox.events.len() + mailbox.holds.len() >= EVENTS || mailbox.reserved(kind) {
+                return Some(false);
+            }
+            mailbox.events.push_back(Transition {
+                kind,
+                repeat: true,
+                x: 0,
+                y: 0,
+            });
+            Some(true)
         });
-        true
+        match delivered.flatten() {
+            None => f.revoke(key.source),
+            Some(false) => f.delivery.repeated = None,
+            Some(true) => return true,
+        }
+        false
     }
 
     /// The frontend consumes only an application event. No driver identity,

@@ -4,8 +4,8 @@ mod client;
 mod files;
 pub(crate) mod operator;
 pub use operator::{
-    OperatorCommands, OperatorCustody, OperatorIdentity, OperatorPrincipal, OperatorProfile,
-    OperatorVisibility,
+    OperatorCommands, OperatorCustody, OperatorIdentity, OperatorInput, OperatorPrincipal,
+    OperatorProfile, OperatorVisibility,
 };
 
 pub use admin_client::AdminClient;

@@ -1,5 +1,8 @@
+use super::super::{lock_provider_factotum::Fixture, operator_admission::Signer};
 use super::{PersistentLiveLayout, add_surface, admission, projection};
+use crate::live_session::operator_trial_display::TrialDisplay;
 use crate::operator::DriverScene;
+use crate::{operator as op, session_lock::SessionLockState};
 use sophia_9p_authority::driver::{Decision, DriverService, Outcome, Presented, Target};
 use sophia_backend_live::LivePresentedInputProjection;
 use sophia_engine::{InputFocusState, PresentedKeyboardScope};
@@ -116,6 +119,7 @@ fn independent_window_driver() {
         Case::Covered,
         Case::WithdrawKey,
         Case::LockDrag,
+        Case::DisplayLost,
     ] {
         exercise(case);
     }
@@ -128,25 +132,171 @@ enum Case {
     Covered,
     WithdrawKey,
     LockDrag,
+    DisplayLost,
+}
+
+struct Approval {
+    _fixture: Fixture,
+    seat: op::AuthenticatedSeat,
+    display: TrialDisplay,
+    console: UnixStream,
+    signer: Signer,
+    lock: SessionLockState,
+    catalog: sophia_protocol::ControlCatalog,
+}
+
+impl Approval {
+    fn new() -> Self {
+        let fixture = Fixture::new();
+        let mut seat =
+            op::AuthenticatedSeat::new(op::Desktop::Disposable, &fixture.coordinator).unwrap();
+        let catalog = sophia_protocol::ControlCatalog {
+            generation: 5,
+            commands: vec![],
+        };
+        let (channel, console) = UnixStream::pair().unwrap();
+        console
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        seat.bind_owner(channel).unwrap();
+        let mut owner = Self {
+            console,
+            _fixture: fixture,
+            seat,
+            signer: Signer::new(42),
+            lock: SessionLockState::new(),
+            display: TrialDisplay::new(),
+            catalog,
+        };
+        let mut policy = owner.signer.policy(owner.catalog.clone());
+        policy.consent = op::AssistantConsent::AskEveryTime;
+        policy.profile = sophia_runtime::OperatorProfile::Isolated;
+        policy.window_input = true;
+        owner.signer.prove(
+            &mut owner.seat,
+            op::Request::Enroll(policy),
+            &owner.lock,
+            &owner.catalog,
+        );
+        assert!(matches!(
+            owner.answer("enroll", b'E', None),
+            Some(op::OwnerEvent::Enrolled)
+        ));
+        owner
+    }
+
+    fn answer(
+        &mut self,
+        stage: &str,
+        reply: u8,
+        target: Option<op::WindowInput>,
+    ) -> Option<op::OwnerEvent> {
+        use std::io::{BufRead, BufReader, Write};
+        self.display.show(&mut self.seat);
+        let mut poll = || {
+            self.seat
+                .poll_owner(self.display.receipt(), None, &self.lock, &self.catalog)
+                .unwrap()
+        };
+        assert!(poll().is_none());
+        let mut line = String::new();
+        BufReader::new(&self.console).read_line(&mut line).unwrap();
+        let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(frame["stage"], stage);
+        assert_eq!(frame["commands"], serde_json::json!([]));
+        assert!(frame["inspection"].is_null());
+        let scope = match target {
+            Some(w) => serde_json::json!({
+                "seat": w.seat.raw(), "target": w.window.name(), "namespace": w.namespace.raw(),
+                "application_session": w.application_session,
+                "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
+            }),
+            None => serde_json::json!("ask-every-time"),
+        };
+        assert_eq!(frame["window_input"], scope);
+        let receipt: [u8; 16] = serde_json::from_value(frame["receipt"].clone()).unwrap();
+        self.console
+            .write_all(&[&[reply][..], &receipt].concat())
+            .unwrap();
+        poll()
+    }
+
+    fn approve(&mut self, window: op::WindowInput) -> (op::Indicator, op::WindowGrant) {
+        let request = op::Request::Drive {
+            principal: self.signer.principal(),
+            lease_ms: 10_000,
+            window,
+        };
+        self.signer
+            .prove(&mut self.seat, request, &self.lock, &self.catalog);
+        assert!(self.answer("admit", b'A', Some(window)).is_none());
+        let Some(op::OwnerEvent::Granted(indicator, streams)) =
+            self.answer("active", b'V', Some(window))
+        else {
+            panic!("missing input grant")
+        };
+        assert!(streams.commands.is_none() && streams.inspection.is_none());
+        (*indicator, streams.input.unwrap())
+    }
+}
+
+fn scope(window: sophia_9p_authority::driver::Window) -> op::WindowInput {
+    let driver = admission(3, 6);
+    op::WindowInput {
+        application_session: std::num::NonZeroU64::MIN,
+        seat: SEAT,
+        window,
+        namespace: admission(1, 4).namespace.id,
+        driver: driver.client_id,
+        driver_namespace: driver.namespace.id,
+    }
+}
+
+#[test]
+fn window_permission_expires_on_substitution_withdrawal_and_retirement() {
+    let desktop = Desktop::new(4);
+    let mut service = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+    service.set_active(true);
+    service
+        .allow(desktop.target.application.namespace.id, true)
+        .unwrap();
+    let w = service.register(desktop.target).unwrap();
+    let driver = admission(3, 6);
+    let mut owner = Approval::new();
+    for change in 0..5 {
+        let mut requested = scope(w);
+        match change {
+            0 => requested.driver = admission(4, 6).client_id,
+            1 => requested.driver_namespace = admission(3, 7).namespace.id,
+            2 => requested.seat = SeatId::from_raw(2),
+            _ => (),
+        }
+        let (_indicator, permission) = owner.approve(requested);
+        if change == 3 {
+            owner.seat.stop(owner.signer.principal());
+        }
+        if change == 4 {
+            service.retire(w);
+            assert_ne!(service.register(desktop.target).unwrap(), w);
+        }
+        assert!(permission.open(&mut service, driver).is_err());
+        owner.seat.observe(&owner.lock, owner.catalog.generation);
+        assert!(!owner.seat.needs_notice());
+        assert!(service.deadline().is_none());
+    }
 }
 
 fn exercise(case: Case) {
-    let mut desktop = Desktop::new(5);
+    let mut desktop = Desktop::new(4);
     let mut s = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
     let ns = desktop.target.application.namespace.id;
     s.set_active(true);
     s.allow(ns, true).unwrap();
     let w = s.register(desktop.target).unwrap();
     let hidden = s.register(desktop.other).unwrap();
-    let (c, server) = UnixStream::pair().unwrap();
-    let g = s
-        .admit(
-            admission(3, 6),
-            ns,
-            Instant::now() + Duration::from_secs(10),
-            server,
-        )
-        .unwrap();
+    let mut owner = Approval::new();
+    let (_indicator, permission) = owner.approve(scope(w));
+    let (g, c) = permission.open(&mut s, admission(3, 6)).unwrap();
     let mut peer = Command::new(std::env::var_os("SOPHIA_WINDOW_DRIVER_PEER").unwrap())
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(c)))
@@ -161,7 +311,8 @@ fn exercise(case: Case) {
         if s.pending() {
             count += 1;
             match (case, count) {
-                (Case::WithdrawKey, 2) => s.revoke(g),
+                (Case::WithdrawKey, 2) => owner.seat.stop(owner.signer.principal()),
+                (Case::DisplayLost, 4) => owner.display.clear(),
                 (Case::LockDrag, 4) => {
                     s.lock();
                     s.set_active(true);
@@ -208,6 +359,7 @@ fn exercise(case: Case) {
         Case::Grab => (0, Some(Outcome::NotTargetable)),
         Case::Covered => (2, Some(Outcome::NotTargetable)),
         Case::WithdrawKey => (1, Some(Outcome::GrantEnded)),
+        Case::DisplayLost => (3, Some(Outcome::GrantEnded)),
         Case::LockDrag => (3, Some(Outcome::EpochChanged)),
     };
     let expected = applied + usize::from(failure.is_some());
@@ -277,7 +429,11 @@ fn exercise(case: Case) {
     }
     assert_eq!(
         delivered,
-        applied + usize::from(matches!(case, Case::WithdrawKey | Case::LockDrag))
+        applied
+            + usize::from(matches!(
+                case,
+                Case::WithdrawKey | Case::LockDrag | Case::DisplayLost
+            ))
     );
     assert!(text == if applied > 0 { "a" } else { "" });
     assert_eq!(pulses, usize::from(case == Case::WithdrawKey));

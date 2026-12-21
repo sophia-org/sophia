@@ -21,7 +21,9 @@ issues trial grants. Keep the task open.
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
 The [window driver](#private-window-driver-on-crunch-2026-12-20) has a
-separate private file service and both SDK clients. Read its limits
+separate private file service and both SDK clients. The
+[signed grant](#single-window-approval-on-crunch-2026-12-20) limits
+discovery and delivery to one named window. Read its limits
 before treating a mailbox delivery as evidence about a desktop.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -69,6 +71,44 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Single-window approval on crunch, 2026-12-20
+
+After `f9c811325`, the [Session harness](../../../crates/sophia-session/tests/support/window_driver.rs)
+uses a separate [input-only enrollment](../../sophia-operator-security.md#window-input-approval).
+The test uses the real Factotum queue, supplied relay observations, a
+fixture signer, a private console and two simulated display heads.
+Session verifies a fresh proof, asks for the exact window and driver,
+then waits for the indicator before issuing a one-use grant.
+Checkpoint replacement preserved permission to ask. A prior approval
+and indicator failed. A different window needed fresh authorization.
+
+Both independent SDK clients found only the approved window despite a
+second window in the same namespace. Each submitted five transitions,
+read five Applied results and exited successfully. A test recipient
+checked the mailbox events separately. Each client failed at the
+expected record under a keyboard grab, pointer occlusion, explicit
+stop during a held key, lock during a drag and display loss during a
+drag. The last three released the holds. No event reached the sibling.
+The authority also rechecked revocation after scene resolution and
+before a repeat. The test for releasing the lifetime handle initially
+counted a reference retained by the simulated scene. Dropping that
+reference before the assertion corrected the test.
+
+The peers run behind the test harness after approval. They do not
+sign, select the target or prove their own transport custody. There
+is no installed driver yet. Next, connect the delivery owner to a
+real application frontend. Preserve refusal at commit, independent
+XTEST admission and release of held controls. Measure actual
+application effects separately.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`window-final.log` records 22 authority tests, 29 focused Session tests,
+the two SDK hashes and both six-case runs. `window.sha256` identifies
+the tested sources. `grant-authority.md` records the parallel authority
+work before integration. Earlier checks in `install-workspace.log` and
+`window-proof.log` mixed later Session edits with older dependencies.
+Those failed runs give no workspace pass.
 
 ## Installed trial on crunch, 2026-12-20
 

@@ -5,6 +5,7 @@ use sophia_protocol::{
     InputEventKind::{self, Key, PointerButton, PointerMotion},
     NamespaceCapabilities, NamespaceContext, NamespaceProfile,
 };
+use std::sync::{Arc, Mutex};
 
 const NS: NamespaceId = NamespaceId::from_raw(3);
 const DEVICE: DeviceId = DeviceId::from_raw(99);
@@ -34,12 +35,17 @@ struct Scene {
     no_focus: bool,
     covered: bool,
     protected: bool,
+    /// The owner ends this grant while the scene is being consulted.
+    ends: Option<Arc<Mutex<bool>>>,
 }
 impl Presented for Scene {
     fn keyboard(&self, _: SeatId) -> Option<Target> {
         (!self.no_focus).then(target)
     }
     fn protected(&self, _: Target, _: InputEventKind) -> bool {
+        if let Some(live) = &self.ends {
+            *live.lock().unwrap() = false;
+        }
         self.protected
     }
     fn pointer(&self, t: Target, r: &RoutedInputRequest, captured: bool) -> Option<Point> {
@@ -343,4 +349,117 @@ fn repeats_require_the_original_held_press_and_current_focus() {
     assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
     assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
     assert!(s.next_event(window(&s)).is_none());
+}
+
+struct Fence(Arc<Mutex<bool>>);
+impl DriverFence for Fence {
+    fn with_live(&self, action: &mut dyn FnMut()) {
+        // A nested call, or the scene consulted under the fence, fails here.
+        let guard = self.0.try_lock().expect("fence already held");
+        if *guard {
+            action();
+        }
+    }
+}
+
+fn window_grant(
+    s: &mut DriverService,
+    ns: NamespaceId,
+    window: Window,
+    live: bool,
+) -> (io::Result<Grant>, Arc<Mutex<bool>>, UnixStream) {
+    let (c, stream) = UnixStream::pair().unwrap();
+    let live = Arc::new(Mutex::new(live));
+    let g = s.admit_window(
+        admission(10, NamespaceId::from_raw(10)),
+        ns,
+        window,
+        Instant::now() + Duration::from_secs(10),
+        stream,
+        Box::new(Fence(live.clone())),
+    );
+    (g, live, c)
+}
+
+#[test]
+fn a_window_grant_needs_its_window_and_fence_and_never_widens() {
+    let mut s = service();
+    let w = window(&s);
+    let sibling = Target {
+        surface: SurfaceId::new(4, 1),
+        ..target()
+    };
+    let sibling = s.register(sibling).unwrap();
+    let foreign = Target {
+        application: admission(2, NamespaceId::from_raw(4)),
+        surface: SurfaceId::new(5, 1),
+    };
+    let foreign = s.register(foreign).unwrap();
+    assert!(
+        window_grant(&mut s, NS, Window(u64::MAX >> 3), true)
+            .0
+            .is_err()
+    );
+    assert!(window_grant(&mut s, NS, foreign, true).0.is_err());
+    assert!(window_grant(&mut s, NS, w, false).0.is_err());
+    let (g, _live, _c) = window_grant(&mut s, NS, w, true);
+    let g = g.unwrap();
+    let sees = |s: &DriverService, window: Window| {
+        let f = s.0.export();
+        f.visible(&f.peers[&g.connection], window)
+    };
+    assert!(sees(&s, w) && !sees(&s, sibling) && !sees(&s, foreign));
+    let key = Transition::decode(&KEY);
+    let f = s.0.export_mut();
+    assert_eq!(f.accept(g.connection, sibling, 1, key), Err(Errno::ESTALE));
+    assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+    s.retire(w);
+    let replacement = s.register(target()).unwrap();
+    assert!(!sees(&s, replacement));
+    let f = s.0.export_mut();
+    assert!(f.peers[&g.connection].slot.is_none());
+    assert_eq!(
+        f.accept(g.connection, replacement, 1, key),
+        Err(Errno::ESTALE)
+    );
+    // A namespace grant is unchanged: it still reaches the replacement.
+    let (all, _all) = grant(&mut s, 11);
+    let f = s.0.export();
+    assert!(f.visible(&f.peers[&all.connection], replacement));
+}
+
+#[test]
+fn fence_loss_in_the_scene_or_before_a_turn_ends_the_grant_and_its_holds() {
+    for step in 0..3 {
+        let mut s = service();
+        let w = window(&s);
+        let (g, live, _c) = window_grant(&mut s, NS, w, true);
+        let g = g.unwrap();
+        let ends = Scene {
+            ends: Some(live.clone()),
+            ..Scene::default()
+        };
+        if step == 0 {
+            write(&mut s, g, &KEY).unwrap();
+            assert_eq!(s.commit_next(&ends), Some(Outcome::GrantEnded));
+        } else {
+            assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+            assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
+            if step == 1 {
+                let held = s.held_key().unwrap();
+                assert!(!s.repeat(held, &ends));
+            } else {
+                *live.lock().unwrap() = false;
+                s.0.export_mut().advance(Instant::now());
+            }
+            assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
+        }
+        assert!(s.next_event(w).is_none());
+        assert!(s.held_key().is_none());
+        assert!(s.0.export().peers[&g.connection].slot.is_none());
+        drop(ends);
+        // Revocation dropped the fence. Only the test's handle remains.
+        assert_eq!(Arc::strong_count(&live), 1);
+        assert_eq!(write(&mut s, g, &KEY), Err(Errno::ESTALE));
+    }
 }

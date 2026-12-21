@@ -101,7 +101,9 @@ impl Export for Files {
             self.revoke(access.connection);
             return Err(Errno::ESTALE);
         }
-        Ok(deliver())
+        self.peers[&access.connection]
+            .fenced(deliver)
+            .ok_or(Errno::ESTALE)
     }
 
     fn lookup(&mut self, dir: &Node, name: WalkName<'_>) -> Result<Node, Errno> {

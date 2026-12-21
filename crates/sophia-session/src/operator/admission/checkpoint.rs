@@ -372,6 +372,7 @@ impl AuthenticatedSeat {
             out.extend(r.generation.to_le_bytes());
             out.extend(p.expires_unix.to_le_bytes());
             out.push(match p.profile {
+                OperatorProfile::Isolated if p.window_input => 4,
                 OperatorProfile::Isolated => 1,
                 OperatorProfile::Assistant => 2,
                 OperatorProfile::Operator => 3,
@@ -427,10 +428,11 @@ impl AuthenticatedSeat {
             };
             let generation = u64::from_le_bytes(read(&mut bytes)?);
             let expires_unix = u64::from_le_bytes(read(&mut bytes)?);
-            let profile = match read(&mut bytes)? {
-                [1] => OperatorProfile::Isolated,
-                [2] => OperatorProfile::Assistant,
-                [3] => OperatorProfile::Operator,
+            let (profile, window_input) = match read(&mut bytes)? {
+                [1] => (OperatorProfile::Isolated, false),
+                [2] => (OperatorProfile::Assistant, false),
+                [3] => (OperatorProfile::Operator, false),
+                [4] => (OperatorProfile::Isolated, true),
                 _ => return Err(denied()),
             };
             let consent = match read(&mut bytes)? {
@@ -453,18 +455,11 @@ impl AuthenticatedSeat {
                         || r.policy.key == key
                         || r.policy.principal == principal
                 })
-                || !eligible(
-                    self.grants.desktop,
-                    principal,
-                    profile,
-                    consent,
-                    &commands,
-                    inspection.is_some(),
-                )
             {
                 return Err(denied());
             }
             let policy = Policy {
+                window_input,
                 principal,
                 key,
                 expires_unix,
@@ -473,6 +468,9 @@ impl AuthenticatedSeat {
                 commands,
                 inspection,
             };
+            if !policy.eligible(self.grants.desktop) {
+                return Err(denied());
+            }
             let now = Instant::now();
             let expires = now
                 .checked_add(remaining(expires_unix).unwrap_or_default())

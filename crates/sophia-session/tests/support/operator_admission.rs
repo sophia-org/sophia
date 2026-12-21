@@ -101,10 +101,11 @@ impl Signer {
             consent: AssistantConsent::AlwaysAllowWhileUnlocked,
             commands,
             inspection: None,
+            window_input: false,
         }
     }
 
-    fn prove(
+    pub(super) fn prove(
         &self,
         seat: &mut AuthenticatedSeat,
         request: Request,
@@ -303,6 +304,71 @@ fn reapproval_changes_scope_without_renewing_the_key() {
     seat.remove(a.principal());
     assert!(
         seat.begin(Request::Enroll(policy), a.peer(), &lock, &c)
+            .is_err()
+    );
+}
+
+#[test]
+fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
+    use sophia_9p_authority::driver::Window;
+    use sophia_protocol::{ClientAdmissionId, NamespaceId, SeatId};
+    let (f, mut personal, lock, catalog) = fixture();
+    let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
+    let who = Signer::new(31);
+    let mut policy = who.policy(catalog.clone());
+    policy.profile = OperatorProfile::Isolated;
+    policy.consent = AssistantConsent::AskEveryTime;
+    let target = WindowInput {
+        application_session: NonZeroU64::MIN,
+        seat: SeatId::from_raw(1),
+        driver: ClientAdmissionId::from_raw(7),
+        driver_namespace: NamespaceId::from_raw(2),
+        namespace: NamespaceId::from_raw(4),
+        window: Window::parse(b"0000000000000001").unwrap(),
+    };
+    let drive = || Request::Drive {
+        principal: who.principal(),
+        lease_ms: 5000,
+        window: target,
+    };
+    who.enroll(&mut seat, policy.clone(), &lock, &catalog);
+    assert!(seat.begin(drive(), who.peer(), &lock, &catalog).is_err());
+    policy.window_input = true;
+    assert!(
+        seat.begin(Request::Enroll(policy.clone()), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+    policy.commands.commands.clear();
+    assert!(
+        personal
+            .begin(Request::Enroll(policy.clone()), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+    who.enroll(&mut seat, policy, &lock, &catalog);
+    assert!(
+        seat.begin(who.request(), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+    for change in 0..6 {
+        seat.begin(drive(), who.peer(), &lock, &catalog).unwrap();
+        let mut ch = challenge(&mut seat, &lock, &catalog);
+        let original = ch.statement.clone();
+        let w = ch.statement.window.as_mut().unwrap();
+        match change {
+            0 => w.window = Window::parse(b"0000000000000002").unwrap(),
+            1 => w.namespace = NamespaceId::from_raw(8),
+            2 => w.driver_namespace = NamespaceId::from_raw(9),
+            3 => w.driver = ClientAdmissionId::from_raw(8),
+            4 => w.seat = SeatId::from_raw(2),
+            _ => w.application_session = NonZeroU64::new(2).unwrap(),
+        }
+        assert!(ch.signing_input(&original).is_err());
+        seat.submit_proof(original.attempt, &who.sign(&ch)).unwrap();
+        assert!(progress(&mut seat, &lock, &catalog).is_err());
+    }
+    let s = who.prove(&mut seat, drive(), &lock, &catalog);
+    assert!(
+        seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &catalog)
             .is_err()
     );
 }

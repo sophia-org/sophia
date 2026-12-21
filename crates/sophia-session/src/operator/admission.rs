@@ -23,10 +23,12 @@ mod checkpoint;
 mod component;
 mod display;
 mod owner;
+mod window;
 pub use binding::*;
 pub use checkpoint::{CheckpointCustodian, SessionHandoff};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
+pub use window::{WindowGrant, WindowInput};
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
@@ -84,7 +86,15 @@ impl Peer {
 
 pub enum Request {
     Enroll(Policy),
-    Admit { principal: Principal, lease_ms: u64 },
+    Admit {
+        principal: Principal,
+        lease_ms: u64,
+    },
+    Drive {
+        principal: Principal,
+        lease_ms: u64,
+        window: WindowInput,
+    },
 }
 
 pub enum Progress {
@@ -302,6 +312,10 @@ impl AuthenticatedSeat {
         }
         let now = Instant::now();
         let attempt = self.last.checked_add(1).ok_or_else(denied)?;
+        let window = match &request {
+            Request::Drive { window, .. } => Some(*window),
+            _ => None,
+        };
         let (purpose, policy, credential, expires, lease_ms) = match request {
             Request::Enroll(p) => {
                 let existing = self.record(p.principal);
@@ -310,14 +324,7 @@ impl AuthenticatedSeat {
                     || self.retired.iter().any(|(key, id)| {
                         *key == p.key || (*id == p.principal && existing.is_none())
                     })
-                    || !eligible(
-                        self.grants.desktop,
-                        p.principal,
-                        p.profile,
-                        p.consent,
-                        &p.commands,
-                        p.inspection.is_some(),
-                    )
+                    || !p.eligible(self.grants.desktop)
                 {
                     return Err(denied());
                 }
@@ -343,9 +350,15 @@ impl AuthenticatedSeat {
             Request::Admit {
                 principal,
                 lease_ms,
+            }
+            | Request::Drive {
+                principal,
+                lease_ms,
+                ..
             } => {
                 let r = self.record(principal).ok_or_else(denied)?;
-                if lease_ms == 0
+                if r.policy.window_input != window.is_some()
+                    || lease_ms == 0
                     || Duration::from_millis(lease_ms) > MAX_LEASE
                     || now >= r.expires
                     || remaining(r.policy.expires_unix).is_err()
@@ -376,6 +389,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         let statement = Statement {
+            window,
             purpose,
             seat: self.seat,
             session: self.session,
@@ -560,31 +574,6 @@ impl AuthenticatedSeat {
         let cutoff = p
             .expires
             .min(Instant::now() + remaining(policy.expires_unix)?.min(ttl));
-        self.grants.replace_policy(vec![Enrollment {
-            principal: policy.principal,
-            profile: policy.profile,
-            assistant_consent: policy.consent,
-            commands: policy.commands,
-            inspection,
-            peer: p.peer.pidfd.try_clone()?,
-        }])?;
-        let streams = self.grants.issue(
-            policy.principal,
-            lock,
-            catalog,
-            ttl,
-            Some(policy.profile),
-            Some(cutoff),
-        )?;
-        // A combined view shares the command lease. Install both fences
-        // before handing out either descriptor.
-        let grant = self.grants.active.as_ref().ok_or_else(denied)?;
-        let visibility = match (&grant.commands, &grant.inspection) {
-            (Some(commands), _) => commands.visibility(),
-            (_, Some(view)) => view.visibility(),
-            _ => return Err(denied()),
-        };
-        indicator.visible.set(visibility).map_err(|_| denied())?;
         let custody = match &p.peer.origin {
             Origin::Protected(worker) => {
                 let (custody, active) = worker.operator_custody();
@@ -592,15 +581,45 @@ impl AuthenticatedSeat {
             }
             Origin::Relay { custody, .. } => Arc::clone(custody),
         };
-        let bound = match (&grant.commands, &grant.inspection) {
-            (Some(commands), _) => commands.bind_custody(custody),
-            (_, Some(view)) => view.bind_custody(custody),
-            _ => Err(denied()),
+        let streams = if let Some(scope) = approved.window {
+            self.issue_window(indicator, &p.peer, custody, cutoff, scope)?
+        } else {
+            self.grants.replace_policy(vec![Enrollment {
+                principal: policy.principal,
+                profile: policy.profile,
+                assistant_consent: policy.consent,
+                commands: policy.commands,
+                inspection,
+                peer: p.peer.pidfd.try_clone()?,
+            }])?;
+            let streams = self.grants.issue(
+                policy.principal,
+                lock,
+                catalog,
+                ttl,
+                Some(policy.profile),
+                Some(cutoff),
+            )?;
+            // A combined view shares the command lease. Install both fences
+            // before handing out either descriptor.
+            let grant = self.grants.active.as_ref().ok_or_else(denied)?;
+            let visibility = match (&grant.commands, &grant.inspection) {
+                (Some(commands), _) => commands.visibility(),
+                (_, Some(view)) => view.visibility(),
+                _ => return Err(denied()),
+            };
+            indicator.visible.set(visibility).map_err(|_| denied())?;
+            let bound = match (&grant.commands, &grant.inspection) {
+                (Some(commands), _) => commands.bind_custody(custody),
+                (_, Some(view)) => view.bind_custody(custody),
+                _ => Err(denied()),
+            };
+            if let Err(error) = bound {
+                self.interrupt();
+                return Err(error);
+            }
+            streams
         };
-        if let Err(error) = bound {
-            self.interrupt();
-            return Err(error);
-        }
         self.holder = Some(Holder {
             peer: p.peer,
             lock_epoch: approved.lock_epoch,

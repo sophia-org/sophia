@@ -35,6 +35,7 @@ fn policy(id: u64, key: [u8; 32], expires_unix: u64) -> Policy {
             }],
         },
         inspection: None,
+        window_input: false,
     }
 }
 
@@ -114,6 +115,7 @@ fn signing_child() {
             file.write_all(&credential.to_le_bytes()).unwrap();
         }
         let expected = Statement {
+            window: None,
             purpose,
             seat,
             session,

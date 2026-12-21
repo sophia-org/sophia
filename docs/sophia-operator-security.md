@@ -13,7 +13,9 @@ owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. All locked admissions
 currently fail. Remote-only control, hardware verification and
-application input remain targets.
+application input on a running desktop remain targets. The
+[single-window grant](#window-input-approval) reaches a private delivery
+queue in the Session tests.
 
 ## Disposable desktop check
 
@@ -465,6 +467,13 @@ its key digest. A local source identifies the launch principal, namespace
 and audience. The trusted presenter must verify the entire request against
 its own intent. Never expose receipts or proof material in logs.
 
+For a [window input approval](#window-input-approval) the private JSON
+frame also carries `window_input`. Its value at enrollment is the string
+`ask-every-time`. For admission and activity it is an object containing
+the integer fields `application_session`, `seat`, `namespace`, `driver`
+and `driver_namespace`, and the opaque 16-character `target` name.
+A presenter that does not recognize this scope must refuse it.
+
 The reply is one ASCII byte followed by the 16 raw receipt bytes for
 that stage, with no terminator.
 
@@ -540,6 +549,45 @@ the 32-byte SHA-256 digest of the SSH host key blob, a one-byte length
 and the 32, 48 or 64 bytes of the negotiated session identifier. Reject
 missing bindings. The launch principal and the enrolled identity are
 distinct. One names a process registration and the other survives it.
+
+#### Window input approval
+
+This private variant requires the Isolated profile on a disposable seat,
+ask-every-time consent, an empty action list and no inspection permission.
+Enrollment only permits asking for input. On each invocation, the owner
+selects one current window in a confined namespace and a driver in a
+different confined namespace. For a local launch the driver namespace
+must match the registered launch. The owner must supply the actual
+admission and confine the peer. A number supplied by a client cannot
+establish either fact.
+
+Keep the SSHSIG namespaces and the preceding statement format with these
+changes. Use the ASCII domain `sophia-operator-window-v1` and one zero byte.
+At enrollment follow it directly with the purpose byte. At admission
+insert the following between the zero byte and the purpose byte.
+
+1. Five little-endian u64 values in order, giving the application Session
+   generation, input seat ID, target namespace ID, driver admission ID and
+   driver namespace ID. The application generation is independent of the
+   Factotum connection generation.
+2. The exact 16 lowercase ASCII hexadecimal bytes of the
+   [window name](sophia-driver-files.md#connection-and-discovery).
+
+The trusted review lists these identifiers and allows keys, buttons and
+motion. The activity notice repeats the target. Session releases a
+[one-use grant](../crates/sophia-session/src/operator/admission/window.rs)
+after acknowledgment. The owner opens it against that seat, driver and
+target. Only the resulting 9P socket goes to the client. Failure spends
+the grant. Another window of the same application is outside scope.
+Retiring the window ends access even if the application replaces it.
+
+Service the driver on withdrawal and on each owner turn. The service
+checks the operator lifetime during discovery, on requests and again
+after scene resolution. It holds the lease lock through delivery to
+the mailbox, repeats and file reply delivery. Closing the driver or
+retiring the approval ends the lease. The mailbox tests use simulated
+presentation and a supplied admission. They establish no live X11 or
+native application delivery. The focus launcher rejects this scope.
 
 #### Encoding examples
 
@@ -782,6 +830,8 @@ owner loop. Stop and removal end access immediately without disk I/O.
    saves the policy, approved sources, key generations, revocations and
    attempt counter. The private `SOPHOP02` format refuses older snapshots
    that lack a source. Never infer a source from a reconnecting client.
+   Profile tag 4 encodes an Isolated input-only enrollment. Older readers
+   reject it. The checkpoint never stores a window or driver grant.
    It syncs the body before marking the checkpoint complete. Session
    returns the digest on the same private socket only after successful
    cleanup. The launcher requires a successful child exit and exactly

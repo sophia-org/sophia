@@ -99,6 +99,25 @@ impl AuthenticatedSeat {
                 if s.purpose == Purpose::Admit {
                     lines.push(format!("This invocation  |  Up to {} ms", s.lease_ms));
                 }
+                if let Some(w) = s.window {
+                    lines.push(format!("Application session {}", w.application_session));
+                    lines.push(format!(
+                        "Keys, buttons and motion  |  Window {}",
+                        w.window.name()
+                    ));
+                    lines.push(format!(
+                        "Target namespace {}  |  Seat {}",
+                        w.namespace.raw(),
+                        w.seat.raw()
+                    ));
+                    lines.push(format!(
+                        "Driver {}  |  Namespace {}",
+                        w.driver.raw(),
+                        w.driver_namespace.raw()
+                    ));
+                } else if policy.window_input {
+                    lines.push("Window input  |  Review each target before access".into());
+                }
                 lines.push(match policy.inspection {
                     Some(generation) => format!("Read window layout  |  Generation {generation}"),
                     None => "No window inspection".into(),
@@ -118,6 +137,10 @@ impl AuthenticatedSeat {
                 }
                 lines
             }
+            State::AwaitingIndicator if s.window.is_some() => vec![format!(
+                "Window input  |  {principal}  |  {}  |  Pause to stop",
+                s.window.ok_or_else(denied)?.window.name()
+            )],
             State::AwaitingIndicator => vec![format!(
                 "Delegated control  |  {principal}  |  {:?}  |  Pause to stop",
                 policy.profile

@@ -165,6 +165,41 @@ fn signalled(fd: &impl AsFd) -> bool {
     }
 }
 
+/// The driver commits on Session's thread, with the same lifetime checks
+/// and revocation mutex as command and inspection delivery.
+pub struct OperatorInput(Arc<Lease>);
+
+impl OperatorInput {
+    pub fn bound(
+        identity: OperatorIdentity,
+        deadline: Instant,
+        child: OwnedFd,
+        custody: Arc<OperatorCustody>,
+    ) -> io::Result<Self> {
+        let lease = Lease::bound(identity, deadline, child)?;
+        lease.bind_custody(custody)?;
+        Ok(Self(Arc::new(lease)))
+    }
+
+    pub fn visibility(&self) -> OperatorVisibility {
+        OperatorVisibility(Arc::downgrade(&self.0))
+    }
+
+    pub fn active(&self) -> bool {
+        self.0.live().is_some()
+    }
+
+    pub fn with_live(&self, action: &mut dyn FnMut()) {
+        if let Some(_guard) = self.0.live() {
+            action();
+        }
+    }
+
+    pub fn revoke(&self) {
+        self.0.end();
+    }
+}
+
 pub struct OperatorCommands {
     pub(crate) lease: Arc<Lease>,
     requests: Receiver<ControlTicket>,

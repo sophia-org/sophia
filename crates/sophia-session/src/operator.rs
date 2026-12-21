@@ -48,10 +48,13 @@ pub struct Enrollment {
 pub struct OperatorStreams {
     pub commands: Option<UnixStream>,
     pub inspection: Option<UnixStream>,
+    #[cfg(feature = "native-session")]
+    pub input: Option<WindowGrant>,
 }
 
 struct Active {
     identity: OperatorIdentity,
+    input: Option<std::sync::Arc<sophia_runtime::OperatorInput>>,
     commands: Option<OperatorCommands>,
     inspection: Option<OperatorInspection>,
     catalog_generation: u64,
@@ -59,7 +62,8 @@ struct Active {
 
 impl Active {
     fn live(&self) -> bool {
-        self.commands.as_ref().is_none_or(OperatorCommands::active)
+        self.input.as_ref().is_none_or(|input| input.active())
+            && self.commands.as_ref().is_none_or(OperatorCommands::active)
             && self
                 .inspection
                 .as_ref()
@@ -260,12 +264,15 @@ impl OperatorSeat {
         self.last = generation.get();
         self.active = Some(Active {
             identity,
+            input: None,
             commands,
             inspection,
             catalog_generation: catalog.generation,
         });
         tracing::info!(?principal, ?identity, "operator command grant issued");
         Ok(OperatorStreams {
+            #[cfg(feature = "native-session")]
+            input: None,
             commands: command_stream,
             inspection: inspection_stream,
         })
@@ -319,6 +326,9 @@ impl OperatorSeat {
     /// Local input cancels current work. Any later invocation needs a fresh grant.
     pub fn interrupt(&mut self) {
         if let Some(active) = self.active.take() {
+            if let Some(input) = &active.input {
+                input.revoke()
+            }
             if let Some(commands) = &active.commands {
                 commands.revoke()
             }

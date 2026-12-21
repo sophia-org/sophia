@@ -49,6 +49,7 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64, expires_unix
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
+        window_input: false,
     }
 }
 
