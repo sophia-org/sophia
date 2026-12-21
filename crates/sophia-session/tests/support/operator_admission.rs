@@ -5,11 +5,11 @@ use super::lock_provider_factotum::Fixture;
 mod owner;
 #[path = "operator_presentation.rs"]
 mod presentation;
-pub(super) use presentation::TrialDisplay;
+use crate::live_session::operator_trial_display::TrialDisplay;
 #[path = "operator_restart.rs"]
 mod restart;
 #[path = "operator_signer.rs"]
-pub(super) mod signer;
+mod signer;
 #[path = "operator_ssh.rs"]
 mod ssh;
 use crate::launch_authentication::LaunchPolicy;
@@ -419,38 +419,7 @@ fn fixture_policy(principal: u64) -> LaunchPolicy {
     }
 }
 
-fn protected_process(
-    launches: &mut crate::launch_authentication::LaunchCoordinator,
-    policy: LaunchPolicy,
-    spec: sophia_runtime::ProcessLaunchSpec,
-) -> (
-    crate::launch_authentication::Registration,
-    sophia_runtime::ProcessSupervisor,
-    crate::launch_authentication::WorkerAuthority,
-) {
-    use crate::launch_authentication::Phase;
-    use sophia_runtime::{ProcessSupervisor, SupervisedProcessKind};
-    let r = launches.reserve(policy, Instant::now()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while launches.phase(r) != Some(Phase::Ready) {
-        assert!(Instant::now() < deadline);
-        launches.poll(Instant::now()).unwrap();
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let mut child = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
-    child
-        .start_with_launch_channel(launches.take_channel(r, Instant::now()).unwrap())
-        .unwrap();
-    while !launches.activate(r, &mut child, Instant::now()).unwrap() {
-        assert!(Instant::now() < deadline);
-        launches.poll(Instant::now()).unwrap();
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    let worker = launches
-        .worker_authority(r, &mut child, Instant::now())
-        .unwrap();
-    (r, child, worker)
-}
+use crate::live_session::operator_process::protected_process;
 
 #[test]
 fn protected_registration_ends_access_before_child_exit() {
@@ -465,9 +434,9 @@ fn protected_registration_ends_access_before_child_exit() {
             )
     };
     let (r, mut child, worker) =
-        protected_process(&mut f.coordinator, fixture_policy(77), sleeper());
+        protected_process(&mut f.coordinator, fixture_policy(77), sleeper()).unwrap();
     let (other, mut sibling, unrelated) =
-        protected_process(&mut f.coordinator, fixture_policy(78), sleeper());
+        protected_process(&mut f.coordinator, fixture_policy(78), sleeper()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     let (_second, other_seat, _, _) = fixture();
     assert!(other_seat.protected_peer(worker.clone()).is_err());

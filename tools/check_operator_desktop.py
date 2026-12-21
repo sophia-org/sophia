@@ -79,30 +79,29 @@ def build_session():
         ["cargo", "build", "--offline", "--locked", "--features", "sophia-cli/native-session",
          "-p", "sophia-cli", "-p", "sophia-factotum", "-p", "sophia-factotum-pam"], check=True,
     )
-    result = subprocess.run(
-        ["cargo", "test", "--offline", "--locked", "--features", "native-session",
-         "-p", "sophia-session", "--lib", "--no-run", "--message-format=json"],
-        stdout=subprocess.PIPE,
-    )
-    host = None
-    for record in map(json.loads, result.stdout.splitlines()):
-        if record["reason"] == "compiler-message":
-            print(record["message"]["rendered"], file=sys.stderr)
-        if record.get("executable") and record["target"]["name"] == "sophia_session":
-            host = record["executable"]
-    result.check_returncode()
-    if not host:
-        raise SystemExit("missing Session test host")
-    return host
+    for kind, target in (("--bin", "sophia-operator-trial"), ("--example", "sophia-operator-agent")):
+        subprocess.run(["cargo", "build", "--offline", "--locked", "-p", "sophia-session",
+                        "--features", "operator-trial", kind, target], check=True)
 
 
 def run(probe, args):
-    build = Path(os.environ["CARGO_TARGET_DIR"]) / "debug"
-    host = build_session()
-    workload = args.workload or probe / "windows"
-    if not args.workload:
+    if args.installed:
+        build = args.installed.resolve()
+        agent = build / "sophia-operator-agent"
+        workload = args.workload or build / "sophia-operator-focus"
+    else:
+        build_session()
+        build = Path(os.environ["CARGO_TARGET_DIR"]) / "debug"
+        agent = build / "examples/sophia-operator-agent"
+        workload = args.workload or probe / "windows"
+    host = build / "sophia-operator-trial"
+    if not args.workload and not args.installed:
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "tools/probes/operator_focus.c", "-lX11", "-o", workload], check=True)
+    for path in (host, agent, workload, build / "sophia", build / "sophia-factotum",
+                 build / "sophia-factotum-pam"):
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise SystemExit(f"missing executable: {path}")
     # Let the WM settle the removals before Session's bounded shutdown.
     (probe / "focus").write_text("""#!/bin/sh
 timeout -k 1s 4s /windows 2>/tmp/witness
@@ -132,6 +131,7 @@ session {{ application-catalog "probe"; }}
         "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc",
         "--tmpfs", "/tmp", "--tmpfs", "/custody", "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
         "--ro-bind", probe, "/probe", "--ro-bind", host, "/build/trial",
+        "--ro-bind", agent, "/build/operator-agent",
         "--ro-bind", args.wm, "/build/wm", "--ro-bind", workload, "/windows",
         "--ro-bind", build / "sophia", "/build/sophia",
         "--ro-bind", build / "sophia-factotum", "/build/sophia-factotum",
@@ -148,7 +148,7 @@ export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
 export XDG_STATE_HOME=/tmp/state XDG_CACHE_HOME=/tmp/cache
 install -m 755 /build/pam /helper/pam
 printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/sophia-lock
-exec /build/trial --ignored --exact live_session::tests::operator_desktop::desktop_launcher --nocapture
+exec /build/trial launch
 """,
     ]
     if args.ssh_relay:
@@ -215,6 +215,8 @@ if __name__ == "__main__":
             raise argparse.ArgumentTypeError("expected an executable file")
         return path
 
+    parser.add_argument("--installed", type=Path, metavar="BIN_DIR",
+                        help="use a trusted installation of trial programs without building")
     parser.add_argument("--wm", type=executable, required=True, help="external 9P window manager")
     parser.add_argument("--workload", type=executable, help="trusted two-window X11 focus witness")
     parser.add_argument("--ssh-relay", type=executable,
@@ -239,8 +241,9 @@ if __name__ == "__main__":
         parser.error("invalid layout")
     if len(options.action) > 8 or any(not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in options.action):
         parser.error("expected up to eight command names")
-    if "CARGO_TARGET_DIR" not in os.environ:
-        parser.error("run under cargo-slot sophia")
-    os.chdir(Path(__file__).resolve().parents[1])
+    if not options.installed:
+        if "CARGO_TARGET_DIR" not in os.environ:
+            parser.error("run under cargo-slot sophia or use --installed")
+        os.chdir(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory() as work:
         run(Path(work), options)

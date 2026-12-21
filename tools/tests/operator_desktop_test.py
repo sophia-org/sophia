@@ -4,7 +4,9 @@ import io
 import json
 from pathlib import Path
 import socket
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -13,6 +15,18 @@ from check_operator_desktop import TRIAL_KEY, review
 
 
 class OwnerDisplay(unittest.TestCase):
+    def test_incomplete_installation_never_falls_back_to_building(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(
+                [sys.executable, launcher, "--installed", root, "--wm", sys.executable,
+                 "--layout", "test", "focus"], cwd=root, env={"PATH": root},
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stderr.strip(),
+                             f"missing executable: {Path(root).resolve()}/sophia-operator-trial")
+
     def exchange(self, changes=None, restart=False, relay=False, disconnect=False):
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:

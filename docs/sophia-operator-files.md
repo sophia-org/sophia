@@ -1,8 +1,10 @@
 # Delegated operator files
 
 **Private trial, Linux, t364.** The Session library can issue a command stream,
-an inspection stream or both to a test client. No installed profile, launcher,
-network service or lock provider issues these streams. The low-level file
+an inspection stream or both to a test client. The
+[disposable installation](sophia-operator-security.md#disposable-desktop-check)
+uses a separate trial binary. No personal desktop profile, network service
+or lock provider issues these streams. The low-level file
 service takes a verified principal. The native Session trial uses the
 [authenticated seat](sophia-operator-security.md#one-admission) to check
 proof and custody before handing out any stream.

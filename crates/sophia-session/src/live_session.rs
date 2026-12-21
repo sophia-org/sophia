@@ -6,6 +6,15 @@ pub(crate) mod authenticated_shell_peer;
 mod c_sdk_fixture_process;
 mod content_mapping_evidence;
 mod native_owner_retirement;
+#[cfg(any(test, feature = "operator-trial"))]
+#[path = "../tests/support/operator_process.rs"]
+mod operator_process;
+#[cfg(feature = "operator-trial")]
+#[path = "../tests/support/operator_desktop.rs"]
+pub(crate) mod operator_trial;
+#[cfg(any(test, feature = "operator-trial"))]
+#[path = "../tests/support/operator_trial_display.rs"]
+mod operator_trial_display;
 mod renderer_handoff_custody;
 use native_owner_retirement::{NativeRetirement, RetirementMode};
 

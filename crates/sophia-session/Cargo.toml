@@ -6,6 +6,16 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "sophia-operator-trial"
+path = "src/bin/operator_trial.rs"
+required-features = ["operator-trial"]
+
+[[example]]
+name = "sophia-operator-agent"
+path = "examples/operator_agent.rs"
+required-features = ["operator-trial"]
+
 [dependencies]
 serde_json = { version = "1", optional = true }
 sophia-linux-peer = { path = "../sophia-linux-peer", optional = true }
@@ -56,6 +66,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+operator-trial = ["native-session", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]
 observer-transport = ["sophia-runtime/observer-transport"]
 panel-control-ring = ["sophia-runtime/panel-control-ring"]

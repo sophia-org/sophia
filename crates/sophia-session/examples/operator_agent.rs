@@ -1,0 +1,336 @@
+//! Unprivileged conformance peer. The fixture seed has no personal authority.
+#[path = "../tests/support/operator_agent_io.rs"]
+mod agent_io;
+use agent_io::{bounded, read, receive_stream};
+use sophia_9p_client::client::{Client, ClientLimits};
+use sophia_factotum::operator::Purpose;
+use sophia_protocol::{ControlCatalog, ControlOutcome, ControlOwner, inspection::*};
+use sophia_runtime::{AdminClient, OperatorProfile};
+use sophia_session::operator::*;
+use ssh_key::{
+    HashAlg, LineEnding, PrivateKey, SshSig,
+    private::{Ed25519Keypair, KeypairData},
+};
+use std::io::{Read, Write};
+use std::num::NonZeroU64;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
+
+fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
+    Policy {
+        principal: PRINCIPAL,
+        key,
+        expires_unix: std::env::var("TRIAL_EXPIRES").unwrap().parse().unwrap(),
+        profile: OperatorProfile::Isolated,
+        consent: AssistantConsent::AskEveryTime,
+        commands,
+        inspection: Some(NonZeroU64::new(inspection).unwrap()),
+    }
+}
+
+fn purposes(resumed: bool) -> &'static str {
+    if resumed { "admit" } else { "enroll,admit" }
+}
+
+fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream, Child) {
+    let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
+    let enroll = (!resumed).then(|| receive_stream(wire, b'E'));
+    let admit = receive_stream(wire, b'A');
+    let (commands, input) = UnixStream::pair().unwrap();
+    let (view, output) = UnixStream::pair().unwrap();
+    let mut cmd = Command::new("/ssh-operator");
+    cmd.env_clear()
+        .args([
+            "operator",
+            if resumed { "3" } else { "1" },
+            purposes(resumed),
+        ])
+        .arg(std::env::var("TRIAL_EXPIRES").unwrap())
+        .args(scope)
+        .stdin(OwnedFd::from(input))
+        .stdout(OwnedFd::from(output))
+        .env("ADMIT_TRANSPORT", admit.as_raw_fd().to_string());
+    if let Some(socket) = &enroll {
+        cmd.env("ENROLL_TRANSPORT", socket.as_raw_fd().to_string());
+    }
+    sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, admit.into(), enroll.map(Into::into))
+        .unwrap();
+    let child = cmd.spawn().unwrap();
+    drop(cmd);
+    assert_eq!(read::<1>(wire), [0]);
+    (commands, view, child)
+}
+// The monitor and the idle SDK command connection must both remain quiet.
+fn console_connected(console: &UnixStream) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(console, PollFlags::IN)];
+    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+}
+
+fn prove(wire: &mut UnixStream, scope: &[String]) {
+    let pair = Ed25519Keypair::from_seed(&[42; 32]);
+    let commands: Vec<_> = scope
+        .iter()
+        .map(|name| sophia_protocol::ControlCommand {
+            name: name.clone(),
+            owner: ControlOwner::Policy,
+        })
+        .collect();
+    let key = pair.public.0;
+    let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
+    wire.write_all(&key).unwrap();
+    // Reconstruct scope and operation from the protected launch, never from a digest.
+    let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
+    let mut original = None;
+    let attempts = if resumed { 3..=3 } else { 1..=2 };
+    for attempt in attempts {
+        let purpose = if attempt == 1 {
+            Purpose::Enroll
+        } else {
+            Purpose::Admit
+        };
+        let seat = read(wire);
+        let session = u64::from_le_bytes(read(wire));
+        let launch = u64::from_le_bytes(read(wire));
+        let generation = u64::from_le_bytes(read(wire));
+        let inspection = u64::from_le_bytes(read(wire));
+        let facts = (seat, session, launch, generation, inspection);
+        assert_eq!(*original.get_or_insert(facts), facts);
+        let statement = Statement {
+            purpose,
+            seat,
+            session,
+            attempt,
+            credential: 1,
+            lock_epoch: 0,
+            desktop: Desktop::Disposable,
+            policy: policy(
+                key,
+                ControlCatalog {
+                    generation,
+                    commands: commands.clone(),
+                },
+                inspection,
+            ),
+            channel: Channel::Launch {
+                principal: 42,
+                namespace: 3,
+                launch,
+                audience: 42,
+            },
+            lease_ms: if purpose == Purpose::Enroll {
+                0
+            } else {
+                10_000
+            },
+        };
+        let data =
+            sophia_factotum::operator::message(purpose, statement.binding().unwrap(), read(wire));
+        let proof = SshSig::sign(
+            &signer,
+            sophia_factotum::operator::namespace(purpose),
+            HashAlg::Sha512,
+            &data,
+        )
+        .unwrap()
+        .to_pem(LineEnding::LF)
+        .unwrap()
+        .into_bytes();
+        wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
+        wire.write_all(&proof).unwrap();
+    }
+}
+
+fn stop_barrier(wire: &mut UnixStream) {
+    wire.write_all(&[1]).unwrap();
+    assert_eq!(read::<1>(wire), [2]);
+}
+
+fn require_closed(mut stream: &UnixStream) {
+    // No second attach and no replay after the peer exits.
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    match stream.read(&mut [0]) {
+        Ok(0) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
+        result => panic!("connection after stop: {result:?}"),
+    }
+}
+
+fn sdk_observation(wire: &mut UnixStream, commands: UnixStream, view: UnixStream, action: &str) {
+    use std::process::{Command, Stdio};
+    // The peer takes ownership of both protocols. Only its private result
+    // pipe carries the two bounded snapshots back to this agent.
+    let mut peer = Command::new("/observe-peer");
+    peer.env_clear()
+        .args(["-", action, "operator-observe"])
+        .stdin(OwnedFd::from(commands.try_clone().unwrap()))
+        .stderr(OwnedFd::from(view.try_clone().unwrap()))
+        .stdout(Stdio::piped());
+    sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut peer);
+    let mut child = peer.spawn().unwrap();
+    drop(peer);
+    let mut pipe = child.stdout.take().unwrap();
+    let mut snapshot = || {
+        let mut size = [0; 4];
+        pipe.read_exact(&mut size).unwrap();
+        let size = u32::from_le_bytes(size) as usize;
+        assert!((1..=4096).contains(&size));
+        let mut data = vec![0; size];
+        pipe.read_exact(&mut data).unwrap();
+        decode_inspection_snapshot(&data).unwrap().snapshot
+    };
+    let before = snapshot();
+    let mut after = snapshot();
+    assert_eq!(pipe.read(&mut [0]).unwrap(), 0);
+    assert!(child.wait().unwrap().success());
+    assert!(switched_focus(&before, &after));
+    // Check the oracle against unrelated changes to this same scene.
+    assert!(!switched_focus(&before, &before));
+    after.surfaces.reverse();
+    assert!(switched_focus(&before, &after));
+    after.surfaces[0].id.generation ^= 1;
+    assert!(!switched_focus(&before, &after));
+    assert!(console_connected(&commands) && console_connected(&view));
+    eprintln!("operator_trial sdk_inspection=pass");
+    stop_barrier(wire);
+    require_closed(&commands);
+    require_closed(&view);
+}
+
+fn switched_focus(before: &InspectionSnapshot, after: &InspectionSnapshot) -> bool {
+    let focused = |s: &InspectionSnapshot| {
+        let [output] = s.outputs.as_slice() else {
+            return None;
+        };
+        let [a, b] = s.surfaces.as_slice() else {
+            return None;
+        };
+        let focus = output.focus?;
+        (s.state == InspectionState::Ready && a.id != b.id && (a.id == focus || b.id == focus))
+            .then_some((
+                (output.id, output.generation, a.id.min(b.id), a.id.max(b.id)),
+                focus,
+            ))
+    };
+    let (Some((original, old)), Some((current, new))) = (focused(before), focused(after)) else {
+        return false;
+    };
+    before.session_generation == after.session_generation
+        && before.wm_epoch == after.wm_epoch
+        && original == current
+        && old != new
+}
+
+fn main() {
+    assert!(std::env::var_os("DISPLAY").is_none());
+    assert!(!std::path::Path::new("/tmp/.X11-unix").exists());
+    let actions: Vec<String> = serde_json::from_str(&std::env::var("ACTIONS").unwrap()).unwrap();
+    let mut scope = actions.clone();
+    scope.sort();
+    scope.dedup();
+    assert!(!std::path::Path::new("/custody").exists());
+    let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
+    if std::path::Path::new("/ssh-operator").is_file() {
+        let (commands, inspection, mut client) = operator(&mut wire, &scope);
+        exercise(wire, actions, scope, commands, inspection);
+        assert!(client.wait().unwrap().success());
+    } else {
+        prove(&mut wire, &scope);
+        let commands = receive_stream(&wire, b'C');
+        let inspection = receive_stream(&wire, b'V');
+        exercise(wire, actions, scope, commands, inspection);
+    }
+}
+
+fn exercise(
+    mut wire: UnixStream,
+    actions: Vec<String>,
+    scope: Vec<String>,
+    commands: UnixStream,
+    inspection: UnixStream,
+) {
+    if std::path::Path::new("/observe-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        sdk_observation(&mut wire, commands, inspection, &actions[0]);
+        return;
+    }
+    let mut internal = if std::path::Path::new("/command-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        None
+    } else {
+        let mut client = AdminClient::over(commands.try_clone().unwrap()).unwrap();
+        let permitted = client.commands().unwrap();
+        assert!(permitted.commands.iter().map(|c| &c.name).eq(&scope));
+        eprintln!("operator_trial commands={scope:?} inspection=granted");
+        Some((client, permitted))
+    };
+    let mut view = Client::over(inspection, ClientLimits::default()).unwrap();
+    let root = view.attach(b"", b"").unwrap();
+    let mut observe = || {
+        let mut file = view.walk(&root, &[b"snapshot"]).unwrap();
+        view.open(&mut file, false).unwrap();
+        let bytes = view
+            .read_to_end(&file, INSPECTION_MAX_SNAPSHOT_BYTES)
+            .unwrap();
+        view.clunk(file).unwrap();
+        let snapshot = decode_inspection_snapshot(&bytes).unwrap().snapshot;
+        assert_eq!(snapshot.state, InspectionState::Ready);
+        assert_eq!(snapshot.surfaces.len(), 2);
+        snapshot.outputs[0].focus.unwrap()
+    };
+    let mut focus = observe();
+    for name in actions {
+        if let Some((client, permitted)) = &mut internal {
+            let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
+            let outcome = client.invoke(command.clone()).unwrap();
+            eprintln!(
+                "operator_trial action={name:?} outcome={:?} before={focus:?}",
+                outcome.1
+            );
+            assert_eq!(outcome.1, ControlOutcome::Committed);
+        } else {
+            // Exactly one command client speaks 9P here. Its supervisor
+            // retains a duplicate only to keep the combined lease open.
+            let mut peer = std::process::Command::new("/command-peer");
+            peer.env_clear()
+                .args(["-", &name, "operator-desktop"])
+                .stdin(std::process::Stdio::from(OwnedFd::from(
+                    commands.try_clone().unwrap(),
+                )));
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut peer);
+            assert!(peer.status().unwrap().success());
+            eprintln!("operator_trial command_peer=exited action={name:?} before={focus:?}");
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let after = observe();
+            if after != focus {
+                eprintln!("operator_trial observed={after:?}");
+                focus = after;
+                break;
+            }
+            assert!(Instant::now() < deadline, "focus unchanged");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    if internal.is_none() {
+        assert!(
+            console_connected(&commands),
+            "command stream ended before stop"
+        );
+    }
+    stop_barrier(&mut wire);
+    if let Some((mut client, _)) = internal {
+        assert!(client.commands().is_err());
+    } else {
+        require_closed(&commands);
+    }
+    assert!(view.walk(&root, &[b"snapshot"]).is_err());
+}

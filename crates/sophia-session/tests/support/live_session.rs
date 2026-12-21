@@ -29,9 +29,6 @@ mod live_control_tests;
 #[path = "operator_admission.rs"]
 mod operator_admission;
 
-#[path = "operator_desktop.rs"]
-mod operator_desktop;
-
 #[path = "policy_file_recovery.rs"]
 mod policy_file_recovery;
 

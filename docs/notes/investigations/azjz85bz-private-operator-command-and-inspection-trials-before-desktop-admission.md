@@ -15,7 +15,8 @@ confined agents through Factotum. The
 [identity decision](../decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md)
 excludes vendor identities. The [security protocol](../../sophia-operator-security.md)
 defines the signed statement, channel checks and private control records.
-No installed Session issues grants. Keep the task open.
+Only the [disposable installation](#installed-trial-on-crunch-2026-12-20)
+issues trial grants. Keep the task open.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -52,7 +53,7 @@ negotiation qualify.
 
 The private launcher keeps a separate locked receipt across a
 [desktop restart](#desktop-restart-on-crunch-2026-12-20).
-Interrupted ownership disables restoration. The installed launcher
+Interrupted ownership disables restoration. The personal desktop launcher
 still needs protected directory selection and integration with the
 private handoff. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
 now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
@@ -68,6 +69,51 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Installed trial on crunch, 2026-12-20
+
+After `d30a71133`, the [launcher](../../../tools/check_operator_desktop.py)
+starts a [dedicated Session binary](../../../crates/sophia-session/src/bin/operator_trial.rs)
+and a separate [test agent](../../../crates/sophia-session/examples/operator_agent.rs).
+Neither needs a Rust test runner. The ordinary desktop entry still supplies
+no operator host. The test uses a public seed, a private checkpoint
+custodian and simulated display completion. Follow the
+[installation steps](../../sophia-operator-security.md#disposable-desktop-check)
+in a private directory. Keep the trial out of the personal desktop.
+
+The independent review identified a delay on worker loss during proof
+and a reliance on the worker to report host failure. The revised host
+interrupts on a disconnected proof channel and reports a successful
+stop separately. A failed run can still take the six-second Session
+budget to exit. The custodian requires a successful child exit even
+when it receives a digest.
+
+The native feature alone refused to build the trial binary. A non-socket,
+a Unix datagram, a handoff without rights and an unknown mode all failed
+at startup. A missing installed binary failed without invoking Cargo.
+Three failure runs requested restart. A failed relay and an unknown
+action never became active. A failing command peer exited after approval.
+None reported a successful stop, committed a checkpoint or restarted.
+
+The launcher ran from `/tmp` with a cleared environment, Python isolated
+mode and only system tools on PATH. All 15 installed Sessions reported
+clean health and cleanup. Seven were fresh starts from an earlier
+checkpoint. Both the C and Rust peers ran `focus-column-prev` over SSH
+and locally. Each read inspection snapshots before and after the change.
+Separate SSH runs gave each peer only the command stream. The supervised
+agent also ran two commands locally and over SSH. An independent X11
+client saw every expected focus change. Three SSH losses retired both
+retained streams before relay exit. SSH used private socket pairs and the
+same agent principal. These runs establish neither human remote admission
+nor application input, hardware visibility or physical stop.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`install-final.log` includes the program hashes, Hagia, SDK peers,
+SSH fixture, startup refusals, four launcher tests and the eight runs.
+`install-disabled.log` records the feature gate. `install-negative.log`
+and `install-failed-*.log` cover the three failed runs. `install-check.log`
+records formatting, 25 passing admission tests, strict Session Clippy
+and layout. `trialcheck.md` reviews the first extraction before the fixes.
 
 ## Retained streams on crunch, 2026-12-20
 

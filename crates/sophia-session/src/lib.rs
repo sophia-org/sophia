@@ -175,6 +175,9 @@ pub mod support;
 
 #[cfg(feature = "native-session")]
 mod live_session;
+#[cfg(feature = "operator-trial")]
+#[doc(hidden)]
+pub use live_session::operator_trial::run_operator_trial;
 mod owner_wait_causes;
 
 /// The one published seam a conformance host needs: the projection from a

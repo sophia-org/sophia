@@ -8,7 +8,7 @@ before issuing the [command and inspection streams](sophia-operator-files.md).
 The lower-level grant owner takes a verified principal. Only the authenticated
 owner can occupy the native control slot.
 
-**No installed Session issues these grants.** The trials supply the trusted
+**Only the opt-in disposable trial issues these grants.** The trials supply the trusted
 owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. All locked admissions
@@ -28,8 +28,43 @@ cargo-slot sophia python3 tools/check_operator_desktop.py \
   --wm "$wm" --layout "$layout" "$previous" "$next"
 ```
 
-This needs the offline Rust dependencies, a C compiler, Xlib and Linux
-with bubblewrap and nested user namespaces. The launcher creates a
+Building needs the offline Rust dependencies, a C compiler and Xlib.
+To run outside the checkout, install the following programs together
+in a private directory. Use a single Cargo slot for the builds and
+installation. From the checkout, run `cargo-slot sophia bash` and then
+
+```sh
+set -eu
+dir=$(mktemp -d)
+cargo build --offline --locked --features sophia-cli/native-session \
+  -p sophia-cli -p sophia-factotum -p sophia-factotum-pam
+cargo build --offline --locked -p sophia-session --features operator-trial --bin sophia-operator-trial
+cargo build --offline --locked -p sophia-session --features operator-trial --example sophia-operator-agent
+d="$CARGO_TARGET_DIR/debug"
+install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
+  "$d/examples/sophia-operator-agent" tools/check_operator_desktop.py "$dir/"
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
+```
+
+With the same WM and command names as above, use
+
+```sh
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" "$previous" "$next"
+```
+
+Trust the installation directory as well as the WM. An incomplete
+installation fails without a build. The [trial binary](../crates/sophia-session/src/bin/operator_trial.rs)
+requires the `operator-trial` feature. The ordinary desktop entry never
+selects a trial host. Both trial processes require a connected Unix stream
+on standard input, a single uid mapped to root and a working directory of
+`/tmp`. The inner Session also requires a private checkpoint handoff.
+These checks catch launcher mistakes. The launcher supplies isolation.
+Keep the [test signer](../crates/sophia-session/examples/operator_agent.rs)
+and its public fixture seed out of personal installations.
+
+Both modes need Linux with bubblewrap and nested user namespaces.
+The launcher creates a
 six-second Session with private filesystems, no host input devices,
 no network, XTEST disabled and both host listeners disabled. The
 [test owner](../crates/sophia-session/tests/support/operator_desktop.rs)
@@ -287,7 +322,7 @@ interrupts the attempt or grant. After interruption the owner clears the
 notice and retries a deferred repaint. The native display uses the current
 runtime, scene and scanout. A separate display is eligible only for a
 disposable seat with native scanout disabled and no input seat or devices.
-Only the test host supplies one. The installed launcher supplies no host.
+Only the test host supplies one. The personal desktop launcher supplies no host.
 
 The [authenticated seat](../crates/sophia-session/src/operator/admission.rs)
 retains the verified statement. The owner gets the review with
@@ -394,7 +429,7 @@ The gesture only enters through native input. No 9P or XTEST operation
 can supply it. Trust the host kernel and its device and sysfs mounts.
 Matching a node cannot establish that the keyboard is exclusively held,
 that it is protected against event injection or who pressed the key.
-The installed launcher has no trusted selector and issues no grants.
+The personal desktop launcher has no trusted selector and issues no grants.
 The disposable desktop test exercises the console without local input.
 
 ### Local owner console
@@ -708,7 +743,7 @@ holds. Revocation cannot undo a commit or recall data already delivered.
 ### Policy checkpoints
 
 The default seat starts empty. The private trial provides
-`CheckpointCustodian` for the trusted launcher. The installed launcher
+`CheckpointCustodian` for the trusted launcher. The personal desktop launcher
 does not yet use it. Perform all storage operations outside the live
 owner loop. Stop and removal end access immediately without disk I/O.
 
