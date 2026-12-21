@@ -380,8 +380,19 @@ an observation grant or another role fails this check. The command and
 inspection workers check the registration, supervisor custody and peer
 lifetime before operations. Only a confined agent can enroll through
 this path. Two current agents cannot share one launch policy tuple.
-This restriction alone cannot establish signer isolation. The test
-signer is supplied separately.
+This restriction alone cannot establish signer isolation.
+
+The [protected agent test](../crates/sophia-session/tests/support/operator_signer.rs)
+runs the same executable in two Bubblewrap domains. Each generates an
+ephemeral key, reconstructs its fixed scope and signs only enrollment
+and admission. Session checks the private rendezvous peer against the
+supervised process and binds approval to that launch. The fixture
+passes the granted command descriptor on the separate local rendezvous.
+The 9P stream itself carries only 9P. Each child verifies its command
+catalog and checks refusal after removal while its launch is still live.
+This is a test of ephemeral custody. Provisioning persistent agent keys,
+checking them independently at enrollment and protecting the signer
+from an untrusted application remain separate requirements.
 
 ### Remote relay
 

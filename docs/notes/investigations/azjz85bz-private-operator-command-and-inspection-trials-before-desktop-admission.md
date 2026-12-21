@@ -49,12 +49,41 @@ handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
 exit reporting. The [compositor trial](#presentation-and-restart-on-crunch-2026-12-20)
 now requires completion on every output. Next, qualify trusted local decisions
-and takeover during output changes. Keep signing isolated per agent. The SSH proof test used an external
+and takeover during output changes. The [separate signers](#separate-signers-on-crunch-2026-12-20)
+are ephemeral. The SSH proof test used an external
 client and a restricted test relay over a socket pair. A production relay
 must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Separate signers on crunch, 2026-12-20
+
+The [signer trial](../../../crates/sophia-session/tests/support/operator_signer.rs)
+extends `f56a17c95`. Evidence is under
+`~/.local/state/t331/t364-display-euQA8u8L/`. See `signer.sha256`.
+Two concurrent protected launches ran the same test binary. Each
+generated a different key inside its own domain. The harness checked
+the UID and PID on each private rendezvous against supervisor evidence.
+The signers reconstructed their own fixed command scope and used
+the registered launch generation. A request for either enrollment
+over the sibling launch failed before a challenge.
+
+In `signer.log` the parent consumed the grant. In `signer-handoff.log`
+each child received its own command stream and read the exact catalog.
+The final `signer-check.log` requires the child's next read to fail after
+removal and **before** revoking the launch. Both child processes exited
+successfully. All fourteen automatic admission tests and strict Session
+Clippy passed with devices hidden and only loopback networking.
+`signer-workspace.log` records a separate device-hidden `cargo xtask check`
+pass, including all six archived scanout checks. Neither device pixel
+check ran. The link and context checks passed in `signer-docs.log`.
+
+The harness preauthorizes a fixed test workload and uses the simulated
+presentation fixture. The keys die with each process. This test does
+not exercise persistent key custody, independent enrollment verification,
+human approval, application input or installed Session configuration.
+The restart case below still uses the in-process test signers.
 
 ## Approval continuity on crunch, 2026-12-20
 

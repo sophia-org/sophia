@@ -6,6 +6,8 @@ mod presentation;
 pub(super) use presentation::TrialDisplay;
 #[path = "operator_restart.rs"]
 mod restart;
+#[path = "operator_signer.rs"]
+mod signer;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
 use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};
@@ -398,19 +400,17 @@ fn replacement_retires_old_key_and_expired_credential_cannot_enroll() {
     );
 }
 
-fn protected_sleeper(
+fn protected_process(
     f: &mut Fixture,
     principal: u64,
+    spec: sophia_runtime::ProcessLaunchSpec,
 ) -> (
     crate::launch_authentication::Registration,
     sophia_runtime::ProcessSupervisor,
     crate::launch_authentication::WorkerAuthority,
 ) {
     use crate::launch_authentication::{LaunchPolicy, Phase};
-    use sophia_runtime::{
-        ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
-        SupervisedProcessKind,
-    };
+    use sophia_runtime::{ProcessSupervisor, ProtectionDomainRole, SupervisedProcessKind};
     let role = ProtectionDomainRole::NamespaceClient;
     let r = f
         .coordinator
@@ -429,12 +429,7 @@ fn protected_sleeper(
         assert!(Instant::now() < deadline);
         f.tick();
     }
-    let mut child = ProcessSupervisor::new(
-        SupervisedProcessKind::NamespaceClient,
-        ProcessLaunchSpec::new("/usr/bin/sleep")
-            .arg("20")
-            .protection_domain(ProtectionDomainSpec::bubblewrap([role]).unwrap()),
-    );
+    let mut child = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
     child
         .start_with_launch_channel(f.coordinator.take_channel(r, Instant::now()).unwrap())
         .unwrap();
@@ -455,10 +450,18 @@ fn protected_sleeper(
 
 #[test]
 fn protected_registration_ends_access_before_child_exit() {
+    use sophia_runtime::{ProcessLaunchSpec, ProtectionDomainRole, ProtectionDomainSpec};
     let (mut f, mut seat, lock, c) = fixture();
     let a = Signer::new(1);
-    let (r, mut child, worker) = protected_sleeper(&mut f, 77);
-    let (other, mut sibling, unrelated) = protected_sleeper(&mut f, 78);
+    let sleeper = || {
+        ProcessLaunchSpec::new("/usr/bin/sleep")
+            .arg("20")
+            .protection_domain(
+                ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
+            )
+    };
+    let (r, mut child, worker) = protected_process(&mut f, 77, sleeper());
+    let (other, mut sibling, unrelated) = protected_process(&mut f, 78, sleeper());
     let deadline = Instant::now() + Duration::from_secs(8);
     let (_second, other_seat, _, _) = fixture();
     assert!(other_seat.protected_peer(worker.clone()).is_err());
