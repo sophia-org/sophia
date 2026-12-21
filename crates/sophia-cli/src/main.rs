@@ -1,3 +1,5 @@
+#[cfg(feature = "native-session-base")]
+mod assistant_session;
 mod commands;
 mod frame_history;
 #[cfg(target_os = "linux")]
@@ -27,6 +29,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    #[cfg(feature = "native-session-base")]
+    if args.first().is_some_and(|arg| arg == "_assistant-session") {
+        return assistant_session::run(&args[1..])
+            .map_err(|_| "protected Assistant Session failed".into());
+    }
     use sophia_session::diagnostics::FrameHistory;
     #[cfg(feature = "native-session-base")]
     if args == ["_frame-witness"] {

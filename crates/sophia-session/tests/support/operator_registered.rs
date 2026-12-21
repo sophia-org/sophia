@@ -246,8 +246,14 @@ fn registered_session() {
     let resumed = handoff.resumed();
     let mut f = Fixture::new();
     let wake = sophia_wake::Wake::new().unwrap();
-    let (mut seat, mut agent) =
-        RegisteredAgent::connect(handoff, &mut f.coordinator, 2, wake.notifier()).unwrap();
+    let (mut seat, mut agent) = RegisteredAgent::connect(
+        handoff,
+        &mut f.coordinator,
+        2,
+        wake.notifier(),
+        std::path::Path::new("/usr/bin/bwrap"),
+    )
+    .unwrap();
     owner::review::pin_handoff(&mut seat);
     assert!(!std::path::Path::new("/tmp/assistant").exists());
     let mut display = TrialDisplay::new();

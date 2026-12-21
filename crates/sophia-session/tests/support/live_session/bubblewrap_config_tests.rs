@@ -187,6 +187,7 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
     assert_eq!(
         constructions,
         [
+            ("live_session/assistant.rs".to_owned(), true),
             ("live_session/lock_provider.rs".to_owned(), true),
             ("live_session/metadata_broker.rs".to_owned(), true),
             (
@@ -206,10 +207,10 @@ fn every_session_protection_domain_names_the_session_bubblewrap() {
         ]
     );
     // And each owner is handed the session's choice, not the default: the
-    // metadata broker and the legacy shell (run.rs), the shell components, the
+    // metadata broker, legacy shell and operator (run.rs), the shell components, the
     // lock provider, the WM and the output authority.
     for (file, forwards) in [
-        ("live_session/run.rs", 2),
+        ("live_session/run.rs", 3),
         ("live_session/component_lifecycle.rs", 1),
         ("live_session/lock_provider.rs", 1),
         ("live_session/wm/public_policy.rs", 1),

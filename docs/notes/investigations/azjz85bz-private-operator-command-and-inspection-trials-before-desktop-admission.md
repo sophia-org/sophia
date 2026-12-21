@@ -125,7 +125,7 @@ nor physical privacy follows from these results.
 
 ## Registered Assistant startup on crunch, 2026-12-21
 
-The [private Session executable](../../../crates/sophia-session/src/bin/assistant_session.rs)
+The [private Session entry](../../../crates/sophia-cli/src/assistant_session.rs)
 accepts the [launcher handoff](../../sophia-operator-security.md#registered-assistant-startup)
 under the login account. It has no public listener. The
 [native host](../../../crates/sophia-session/src/live_session/assistant.rs)
@@ -161,9 +161,7 @@ verified the fresh signatures. Changing the lease or returning to
 standing produced no proof. `host-check.log` records 50 admission tests
 passed, 24 ignored, two separately run SSH tests, formatting, strict
 Clippy, layout and the native Session library check. The personal entry
-refused a headless configuration. The separate executable built and
-refused null input, a closed pair and an unprivileged stream in
-`private-entry-final.log`.
+refused a headless configuration.
 
 The installed trials used C SDK `b225327835fb280b12e2201f37c8492702e2434f`
 and Rust SDK `2e5655c90aca064a255d47b502c7823a157a0f46`. Both peer
@@ -177,6 +175,19 @@ flagged none of 250 records. See `host-summary.log`. The final source
 comparison reported a changed Cargo manifest. All 97 recorded files
 matched after accounting for the added private Session binary declaration.
 The installed trial did not use that executable.
+
+The workspace run in `host-workspace.log` stopped on one Session
+failure. The Assistant had used the default Bubblewrap. Session now
+forwards the configured executable to both hosts. The original separate
+Session binary also lacked the metadata broker and GPU observer that
+Session starts through its own executable. The protected entry moved
+into the native CLI so the same binary can serve both roles.
+After the correction all four Bubblewrap configuration tests passed.
+The registered process test passed again. The CLI refused null input,
+a closed pair and an unprivileged stream. Both helper commands reached
+their own missing-input checks on that same binary. See
+`entry-correction.log` and `entry-helpers.log`. The workspace suite
+and installed trials were not repeated after this correction.
 
 The next integration point is the privileged login parent. It must
 select the account, independent protected directories, registration,

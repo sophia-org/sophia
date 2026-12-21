@@ -1327,10 +1327,11 @@ processes and never reattach a replacement to the same Session.
 
 #### Registered Assistant startup
 
-The [private executable](../crates/sophia-session/src/bin/assistant_session.rs)
-`sophia-assistant-session` is a child of the protected launcher.
-Build it with `native-session`. Never install it setuid. The custodian
-creates the handoff pair as root before starting the child under the
+The protected launcher starts [a private child](../crates/sophia-cli/src/assistant_session.rs)
+with `sophia _assistant-session` followed by the Session arguments.
+Use the native CLI from the protected release so its metadata broker
+and GPU observer can start from the same executable. Never install it
+setuid. The custodian creates the handoff pair as root before starting the child under the
 login account. It sets the account environment, arguments, policies
 and mounts independently of the user. The child refuses UID 0, mismatched
 real and effective IDs and any standard input other than an unnamed
@@ -1374,7 +1375,7 @@ assigns it number 2. Require equality with the protected registration
 on every start. The number alone conveys no rights.
 
 Session starts the program as a supervised namespace client in its
-own Bubblewrap domain. The requester connects to
+own domain with Session's configured Bubblewrap. The requester connects to
 `/run/sophia-assistant/owner` over a private Unix stream. Session
 checks the peer UID and supervised PID and removes the rendezvous.
 The requester receives neither the signing key nor a control socket.

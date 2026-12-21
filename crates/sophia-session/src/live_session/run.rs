@@ -191,7 +191,10 @@ fn run_session(
             Some(id) => id,
             None => private_namespace()?,
         };
-        scripting.operator = Some(host.connect(&mut authenticated_launches, namespace, &namespace_registry, owner_wake.notifier())?);
+        scripting.operator = Some(host.connect(
+            &mut authenticated_launches, namespace, &namespace_registry,
+            owner_wake.notifier(), &config.bubblewrap,
+        )?);
         scripting.operator_host = Some(host);
     }
     let mut output_authority_capabilities = None;

@@ -160,8 +160,10 @@ impl OperatorHost for Trial {
         namespace: sophia_protocol::NamespaceId,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
+        bubblewrap: &std::path::Path,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
-        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?;
+        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
+            .bubblewrap_path(bubblewrap);
         for peer in [
             "command-peer",
             "observe-peer",

@@ -1,9 +1,9 @@
 //! Private child of the protected login launcher. Never install setuid.
 use rustix::{io::FdFlags, net::sockopt, process};
 use sophia_session::{operator::SessionHandoff, run_assistant_session};
-use std::{io, os::fd::AsFd, os::unix::net::UnixStream, process::ExitCode};
+use std::{io, os::fd::AsFd, os::unix::net::UnixStream};
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+pub(super) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // The custodian creates the pair before dropping to the login account.
     let user = process::getuid();
     if user.is_root() || user != process::geteuid() || process::getgid() != process::getegid() {
@@ -20,22 +20,5 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected the protected launcher on standard input".into());
     }
     let handoff = SessionHandoff::receive(channel)?;
-    let args = std::env::args_os()
-        .skip(1)
-        .map(|arg| {
-            arg.into_string()
-                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    run_assistant_session(&args, handoff)
-}
-
-fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => {
-            eprintln!("sophia-assistant-session: startup or session failed");
-            ExitCode::FAILURE
-        }
-    }
+    run_assistant_session(args, handoff)
 }
