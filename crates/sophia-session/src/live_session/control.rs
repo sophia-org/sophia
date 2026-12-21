@@ -24,7 +24,8 @@ trait OperatorHost {
     fn validate(&self, config: &PersistentXtermSessionConfig) -> Result<(), Box<dyn std::error::Error>>;
     fn connect(
         &mut self,
-        launches: &crate::launch_authentication::LaunchCoordinator,
+        launches: &mut crate::launch_authentication::LaunchCoordinator,
+        namespace: sophia_protocol::NamespaceId,
         wake: sophia_wake::Notifier,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
     fn service(

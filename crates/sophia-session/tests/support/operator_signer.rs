@@ -18,13 +18,13 @@ use std::os::unix::net::{UnixListener, UnixStream};
 
 const WAIT: Duration = Duration::from_secs(10);
 
-fn bounded(stream: UnixStream) -> UnixStream {
+pub(in crate::live_session) fn bounded(stream: UnixStream) -> UnixStream {
     stream.set_read_timeout(Some(WAIT)).unwrap();
     stream.set_write_timeout(Some(WAIT)).unwrap();
     stream
 }
 
-fn read<const N: usize>(wire: &mut UnixStream) -> [u8; N] {
+pub(in crate::live_session) fn read<const N: usize>(wire: &mut UnixStream) -> [u8; N] {
     let mut bytes = [0; N];
     wire.read_exact(&mut bytes).unwrap();
     bytes
@@ -158,14 +158,14 @@ fn signing_child() {
         wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
         wire.write_all(proof.as_bytes()).unwrap();
     }
-    let mut client = receive_commands(&wire);
+    let mut client = AdminClient::over(receive_stream(&wire, b'C')).unwrap();
     assert_eq!(client.commands().unwrap(), policy.commands);
     wire.write_all(b"R").unwrap();
     assert_eq!(read::<1>(&mut wire), [1]);
     assert!(client.commands().is_err());
 }
 
-fn receive_commands(wire: &UnixStream) -> AdminClient {
+pub(in crate::live_session) fn receive_stream(wire: &UnixStream, expected: u8) -> UnixStream {
     let deadline = Instant::now() + WAIT;
     let mut tag = [0];
     let mut reply = loop {
@@ -178,9 +178,69 @@ fn receive_commands(wire: &UnixStream) -> AdminClient {
             Err(e) => panic!("fixture handoff: {e}"),
         }
     };
-    assert_eq!((tag, reply.bytes, reply.count), (*b"C", 1, 1));
-    let stream = UnixStream::from(reply.descriptors[0].take().unwrap());
-    AdminClient::over(stream).unwrap()
+    assert_eq!((tag, reply.bytes, reply.count), ([expected], 1, 1));
+    UnixStream::from(reply.descriptors[0].take().unwrap())
+}
+
+pub(in crate::live_session) fn launch(
+    launches: &mut crate::launch_authentication::LaunchCoordinator,
+    policy: LaunchPolicy,
+    domain: ProtectionDomainSpec,
+    spec: ProcessLaunchSpec,
+) -> (Registration, ProcessSupervisor, WorkerAuthority, UnixStream) {
+    let dir = Scratch::new();
+    let listener = UnixListener::bind(dir.0.join("owner")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let domain = domain
+        .path(ProtectionPath::read_only_at(&dir.0, "/run/fixture"))
+        .unwrap();
+    let spec = spec.stdin_null().protection_domain(domain);
+    let (registration, mut supervisor, worker) = protected_process(launches, policy, spec);
+    let deadline = Instant::now() + WAIT;
+    let wire = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break bounded(stream),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline && supervisor.poll().unwrap().is_none());
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("fixture rendezvous: {e}"),
+        }
+    };
+    let peer = rustix::net::sockopt::socket_peercred(&wire).unwrap();
+    assert_eq!(peer.uid, rustix::process::geteuid());
+    assert_eq!(
+        peer.pid.as_raw_pid() as u32,
+        supervisor.protection_evidence().unwrap().peer_pid
+    );
+    (registration, supervisor, worker, wire)
+}
+
+pub(in crate::live_session) fn send_stream(wire: &UnixStream, tag: u8, stream: UnixStream) {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    let rights = [stream.as_fd()];
+    assert!(control.push(SendAncillaryMessage::ScmRights(&rights)));
+    assert_eq!(
+        sendmsg(
+            wire,
+            &[std::io::IoSlice::new(&[tag])],
+            &mut control,
+            SendFlags::NOSIGNAL
+        )
+        .unwrap(),
+        1
+    );
+}
+
+pub(in crate::live_session) fn wait_success(mut supervisor: ProcessSupervisor) {
+    let deadline = Instant::now() + WAIT;
+    while supervisor.poll().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(supervisor.exit_status().unwrap().success());
 }
 
 struct Agent {
@@ -193,9 +253,6 @@ struct Agent {
 
 impl Agent {
     fn spawn(fixture: &mut Fixture, id: u64, keys: &Scratch, resumed: bool) -> Self {
-        let dir = Scratch::new();
-        let listener = UnixListener::bind(dir.0.join("owner")).unwrap();
-        listener.set_nonblocking(true).unwrap();
         let dest = format!("/run/keys/{id}");
         let mount = if resumed {
             ProtectionPath::read_only_at(&keys.0, dest)
@@ -205,8 +262,6 @@ impl Agent {
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
             .unwrap()
             .path(mount)
-            .unwrap()
-            .path(ProtectionPath::read_only_at(&dir.0, "/run/fixture"))
             .unwrap();
         let module = module_path!().split_once("::").unwrap().1;
         let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
@@ -215,27 +270,9 @@ impl Agent {
             .arg("--ignored")
             .arg("--nocapture")
             .env("TEST_AGENT", id.to_string())
-            .env("TEST_PHASE", if resumed { "resume" } else { "initial" })
-            .stdin_null()
-            .protection_domain(domain);
-        let (registration, mut supervisor, worker) = protected_process(fixture, id, spec);
-        let deadline = Instant::now() + WAIT;
-        let mut wire = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break bounded(stream),
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline && supervisor.poll().unwrap().is_none());
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(e) => panic!("fixture rendezvous: {e}"),
-            }
-        };
-        let peer = rustix::net::sockopt::socket_peercred(&wire).unwrap();
-        assert_eq!(peer.uid, rustix::process::geteuid());
-        assert_eq!(
-            peer.pid.as_raw_pid() as u32,
-            supervisor.protection_evidence().unwrap().peer_pid
-        );
+            .env("TEST_PHASE", if resumed { "resume" } else { "initial" });
+        let (registration, supervisor, worker, mut wire) =
+            launch(&mut fixture.coordinator, fixture_policy(id), domain, spec);
         let policy = policy(id, read(&mut wire), u64::from_le_bytes(read(&mut wire)));
         Self {
             registration,
@@ -276,10 +313,7 @@ impl Agent {
             .unwrap();
         wire.write_all(&s.attempt.to_le_bytes()).unwrap();
         wire.write_all(&ch.nonce).unwrap();
-        let len = u32::from_le_bytes(read(wire)) as usize;
-        assert!((1..=MAX_PROOF_BYTES).contains(&len));
-        let mut armor = vec![0; len];
-        wire.read_exact(&mut armor).unwrap();
+        let armor = read_proof(wire);
         seat.submit_proof(s.attempt, &armor).unwrap();
         assert!(
             matches!(progress(seat, lock, catalog).unwrap(), Progress::Verified(proved) if proved == s)
@@ -288,22 +322,7 @@ impl Agent {
     }
 
     fn handoff(&mut self, stream: UnixStream) {
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
-        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        let rights = [stream.as_fd()];
-        assert!(control.push(SendAncillaryMessage::ScmRights(&rights)));
-        assert_eq!(
-            sendmsg(
-                &self.wire,
-                &[std::io::IoSlice::new(b"C")],
-                &mut control,
-                SendFlags::NOSIGNAL
-            )
-            .unwrap(),
-            1
-        );
-        drop(stream);
+        send_stream(&self.wire, b'C', stream);
         assert_eq!(read::<1>(&mut self.wire), *b"R");
     }
 
@@ -351,12 +370,7 @@ impl Agent {
 
     fn finish(mut self) {
         self.wire.write_all(&[1]).unwrap();
-        let deadline = Instant::now() + WAIT;
-        while self.supervisor.poll().unwrap().is_none() {
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        assert!(self.supervisor.exit_status().unwrap().success());
+        wait_success(self.supervisor);
     }
 }
 
@@ -465,4 +479,12 @@ fn restart_owner() {
     assert!(old.attempt < new.attempt);
     assert_eq!(old.credential, new.credential);
     owner.commit(seat.close_checkpoint().unwrap()).unwrap();
+}
+
+pub(in crate::live_session) fn read_proof(wire: &mut UnixStream) -> Vec<u8> {
+    let len = u32::from_le_bytes(read(wire)) as usize;
+    assert!((1..=MAX_PROOF_BYTES).contains(&len));
+    let mut armor = vec![0; len];
+    wire.read_exact(&mut armor).unwrap();
+    armor
 }

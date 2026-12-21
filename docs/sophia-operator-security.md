@@ -33,10 +33,15 @@ with bubblewrap and nested user namespaces. The launcher creates a
 six-second Session with private filesystems, no host input devices,
 no network, XTEST disabled and both host listeners disabled. The
 [test owner](../crates/sophia-session/tests/support/operator_desktop.rs)
-supplies a disposable identity and relay observations. Factotum verifies
-both signatures. The agent runs in another sandbox with
-only command and inspection streams and a private stop handshake. It has
-no X connection. It checks the exact catalog, invokes each command once,
+starts a supervised agent in its own confined namespace with no X
+connection. Session checks the private socket peer against the supervised
+process and binds both requests to its live Factotum registration.
+The agent reconstructs the expected statements from its launch arguments
+and the fresh Session and catalog facts. It signs inside its sandbox
+using a public test fixture seed. Factotum verifies both signatures.
+After approval Session passes the two 9P streams on that private socket,
+which also carries the stop handshake. The agent checks the exact catalog,
+invokes each command once,
 waits for the matching focus change and checks both streams after stop.
 An uncertain command ends the test. Never retry it in the same desktop.
 
@@ -76,7 +81,8 @@ test requires the same scope, generations and key expiry, a new receipt
 for each stage and attempt 3 after enrollment and the first admission.
 The temporary policy and receipt disappear when the launcher exits.
 
-The launcher checks the fixture's pinned SSH fingerprint, expiry, exact command set,
+The launcher checks the fixture's pinned SSH fingerprint, launch principal,
+namespace, audience, expiry, exact command set,
 catalog and inspection generations and ten-second lease. It checks the
 same scope again before acknowledging the activity indicator. The
 [private console](#local-owner-console) carries a fresh receipt and a
@@ -105,8 +111,11 @@ command. It bounds the workload at four seconds, then checks Session
 health and cleanup. Use only synthetic data. The supplied workload and
 WM are part of the test apparatus and must be trusted for their evidence.
 
-This exercises the test build only. The fixture key and channel observations
-carry no authority outside this trial. The console can run redirected.
+This exercises the test build only. The fixture key carries no authority
+outside this trial. Never enroll it on a personal seat. The launcher
+assumes a fixed namespace allocation for this workload. A change in the
+order of role startup can therefore cause refusal. The console can run
+redirected.
 Its acknowledgments cannot prove physical visibility or human consent.
 The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#owner-display-and-stop-on-crunch-2026-12-20)
 records the checks and the remaining admission work.

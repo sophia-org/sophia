@@ -27,7 +27,7 @@ class OwnerDisplay(unittest.TestCase):
                 frame = dict(stage=stage, lease=10000 if i else 0, receipt=[i] * 16,
                              key=TRIAL_KEY, commands=["focus"], expires=expires,
                              catalog=1, inspection=2, epoch=0, credential=1,
-                             principal={"agent": 42}, source={"ssh_host_sha256": [3] * 32},
+                             principal={"agent": 42}, source={"principal": 42, "namespace": 3, "audience": 42},
                              desktop="Disposable", profile="Isolated", consent="AskEveryTime",
                              session=8, attempt=3 if restart else (2 if i else 1))
                 if i == (1 if restart else 2) and changes:
@@ -65,7 +65,10 @@ class OwnerDisplay(unittest.TestCase):
                        dict(inspection=3), dict(catalog=4), dict(stage="admit"),
                        dict(expires=1), dict(lease=20000), dict(receipt=16),
                        dict(receipt=[1] * 16), dict(principal={"device": 42}),
-                       dict(source={"ssh_host_sha256": [4] * 32}), dict(session=9),
+                       dict(source={"ssh_host_sha256": [3] * 32}), dict(session=9),
+                       dict(source={"principal": 42, "namespace": 2, "audience": 42}),
+                       dict(source={"principal": 42, "namespace": 3, "audience": 3}),
+                       dict(source={"principal": 43, "namespace": 3, "audience": 42}),
                        dict(profile="Operator"), dict(desktop="Personal"),
                        dict(consent="AlwaysAllowWhileUnlocked"), dict(capture=True),
                        dict(epoch=1), dict(credential=True), dict(attempt=1)):

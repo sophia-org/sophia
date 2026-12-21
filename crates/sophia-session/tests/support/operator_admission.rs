@@ -9,9 +9,10 @@ pub(super) use presentation::TrialDisplay;
 #[path = "operator_restart.rs"]
 mod restart;
 #[path = "operator_signer.rs"]
-mod signer;
+pub(super) mod signer;
 #[path = "operator_ssh.rs"]
 mod ssh;
+use crate::launch_authentication::LaunchPolicy;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
 use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};
@@ -49,7 +50,7 @@ impl Signer {
         Principal::ConfinedAgent(NonZeroU64::new(u64::from(self.seed)).unwrap())
     }
 
-    fn key(&self) -> Ed25519Keypair {
+    pub(super) fn key(&self) -> Ed25519Keypair {
         Ed25519Keypair::from_seed(&[self.seed; 32])
     }
 
@@ -65,12 +66,6 @@ impl Signer {
 
     pub(super) fn peer(&self) -> Peer {
         self.relay_on([3; 32])
-    }
-
-    pub(super) fn after_restart(seed: u8, previous_connections: u64) -> Self {
-        let signer = Self::new(seed);
-        signer.connection.set(previous_connections);
-        signer
     }
 
     fn relay_on(&self, host: [u8; 32]) -> Peer {
@@ -415,49 +410,43 @@ fn replacement_retires_old_key_and_expired_credential_cannot_enroll() {
     );
 }
 
+fn fixture_policy(principal: u64) -> LaunchPolicy {
+    LaunchPolicy {
+        principal,
+        namespace: 2,
+        audience: 2,
+        role: sophia_runtime::ProtectionDomainRole::NamespaceClient,
+    }
+}
+
 fn protected_process(
-    f: &mut Fixture,
-    principal: u64,
+    launches: &mut crate::launch_authentication::LaunchCoordinator,
+    policy: LaunchPolicy,
     spec: sophia_runtime::ProcessLaunchSpec,
 ) -> (
     crate::launch_authentication::Registration,
     sophia_runtime::ProcessSupervisor,
     crate::launch_authentication::WorkerAuthority,
 ) {
-    use crate::launch_authentication::{LaunchPolicy, Phase};
-    use sophia_runtime::{ProcessSupervisor, ProtectionDomainRole, SupervisedProcessKind};
-    let role = ProtectionDomainRole::NamespaceClient;
-    let r = f
-        .coordinator
-        .reserve(
-            LaunchPolicy {
-                principal,
-                namespace: 2,
-                audience: 2,
-                role,
-            },
-            Instant::now(),
-        )
-        .unwrap();
+    use crate::launch_authentication::Phase;
+    use sophia_runtime::{ProcessSupervisor, SupervisedProcessKind};
+    let r = launches.reserve(policy, Instant::now()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
-    while f.coordinator.phase(r) != Some(Phase::Ready) {
+    while launches.phase(r) != Some(Phase::Ready) {
         assert!(Instant::now() < deadline);
-        f.tick();
+        launches.poll(Instant::now()).unwrap();
+        std::thread::sleep(Duration::from_millis(1));
     }
     let mut child = ProcessSupervisor::new(SupervisedProcessKind::NamespaceClient, spec);
     child
-        .start_with_launch_channel(f.coordinator.take_channel(r, Instant::now()).unwrap())
+        .start_with_launch_channel(launches.take_channel(r, Instant::now()).unwrap())
         .unwrap();
-    while !f
-        .coordinator
-        .activate(r, &mut child, Instant::now())
-        .unwrap()
-    {
+    while !launches.activate(r, &mut child, Instant::now()).unwrap() {
         assert!(Instant::now() < deadline);
-        f.tick();
+        launches.poll(Instant::now()).unwrap();
+        std::thread::sleep(Duration::from_millis(1));
     }
-    let worker = f
-        .coordinator
+    let worker = launches
         .worker_authority(r, &mut child, Instant::now())
         .unwrap();
     (r, child, worker)
@@ -475,8 +464,10 @@ fn protected_registration_ends_access_before_child_exit() {
                 ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
             )
     };
-    let (r, mut child, worker) = protected_process(&mut f, 77, sleeper());
-    let (other, mut sibling, unrelated) = protected_process(&mut f, 78, sleeper());
+    let (r, mut child, worker) =
+        protected_process(&mut f.coordinator, fixture_policy(77), sleeper());
+    let (other, mut sibling, unrelated) =
+        protected_process(&mut f.coordinator, fixture_policy(78), sleeper());
     let deadline = Instant::now() + Duration::from_secs(8);
     let (_second, other_seat, _, _) = fixture();
     assert!(other_seat.protected_peer(worker.clone()).is_err());

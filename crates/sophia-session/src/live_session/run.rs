@@ -184,7 +184,10 @@ fn run_session(
             wake: &owner_wake, registration: None,
         })?;
     if let Some(mut host) = operator_host {
-        scripting.operator = Some(host.connect(&authenticated_launches, owner_wake.notifier())?);
+        let namespace = namespace_registry.lock()
+            .map_err(|_| "Sophia namespace registry lock was poisoned")?
+            .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id;
+        scripting.operator = Some(host.connect(&mut authenticated_launches, namespace, owner_wake.notifier())?);
         scripting.operator_host = Some(host);
     }
     let mut output_authority_capabilities = None;

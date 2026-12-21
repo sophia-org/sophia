@@ -27,8 +27,9 @@ The [disposable desktop check](../../sophia-operator-security.md#disposable-desk
 drives a real external WM and observes focus in X11. Both
 [SDK peers](#sdk-snapshot-pairs-on-crunch-2026-12-20) can now run a
 single advertised focus action and read both inspection snapshots
-there. The launcher checks
-the fixed test identity and scope. Session now accepts explicit decisions
+there. A [supervised agent](#supervised-desktop-agent-on-crunch-2026-12-20)
+signs inside its own sandbox. The launcher checks the fixed test identity,
+launch source and scope. Session accepts explicit decisions
 on the [bound owner console](#owner-console-on-crunch-2026-12-20) and
 checks the [presenter process](#presenter-lifetime-on-crunch-2026-12-20).
 Use it for bounded navigation regressions. Keep the application witness separate from
@@ -62,6 +63,42 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Supervised desktop agent on crunch, 2026-12-20
+
+After `f435919a0`, the [disposable desktop](../../../crates/sophia-session/tests/support/operator_desktop.rs)
+uses the same [launch checks](../../../crates/sophia-session/tests/support/operator_signer.rs)
+as the two-agent restart test. Session allocates a confined namespace
+with no capabilities. Its launch coordinator registers the agent with
+the same Factotum that serves the WM. The accepted socket must match
+the supervised process. Enrollment and admission both depend on its
+current registration. The child reconstructs the policy and signs with
+the disposable test key. The parent sends fresh seat, Session, launch,
+catalog and inspection facts and the nonce. It hands off the command and
+inspection sockets only after approval and presentation.
+
+The [console check](../../../tools/tests/operator_desktop_test.py)
+refused a substituted launch principal, namespace or audience and the
+old SSH fixture source. Changing just the signing child's expected
+namespace from 3 to 2 caused admission to fail before review or a grant.
+The change was reverted before the successful runs.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`keyboard-workspace.log` records the passing device-hidden workspace
+gate at `f435919a0`. See `launch-refusal.log` for the wrong namespace,
+`launch.sha256` for the final sources and `launch-final.log` for the
+client and Session checks. The first shared launch helper forced audience
+42 on a registration test that requires 2. The revised helper accepts
+each fixture's launch policy. All 25 admission tests passed, with 10
+ignored entry points. Session Clippy and the source layout check passed.
+Both SDK observation peers saw the focus
+change before and after replacement. The independent X11 witness saw
+A, B, A in each Session. Stop closed both streams before the agent exited.
+
+The seed is public. This trial demonstrates process custody and proof
+binding with a known fixture. Only the separate signer test exercises
+private random keys. Neither trial qualifies installed credential storage,
+SSH delivery, human approval or physical takeover.
 
 ## Local review on crunch, 2026-12-20
 

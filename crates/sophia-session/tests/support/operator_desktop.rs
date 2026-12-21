@@ -1,20 +1,49 @@
-//! Manual conformance host for a bounded disposable Session. Only a test
-//! launcher can supply the signer and relay observations. No public endpoint.
-use super::operator_admission::{Signer, TrialDisplay};
+//! Disposable Session with a supervised signing agent and no public endpoint.
+use super::operator_admission::{
+    Signer, TrialDisplay,
+    signer::{bounded, launch, read, read_proof, receive_stream, send_stream, wait_success},
+};
 use super::*;
+use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
 use crate::operator::*;
 use crate::session_lock::SessionLockState;
 use sophia_9p_client::client::{Client, ClientLimits};
 use sophia_factotum::operator::Purpose;
 use sophia_protocol::{ControlCatalog, ControlOutcome, ControlOwner, inspection::*};
-use sophia_runtime::{AdminClient, OperatorProfile};
+use sophia_runtime::{
+    AdminClient, OperatorProfile, ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole,
+    ProtectionDomainSpec, ProtectionPath,
+};
 use std::io::{Read, Write};
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::num::NonZeroU64;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
+
+fn request() -> Request {
+    Request::Admit {
+        principal: PRINCIPAL,
+        lease_ms: 10_000,
+    }
+}
+
+fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
+    Policy {
+        principal: PRINCIPAL,
+        key,
+        expires_unix: std::env::var("TRIAL_EXPIRES").unwrap().parse().unwrap(),
+        profile: OperatorProfile::Isolated,
+        consent: AssistantConsent::AskEveryTime,
+        commands,
+        inspection: Some(NonZeroU64::new(inspection).unwrap()),
+    }
+}
+
 enum Event {
+    Launched(Box<ProcessSupervisor>, UnixStream, u64),
     Challenge(Box<Challenge>),
     Granted(OperatorStreams),
     Stopped,
@@ -38,7 +67,7 @@ struct Trial {
     resumed: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
-    signer: Signer,
+    agent: Option<(WorkerAuthority, [u8; 32])>,
     scope: Vec<String>,
     events: SyncSender<Event>,
     replies: Receiver<Reply>,
@@ -79,9 +108,40 @@ impl OperatorHost for Trial {
 
     fn connect(
         &mut self,
-        launches: &crate::launch_authentication::LaunchCoordinator,
+        launches: &mut LaunchCoordinator,
+        namespace: sophia_protocol::NamespaceId,
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
+        let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?;
+        for peer in ["command-peer", "observe-peer"] {
+            let path = format!("/build/{peer}");
+            if std::path::Path::new(&path).is_file() {
+                domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
+            }
+        }
+        let spec = ProcessLaunchSpec::new(std::env::current_exe()?)
+            .arg("--ignored")
+            .arg("--exact")
+            .arg("live_session::tests::operator_desktop::agent")
+            .arg("--nocapture")
+            .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
+            .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
+            .env("RESUMED", self.resumed.to_string());
+        let policy = LaunchPolicy {
+            principal: 42,
+            namespace: namespace.raw(),
+            audience: 42,
+            role: ProtectionDomainRole::NamespaceClient,
+        };
+        let (registration, supervisor, worker, mut wire) = launch(launches, policy, domain, spec);
+        self.agent = Some((worker, read(&mut wire)));
+        self.events
+            .try_send(Event::Launched(
+                Box::new(supervisor),
+                wire,
+                registration.launch_generation(),
+            ))
+            .unwrap();
         self.wake = Some(wake);
         Ok(self
             .handoff
@@ -133,6 +193,7 @@ impl OperatorHost for Trial {
         else {
             return;
         };
+        let (worker, key) = self.agent.as_ref().unwrap();
         if self.phase == Phase::Waiting {
             let mut permitted = catalog.clone();
             permitted
@@ -144,16 +205,17 @@ impl OperatorHost for Trial {
                 "unavailable or ineligible action in requested scope"
             );
             let request = if self.resumed {
-                self.signer.request()
+                request()
             } else {
-                let mut policy = self.signer.policy(permitted);
-                policy.profile = OperatorProfile::Isolated;
-                policy.consent = AssistantConsent::AskEveryTime;
-                policy.inspection = std::num::NonZeroU64::new(source.generation());
-                Request::Enroll(policy)
+                Request::Enroll(policy(*key, permitted, source.generation()))
             };
-            seat.begin(request, self.signer.peer(), lock, catalog)
-                .unwrap();
+            seat.begin(
+                request,
+                seat.protected_peer(worker.clone()).unwrap(),
+                lock,
+                catalog,
+            )
+            .unwrap();
             self.phase = Phase::Proving;
             return;
         }
@@ -164,8 +226,13 @@ impl OperatorHost for Trial {
             {
                 None => (),
                 Some(OwnerEvent::Enrolled) => {
-                    seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
-                        .unwrap();
+                    seat.begin(
+                        request(),
+                        seat.protected_peer(worker.clone()).unwrap(),
+                        lock,
+                        catalog,
+                    )
+                    .unwrap();
                 }
                 Some(OwnerEvent::Granted(indicator, streams)) => {
                     self.indicator = Some(indicator);
@@ -302,7 +369,7 @@ fn delegated_desktop() {
     let actions: Vec<String> =
         serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS").unwrap()).unwrap();
     assert!(!actions.is_empty() && actions.len() <= 8);
-    let mut scope = actions.clone();
+    let mut scope = actions;
     scope.sort();
     scope.dedup();
     let (events, rx) = sync_channel(1);
@@ -314,17 +381,12 @@ fn delegated_desktop() {
         indicator: None,
         events,
         replies,
-        // The first Session used two fixture transports for enrollment and admission.
-        signer: if resumed {
-            Signer::after_restart(42, 2)
-        } else {
-            Signer::new(42)
-        },
-        scope: scope.clone(),
+        agent: None,
+        scope,
         wake: None,
         phase: Phase::Waiting,
     };
-    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions, resumed));
+    let worker = std::thread::spawn(move || operate(rx, tx, resumed));
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // The test executable cannot re-exec as a broker.
@@ -343,130 +405,111 @@ fn console_connected(console: &UnixStream) -> bool {
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
 }
 
-fn operate(
-    rx: Receiver<Event>,
-    replies: SyncSender<Reply>,
-    scope: Vec<String>,
-    actions: Vec<String>,
-    resumed: bool,
-) {
-    let signer = Signer::new(42);
+fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) {
     let next = || rx.recv_timeout(Duration::from_secs(8)).unwrap();
-    for purpose in [Purpose::Enroll, Purpose::Admit] {
-        if resumed && purpose == Purpose::Enroll {
-            continue;
-        }
+    let Event::Launched(supervisor, mut wire, launch) = next() else {
+        panic!()
+    };
+    let proofs = if resumed { 1 } else { 2 };
+    for _ in 0..proofs {
         let Event::Challenge(ch) = next() else {
             panic!()
         };
         let s = &ch.statement;
-        assert_eq!(s.purpose, purpose);
-        assert_eq!(s.desktop, Desktop::Disposable);
-        assert_eq!(s.policy.profile, OperatorProfile::Isolated);
-        assert_eq!(s.policy.consent, AssistantConsent::AskEveryTime);
-        assert_eq!(s.policy.principal, signer.principal());
-        assert!(s.policy.inspection.is_some());
-        assert!(
-            s.policy
-                .commands
-                .commands
-                .iter()
-                .all(|c| c.owner == ControlOwner::Policy)
-        );
-        assert!(
-            s.policy
-                .commands
-                .commands
-                .iter()
-                .map(|c| &c.name)
-                .eq(&scope)
-        );
-        replies
-            .send(Reply::Proof(s.attempt, signer.sign(&ch)))
-            .unwrap();
+        wire.write_all(&s.seat).unwrap();
+        for value in [
+            s.session,
+            launch,
+            s.policy.commands.generation,
+            s.policy.inspection.unwrap().get(),
+        ] {
+            wire.write_all(&value.to_le_bytes()).unwrap();
+        }
+        wire.write_all(&ch.nonce).unwrap();
+        let proof = read_proof(&mut wire);
+        replies.send(Reply::Proof(s.attempt, proof)).unwrap();
     }
     let Event::Granted(streams) = next() else {
         panic!()
     };
-    // Only these two 9P streams and a private test barrier enter the agent.
-    let mut command = std::process::Command::new("/usr/bin/bwrap");
-    let (mut barrier, child_end) = UnixStream::pair().unwrap();
-    let commands = streams.commands.unwrap();
-    let view = streams.inspection.unwrap();
-    if std::path::Path::new("/build/command-peer").is_file() {
-        assert_eq!(actions.len(), 1);
-        command.args(["--ro-bind", "/build/command-peer", "/command-peer"]);
-    } else if std::path::Path::new("/build/observe-peer").is_file() {
-        assert_eq!(actions.len(), 1);
-        command.args(["--ro-bind", "/build/observe-peer", "/observe-peer"]);
-    }
-    command
-        .args([
-            "--die-with-parent",
-            "--unshare-user",
-            "--unshare-all",
-            "--disable-userns",
-            "--cap-drop",
-            "ALL",
-            "--ro-bind",
-            "/usr",
-            "/usr",
-            "--symlink",
-            "usr/lib64",
-            "/lib64",
-            "--symlink",
-            "usr/lib",
-            "/lib",
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--tmpfs",
-            "/tmp",
-            "--chdir",
-            "/tmp",
-            "--ro-bind",
-        ])
-        .arg(std::env::current_exe().unwrap())
-        .args(["/agent", "--clearenv", "--setenv", "COMMAND_FD"])
-        .arg(commands.as_raw_fd().to_string())
-        .args(["--setenv", "VIEW_FD"])
-        .arg(view.as_raw_fd().to_string())
-        .args(["--setenv", "ACTIONS"])
-        .arg(serde_json::to_string(&actions).unwrap())
-        .args([
-            "/agent",
-            "--ignored",
-            "--exact",
-            "live_session::tests::operator_desktop::agent",
-            "--nocapture",
-        ])
-        .stdin(std::process::Stdio::from(OwnedFd::from(child_end)));
-    sophia_linux_peer::inherit_launch_fds_on_exec(&mut command, commands.into(), Some(view.into()))
-        .unwrap();
-    let mut child = command.spawn().unwrap();
-    drop(command);
-    barrier
-        .set_read_timeout(Some(Duration::from_secs(9)))
-        .unwrap();
-    let mut token = [0];
-    let ready = barrier.read_exact(&mut token);
+    send_stream(&wire, b'C', streams.commands.unwrap());
+    send_stream(&wire, b'V', streams.inspection.unwrap());
+    assert_eq!(read::<1>(&mut wire), [1]);
     replies.send(Reply::Stop).unwrap();
     assert!(matches!(next(), Event::Stopped));
-    if ready.is_ok() && token == [1] {
-        barrier.write_all(&[2]).unwrap();
-    } else {
-        let _ = child.kill();
-    }
-    assert!(child.wait().unwrap().success() && token == [1]);
+    wire.write_all(&[2]).unwrap();
+    wait_success(*supervisor);
+    eprintln!("operator_trial stop=pass");
 }
 
-fn stop_barrier() {
-    let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
-    barrier.write_all(&[1]).unwrap();
-    let mut token = [0];
-    barrier.read_exact(&mut token).unwrap();
-    assert_eq!(token, [2]);
+fn prove(wire: &mut UnixStream, scope: &[String]) {
+    let signer = Signer::new(42);
+    let commands: Vec<_> = scope
+        .iter()
+        .map(|name| sophia_protocol::ControlCommand {
+            name: name.clone(),
+            owner: ControlOwner::Policy,
+        })
+        .collect();
+    let key = signer.key().public.0;
+    wire.write_all(&key).unwrap();
+    // Reconstruct scope and operation from the protected launch, never from a digest.
+    let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
+    let mut original = None;
+    let attempts = if resumed { 3..=3 } else { 1..=2 };
+    for attempt in attempts {
+        let purpose = if attempt == 1 {
+            Purpose::Enroll
+        } else {
+            Purpose::Admit
+        };
+        let seat = read(wire);
+        let session = u64::from_le_bytes(read(wire));
+        let launch = u64::from_le_bytes(read(wire));
+        let generation = u64::from_le_bytes(read(wire));
+        let inspection = u64::from_le_bytes(read(wire));
+        let facts = (seat, session, launch, generation, inspection);
+        assert_eq!(*original.get_or_insert(facts), facts);
+        let statement = Statement {
+            purpose,
+            seat,
+            session,
+            attempt,
+            credential: 1,
+            lock_epoch: 0,
+            desktop: Desktop::Disposable,
+            policy: policy(
+                key,
+                ControlCatalog {
+                    generation,
+                    commands: commands.clone(),
+                },
+                inspection,
+            ),
+            channel: Channel::Launch {
+                principal: 42,
+                namespace: 3,
+                launch,
+                audience: 42,
+            },
+            lease_ms: if purpose == Purpose::Enroll {
+                0
+            } else {
+                10_000
+            },
+        };
+        let proof = signer.sign(&Challenge {
+            statement,
+            nonce: read(wire),
+        });
+        wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
+        wire.write_all(&proof).unwrap();
+    }
+}
+
+fn stop_barrier(wire: &mut UnixStream) {
+    wire.write_all(&[1]).unwrap();
+    assert_eq!(read::<1>(wire), [2]);
 }
 
 fn require_closed(mut stream: &UnixStream) {
@@ -482,7 +525,7 @@ fn require_closed(mut stream: &UnixStream) {
     }
 }
 
-fn sdk_observation(commands: UnixStream, view: UnixStream, action: &str) {
+fn sdk_observation(wire: &mut UnixStream, commands: UnixStream, view: UnixStream, action: &str) {
     use std::process::{Command, Stdio};
     // The peer takes ownership of both protocols. Only its private result
     // pipe carries the two bounded snapshots back to this agent.
@@ -518,7 +561,7 @@ fn sdk_observation(commands: UnixStream, view: UnixStream, action: &str) {
     assert!(!switched_focus(&before, &after));
     assert!(console_connected(&commands) && console_connected(&view));
     eprintln!("operator_trial sdk_inspection=pass");
-    stop_barrier();
+    stop_barrier(wire);
     require_closed(&commands);
     require_closed(&view);
 }
@@ -556,16 +599,14 @@ fn agent() {
     let mut scope = actions.clone();
     scope.sort();
     scope.dedup();
-    let stream = |name| {
-        let fd: i32 = std::env::var(name).unwrap().parse().unwrap();
-        assert!(fd >= 3);
-        UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap())
-    };
-    let commands = stream("COMMAND_FD");
+    assert!(!std::path::Path::new("/custody").exists());
+    let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
+    prove(&mut wire, &scope);
+    let commands = receive_stream(&wire, b'C');
+    let inspection = receive_stream(&wire, b'V');
     if std::path::Path::new("/observe-peer").is_file() {
         assert_eq!(actions.len(), 1);
-        sdk_observation(commands, stream("VIEW_FD"), &actions[0]);
-        eprintln!("operator_trial stop=pass");
+        sdk_observation(&mut wire, commands, inspection, &actions[0]);
         return;
     }
     let mut internal = if std::path::Path::new("/command-peer").is_file() {
@@ -578,7 +619,7 @@ fn agent() {
         eprintln!("operator_trial commands={scope:?} inspection=granted");
         Some((client, permitted))
     };
-    let mut view = Client::over(stream("VIEW_FD"), ClientLimits::default()).unwrap();
+    let mut view = Client::over(inspection, ClientLimits::default()).unwrap();
     let root = view.attach(b"", b"").unwrap();
     let mut observe = || {
         let mut file = view.walk(&root, &[b"snapshot"]).unwrap();
@@ -633,12 +674,11 @@ fn agent() {
             "command stream ended before stop"
         );
     }
-    stop_barrier();
+    stop_barrier(&mut wire);
     if let Some((mut client, _)) = internal {
         assert!(client.commands().is_err());
     } else {
         require_closed(&commands);
     }
     assert!(view.walk(&root, &[b"snapshot"]).is_err());
-    eprintln!("operator_trial stop=pass");
 }

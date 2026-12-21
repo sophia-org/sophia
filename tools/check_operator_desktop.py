@@ -43,7 +43,7 @@ def review(console, actions, previous=None):
                     raise ValueError("restored policy changed")
             expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
                             commands=commands, epoch=0, credential=1,
-                            principal={"agent": 42}, source={"ssh_host_sha256": [3] * 32},
+                            principal={"agent": 42}, source={"principal": 42, "namespace": 3, "audience": 42},
                             desktop="Disposable", profile="Isolated", consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
@@ -134,6 +134,7 @@ session {{ application-catalog "probe"; }}
         "--chdir", "/tmp", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
         "--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "trial",
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
+        "--setenv", "TRIAL_EXPIRES", str(int(time.time()) + 300),
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "/bin/bash", "-ec", """
 umask 077
