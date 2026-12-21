@@ -10,6 +10,8 @@ use sophia_factotum::{
     },
     operator::{CHALLENGE_MSEC, Proof, Purpose},
 };
+use sophia_runtime::OperatorCustody;
+use std::sync::Arc;
 use std::{
     os::fd::OwnedFd,
     time::{SystemTime, UNIX_EPOCH},
@@ -31,6 +33,7 @@ enum Origin {
     /// Only the restricted relay can supply these transport facts. Each
     /// authenticated SSH transport can carry a single admission.
     Relay {
+        custody: Arc<OperatorCustody>,
         authenticated_key: [u8; 32],
         host_key_sha256: [u8; 32],
         session_id: Vec<u8>,
@@ -45,8 +48,11 @@ pub struct Peer {
 impl Peer {
     /// Trusted transport observations only. Never populate these from
     /// connection metadata in the operator's request.
+    /// The relay closes its end of the idle watch as soon as this SSH
+    /// transport or designated channel ends, even if the relay stays up.
     pub fn relay(
         pidfd: OwnedFd,
+        watch: UnixStream,
         authenticated_key: [u8; 32],
         host_key_sha256: [u8; 32],
         session_id: Vec<u8>,
@@ -54,6 +60,7 @@ impl Peer {
         Self {
             pidfd,
             origin: Origin::Relay {
+                custody: Arc::new(OperatorCustody::Relay(watch)),
                 authenticated_key,
                 host_key_sha256,
                 session_id,
@@ -65,7 +72,7 @@ impl Peer {
         OperatorCommands::check_peer(&self.pidfd).is_ok()
             && match &self.origin {
                 Origin::Protected(worker) => worker.operator_launch(ingress).is_some(),
-                Origin::Relay { .. } => true,
+                Origin::Relay { custody, .. } => custody.live(),
             }
     }
 }
@@ -236,6 +243,7 @@ impl AuthenticatedSeat {
                 authenticated_key,
                 host_key_sha256,
                 session_id,
+                ..
             } => {
                 if key != *authenticated_key
                     || !matches!(session_id.len(), 32 | 48 | 64)
@@ -551,17 +559,21 @@ impl AuthenticatedSeat {
             _ => return Err(denied()),
         };
         indicator.visible.set(visibility).map_err(|_| denied())?;
-        if let Origin::Protected(worker) = &p.peer.origin {
-            let (custody, active) = worker.operator_custody();
-            let bound = match (&grant.commands, &grant.inspection) {
-                (Some(commands), _) => commands.bind_launch(custody, active),
-                (_, Some(view)) => view.bind_launch(custody, active),
-                _ => Err(denied()),
-            };
-            if let Err(error) = bound {
-                self.interrupt();
-                return Err(error);
+        let custody = match &p.peer.origin {
+            Origin::Protected(worker) => {
+                let (custody, active) = worker.operator_custody();
+                Arc::new(OperatorCustody::Protected(custody, active))
             }
+            Origin::Relay { custody, .. } => Arc::clone(custody),
+        };
+        let bound = match (&grant.commands, &grant.inspection) {
+            (Some(commands), _) => commands.bind_custody(custody),
+            (_, Some(view)) => view.bind_custody(custody),
+            _ => Err(denied()),
+        };
+        if let Err(error) = bound {
+            self.interrupt();
+            return Err(error);
         }
         self.holder = Some(Holder {
             peer: p.peer,

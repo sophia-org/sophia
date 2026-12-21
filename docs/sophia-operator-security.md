@@ -422,6 +422,22 @@ SSH transport. A host fingerprint is shared by many connections.
 [SSH_CONNECTION](https://man.openbsd.org/ssh.1#SSH_CONNECTION) contains
 addresses and ports. Neither substitutes for the session identifier.
 
+For the private trial the trusted relay supplies `Peer::relay` with both
+its process descriptor and one connected, idle Unix stream for this
+transport. The relay alone owns the far end. It must signal loss by
+closing that end or shutting down writes as soon as the transport or
+its designated channel ends. Use a fresh pair per attempt. Never give
+the far end to a client or let another process keep it open.
+
+Session checks the watch before challenging, throughout verification
+and before issuing streams. The [runtime](../crates/sophia-runtime/src/control/operator.rs)
+also checks it at the same point that fences a command commit and
+inspection access. EOF, data on the idle connection or a polling error
+ends access even if the relay process is still alive. Ending an earlier
+transport has no effect on a later admission. This depends on a trusted
+relay reporting loss promptly. An open descriptor cannot prove that an
+SSH transport remains healthy.
+
 Some SSH libraries expose this value, for example
 [ConnMetadata.SessionID](https://pkg.go.dev/golang.org/x/crypto/ssh#ConnMetadata).
 An independent client and server exercised this path over a socket pair.

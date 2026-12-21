@@ -8,6 +8,8 @@ pub(super) use presentation::TrialDisplay;
 mod restart;
 #[path = "operator_signer.rs"]
 mod signer;
+#[path = "operator_ssh.rs"]
+mod ssh;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
 use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};
@@ -27,6 +29,7 @@ pub(super) struct Signer {
     visible: Cell<Option<Indicator>>,
     enrolled: Cell<bool>,
     connection: Cell<u64>,
+    relays: std::cell::RefCell<Vec<std::os::unix::net::UnixStream>>,
 }
 
 impl Signer {
@@ -36,6 +39,7 @@ impl Signer {
             visible: Cell::new(None),
             enrolled: Cell::new(false),
             connection: Cell::new(0),
+            relays: Default::default(),
         }
     }
 
@@ -66,12 +70,15 @@ impl Signer {
         self.connection.set(serial);
         let mut session_id = vec![self.seed; 32];
         session_id[..8].copy_from_slice(&serial.to_le_bytes());
+        let (relay, watch) = std::os::unix::net::UnixStream::pair().unwrap();
+        self.relays.borrow_mut().push(relay);
         Peer::relay(
             rustix::process::pidfd_open(
                 rustix::process::getpid(),
                 rustix::process::PidfdFlags::empty(),
             )
             .unwrap(),
+            watch,
             self.key().public.0,
             host,
             session_id,
@@ -552,105 +559,6 @@ fn protected_registration_ends_access_before_child_exit() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
-}
-
-/// An independent client and relay supply real SSH transport observations.
-/// The test sends neither the digest nor any secret to the peer.
-#[test]
-#[ignore = "requires SOPHIA_OPERATOR_SSH_PEER, a supplied SSH interoperability peer"]
-fn independent_ssh_client_signs_its_own_channel_and_scope() {
-    use std::io::{Read, Write};
-    use std::process::{Command, Stdio};
-    let (_f, mut seat, lock, c) = fixture();
-    let mut peer = Command::new("/usr/bin/timeout")
-        .arg("25s")
-        .arg(std::env::var_os("SOPHIA_OPERATOR_SSH_PEER").unwrap())
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let pid = rustix::process::Pid::from_raw(peer.id() as i32).unwrap();
-    let mut input = peer.stdin.take().unwrap();
-    let mut output = peer.stdout.take().unwrap();
-    let expires = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 600;
-    let principal = Principal::ConfinedAgent(NonZeroU64::MIN);
-    let mut client = None;
-    let mut _display = None;
-    let mut pinned = None;
-    for decision in [Decision::ConfirmEnrollment, Decision::ApproveOnce] {
-        let mut key = [0; 32];
-        let mut host = [0; 32];
-        let mut n = [0; 1];
-        output.read_exact(&mut key).unwrap();
-        output.read_exact(&mut host).unwrap();
-        output.read_exact(&mut n).unwrap();
-        assert!(matches!(n[0], 32 | 48 | 64));
-        let mut transport = vec![0; usize::from(n[0])];
-        output.read_exact(&mut transport).unwrap();
-        assert!(pinned.get_or_insert((key, host)) == &(key, host));
-        let peer = Peer::relay(
-            rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).unwrap(),
-            key,
-            host,
-            transport,
-        );
-        let request = if decision == Decision::ConfirmEnrollment {
-            Request::Enroll(Policy {
-                principal,
-                key,
-                expires_unix: expires,
-                profile: OperatorProfile::Assistant,
-                consent: AssistantConsent::AskEveryTime,
-                commands: c.clone(),
-                inspection: None,
-            })
-        } else {
-            Request::Admit {
-                principal,
-                lease_ms: 10000,
-            }
-        };
-        seat.begin(request, peer, &lock, &c).unwrap();
-        let ch = challenge(&mut seat, &lock, &c);
-        input.write_all(&ch.statement.seat).unwrap();
-        input
-            .write_all(&ch.statement.session.to_le_bytes())
-            .unwrap();
-        input.write_all(&expires.to_le_bytes()).unwrap();
-        input.write_all(&ch.nonce).unwrap();
-        let mut len = [0; 4];
-        output.read_exact(&mut len).unwrap();
-        let len = u32::from_le_bytes(len) as usize;
-        assert!((1..=sophia_factotum::operator::MAX_PROOF_BYTES).contains(&len));
-        let mut proof = vec![0; len];
-        output.read_exact(&mut proof).unwrap();
-        seat.submit_proof(ch.statement.attempt, &proof).unwrap();
-        let Progress::Verified(s) = progress(&mut seat, &lock, &c).unwrap() else {
-            panic!()
-        };
-        let streams = seat.settle(&s, decision, &lock, &c).unwrap().map(|shown| {
-            let streams = seat.presented(&shown, None, &lock, &c).unwrap();
-            _display = Some(shown);
-            streams
-        });
-        if decision == Decision::ConfirmEnrollment {
-            assert!(streams.is_none());
-        } else {
-            let mut reader = AdminClient::over(streams.unwrap().commands.unwrap()).unwrap();
-            assert_eq!(reader.commands().unwrap(), c);
-            client = Some(reader);
-        }
-        input.write_all(&[1]).unwrap();
-    }
-    drop(input);
-    assert!(peer.wait().unwrap().success());
-    assert!(client.unwrap().commands().is_err());
 }
 
 #[test]

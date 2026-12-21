@@ -55,6 +55,26 @@ impl Drop for OperatorVisibility {
     }
 }
 
+/// An admitted process can outlive its launch registration or transport.
+/// Only the trusted owner supplies the matching lifetime for this lease.
+pub enum OperatorCustody {
+    Protected(crate::LaunchCustody, Arc<std::sync::atomic::AtomicBool>),
+    /// The relay holds the other end open and idle for just one transport.
+    Relay(UnixStream),
+}
+
+impl OperatorCustody {
+    pub fn live(&self) -> bool {
+        match self {
+            Self::Protected(custody, registered) => {
+                registered.load(std::sync::atomic::Ordering::Acquire)
+                    && custody.is_live().unwrap_or(false)
+            }
+            Self::Relay(watch) => !signalled(watch),
+        }
+    }
+}
+
 pub(crate) struct Lease {
     pub identity: OperatorIdentity,
     pub deadline: Instant,
@@ -65,7 +85,7 @@ pub(crate) struct Lease {
     pub(crate) child: Option<OwnedFd>,
     // Compositor coverage and, when present, the external owner console.
     displays: [std::sync::OnceLock<OwnedFd>; 2],
-    launch: std::sync::OnceLock<(crate::LaunchCustody, Arc<std::sync::atomic::AtomicBool>)>,
+    custody: std::sync::OnceLock<Arc<OperatorCustody>>,
 }
 
 impl Lease {
@@ -77,7 +97,7 @@ impl Lease {
             active: Mutex::new(true),
             child: None,
             displays: Default::default(),
-            launch: std::sync::OnceLock::new(),
+            custody: std::sync::OnceLock::new(),
         }
     }
 
@@ -94,17 +114,13 @@ impl Lease {
         })
     }
 
-    pub(crate) fn bind_launch(
-        &self,
-        custody: crate::LaunchCustody,
-        active: Arc<std::sync::atomic::AtomicBool>,
-    ) -> io::Result<()> {
-        self.launch
-            .set((custody, active))
-            .map_err(|_| io::Error::other("launch already bound"))?;
+    pub(crate) fn bind_custody(&self, custody: Arc<OperatorCustody>) -> io::Result<()> {
+        self.custody
+            .set(custody)
+            .map_err(|_| io::Error::other("operator custody already bound"))?;
         self.live()
             .map(drop)
-            .ok_or_else(|| io::Error::other("expired operator launch"))
+            .ok_or_else(|| io::Error::other("operator custody ended"))
     }
 
     /// Process exit and display loss latch like an explicit revocation.
@@ -117,10 +133,7 @@ impl Lease {
                     .iter()
                     .filter_map(|slot| slot.get())
                     .any(signalled)
-                || self.launch.get().is_some_and(|(custody, registered)| {
-                    !registered.load(std::sync::atomic::Ordering::Acquire)
-                        || !custody.is_live().unwrap_or(false)
-                }))
+                || self.custody.get().is_some_and(|c| !c.live()))
         {
             *active = false;
         }
@@ -134,8 +147,8 @@ impl Lease {
     }
 }
 
-/// Both a live pidfd and an idle display channel must stay quiet.
-fn signalled(fd: &OwnedFd) -> bool {
+/// Process lifetime, display and transport channels must stay quiet.
+fn signalled(fd: &impl AsFd) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let now = Timespec {
         tv_sec: 0,
@@ -164,12 +177,8 @@ impl OperatorCommands {
         OperatorVisibility(Arc::downgrade(&self.lease))
     }
 
-    pub fn bind_launch(
-        &self,
-        custody: crate::LaunchCustody,
-        active: Arc<std::sync::atomic::AtomicBool>,
-    ) -> io::Result<()> {
-        self.lease.bind_launch(custody, active)
+    pub fn bind_custody(&self, custody: Arc<OperatorCustody>) -> io::Result<()> {
+        self.lease.bind_custody(custody)
     }
 
     /// Check before challenging a signer and again when installing its grant.

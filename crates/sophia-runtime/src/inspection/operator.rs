@@ -127,12 +127,8 @@ impl OperatorInspection {
         crate::OperatorVisibility(Arc::downgrade(&self.lease))
     }
 
-    pub fn bind_launch(
-        &self,
-        custody: crate::LaunchCustody,
-        active: Arc<std::sync::atomic::AtomicBool>,
-    ) -> io::Result<()> {
-        self.lease.bind_launch(custody, active)
+    pub fn bind_custody(&self, custody: Arc<crate::OperatorCustody>) -> io::Result<()> {
+        self.lease.bind_custody(custody)
     }
 
     pub fn active(&self) -> bool {

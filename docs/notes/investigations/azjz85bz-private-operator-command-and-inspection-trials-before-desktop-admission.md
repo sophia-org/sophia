@@ -50,12 +50,53 @@ still needs protected directory selection, a private handoff and clean
 exit reporting. The [compositor trial](#presentation-and-restart-on-crunch-2026-12-20)
 now requires completion on every output. Next, qualify trusted local decisions
 and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
-uses test keys in a private tmpfs. The SSH proof test used an external
-client and a restricted test relay over a socket pair. A production relay
-must keep its custody tied to one authenticated transport and retire it
-on loss. A copied descriptor remains usable during its original grant.
+uses test keys in a private tmpfs. The [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
+checks the end of the authenticated transport independently of process
+exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Relay lifetime on crunch, 2026-12-20
+
+The changes after `653442c38` require an idle lifetime channel for each
+relay transport. Local evidence is under
+`~/.local/state/t331/t364-display-euQA8u8L/`.
+The [runtime checks](../../../crates/sophia-runtime/tests/operator_lifetime.rs)
+end a prepared command and combined inspection at disconnect. Unexpected
+data on the watch ends an inspection-only grant. The [Session tests](../../../crates/sophia-session/tests/support/operator_presentation.rs)
+lose the relay before a challenge, after proof, before the indicator
+and after issuance. Ending the enrollment channel leaves a separate
+admission intact. See `relay-check.log`.
+
+The [independent peer check](../../../crates/sophia-session/tests/support/operator_ssh.rs)
+uses two real SSH transports over socket pairs with no listener.
+`SOPHIA_OPERATOR_SSH_PEER` still checks the original proof exchange.
+For `SOPHIA_OPERATOR_SSH_WATCH_PEER`, use the version in `ssh-watch/`.
+It receives two private descriptor numbers in `ENROLL_WATCH` and
+`ADMIT_WATCH`. After both endpoints of each round return, the fixture
+shuts down writes on that round's watch. After round two it sends
+`X` on stdout and stays alive until Session confirms refusal with
+`X` on stdin. The peer runs under a timeout supervisor. Shutting
+down writes also signals loss through the supervisor's duplicate.
+`relay-peer.log` includes the source hashes, signing vectors, negative
+key checks and the command refusal before relay exit.
+
+`relay-final.log` records eight runtime tests, fifteen automatic admission
+tests and both independent SSH exchanges. Both supervised SDK command
+peers passed. The separate X11 witness confirmed every focus change in
+two and eight action runs. Each SDK window peer completed five deliveries
+to the private mailbox and encountered all four expected refusals.
+Strict Clippy and layout checks passed.
+
+The first device-hidden workspace run in `relay-workspace.log` stopped
+at `protected_notification_rust_peers`. Its child received an unavailable
+recipe. Two isolated runs passed (`relay-notification.log`). The cause
+of the first failure is unknown.
+
+The fixture reports an orderly close. A deployed relay must also detect
+transport failure and channel loss promptly. This trial supplies no
+installed SSH service, network failure timing, stream forwarding or
+physical takeover evidence.
 
 ## Signer and driver replacement on crunch, 2026-12-20
 

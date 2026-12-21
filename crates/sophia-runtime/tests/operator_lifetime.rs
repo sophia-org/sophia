@@ -114,6 +114,50 @@ fn retiring_the_indicator_fences_a_claim_and_the_combined_view() {
 }
 
 #[test]
+fn lost_transport_fences_pending_commands_and_both_kinds_of_inspection() {
+    use sophia_runtime::OperatorCustody;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+    let source = inspection();
+    let expires = deadline();
+    let (service, mut stream) = OperatorCommands::issue(identity(), expires, catalog(7)).unwrap();
+    let (reader, _view) = source
+        .operator_source()
+        .unwrap()
+        .issue(identity(), expires, Some(&service))
+        .unwrap();
+    let (transport, watch) = UnixStream::pair().unwrap();
+    let custody = Arc::new(OperatorCustody::Relay(watch));
+    service.bind_custody(custody.clone()).unwrap();
+    assert!(reader.bind_custody(custody).is_err());
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    assert_eq!(call(&mut stream, &version())[4], 101);
+    assert_eq!(call(&mut stream, &attach())[4], 105);
+    let mut peer = Client::attached(stream);
+    peer.invoke(1, 7);
+    let prepared = ticket(&service);
+    claim(&prepared);
+    assert!(reader.active());
+    drop(transport);
+    assert!(!prepared.commit_operator(7, || panic!("relay lost")));
+    assert!(!reader.active() && !service.active());
+
+    let (only, _view) = source
+        .operator_source()
+        .unwrap()
+        .issue(identity(), expires, None)
+        .unwrap();
+    let (mut transport, watch) = UnixStream::pair().unwrap();
+    only.bind_custody(Arc::new(OperatorCustody::Relay(watch)))
+        .unwrap();
+    assert!(only.active());
+    std::io::Write::write_all(&mut transport, b"unexpected").unwrap();
+    assert!(!only.active());
+}
+
+#[test]
 fn child_exit_refuses_a_prepared_commit_and_later_commands() {
     let (process, pidfd) = child();
     let (service, mut peer) = commands(pidfd);

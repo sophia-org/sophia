@@ -198,6 +198,42 @@ fn pause(device: u64, pressed: bool) -> InputEventPacket {
 }
 
 #[test]
+fn transport_loss_before_approval_or_after_issue_ends_only_its_attempt() {
+    let (_f, mut seat, lock, catalog) = fixture();
+    let who = Signer::new(22);
+    let enroll = || Request::Enroll(who.policy(catalog.clone()));
+    let disconnect = || drop(who.relays.borrow_mut().pop().unwrap());
+    let dead = who.peer();
+    disconnect();
+    assert!(seat.begin(enroll(), dead, &lock, &catalog).is_err());
+    let lost = who.prove(&mut seat, enroll(), &lock, &catalog);
+    disconnect();
+    assert!(
+        seat.settle(&lost, Decision::ConfirmEnrollment, &lock, &catalog)
+            .is_err()
+    );
+    who.enroll(&mut seat, who.policy(catalog.clone()), &lock, &catalog);
+    let review = |seat: &mut AuthenticatedSeat| {
+        let s = who.prove(seat, who.request(), &lock, &catalog);
+        seat.settle(&s, Decision::ApproveOnce, &lock, &catalog)
+            .unwrap()
+            .unwrap()
+    };
+    let lost = review(&mut seat);
+    disconnect();
+    assert!(seat.presented(&lost, None, &lock, &catalog).is_err());
+    let current = review(&mut seat);
+    let streams = seat.presented(&current, None, &lock, &catalog).unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    // Ending the earlier enrollment transport cannot revoke this admission.
+    drop(who.relays.borrow_mut().remove(0));
+    assert_eq!(client.commands().unwrap(), catalog);
+    disconnect();
+    // The relay process and indicator are still alive. No owner poll.
+    assert!(client.commands().is_err());
+}
+
+#[test]
 fn stale_indicators_cannot_open_or_end_a_later_grant() {
     let (_f, mut seat, lock, c) = fixture();
     let a = Signer::new(1);
