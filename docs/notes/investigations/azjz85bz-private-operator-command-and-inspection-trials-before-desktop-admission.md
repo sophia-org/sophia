@@ -41,7 +41,9 @@ uses the WM's focus and a real headless CPU composition. The
 [installed native check](#installed-native-input-on-crunch-2026-12-21)
 now exercises the same grant with an independent native 9P witness.
 The [native delivery check](#native-delivery-at-commit-on-crunch-2026-12-21)
-now binds the application's event queue to the grant at commit.
+binds the application's event queue to the grant at commit. The
+[native frontend](#native-window-binding-on-crunch-2026-12-21) now owns
+the surface mapping, control acknowledgements and delivery decision.
 Both kinds of application now [verify edits and interruption](#application-editing-and-local-preemption-on-crunch-2026-12-21).
 The X11 application also checks [XTEST discovery](#xtest-discovery-on-crunch-2026-12-21)
 on its own connection after the first delivered key press.
@@ -133,6 +135,39 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Native window binding on crunch, 2026-12-21
+
+The [application authority](../../../crates/sophia-9p-authority/src/surface/frontend.rs)
+now translates creation, configuration and focus into surface records
+and acknowledgements. The [Session adapter](../../../crates/sophia-session/tests/support/operator_desktop_native.rs)
+retains the supervised launch, admission lease, ID allocation and routing.
+The application connection uses the same admission epochs as the
+ordinary root. The private frontend takes its target from the live
+admission and the surface it created. It checks frontend focus and the
+owner's scene at binding and commit. A change of focus after binding
+ends eligibility even if the original window regains focus.
+
+Only the signed window grant can use this binding. The driver refuses
+namespace-wide access, a second holder and attempts to commit through
+the ordinary mailbox. This remains the two-slot solid-fill role.
+There is no new listener, public application API or permission to drive
+the personal desktop.
+
+On crunch, `~/.local/state/t331/t364-frontend.xjNxVGAO/frontend-build.log`
+records strict library Clippy for Session and the application authority,
+22 unit tests and 29 served-root tests. These include refusal of a
+second holder, a mismatched admission and a generic commit, and loss
+on version reset. The installed run in `frontend-installed.log` completed
+eight rounds with clean health and cleanup. Each SDK driver edited the
+other language's witness before and after restart. Supplied Pause
+stopped a held key and a drag with only the owed release delivered.
+The C recipient checked read-only access and the Rust recipient checked
+activation against the Rust toggle witness. These were separate grants.
+The run rebuilt the trial host and C probes and reused warm clients.
+`final-installed.sha256` identifies the programs and
+`final-source-diff.sha256` the code patch against `d25914b6c`.
+Neither hardware nor an installed personal login was involved.
 
 ## Native delivery at commit on crunch, 2026-12-21
 

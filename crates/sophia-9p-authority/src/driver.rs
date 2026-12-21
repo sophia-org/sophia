@@ -176,6 +176,7 @@ struct Files {
     started: Instant,
     delivery: delivery::Delivery,
     outputs: BTreeMap<Window, Box<dyn WindowOutput>>,
+    native: BTreeSet<Window>,
     session: u64,
     epoch: u64,
     active: bool,
@@ -197,7 +198,11 @@ impl Files {
             .get(&window)
             .is_some_and(|w| w.application.namespace.id == peer.grant.namespace)
             && peer.only.is_none_or(|w| w == window)
-            && (peer.only.is_some() || !self.outputs.contains_key(&window))
+            && (peer.only.is_some() || !self.exclusive(window))
+    }
+
+    fn exclusive(&self, window: Window) -> bool {
+        self.native.contains(&window) || self.outputs.contains_key(&window)
     }
 
     fn record(
@@ -367,6 +372,7 @@ impl DriverService {
             started: Instant::now(),
             delivery: delivery::Delivery::default(),
             outputs: BTreeMap::new(),
+            native: BTreeSet::new(),
             session,
             epoch: 0,
             active: false,
@@ -471,6 +477,13 @@ impl DriverService {
         }
     }
 
+    /// The application frontend must participate in every commit.
+    pub(crate) fn register_native(&mut self, target: Target) -> Result<Window, Errno> {
+        let window = self.register(target)?;
+        self.0.export_mut().native.insert(window);
+        Ok(window)
+    }
+
     /// Only a single-window grant can discover or drive this target.
     pub fn register_output(
         &mut self,
@@ -498,6 +511,7 @@ impl DriverService {
             }
         }
         f.outputs.remove(&window);
+        f.native.remove(&window);
         while let Some((&id, _)) = f
             .peers
             .iter()
@@ -534,7 +548,7 @@ impl DriverService {
         fence.with_live(&mut || live = true);
         let f = self.0.export();
         let target = f.windows.get(&window);
-        if f.outputs.contains_key(&window)
+        if f.exclusive(window)
             && f.peers
                 .values()
                 .any(|p| p.only == Some(window) && p.slot.is_some())

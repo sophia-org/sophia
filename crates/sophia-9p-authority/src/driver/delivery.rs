@@ -252,11 +252,11 @@ impl Files {
         let Some(&target) = self.windows.get(&p.window) else {
             return Some(Outcome::TargetRetired);
         };
+        if self.native.contains(&p.window) != native.is_some() {
+            return Some(Outcome::NotTargetable);
+        }
         if let Some(app) = &native
-            && (app.window != p.window
-                || app.target != target
-                || peer.only != Some(p.window)
-                || self.outputs.contains_key(&p.window))
+            && (app.window != p.window || app.target != target || peer.only != Some(p.window))
         {
             return Some(Outcome::NotTargetable);
         }
@@ -387,7 +387,7 @@ impl DriverService {
     /// The owner resolves the current client and surface before each call.
     /// Enqueue must never block or retain a refused event. WouldBlock retries
     /// the whole decision. Drain owed releases separately with next_event.
-    pub fn commit_native(
+    pub(crate) fn commit_native(
         &mut self,
         scene: &impl Presented,
         window: Window,

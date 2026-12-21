@@ -322,10 +322,12 @@ Add `--native-peer "$dir/sophia-operator-native"` for the
 [Rust application](../crates/sophia-session/examples/operator_native.rs)
 or `--native-peer "$dir/sophia-operator-native-c"` for the
 [C application](../tools/probes/operator_native.c). Either can run with
-either driver. The [native frontend](../crates/sophia-session/tests/support/operator_desktop_native.rs)
+either driver. The [Session owner](../crates/sophia-session/tests/support/operator_desktop_native.rs)
 authenticates a second supervised process, independent of the driver.
-It uses a [private 9P stream](native-surface-files.md) for two solid
-windows. The WM places and focuses them. The owner requires B's frontend
+The [native frontend](../crates/sophia-9p-authority/src/surface/frontend.rs)
+serves two solid windows on a [private 9P stream](native-surface-files.md).
+It binds the application's admission to that connection before attach.
+The WM places and focuses the windows. The owner requires B's frontend
 focus to agree with the composed scene before committing input. For each
 transition the [delivery owner](../crates/sophia-9p-authority/src/driver/delivery.rs)
 matches the frontend's admission and surface against the signed window
@@ -334,6 +336,10 @@ A busy export leaves the request pending and all holds unchanged.
 Retry checks the scene, deadline and authority again. The application
 acknowledges each event before the next can commit. Cleanup releases
 remain deliverable to the original target after withdrawal.
+The binding permits one window driver. A namespace grant cannot discover
+it. Neither the generic mailbox nor a replacement application can accept
+its pending requests. Once the frontend observes focus loss after binding,
+returning focus cannot restore that binding.
 The witnesses interpret the printable key locally with a fixed US map.
 This grants no text commit authority.
 

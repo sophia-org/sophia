@@ -514,11 +514,32 @@ fn window_grant(
     (g, live, c)
 }
 
+fn native_service() -> (DriverService, Window) {
+    let mut s = service();
+    s.retire(window(&s));
+    let w = s.register_native(target()).unwrap();
+    (s, w)
+}
+
+#[test]
+fn native_window_requires_exclusive_admission_and_the_original_frontend() {
+    let (mut s, w) = native_service();
+    let (broad, _b) = grant(&mut s, 11);
+    assert_eq!(write(&mut s, broad, &KEY), Err(Errno::ESTALE));
+    let (grant, _live, _c) = window_grant(&mut s, NS, w, true);
+    assert!(window_grant(&mut s, NS, w, true).0.is_err());
+    write(&mut s, grant.unwrap(), &KEY).unwrap();
+    assert_eq!(
+        s.commit_next(&Scene::default()),
+        Some(Outcome::NotTargetable)
+    );
+    assert!(s.next_event(w).is_none());
+}
+
 #[test]
 fn native_commit_pins_the_frontend_and_only_holds_after_enqueue() {
     for retry in [true, false] {
-        let mut s = service();
-        let w = window(&s);
+        let (mut s, w) = native_service();
         let (grant, live, _peer) = window_grant(&mut s, NS, w, true);
         let grant = grant.unwrap();
         write(&mut s, grant, &BUTTON).unwrap();
@@ -563,8 +584,7 @@ fn native_commit_pins_the_frontend_and_only_holds_after_enqueue() {
 
 #[test]
 fn native_aggregate_press_never_resends_a_physical_edge() {
-    let mut s = service();
-    let w = window(&s);
+    let (mut s, w) = native_service();
     let (grant, _live, _peer) = window_grant(&mut s, NS, w, true);
     let grant = grant.unwrap();
     write(&mut s, grant, &KEY).unwrap();

@@ -6,12 +6,16 @@ use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 use sophia_9p::{
-    Access, AttachContext, Attachment, ConnectionId, DirEntry, Entry, Epoch, Errno, Export, Limits,
+    Access, AttachContext, Attachment, ConnectionId, DirEntry, Entry, Errno, Export, Limits,
     NodeKind, OpenFlags, ReadOutcome, WalkName, unix::Server,
 };
-use sophia_protocol::InputEventKind;
+use sophia_protocol::{ClientAdmissionContext, InputEventKind, NamespaceProfile};
 
+use crate::ApplicationExport;
 use crate::driver::Transition;
+
+mod frontend;
+pub use frontend::SurfaceFrontend;
 
 const BYTES: usize = 24;
 const NAME: &[u8] = b"surface-v1";
@@ -38,7 +42,7 @@ struct Event {
 }
 
 struct Files {
-    connection: Option<ConnectionId>,
+    application: ApplicationExport,
     attached: bool,
     open: bool,
     closed: bool,
@@ -159,33 +163,34 @@ impl Export for Files {
     }
 
     fn attach(&mut self, claims: &AttachContext<'_>) -> Result<Attachment<Node>, Errno> {
-        if !claims.uname.is_empty()
-            || !claims.aname.is_empty()
-            || self.connection != Some(claims.connection)
-            || self.closed
-        {
+        if !claims.uname.is_empty() || !claims.aname.is_empty() || self.closed {
             return Err(Errno::EACCES);
         }
+        let admission = self.application.attach(claims)?;
         if std::mem::replace(&mut self.attached, true) {
             return Err(EBUSY);
         }
         Ok(Attachment {
             root: Node::Root,
-            epoch: Epoch(1),
+            epoch: admission.epoch,
         })
     }
 
     // A renegotiation after attach cannot resume the exchange.
-    fn wire_reset(&mut self, _: ConnectionId) {
-        self.closed |= self.attached;
+    fn wire_reset(&mut self, connection: ConnectionId) {
+        if self.attached {
+            self.application.revoke(connection);
+            self.closed = true;
+        }
     }
 
-    fn connection_closed(&mut self, _: ConnectionId) {
+    fn connection_closed(&mut self, connection: ConnectionId) {
+        self.application.connection_closed(connection);
         self.closed = true;
     }
 
     fn check(&mut self, access: &Access<'_, Node>) -> Result<(), Errno> {
-        if self.closed || self.connection != Some(access.connection) {
+        if self.closed || self.application.live_epoch(access.connection) != Some(access.epoch) {
             return Err(Errno::ESTALE);
         }
         Ok(())
@@ -286,12 +291,15 @@ impl Export for Files {
 }
 
 /// One preauthenticated witness stream. There is no listener.
-pub struct SurfaceService(Server<Files>);
+pub struct SurfaceService(Server<Files>, ConnectionId);
 
 impl SurfaceService {
-    pub fn new(stream: UnixStream) -> io::Result<Self> {
+    pub fn new(stream: UnixStream, admission: ClientAdmissionContext) -> io::Result<Self> {
+        if admission.namespace.profile != NamespaceProfile::Confined {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let files = Files {
-            connection: None,
+            application: ApplicationExport::new(),
             attached: false,
             open: false,
             closed: false,
@@ -306,8 +314,20 @@ impl SurfaceService {
         let limits = Limits::new(8192, 1024, 4, 4, 32768, 1).expect("surface limits");
         let mut server = Server::new(files, limits)?;
         let connection = server.adopt(stream).map_err(|refused| refused.error)?;
-        server.export_mut().connection = Some(connection);
-        Ok(Self(server))
+        server
+            .export_mut()
+            .application
+            .admit(connection, admission)
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        Ok(Self(server, connection))
+    }
+
+    fn admission(&self) -> io::Result<ClientAdmissionContext> {
+        self.0
+            .export()
+            .application
+            .admission(self.1)
+            .ok_or_else(|| io::ErrorKind::PermissionDenied.into())
     }
 
     /// Nonblocking. Fails if the peer is lost before it acknowledges the end

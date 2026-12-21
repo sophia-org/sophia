@@ -23,7 +23,13 @@ The [window driver trial](sophia-driver-files.md) needs a separate,
 owner-supplied stream and a disposable target. The installed test
 can deliver to one confined X11 window or to the second window of a
 [native witness](native-surface-files.md) over a separate application
-connection. The latter supports only solid fills and synthetic input.
+connection. The [native frontend](../crates/sophia-9p-authority/src/surface/frontend.rs)
+binds that connection to its Session admission through `ApplicationExport`.
+It translates the private role's solid fills and window controls into
+transaction batches and acknowledgements. Session allocates the surface
+and buffer identities and routes those records. The frontend checks
+its own focus and the presented target before binding or delivering.
+The ordinary application root remains empty.
 The [semantic service](native-semantics-files.md) uses a separate pair of
 test streams for one opt-in toggle with distinct read and action rights.
 The [desktop trial](sophia-desktop-files.md) separates input from

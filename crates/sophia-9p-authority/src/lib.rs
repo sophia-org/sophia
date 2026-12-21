@@ -118,6 +118,11 @@ impl ApplicationExport {
             .filter(|bound| bound.live_epoch.is_some())
             .map(|bound| bound.admission)
     }
+
+    #[cfg(unix)]
+    fn live_epoch(&self, connection: ConnectionId) -> Option<Epoch> {
+        self.admitted.get(&connection)?.live_epoch
+    }
 }
 
 impl Export for ApplicationExport {

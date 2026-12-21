@@ -131,7 +131,7 @@ fn witness() -> Witness {
     let (c, server) = UnixStream::pair().unwrap();
     c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let mut w = Witness {
-        s: SurfaceService::new(server).unwrap(),
+        s: SurfaceService::new(server, super::admission(7)).unwrap(),
         c,
     };
     let mut version = 8192u32.to_le_bytes().to_vec();
@@ -148,6 +148,39 @@ fn witness() -> Witness {
     w.err(&frame(12, 1, &[1, 0, 0, 0, 0, 0, 0, 0]), 13);
     w.ok(&frame(12, 1, &[1, 0, 0, 0, 2, 0, 0, 0]));
     w
+}
+
+#[test]
+fn native_frontend_rejects_other_admissions_and_loses_identity_on_reset() {
+    use sophia_9p_authority::{driver::Target, surface::SurfaceFrontend};
+    use sophia_protocol::{AuthorityClientId, Rect, SurfaceId};
+    let (client, server) = UnixStream::pair().unwrap();
+    let mut frontend =
+        SurfaceFrontend::new(server, AuthorityClientId::from_raw(8), super::admission(7)).unwrap();
+    let target = Target {
+        application: super::admission(9),
+        surface: SurfaceId::new(1, 1),
+    };
+    assert!(
+        frontend
+            .presented(
+                target,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 2,
+                    height: 2
+                }
+            )
+            .is_err()
+    );
+    drop(client);
+    assert!((0..3).any(|_| frontend.turn().is_err()));
+    let mut w = witness();
+    let mut version = 8192u32.to_le_bytes().to_vec();
+    version.extend(b"\x08\x009P2000.L");
+    w.c.write_all(&frame(100, u16::MAX, &version)).unwrap();
+    assert!((0..3).any(|_| w.s.turn().is_err()));
 }
 
 #[test]

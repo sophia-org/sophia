@@ -112,11 +112,8 @@ impl Windows {
         if let Some(app) = self.native.as_mut() {
             app.turn()?;
             if draining {
-                return app.deliver(
-                    &mut self.service,
-                    self.bound.ok_or("unbound drain")?.0,
-                    true,
-                );
+                app.frontend.drain(&mut self.service, true)?;
+                return Ok(());
             }
         }
         // Only the matching CPU composition counts for this headless fixture.
@@ -135,11 +132,11 @@ impl Windows {
         let seat = self.service.seat();
         let focus = scene.keyboard(seat);
         let native_ready = match (&mut self.native, focus) {
-            (Some(app), Some(target)) => app.focused(&scene, target, self.bound.is_some())?,
+            (Some(app), Some(target)) => app.focused(&scene, target)?,
             (Some(_), None) => false,
             (None, _) => true,
         };
-        if let Some((scope, target)) = self.bound {
+        if let Some((_, target)) = self.bound {
             require(
                 focus == Some(target),
                 "window no longer focused or presented",
@@ -190,7 +187,7 @@ impl Windows {
                         self.revoked = true;
                     }
                     let outcome = match self.native.as_mut() {
-                        Some(app) => app.commit(&mut self.service, scope, &scene)?,
+                        Some(app) => app.commit(&mut self.service, &scene)?,
                         None => self.service.commit_next(&scene),
                     };
                     if self.revoked {
@@ -201,7 +198,7 @@ impl Windows {
                     }
                 }
                 if let Some(app) = self.native.as_mut() {
-                    app.deliver(&mut self.service, scope, false)?;
+                    app.frontend.drain(&mut self.service, false)?;
                 }
             }
         } else if scene.committed.len() == 1 && focus.is_some() {
@@ -222,10 +219,8 @@ impl Windows {
             self.service
                 .allow(namespace, true)
                 .map_err(|_| "driver unavailable")?;
-            let window = if self.native.is_some() {
-                self.service
-                    .register(target)
-                    .map_err(|_| "native binding refused")?
+            let window = if let Some(app) = self.native.as_mut() {
+                app.frontend.bind(&mut self.service, &scene)?
             } else {
                 register_x_window(
                     &mut self.service,
