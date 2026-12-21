@@ -24,7 +24,9 @@ separate private file service and both SDK clients. Read its limits
 before treating a mailbox delivery as evidence about a desktop.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
-drives a real external WM and observes focus in X11. The launcher checks
+drives a real external WM and observes focus in X11. Both
+[SDK peers](#sdk-desktop-actions-on-crunch-2026-12-20) can now run a
+single advertised focus action there. The launcher checks
 the fixed test identity and scope, then acknowledges each review and
 the activity indicator over a private test channel. Use it for bounded
 navigation regressions. Keep the application witness separate from
@@ -55,6 +57,44 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## SDK desktop actions on crunch, 2026-12-20
+
+After `9697af14f` the private test host ran the C SDK at
+`83449d4be60d360521ab2132d20a99d02e1f9711` and Rust SDK at
+`5eef1115652352f16a74b0fbbe6388c4ddd51a36`. These are local test
+revisions. Neither dependency pin changed. Evidence is under
+`~/.local/state/t331/t364-display-euQA8u8L/`.
+
+In `desktop-sdk-live.log` each peer discovered a one-command grant,
+refused logout locally and required a committed `focus-column-prev`.
+The agent saw focus move from 2097154 to 2097153 over 9P inspection.
+The independent X11 witness saw A, B, A. The supervisor kept the
+command socket open through the peer's exit, checked it was still
+quiet before stop and observed closure after stop. Inspection also
+ended. The built-in client produced A, B, A, B. All three Sessions
+reported clean shutdown. This uses the test host, isolated fixture
+identity and external WM. The SDK peers handle only commands here.
+This does not qualify an installed operator or physical input.
+
+The runner rejected two actions before launch (`two-actions.log`).
+With `/usr/bin/true` replacing the peer, the child exited zero but no
+change was observed. Inspection closed with a broken pipe before the
+expected focus timeout and the stop assertion also failed because the
+grant was already gone (`no-action.log`). This negative run establishes
+refusal, with no clean stop result.
+
+The first C suite stopped on a portal handoff child's exit status.
+Three isolated reruns and the full suite passed without edits. The
+cause remains unknown. The Rust SDK passed 1,086 tests, strict Clippy
+and formatting. See `desktop-sdk-check.log` and `desktop-sdk-retry.log`.
+
+Both supervised owner runs, strict Session Clippy and layout passed
+in `desktop-sdk-focused.log`. The device-hidden workspace rerun with
+`RUST_TEST_THREADS=6` passed `cargo-slot sophia cargo xtask check`
+including the notification peers and all six scanout archive checks
+(`desktop-sdk-workspace.log`). There was no device for buffer-age
+equivalence or GLX/EGL first-frame and pixmap-export pixel checks.
 
 ## Relay lifetime on crunch, 2026-12-20
 

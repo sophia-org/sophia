@@ -40,6 +40,15 @@ no X connection. It checks the exact catalog, invokes each command once,
 waits for the matching focus change and checks both streams after stop.
 An uncertain command ends the test. Never retry it in the same desktop.
 
+To test an independent C or Rust SDK command client, add
+`--command-peer "$peer"` and give exactly one focus action. Use a trusted
+`admin_conformance_peer` supporting `- ACTION operator-desktop`. Inside the
+agent sandbox the peer receives the command connection on standard input.
+It must discover exactly the requested policy action and require a committed
+outcome. The agent checks the result over a separate inspection connection.
+It keeps a copy of the command socket to check for closure after stop.
+Neither the peer's exit status nor the command result proves a focus change.
+
 Invoking the launcher preauthorizes the fixed test agent for that command
 set and read-only WM inspection in one disposable Session. The launcher
 checks the fixture's pinned SSH fingerprint, expiry, exact command set,

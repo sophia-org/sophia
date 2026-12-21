@@ -132,6 +132,10 @@ test -f /tmp/workload-done
 cat /tmp/witness
 """,
     ]
+    if args.command_peer:
+        # Only the agent receives a command stream for the SDK peer.
+        pos = cmd.index("--chdir")
+        cmd[pos:pos] = ["--ro-bind", args.command_peer, "/build/command-peer"]
     # Only the inherited, private test barrier can request an acknowledgement.
     # Application output never drives the owner console.
     owner, child = socket.socketpair()
@@ -157,6 +161,8 @@ cat /tmp/witness
         "status=clean protocol_errors=0 pending_wm=0 pending_actions=0 pending_input=0 wm_degraded=false",
         "status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed",
     ]
+    if args.command_peer:
+        required.append("operator_trial command_peer=exited")
     if process.returncode or focus != expected or any(check not in log for check in required):
         print(log, file=sys.stderr)
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
@@ -176,9 +182,13 @@ if __name__ == "__main__":
 
     parser.add_argument("--wm", type=executable, required=True, help="external 9P window manager")
     parser.add_argument("--workload", type=executable, help="trusted two-window X11 focus witness")
+    parser.add_argument("--command-peer", type=executable,
+                        help="SDK admin conformance peer for a single focus action")
     parser.add_argument("--layout", required=True)
     parser.add_argument("action", nargs="+", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
+    if options.command_peer and len(options.action) != 1:
+        parser.error("--command-peer needs exactly one action")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.layout):
         parser.error("invalid layout")
     if len(options.action) > 8 or any(not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in options.action):

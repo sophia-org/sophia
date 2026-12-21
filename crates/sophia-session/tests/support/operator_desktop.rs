@@ -379,6 +379,10 @@ fn operate(
     let (mut barrier, child_end) = UnixStream::pair().unwrap();
     let commands = streams.commands.unwrap();
     let view = streams.inspection.unwrap();
+    if std::path::Path::new("/build/command-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        command.args(["--ro-bind", "/build/command-peer", "/command-peer"]);
+    }
     command
         .args([
             "--die-with-parent",
@@ -455,10 +459,17 @@ fn agent() {
         assert!(fd >= 3);
         UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap())
     };
-    let mut client = AdminClient::over(stream("COMMAND_FD")).unwrap();
-    let permitted = client.commands().unwrap();
-    assert!(permitted.commands.iter().map(|c| &c.name).eq(&scope));
-    eprintln!("operator_trial commands={scope:?} inspection=granted");
+    let commands = stream("COMMAND_FD");
+    let mut internal = if std::path::Path::new("/command-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        None
+    } else {
+        let mut client = AdminClient::over(commands.try_clone().unwrap()).unwrap();
+        let permitted = client.commands().unwrap();
+        assert!(permitted.commands.iter().map(|c| &c.name).eq(&scope));
+        eprintln!("operator_trial commands={scope:?} inspection=granted");
+        Some((client, permitted))
+    };
     let mut view = Client::over(stream("VIEW_FD"), ClientLimits::default()).unwrap();
     let root = view.attach(b"", b"").unwrap();
     let mut observe = || {
@@ -475,13 +486,27 @@ fn agent() {
     };
     let mut focus = observe();
     for name in actions {
-        let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
-        let outcome = client.invoke(command.clone()).unwrap();
-        eprintln!(
-            "operator_trial action={name:?} outcome={:?} before={focus:?}",
-            outcome.1
-        );
-        assert_eq!(outcome.1, ControlOutcome::Committed);
+        if let Some((client, permitted)) = &mut internal {
+            let command = permitted.commands.iter().find(|c| c.name == name).unwrap();
+            let outcome = client.invoke(command.clone()).unwrap();
+            eprintln!(
+                "operator_trial action={name:?} outcome={:?} before={focus:?}",
+                outcome.1
+            );
+            assert_eq!(outcome.1, ControlOutcome::Committed);
+        } else {
+            // Exactly one command client speaks 9P here. Its supervisor
+            // retains a duplicate only to keep the combined lease open.
+            let mut peer = std::process::Command::new("/command-peer");
+            peer.env_clear()
+                .args(["-", &name, "operator-desktop"])
+                .stdin(std::process::Stdio::from(OwnedFd::from(
+                    commands.try_clone().unwrap(),
+                )));
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut peer);
+            assert!(peer.status().unwrap().success());
+            eprintln!("operator_trial command_peer=exited action={name:?} before={focus:?}");
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             let after = observe();
@@ -495,11 +520,30 @@ fn agent() {
         }
     }
     let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
+    if internal.is_none() {
+        assert!(
+            console_connected(&commands),
+            "command stream ended before stop"
+        );
+    }
     barrier.write_all(&[1]).unwrap();
     let mut token = [0];
     barrier.read_exact(&mut token).unwrap();
     assert_eq!(token, [2]);
-    assert!(client.commands().is_err());
+    if let Some((mut client, _)) = internal {
+        assert!(client.commands().is_err());
+    } else {
+        // No second attach and no replay after the peer exits.
+        commands.set_nonblocking(false).unwrap();
+        commands
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        match (&commands).read(&mut [0]) {
+            Ok(0) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
+            result => panic!("command connection after stop: {result:?}"),
+        }
+    }
     assert!(view.walk(&root, &[b"snapshot"]).is_err());
     eprintln!("operator_trial stop=pass");
 }
