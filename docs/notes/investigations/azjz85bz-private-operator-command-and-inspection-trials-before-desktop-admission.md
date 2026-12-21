@@ -94,6 +94,27 @@ Sophia `9651a43bd`.
   The two authority tests for physical contributions and saturation use
   scripted sources.
 
+The follow-up on `37a1dfb6b` uses the sources in `switch.sha256`.
+In `slots-repeat.log` the real Session XTEST admission policy and
+the driver service share a seat. Sixteen XTEST connections leave no
+driver slot. Releasing one admits the driver and a further XTEST
+admission fails. Closing the namespace invalidates queued X work at
+the routing check and retires the driver. Reopening does not revive
+either. This does not test withdrawal after the X routing check or
+clear XTEST holds in a running desktop.
+
+Both SDK runs in that log also exercise withdrawal during repeat.
+The test clock advances to the first pulse before withdrawal. The
+recipient sees one repeat and the owed release, then no further pulse.
+A separate check rejects a late pulse after another press of the same
+key. The focused suites and strict Clippy passed. An earlier workspace
+run (`driver-workspace.log`) reached rustdoc while the dependency graph
+was changing and failed there. The device-hidden rerun with the source
+held fixed passed `cargo xtask check` (`switch-workspace.log`). All six
+archived scanout checks passed. The run supplied no new device pixel
+evidence. `switch-pins.log` verifies the signed SDK revisions and identical
+copies of the driver contract.
+
 Reproduce with `cargo-slot sophia cargo test -p sophia-9p-authority`.
 For each built peer set `SOPHIA_WINDOW_DRIVER_PEER` to its absolute path
 and run `cargo-slot sophia cargo test --all-features -p sophia-session --lib independent_window_driver -- --ignored --nocapture`
@@ -103,8 +124,8 @@ This is an in-process delivery queue for confined targets on one ordinary
 output. It refuses transformed targets and pointer delivery with shell
 content. The fixture supplies independent authorization. No listener,
 installed operator grant, XTEST admission or application input stream
-comes from the trial. Still open are grant integration, shared XTEST
-switch and capacity, repeat, actual X11 and native client effects and
+comes from the trial. Still open are authenticated grant integration,
+actual X11 and native client effects and
 the installed-session checks. The timeout in tests is a fixture value.
 Choose a production interval from delivery measurements.
 

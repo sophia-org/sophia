@@ -26,6 +26,7 @@ pub struct PrivateRequestBarrier {
 pub struct PrivateBarrierTicket {
     slot: std::sync::Arc<PrivateBarrierSlot>,
     request: u64,
+    injector: Option<std::sync::Weak<sophia_input_authority::InjectorSlot>>,
 }
 
 #[derive(Debug)]
@@ -80,6 +81,7 @@ impl PrivateRequestBarrier {
         PrivateBarrierTicket {
             slot: std::sync::Arc::clone(&self.slot),
             request,
+            injector: None,
         }
     }
 
@@ -103,6 +105,12 @@ impl PrivateRequestBarrier {
 }
 
 impl PrivateBarrierTicket {
+    fn withdrawn(&self) -> bool {
+        self.injector.as_ref().is_some_and(|slot| {
+            slot.upgrade().is_none_or(|injector| !injector.active())
+        })
+    }
+
     /// Store this request's outcome.
     ///
     /// Infallible and non-allocating on purpose: it is called under the common

@@ -111,3 +111,56 @@ impl Presented for DriverScene<'_> {
             .then_some(global)
     }
 }
+
+/// A separate clock keeps injected keys out of the physical repeat target.
+pub struct DriverRepeat {
+    clock: sophia_engine::KeyRepeatState,
+    held: Option<sophia_9p_authority::driver::HeldKey>,
+}
+
+impl DriverRepeat {
+    pub fn new(config: sophia_engine::KeyRepeatConfig) -> Self {
+        Self {
+            clock: sophia_engine::KeyRepeatState::new(config),
+            held: None,
+        }
+    }
+
+    /// Visit after every transition and on timer expiry. Session supplies
+    /// repeatability from its active keymap. The sender has no repeat flag.
+    pub fn advance(
+        &mut self,
+        driver: &mut sophia_9p_authority::driver::DriverService,
+        scene: &DriverScene<'_>,
+        now_msec: u64,
+        repeatable: impl FnOnce(u32) -> bool,
+    ) {
+        let current = driver.held_key();
+        if self.held != current {
+            if let Some(old) = self.held.take() {
+                self.clock.cancel_seat(old.seat);
+            }
+            self.held = current;
+            if let Some(key) = current {
+                self.clock.arm(
+                    sophia_engine::KeyRepeatTarget {
+                        seat: key.seat,
+                        device: key.device,
+                        surface: key.surface,
+                        keycode: key.keycode,
+                        source_time_msec: key.time_msec,
+                    },
+                    now_msec,
+                    repeatable(key.keycode),
+                );
+            }
+        }
+        if let Some(key) = current
+            && self.clock.take_due(key.seat, now_msec).is_some()
+            && !driver.repeat(key, scene)
+        {
+            self.clock.cancel_seat(key.seat);
+            self.held = None;
+        }
+    }
+}

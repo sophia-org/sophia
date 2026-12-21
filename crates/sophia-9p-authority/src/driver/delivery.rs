@@ -62,6 +62,7 @@ impl Mailbox {
         );
         let event = Transition {
             kind: request.kind,
+            repeat: false,
             x,
             y,
         };
@@ -124,6 +125,7 @@ impl Mailbox {
             };
             self.events.push_back(Transition {
                 kind: control.release(),
+                repeat: false,
                 x,
                 y,
             });
@@ -147,25 +149,42 @@ impl Mailbox {
     }
 }
 
+/// One aggregate press. The serial distinguishes a later press of the same key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HeldKey {
+    window: Window,
+    serial: u64,
+    source: ConnectionId,
+    pub keycode: u32,
+    pub seat: SeatId,
+    pub device: DeviceId,
+    pub surface: SurfaceId,
+    pub time_msec: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Delivery {
     boxes: BTreeMap<Window, Mailbox>,
+    repeated: Option<HeldKey>,
 }
 
 impl Delivery {
     pub(super) fn release_driver(&mut self, id: ConnectionId) {
+        self.repeated.take_if(|key| key.source == id);
         for mailbox in self.boxes.values_mut() {
             mailbox.release(|s| s == Source::Driver(id));
         }
     }
 
     pub(super) fn release_all(&mut self) {
+        self.repeated = None;
         for mailbox in self.boxes.values_mut() {
             mailbox.release(|_| true);
         }
     }
 
     pub(super) fn retire(&mut self, window: Window) {
+        self.repeated.take_if(|key| key.window == window);
         self.boxes.remove(&window);
     }
 
@@ -185,7 +204,7 @@ impl Delivery {
 impl Files {
     fn commit(&mut self, p: &mut Pending, scene: &impl Presented) -> Outcome {
         let peer = &self.peers[&p.connection];
-        if !peer.live() || !self.allowed.contains(&peer.grant.namespace) {
+        if !peer.live() {
             return Outcome::GrantEnded;
         }
         if !self.active || p.epoch != self.epoch {
@@ -242,7 +261,23 @@ impl Files {
         if now >= p.deadline {
             return Outcome::Expired;
         }
-        mailbox.apply(source, r)
+        let result = mailbox.apply(source, r);
+        if result == Outcome::Applied
+            && let Key { keycode, pressed } = r.kind
+        {
+            self.delivery.repeated = (pressed && mailbox.holds[&Control::Key(keycode)].len() == 1)
+                .then_some(HeldKey {
+                    window: p.window,
+                    serial: r.serial,
+                    source: p.connection,
+                    keycode,
+                    seat: r.seat,
+                    device: r.device,
+                    surface: r.target_surface,
+                    time_msec: r.time_msec,
+                });
+        }
+        result
     }
 }
 
@@ -250,6 +285,7 @@ impl DriverService {
     /// Notify on every focus replacement, even when no driver writes.
     pub fn focus_lost(&mut self, window: Window) {
         let f = self.0.export_mut();
+        f.delivery.repeated.take_if(|key| key.window == window);
         while let Some(i) = f.pending.iter().position(|p| p.window == window) {
             let p = f.pending.remove(i).unwrap();
             f.finish(p, Outcome::NotTargetable);
@@ -290,11 +326,58 @@ impl DriverService {
         {
             return Outcome::NotTargetable;
         }
+        if matches!(r.kind, Key { .. }) {
+            f.delivery.repeated = None;
+        }
         f.delivery
             .boxes
             .entry(window)
             .or_default()
             .apply(Source::Device(r.device), r)
+    }
+
+    pub fn device_removed(&mut self, device: DeviceId) {
+        for mailbox in self.0.export_mut().delivery.boxes.values_mut() {
+            mailbox.release(|source| source == Source::Device(device));
+        }
+    }
+
+    pub fn held_key(&self) -> Option<HeldKey> {
+        self.0.export().delivery.repeated
+    }
+
+    /// Called only by the seat's repeat clock. Never retarget a pulse.
+    pub fn repeat(&mut self, key: HeldKey, scene: &impl Presented) -> bool {
+        let f = self.0.export_mut();
+        if f.delivery.repeated != Some(key) {
+            return false;
+        }
+        let kind = Key {
+            keycode: key.keycode,
+            pressed: true,
+        };
+        let target = f.windows[&key.window];
+        if scene.keyboard(f.seat) != Some(target) || scene.protected(target, kind) {
+            self.focus_lost(key.window);
+            return false;
+        }
+        let peer = &f.peers[&key.source];
+        if !peer.connected() || !peer.live() {
+            f.revoke(key.source);
+            return false;
+        }
+        let mailbox = f.delivery.boxes.get_mut(&key.window).unwrap();
+        if mailbox.events.len() + mailbox.holds.len() >= EVENTS || mailbox.reserved(kind) {
+            f.delivery.repeated = None;
+            return false;
+        }
+        mailbox.events.push_back(Transition {
+            kind,
+            repeat: true,
+            x: 0,
+            y: 0,
+        });
+        true
     }
 
     /// The frontend consumes only an application event. No driver identity,

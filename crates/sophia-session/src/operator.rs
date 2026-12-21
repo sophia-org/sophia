@@ -3,7 +3,7 @@
 #[cfg(feature = "native-session")]
 mod admission;
 #[cfg(feature = "native-session")]
-pub use crate::live_session::window_driver::DriverScene;
+pub use crate::live_session::window_driver::{DriverRepeat, DriverScene};
 use crate::session_lock::SessionLockState;
 #[cfg(feature = "native-session")]
 pub use admission::*;

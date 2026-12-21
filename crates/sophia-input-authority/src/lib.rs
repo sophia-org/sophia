@@ -13,6 +13,7 @@
 mod capacity;
 mod grant;
 mod identity;
+mod injectors;
 mod ledger;
 mod registry;
 mod service;
@@ -23,6 +24,7 @@ pub use identity::{
     ConnectionIdentity, DeviceCapability, HoldIncarnation, Input, InputError, InputKind,
     InstanceId, Origin, Recipient, SeatBinding, SourceId,
 };
+pub use injectors::{InjectionSeat, InjectionSwitch, InjectorSlot};
 pub use ledger::{Applied, ReleaseOutcome, SettlementBit};
 pub use registry::{
     AttemptClaim, AttemptToken, AuthorityIdentity, AuthorityInstance, ControlPermit,

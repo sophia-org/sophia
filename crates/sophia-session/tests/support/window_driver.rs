@@ -154,6 +154,8 @@ fn exercise(case: Case) {
         .unwrap();
     let end = Instant::now() + Duration::from_secs(8);
     let mut count = 0;
+    let mut repeat =
+        crate::operator::DriverRepeat::new(sophia_engine::KeyRepeatConfig::new(100, 10).unwrap());
     loop {
         s.turn().unwrap();
         if s.pending() {
@@ -172,6 +174,16 @@ fn exercise(case: Case) {
                 scene.keyboard_grab = Some(desktop.other.surface);
             }
             s.commit_next(&scene);
+            if case == Case::WithdrawKey {
+                let times = if count == 1 {
+                    [0, 99, 100]
+                } else {
+                    [110, 120, 130]
+                };
+                for time in times {
+                    repeat.advance(&mut s, &scene, time, |code| code == 30);
+                }
+            }
         }
         if let Some(status) = peer.try_wait().unwrap() {
             assert_eq!(
@@ -227,7 +239,21 @@ fn exercise(case: Case) {
     let mut held = false;
     let mut moved = false;
     let mut delivered = 0;
+    let mut pulses = 0;
     while let Some(event) = s.next_event(w) {
+        if event.repeat {
+            assert!(
+                matches!(
+                    event.kind,
+                    Key {
+                        keycode: 30,
+                        pressed: true
+                    }
+                ) && delivered == 1
+            );
+            pulses += 1;
+            continue;
+        }
         delivered += 1;
         match event.kind {
             Key { keycode, pressed } => {
@@ -254,6 +280,96 @@ fn exercise(case: Case) {
         applied + usize::from(matches!(case, Case::WithdrawKey | Case::LockDrag))
     );
     assert!(text == if applied > 0 { "a" } else { "" });
+    assert_eq!(pulses, usize::from(case == Case::WithdrawKey));
     assert!(!held && moved == (case == Case::Success));
     assert!(s.next_event(hidden).is_none() && !s.pending());
+}
+
+#[test]
+fn one_budget_two_grants_and_no_revival_on_reopen() {
+    use crate::live_session::x_frontend::xtest::{
+        LiveXTestEvidence, LiveXTestInjectionPolicy, LiveXTestPointerScene,
+    };
+    use sophia_input_authority::{RegistrationError, RequestCompletion};
+    use sophia_protocol::{InjectionIssueRefusal, InjectionRefusal};
+    use sophia_x_authority::{
+        ConnectionNotifier, PrivateRequestBarrier, XServerFrontendInjectionPolicy,
+        XServerFrontendRouteBroker,
+    };
+    use std::sync::Arc;
+    let mut s = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+    s.set_active(true);
+    let namespace = admission(1, 4).namespace.id;
+    assert!(s.injection_switch(namespace).is_none());
+    s.allow(namespace, true).unwrap();
+    let mut broker = XServerFrontendRouteBroker::new(std::num::NonZeroUsize::new(4).unwrap());
+    let policy = LiveXTestInjectionPolicy {
+        namespace,
+        seat: SEAT,
+        device: DEVICE,
+        sender: broker.routed_input_sender(),
+        switch: s.injection_switch(namespace).unwrap(),
+        evidence: Arc::new(LiveXTestEvidence::default()),
+        scene: Arc::new(LiveXTestPointerScene::default()),
+    };
+    assert_eq!(
+        policy.issue(admission(30, 6), DEVICE).err(),
+        Some(InjectionIssueRefusal::Denied)
+    );
+    let mut clients: Vec<_> = (1..=16)
+        .map(|id| policy.issue(admission(id, 4), DEVICE).unwrap())
+        .collect();
+    let (peer, server) = UnixStream::pair().unwrap();
+    let end = Instant::now() + Duration::from_secs(8);
+    assert!(
+        s.admit(
+            admission(30, 6),
+            namespace,
+            end,
+            server.try_clone().unwrap()
+        )
+        .is_err()
+    );
+    clients.pop();
+    let g = s.admit(admission(30, 6), namespace, end, server).unwrap();
+    assert_eq!(
+        policy.issue(admission(16, 4), DEVICE).err(),
+        Some(InjectionIssueRefusal::Denied)
+    );
+    let notifier = ConnectionNotifier::new().unwrap();
+    let barrier = PrivateRequestBarrier::over(&notifier);
+    assert!(clients[0].report_completions_to(barrier.clone()));
+    let surface = SurfaceId::new(1, 1);
+    policy.sender.set_synthetic_admitted(false);
+    assert_eq!(
+        clients[0].submit_key(surface, 30, true),
+        Err(InjectionRefusal::Denied)
+    );
+    policy.sender.set_synthetic_admitted(true);
+    clients[0].submit_key(surface, 30, true).unwrap();
+    assert!(barrier.armed());
+    s.allow(namespace, false).unwrap();
+    assert!(s.deadline().is_none());
+    s.allow(namespace, true).unwrap();
+    assert_eq!(
+        clients[0].submit_key(surface, 30, true),
+        Err(InjectionRefusal::Denied)
+    );
+    assert_eq!(
+        policy.issue(admission(16, 4), DEVICE).err(),
+        Some(InjectionIssueRefusal::Denied)
+    );
+    assert_eq!(broker.route_pending().unwrap(), 0);
+    assert_eq!(
+        barrier.take(),
+        Some(RequestCompletion::Refused(
+            RegistrationError::StaleGeneration
+        ))
+    );
+    let (_other, stream) = UnixStream::pair().unwrap();
+    let fresh = s.admit(admission(30, 6), namespace, end, stream).unwrap();
+    assert_ne!(fresh, g);
+    s.revoke(g);
+    assert_eq!(s.deadline(), Some(end));
+    drop(peer);
 }

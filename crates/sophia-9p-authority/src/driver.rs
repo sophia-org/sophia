@@ -18,10 +18,11 @@ mod record;
 #[cfg(all(test, unix))]
 #[path = "../tests/support/driver.rs"]
 mod tests;
-pub use delivery::Presented;
+pub use delivery::{HeldKey, Presented};
 pub use record::{Kind, Outcome, Transition};
 
-const INJECTORS: usize = 16;
+use sophia_input_authority::{InjectionSeat, InjectionSwitch, InjectorSlot};
+const INJECTORS: usize = sophia_input_authority::Capacity::PLANNED.grants;
 const WINDOWS: usize = 1024;
 const JOURNAL: usize = 256;
 
@@ -80,7 +81,7 @@ struct Peer {
     transport: UnixStream,
     grant: Grant,
     attached: bool,
-    revoked: bool,
+    slot: Option<InjectorSlot>,
     deadline: Instant,
     sequence: u64,
     cell: Option<Cell>,
@@ -99,7 +100,7 @@ impl Peer {
     }
 
     fn live(&self) -> bool {
-        !self.revoked && Instant::now() < self.deadline
+        self.slot.as_ref().is_some_and(InjectorSlot::active) && Instant::now() < self.deadline
     }
 }
 
@@ -127,7 +128,7 @@ struct Files {
     session: u64,
     epoch: u64,
     active: bool,
-    allowed: BTreeSet<NamespaceId>,
+    injection: InjectionSeat,
     peers: BTreeMap<ConnectionId, Peer>,
     windows: BTreeMap<Window, Target>,
     pending: VecDeque<Pending>,
@@ -233,7 +234,7 @@ impl Files {
             .expect("queued driver");
         let cell = peer.cell.as_mut().expect("reserved result");
         let sequence = cell.sequence;
-        if cell.open.is_none() || peer.revoked || outcome == Outcome::TargetRetired {
+        if cell.open.is_none() || peer.slot.is_none() || outcome == Outcome::TargetRetired {
             peer.cell = None;
         } else {
             cell.result = Some(outcome);
@@ -250,10 +251,9 @@ impl Files {
         let Some(peer) = self.peers.get_mut(&connection) else {
             return;
         };
-        if peer.revoked {
+        if peer.slot.take().is_none() {
             return;
         }
-        peer.revoked = true;
         self.delivery.release_driver(connection);
         if let Some(index) = self.pending.iter().position(|p| p.connection == connection) {
             let request = self.pending.remove(index).unwrap();
@@ -266,7 +266,7 @@ impl Files {
         while let Some((&id, _)) = self
             .peers
             .iter()
-            .find(|(_, p)| !p.revoked && p.deadline <= now)
+            .find(|(_, p)| p.slot.is_some() && p.deadline <= now)
         {
             self.revoke(id);
         }
@@ -305,7 +305,7 @@ impl DriverService {
             session,
             epoch: 0,
             active: false,
-            allowed: BTreeSet::new(),
+            injection: InjectionSeat::new(seat),
             peers: BTreeMap::new(),
             windows: BTreeMap::new(),
             pending: VecDeque::with_capacity(capacity),
@@ -338,7 +338,7 @@ impl DriverService {
     pub fn lock(&mut self) {
         self.set_active(false);
         let f = self.0.export_mut();
-        while let Some((&id, _)) = f.peers.iter().find(|(_, p)| !p.revoked) {
+        while let Some((&id, _)) = f.peers.iter().find(|(_, p)| p.slot.is_some()) {
             f.revoke(id);
         }
     }
@@ -349,21 +349,23 @@ impl DriverService {
             return Err(Errno::EINVAL);
         }
         if allow {
-            if f.allowed.len() >= WINDOWS && !f.allowed.contains(&namespace) {
-                return Err(Errno::ENOSPC);
-            }
-            f.allowed.insert(namespace);
+            f.injection.enable(namespace).ok_or(Errno::ENOSPC)?;
         } else {
-            f.allowed.remove(&namespace);
+            f.injection.disable(namespace);
             while let Some((&id, _)) = f
                 .peers
                 .iter()
-                .find(|(_, p)| p.grant.namespace == namespace && !p.revoked)
+                .find(|(_, p)| p.grant.namespace == namespace && p.slot.is_some())
             {
                 f.revoke(id);
             }
         }
         Ok(())
+    }
+
+    /// Share this generation with a separately authorized X policy.
+    pub fn injection_switch(&self, namespace: NamespaceId) -> Option<InjectionSwitch> {
+        self.0.export().injection.switch(namespace)
     }
 
     pub fn register(&mut self, target: Target) -> Result<Window, Errno> {
@@ -420,13 +422,17 @@ impl DriverService {
                 .values()
                 .any(|p| p.live() && p.grant.driver == driver.client_id)
             || !f.active
-            || !f.allowed.contains(&namespace)
             || deadline <= Instant::now()
             || f.peers.len() == INJECTORS
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let (seat, session) = (f.seat, f.session);
+        let slot = f
+            .injection
+            .switch(namespace)
+            .and_then(|s| s.reserve(seat, namespace))
+            .ok_or(io::ErrorKind::PermissionDenied)?;
         let transport = stream.try_clone()?;
         let id = self.0.adopt(stream).map_err(|e| e.error)?;
         let grant = Grant {
@@ -443,7 +449,7 @@ impl DriverService {
                 grant,
                 deadline,
                 attached: false,
-                revoked: false,
+                slot: Some(slot),
                 cell: None,
                 sequence: 0,
             },
@@ -463,7 +469,7 @@ impl DriverService {
         let f = self.0.export();
         f.peers
             .values()
-            .filter(|p| !p.revoked)
+            .filter(|p| p.slot.is_some())
             .map(|p| p.deadline)
             .chain(f.pending.front().map(|p| p.deadline))
             .min()

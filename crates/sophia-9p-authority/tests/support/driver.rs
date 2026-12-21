@@ -297,3 +297,30 @@ fn an_unsent_result_prefix_is_fenced_on_every_retry() {
     );
     assert_eq!(s.journal().1.count(), 1);
 }
+
+#[test]
+fn repeats_require_the_original_held_press_and_current_focus() {
+    let mut s = service();
+    let (g, _c) = grant(&mut s, 10);
+    assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+    let first = s.held_key().unwrap();
+    assert!(s.repeat(first, &Scene::default()));
+    assert!(!event(&mut s).repeat);
+    assert!(event(&mut s).repeat);
+    assert!(!s.repeat(
+        first,
+        &Scene {
+            no_focus: true,
+            ..Scene::default()
+        }
+    ));
+    assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
+    assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+    assert!(!s.repeat(first, &Scene::default()));
+    let next = s.held_key().unwrap();
+    s.revoke(g);
+    assert!(!s.repeat(next, &Scene::default()));
+    assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
+    assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
+    assert!(s.next_event(Window(1)).is_none());
+}

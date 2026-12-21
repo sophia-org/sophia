@@ -761,6 +761,15 @@ impl XServerFrontendRouteBroker {
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
             }
             match self.routed_input_receiver.try_recv() {
+                Ok(route) if route.completion.as_ref().is_some_and(PrivateBarrierTicket::withdrawn) => {
+                    report_completion(
+                        route.completion,
+                        sophia_input_authority::RequestCompletion::Refused(
+                            sophia_input_authority::RegistrationError::StaleGeneration,
+                        ),
+                    );
+                    progressed = true;
+                }
                 Ok(mut route) => {
                     // Taken before the route is moved into the registry. Answered
                     // below after the effect, for every way the call can end, so

@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 rustix = { workspace = true, features = ["event", "std"] }
 sophia-9p = { path = "../sophia-9p" }
+sophia-input-authority = { path = "../sophia-input-authority" }
 sophia-protocol = { path = "../sophia-protocol" }
 sophia-text-protocol.workspace = true
 

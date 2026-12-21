@@ -14,6 +14,8 @@ pub enum Kind {
 #[derive(Clone, Copy)]
 pub struct Transition {
     pub kind: InputEventKind,
+    /// Only the delivery owner can produce a repeat.
+    pub repeat: bool,
     pub x: i32,
     pub y: i32,
 }
@@ -39,7 +41,12 @@ impl Transition {
             (3, 0, 0) => InputEventKind::PointerMotion,
             _ => return None,
         };
-        Some(Self { kind, x, y })
+        Some(Self {
+            kind,
+            x,
+            y,
+            repeat: false,
+        })
     }
 }
 

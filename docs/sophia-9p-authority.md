@@ -230,6 +230,13 @@ admits 16 injectors, X and 9P together, and each has one pending request, as
 the [concrete X design](notes/plans/qoltxfr5-concrete-design-for-admitted-synthetic-input.md)
 chose.
 
+In the private trial, [Session](../crates/sophia-session/src/live_session/input/window_driver.rs)
+qualifies the target and schedules repeat for a held key. The two adapters
+share an [injector limit and namespace switch](../crates/sophia-input-authority/src/injectors.rs)
+in the disposable test. Reopening a namespace creates a fresh generation.
+The installed Session counts admitted XTEST connections but issues no
+window driver grants. See the [trial limits](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#private-window-driver-on-crunch-2026-12-20).
+
 ### Records
 
 A write carries exactly one record. The offset is ignored. A write whose

@@ -207,6 +207,7 @@ pub(crate) fn resolve_pointer_target(
 /// Issues an injector to a client admitted into the nominated namespace, and
 /// to nobody else.
 pub(crate) struct LiveXTestInjectionPolicy {
+    pub(crate) switch: sophia_input_authority::InjectionSwitch,
     pub(crate) namespace: NamespaceId,
     pub(crate) seat: SeatId,
     /// A device of its own, so no synthetic event is ever attributed to the
@@ -235,9 +236,14 @@ impl XServerFrontendInjectionPolicy for LiveXTestInjectionPolicy {
             LiveXTestEvidence::bump(&self.evidence.denied);
             return Err(InjectionIssueRefusal::Denied);
         }
+        let Some(slot) = self.switch.reserve(self.seat, context.namespace.id) else {
+            LiveXTestEvidence::bump(&self.evidence.denied);
+            return Err(InjectionIssueRefusal::Denied);
+        };
         LiveXTestEvidence::bump(&self.evidence.issued);
         Ok(Box::new(LiveXTestInjector {
-            inner: RoutedXTestInjector::new(self.sender.clone(), self.seat, self.device),
+            inner: RoutedXTestInjector::new(self.sender.clone(), self.seat, self.device)
+                .with_slot(slot),
             evidence: Arc::clone(&self.evidence),
             scene: Arc::clone(&self.scene),
             seat: self.seat,
@@ -295,6 +301,12 @@ impl XTestInjector for LiveXTestInjector {
         global: Point,
         local: Point,
     ) -> Result<InjectionAccepted, InjectionRefusal> {
+        if !self.inner.active() {
+            return self.counted(
+                &self.evidence.injected_buttons,
+                Err(InjectionRefusal::Denied),
+            );
+        }
         let (target, local) = self.scene.route_button(
             self.seat,
             self.device,
@@ -317,6 +329,12 @@ impl XTestInjector for LiveXTestInjector {
         global: Point,
         local: Point,
     ) -> Result<InjectionAccepted, InjectionRefusal> {
+        if !self.inner.active() {
+            return self.counted(
+                &self.evidence.injected_motions,
+                Err(InjectionRefusal::Denied),
+            );
+        }
         let (target, local) =
             self.scene
                 .route_motion(self.seat, self.device, target, global, local);

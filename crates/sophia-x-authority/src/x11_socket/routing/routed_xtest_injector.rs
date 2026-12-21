@@ -14,6 +14,7 @@
 /// Submits synthetic input to the routed ingress and answers the barrier
 /// after the registry has applied it.
 pub struct RoutedXTestInjector {
+    slot: Option<std::sync::Arc<sophia_input_authority::InjectorSlot>>,
     sender: XAuthorityRoutedInputSender,
     seat: sophia_protocol::SeatId,
     device: sophia_protocol::DeviceId,
@@ -40,6 +41,7 @@ impl RoutedXTestInjector {
         device: sophia_protocol::DeviceId,
     ) -> Self {
         Self {
+            slot: None,
             sender,
             seat,
             device,
@@ -48,6 +50,17 @@ impl RoutedXTestInjector {
             requests: std::sync::atomic::AtomicU64::new(1),
             barrier: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Keep the Session reservation until this injector retires. A queued
+    /// request only borrows the generation and cannot extend its lifetime.
+    pub fn with_slot(mut self, slot: sophia_input_authority::InjectorSlot) -> Self {
+        self.slot = Some(std::sync::Arc::new(slot));
+        self
+    }
+
+    pub fn active(&self) -> bool {
+        self.sender.synthetic_admitted() && self.slot.as_ref().is_none_or(|slot| slot.active())
     }
 
     fn submit(
@@ -61,7 +74,7 @@ impl RoutedXTestInjector {
             return Err(sophia_protocol::authority::InjectionRefusal::Unavailable);
         };
         // A locked seat takes no synthetic input; delivery checks again.
-        if !self.sender.synthetic_admitted() {
+        if !self.active() {
             return Err(sophia_protocol::authority::InjectionRefusal::Denied);
         }
         let serial = self
@@ -92,7 +105,8 @@ impl RoutedXTestInjector {
         let request = self
             .requests
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let ticket = barrier.arm(request);
+        let mut ticket = barrier.arm(request);
+        ticket.injector = self.slot.as_ref().map(std::sync::Arc::downgrade);
         // A refused send has already answered the ticket, so the connection
         // does not wait on it; the refusal names a dead receiver, which no
         // retry mends.
