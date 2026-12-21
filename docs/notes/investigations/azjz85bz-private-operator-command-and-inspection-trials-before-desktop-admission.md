@@ -32,6 +32,11 @@ uses the WM's focus and a real headless CPU composition. The
 now exercises the same grant with an independent native 9P witness.
 The general application frontend and physical acceptance remain open.
 
+The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
+uses separate signed read or activation approval for one opt-in toggle.
+Only the Session harness exercises these permissions. Keep desktop-wide
+input, frame streaming and remote-only access disabled.
+
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
 [SDK peers](#sdk-snapshot-pairs-on-crunch-2026-12-20) can now run a
@@ -77,6 +82,65 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## One accessible toggle on crunch, 2026-12-21
+
+The [private semantic files](../../native-semantics-files.md) serve two
+preassigned streams for one focused window. A producer can offer one
+toggle. A recipient can read it or request activation under the
+[separate signature and review](../../sophia-operator-security.md#toggle-approval).
+The grant carries no input, inspection, command, capture or clipboard
+authority. Existing input statements and checkpoint profile 4 retain
+their old meaning. The two semantic permissions have distinct bindings
+and checkpoint codes.
+
+The [Session fixture](../../../crates/sophia-session/tests/support/window_driver.rs)
+used Factotum and an owner console with a supplied projection. It
+checked the exact console fields at enrollment, admission and activation.
+The [restart check](../../../crates/sophia-session/tests/support/operator_restart.rs)
+restored each enrollment and refused the old approval. An input approval
+could not open semantic files. Neither semantic approval could open input.
+Withdrawal, a missed frame, retiring and replacing the target, and a
+lock followed by unlock between turns ended both connections. The scene
+check refused overlapping windows and a policy cover.
+
+The [C](../../../tools/probes/semantic_peer.c) and
+[Rust](../../../crates/sophia-session/examples/semantic_peer.rs) peers
+ran in all four producer and recipient pairs under both permissions.
+In the eight runs no injection switch was enabled. Observers saw the
+activation flag cleared and a refused write. With activation enabled,
+the peers rejected the wrong lease, an old revision and completion of
+a superseded request. They observed the toggle change on the next
+successful activation. Stop closed both streams while the peers still
+held them. Each peer required EOF before exiting.
+
+The [authority checks](../../../crates/sophia-9p-authority/tests/support/semantics.rs)
+also covered malformed records, cancellation before a waiting completion,
+257 publications without a recipient read, action expiry, clunk and
+independent lease survival. On crunch see
+`~/.local/state/t331/t364-console-r1Gyq1qc/sem-final.log` and
+`sem-final.sha256`. The device-hidden authority suite passed 36 tests.
+The filtered Session run passed 30 and skipped 13. The independent
+semantic case and the two driver cases per SDK passed separately.
+Strict Clippy for both crates and the layout check passed.
+
+After adding both permissions, six more installed input rounds
+passed with the original window permission. They covered native and
+X11 restarts, a native drag stop and an X11 held-key stop. The nine
+console tests also passed. See `sem-installed1.log` and
+`sem-install-programs.sha256`.
+
+The full device-hidden `cargo-slot sophia cargo xtask check` passed
+(`sem-workspace.log`, source hashes in `sem-workspace.sha256`).
+A child in the WM replacement test reported a connection reset. Its
+parent passed. All six parent tests also passed serially. The fixture
+child is ignored on its own. See `sem-confirm.log` for that rerun,
+strict Clippy and layout. Neither GPU pixel check ran with devices hidden.
+
+These are isolated application protocol and signed Session tests.
+The owner supplied the test connections and scene. No installed
+application offered an accessible control. This does not qualify an
+accessibility adapter, a personal grant or a physical stop.
 
 ## Installed native input on crunch, 2026-12-21
 

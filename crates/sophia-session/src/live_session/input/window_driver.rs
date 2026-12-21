@@ -1,15 +1,15 @@
 //! Borrow Session's current projection only at the delivery decision.
 //! This trial accepts one completed, untransformed disposable output.
-use sophia_9p_authority::driver::{Presented, Target};
 use sophia_9p::Errno;
 use sophia_9p_authority::driver::{DriverService, Outcome, Window, WindowOutput};
-use sophia_x_authority::{XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket};
+use sophia_9p_authority::driver::{Presented, Target};
 use sophia_backend_live::LivePresentedInputProjection;
 use sophia_engine::{InputFocusState, PresentedKeyboardScope};
 use sophia_protocol::{
     AuthorityClientSurfaceRoutes, CommittedSurfaceState, InputEventKind, InputEventPacket,
     LayerSnapshot, NamespaceProfile, Point, RoutedInputRequest, SeatId, SurfaceId, Transform,
 };
+use sophia_x_authority::{XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket};
 
 /// The owner withholds the scene during lock, trusted review, an output
 /// transition or loss of the protected activity indicator.
@@ -23,6 +23,41 @@ pub struct DriverScene<'a> {
 }
 
 impl DriverScene<'_> {
+    /// Only a fully exposed, focused window can share semantic state.
+    pub(crate) fn semantic_target(&self, seat: SeatId) -> Option<Target> {
+        let h = self.head;
+        if h.policy_visible
+            || !h.content.is_empty()
+            || h.chrome_occlusion.is_some()
+            || h.descriptor_occlusion.is_some()
+            || !h.tab_occlusions.is_empty()
+            || self.keyboard_grab.is_some()
+            || self.pointer_grab.is_some()
+        {
+            return None;
+        }
+        let target = self.keyboard(seat)?;
+        let layer = self.layer(target)?;
+        if layer.geometry.is_empty() || layer.opacity != 1.0 {
+            return None;
+        }
+        // The fixture has no transformed or overlapping windows.
+        for other in &h.layers {
+            if other.surface != target.surface
+                && (other.transform != Transform::IDENTITY
+                    || other.translation.is_some()
+                    || !sophia_protocol::geometry::region_algebra::intersect(
+                        &[layer.geometry],
+                        &[other.geometry],
+                    )
+                    .is_empty())
+            {
+                return None;
+            }
+        }
+        Some(target)
+    }
+
     fn layer(&self, target: Target) -> Option<&LayerSnapshot> {
         let head = self.head;
         if !head.frame_completed
@@ -116,9 +151,21 @@ impl Presented for DriverScene<'_> {
 }
 
 /// Bind the X destination before requesting a signature over the window name.
-pub fn register_x_window(service: &mut DriverService, target: Target, ingress: XWindowIngress) -> Result<Window, Errno> {
-    let input = ingress.bind(target.surface, target.application).map_err(admission_error)?;
-    service.register_output(target, Box::new(XOutput { input, ticket: None }))
+pub fn register_x_window(
+    service: &mut DriverService,
+    target: Target,
+    ingress: XWindowIngress,
+) -> Result<Window, Errno> {
+    let input = ingress
+        .bind(target.surface, target.application)
+        .map_err(admission_error)?;
+    service.register_output(
+        target,
+        Box::new(XOutput {
+            input,
+            ticket: None,
+        }),
+    )
 }
 
 fn admission_error(error: XWindowRefusal) -> Errno {
@@ -136,14 +183,26 @@ struct XOutput {
 }
 
 impl WindowOutput for XOutput {
-    fn submit(&mut self, route: sophia_protocol::AuthorityRoutedInput, deadline: std::time::Instant) -> Result<(), Errno> {
-        if self.ticket.is_some() { return Err(Errno::EAGAIN); }
-        self.ticket = Some(self.input.submit(route, deadline).map_err(admission_error)?);
+    fn submit(
+        &mut self,
+        route: sophia_protocol::AuthorityRoutedInput,
+        deadline: std::time::Instant,
+    ) -> Result<(), Errno> {
+        if self.ticket.is_some() {
+            return Err(Errno::EAGAIN);
+        }
+        self.ticket = Some(
+            self.input
+                .submit(route, deadline)
+                .map_err(admission_error)?,
+        );
         Ok(())
     }
 
     fn commit(&mut self, global: Point) -> Option<Outcome> {
-        let Some(ticket) = self.ticket.as_mut() else { return Some(Outcome::Unavailable); };
+        let Some(ticket) = self.ticket.as_mut() else {
+            return Some(Outcome::Unavailable);
+        };
         Some(match self.input.commit(ticket, global) {
             Ok(()) => Outcome::Applied,
             Err(XWindowRefusal::Busy) => return None,
@@ -161,7 +220,10 @@ impl WindowOutput for XOutput {
     }
 
     fn release(&mut self, kind: InputEventKind, time_msec: u64) -> bool {
-        !matches!(self.input.release(kind, time_msec), Err(XWindowRefusal::Busy))
+        !matches!(
+            self.input.release(kind, time_msec),
+            Err(XWindowRefusal::Busy)
+        )
     }
 }
 

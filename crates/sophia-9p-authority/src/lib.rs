@@ -4,6 +4,7 @@
 //! trial needs preassigned connections and a presented focus from Session.
 //! The private [driver] receives a separate stream for one target namespace.
 //! The [surface] fixture serves a confined native witness.
+//! The [semantics] trial offers a single opt-in accessible toggle.
 //! All use the shared `sophia-9p` wire core.
 //!
 //! See `docs/sophia-9p-authority.md`.
@@ -18,6 +19,8 @@ use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId};
 
 #[cfg(unix)]
 pub mod driver;
+#[cfg(unix)]
+pub mod semantics;
 #[cfg(unix)]
 pub mod surface;
 pub mod text;

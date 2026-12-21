@@ -29,7 +29,7 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_input: inspection == 0,
+        window_access: (inspection == 0).then_some(WindowAccess::Input),
     }
 }
 

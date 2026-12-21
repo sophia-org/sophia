@@ -461,6 +461,16 @@ impl DriverService {
         Ok(id)
     }
 
+    /// Resolve the original owner handle without granting input to the caller.
+    pub fn active_target(&self, window: Window) -> Option<(Target, u64)> {
+        let f = self.0.export();
+        if f.active {
+            f.windows.get(&window).map(|t| (*t, f.epoch))
+        } else {
+            None
+        }
+    }
+
     /// Only a single-window grant can discover or drive this target.
     pub fn register_output(
         &mut self,

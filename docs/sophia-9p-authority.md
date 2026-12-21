@@ -24,6 +24,8 @@ owner-supplied stream and a disposable target. The installed test
 can deliver to one confined X11 window or to the second window of a
 [native witness](native-surface-files.md) over a separate application
 connection. The latter supports only solid fills and synthetic input.
+The [semantic service](native-semantics-files.md) uses a separate pair of
+test streams for one opt-in toggle with distinct read and action rights.
 An operator screenshot can go directly to a client of the portal export.
 
 ## Purpose and scope

@@ -679,6 +679,39 @@ digits, space and three pointer buttons. It does not merge physical
 modifiers or implement XI2, repeat or general toolkit routing. Keep it
 disabled on personal desktops.
 
+#### Toggle approval
+
+The [semantic trial](native-semantics-files.md) uses the same disposable
+profile, target fields and fresh approval procedure as window input.
+Choose one enrollment for a principal. An existing input grant cannot
+open a semantic stream. A semantic grant cannot open a driver stream.
+The recipient occupies the driver fields in the statement.
+
+For both enrollment and admission use the ASCII domain
+`sophia-operator-toggle-v1`, a zero byte and one permission byte.
+Use 1 to read the state and 2 to read and activate the toggle. Then
+append the same fields as for [window input](#window-input-approval),
+starting with the purpose at enrollment or the application Session
+generation at admission. This preserves all existing window input
+statements. The protected checkpoint uses profile bytes 5 and 6 for
+these two Isolated enrollments. Byte 4 continues to mean input only.
+
+The presenter receives `window_semantics` in place of `window_input`
+with the same target object or enrollment marker. The additional
+top-level field `toggle` must equal `read` or `activate` respectively.
+The latter includes reading the state. Verify both fields at every
+stage. The review and indicator identify the requested permission.
+The installed trial's console rejects these frames.
+
+The [Session owner](../crates/sophia-session/src/operator/admission/window.rs)
+resolves the exact registered target, binds the operator generation as
+the lease and checks the presentation on every turn. Hold the operator
+revocation lock across each nonblocking turn, including completion and
+reply delivery. Withhold the scene on cover, custody loss or any doubt.
+Losing the approval, the focused window, the seat epoch or the lease
+closes both streams. The test supplies the presentation and stream
+associations. The production desktop has no such handoff.
+
 #### Encoding examples
 
 These are independent encoding checks with synthetic bytes. Each example

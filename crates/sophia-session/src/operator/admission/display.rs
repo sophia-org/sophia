@@ -101,10 +101,18 @@ impl AuthenticatedSeat {
                 }
                 if let Some(w) = s.window {
                     lines.push(format!("Application session {}", w.application_session));
-                    lines.push(format!(
-                        "Keys, buttons and motion  |  Window {}",
-                        w.window.name()
-                    ));
+                    let window = w.window.name();
+                    match policy.window_access {
+                        Some(WindowAccess::ReadToggle) => {
+                            lines.push(format!("Read one toggle state  |  Window {window}"));
+                            lines.push("No keys or pointer  |  No action".into());
+                        }
+                        Some(WindowAccess::ActivateToggle) => {
+                            lines.push(format!("Read and activate one toggle  |  Window {window}"));
+                            lines.push("No keys or pointer".into());
+                        }
+                        _ => lines.push(format!("Keys, buttons and motion  |  Window {window}")),
+                    }
                     lines.push(format!(
                         "Target namespace {}  |  Seat {}",
                         w.namespace.raw(),
@@ -115,8 +123,26 @@ impl AuthenticatedSeat {
                         w.driver.raw(),
                         w.driver_namespace.raw()
                     ));
-                } else if policy.window_input {
-                    lines.push("Window input  |  Review each target before access".into());
+                } else {
+                    match policy.window_access {
+                        Some(WindowAccess::Input) => {
+                            lines.push("Window input  |  Review each target before access".into())
+                        }
+                        Some(WindowAccess::ReadToggle) => {
+                            lines.push(
+                                "Toggle state read  |  Review each target before access".into(),
+                            );
+                            lines.push("No keys or pointer  |  No action".into());
+                        }
+                        Some(WindowAccess::ActivateToggle) => {
+                            lines.push(
+                                "Read and activate toggle  |  Review each target before access"
+                                    .into(),
+                            );
+                            lines.push("No keys or pointer".into());
+                        }
+                        None => (),
+                    }
                 }
                 lines.push(match policy.inspection {
                     Some(generation) => format!("Read window layout  |  Generation {generation}"),
@@ -138,7 +164,12 @@ impl AuthenticatedSeat {
                 lines
             }
             State::AwaitingIndicator if s.window.is_some() => vec![format!(
-                "Window input  |  {principal}  |  {}  |  Pause to stop",
+                "{}  |  {principal}  |  {}  |  Pause to stop",
+                match policy.window_access {
+                    Some(WindowAccess::ReadToggle) => "Toggle state read",
+                    Some(WindowAccess::ActivateToggle) => "Read and activate toggle",
+                    _ => "Window input",
+                },
                 s.window.ok_or_else(denied)?.window.name()
             )],
             State::AwaitingIndicator => vec![format!(

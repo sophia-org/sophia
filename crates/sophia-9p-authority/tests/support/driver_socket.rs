@@ -66,24 +66,6 @@ fn setup() -> (DriverService, Grant, Window, Window, UnixStream) {
     (s, g, w, hidden, c)
 }
 
-fn walk(fid: u32, new: u32, names: &[&str]) -> Vec<u8> {
-    let mut body = fid.to_le_bytes().to_vec();
-    body.extend(new.to_le_bytes());
-    body.extend((names.len() as u16).to_le_bytes());
-    for name in names {
-        string(&mut body, name.as_bytes());
-    }
-    frame(110, &body)
-}
-
-fn io_request(kind: u8, fid: u32, count: u32, data: &[u8]) -> Vec<u8> {
-    let mut body = fid.to_le_bytes().to_vec();
-    body.extend(0u64.to_le_bytes());
-    body.extend(count.to_le_bytes());
-    body.extend(data);
-    frame(kind, &body)
-}
-
 struct Peer {
     s: DriverService,
     c: UnixStream,

@@ -128,8 +128,17 @@ impl Reply {
             "catalog": p.commands.generation, "inspection": p.inspection,
             "commands": p.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
         });
-        if p.window_input {
-            review["window_input"] = match s.window {
+        if let Some(access) = p.window_access {
+            // A presenter that knows only window input must refuse a toggle grant.
+            let (scope, toggle) = match access {
+                WindowAccess::Input => ("window_input", None),
+                WindowAccess::ReadToggle => ("window_semantics", Some("read")),
+                WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),
+            };
+            if let Some(toggle) = toggle {
+                review["toggle"] = json!(toggle);
+            }
+            review[scope] = match s.window {
                 None => json!("ask-every-time"),
                 Some(w) => json!({
                     "application_session": w.application_session,

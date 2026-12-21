@@ -35,7 +35,7 @@ fn policy(id: u64, key: [u8; 32], expires_unix: u64) -> Policy {
             }],
         },
         inspection: None,
-        window_input: false,
+        window_access: None,
     }
 }
 

@@ -65,7 +65,7 @@ fn restart_child() {
         std::env::current_dir().unwrap(),
         std::path::Path::new("/tmp")
     );
-    let directory = |name| {
+    let directory = |name: &str| {
         DirBuilder::new().mode(0o700).create(name).unwrap();
         File::open(name).unwrap()
     };
@@ -188,69 +188,75 @@ fn restart_child() {
 
     // A disposable checkpoint remembers permission to ask for input.
     // Neither the chosen window nor the old approval is reusable.
-    let policies = directory("driver-policies");
-    let receipts = directory("driver-receipts");
-    let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
-    let mut input = AuthenticatedSeat::open_checkpoint(
-        Desktop::Disposable,
-        &second.coordinator,
-        file,
-        owner.expected(),
-    )
-    .unwrap();
-    let driver = Signer::new(7);
-    let mut policy = driver.policy(wide.clone());
-    policy.commands.commands.clear();
-    policy.profile = OperatorProfile::Isolated;
-    policy.consent = AssistantConsent::AskEveryTime;
-    policy.window_input = true;
-    driver.enroll(&mut input, policy, &lock, &wide);
-    let request = |name| Request::Drive {
-        principal: driver.principal(),
-        lease_ms: 5000,
-        window: WindowInput {
-            application_session: NonZeroU64::MIN,
-            seat: sophia_protocol::SeatId::from_raw(1),
-            window: sophia_9p_authority::driver::Window::parse(name).unwrap(),
-            namespace: sophia_protocol::NamespaceId::from_raw(4),
-            driver: sophia_protocol::ClientAdmissionId::from_raw(3),
-            driver_namespace: sophia_protocol::NamespaceId::from_raw(5),
-        },
-    };
-    let old = driver.prove(&mut input, request(b"0000000000000001"), &lock, &wide);
-    let old_indicator = input
-        .settle(&old, Decision::ApproveOnce, &lock, &wide)
-        .unwrap()
+    for access in [
+        WindowAccess::Input,
+        WindowAccess::ReadToggle,
+        WindowAccess::ActivateToggle,
+    ] {
+        let policies = directory(&format!("driver-policies-{access:?}"));
+        let receipts = directory(&format!("driver-receipts-{access:?}"));
+        let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+        let mut input = AuthenticatedSeat::open_checkpoint(
+            Desktop::Disposable,
+            &second.coordinator,
+            file,
+            owner.expected(),
+        )
         .unwrap();
-    let _held = input.presented(&old_indicator, None, &lock, &wide).unwrap();
-    owner.commit(input.close_checkpoint().unwrap()).unwrap();
-    let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
-    let mut input = AuthenticatedSeat::open_checkpoint(
-        Desktop::Disposable,
-        &second.coordinator,
-        file,
-        owner.expected(),
-    )
-    .unwrap();
-    assert!(!input.needs_notice());
-    assert!(input.presented(&old_indicator, None, &lock, &wide).is_err());
-    assert!(
-        input
-            .begin(driver.request(), driver.peer(), &lock, &wide)
-            .is_err()
-    );
-    let fresh = driver.prove(&mut input, request(b"0000000000000002"), &lock, &wide);
-    assert!(old.policy == fresh.policy && old.window != fresh.window && old.seat != fresh.seat);
-    assert!(
-        input
+        let driver = Signer::new(7);
+        let mut policy = driver.policy(wide.clone());
+        policy.commands.commands.clear();
+        policy.profile = OperatorProfile::Isolated;
+        policy.consent = AssistantConsent::AskEveryTime;
+        policy.window_access = Some(access);
+        driver.enroll(&mut input, policy, &lock, &wide);
+        let request = |name| Request::Drive {
+            principal: driver.principal(),
+            lease_ms: 5000,
+            window: WindowInput {
+                application_session: NonZeroU64::MIN,
+                seat: sophia_protocol::SeatId::from_raw(1),
+                window: sophia_9p_authority::driver::Window::parse(name).unwrap(),
+                namespace: sophia_protocol::NamespaceId::from_raw(4),
+                driver: sophia_protocol::ClientAdmissionId::from_raw(3),
+                driver_namespace: sophia_protocol::NamespaceId::from_raw(5),
+            },
+        };
+        let old = driver.prove(&mut input, request(b"0000000000000001"), &lock, &wide);
+        let old_indicator = input
             .settle(&old, Decision::ApproveOnce, &lock, &wide)
-            .is_err()
-    );
-    assert!(
-        input
-            .settle(&fresh, Decision::ApproveOnce, &lock, &wide)
             .unwrap()
-            .is_some()
-    );
-    owner.commit(input.close_checkpoint().unwrap()).unwrap();
+            .unwrap();
+        let _held = input.presented(&old_indicator, None, &lock, &wide).unwrap();
+        owner.commit(input.close_checkpoint().unwrap()).unwrap();
+        let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+        let mut input = AuthenticatedSeat::open_checkpoint(
+            Desktop::Disposable,
+            &second.coordinator,
+            file,
+            owner.expected(),
+        )
+        .unwrap();
+        assert!(!input.needs_notice());
+        assert!(input.presented(&old_indicator, None, &lock, &wide).is_err());
+        assert!(
+            input
+                .begin(driver.request(), driver.peer(), &lock, &wide)
+                .is_err()
+        );
+        let fresh = driver.prove(&mut input, request(b"0000000000000002"), &lock, &wide);
+        assert!(old.policy == fresh.policy && old.window != fresh.window && old.seat != fresh.seat);
+        assert!(
+            input
+                .settle(&old, Decision::ApproveOnce, &lock, &wide)
+                .is_err()
+        );
+        assert!(
+            input
+                .settle(&fresh, Decision::ApproveOnce, &lock, &wide)
+                .unwrap()
+                .is_some()
+        );
+        owner.commit(input.close_checkpoint().unwrap()).unwrap();
+    }
 }

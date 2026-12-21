@@ -5,6 +5,17 @@ use sha2::{Digest, Sha256};
 use sophia_factotum::operator::{message, namespace};
 use sophia_protocol::admin_files::encode_admin_catalog;
 
+/// Each window enrollment names exactly one of these scopes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowAccess {
+    /// Keys, buttons and motion.
+    Input,
+    /// The state of one toggle. No input and no action.
+    ReadToggle,
+    /// Read and activate one toggle. No keys and no pointer.
+    ActivateToggle,
+}
+
 /// Authority ceiling chosen by the trusted owner. A fresh scoped credential
 /// proof is needed even when the owner remembers the Assistant preference.
 #[derive(Clone, Eq, PartialEq)]
@@ -16,13 +27,13 @@ pub struct Policy {
     pub consent: AssistantConsent,
     pub commands: ControlCatalog,
     pub inspection: Option<NonZeroU64>,
-    /// Input-only enrollment. Every invocation needs a named window and review.
-    pub window_input: bool,
+    /// Window-only enrollment. Every invocation needs a named window and review.
+    pub window_access: Option<WindowAccess>,
 }
 
 impl Policy {
     pub(super) fn eligible(&self, desktop: Desktop) -> bool {
-        if self.window_input {
+        if self.window_access.is_some() {
             return desktop == Desktop::Disposable
                 && self.profile == OperatorProfile::Isolated
                 && self.consent == AssistantConsent::AskEveryTime
@@ -108,11 +119,15 @@ impl Statement {
     /// expected scope and channel before it signs.
     pub fn binding(&self) -> io::Result<[u8; 32]> {
         let mut hash = Sha256::new();
-        if self.policy.window_input {
+        if let Some(access) = self.policy.window_access {
             if !self.policy.eligible(self.desktop) {
                 return Err(denied());
             }
-            hash.update(b"sophia-operator-window-v1\0");
+            match access {
+                WindowAccess::Input => hash.update(b"sophia-operator-window-v1\0"),
+                WindowAccess::ReadToggle => hash.update(b"sophia-operator-toggle-v1\0\x01"),
+                WindowAccess::ActivateToggle => hash.update(b"sophia-operator-toggle-v1\0\x02"),
+            }
             match (self.purpose, self.window) {
                 (Purpose::Enroll, None) => (),
                 (Purpose::Admit, Some(w)) if w.valid(&self.channel) => {

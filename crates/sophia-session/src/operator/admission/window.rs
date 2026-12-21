@@ -1,7 +1,8 @@
 //! The owner resolves both sides. A driver never chooses its namespace,
 //! its target window, or whether a previous approval should be reused.
 use super::*;
-use sophia_9p_authority::driver::{DriverFence, DriverService, Grant, Window};
+use sophia_9p_authority::driver::{DriverFence, DriverService, Grant, Target, Window};
+use sophia_9p_authority::semantics::{Scope, SemanticService};
 use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId, NamespaceId, SeatId};
 use sophia_runtime::OperatorInput;
 use std::sync::Weak;
@@ -34,6 +35,8 @@ impl WindowInput {
 /// the returned socket travels to the authenticated driver.
 #[must_use]
 pub struct WindowGrant {
+    access: WindowAccess,
+    generation: NonZeroU64,
     scope: WindowInput,
     deadline: Instant,
     fence: Fence,
@@ -48,11 +51,7 @@ impl WindowGrant {
         driver: ClientAdmissionContext,
     ) -> io::Result<(Grant, UnixStream)> {
         let scope = self.scope;
-        if service.seat() != scope.seat
-            || driver.client_id != scope.driver
-            || driver.namespace.id != scope.driver_namespace
-            || driver.auth_provenance.session_generation != scope.application_session.get()
-        {
+        if self.access != WindowAccess::Input || !self.matches(service, driver) {
             return Err(denied());
         }
         let (server, client) = UnixStream::pair()?;
@@ -78,9 +77,109 @@ impl DriverFence for Fence {
 
 impl Drop for Fence {
     fn drop(&mut self) {
+        self.revoke();
+    }
+}
+
+impl Fence {
+    fn revoke(&self) {
         if let Some(lease) = self.0.upgrade() {
             lease.revoke();
         }
+    }
+}
+
+/// The owner transfers the producer stream to the authenticated application
+/// and the other stream only to the operator bound to this permission.
+pub struct Toggle {
+    window: WindowInput,
+    scope: Scope,
+    epoch: u64,
+    service: SemanticService,
+    fence: Fence,
+}
+
+impl Toggle {
+    pub fn lease(&self) -> u64 {
+        self.scope.lease
+    }
+
+    /// Supply no scene on lock, trusted content, custody loss or uncertain focus.
+    /// A false result is final. No input grant is created.
+    pub fn turn(
+        &mut self,
+        windows: &DriverService,
+        scene: Option<&DriverScene<'_>>,
+    ) -> io::Result<bool> {
+        let current = windows.seat() == self.window.seat
+            && windows.active_target(self.window.window) == Some((self.scope.target, self.epoch))
+            && scene.and_then(|s| s.semantic_target(self.window.seat)) == Some(self.scope.target);
+        let mut result = None;
+        if current {
+            self.fence.with_live(&mut || {
+                result = Some(self.service.turn(Some(self.scope)));
+            });
+        }
+        if matches!(result, Some(Ok(true))) {
+            return Ok(true);
+        }
+        self.fence.revoke();
+        self.service.turn(None)?;
+        result.unwrap_or(Ok(false))
+    }
+}
+
+impl WindowGrant {
+    fn matches(&self, service: &DriverService, driver: ClientAdmissionContext) -> bool {
+        service.seat() == self.scope.seat
+            && driver.client_id == self.scope.driver
+            && driver.namespace.id == self.scope.driver_namespace
+            && driver.auth_provenance.session_generation == self.scope.application_session.get()
+    }
+
+    /// Use only with the original authenticated producer. Pass the
+    /// returned socket only to this grant's recipient.
+    pub fn open_toggle(
+        self,
+        windows: &DriverService,
+        recipient: ClientAdmissionContext,
+        target: Target,
+        producer: UnixStream,
+    ) -> io::Result<(Toggle, UnixStream)> {
+        let (bound, epoch) = windows
+            .active_target(self.scope.window)
+            .ok_or_else(denied)?;
+        if !self.matches(windows, recipient)
+            || self.access == WindowAccess::Input
+            || target.application.namespace.id != self.scope.namespace
+            || bound != target
+        {
+            return Err(denied());
+        }
+        let scope = Scope {
+            lease: self.generation.get(),
+            target,
+            recipient,
+            activate: self.access == WindowAccess::ActivateToggle,
+            expires: self.deadline,
+        };
+        let (consumer, client) = UnixStream::pair()?;
+        let service = SemanticService::start(scope, producer, consumer)?;
+        let mut live = false;
+        self.fence.with_live(&mut || live = true);
+        if !live {
+            return Err(denied());
+        }
+        Ok((
+            Toggle {
+                window: self.scope,
+                scope,
+                epoch,
+                service,
+                fence: self.fence,
+            },
+            client,
+        ))
     }
 }
 
@@ -116,6 +215,8 @@ impl AuthenticatedSeat {
             .set(lease.visibility())
             .map_err(|_| denied())?;
         let input = WindowGrant {
+            access: s.policy.window_access.ok_or_else(denied)?,
+            generation,
             scope,
             deadline,
             fence: Fence(Arc::downgrade(&lease)),
@@ -128,7 +229,7 @@ impl AuthenticatedSeat {
             inspection: None,
             catalog_generation: s.policy.commands.generation,
         });
-        tracing::info!(?identity, ?scope, "window input grant issued");
+        tracing::info!(?identity, ?scope, access=?input.access, "window grant issued");
         Ok(OperatorStreams {
             commands: None,
             inspection: None,

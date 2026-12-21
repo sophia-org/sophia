@@ -24,6 +24,8 @@ const QID_DIRECTORY: u8 = 0x80;
 
 #[path = "support/driver_socket.rs"]
 mod driver;
+#[path = "support/semantics.rs"]
+mod semantics;
 #[path = "support/surface.rs"]
 mod surface;
 
@@ -71,6 +73,24 @@ fn tattach(fid: u32, uname: &[u8], aname: &[u8], n_uname: u32) -> Vec<u8> {
     string(&mut body, aname);
     body.extend_from_slice(&n_uname.to_le_bytes());
     frame(104, &body)
+}
+
+fn walk(fid: u32, new: u32, names: &[&str]) -> Vec<u8> {
+    let mut body = fid.to_le_bytes().to_vec();
+    body.extend(new.to_le_bytes());
+    body.extend((names.len() as u16).to_le_bytes());
+    for name in names {
+        string(&mut body, name.as_bytes());
+    }
+    frame(110, &body)
+}
+
+fn io_request(kind: u8, fid: u32, count: u32, data: &[u8]) -> Vec<u8> {
+    let mut body = fid.to_le_bytes().to_vec();
+    body.extend(0u64.to_le_bytes());
+    body.extend(count.to_le_bytes());
+    body.extend(data);
+    frame(kind, &body)
 }
 
 fn twalk_clone(fid: u32, newfid: u32) -> Vec<u8> {

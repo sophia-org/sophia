@@ -371,11 +371,14 @@ impl AuthenticatedSeat {
             }
             out.extend(r.generation.to_le_bytes());
             out.extend(p.expires_unix.to_le_bytes());
-            out.push(match p.profile {
-                OperatorProfile::Isolated if p.window_input => 4,
-                OperatorProfile::Isolated => 1,
-                OperatorProfile::Assistant => 2,
-                OperatorProfile::Operator => 3,
+            out.push(match (p.profile, p.window_access) {
+                (OperatorProfile::Isolated, Some(WindowAccess::Input)) => 4,
+                (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle)) => 5,
+                (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle)) => 6,
+                (OperatorProfile::Isolated, None) => 1,
+                (OperatorProfile::Assistant, None) => 2,
+                (OperatorProfile::Operator, None) => 3,
+                _ => return Err(denied()),
             });
             out.push(u8::from(
                 p.consent == AssistantConsent::AlwaysAllowWhileUnlocked,
@@ -428,11 +431,16 @@ impl AuthenticatedSeat {
             };
             let generation = u64::from_le_bytes(read(&mut bytes)?);
             let expires_unix = u64::from_le_bytes(read(&mut bytes)?);
-            let (profile, window_input) = match read(&mut bytes)? {
-                [1] => (OperatorProfile::Isolated, false),
-                [2] => (OperatorProfile::Assistant, false),
-                [3] => (OperatorProfile::Operator, false),
-                [4] => (OperatorProfile::Isolated, true),
+            let (profile, window_access) = match read(&mut bytes)? {
+                [1] => (OperatorProfile::Isolated, None),
+                [2] => (OperatorProfile::Assistant, None),
+                [3] => (OperatorProfile::Operator, None),
+                [4] => (OperatorProfile::Isolated, Some(WindowAccess::Input)),
+                [5] => (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle)),
+                [6] => (
+                    OperatorProfile::Isolated,
+                    Some(WindowAccess::ActivateToggle),
+                ),
                 _ => return Err(denied()),
             };
             let consent = match read(&mut bytes)? {
@@ -459,7 +467,7 @@ impl AuthenticatedSeat {
                 return Err(denied());
             }
             let policy = Policy {
-                window_input,
+                window_access,
                 principal,
                 key,
                 expires_unix,

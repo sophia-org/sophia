@@ -21,6 +21,11 @@ name = "sophia-operator-native"
 path = "examples/operator_native.rs"
 required-features = ["operator-trial"]
 
+[[example]]
+name = "sophia-semantic-peer"
+path = "examples/semantic_peer.rs"
+required-features = ["operator-trial"]
+
 [dependencies]
 serde_json = { version = "1", optional = true }
 sophia-linux-peer = { path = "../sophia-linux-peer", optional = true }

@@ -164,6 +164,10 @@ class OwnerDisplay(unittest.TestCase):
                                dict(source={"principal": 42, "namespace": 4, "audience": 42})):
                     self.exchange(change, restart, window=True, native=True, at=at)
                 self.exchange(dict(window_input=NATIVE_WINDOW), restart, window=True, at=at)
+        for right in ("read", "activate"):
+            for at in (0, 1, 2):
+                self.exchange(dict(window_semantics="ask-every-time" if not at else NATIVE_WINDOW,
+                                   toggle=right), window=True, native=True, at=at)
 
     def test_window_input_is_refused_outside_the_window_trial(self):
         for value in ("ask-every-time", dict(TRIAL_WINDOW), None):

@@ -28,7 +28,7 @@ pub use binding::*;
 pub use checkpoint::{CheckpointCustodian, SessionHandoff};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
-pub use window::{WindowGrant, WindowInput};
+pub use window::{Toggle, WindowGrant, WindowInput};
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
@@ -357,7 +357,7 @@ impl AuthenticatedSeat {
                 ..
             } => {
                 let r = self.record(principal).ok_or_else(denied)?;
-                if r.policy.window_input != window.is_some()
+                if r.policy.window_access.is_some() != window.is_some()
                     || lease_ms == 0
                     || Duration::from_millis(lease_ms) > MAX_LEASE
                     || now >= r.expires

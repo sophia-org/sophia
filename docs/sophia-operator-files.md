@@ -29,8 +29,13 @@ For Isolated only, the library also accepts a separate
 [window input enrollment](sophia-operator-security.md#window-input-approval).
 It has neither commands nor inspection. A verified, approved invocation
 can open one [driver stream](sophia-driver-files.md) to the named window.
-Only the private test harness connects this stream to a delivery queue.
-The disposable desktop launcher accepts command and inspection scope only.
+Only the disposable desktop launcher and test harness connect this
+stream to a delivery queue.
+
+The separate [toggle enrollment](sophia-operator-security.md#toggle-approval)
+permits a request to read, or to read and activate, one application-supplied
+toggle. It has no driver, command or inspection stream. Only the test
+harness opens the [semantic files](native-semantics-files.md).
 The seat accepts at most 16 enrollments and one active operator. Replacing
 policy revokes the active operator first. Invalid policy leaves the seat
 disabled. By default the owner asks every time. One-time approval applies
@@ -116,6 +121,6 @@ cannot retract it or undo an earlier commit.
 ## Production gates
 
 The Sophia t364 implementation plan owns the remaining gates.
-No installed profile grants application input,
+No personal installation grants application input,
 global shortcuts, capture, streaming, clipboard, login or credential entry.
 Software that accepts speech uses the same grants as any other client.

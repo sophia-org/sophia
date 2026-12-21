@@ -101,7 +101,7 @@ impl Signer {
             consent: AssistantConsent::AlwaysAllowWhileUnlocked,
             commands,
             inspection: None,
-            window_input: false,
+            window_access: None,
         }
     }
 
@@ -311,6 +311,7 @@ fn reapproval_changes_scope_without_renewing_the_key() {
 #[test]
 fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
     use sophia_9p_authority::driver::Window;
+    use sophia_factotum::operator::Purpose;
     use sophia_protocol::{ClientAdmissionId, NamespaceId, SeatId};
     let (f, mut personal, lock, catalog) = fixture();
     let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
@@ -333,7 +334,7 @@ fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
     };
     who.enroll(&mut seat, policy.clone(), &lock, &catalog);
     assert!(seat.begin(drive(), who.peer(), &lock, &catalog).is_err());
-    policy.window_input = true;
+    policy.window_access = Some(WindowAccess::Input);
     assert!(
         seat.begin(Request::Enroll(policy.clone()), who.peer(), &lock, &catalog)
             .is_err()
@@ -349,7 +350,7 @@ fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
         seat.begin(who.request(), who.peer(), &lock, &catalog)
             .is_err()
     );
-    for change in 0..6 {
+    for change in 0..8 {
         seat.begin(drive(), who.peer(), &lock, &catalog).unwrap();
         let mut ch = challenge(&mut seat, &lock, &catalog);
         let original = ch.statement.clone();
@@ -360,13 +361,32 @@ fn window_permission_requires_separate_enrollment_and_exact_signed_target() {
             2 => w.driver_namespace = NamespaceId::from_raw(9),
             3 => w.driver = ClientAdmissionId::from_raw(8),
             4 => w.seat = SeatId::from_raw(2),
-            _ => w.application_session = NonZeroU64::new(2).unwrap(),
+            5 => w.application_session = NonZeroU64::new(2).unwrap(),
+            6 => ch.statement.policy.window_access = Some(WindowAccess::ReadToggle),
+            _ => ch.statement.policy.window_access = Some(WindowAccess::ActivateToggle),
         }
         assert!(ch.signing_input(&original).is_err());
         seat.submit_proof(original.attempt, &who.sign(&ch)).unwrap();
         assert!(progress(&mut seat, &lock, &catalog).is_err());
     }
     let s = who.prove(&mut seat, drive(), &lock, &catalog);
+    for purpose in [Purpose::Enroll, Purpose::Admit] {
+        let mut statement = s.clone();
+        statement.purpose = purpose;
+        if purpose == Purpose::Enroll {
+            statement.window = None;
+            statement.lease_ms = 0;
+        }
+        let mut bindings = std::collections::HashSet::new();
+        for access in [
+            WindowAccess::Input,
+            WindowAccess::ReadToggle,
+            WindowAccess::ActivateToggle,
+        ] {
+            statement.policy.window_access = Some(access);
+            assert!(bindings.insert(statement.binding().unwrap()));
+        }
+    }
     assert!(
         seat.settle(&s, Decision::InvokeStandingAssistant, &lock, &catalog)
             .is_err()

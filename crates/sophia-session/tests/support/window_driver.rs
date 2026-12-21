@@ -133,6 +133,10 @@ fn same_namespace_is_insufficient_for_pointer_and_keyboard_delivery() {
     let hit = |scene: &DriverScene<'_>| scene.pointer(target, &request, false);
     assert_eq!(hit(&d.scene()), Some(Point { x: 112.0, y: 34.0 }));
     assert_eq!(d.scene().keyboard(SEAT), Some(target));
+    assert_eq!(d.scene().semantic_target(SEAT), Some(target));
+    d.head.policy_visible = true;
+    assert!(d.scene().semantic_target(SEAT).is_none());
+    d.head.policy_visible = false;
     assert!(d.scene().keyboard(SeatId::from_raw(2)).is_none());
     let mut grabbed = d.scene();
     grabbed.keyboard_grab = Some(d.other.surface);
@@ -142,6 +146,7 @@ fn same_namespace_is_insufficient_for_pointer_and_keyboard_delivery() {
     assert!(hit(&d.scene()).is_none());
     d.head.chrome_occlusion = None;
     d.head.layers[1].geometry.x = 100;
+    assert!(d.scene().semantic_target(SEAT).is_none());
     assert!(hit(&d.scene()).is_none());
     d.focus.focus_surface(SEAT, d.other.surface, &d.committed);
     assert_eq!(d.scene().keyboard(SEAT), Some(d.other));
@@ -180,6 +185,7 @@ enum Case {
 }
 
 struct Approval {
+    access: op::WindowAccess,
     _fixture: Fixture,
     seat: op::AuthenticatedSeat,
     display: TrialDisplay,
@@ -191,6 +197,9 @@ struct Approval {
 
 impl Approval {
     fn new() -> Self {
+        Self::with_access(op::WindowAccess::Input)
+    }
+    fn with_access(access: op::WindowAccess) -> Self {
         let fixture = Fixture::new();
         let mut seat =
             op::AuthenticatedSeat::new(op::Desktop::Disposable, &fixture.coordinator).unwrap();
@@ -204,6 +213,7 @@ impl Approval {
             .unwrap();
         seat.bind_owner(channel).unwrap();
         let mut owner = Self {
+            access,
             console,
             _fixture: fixture,
             seat,
@@ -215,7 +225,7 @@ impl Approval {
         let mut policy = owner.signer.policy(owner.catalog.clone());
         policy.consent = op::AssistantConsent::AskEveryTime;
         policy.profile = sophia_runtime::OperatorProfile::Isolated;
-        policy.window_input = true;
+        policy.window_access = Some(access);
         owner.signer.prove(
             &mut owner.seat,
             op::Request::Enroll(policy),
@@ -257,7 +267,24 @@ impl Approval {
             }),
             None => serde_json::json!("ask-every-time"),
         };
-        assert_eq!(frame["window_input"], scope);
+        match self.access {
+            op::WindowAccess::Input => {
+                assert!(frame.get("window_semantics").is_none() && frame.get("toggle").is_none());
+                assert_eq!(frame["window_input"], scope);
+            }
+            right => {
+                assert!(frame.get("window_input").is_none());
+                assert_eq!(frame["window_semantics"], scope);
+                assert_eq!(
+                    frame["toggle"],
+                    if right == op::WindowAccess::ReadToggle {
+                        "read"
+                    } else {
+                        "activate"
+                    }
+                );
+            }
+        }
         let receipt: [u8; 16] = serde_json::from_value(frame["receipt"].clone()).unwrap();
         self.console
             .write_all(&[&[reply][..], &receipt].concat())
@@ -307,6 +334,15 @@ fn window_permission_expires_on_substitution_withdrawal_and_retirement() {
     let w = service.register(desktop.target).unwrap();
     let driver = admission(3, 6);
     let mut owner = Approval::new();
+    let (_indicator, grant) = owner.approve(scope(w));
+    let (_peer, stream) = UnixStream::pair().unwrap();
+    assert!(
+        grant
+            .open_toggle(&service, driver, desktop.target, stream)
+            .is_err()
+    );
+    owner.seat.observe(&owner.lock, owner.catalog.generation);
+    assert!(!owner.seat.needs_notice());
     for change in 0..5 {
         let mut requested = scope(w);
         match change {
@@ -327,6 +363,68 @@ fn window_permission_expires_on_substitution_withdrawal_and_retirement() {
         owner.seat.observe(&owner.lock, owner.catalog.generation);
         assert!(!owner.seat.needs_notice());
         assert!(service.deadline().is_none());
+    }
+}
+
+#[test]
+fn semantic_rights_never_open_an_input_stream_or_survive_presentation_loss() {
+    use op::WindowAccess::*;
+    use std::io::Read;
+    for right in [ReadToggle, ActivateToggle] {
+        let mut owner = Approval::with_access(right);
+        let mut desktop = Desktop::new(4);
+        let mut windows = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+        windows.set_active(true);
+        let target = desktop.target;
+        windows
+            .allow(target.application.namespace.id, true)
+            .unwrap();
+        let mut w = windows.register(target).unwrap();
+        let driver = admission(3, 6);
+        let (_indicator, grant) = owner.approve(scope(w));
+        assert!(grant.open(&mut windows, driver).is_err());
+        owner.seat.observe(&owner.lock, owner.catalog.generation);
+        assert!(!owner.seat.needs_notice());
+        for change in 0..5 {
+            desktop.head.frame_completed = true;
+            let (_indicator, grant) = owner.approve(scope(w));
+            let (mut peer, stream) = UnixStream::pair().unwrap();
+            let result = grant.open_toggle(
+                &windows,
+                driver,
+                if change == 0 { desktop.other } else { target },
+                stream,
+            );
+            if change == 0 {
+                assert!(result.is_err());
+            } else {
+                let (mut toggle, mut client) = result.unwrap();
+                assert!(toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+                match change {
+                    1 => desktop.head.frame_completed = false,
+                    2 => {
+                        windows.retire(w);
+                        w = windows.register(target).unwrap();
+                    }
+                    3 => {
+                        assert!(owner.seat.stop_current());
+                    }
+                    _ => {
+                        windows.lock();
+                        windows.set_active(true);
+                    }
+                }
+                assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+                desktop.head.frame_completed = true;
+                assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+                for socket in [&mut client, &mut peer] {
+                    socket.set_nonblocking(true).unwrap();
+                    assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+                }
+            }
+            owner.seat.observe(&owner.lock, owner.catalog.generation);
+            assert!(!owner.seat.needs_notice());
+        }
     }
 }
 
@@ -582,4 +680,91 @@ fn one_budget_two_grants_and_no_revival_on_reopen() {
     s.revoke(g);
     assert_eq!(s.deadline(), Some(end));
     drop(peer);
+}
+
+#[test]
+#[ignore = "requires trusted SOPHIA_SEMANTIC_C and SOPHIA_SEMANTIC_RUST test peers"]
+fn independent_semantic_peers() {
+    let c = std::env::var_os("SOPHIA_SEMANTIC_C").expect("C peer");
+    let rust = std::env::var_os("SOPHIA_SEMANTIC_RUST").expect("Rust peer");
+    for recipient in [&c, &rust] {
+        for producer in [&c, &rust] {
+            check_pair(producer, recipient, true);
+            check_pair(producer, recipient, false);
+        }
+    }
+}
+
+fn check_pair(producer: &std::ffi::OsStr, recipient: &std::ffi::OsStr, activate: bool) {
+    use std::io::Read;
+    use std::sync::mpsc;
+    let desktop = Desktop::new(4);
+    let mut windows = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+    windows.set_active(true);
+    let w = windows.register(desktop.target).unwrap();
+    // No injection switch enabled. The operator has only the signed toggle grant.
+    let mut owner = Approval::with_access(if activate {
+        op::WindowAccess::ActivateToggle
+    } else {
+        op::WindowAccess::ReadToggle
+    });
+    let (_indicator, grant) = owner.approve(scope(w));
+    let (p, s) = UnixStream::pair().unwrap();
+    let (mut toggle, r) = grant
+        .open_toggle(&windows, admission(3, 6), desktop.target, s)
+        .unwrap();
+    assert_eq!(toggle.lease(), 1);
+    let clients = [
+        (producer, if activate { "producer" } else { "publish" }, p),
+        (recipient, if activate { "recipient" } else { "observe" }, r),
+    ];
+    let (tx, rx) = mpsc::channel();
+    let mut children = Vec::new();
+    for (path, mode, stream) in clients {
+        let socket = OwnedFd::from(stream);
+        let mut child = Command::new(path)
+            .env_clear()
+            .arg(mode)
+            .stdin(Stdio::from(socket))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let sender = tx.clone();
+        std::thread::spawn(move || {
+            let expected = format!("semantic_peer {mode} pass\n");
+            let mut line = vec![0; expected.len()];
+            let ok = out.read_exact(&mut line).is_ok() && line == expected.as_bytes();
+            let _ = sender.send(ok);
+        });
+        children.push(child);
+    }
+    drop(tx);
+    let mut passed = 0;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline && passed < children.len() {
+        if !toggle.turn(&windows, Some(&desktop.scene())).unwrap() {
+            break;
+        }
+        match rx.try_recv() {
+            Ok(true) => passed += 1,
+            Err(mpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(1)),
+            _ => break,
+        }
+    }
+    owner.seat.stop_current();
+    assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+    let mut clean = true;
+    for child in &mut children {
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        clean &= child.wait().unwrap().success();
+    }
+    assert!(clean);
+    assert_eq!(passed, children.len());
 }

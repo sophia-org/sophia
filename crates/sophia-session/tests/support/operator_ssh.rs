@@ -83,7 +83,7 @@ fn ssh_trial(executable: &str, watched: bool) {
                 consent: AssistantConsent::AskEveryTime,
                 commands: c.clone(),
                 inspection: None,
-                window_input: false,
+                window_access: None,
             })
         } else {
             Request::Admit {
