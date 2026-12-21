@@ -38,7 +38,9 @@ pub use checkpoint::{
 };
 pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 #[cfg(feature = "assistant-login")]
-pub use checkpoint::{AssistantStartup, AssistantSupervisor, run_assistant_login};
+pub use checkpoint::{
+    AssistantStartup, AssistantSupervisor, run_assistant_action, run_assistant_login,
+};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

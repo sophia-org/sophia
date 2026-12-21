@@ -7,6 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
+name = "sophia-assistant-action"
+path = "src/bin/assistant_action.rs"
+required-features = ["assistant-login"]
+
+[[bin]]
 name = "sophia-assistant-login"
 path = "src/bin/assistant_login.rs"
 required-features = ["assistant-login"]

@@ -3,6 +3,10 @@
 //! Consume the previous checkpoint durably *before* using any permission.
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
+#[cfg(feature = "assistant-login")]
+mod action;
+#[cfg(feature = "assistant-login")]
+pub use action::run_assistant_action;
 mod control;
 mod links;
 mod login;

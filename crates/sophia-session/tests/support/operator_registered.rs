@@ -24,9 +24,15 @@ fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
     let mut sandbox = Command::new("/usr/bin/timeout");
     sandbox.args(["55s", "/usr/bin/bwrap"]);
-    if launcher == "manager::button_manager" {
+    let action = launcher == "manager::action_manager";
+    if action || launcher == "manager::button_manager" {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
     }
+    let requester = if action {
+        "SOPHIA_ASSISTANT_ACTION_PEER"
+    } else {
+        "SOPHIA_ASSISTANT_REQUESTER_PEER"
+    };
     let result = sandbox
         .args([
             "--cap-add",
@@ -71,7 +77,7 @@ fn run_launcher(launcher: &str) {
             &std::env::var("SOPHIA_ASSISTANT_SIGNER_PEER").unwrap(),
             isolated::BINARY,
             "--ro-bind",
-            &std::env::var("SOPHIA_ASSISTANT_REQUESTER_PEER").unwrap(),
+            &std::env::var(requester).unwrap(),
             PROGRAM,
             "--setenv",
             "TEST_SIGNER",
@@ -282,6 +288,8 @@ fn registered_session() {
     let button = std::env::var("TEST_BUTTON").as_deref() == Ok("1");
     owner::review::check_button_routing(&mut seat, button);
     let mut enrolled = false;
+    let action = std::env::var("TEST_ACTION").as_deref() == Ok("1");
+    let mut committed = 0;
     if button {
         owner::review::local_key(&mut seat, 0x247);
     }
@@ -309,6 +317,30 @@ fn registered_session() {
         }
         if let Some(ticket) = seat.try_request(&lock, catalog.generation) {
             assert_eq!(ticket.command.name, "focus next");
+            if action {
+                assert_eq!(gestures, 1);
+                while !ticket.claim() {
+                    assert!(Instant::now() < deadline);
+                    f.tick();
+                }
+                assert!(ticket.commit_operator(catalog.generation, || {
+                    sophia_protocol::ControlOutcome::Committed
+                }));
+                while seat.needs_notice() {
+                    assert!(Instant::now() < deadline);
+                    assert!(seat.try_request(&lock, catalog.generation).is_none());
+                    seat.observe(&lock, catalog.generation);
+                    f.tick();
+                }
+                assert!(agent.supervisor.poll().unwrap().is_none());
+                committed += 1;
+                if committed == 2 {
+                    seat.finish_session().unwrap();
+                    return;
+                }
+                owner::review::local_key(&mut seat, 0x247);
+                continue;
+            }
             if standing {
                 assert_eq!(gestures, 1);
                 if button {

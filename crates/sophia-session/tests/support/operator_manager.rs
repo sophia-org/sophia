@@ -16,6 +16,12 @@ fn button_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and single-action requester"]
+fn action_executables() {
+    run_launcher("manager::action_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     if std::env::var_os("TEST_MASKED").is_some() {
@@ -38,6 +44,9 @@ fn login_parent() {
             "--setenv",
             "TEST_BUTTON",
             &std::env::var("TEST_BUTTON").unwrap(),
+            "--setenv",
+            "TEST_ACTION",
+            &std::env::var("TEST_ACTION").unwrap(),
         ],
     );
     AssistantLogin::with_test_seat(io::stdin().as_fd().try_clone_to_owned().unwrap(), seat)
@@ -53,16 +62,22 @@ fn expect(fd: &OwnedFd, status: u8) {
 #[test]
 #[ignore = "private manager in a disposable root"]
 fn login_manager() {
-    run_manager(false);
+    run_manager(false, false);
 }
 
 #[test]
 #[ignore = "private manager in a disposable root"]
 fn button_manager() {
-    run_manager(true);
+    run_manager(true, false);
 }
 
-fn run_manager(button: bool) {
+#[test]
+#[ignore = "single-action requester in a disposable root"]
+fn action_manager() {
+    run_manager(true, true);
+}
+
+fn run_manager(button: bool, action: bool) {
     let (policies, receipts) = presenter::roots();
     let public = isolated::provision();
     let mut hash = Sha256::new();
@@ -92,6 +107,7 @@ fn run_manager(button: bool) {
             "--nocapture",
         ]);
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
+        parent.env("TEST_ACTION", if action { "1" } else { "0" });
         if button && mode == 1 {
             parent.env("TEST_MASKED", "1");
             AssistantSupervisor::test_login(
@@ -101,6 +117,9 @@ fn run_manager(button: bool) {
             )
             .unwrap();
             assert!(File::open("/tmp/assistant/identity").is_ok());
+            if action {
+                return;
+            }
             continue;
         }
         let (manager, child) = pair();

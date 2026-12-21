@@ -1811,6 +1811,23 @@ stream, first `C` for commands and then `V` for inspection. Omit absent
 rights. Each granted stream carries only 9P. This route grants no input
 or desktop stream.
 
+#### Single-action requester
+
+The optional [requester](../crates/sophia-session/src/operator/admission/checkpoint/action.rs)
+runs one owner-selected WM command. Build it alongside the
+[login helpers](#executing-the-supervisor-after-pam) by adding
+`--bin sophia-assistant-action`. Register its protected path and digest
+as `program` and `sha256`. Select exactly one name in `commands`, for
+example `["focus next"]`, and leave `inspection` false. It takes no
+arguments. Enrollment alone performs no action. Each invocation needs
+fresh intent and proof, including under standing consent.
+
+The requester checks the launch and policy on the private stream and
+compares the full 9P command catalog with the signed selection before
+invoking. It closes the stream after one attempt. A lost reply leaves
+the effect unknown. It never retries or reports success to another
+process. Inspect the desktop independently to verify an effect.
+
 #### Proof exchange on the owner loop
 
 After [handoff](#policy-checkpoints), use `begin_assistant` for local

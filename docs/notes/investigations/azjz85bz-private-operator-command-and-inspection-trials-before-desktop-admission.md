@@ -29,7 +29,9 @@ starts the isolated signer and sends the handoff. Its
 [private mounts](#launcher-mounts-on-crunch-2026-12-21) now hide the
 three storage directories before the launcher starts. A manager
 can now [execute both helpers](#standalone-manager-entry-on-crunch-2026-12-21)
-without linking Session. The installed greeter has no such integration.
+without linking Session. A [single-action requester](#one-action-per-invocation-on-crunch-2026-12-21)
+can run one selected WM command per invocation. The installed greeter
+has no such integration.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -160,6 +162,22 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## One action per invocation on crunch, 2026-12-21
+
+The [manager check](../../../crates/sophia-session/tests/support/operator_manager.rs)
+launched the standalone signer and [requester](../../sophia-operator-security.md#single-action-requester)
+in separate domains with the network and host devices hidden. One
+supplied enrollment confirmation selected standing consent. Two
+subsequent Assistant key gestures each produced one `focus next`
+request over 9P. The first grant ended before the second gesture.
+The requester stayed alive across both. The test supplied the seat,
+display, gestures and WM commit result. Actual focus changes are
+covered separately by the [desktop trial](#installed-trial-on-crunch-2026-12-20).
+
+`~/.local/state/t331/t364-action.qbwopa3L/build.log` records the binary and
+source diff hashes, strict Clippy and the focused `action_executables`
+test. No personal desktop grant was issued.
 
 ## Standalone manager entry on crunch, 2026-12-21
 
