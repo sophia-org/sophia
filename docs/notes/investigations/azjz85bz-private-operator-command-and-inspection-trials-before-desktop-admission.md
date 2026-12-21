@@ -88,7 +88,9 @@ The [direct handoff](#direct-agent-handoff-on-crunch-2026-12-21)
 now reaches both SDK readers inside that launch.
 The [installed remote check](#installed-remote-application-on-crunch-2026-12-21)
 also drives a real X11 application over two 9P channels on one SSH
-transport while the simulated console stays locked.
+transport while the simulated console stays locked. A
+[local interruption](#locked-takeover-on-crunch-2026-12-21) now
+ends a remote drag before the submitted motion can commit.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -157,6 +159,30 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Locked takeover on crunch, 2026-12-21
+
+The [installed check](../../sophia-operator-security.md#remote-application-over-ssh)
+ran with C and Rust desktop peers on separate SSH transports. With the
+fifth input submitted and the result read pending, the owner supplied
+local motion to the [remote holder](../../../crates/sophia-session/tests/support/operator_desktop_remote.rs).
+The relay was still live. The event remained available to the lock.
+The next service turn failed. Both peers saw the streams end without
+a motion result. Window B received only a cleanup release at the press
+point after the button went down. The console stayed locked.
+
+On the first C run the window check passed but the peer did not finish
+successfully. Session retained a copy of the transport socket. Closing
+only the relay descriptor could leave the client waiting for EOF.
+Shutting down writes on that socket fixed the run. The Rust local drag
+and normal locked SSH disconnect with two retained streams also passed.
+
+Evidence in `~/.local/state/t331/t364-remote-drag.JnNMbqtV/` includes
+`installed.log` for the first run, `final.log` for the four passing
+Sessions and `final-installed.sha256` for the binaries. The focused
+trial build and strict Clippy passed in `build.log`. The 23 launcher
+tests passed in `launcher.log`. This used supplied local motion,
+lock coverage and PAM success. Physical takeover remains unqualified.
 
 ## Disposable SSH relay on crunch, 2026-12-21
 

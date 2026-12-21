@@ -94,6 +94,7 @@ class OwnerDisplay(unittest.TestCase):
                           ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
                           ["--native-peer", sys.executable], ["--stop-during", "key"],
                           ["--stop-during", "drag", "focus"],
+                          ["--ssh-relay", sys.executable, "--stop-during", "drag", "--disconnect"],
                           ["--stop-during", "drag", "--native-peer", sys.executable],
                           [other, sys.executable]):
                 with self.subTest(peer=peer, extra=extra):
@@ -103,6 +104,7 @@ class OwnerDisplay(unittest.TestCase):
             # Only the desktop peer accepts SSH or a stop during a drag. An accepted
             # command line gets as far as the installation check in the empty root.
             for extra in (["--stop-during", "drag"], ["--stop-during", "drag", "--restart"],
+                          ["--ssh-relay", sys.executable, "--stop-during", "drag"],
                           ["--ssh-relay", sys.executable]):
                 with self.subTest(peer=peer, extra=extra):
                     result = subprocess.run(base + [peer, sys.executable] + extra,

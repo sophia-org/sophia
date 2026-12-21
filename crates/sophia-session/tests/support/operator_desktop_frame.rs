@@ -135,10 +135,19 @@ impl Reader {
             self.stop();
             return Ok(());
         }
-        let turn = |control: &mut DesktopControl| self.state.turn(control, scene, seat, interrupt);
         match &mut self.control {
-            Control::Local(control) => turn(control),
-            Control::Remote(active) => active.turn(turn),
+            Control::Local(control) => self.state.turn(control, scene, Some(seat), interrupt),
+            Control::Remote(active) => {
+                active.turn(|control| self.state.turn(control, scene, None, interrupt))?;
+                if self.state.interrupted {
+                    // Release the service borrow before preempting the locked holder.
+                    let motion = supplied_motion();
+                    let mut events = vec![motion.clone()];
+                    active.preempt(&mut events)?;
+                    require(events == [motion], "lock motion swallowed")?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -154,12 +163,20 @@ impl Reader {
     }
 }
 
+fn supplied_motion() -> sophia_protocol::InputEventPacket {
+    sophia_protocol::InputEventPacket {
+        kind: sophia_protocol::InputEventKind::PointerMotion,
+        global_position: Some(sophia_protocol::Point { x: 1., y: 1. }),
+        ..crate::live_session::operator_trial_display::pause(257, false)
+    }
+}
+
 impl State {
     fn turn(
         &mut self,
         control: &mut DesktopControl,
         scene: Option<DriverScene<'_>>,
-        seat: &mut AuthenticatedSeat,
+        local: Option<&mut AuthenticatedSeat>,
         interrupt: bool,
     ) -> TrialResult {
         let scene = scene.ok_or("frame scene lost")?;
@@ -218,14 +235,12 @@ impl State {
                     if !control.result_requested()? {
                         return Ok(());
                     }
-                    require(seat.needs_notice(), "grant already ended")?;
-                    // Model an ordinary event at the local poll boundary. It
-                    // must remain available for local routing after takeover.
-                    let motion = sophia_protocol::InputEventPacket {
-                        kind: sophia_protocol::InputEventKind::PointerMotion,
-                        global_position: Some(sophia_protocol::Point { x: 1., y: 1. }),
-                        ..crate::live_session::operator_trial_display::pause(257, false)
+                    self.interrupted = true;
+                    let Some(seat) = local else {
+                        return Ok(());
                     };
+                    require(seat.needs_notice(), "grant already ended")?;
+                    let motion = supplied_motion();
                     let mut events = vec![motion.clone()];
                     crate::live_session::preempt_operator(
                         Some(seat),
@@ -237,7 +252,6 @@ impl State {
                         !seat.needs_notice() && control.commit(&[scene]).is_err(),
                         "motion survived interruption",
                     )?;
-                    self.interrupted = true;
                 } else if let Some((serial, outcome)) = control.commit(&[scene])? {
                     if outcome != Outcome::Applied || serial != *applied + 1 {
                         eprintln!(

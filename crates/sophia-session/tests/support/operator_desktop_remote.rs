@@ -277,6 +277,29 @@ impl Active {
         Ok(())
     }
 
+    pub(super) fn preempt(
+        &mut self,
+        events: &mut Vec<sophia_protocol::InputEventPacket>,
+    ) -> TrialResult {
+        require(
+            !self.disconnected && self.holder.relay_live(),
+            "lost relay before takeover",
+        )?;
+        self.holder.preempt(&mut Default::default(), events);
+        let next = self.holder.turn(
+            &self.lock,
+            Some(self.display.coverage()),
+            self.generation,
+            |_| Ok(()),
+        );
+        require(
+            self.lock.holds_input() && next.is_err(),
+            "remote service survived takeover",
+        )?;
+        eprintln!("operator_trial remote=interrupted console=locked");
+        Ok(())
+    }
+
     pub(super) fn stop(&mut self) -> bool {
         let drained = self.holder.stop();
         if drained && self.display.presented().is_some() {

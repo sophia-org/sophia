@@ -97,7 +97,13 @@ func serve(control *net.UnixConn, admit bool) error {
 		return err
 	}
 	// Signal Session even when blocked waiting for an owner decision.
-	stop := sync.OnceFunc(func() { watch.Close(); transport.Close() })
+	stop := sync.OnceFunc(func() {
+		watch.Close()
+		// Session retains a duplicate for the disconnect check. Closing
+		// just our copy would leave the operator waiting for EOF.
+		transport.CloseWrite()
+		transport.Close()
+	})
 	defer stop()
 	host, _ := fixtureKey(3)
 	config := ssh.ServerConfig{MaxAuthTries: 1, PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {

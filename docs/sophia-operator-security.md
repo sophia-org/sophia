@@ -556,7 +556,17 @@ on its standard input and output sockets. The [desktop peer](#acting-on-a-dispos
 drives the application and checks its repaint. Session serves those
 streams from the separate ordinary CPU composition. The console
 retains its own lock state and never supplies application pixels.
-Both explicit stop and SSH loss must leave it locked.
+Explicit stop, SSH loss and local takeover must each leave it locked.
+
+To interrupt a drag, replace `--disconnect` with `--stop-during drag`.
+After four applied events the peer submits a motion, receives the full
+write acknowledgment and asks for the result. Before commit the owner
+supplies a local pointer event to the locked holder while the relay is
+still connected. That event must remain available to the lock. The
+next remote turn must fail. Window B must see only the cleanup release
+at the press point. The relay shuts down transport writes even when
+the test owner holds another descriptor. Both streams must end without
+a motion result.
 
 This exercises installed software with no physical scanout or input.
 It proves neither a real user's presence nor privacy on physical heads.

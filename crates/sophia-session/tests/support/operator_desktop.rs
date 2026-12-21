@@ -790,7 +790,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                 && (!remote
                     || (desktop == Some(DesktopAccess::InputAndFrames)
                         && !resumed
-                        && stop_during.is_empty()))
+                        && (stop_during.is_empty()
+                            || std::env::var("SOPHIA_TRIAL_DISCONNECT")? == "0")))
                 && ["command-peer", "observe-peer"]
                     .iter()
                     .all(|peer| !std::path::Path::new("/build").join(peer).exists()),

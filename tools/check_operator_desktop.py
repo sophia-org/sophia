@@ -514,6 +514,8 @@ exec /build/trial launch
     if remote:
         required.extend(["operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
                          "operator_trial remote=stopped console=locked"])
+        if args.stop_during:
+            required.append("operator_trial remote=interrupted console=locked")
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
@@ -659,8 +661,10 @@ if __name__ == "__main__":
         parser.error("--native-peer requires --window-peer. --stop-during requires --window-peer,"
                      " or drag with --desktop-peer")
     elif options.ssh_relay and options.desktop_peer:
-        if options.action or options.workload or options.stop_during or options.restart:
-            parser.error("remote desktop needs one trial without other workloads or --stop-during")
+        if options.action or options.workload or options.restart:
+            parser.error("remote desktop needs one trial without other workloads")
+        if options.stop_during and options.disconnect:
+            parser.error("choose local takeover or SSH disconnect")
     elif options.capture_peer or options.frame_peer or options.input_peer or options.desktop_peer or options.launch_peer:
         if options.action or options.ssh_relay or options.workload:
             parser.error("desktop trials take no actions, --ssh-relay"

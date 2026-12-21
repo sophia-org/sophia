@@ -326,11 +326,18 @@ fn main() {
     scope.dedup();
     assert!(!std::path::Path::new("/custody").exists());
     let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
+    let refused = || {
+        std::env::var("EXPECT_REFUSAL")
+            .unwrap()
+            .parse::<bool>()
+            .unwrap()
+    };
     if std::path::Path::new("/ssh-operator").is_file() {
         let (commands, inspection, mut client) = operator(&mut wire, &scope);
         if std::path::Path::new("/desktop-peer").is_file() {
             assert!(actions.is_empty());
-            desktop_peer(&mut wire, "desktop", "act", commands, Some(inspection));
+            let mode = if refused() { "interrupt" } else { "act" };
+            desktop_peer(&mut wire, "desktop", mode, commands, Some(inspection));
         } else {
             exercise(wire, actions, scope, commands, inspection);
         }
@@ -367,12 +374,6 @@ fn main() {
         assert!(!(drive && desktop.is_some()));
         assert_eq!(drive || desktop.is_some(), scope.is_empty());
         prove(&mut wire, &scope, window, desktop);
-        let refused = || {
-            std::env::var("EXPECT_REFUSAL")
-                .unwrap()
-                .parse::<bool>()
-                .unwrap()
-        };
         if let Some(access) = desktop {
             let (peer, mode, tag) = match access {
                 DesktopAccess::LaunchWitness => ("launch", "launch", b'L'),
