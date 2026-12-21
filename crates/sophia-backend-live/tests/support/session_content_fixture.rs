@@ -76,6 +76,16 @@ impl SessionContentFixture {
         );
     }
 
+    pub fn queue_notice(&mut self, notice: Option<LiveSessionNotice>) {
+        self.runtime
+            .set_session_notice_on(notice, &self.scene, &mut self.target)
+            .unwrap();
+    }
+
+    pub fn presented_notice(&mut self) -> Option<PresentedSessionNotice<'_>> {
+        self.runtime.presented_session_notice_on(&self.target)
+    }
+
     pub fn claims(&self) -> Vec<(OutputId, LiveShellContentLayer, ContentGrant)> {
         self.runtime
             .retained_projection_retirements

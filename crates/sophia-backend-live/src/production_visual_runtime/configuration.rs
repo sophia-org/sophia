@@ -77,6 +77,7 @@ impl LiveProductionVisualRuntime {
             indicator_publication: None,
             descriptor_overlay: None,
             session_lock: None,
+            session_notice: None,
             descriptor_overlay_interactive: false,
             policy_presentation: None,
             policy_presentation_revocation: None,

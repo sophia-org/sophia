@@ -68,7 +68,10 @@ fn display_disconnect_fences_the_next_read_without_an_owner_poll() {
     let (service, stream) = OperatorCommands::issue(identity(), deadline(), catalog(7)).unwrap();
     let display = service.visibility();
     let (owner, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let (coverage, _presenter) = std::os::unix::net::UnixStream::pair().unwrap();
+    display.watch(coverage).unwrap();
     display.watch(owner).unwrap();
+    assert!(display.watch(peer.try_clone().unwrap()).is_err());
     let mut client = sophia_runtime::AdminClient::over(stream).unwrap();
     assert_eq!(client.commands().unwrap(), catalog(7));
     drop(peer);

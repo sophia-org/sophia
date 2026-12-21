@@ -3,6 +3,9 @@
 use super::lock_provider_factotum::Fixture;
 #[path = "operator_presentation.rs"]
 mod presentation;
+pub(super) use presentation::TrialDisplay;
+#[path = "operator_restart.rs"]
+mod restart;
 use crate::{operator::*, session_lock::*};
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOwner};
 use sophia_runtime::{AdminClient, OperatorProfile, inspection::OperatorInspectionSource};

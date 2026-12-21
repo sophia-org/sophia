@@ -82,6 +82,11 @@ pub enum CompositorNodeId {
         output: OutputId,
         epoch: u64,
     },
+    /// Session-owned notice above all application, WM and shell content.
+    SessionNotice {
+        output: OutputId,
+        row: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

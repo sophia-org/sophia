@@ -485,6 +485,16 @@ impl NativeCompositionTarget for MirroredTarget {
     fn frame_service_available(&self) -> bool {
         self.frame_service_available
     }
+    fn output_recovering(&self, output: OutputId) -> bool {
+        self.recovering.contains(&output)
+    }
+    fn composed_on_every_head(&self, output: OutputId) -> bool {
+        self.outputs[&output].iter().all(|&index| {
+            self.heads[index].presented.is_some_and(|content| {
+                !matches!(content, crate::LiveProductionScanoutContent::Cpu { .. })
+            })
+        })
+    }
     fn head_targets(&self, output: OutputId) -> Vec<HeadRenderTarget> {
         self.outputs[&output]
             .iter()

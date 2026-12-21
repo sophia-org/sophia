@@ -41,6 +41,10 @@ pub(crate) trait NativeCompositionTarget {
     fn retained_repaint_deferred(&self) -> bool;
     fn presented_frame_id(&self, output: OutputId) -> Option<crate::LiveProductionNativeFrameId>;
     fn presented_frame(&self, output: OutputId) -> Option<&OutputFrameDamageSnapshot>;
+    /// Legacy CPU retirements can leave the last composition snapshot behind.
+    fn composed_on_every_head(&self, _output: OutputId) -> bool {
+        false
+    }
     /// An idle singleton's actual displayed custody and retired snapshot.
     /// Missing evidence, mirrors and any newer native work decline reuse.
     fn idle_presented_frame(
@@ -131,6 +135,13 @@ impl NativeCompositionTarget for LiveProductionNativeScanout {
     }
     fn presented_frame(&self, output: OutputId) -> Option<&OutputFrameDamageSnapshot> {
         self.presented_output_frame(output)
+    }
+    fn composed_on_every_head(&self, output: OutputId) -> bool {
+        self.head_indices(output).iter().all(|&index| {
+            self.heads[index].presented_content.is_some_and(|content| {
+                !matches!(content, crate::LiveProductionScanoutContent::Cpu { .. })
+            })
+        })
     }
     fn idle_presented_frame(
         &self,

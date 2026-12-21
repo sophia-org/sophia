@@ -167,6 +167,7 @@ impl LiveProductionVisualRuntime {
         &mut self,
         native_scanout: &T,
     ) {
+        self.recheck_session_notice(native_scanout);
         for index in 0..self.outputs.output_count() {
             let Some(output) = self.outputs.output_id(index) else {
                 continue;

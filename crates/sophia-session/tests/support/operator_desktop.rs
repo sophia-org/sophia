@@ -1,6 +1,6 @@
 //! Manual conformance host for a bounded disposable Session. Only a test
 //! launcher can supply the signer and relay observations. No public endpoint.
-use super::operator_admission::Signer;
+use super::operator_admission::{Signer, TrialDisplay};
 use super::*;
 use crate::operator::*;
 use crate::session_lock::SessionLockState;
@@ -37,6 +37,7 @@ enum Phase {
 }
 
 struct Trial {
+    screen: TrialDisplay,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     signer: Signer,
@@ -99,6 +100,7 @@ impl OperatorHost for Trial {
             match self.replies.try_recv() {
                 Ok(Reply::Stop) => {
                     assert!(seat.stop_current());
+                    self.screen.clear();
                     eprintln!("operator_trial status=stopped");
                     self.phase = Phase::Stopped;
                     self.events.try_send(Event::Stopped).unwrap();
@@ -148,18 +150,31 @@ impl OperatorHost for Trial {
                 Reply::Proof(attempt, proof) => seat.submit_proof(attempt, &proof).unwrap(),
                 Reply::Approved(s) if s.purpose == Purpose::Enroll => {
                     assert!(
-                        seat.settle(&s, Decision::ConfirmEnrollment, lock, catalog)
-                            .unwrap()
-                            .is_none()
+                        seat.settle_visible(
+                            self.screen.receipt(),
+                            &s,
+                            Decision::ConfirmEnrollment,
+                            lock,
+                            catalog
+                        )
+                        .unwrap()
+                        .is_none()
                     );
                     seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
                         .unwrap();
                 }
                 Reply::Approved(s) => {
                     let display = seat
-                        .settle(&s, Decision::ApproveOnce, lock, catalog)
+                        .settle_visible(
+                            self.screen.receipt(),
+                            &s,
+                            Decision::ApproveOnce,
+                            lock,
+                            catalog,
+                        )
                         .unwrap()
                         .unwrap();
+                    self.screen.show(seat);
                     self.events
                         .try_send(Event::Display(Box::new(display)))
                         .unwrap();
@@ -171,7 +186,13 @@ impl OperatorHost for Trial {
                         return;
                     }
                     let streams = seat
-                        .presented(&display, Some(source), lock, catalog)
+                        .presented_visible(
+                            self.screen.receipt(),
+                            &display,
+                            Some(source),
+                            lock,
+                            catalog,
+                        )
                         .unwrap();
                     display.watch(self.console.try_clone().unwrap()).unwrap();
                     self.indicator = Some(display);
@@ -191,6 +212,7 @@ impl OperatorHost for Trial {
                 .try_send(Event::Challenge(Box::new(ch)))
                 .unwrap(),
             Some(Progress::Verified(s)) => {
+                self.screen.show(seat);
                 self.events.try_send(Event::Review(Box::new(s))).unwrap()
             }
         }
@@ -236,6 +258,7 @@ fn delegated_desktop() {
     rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
     let console = UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap());
     let trial = Trial {
+        screen: TrialDisplay::new(),
         console: console.try_clone().unwrap(),
         indicator: None,
         events,
@@ -265,8 +288,6 @@ fn console_connected(console: &UnixStream) -> bool {
 // Test barrier to the launcher outside the disposable desktop. Keep all
 // formatting and waits on the worker, never inside the Session owner loop.
 fn show(console: &mut UnixStream, stage: &str, s: &Statement) {
-    use ssh_key::{HashAlg, PublicKey, public::Ed25519PublicKey};
-    let key = PublicKey::from(Ed25519PublicKey(s.policy.key));
     let mut receipt = [0u8; 16];
     assert_eq!(
         rustix::rand::getrandom(&mut receipt, rustix::rand::GetRandomFlags::NONBLOCK).unwrap(),
@@ -275,7 +296,7 @@ fn show(console: &mut UnixStream, stage: &str, s: &Statement) {
     let frame = serde_json::json!({
         "stage": stage,
         "receipt": receipt,
-        "key": key.fingerprint(HashAlg::Sha256).to_string(),
+        "key": sophia_factotum::operator::fingerprint(s.policy.key),
         "expires": s.policy.expires_unix,
         "lease": s.lease_ms,
         "catalog": s.policy.commands.generation,

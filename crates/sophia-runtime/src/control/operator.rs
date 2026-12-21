@@ -37,7 +37,10 @@ impl OperatorVisibility {
         let lost = || io::Error::other("operator display lost");
         let lease = self.0.upgrade().ok_or_else(lost)?;
         lease
-            .display
+            .displays
+            .iter()
+            .find(|slot| slot.get().is_none())
+            .ok_or_else(|| io::Error::other("display capacity exceeded"))?
             .set(channel.into())
             .map_err(|_| io::Error::other("display already bound"))?;
         lease.live().map(drop).ok_or_else(lost)
@@ -60,7 +63,8 @@ pub(crate) struct Lease {
     /// none. The descriptor outlives the process, so a retained stream in
     /// another process cannot keep the grant alive.
     pub(crate) child: Option<OwnedFd>,
-    display: std::sync::OnceLock<OwnedFd>,
+    // Compositor coverage and, when present, the external owner console.
+    displays: [std::sync::OnceLock<OwnedFd>; 2],
     launch: std::sync::OnceLock<(crate::LaunchCustody, Arc<std::sync::atomic::AtomicBool>)>,
 }
 
@@ -72,7 +76,7 @@ impl Lease {
             deadline,
             active: Mutex::new(true),
             child: None,
-            display: std::sync::OnceLock::new(),
+            displays: Default::default(),
             launch: std::sync::OnceLock::new(),
         }
     }
@@ -108,7 +112,11 @@ impl Lease {
         let mut active = self.active.lock().ok()?;
         if *active
             && (self.child.as_ref().is_some_and(signalled)
-                || self.display.get().is_some_and(signalled)
+                || self
+                    .displays
+                    .iter()
+                    .filter_map(|slot| slot.get())
+                    .any(signalled)
                 || self.launch.get().is_some_and(|(custody, registered)| {
                     !registered.load(std::sync::atomic::Ordering::Acquire)
                         || !custody.is_live().unwrap_or(false)

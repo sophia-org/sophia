@@ -264,6 +264,9 @@ impl NativeCompositionTarget for Target {
     fn frame_service_available(&self) -> bool {
         true
     }
+    fn composed_on_every_head(&self, output: OutputId) -> bool {
+        self.presented_frame_id(output).is_some()
+    }
     fn head_targets(&self, output: OutputId) -> Vec<HeadRenderTarget> {
         self.outputs.get(&output).copied().into_iter().collect()
     }

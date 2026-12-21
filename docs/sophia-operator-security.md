@@ -10,8 +10,8 @@ owner can occupy the native control slot.
 
 **No installed Session issues these grants.** The trials supply the trusted
 owner decisions, the protected launch or relay and the checkpoint custodian.
-Production still needs their integration, a protected display for review
-and activity, and physical stop qualification. All locked admissions
+Production still needs their integration, trusted owner input, and physical
+qualification of the display and stop. All locked admissions
 currently fail. Remote-only control, hardware verification and
 application input remain targets.
 
@@ -52,6 +52,12 @@ activity outside the test desktop. `CONTROL ARMED` precedes acknowledgment.
 `CONTROL ACTIVE` requires a grant confirmation. `CONTROL STOPPED` follows
 revocation. Ctrl+C ends the run. The console does not read approval
 keystrokes, including synthetic ones.
+
+The test owner separately submits each review and the indicator through
+the native composition code on two simulated outputs. It requires both
+to retire each notice before it accepts the corresponding console reply.
+These outputs belong to a test fixture in the owner process. They cannot
+establish hardware visibility, secure attention or a person's consent.
 
 The [X11 witness](../tools/probes/operator_focus.c) reports focus events
 independently. To check another workload, pass `--workload PATH` with a
@@ -172,20 +178,43 @@ to Factotum's private control interface.
 ### Review, visibility and local stop
 
 The [authenticated seat](../crates/sophia-session/src/operator/admission.rs)
-keeps the verified statement until the trusted owner returns the exact
-decision. Cancel a rejected review. A confirmed enrollment stores policy
-and returns no grant. For admission, `settle` consumes approval and returns
-an `Indicator` tied to the same statement. This also applies to a standing
-Assistant. No stream exists at this point.
+retains the verified statement. The owner gets the review with
+[`pending_notice`](../crates/sophia-session/src/operator/admission/display.rs)
+and installs it with `set_session_notice`. The review names the principal by
+type and local number. It shows the key fingerprint, desktop, profile,
+credential, expiry, consent, lease for admission, inspection scope and
+each permitted action. Cancel a rejected or unpresentable review.
 
-Only the owner may call `presented`. It must wait for confirmation from
-the trusted display and keep that indicator alive until the grant ends.
+The [visual runtime](../crates/sophia-backend-live/src/production_visual_runtime/session_notice.rs)
+draws the opaque notice and text above application, policy, shell and
+descriptor content. The lock takes precedence. While the notice is
+installed, Session's output capture path refuses requests and results.
+The trial accepts at most 24 lines of printable ASCII, each within the
+chrome label bound. It requires normal output orientation, space for
+every line and a projected font size of at least 12 pixels. Never
+abbreviate a command or approve a partially visible scope.
+
+`presented_session_notice` returns a borrowed receipt only after every
+head of every output has retired the expected top layer. A queued
+repaint, an old generation with identical text, a CPU frame retaining
+an older snapshot, a changed target or a missing mirror cannot qualify.
+The review receipt and the trusted owner's decision are separate inputs
+to `settle_visible`. A confirmed enrollment stores policy and returns
+no grant. An approval returns an `Indicator` tied to this attempt.
+No stream exists at this point.
+
+Request the new notice for this indicator, even for a standing Assistant.
+Only the owner calls `presented_visible` with its separate receipt.
+Keep the indicator alive until the grant ends. The compositor holds a
+private connection for the lifetime of coverage. Replacement, lock,
+native detach and topology rebind close it. The backend rechecks watched
+coverage when publishing presented input and closes it on loss.
 Session rechecks the pending attempt, credential, lock epoch, deadline,
 channel custody, current commands and inspection generation. It issues
 the streams once. Delayed or duplicate confirmations cannot restore a
 grant. No 9P command reports visibility or makes an owner decision.
 
-For a separate presenter, bind its private idle connection with
+For a separate owner console, also bind its private idle connection with
 `Indicator::watch` before releasing either stream. Discard the grant
 on failure. Each lease check polls that connection under the commit
 fence. EOF, unexpected data or a poll failure ends access even between

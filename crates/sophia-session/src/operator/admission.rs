@@ -17,6 +17,7 @@ use std::{
 
 mod binding;
 mod checkpoint;
+mod display;
 pub use binding::*;
 pub use checkpoint::CheckpointCustodian;
 
@@ -123,6 +124,7 @@ enum State {
 
 struct Pending {
     state: State,
+    notice: Option<sophia_backend_live::LiveSessionNotice>,
     statement: Statement,
     binding: [u8; 32],
     peer: Peer,
@@ -340,6 +342,7 @@ impl AuthenticatedSeat {
         self.last = attempt;
         self.pending = Some(Pending {
             state: State::Beginning(ticket),
+            notice: None,
             statement,
             binding,
             peer,
@@ -408,7 +411,7 @@ impl AuthenticatedSeat {
 
     /// The trusted owner returns the exact review it approved. Enrollment
     /// finishes here. Even a standing invocation must first show activity.
-    pub fn settle(
+    pub(crate) fn settle(
         &mut self,
         approved: &Statement,
         decision: Decision,
@@ -447,6 +450,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         p.state = State::AwaitingIndicator;
+        p.notice = None;
         self.pending = Some(p);
         Ok(Some(Indicator {
             statement: approved.clone(),
@@ -456,7 +460,7 @@ impl AuthenticatedSeat {
 
     /// Only the protected presenter can report visibility. Recheck custody,
     /// policy and time after the display delay, before creating any stream.
-    pub fn presented(
+    pub(crate) fn presented(
         &mut self,
         indicator: &Indicator,
         inspection: Option<OperatorInspectionSource>,

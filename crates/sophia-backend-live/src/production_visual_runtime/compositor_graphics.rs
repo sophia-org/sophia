@@ -664,6 +664,7 @@ impl LiveProductionVisualRuntime {
             descriptor_overlay: self.descriptor_overlay.as_ref(),
             policy_presentation: self.policy_presentation.as_ref(),
             session_lock: self.session_lock.clone(),
+            session_notice: self.session_notice.as_ref().map(|n| &n.notice),
         }
     }
 

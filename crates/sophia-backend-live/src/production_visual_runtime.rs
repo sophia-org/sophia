@@ -84,6 +84,8 @@ use submission_target::NativeSubmissionTarget;
 mod service;
 mod session_lock;
 pub use session_lock::LiveSessionLockCoverage;
+mod session_notice;
+pub use session_notice::{LiveSessionNotice, PresentedSessionNotice};
 mod software_present;
 mod translation;
 pub use compositor_graphics::{
@@ -481,6 +483,7 @@ pub struct LiveProductionVisualRuntime {
     /// While set, every output's display list is the lock cover alone. Only
     /// Session sets or clears it, and clearing it is the unlock's last step.
     session_lock: Option<sophia_engine::SessionLockCover>,
+    session_notice: Option<session_notice::Installed>,
     policy_presentation_revocation: Option<LivePolicyPresentationRevocation>,
     shell_content: BTreeMap<ShellContentKey, AdmittedShellContent>,
     tab_bars: Vec<sophia_engine::TabBarProjection>,

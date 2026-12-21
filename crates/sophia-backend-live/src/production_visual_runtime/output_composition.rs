@@ -13,6 +13,7 @@ pub(super) struct OutputComposition<'a> {
     pub descriptor_overlay: Option<&'a sophia_engine::DescriptorOverlayProjection>,
     pub policy_presentation: Option<&'a LivePolicyPresentation>,
     pub session_lock: Option<sophia_engine::SessionLockCover>,
+    pub session_notice: Option<&'a LiveSessionNotice>,
 }
 
 impl OutputComposition<'_> {
@@ -141,6 +142,9 @@ impl OutputComposition<'_> {
                 .commands
                 .extend(overlay.commands.iter().cloned());
         }
+        if let Some(notice) = self.session_notice {
+            notice.append(&mut display_list, viewport);
+        }
         Ok(display_list)
     }
 }
@@ -159,6 +163,7 @@ pub(super) struct OutputCompositionSnapshot {
     descriptor_overlay: Option<sophia_engine::DescriptorOverlayProjection>,
     policy_presentation: Option<LivePolicyPresentation>,
     session_lock: Option<sophia_engine::SessionLockCover>,
+    session_notice: Option<LiveSessionNotice>,
     viewports: BTreeMap<OutputId, Rect>,
 }
 
@@ -176,6 +181,7 @@ impl OutputCompositionSnapshot {
             descriptor_overlay: runtime.descriptor_overlay.clone(),
             policy_presentation: runtime.policy_presentation.clone(),
             session_lock: runtime.session_lock.clone(),
+            session_notice: runtime.session_notice.as_ref().map(|n| n.notice.clone()),
             viewports: runtime.outputs.logical_viewports().collect(),
         }
     }
@@ -196,6 +202,7 @@ impl OutputCompositionSnapshot {
             descriptor_overlay: self.descriptor_overlay.as_ref(),
             policy_presentation: self.policy_presentation.as_ref(),
             session_lock: self.session_lock.clone(),
+            session_notice: self.session_notice.as_ref(),
         }
         .display_list(
             output,

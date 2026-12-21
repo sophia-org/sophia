@@ -41,14 +41,51 @@ negotiation qualify.
 The private launcher now keeps a separate locked receipt across a Session
 handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
-exit reporting. Next, bind the [review and indicator](../../sophia-operator-security.md#review-visibility-and-local-stop)
-to protected display completion on all required outputs. Verify local
-takeover during output changes. Keep signing isolated per agent. The SSH proof test used an external
+exit reporting. The [compositor trial](#presentation-and-restart-on-crunch-2026-12-20)
+now requires completion on every output. Next, qualify trusted local decisions
+and takeover during output changes. Keep signing isolated per agent. The SSH proof test used an external
 client and a restricted test relay over a socket pair. A production relay
 must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Presentation and restart on crunch, 2026-12-20
+
+These checks extend `dcc966d24`. Local evidence is under
+`~/.local/state/t331/t364-display-euQA8u8L/`. See `sources.sha256` for
+the implementation and test identities.
+
+* The [notice tests](../../../crates/sophia-backend-live/tests/support/lifecycle_tests/session_notice.rs)
+  use two outputs with two heads each. The final mirror must retire the
+  correct frame. Replacement even with identical text, clipping, recovery,
+  a stale snapshot after CPU retirement and lock all prevent a receipt.
+* `joined3.log` covers the backend and twelve automatic admission checks.
+  [Session](../../../crates/sophia-session/src/operator/admission/display.rs)
+  requires separate review and activity receipts. Losing the notice ends
+  activity even without an admission poll. The launcher also has to remain
+  present. Neither can stand in for the other.
+* The [restart test](../../../crates/sophia-session/tests/support/operator_restart.rs)
+  grants Reader and Writer in turn, removes the active Writer and opens a
+  new Session from the committed checkpoint. Neither stream, indicator,
+  statement or recorded signature grants access. Writer stays revoked.
+  Only a fresh proof restores Reader's narrower access. This uses two keys
+  in one executable and reconstructs Session in one process. No external
+  account participates or was changed.
+* `desktop-full.log` includes the independent X11 focus witness, one, two
+  and eight command runs, refused commands, missing evidence controls,
+  both supervised SDK command peers and the independent SSH proof peer.
+  Withholding presentation prevented issuance. Three post-grant display
+  disconnects ended the trials with a failed channel as expected.
+* `workspace2.log` records a passing device-hidden `cargo xtask check`
+  after correcting the driver trial's test module declaration. All six
+  archived scanout runs reverified. The gate skipped new device pixel
+  evidence. `docs-final.log` records the note and anchor checks.
+
+The protected composition uses simulated presentation completions alongside
+the disposable X11 desktop. The launcher approves a fixed test policy by
+script. These checks establish neither that a person saw or chose anything
+nor physical scanout, input provenance, privacy or recovery on real heads.
 
 ## Owner display and stop on crunch, 2026-12-20
 

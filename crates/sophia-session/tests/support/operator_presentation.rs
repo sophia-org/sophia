@@ -2,6 +2,119 @@ use super::*;
 use crate::live_session::preempt_operator;
 use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
 
+use sophia_backend_live::session_content_fixture::SessionContentFixture;
+use sophia_engine::HeadlessOutput;
+use sophia_protocol::{OutputId, Size};
+
+pub(in crate::live_session) struct TrialDisplay(SessionContentFixture);
+
+impl TrialDisplay {
+    fn outputs() -> [HeadlessOutput; 2] {
+        [1, 2].map(|id| HeadlessOutput {
+            id: OutputId::from_raw(id),
+            size: Size {
+                width: 1024,
+                height: 640,
+            },
+            scale: 1,
+        })
+    }
+
+    pub(in crate::live_session) fn new() -> Self {
+        Self(SessionContentFixture::new(&Self::outputs()).unwrap())
+    }
+
+    pub(in crate::live_session) fn show(&mut self, seat: &mut AuthenticatedSeat) {
+        self.0.queue_notice(Some(seat.pending_notice().unwrap()));
+        for out in Self::outputs() {
+            self.0.simulate_submit(out.id);
+            assert!(self.0.presented_notice().is_none());
+            self.0.simulate_completion(out.id);
+        }
+        assert!(self.receipt().confirms(&seat.pending_notice().unwrap()));
+    }
+
+    pub(in crate::live_session) fn receipt(
+        &mut self,
+    ) -> sophia_backend_live::PresentedSessionNotice<'_> {
+        self.0.presented_notice().unwrap()
+    }
+
+    pub(in crate::live_session) fn clear(&mut self) {
+        self.0.queue_notice(None);
+    }
+}
+
+impl Drop for TrialDisplay {
+    fn drop(&mut self) {
+        self.0.teardown();
+    }
+}
+
+#[test]
+fn native_review_and_indicator_require_distinct_all_output_retirements() {
+    let (_f, mut seat, lock, catalog) = fixture();
+    let who = Signer::new(42);
+    let mut display = TrialDisplay::new();
+    assert!(seat.pending_notice().is_err());
+    let statement = who.prove(
+        &mut seat,
+        Request::Enroll(who.policy(catalog.clone())),
+        &lock,
+        &catalog,
+    );
+    display.show(&mut seat);
+    assert!(
+        seat.settle_visible(
+            display.receipt(),
+            &statement,
+            Decision::ConfirmEnrollment,
+            &lock,
+            &catalog
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    let admission = who.prove(&mut seat, who.request(), &lock, &catalog);
+    let _ = seat.pending_notice().unwrap();
+    assert!(
+        seat.settle_visible(
+            display.receipt(),
+            &admission,
+            Decision::InvokeStandingAssistant,
+            &lock,
+            &catalog
+        )
+        .is_err()
+    );
+    display.show(&mut seat);
+    let indicator = seat
+        .settle_visible(
+            display.receipt(),
+            &admission,
+            Decision::InvokeStandingAssistant,
+            &lock,
+            &catalog,
+        )
+        .unwrap()
+        .unwrap();
+    let _ = seat.pending_notice().unwrap();
+    assert!(
+        seat.presented_visible(display.receipt(), &indicator, None, &lock, &catalog)
+            .is_err()
+    );
+    display.show(&mut seat);
+    let streams = seat
+        .presented_visible(display.receipt(), &indicator, None, &lock, &catalog)
+        .unwrap();
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), catalog);
+    // No seat tick between withdrawal and the next 9P read.
+    display.clear();
+    assert!(client.commands().is_err());
+}
+
 fn pause(device: u64, pressed: bool) -> InputEventPacket {
     InputEventPacket {
         serial: 1,

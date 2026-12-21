@@ -9,7 +9,8 @@ impl LiveProductionVisualRuntime {
         scene: &LiveProductionCpuScene,
         output: OutputId,
     ) -> Result<Option<crate::LiveProductionNativeFrameId>, Box<dyn std::error::Error>> {
-        if self.native_publication_blocked()
+        if self.session_notice.is_some()
+            || self.native_publication_blocked()
             || self.present_scheduler.has_eligible()
             || !native.output_topology_allows_frame_service()
             || !native.frame_queue_ready(output)
@@ -51,6 +52,9 @@ impl LiveProductionVisualRuntime {
         native: &LiveProductionNativeScanout,
         output: OutputId,
     ) -> Option<crate::LiveNativeFrameCapture> {
+        if self.session_notice.is_some() {
+            return None;
+        }
         native.presented_output_capture(output, &self.outputs)
     }
 }

@@ -11,6 +11,8 @@ use super::*;
 mod resume_abandonment;
 #[path = "resume_viewports.rs"]
 mod resume_viewports;
+#[path = "session_notice.rs"]
+mod session_notice_tests;
 #[path = "session_lock_topology.rs"]
 mod topology;
 

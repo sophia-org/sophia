@@ -1,0 +1,298 @@
+//! Trusted Session text is the last compositor layer. Only retired native
+//! frames can acknowledge it. Losing coverage closes the owner's watch.
+use super::*;
+use std::os::unix::net::UnixStream;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+
+const LINE: i32 = 24;
+const PAD: i32 = 8;
+const INK: CompositorRgb8 = CompositorRgb8 {
+    red: 255,
+    green: 255,
+    blue: 255,
+};
+const FILL: CompositorRgb8 = CompositorRgb8 {
+    red: 126,
+    green: 25,
+    blue: 37,
+};
+
+#[derive(Clone)]
+pub struct LiveSessionNotice {
+    generation: u64,
+    lines: Arc<[String]>,
+}
+
+impl LiveSessionNotice {
+    /// The bundled mono font advances 0.6 em. Allow extra room for rounding.
+    pub fn new(lines: Vec<String>) -> Option<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if !(1..=24).contains(&lines.len())
+            || lines.iter().any(|s| {
+                s.is_empty()
+                    || s.len() > MAX_CHROME_LABEL_LEN
+                    || !s.bytes().all(|b| (32..=126).contains(&b))
+            })
+        {
+            return None;
+        }
+        let generation = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .ok()?;
+        Some(Self {
+            generation,
+            lines: lines.into(),
+        })
+    }
+
+    fn fits(&self, viewport: Rect) -> bool {
+        viewport.height >= self.lines.len() as i32 * LINE + 2 * PAD
+            && self
+                .lines
+                .iter()
+                .all(|s| viewport.width >= s.len() as i32 * 10 + 2 * PAD)
+    }
+
+    pub(super) fn append(&self, list: &mut CompositorDisplayList, viewport: Rect) {
+        if !self.fits(viewport)
+            || list.commands.len() + 1 + self.lines.len() > MAX_COMPOSITOR_DISPLAY_COMMANDS
+        {
+            // Never clip a decision or stall desktop composition. No receipt.
+            return;
+        }
+        let node = |row| CompositorNodeId::SessionNotice {
+            output: list.output,
+            row,
+        };
+        list.commands
+            .push(CompositorDisplayCommand::Rect(CompositorRect {
+                node: node(0),
+                generation: self.generation,
+                opacity: 255,
+                color: FILL,
+                geometry: Rect {
+                    height: self.lines.len() as i32 * LINE + 2 * PAD,
+                    ..viewport
+                },
+            }));
+        for (i, line) in self.lines.iter().enumerate() {
+            list.commands
+                .push(CompositorDisplayCommand::Text(CompositorText {
+                    node: node(i as u16 + 1),
+                    generation: self.generation,
+                    color: INK,
+                    font_size_millis: 16_000,
+                    text: line.clone(),
+                    geometry: Rect {
+                        x: viewport.x + PAD,
+                        y: viewport.y + PAD + LINE * i as i32,
+                        width: viewport.width - 2 * PAD,
+                        height: LINE,
+                    },
+                }));
+        }
+    }
+
+    fn shown(&self, target: HeadRenderTarget, frame: &OutputFrameDamageSnapshot) -> bool {
+        let list = &frame.compositor_display_list;
+        let output = target.output;
+        if list.output != output
+            || frame.output.id != output
+            || frame.output.size != target.native_size
+            || target.transform != OutputTransform::Normal
+        {
+            return false;
+        }
+        let start = list.commands.len().saturating_sub(1 + self.lines.len());
+        let [CompositorDisplayCommand::Rect(fill), rows @ ..] = &list.commands[start..] else {
+            return false;
+        };
+        let node = |row| CompositorNodeId::SessionNotice { output, row };
+        let bounds = fill.geometry;
+        let right = |r: Rect| i64::from(r.x) + i64::from(r.width);
+        let bottom = |r: Rect| i64::from(r.y) + i64::from(r.height);
+        let mut top = i64::from(bounds.y);
+        fill.node == node(0)
+            && fill.generation == self.generation
+            && fill.color == FILL
+            && fill.opacity == 255
+            && bounds.x >= 0
+            && bounds.y >= 0
+            && right(bounds) <= i64::from(target.native_size.width)
+            && bottom(bounds) <= i64::from(target.native_size.height)
+            && rows.len() == self.lines.len()
+            && rows
+                .iter()
+                .zip(self.lines.iter())
+                .enumerate()
+                .all(|(i, (cmd, line))| {
+                    let CompositorDisplayCommand::Text(text) = cmd else {
+                        return false;
+                    };
+                    let r = text.geometry;
+                    let previous = std::mem::replace(&mut top, bottom(r));
+                    let em = i64::from(text.font_size_millis);
+                    text.node == node(i as u16 + 1)
+                        && text.generation == self.generation
+                        && text.color == INK
+                        && text.text == *line
+                        && em >= 12_000
+                        && r.x >= bounds.x
+                        && right(r) <= right(bounds)
+                        && i64::from(r.y) >= previous
+                        && bottom(r) <= bottom(bounds)
+                        && i64::from(r.height) * 1000 >= em * 6 / 5
+                        && i64::from(r.width) * 1000 >= em * 3 * line.len() as i64 / 5
+                })
+    }
+}
+
+pub(super) struct Installed {
+    pub(super) notice: LiveSessionNotice,
+    owner: crate::NativeFrameOwner,
+    targets: Vec<HeadRenderTarget>,
+    watch: Option<UnixStream>,
+}
+
+/// Borrowing both owners prevents carrying a receipt across a frame transition.
+pub struct PresentedSessionNotice<'a>(&'a mut Installed);
+
+impl PresentedSessionNotice<'_> {
+    pub fn confirms(&self, expected: &LiveSessionNotice) -> bool {
+        self.0.notice.generation == expected.generation
+    }
+
+    pub fn watch(self) -> std::io::Result<UnixStream> {
+        if self.0.watch.is_some() {
+            return Err(std::io::Error::other("notice already watched"));
+        }
+        let (owner, peer) = UnixStream::pair()?;
+        self.0.watch = Some(owner);
+        Ok(peer)
+    }
+}
+
+impl LiveProductionVisualRuntime {
+    pub fn set_session_notice(
+        &mut self,
+        notice: Option<LiveSessionNotice>,
+        scene: &LiveProductionCpuScene,
+        native: &mut LiveProductionNativeScanout,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.set_session_notice_on(notice, scene, native)
+    }
+
+    pub(super) fn set_session_notice_on<T: NativeCompositionTarget>(
+        &mut self,
+        notice: Option<LiveSessionNotice>,
+        scene: &LiveProductionCpuScene,
+        native: &mut T,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.session_notice = None;
+        if let Some(notice) = notice {
+            if self.session_lock.is_some()
+                || self.native_suspended
+                || !native.frame_service_available()
+            {
+                return Err("session display unavailable".into());
+            }
+            let mut targets = Vec::new();
+            let mut heads = BTreeSet::new();
+            for (output, viewport) in self.outputs.logical_viewports() {
+                let group = native.head_targets(output);
+                if !notice.fits(viewport)
+                    || group.is_empty()
+                    || group.iter().any(|t| {
+                        t.output != output
+                            || t.transform != OutputTransform::Normal
+                            || !heads.insert(t.head)
+                    })
+                {
+                    return Err("session notice needs complete readable outputs".into());
+                }
+                targets.extend(group);
+            }
+            if targets.is_empty() {
+                return Err("session notice requires an output".into());
+            }
+            self.session_notice = Some(Installed {
+                notice,
+                owner: native.frame_owner(),
+                targets,
+                watch: None,
+            });
+        }
+        if let Err(error) = self.queue_retained_projection(scene, native) {
+            self.session_notice = None;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn presented_session_notice<'a>(
+        &'a mut self,
+        native: &'a LiveProductionNativeScanout,
+    ) -> Option<PresentedSessionNotice<'a>> {
+        self.presented_session_notice_on(native)
+    }
+
+    pub(super) fn presented_session_notice_on<'a, T: NativeCompositionTarget>(
+        &'a mut self,
+        native: &'a T,
+    ) -> Option<PresentedSessionNotice<'a>> {
+        if !self.notice_covered(native) {
+            if self.session_notice.as_ref()?.watch.is_some() {
+                self.session_notice = None;
+            }
+            return None;
+        }
+        self.session_notice.as_mut().map(PresentedSessionNotice)
+    }
+
+    pub(super) fn recheck_session_notice<T: NativeCompositionTarget>(&mut self, native: &T) {
+        if self
+            .session_notice
+            .as_ref()
+            .is_some_and(|i| i.watch.is_some())
+            && !self.notice_covered(native)
+        {
+            self.session_notice = None;
+        }
+    }
+
+    fn notice_covered<T: NativeCompositionTarget>(&self, native: &T) -> bool {
+        let Some(installed) = &self.session_notice else {
+            return false;
+        };
+        if self.session_lock.is_some()
+            || self.native_suspended
+            || !native.frame_service_available()
+            || native.frame_owner() != installed.owner
+        {
+            return false;
+        }
+        let mut expected = installed.targets.iter();
+        for (output, _) in self.outputs.logical_viewports() {
+            let targets = native.head_targets(output);
+            let frames = native.presented_head_frames(output);
+            if targets.is_empty()
+                || native.output_recovering(output)
+                || !native.composed_on_every_head(output)
+                || frames.len() != targets.len()
+            {
+                return false;
+            }
+            for (target, frame) in targets.iter().zip(frames) {
+                if expected.next() != Some(target)
+                    || !frame.is_some_and(|f| installed.notice.shown(*target, f))
+                {
+                    return false;
+                }
+            }
+        }
+        expected.next().is_none()
+    }
+}

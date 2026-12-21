@@ -20,6 +20,13 @@ pub const MAX_PROOF_BYTES: usize = 512;
 pub const MAX_CHALLENGES: usize = 8;
 pub const CHALLENGE_MSEC: u64 = 30_000;
 
+/// OpenSSH's public fingerprint, for comparison on a trusted display.
+pub fn fingerprint(key: [u8; 32]) -> String {
+    PublicKey::from(Ed25519PublicKey(key))
+        .fingerprint(HashAlg::Sha256)
+        .to_string()
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Purpose {
     Enroll,

@@ -1,6 +1,6 @@
 /// Trusted in-process owner. Only Session startup can supply one. No
 /// configuration, control ticket or application can install an owner.
-trait OperatorHost: Send {
+trait OperatorHost {
     fn validate(&self, config: &PersistentXtermSessionConfig) -> Result<(), Box<dyn std::error::Error>>;
     fn connect(
         &mut self,

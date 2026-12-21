@@ -327,6 +327,7 @@ impl LiveProductionVisualRuntime {
         _outputs: &[sophia_engine::HeadlessOutput],
         outcome: LiveProductionNativeSuspendOutcome,
     ) -> Result<LiveProductionNativeSuspendReport, Box<dyn std::error::Error>> {
+        self.session_notice = None;
         let abandoned_scanouts = reduce_live_production_abandoned_scanout_count(
             self.outputs.native_scanout_in_flight_count(),
             native_scanout
@@ -488,6 +489,7 @@ impl LiveProductionVisualRuntime {
         outputs: &[sophia_engine::HeadlessOutput],
         logical_viewports: &[(OutputId, Rect)],
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.session_notice = None;
         if self.native_suspended {
             self.validate_native_retirement_disposition()?;
         }

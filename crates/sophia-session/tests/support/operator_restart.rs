@@ -1,0 +1,179 @@
+//! Acceptance row "Enroll Reader and Writer from one executable … revoke
+//! Writer, restart" of docs/sophia-operator-security.md. Both principals are
+//! this one test process with different keys and different scopes. Each has
+//! held a grant before Writer is revoked and Session is replaced.
+//!
+//! `checkpoint_child` in the parent already covers custody of the policy
+//! file. This case adds what it leaves out: a revoked principal that held a
+//! grant, replay of both earlier proofs and indicators, and per-principal
+//! scope after the restart.
+use super::*;
+
+/// One fresh proof, keeping the signature so it can be replayed later.
+fn proved(
+    who: &Signer,
+    seat: &mut AuthenticatedSeat,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+) -> (Statement, Vec<u8>) {
+    seat.begin(who.request(), who.peer(), lock, catalog)
+        .unwrap();
+    let challenge = challenge(seat, lock, catalog);
+    let armor = who.sign(&challenge);
+    seat.submit_proof(challenge.statement.attempt, &armor)
+        .unwrap();
+    let Progress::Verified(statement) = progress(seat, lock, catalog).unwrap() else {
+        panic!("missing verdict")
+    };
+    (statement, armor)
+}
+
+/// A standing invocation shown by the presenter, as a connected client.
+fn granted(
+    statement: &Statement,
+    seat: &mut AuthenticatedSeat,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+) -> (Indicator, AdminClient) {
+    let indicator = seat
+        .settle(statement, Decision::InvokeStandingAssistant, lock, catalog)
+        .unwrap()
+        .unwrap();
+    let streams = seat.presented(&indicator, None, lock, catalog).unwrap();
+    let client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    (indicator, client)
+}
+
+#[test]
+fn revoked_writer_and_restart_restore_no_grant() {
+    let test = module_path!().split_once("::").unwrap().1;
+    checkpoint_process(
+        &format!("{test}::restart_child"),
+        std::process::Stdio::null(),
+    );
+}
+
+#[test]
+#[ignore = "run by revoked_writer_and_restart_restore_no_grant in a fresh user namespace"]
+fn restart_child() {
+    use std::{
+        fs::{DirBuilder, File},
+        os::unix::fs::DirBuilderExt,
+    };
+    assert_eq!(rustix::process::geteuid().as_raw(), 0);
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/tmp")
+    );
+    let directory = |name| {
+        DirBuilder::new().mode(0o700).create(name).unwrap();
+        File::open(name).unwrap()
+    };
+    let policies = directory("policies");
+    let receipts = directory("receipts");
+    let command = |name: &str| ControlCommand {
+        owner: ControlOwner::Policy,
+        name: name.into(),
+    };
+    let wide = ControlCatalog {
+        generation: 5,
+        commands: vec![command("focus next"), command("focus previous")],
+    };
+    let narrow = ControlCatalog {
+        generation: 5,
+        commands: vec![command("focus next")],
+    };
+    let lock = SessionLockState::new();
+    let reader = Signer::new(1);
+    let writer = Signer::new(2);
+
+    let first = Fixture::new();
+    let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &first.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
+    reader.enroll(&mut seat, reader.policy(narrow.clone()), &lock, &wide);
+    writer.enroll(&mut seat, writer.policy(wide.clone()), &lock, &wide);
+
+    let (reader_statement, reader_armor) = proved(&reader, &mut seat, &lock, &wide);
+    let (reader_shown, mut reader_client) = granted(&reader_statement, &mut seat, &lock, &wide);
+    assert_eq!(reader_client.commands().unwrap(), narrow);
+    seat.interrupt();
+    assert!(reader_client.commands().is_err());
+
+    let (writer_statement, writer_armor) = proved(&writer, &mut seat, &lock, &wide);
+    let (writer_shown, mut writer_client) = granted(&writer_statement, &mut seat, &lock, &wide);
+    assert_eq!(writer_client.commands().unwrap(), wide);
+    seat.remove(writer.principal());
+    assert!(writer_client.commands().is_err());
+
+    let receipt = seat.close_checkpoint().unwrap();
+    owner.commit(receipt).unwrap();
+    drop(first);
+
+    let second = Fixture::new();
+    let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &second.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
+
+    // Neither grant returns, by its stream, its approval or its indicator.
+    assert!(reader_client.commands().is_err());
+    assert!(writer_client.commands().is_err());
+    for (statement, shown) in [
+        (&reader_statement, &reader_shown),
+        (&writer_statement, &writer_shown),
+    ] {
+        for decision in [Decision::ApproveOnce, Decision::InvokeStandingAssistant] {
+            assert!(seat.settle(statement, decision, &lock, &wide).is_err());
+        }
+        assert!(seat.presented(shown, None, &lock, &wide).is_err());
+    }
+
+    // Writer cannot authenticate, enroll again or borrow Reader's name, and
+    // Reader's request is not accepted over Writer's transport.
+    assert!(
+        seat.begin(writer.request(), writer.peer(), &lock, &wide)
+            .is_err()
+    );
+    let again = Request::Enroll(writer.policy(wide.clone()));
+    assert!(seat.begin(again, writer.peer(), &lock, &wide).is_err());
+    let mut borrowed = writer.policy(narrow.clone());
+    borrowed.principal = reader.principal();
+    let borrowed = Request::Enroll(borrowed);
+    assert!(seat.begin(borrowed, writer.peer(), &lock, &wide).is_err());
+    assert!(
+        seat.begin(reader.request(), writer.peer(), &lock, &wide)
+            .is_err()
+    );
+
+    // A signature from before the restart answers no new challenge.
+    for armor in [&reader_armor, &writer_armor] {
+        seat.begin(reader.request(), reader.peer(), &lock, &wide)
+            .unwrap();
+        let fresh = challenge(&mut seat, &lock, &wide);
+        assert!(fresh.statement != reader_statement);
+        seat.submit_proof(fresh.statement.attempt, armor).unwrap();
+        assert!(progress(&mut seat, &lock, &wide).is_err());
+    }
+
+    // Reader authenticates afresh and gets exactly Reader's scope.
+    let (statement, _) = proved(&reader, &mut seat, &lock, &wide);
+    assert!(statement.seat != reader_statement.seat);
+    assert!(statement.attempt > writer_statement.attempt);
+    assert!(statement.policy == reader_statement.policy);
+    let (_shown, mut client) = granted(&statement, &mut seat, &lock, &wide);
+    assert_eq!(client.commands().unwrap(), narrow);
+
+    let receipt = seat.close_checkpoint().unwrap();
+    owner.commit(receipt).unwrap();
+    assert!(client.commands().is_err());
+}

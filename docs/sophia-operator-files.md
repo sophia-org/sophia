@@ -26,9 +26,9 @@ All three profiles are limited to the exact grants above in this trial.
 The seat accepts at most 16 enrollments and one active operator. Replacing
 policy revokes the active operator first. Invalid policy leaves the seat
 disabled. By default the owner asks every time. One-time approval applies
-to one attempt. The authenticated seat also requires confirmation of the
-[activity indicator](sophia-operator-security.md#review-visibility-and-local-stop)
-before issuing streams. Losing the indicator ends access.
+to one attempt. The authenticated seat requires independent presentation
+of the [review and activity indicator](sophia-operator-security.md#review-visibility-and-local-stop)
+on every output before issuing streams. Losing the indicator ends access.
 
 Only an individually enrolled confined Assistant on a personal desktop can
 have **Always allow while unlocked**. The trusted owner can invoke that
