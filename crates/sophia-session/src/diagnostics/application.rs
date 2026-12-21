@@ -26,6 +26,8 @@ static ACTIVE: OnceLock<Arc<Shared>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug)]
 pub enum LaunchSource {
+    #[cfg(feature = "operator-trial")]
+    Operator,
     Startup,
     Shortcut,
     Catalog,
@@ -39,6 +41,8 @@ impl LaunchSource {
             Self::Shortcut => "shortcut",
             Self::Catalog => "catalog",
             Self::Developer => "developer",
+            #[cfg(feature = "operator-trial")]
+            Self::Operator => "operator",
         }
     }
 }

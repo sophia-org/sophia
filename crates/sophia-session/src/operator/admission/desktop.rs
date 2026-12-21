@@ -23,6 +23,41 @@ pub struct DesktopStreams {
     pub frames: Option<UnixStream>,
 }
 
+#[cfg(feature = "operator-trial")]
+pub(crate) struct LaunchControl {
+    fence: Fence,
+    service: Service,
+    preparing: bool,
+}
+
+#[cfg(feature = "operator-trial")]
+impl LaunchControl {
+    /// Only the test owner can create or advance the pending child. This guard
+    /// also covers polling the pre-exec gate, not just taking the request.
+    pub(crate) fn turn(
+        &mut self,
+        mut advance: impl FnMut() -> Option<sophia_9p_authority::desktop::LaunchOutcome>,
+    ) -> io::Result<()> {
+        let mut result = Err(denied());
+        self.fence.with_live(&mut || {
+            result = self.service.pump().and_then(|()| {
+                self.preparing |= self.service.claim_launch();
+                if self.preparing
+                    && let Some(outcome) = advance()
+                {
+                    self.preparing = false;
+                    self.service.finish_launch(outcome)?;
+                }
+                Ok(())
+            });
+        });
+        if result.is_err() {
+            self.fence.revoke();
+        }
+        result
+    }
+}
+
 pub struct DesktopControl {
     fence: Fence,
     service: Option<Service>,
@@ -33,13 +68,39 @@ pub struct DesktopControl {
 }
 
 impl DesktopGrant {
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn open_launch(self) -> io::Result<(LaunchControl, UnixStream)> {
+        if self.access != DesktopAccess::LaunchWitness {
+            return Err(denied());
+        }
+        let mut live = false;
+        self.fence.with_live(&mut || live = true);
+        if !live {
+            return Err(denied());
+        }
+        let (server, client) = UnixStream::pair()?;
+        let service = Service::launch(self.generation.get(), self.deadline, server)?;
+        Ok((
+            LaunchControl {
+                fence: self.fence,
+                service,
+                preparing: false,
+            },
+            client,
+        ))
+    }
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn generation(&self) -> NonZeroU64 {
+        self.generation
+    }
+
     pub fn open(
         self,
         topology: u64,
         seat: SeatId,
         device: DeviceId,
     ) -> io::Result<(DesktopControl, DesktopStreams)> {
-        if !seat.is_valid() || !device.is_valid() {
+        if self.access == DesktopAccess::LaunchWitness || !seat.is_valid() || !device.is_valid() {
             return Err(denied());
         }
         let mut live = false;
@@ -148,18 +209,51 @@ impl DesktopControl {
     }
 
     pub fn resync(&mut self, topology: u64) -> io::Result<()> {
+        let elapsed = self.started.elapsed().as_millis() as u64;
         self.guarded(|service, m| {
-            m.release();
+            if !m.release(elapsed) {
+                return Err(denied());
+            }
             service.resync(topology)
         })
     }
 
     /// Call before lock, takeover, review, loss of coverage or an untrusted scene.
-    /// Drain reserved releases even after the operator loses all authority.
-    pub fn stop(&mut self) {
+    /// Authority ends immediately. Retry on later turns until release delivery drains.
+    pub fn stop(&mut self) -> bool {
         self.fence.revoke();
         self.service = None;
-        self.mailbox.release();
+        self.mailbox
+            .release(self.started.elapsed().as_millis() as u64)
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn drag_motion_pending(&self) -> bool {
+        self.mailbox.drag_motion_pending()
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn result_requested(&mut self) -> io::Result<bool> {
+        self.guarded(|service, _| {
+            service.pump()?;
+            service.result_requested()
+        })
+    }
+
+    /// Bind the installed trial before processing either stream.
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn bind_x(
+        &mut self,
+        ingress: sophia_x_authority::XWindowIngress,
+        targets: &[Target],
+    ) -> io::Result<()> {
+        let mut outputs = Vec::with_capacity(targets.len());
+        for target in targets {
+            let out = crate::live_session::window_driver::x_output(*target, ingress.clone())
+                .map_err(|_| denied())?;
+            outputs.push((*target, out));
+        }
+        self.mailbox.bind(outputs).map_err(|_| denied())
     }
 
     pub fn take(&mut self) -> Option<(Target, Transition)> {
@@ -188,16 +282,16 @@ impl DesktopControl {
         let elapsed = self.started.elapsed().as_millis() as u64;
         self.guarded(|service, mailbox| {
             service.pump()?;
-            Ok(service.commit(|input, serial| {
+            let result = service.try_commit(|input, serial, deadline| {
                 let Some(scene) = heads.iter().find(|s| {
                     s.head.output.raw() == input.view.output && s.head.epoch == input.view.scene
                 }) else {
-                    return Outcome::EpochChanged;
+                    return Some(Outcome::EpochChanged);
                 };
                 if matches!(input.kind, InputEventKind::Key { .. })
                     && heads.iter().filter(|s| s.keyboard(seat).is_some()).count() != 1
                 {
-                    return Outcome::NotTargetable;
+                    return Some(Outcome::NotTargetable);
                 }
                 let Some((target, event)) = resolve(
                     scene,
@@ -208,13 +302,17 @@ impl DesktopControl {
                     input,
                     mailbox.captured(),
                 ) else {
-                    return Outcome::NotTargetable;
+                    return Some(Outcome::NotTargetable);
                 };
                 if scene.protected(target, input.kind) {
-                    return Outcome::Protected;
+                    return Some(Outcome::Protected);
                 }
-                mailbox.deliver(target, &event)
-            }))
+                mailbox.deliver(target, event, deadline)
+            });
+            if result.is_some() {
+                mailbox.finish();
+            }
+            Ok(result)
         })
     }
 }

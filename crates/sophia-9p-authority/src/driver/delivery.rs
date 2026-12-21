@@ -468,9 +468,30 @@ impl DriverService {
 pub struct DesktopMailbox {
     target: Option<Target>,
     queue: Mailbox,
+    outputs: Vec<(Target, Box<dyn WindowOutput>)>,
+    pending: Option<(Target, u64, Point, InputEventKind)>,
 }
 
 impl DesktopMailbox {
+    /// Install the complete immutable destination list before the first turn.
+    pub fn bind(&mut self, outputs: Vec<(Target, Box<dyn WindowOutput>)>) -> Result<(), Errno> {
+        if self.target.is_some()
+            || !self.outputs.is_empty()
+            || !(1..=WINDOWS).contains(&outputs.len())
+            || outputs.iter().enumerate().any(|(i, (t, _))| {
+                !t.application.is_valid()
+                    || t.application.namespace.profile
+                        != sophia_protocol::NamespaceProfile::Confined
+                    || !t.surface.is_valid()
+                    || outputs[..i].iter().any(|(p, _)| p.surface == t.surface)
+            })
+        {
+            return Err(Errno::EINVAL);
+        }
+        self.outputs = outputs;
+        Ok(())
+    }
+
     pub fn captured(&self) -> Option<Target> {
         self.target.filter(|_| {
             self.queue
@@ -480,37 +501,101 @@ impl DesktopMailbox {
         })
     }
 
-    pub fn deliver(&mut self, target: Target, event: &AuthorityRoutedInput) -> Outcome {
+    pub fn deliver(
+        &mut self,
+        target: Target,
+        event: AuthorityRoutedInput,
+        deadline: Instant,
+    ) -> Option<Outcome> {
         let r = &event.request;
         if event.origin != AuthorityRoutedInputOrigin::Synthetic
+            || event.mode != AuthorityRoutedInputMode::Deliver
             || r.target_surface != target.surface
             || !target.application.is_valid()
             || !target.surface.is_valid()
             || target.application.namespace.profile != sophia_protocol::NamespaceProfile::Confined
         {
-            return Outcome::NotTargetable;
+            return Some(Outcome::NotTargetable);
         }
         if !self.queue.events.is_empty() {
-            return Outcome::Unavailable;
+            return Some(Outcome::Unavailable);
         }
         if !self.queue.holds.is_empty() && self.target != Some(target) {
-            return Outcome::NotTargetable;
+            return Some(Outcome::NotTargetable);
         }
         if self.queue.reserved(r.kind) {
-            return Outcome::Protected;
+            return Some(Outcome::Protected);
         }
-        let result = self.queue.apply(Source::Desktop, r);
-        if result == Outcome::Applied {
-            self.target = Some(target);
+        let mut next = self.queue.clone();
+        let result = next.apply(Source::Desktop, r);
+        if result != Outcome::Applied {
+            return Some(result);
         }
-        result
+        if !self.outputs.is_empty() {
+            let Some((_, out)) = self.outputs.iter_mut().find(|(t, _)| *t == target) else {
+                return Some(Outcome::TargetRetired);
+            };
+            let bound = (target, r.serial, r.local_position, r.kind);
+            if let Some(prior) = self.pending {
+                if prior != bound {
+                    return Some(Outcome::EpochChanged);
+                }
+            } else {
+                match out.submit(event, deadline) {
+                    Ok(()) => self.pending = Some(bound),
+                    Err(Errno::EAGAIN) => return Some(Outcome::Unavailable),
+                    Err(Errno::ESTALE) => return Some(Outcome::TargetRetired),
+                    Err(_) => return Some(Outcome::Protected),
+                }
+                // The route has to return through the owner's ingress first.
+                return None;
+            }
+            let result = out.commit(r.global_position)?;
+            if result != Outcome::Applied {
+                return Some(result);
+            }
+            next.events.clear();
+        }
+        self.target = Some(target);
+        self.queue = next;
+        Some(Outcome::Applied)
+    }
+
+    pub fn drag_motion_pending(&self) -> bool {
+        self.captured().is_some()
+            && matches!(self.pending, Some((.., InputEventKind::PointerMotion)))
+    }
+
+    pub fn finish(&mut self) {
+        if let Some((target, ..)) = self.pending.take()
+            && let Some((_, out)) = self.outputs.iter_mut().find(|(t, _)| *t == target)
+        {
+            out.finish();
+        }
     }
 
     pub fn take(&mut self) -> Option<(Target, Transition)> {
+        if !self.outputs.is_empty() {
+            return None;
+        }
         Some((self.target?, self.queue.events.pop_front()?))
     }
 
-    pub fn release(&mut self) {
+    pub fn release(&mut self, time_msec: u64) -> bool {
+        self.finish();
         self.queue.release(|_| true);
+        if let Some((_, out)) = self
+            .outputs
+            .iter_mut()
+            .find(|(t, _)| Some(*t) == self.target)
+        {
+            while let Some(event) = self.queue.events.front() {
+                if !out.release(event.kind, time_msec) {
+                    return false;
+                }
+                self.queue.events.pop_front();
+            }
+        }
+        true
     }
 }

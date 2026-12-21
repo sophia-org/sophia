@@ -1,5 +1,6 @@
 //! Disposable desktop trial. The owner holds its authorization lock during
 //! each turn. Input and pixel reads travel on separately admitted streams.
+//! A launch grant is a separate service with one stream and one request.
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 enum Role {
     Input,
     Frames,
+    Launch,
 }
 
 impl Role {
@@ -24,6 +26,7 @@ impl Role {
         match self {
             Self::Input => b"input-v1",
             Self::Frames => b"frames-v1",
+            Self::Launch => b"launch-v1",
         }
     }
 }
@@ -145,9 +148,28 @@ impl Image {
     }
 }
 
+/// What the owner did with the one request. The record names no program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum LaunchOutcome {
+    Started = 1,
+    Failed = 2,
+    Denied = 3,
+}
+
+/// One request for the whole lease. Nothing returns it to idle.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Start {
+    Idle,
+    Queued,
+    Claimed,
+    Done(LaunchOutcome),
+    Reported,
+}
+
 enum Cell {
     Idle,
-    Submitted(Request, Instant),
+    Submitted(Request, Instant, bool),
     Done(Outcome),
 }
 
@@ -157,6 +179,8 @@ struct Files {
     ended: bool,
     input: Peer,
     frames: Peer,
+    launch: Peer,
+    start: Start,
     sequence: u64,
     cell: Cell,
     topology: u64,
@@ -176,17 +200,34 @@ impl Files {
             return Err(Errno::EAGAIN);
         }
         self.sequence = self.sequence.checked_add(1).ok_or(Errno::EIO)?;
-        self.cell = Cell::Submitted(request, Instant::now() + Duration::from_secs(2));
+        self.cell = Cell::Submitted(request, Instant::now() + Duration::from_secs(2), false);
         Ok(())
     }
 
     fn result(&mut self) -> ReadOutcome {
         match self.cell {
             Cell::Idle => ReadOutcome::Ready(Vec::new()),
-            Cell::Submitted(..) => ReadOutcome::Pending,
+            Cell::Submitted(_, _, ref mut requested) => {
+                *requested = true;
+                ReadOutcome::Pending
+            }
             Cell::Done(result) => {
                 self.cell = Cell::Idle;
                 ReadOutcome::Ready(result.encode(self.sequence))
+            }
+        }
+    }
+
+    fn started(&mut self) -> ReadOutcome {
+        match self.start {
+            Start::Idle | Start::Reported => ReadOutcome::Ready(Vec::new()),
+            Start::Queued | Start::Claimed => ReadOutcome::Pending,
+            Start::Done(outcome) => {
+                self.start = Start::Reported;
+                let mut b = 1u64.to_le_bytes().to_vec();
+                b.extend((outcome as u32).to_le_bytes());
+                b.extend([0; 4]);
+                ReadOutcome::Ready(b)
             }
         }
     }
@@ -236,11 +277,32 @@ impl Service {
         input: Option<UnixStream>,
         frames: Option<UnixStream>,
     ) -> io::Result<Self> {
-        if !(1..=u64::MAX >> 2).contains(&lease)
-            || topology == 0
-            || expires <= Instant::now()
-            || (input.is_none() && frames.is_none())
-        {
+        if topology == 0 || (input.is_none() && frames.is_none()) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut server = Self::server(lease, expires, topology)?;
+        if let Some(stream) = input {
+            let id = server.adopt(stream).map_err(|e| e.error)?;
+            server.export_mut().input.connection = Some(id);
+        }
+        if let Some(stream) = frames {
+            let id = server.adopt(stream).map_err(|e| e.error)?;
+            server.export_mut().frames.connection = Some(id);
+        }
+        Ok(Self(server))
+    }
+
+    /// One launch request on its own preassigned stream. There is no input,
+    /// no image and no topology. `publish` and `resync` always refuse.
+    pub fn launch(lease: u64, expires: Instant, stream: UnixStream) -> io::Result<Self> {
+        let mut server = Self::server(lease, expires, u64::MAX)?;
+        let id = server.adopt(stream).map_err(|e| e.error)?;
+        server.export_mut().launch.connection = Some(id);
+        Ok(Self(server))
+    }
+
+    fn server(lease: u64, expires: Instant, topology: u64) -> io::Result<Server<Files>> {
+        if !(1..=u64::MAX >> 2).contains(&lease) || expires <= Instant::now() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let files = Files {
@@ -255,18 +317,35 @@ impl Service {
             pinned: None,
             input: Peer::default(),
             frames: Peer::default(),
+            launch: Peer::default(),
+            start: Start::Idle,
         };
         let limits = Limits::new(8192, 1024, 4, 4, 32768, 2).expect("fixed desktop limits");
-        let mut server = Server::new(files, limits)?;
-        if let Some(stream) = input {
-            let id = server.adopt(stream).map_err(|e| e.error)?;
-            server.export_mut().input.connection = Some(id);
+        Server::new(files, limits)
+    }
+
+    /// True once, for a request a turn accepted under a live lease. The
+    /// owner must check its own authorization again before the program runs.
+    pub fn claim_launch(&mut self) -> bool {
+        let f = self.0.export_mut();
+        let claimed = f.live() && f.start == Start::Queued;
+        if claimed {
+            f.start = Start::Claimed;
         }
-        if let Some(stream) = frames {
-            let id = server.adopt(stream).map_err(|e| e.error)?;
-            server.export_mut().frames.connection = Some(id);
+        claimed
+    }
+
+    /// Settle the claimed request once. An ended lease reports nothing.
+    pub fn finish_launch(&mut self, outcome: LaunchOutcome) -> io::Result<()> {
+        let f = self.0.export_mut();
+        if !f.live() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        Ok(Self(server))
+        if f.start != Start::Claimed {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        f.start = Start::Done(outcome);
+        Ok(())
     }
 
     /// Advance before any work on the new topology. Drop the prior image
@@ -318,14 +397,32 @@ impl Service {
         Ok(())
     }
 
+    /// The disposable owner uses this to stop after the peer has asked for
+    /// its result. A read grants no authority and may already be flushed.
+    pub fn result_requested(&self) -> io::Result<bool> {
+        match self.0.export().cell {
+            Cell::Submitted(_, deadline, requested) if Instant::now() < deadline => Ok(requested),
+            _ => Err(io::ErrorKind::TimedOut.into()),
+        }
+    }
+
     /// Resolve the request against the owner's current scene and commit
     /// once. The owner must handle physical takeover before entering.
     pub fn commit(
         &mut self,
         apply: impl FnOnce(Request, u64) -> Outcome,
     ) -> Option<(u64, Outcome)> {
+        self.try_commit(|request, serial, _| Some(apply(request, serial)))
+    }
+
+    /// A pending frontend ticket may be retried only after checking the
+    /// lease, deadline and complete presentation again on the next turn.
+    pub fn try_commit(
+        &mut self,
+        apply: impl FnOnce(Request, u64, Instant) -> Option<Outcome>,
+    ) -> Option<(u64, Outcome)> {
         let f = self.0.export_mut();
-        let Cell::Submitted(request, deadline) = f.cell else {
+        let Cell::Submitted(request, deadline, _) = f.cell else {
             return None;
         };
         let outcome = if !f.live() {
@@ -335,7 +432,7 @@ impl Service {
         } else if Instant::now() >= deadline {
             Outcome::Expired
         } else {
-            apply(request, f.sequence)
+            apply(request, f.sequence, deadline.min(f.expires))?
         };
         f.cell = Cell::Done(outcome);
         Some((f.sequence, outcome))

@@ -282,7 +282,21 @@ impl Approval {
         if self.desktop.is_none() {
             assert!(frame.get("desktop_access").is_none());
         }
+        if self.desktop != Some(op::DesktopAccess::LaunchWitness) {
+            assert!(frame.get("launch_application").is_none());
+        }
         match self.access {
+            None if self.desktop == Some(op::DesktopAccess::LaunchWitness) => {
+                assert_eq!(frame["launch_application"], "launchproof");
+                for name in [
+                    "desktop_access",
+                    "window_input",
+                    "window_semantics",
+                    "toggle",
+                ] {
+                    assert!(frame.get(name).is_none());
+                }
+            }
             None => {
                 let grant = self.desktop.unwrap();
                 assert_eq!(

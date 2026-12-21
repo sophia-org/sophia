@@ -38,8 +38,14 @@ Only the Session harness exercises these permissions. The
 [desktop stream check](#desktop-streams-on-crunch-2026-12-21) now covers
 separate rights, two output projections, a stalled reader and stop
 during a drag. The [installed reader](#installed-frame-reads-on-crunch-2026-12-21)
-can now verify a real X11 paint on one headless CPU output. Keep
-desktop-wide input and remote-only access disabled in the installation.
+can verify a real X11 paint on one headless CPU output. The
+[combined check](#desktop-input-and-visual-feedback-on-crunch-2026-12-21)
+also drives that application and verifies its repaint at the requested
+pixels. A [mid-drag interruption](#interrupting-a-desktop-drag-on-crunch-2026-12-21)
+drops a submitted motion and releases the held button at its press point.
+A [separate launch approval](#confined-application-launch-on-crunch-2026-12-21)
+can start one fixed registration without input or frames.
+Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
@@ -86,6 +92,127 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Confined application launch on crunch, 2026-12-21
+
+See `operator-launch-install-programs.sha256`, `operator-launch-installed1.log`
+and `operator-launch-controls.log` under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+All 22 rounds ended with clean health and cleanup, stop and checkpoint.
+Four used the [launch approval](../../sophia-operator-security.md#launching-one-disposable-application).
+Both the C and Rust clients submitted one request before and after
+Session replacement. Each checked that Session refused a malformed
+request and a second start. Session recorded startup under grant 1. The WM committed three
+windows. Application C reported focus after A and B in each round.
+The other 18 rounds repeated the input, frame and interruption checks.
+
+The first launch reached C but left a pending WM request. Two departing
+applications could invalidate an in-flight layout after the one extra
+turn allowed for withdrawal. Session now counts a queued scene relayout
+through the retry during drain. The verifier still requires a final
+empty layout and zero pending WM requests. See `operator-launch-first.log`
+and `operator-launch-second.log`.
+
+Changing the registration from group 2 to 3 reached active review but
+produced no start or witness. A witness reporting B failed the check
+despite a successful start and peer exit. Both independent clients also
+submitted requests in the Session harness where the owner stopped
+after claim. The preparation callback could not run again. That check
+uses a pending callback and does not time revocation against a real exec.
+The installation supplies the trusted executable. This permission
+cannot select another program, supply arguments or start a terminal.
+
+`operator-launch-check1.log` records the authority and Session tests,
+independent peers, strict Clippy, layout and file hash checks. All 16
+reviewer tests passed. The earlier full workspace gate predates launch.
+
+## Interrupting a desktop drag on crunch, 2026-12-21
+
+Under `~/.local/state/t331/t364-console-r1Gyq1qc/` see
+`interrupt-install-programs.sha256` and `interrupt-installed1.log`.
+All 18 installed rounds reported clean health, clean cleanup, confirmed
+stop and a committed checkpoint. Four used the C and Rust desktop peers
+with `--stop-during drag --restart`. The remaining rounds repeated the
+combined, frame-only and single-window X11 and native checks below.
+
+Each interrupted peer kept the first image pinned and left a 4096-byte
+read unconsumed while moving the pointer. The server could already have
+sent that reply. The peer confirmed the fifth write before requesting
+its result. The [test owner](../../../crates/sophia-session/tests/support/operator_desktop_frame.rs)
+held the submitted ticket through that request, then interrupted the
+authenticated seat before commit. Neither stream survived. B received
+four applied actions and only a cleanup release at the press point.
+The peer never sent that release. Moving the witness's expected release
+by one pixel failed at step 5 for both clients in `interrupt-controls.log`.
+
+The original Rust probe failed despite a correct application release.
+The write and the result read now run in order. The frame reader also
+checks replies and EOF in a single poll, since a reply and closure can
+arrive together. See `interrupt-rust4.log` and `interrupt-rust5.log`.
+The host requires both the pending motion and the revoked grant.
+Neither an arbitrary transport failure nor a clean peer exit is enough.
+
+`interrupt-check1.log` records the device-hidden authority and Session
+checks, four independent peer pairings, strict Clippy, layout and the
+unchanged file hashes. The console's 13 tests include wrong modes and
+missing or doubled per-round results. The physical input source is
+disabled. This is a test of interruption by the owner, with no evidence
+of a physical gesture, hardware privacy, suspend or hotplug recovery.
+
+The full device-hidden `cargo-slot sophia cargo xtask check` passed on
+tree `8ac617404c025f0a1d8c8c79d27d14ee4353823b`. See
+`interrupt-workspace.log` and `interrupt-workspace.sha256`. All six
+direct scanout archives verified. Buffer age pixel equivalence and
+GLX/EGL first frame and pixmap export pixels lacked a device.
+
+## Desktop input and visual feedback on crunch, 2026-12-21
+
+The [combined trial](../../sophia-operator-security.md#acting-on-a-disposable-desktop)
+requires a signed one-time Operator admission for both private streams.
+It has no WM commands, inspection, launch, microphone or clipboard grant.
+The trusted launcher starts a single confined X11 witness. A client
+finds B in a completed image and uses the pinned output and scene for
+six 9P writes. Each full write submits one request. Each Applied result
+requires an independent turn through the synthetic X ingress and a
+commit to the original bound connection under the still-live lease.
+Each retry checks the projection, application, target and local point.
+
+The application verifies a text-producing press and release, wheel
+press and release, then button down, motion and button up. It checks
+focus, button state and drag displacement. The peers must see the new
+fill and two different one-pixel marks exactly where they aimed on
+that output. The logs identify grant 1 in each fresh Session, synthetic
+origin, six deliveries and the witness target B. They omit typed data,
+pointer coordinates and pixel contents.
+
+Evidence under `~/.local/state/t331/t364-console-r1Gyq1qc/` for the
+uncommitted tree in `act-software.tree` follows.
+
+- `act-installed2.log` covers 14 clean rounds. Both C and Rust combined
+  peers passed before and after Session replacement with fresh proof
+  and approval. Four frame-only and six single-window rounds also passed.
+  `act-install-programs.sha256` identifies the isolated installation.
+- An executable returning success without a verdict failed. Changing
+  the second fill by one blue level or moving the release mark by one
+  pixel failed with each peer even though the witness saw every event.
+  See `act-final-no-marker.log`, `act-final-wrong-fill-{c,rust}.log`
+  and `act-final-wrong-point-{c,rust}.log`.
+- `act-check2.log` covers device-hidden authority, Session admission,
+  shutdown and peer tests, strict Clippy and layout. The mailbox tests
+  cover refusal under pressure, a pending route changing destinations
+  and retrying cleanup releases without exposing them to a second sink.
+
+The first C run selected the wrong stream. After fixing that, the
+application and peer agreed but `act-second.log` ended with
+`pending_wm=1`. The final surface withdrawal arrived after that turn's
+WM phase. The owner now gives the coalesced relayout another turn
+without waiting for continuous pointer updates. The frame checks require
+the last committed layout of every round to be empty. A clean exit
+status alone missed this race.
+
+This tests one unscaled headless output, with no physical devices.
+Startup of the registered witness is the launcher's action. Operator
+launch still needs its own scoped authorization. The existing focus
+checks use a different grant.
 
 ## Installed frame reads on crunch, 2026-12-21
 

@@ -16,8 +16,7 @@ pub enum WindowAccess {
     ActivateToggle,
 }
 
-/// Whole-desktop enrollment for the disposable owner fixture. It names
-/// both permissions, so a review can state the one that is withheld.
+/// Mutually exclusive Operator scopes for the disposable owner fixture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DesktopAccess {
     /// Keys, buttons, motion and scrolling in ordinary apps. No frames.
@@ -25,15 +24,17 @@ pub enum DesktopAccess {
     /// Ordinary application frames. No input.
     Frames,
     InputAndFrames,
+    /// One launch of the fixed, confined launchproof registration.
+    LaunchWitness,
 }
 
 impl DesktopAccess {
     pub fn input(self) -> bool {
-        self != Self::Frames
+        matches!(self, Self::Input | Self::InputAndFrames)
     }
 
     pub fn frames(self) -> bool {
-        self != Self::Input
+        matches!(self, Self::Frames | Self::InputAndFrames)
     }
 }
 
@@ -155,12 +156,14 @@ impl Statement {
             if self.window.is_some() || !self.policy.eligible(self.desktop) {
                 return Err(denied());
             }
-            hash.update(b"sophia-operator-desktop-v1\0");
-            hash.update([match access {
-                DesktopAccess::Input => 1,
-                DesktopAccess::Frames => 2,
-                DesktopAccess::InputAndFrames => 3,
-            }]);
+            match access {
+                DesktopAccess::LaunchWitness => hash.update(
+                    b"sophia-operator-launch-v1\0launchproof\0/launch-proof\0proof\0confined-x:2\0",
+                ),
+                DesktopAccess::Input => hash.update(b"sophia-operator-desktop-v1\0\x01"),
+                DesktopAccess::Frames => hash.update(b"sophia-operator-desktop-v1\0\x02"),
+                DesktopAccess::InputAndFrames => hash.update(b"sophia-operator-desktop-v1\0\x03"),
+            }
         } else if let Some(access) = self.policy.window_access {
             if !self.policy.eligible(self.desktop) {
                 return Err(denied());

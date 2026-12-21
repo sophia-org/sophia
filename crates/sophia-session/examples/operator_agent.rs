@@ -20,12 +20,17 @@ use std::time::{Duration, Instant};
 
 const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap());
 
-fn policy(frames: bool, key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
+fn policy(
+    desktop: Option<DesktopAccess>,
+    key: [u8; 32],
+    commands: ControlCatalog,
+    inspection: u64,
+) -> Policy {
     Policy {
         principal: PRINCIPAL,
         key,
         expires_unix: std::env::var("TRIAL_EXPIRES").unwrap().parse().unwrap(),
-        profile: if frames {
+        profile: if desktop.is_some() {
             OperatorProfile::Operator
         } else {
             OperatorProfile::Isolated
@@ -33,8 +38,8 @@ fn policy(frames: bool, key: [u8; 32], commands: ControlCatalog, inspection: u64
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (!frames && inspection == 0).then_some(WindowAccess::Input),
-        desktop_access: frames.then_some(DesktopAccess::Frames),
+        window_access: (desktop.is_none() && inspection == 0).then_some(WindowAccess::Input),
+        desktop_access: desktop,
     }
 }
 
@@ -94,7 +99,8 @@ fn expected_window() -> WindowInput {
     }
 }
 
-fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, frames: bool) {
+fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, desktop: Option<DesktopAccess>) {
+    let frames = desktop.is_some();
     let pair = Ed25519Keypair::from_seed(&[42; 32]);
     let commands: Vec<_> = scope
         .iter()
@@ -134,7 +140,7 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, frames: bool) {
             lock_epoch: 0,
             desktop: Desktop::Disposable,
             policy: policy(
-                frames,
+                desktop,
                 key,
                 ControlCatalog {
                     generation,
@@ -144,7 +150,9 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, frames: bool) {
             ),
             channel: Channel::Launch {
                 principal: 42,
-                namespace: if drive || frames {
+                namespace: if desktop == Some(DesktopAccess::LaunchWitness) {
+                    5
+                } else if drive || frames {
                     expected_window().driver_namespace.raw()
                 } else {
                     3
@@ -273,32 +281,68 @@ fn main() {
         assert!(client.wait().unwrap().success());
     } else {
         let drive = std::path::Path::new("/window-peer").is_file();
-        let frames = std::path::Path::new("/frame-peer").is_file();
-        assert!(!(drive && frames));
-        assert_eq!(drive || frames, scope.is_empty());
-        prove(&mut wire, &scope, drive, frames);
-        if frames {
-            let view = receive_stream(&wire, b'F');
-            let mut cmd = Command::new("/frame-peer");
-            cmd.env_clear()
-                .arg("observe")
-                .stdin(OwnedFd::from(view.try_clone().unwrap()));
-            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
-            let mut child = cmd.stdout(std::process::Stdio::piped()).spawn().unwrap();
-            drop(cmd);
-            let marker = b"desktop_peer observe pass\n";
-            let mut seen = Vec::new();
-            child
-                .stdout
-                .take()
+        let desktop = match (
+            std::path::Path::new("/launch-peer").is_file(),
+            std::path::Path::new("/frame-peer").is_file(),
+            std::path::Path::new("/desktop-peer").is_file(),
+        ) {
+            (false, false, false) => None,
+            (false, true, false) => Some(DesktopAccess::Frames),
+            (false, false, true) => Some(DesktopAccess::InputAndFrames),
+            (true, false, false) => Some(DesktopAccess::LaunchWitness),
+            _ => panic!("ambiguous peer"),
+        };
+        assert!(!(drive && desktop.is_some()));
+        assert_eq!(drive || desktop.is_some(), scope.is_empty());
+        prove(&mut wire, &scope, drive, desktop);
+        let refused = || {
+            std::env::var("EXPECT_REFUSAL")
                 .unwrap()
+                .parse::<bool>()
+                .unwrap()
+        };
+        if let Some(access) = desktop {
+            let launching = access == DesktopAccess::LaunchWitness;
+            let view = receive_stream(&wire, if launching { b'L' } else { b'F' });
+            let input = access.input().then(|| receive_stream(&wire, b'I'));
+            let (peer, mode) = if launching {
+                ("launch", "launch")
+            } else if input.is_some() {
+                ("desktop", if refused() { "interrupt" } else { "act" })
+            } else {
+                ("frame", "observe")
+            };
+            let mut cmd = Command::new(format!("/{peer}-peer"));
+            cmd.env_clear()
+                .arg(mode)
+                .stdin(OwnedFd::from(view.try_clone().unwrap()));
+            if let Some(keys) = &input {
+                cmd.stdout(OwnedFd::from(keys.try_clone().unwrap()))
+                    .stderr(std::process::Stdio::piped());
+            } else {
+                cmd.stdout(std::process::Stdio::piped());
+            }
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+            let mut child = cmd.spawn().unwrap();
+            drop(cmd);
+            let marker = format!("desktop_peer {mode} pass\n");
+            let mut seen = Vec::new();
+            let result: &mut dyn Read = if input.is_some() {
+                child.stderr.as_mut().unwrap()
+            } else {
+                child.stdout.as_mut().unwrap()
+            };
+            result
                 .take(marker.len() as u64 + 1)
                 .read_to_end(&mut seen)
                 .unwrap();
-            assert!(child.wait().unwrap().success() && seen == marker);
+            assert!(child.wait().unwrap().success() && seen == marker.as_bytes());
             stop_barrier(&mut wire);
             require_closed(&view);
-            eprintln!("operator_trial frame_peer=exited");
+            if let Some(keys) = input {
+                require_closed(&keys);
+            }
+            eprintln!("operator_trial {peer}_peer=exited");
             return;
         }
         if drive {
@@ -307,11 +351,7 @@ fn main() {
             cmd.env_clear()
                 .stdin(OwnedFd::from(input.try_clone().unwrap()));
             sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
-            let refused = std::env::var("EXPECT_REFUSAL")
-                .unwrap()
-                .parse::<bool>()
-                .unwrap();
-            assert_eq!(cmd.status().unwrap().code(), Some(i32::from(refused)));
+            assert_eq!(cmd.status().unwrap().code(), Some(i32::from(refused())));
             drop(cmd);
             stop_barrier(&mut wire);
             require_closed(&input);

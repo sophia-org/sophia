@@ -17,7 +17,8 @@ personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
 The [desktop approval](#desktop-approval) reaches the disposable
-installation for [frame reads](#reading-a-disposable-desktop-frame) only.
+installation for [frame reads](#reading-a-disposable-desktop-frame)
+and [input with visual feedback](#acting-on-a-disposable-desktop).
 
 ## Disposable desktop check
 
@@ -191,6 +192,68 @@ The reader must find the second window's test color in 32 consecutive
 pixels on one row. The agent checks the reader's completion and requires
 its retained stream to close on stop. This is one headless CPU output.
 Neither the review display nor the physical desktop supplies these pixels.
+
+#### Acting on a disposable desktop
+
+Use `--desktop-peer` in place of `--frame-peer` above to approve both
+input and frame reads. This mode permits typing and clicking across
+ordinary applications. An unrestricted application could give the client
+the user's account authority. The test allows only a fixed X11 witness.
+It has no command, inspection, clipboard or SSH channel.
+
+The agent passes the connected frame and input sockets to the C or Rust
+probe on file descriptors 0 and 1 respectively. The probe finds the
+test patch, takes the output and scene from the frame header and sends
+a key press and release, one wheel step and a three-event drag. Each
+write requires its own matching Applied result. The application checks
+the focused window, text, wheel press and release, pointer state and
+drag coordinates. Only then does it change the patch color and mark
+the press and release points. The probe must see both marks at the
+requested pixels in a newer frame on the same output. The checker
+requires the host, peer and application to agree, both streams to
+close on stop and the WM to commit the final empty layout.
+
+Add `--stop-during drag` to test interruption. After the button press
+the probe leaves a read of the pinned image outstanding, writes motion
+and waits for a full write acknowledgement before asking for its result.
+The test owner holds that motion at the ingress until the result read
+arrives, then invokes Session's interruption path. Only this test uses
+that ordering. Real local takeover must preempt remote work immediately.
+The owner must refuse the pending commit and close both streams. The
+application must receive only the cleanup release at the press point.
+The peer sends no release. This checks software interruption without a
+physical keyboard or pointer.
+
+#### Launching one disposable application
+
+Build the extra test application alongside the installed probes.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_launch.c -lX11 -o "$dir/sophia-operator-launch"
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" --launch-peer "$dir/sophia-desktop-peer-c" --restart
+```
+
+Use `sophia-desktop-peer` for the Rust client. Both receive only
+[one launch connection](sophia-desktop-files.md#one-application-launch).
+The trusted installation supplies the executable. The only approved
+registration is `launchproof`, executable `/launch-proof`, no arguments,
+recipe `proof`, confined X group 2, with no additional capabilities.
+The two startup windows belong to a different group. Session checks the
+registration and namespace policy throughout preparation. It advances
+the child under the operator lease through the final pre-exec gate.
+Once started, the application belongs to Session. Stop prevents further
+work under that lease. The disposable session reaps the application.
+
+Require `launch_application` equal to `launchproof` in all three review
+messages. Reject any extra permission. Use an Operator enrollment with
+one-time consent and checkpoint profile code 10. The signed prefix is
+ASCII `sophia-operator-launch-v1`, `launchproof`, `/launch-proof`, `proof`,
+`confined-x:2`, each followed by a zero byte. Append the ordinary
+statement starting at purpose. No window or desktop permission byte
+follows the prefix. This version fixes the target and the trusted
+installation. It cannot authorize arbitrary registrations or verify
+the installation's integrity.
 
 #### Single-window input
 
@@ -764,8 +827,8 @@ Verify the exact `desktop_access` object with booleans `input` and
 There must be no `window_input`, `window_semantics` or `toggle` field.
 The indicator names both the granted and withheld permissions and the
 stop key. The test owner passes only the selected descriptors. The disposable
-installation accepts only the frame-only form. Personal access remains
-disabled.
+installation accepts frames alone or input and frames together. The
+Session harness also covers input alone. Personal access remains disabled.
 
 The [owner](../crates/sophia-session/src/operator/admission/desktop.rs)
 serializes each turn under the lease. Supply only completed, ordinary

@@ -17,6 +17,7 @@ pub enum XWindowRefusal {
 
 type Result<T> = std::result::Result<T, XWindowRefusal>;
 
+#[derive(Clone)]
 pub struct XWindowIngress {
     registry: XServerFrontendRouteRegistry,
     sender: XAuthorityRoutedInputSender,
@@ -218,7 +219,7 @@ impl XWindowInput {
                 button: code @ 272..=274,
                 pressed,
             } => Some((code, pressed)),
-            PointerMotion => None,
+            PointerMotion | InputEventKind::PointerAxis { .. } => None,
             _ => return Err(Protected),
         };
         let registry = &self.ingress.registry;
@@ -232,6 +233,25 @@ impl XWindowInput {
         }
         let protocol = &client.protocol;
         let mut output = X11ProtocolEvent::untracked(event);
+        let mut release = None;
+        if matches!(r.kind, InputEventKind::PointerAxis { .. }) {
+            // Reserve both halves before publishing either wheel event.
+            let mut up = event;
+            let XClientEvent::PointerButton {
+                button,
+                pressed,
+                state,
+                ..
+            } = &mut up
+            else {
+                return Err(Protected);
+            };
+            *pressed = false;
+            *state |= crate::XCorePointerMapper::new().axis_release_state(*button);
+            let mut tail = X11ProtocolEvent::untracked(up);
+            tail.slot = Some(protocol.reserve().ok_or(Unavailable)?);
+            release = Some(tail);
+        }
         let mut reservation = None;
         if let Some((code, pressed)) = control {
             if self.held.contains_key(&code) == pressed {
@@ -259,10 +279,13 @@ impl XWindowInput {
         let selections = connection.selections.try_lock().map_err(|_| Busy)?;
         let window = self.row.window;
         let selected = selections.is_viewable(window)
-            && selections
-                .windows
-                .get(&window)
-                .is_some_and(|s| s.mask & mask != 0);
+            && selections.windows.get(&window).is_some_and(|s| {
+                if release.is_some() {
+                    s.mask & mask == mask
+                } else {
+                    s.mask & mask != 0
+                }
+            });
         if let Some((epoch, deadline)) = admission {
             if !selected
                 || (matches!(r.kind, Key { .. })
@@ -281,15 +304,23 @@ impl XWindowInput {
         // Cleanup always retires the hold. Only a still-selected window
         // receives a release, even after a grab or control transition.
         if selected {
-            protocol.enqueue(output).map_err(|error| match error {
-                TrySendError::Full(_) => Unavailable,
-                TrySendError::Disconnected(_) => Gone,
-            })?;
+            let send = |message| {
+                protocol.enqueue(message).map_err(|error| match error {
+                    TrySendError::Full(_) => Unavailable,
+                    TrySendError::Disconnected(_) => Gone,
+                })
+            };
+            send(output)?;
+            if let Some(up) = release {
+                send(up)?;
+            }
         }
         if let (Some((code, true)), Some(slot)) = (control, reservation) {
             self.held.insert(code, (slot, r.clone()));
         }
-        if let XClientEvent::PointerButton { button, .. } = event {
+        if matches!(r.kind, PointerButton { .. })
+            && let XClientEvent::PointerButton { button, .. } = event
+        {
             self.buttons ^= 1 << (button + 7);
         }
         if matches!(r.kind, PointerButton { .. } | PointerMotion) {
@@ -398,8 +429,32 @@ fn window_event(
             // mask only while `state` holds one.
             XCoreEventSelectionState::motion_selection_mask(state),
         )),
-        InputEventKind::PointerAxis { .. }
-        | InputEventKind::DeviceAdded { .. }
-        | InputEventKind::DeviceRemoved => None,
+        InputEventKind::PointerAxis {
+            horizontal_v120: h,
+            vertical_v120: v,
+        } => {
+            if !matches!((h, v), (0, 120 | -120) | (120 | -120, 0)) {
+                return None;
+            }
+            let button = crate::XCorePointerMapper::map_axis_to_button(h, v)?;
+            Some((
+                XClientEvent::PointerButton {
+                    sequence: 0,
+                    pressed: true,
+                    button,
+                    time,
+                    root,
+                    event: window,
+                    root_x: coordinate(request.global_position.x)?,
+                    root_y: coordinate(request.global_position.y)?,
+                    event_x: coordinate(request.local_position.x)?,
+                    event_y: coordinate(request.local_position.y)?,
+                    state,
+                },
+                XCoreEventSelectionState::BUTTON_PRESS_MASK
+                    | XCoreEventSelectionState::BUTTON_RELEASE_MASK,
+            ))
+        }
+        InputEventKind::DeviceAdded { .. } | InputEventKind::DeviceRemoved => None,
     }
 }

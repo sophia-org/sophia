@@ -706,6 +706,13 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let _ = native_retirement.poll()?;
         *failure_phase = crate::diagnostics::SessionFailurePhase::WindowManagement;
         include!("wm_phase.rs");
+        #[cfg(feature = "operator-trial")]
+        if let (Some(host), Some(seat)) = (&mut scripting.operator_host, &mut scripting.operator) {
+            host.launch_turn(seat, config, &mut ApplicationLaunchTurn {
+                applications: application_launches, authentication: authenticated_launches,
+                wake: owner_wake.notifier(),
+            }, secondary_children, logout_requested || session_quiescence.is_some());
+        }
         // Topology/seat changes in this pass invalidate sources before we
         // can sleep. The per-source deadline prevents a second query here.
         present_clocks.service(
@@ -744,7 +751,7 @@ let session_loop_result = (|| -> Result<(), Box<dyn std::error::Error>> {
                     .saturating_add(usize::from(layout.pending.is_some()))
                     .saturating_add(wm_session.as_ref().map_or(
                         0,
-                        LiveWmSession::in_flight_request_count,
+                        LiveWmSession::draining_request_count,
                     ))
                     .saturating_add(usize::from(runtime.as_ref().is_some_and(
                         LiveProductionVisualRuntime::has_released_surface_content,

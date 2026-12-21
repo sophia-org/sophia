@@ -381,6 +381,7 @@ impl AuthenticatedSeat {
                 (OperatorProfile::Operator, None, Some(DesktopAccess::Input)) => 7,
                 (OperatorProfile::Operator, None, Some(DesktopAccess::Frames)) => 8,
                 (OperatorProfile::Operator, None, Some(DesktopAccess::InputAndFrames)) => 9,
+                (OperatorProfile::Operator, None, Some(DesktopAccess::LaunchWitness)) => 10,
                 _ => return Err(denied()),
             });
             out.push(u8::from(
@@ -446,6 +447,7 @@ impl AuthenticatedSeat {
                 [7] => desktop(DesktopAccess::Input),
                 [8] => desktop(DesktopAccess::Frames),
                 [9] => desktop(DesktopAccess::InputAndFrames),
+                [10] => desktop(DesktopAccess::LaunchWitness),
                 _ => return Err(denied()),
             };
             let consent = match read(&mut bytes)? {

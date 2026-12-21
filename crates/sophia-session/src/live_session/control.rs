@@ -31,6 +31,15 @@ trait OperatorHost {
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
     fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress);
     #[cfg(feature = "operator-trial")]
+    fn launch_turn(
+        &mut self,
+        seat: &mut crate::operator::AuthenticatedSeat,
+        config: &PersistentXtermSessionConfig,
+        turn: &mut ApplicationLaunchTurn<'_>,
+        children: &mut Vec<ManagedSessionChild>,
+        stopping: bool,
+    );
+    #[cfg(feature = "operator-trial")]
     fn attach_native(
         &mut self,
         control: &mut crate::session_control::FrontendControl,

@@ -1,4 +1,6 @@
 //! Disposable Session with a supervised signing agent and no public endpoint.
+#[path = "operator_desktop_launch.rs"]
+mod application;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
 #[path = "operator_desktop_native.rs"]
@@ -47,7 +49,7 @@ fn request() -> Request {
 }
 
 fn policy(
-    frames: bool,
+    desktop: Option<DesktopAccess>,
     key: [u8; 32],
     commands: ControlCatalog,
     inspection: u64,
@@ -57,7 +59,7 @@ fn policy(
         principal: PRINCIPAL,
         key,
         expires_unix,
-        profile: if frames {
+        profile: if desktop.is_some() {
             OperatorProfile::Operator
         } else {
             OperatorProfile::Isolated
@@ -65,8 +67,8 @@ fn policy(
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (!frames && inspection == 0).then_some(WindowAccess::Input),
-        desktop_access: frames.then_some(DesktopAccess::Frames),
+        window_access: (desktop.is_none() && inspection == 0).then_some(WindowAccess::Input),
+        desktop_access: desktop,
     }
 }
 
@@ -76,7 +78,8 @@ enum Event {
     Enrolled,
     Granted(OperatorStreams),
     Window(UnixStream),
-    Frame(UnixStream),
+    Frame(UnixStream, Option<UnixStream>),
+    Application(UnixStream),
     Stopped,
 }
 
@@ -110,8 +113,10 @@ struct Trial {
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
     windows: Option<window::Windows>,
-    frames: bool,
+    desktop: Option<DesktopAccess>,
     reader: Option<frame::Reader>,
+    application: Option<application::Launch>,
+    ingress: Option<sophia_x_authority::XWindowIngress>,
     stop_during: String,
     native: bool,
 }
@@ -149,7 +154,14 @@ impl OperatorHost for Trial {
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?;
-        for peer in ["command-peer", "observe-peer", "window-peer", "frame-peer"] {
+        for peer in [
+            "command-peer",
+            "observe-peer",
+            "window-peer",
+            "frame-peer",
+            "desktop-peer",
+            "launch-peer",
+        ] {
             let path = format!("/build/{peer}");
             if std::path::Path::new(&path).is_file() {
                 domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
@@ -180,7 +192,7 @@ impl OperatorHost for Trial {
         if !relay {
             self.agent = Some((worker, read(&mut wire)?));
         }
-        if self.scope.is_empty() && !self.frames {
+        if self.scope.is_empty() && self.desktop.is_none() {
             require(!relay, "window trial needs a confined agent")?;
             self.windows = Some(window::Windows::new(
                 registry,
@@ -206,6 +218,29 @@ impl OperatorHost for Trial {
     fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress) {
         if let Some(windows) = &mut self.windows {
             windows.attach(ingress);
+        } else if self.desktop == Some(DesktopAccess::InputAndFrames) {
+            self.ingress = Some(ingress);
+        }
+    }
+
+    fn launch_turn(
+        &mut self,
+        seat: &mut AuthenticatedSeat,
+        config: &PersistentXtermSessionConfig,
+        turn: &mut ApplicationLaunchTurn<'_>,
+        children: &mut Vec<ManagedSessionChild>,
+        stopping: bool,
+    ) {
+        if let Some(app) = &mut self.application {
+            if stopping
+                || self.phase != Phase::Active
+                || !seat.needs_notice()
+                || !console_connected(&self.console)
+            {
+                self.failed(seat, "application authority ended".into());
+            } else if let Err(error) = app.turn(config, turn, children) {
+                self.failed(seat, error);
+            }
         }
     }
 
@@ -225,7 +260,9 @@ impl OperatorHost for Trial {
         heads: &[sophia_backend_live::LivePresentedInputProjection],
         frame: Option<&sophia_renderer_live::LiveCpuComposedFrame>,
     ) {
-        if let Some(reader) = &mut self.reader {
+        if self.phase == Phase::Active
+            && let Some(reader) = &mut self.reader
+        {
             reader.composed(heads, frame);
         }
         if let Some(windows) = &mut self.windows {
@@ -235,7 +272,9 @@ impl OperatorHost for Trial {
 
     fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
         if let Some(reader) = &mut self.reader {
-            if let Err(e) = reader.turn(scene) {
+            if self.phase == Phase::Active
+                && let Err(e) = reader.turn(scene, seat, self.stop_during == "drag")
+            {
                 self.failed(seat, e);
             }
             return;
@@ -265,9 +304,16 @@ impl Trial {
     fn failed(&mut self, seat: &mut AuthenticatedSeat, error: Box<dyn std::error::Error>) {
         seat.interrupt();
         self.windows.take();
-        self.reader.take();
+        self.stop_reader();
         self.phase = Phase::Stopped;
         eprintln!("operator_trial status=failed reason={error}");
+    }
+
+    fn stop_reader(&mut self) {
+        self.application.take();
+        if self.reader.as_mut().is_some_and(frame::Reader::stop) {
+            self.reader.take();
+        }
     }
 
     fn progress(
@@ -279,7 +325,16 @@ impl Trial {
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) -> TrialResult {
         if self.phase == Phase::Draining {
-            if self.windows.as_ref().is_some_and(|w| w.drained()) {
+            if let Some(reader) = &mut self.reader {
+                if !reader.stop() {
+                    return Ok(());
+                }
+                self.reader
+                    .take()
+                    .unwrap()
+                    .finish(self.stop_during == "drag")?;
+            }
+            if self.windows.as_ref().is_none_or(|w| w.drained()) {
                 self.windows.take();
                 self.phase = Phase::Stopped;
                 self.events.try_send(Event::Stopped)?;
@@ -290,7 +345,7 @@ impl Trial {
         if self.phase == Phase::Active {
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
-                self.reader.take();
+                self.stop_reader();
                 self.phase = Phase::Stopped;
                 return Ok(());
             }
@@ -307,16 +362,20 @@ impl Trial {
                                 require(seat.stop_current(), "stop did not retire grant")?;
                             }
                             windows.finish()?;
-                        } else {
+                        } else if !self
+                            .reader
+                            .as_ref()
+                            .is_some_and(|reader| reader.interrupted)
+                        {
                             require(seat.stop_current(), "stop did not retire grant")?;
                         }
-                        if let Some(reader) = self.reader.take() {
-                            reader.finish()?;
+                        if let Some(app) = self.application.take() {
+                            app.finish()?;
                         }
                         self.console.write_all(b"stopped\n")?;
                         eprintln!("operator_trial status=stopped");
                     }
-                    if self.native {
+                    if self.native || self.reader.is_some() {
                         self.phase = Phase::Draining;
                     } else {
                         self.windows.take();
@@ -328,18 +387,20 @@ impl Trial {
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
                 _ => {
                     seat.interrupt();
+                    self.stop_reader();
                     self.phase = Phase::Stopped;
                 }
             }
             return Ok(());
         }
         if self.phase == Phase::Stopped {
+            self.stop_reader();
             return Ok(());
         }
         if !public.configured || public.reducer.scene().surfaces.len() < 2 {
             return Ok(());
         }
-        let source = if self.frames {
+        let source = if self.desktop.is_some() {
             None
         } else if let Some(windows) = &self.windows {
             if windows.scope().is_none() {
@@ -384,7 +445,7 @@ impl Trial {
                 }
             } else {
                 Request::Enroll(policy(
-                    self.frames,
+                    self.desktop,
                     key,
                     permitted,
                     source.as_ref().map_or(0, |s| s.generation()),
@@ -417,13 +478,21 @@ impl Trial {
                     self.indicator = Some(indicator);
                     self.console.write_all(b"active\n")?;
                     seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());
-                    if self.frames {
-                        let (reader, event) = frame::Reader::start(streams)?;
-                        self.reader = Some(reader);
+                    if let Some(access) = self.desktop {
+                        let event = if access == DesktopAccess::LaunchWitness {
+                            let (app, event) = application::Launch::open(streams)?;
+                            self.application = Some(app);
+                            event
+                        } else {
+                            let (reader, event) =
+                                frame::Reader::start(streams, access, self.ingress.take())?;
+                            self.reader = Some(reader);
+                            event
+                        };
                         self.events.try_send(event)?;
                         self.phase = Phase::Active;
                         eprintln!(
-                            "operator_trial status=active profile=operator frames=only consent=once"
+                            "operator_trial status=active profile=operator access={access:?} consent=once"
                         );
                         return Ok(());
                     }
@@ -549,7 +618,19 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         |line| eprintln!("{line}"),
         |line| eprintln!("{line}"),
     ));
-    let frames = std::path::Path::new("/build/frame-peer").is_file();
+    let launching = std::path::Path::new("/build/launch-peer").is_file();
+    let desktop = match (
+        launching,
+        std::path::Path::new("/build/frame-peer").is_file(),
+        std::path::Path::new("/build/desktop-peer").is_file(),
+    ) {
+        (false, false, false) => None,
+        (false, true, false) => Some(DesktopAccess::Frames),
+        (false, false, true) => Some(DesktopAccess::InputAndFrames),
+        (true, false, false) => Some(DesktopAccess::LaunchWitness),
+        _ => return Err("ambiguous desktop trial".into()),
+    };
+    let frames = desktop.is_some();
     let driving = std::path::Path::new("/build/window-peer").is_file();
     let native = std::path::Path::new("/build/native-peer").is_file();
     require(!native || driving, "native trial requires window driver")?;
@@ -558,7 +639,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         require(
             !driving
                 && !native
-                && stop_during.is_empty()
+                && (stop_during.is_empty()
+                    || (desktop == Some(DesktopAccess::InputAndFrames) && stop_during == "drag"))
                 && ["command-peer", "observe-peer", "ssh-relay"]
                     .iter()
                     .all(|peer| !std::path::Path::new("/build").join(peer).exists()),
@@ -595,6 +677,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     if !native {
         args.push("--session-start=terminal".into());
     }
+    if launching {
+        args.push("--session-app=launchproof=/launch-proof".into());
+    }
     let actions: Vec<String> = serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS")?)?;
     require(
         actions.is_empty() == (driving || frames)
@@ -626,8 +711,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         wake: None,
         phase: Phase::Waiting,
         windows: None,
-        frames,
+        desktop,
+        ingress: None,
         reader: None,
+        application: None,
         native,
         stop_during,
     };
@@ -712,8 +799,15 @@ fn answer(
 }
 
 fn deliver(target: &UnixStream, event: Event) -> TrialResult {
-    if let Event::Frame(stream) = event {
+    if let Event::Application(stream) = event {
+        send_stream(target, b'L', stream)?;
+        return Ok(());
+    }
+    if let Event::Frame(stream, input) = event {
         send_stream(target, b'F', stream)?;
+        if let Some(keys) = input {
+            send_stream(target, b'I', keys)?;
+        }
         return Ok(());
     }
     if let Event::Window(stream) = event {

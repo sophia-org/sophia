@@ -156,16 +156,20 @@ pub fn register_x_window(
     target: Target,
     ingress: XWindowIngress,
 ) -> Result<Window, Errno> {
+    service.register_output(target, x_output(target, ingress)?)
+}
+
+pub(crate) fn x_output(
+    target: Target,
+    ingress: XWindowIngress,
+) -> Result<Box<dyn WindowOutput>, Errno> {
     let input = ingress
         .bind(target.surface, target.application)
         .map_err(admission_error)?;
-    service.register_output(
-        target,
-        Box::new(XOutput {
-            input,
-            ticket: None,
-        }),
-    )
+    Ok(Box::new(XOutput {
+        input,
+        ticket: None,
+    }))
 }
 
 fn admission_error(error: XWindowRefusal) -> Errno {

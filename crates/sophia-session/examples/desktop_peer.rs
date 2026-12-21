@@ -1,13 +1,13 @@
 //! Private t364 step 4 desktop trial peer. One connected 9P stream on
 //! standard input, one mode argument. Prints no content, pixels or input.
 use std::io::Write;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use sophia_9p_client::pipeline::{Pipeline, PipelineError, PipelineLimits, Reply};
-use sophia_9p_client::records::Fid;
+use sophia_9p_client::records::{Fid, Tag};
 
 const REPLY_WAIT: Duration = Duration::from_secs(2);
 const TRIAL: Duration = Duration::from_secs(10);
@@ -15,12 +15,15 @@ const OBSERVE: Duration = Duration::from_secs(4);
 const PAUSE: Duration = Duration::from_millis(5);
 const EAGAIN: u32 = 11;
 const EACCES: u32 = 13;
+const EBUSY: u32 = 16;
+const EINVAL: u32 = 22;
 const ESTALE: u32 = 116;
 const XR24: u32 = u32::from_le_bytes(*b"XR24");
 const KEY: u8 = 1;
 const BUTTON: u8 = 2;
 const MOTION: u8 = 3;
 const SCROLL: u8 = 4;
+const FILL: [u8; 4] = [0x7c, 0x36, 0xad, 0xff];
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Header {
@@ -82,10 +85,10 @@ impl Peer {
     }
 
     /// Zero for a full Rwrite, otherwise the server's error number.
-    fn write(&mut self, record: &[u8; 48]) -> Result<u32, &'static str> {
+    fn write(&mut self, record: &[u8]) -> Result<u32, &'static str> {
         let tag = self.wire.write(self.file, 0, record).map_err(transport)?;
         match self.wire.wait(tag, self.limit()).map_err(transport)? {
-            Reply::Write(48) => Ok(0),
+            Reply::Write(count) if count as usize == record.len() => Ok(0),
             Reply::Error(errno) if errno.0 != 0 => Ok(errno.0),
             _ => Err("write_reply"),
         }
@@ -156,37 +159,132 @@ impl Peer {
         Ok(())
     }
 
-    /// True at 32 consecutive `fill` pixels in one row. False when the pin
-    /// was withdrawn or the frame has no such run. Every pixel must be opaque.
+    /// Pin the latest installed frame: topology 1, packed XR24 without row
+    /// padding, at most 32 MiB. None while there is no frame.
+    fn pin(&mut self) -> Result<Option<Header>, &'static str> {
+        let h = match self.read(0, 48)? {
+            Ok(h) => h,
+            Err(EAGAIN) => return Ok(None),
+            Err(_) => return Err("header_refused"),
+        };
+        let f = Header {
+            topology: u64_at(&h, 0),
+            scene: u64_at(&h, 8),
+            output: u64_at(&h, 16),
+            serial: u32_at(&h, 24),
+            width: u32_at(&h, 28),
+            height: u32_at(&h, 32),
+        };
+        let pixels = u64::from(f.width) * u64::from(f.height);
+        if f.topology != 1
+            || f.scene == 0
+            || f.output == 0
+            || f.serial == 0
+            || pixels == 0
+            || pixels > 8 << 20
+            || u64::from(u32_at(&h, 36)) != u64::from(f.width) * 4
+            || u32_at(&h, 40) != XR24
+            || u32_at(&h, 44) != 0
+        {
+            return Err("header_format");
+        }
+        Ok(Some(f))
+    }
+
+    /// The column of the last of 32 consecutive `fill` pixels in one row of
+    /// `rows`, and that row. None when the pin was withdrawn or no row has
+    /// such a run. Every inspected pixel must be opaque.
     fn scan(
         &mut self,
-        serial: u32,
-        width: usize,
-        total: usize,
+        f: Header,
+        rows: std::ops::Range<usize>,
         fill: [u8; 4],
-    ) -> Result<bool, &'static str> {
+    ) -> Result<Option<(usize, usize)>, &'static str> {
+        let width = f.width as usize;
+        let total = rows.end.min(f.height as usize) * width * 4;
         let mut run = 0;
-        for index in (0..total).step_by(4096) {
-            let offset = u64::from(serial) << 32 | index as u64;
+        for index in (rows.start * width * 4..total).step_by(4096) {
+            let offset = u64::from(f.serial) << 32 | index as u64;
             let data = match self.read(offset, (total - index).min(4096))? {
                 Ok(data) => data,
-                Err(ESTALE) => return Ok(false),
+                Err(ESTALE) => return Ok(None),
                 Err(_) => return Err("pixels_refused"),
             };
             for (i, pixel) in data.chunks_exact(4).enumerate() {
+                let at = index / 4 + i;
                 if pixel[3] != 0xff {
                     return Err("alpha");
                 }
-                if (index / 4 + i).is_multiple_of(width) {
+                if at.is_multiple_of(width) {
                     run = 0;
                 }
                 run = if pixel == fill { run + 1 } else { 0 };
                 if run == 32 {
-                    return Ok(true);
+                    return Ok(Some((at % width, at / width)));
                 }
             }
         }
-        Ok(false)
+        Ok(None)
+    }
+
+    /// True when the pinned frame shows the witness mark exactly at `at` with
+    /// `fill` on both sides. False when it is not there or the pin went.
+    fn marked(
+        &mut self,
+        f: Header,
+        fill: [u8; 4],
+        at: (i32, i32),
+        mark: [u8; 4],
+    ) -> Result<bool, &'static str> {
+        let index = (at.1 as u64 * u64::from(f.width) + at.0 as u64 - 1) * 4;
+        match self.read(u64::from(f.serial) << 32 | index, 12)? {
+            Ok(p) => Ok(p[..4] == fill && p[4..8] == mark && p[8..] == fill),
+            Err(ESTALE) => Ok(false),
+            Err(_) => Err("pixels_refused"),
+        }
+    }
+
+    /// On interruption one pixel read may still complete before the close.
+    fn closed(&mut self, mut pixels: Option<Tag>) -> Result<(), &'static str> {
+        use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+        let interrupted = pixels.is_some();
+        loop {
+            let left = self.end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err("no_eof");
+            }
+            self.wire.wait_for_io(left).map_err(transport)?;
+            // A poll can decode the pixel reply and observe EOF in the same pass.
+            let status = self.wire.poll();
+            while let Some((tag, reply)) = self.wire.take_reply() {
+                if pixels.take() != Some(tag) || !matches!(reply, Reply::Read(d) if d.len() == 4096)
+                {
+                    return Err("unexpected_reply");
+                }
+            }
+            match status {
+                Ok(()) => {}
+                Err(PipelineError::Io(UnexpectedEof)) => return Ok(()),
+                Err(PipelineError::Io(ConnectionReset)) if interrupted => return Ok(()),
+                Err(_) => return Err("close"),
+            }
+        }
+    }
+
+    /// Poll until a frame not yet scanned shows the first fill.
+    fn first_fill(&mut self) -> Result<(Header, (usize, usize)), &'static str> {
+        let mut seen = 0;
+        loop {
+            if let Some(f) = self.pin()?
+                && f.serial != seen
+            {
+                seen = f.serial;
+                if let Some(hit) = self.scan(f, 0..f.height as usize, FILL)? {
+                    return Ok((f, hit));
+                }
+            }
+            self.pause()?;
+        }
     }
 }
 
@@ -259,57 +357,88 @@ fn frames(p: &mut Peer) -> Result<(), &'static str> {
 
 /// Installed witness: a topology 1 frame showing the fixed fill.
 fn observe(p: &mut Peer) -> Result<(), &'static str> {
-    let mut seen = 0;
+    p.first_fill().map(|_| ())
+}
+
+/// Find the first fill and apply key, scroll and press inside it. The first
+/// image stays pinned.
+fn begin(frames: &mut Peer, input: &mut Peer) -> Result<(Header, usize, (i32, i32)), &'static str> {
+    let (first, (end, row)) = frames.first_fill()?;
+    // Inside the run and the rows below it, with room for the drag.
+    if row + 6 >= first.height as usize {
+        return Err("hit_edge");
+    }
+    let (x, y) = (end as i32 - 16, row as i32 + 5);
+    let place = (first.scene, first.output);
+    input.apply(event(KEY, 1, 30, place, (0, 0), 0))?;
+    input.apply(event(KEY, 0, 30, place, (0, 0), 0))?;
+    input.apply(event(SCROLL, 0, 0, place, (x, y), 120))?;
+    input.apply(event(BUTTON, 1, 272, place, (x, y), 0))?;
+    Ok((first, row, (x, y)))
+}
+
+/// The owner stops the grant when the drag motion is queued. The motion gets
+/// its full Rwrite and then both streams end. No release is written here.
+fn interrupt(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
+    use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+    let (first, _, (x, y)) = begin(frames, input)?;
+    // Leave a pixel read outstanding on the pinned image.
+    let pixels = frames
+        .wire
+        .read(frames.file, u64::from(first.serial) << 32, 4096)
+        .map_err(transport)?;
+    frames.wire.poll().map_err(transport)?;
+    let motion = event(MOTION, 0, 0, (first.scene, first.output), (x + 4, y + 1), 0);
+    if input.write(&motion)? != 0 {
+        return Err("motion_write");
+    }
+    // Ask for the motion result. The close must come in its place.
+    let result = input.wire.read(input.file, 0, 16).map_err(transport)?;
+    match input.wire.wait(result, input.limit()) {
+        Err(PipelineError::Io(UnexpectedEof | ConnectionReset)) => {}
+        _ => return Err("motion_reply"),
+    }
+    frames.closed(Some(pixels))
+}
+
+/// Installed combined grant. Find the first fill, act inside it, then see
+/// the second fill in a newer frame.
+fn act(frames: &mut Peer, input: &mut Peer) -> Result<(), &'static str> {
+    const NEXT: [u8; 4] = [0xda, 0x7c, 0x31, 0xff];
+    // The witness marks its delivered press and release points.
+    const PRESS: [u8; 4] = [0x00, 0xe0, 0xff, 0xff];
+    const RELEASE: [u8; 4] = [0xff, 0xe0, 0x00, 0xff];
+    let (first, row, (x, y)) = begin(frames, input)?;
+    let place = (first.scene, first.output);
+    input.apply(event(MOTION, 0, 0, place, (x + 4, y + 1), 0))?;
+    input.apply(event(BUTTON, 0, 272, place, (x + 4, y + 1), 0))?;
+    let mut seen = first.serial;
     loop {
-        match p.read(0, 48)? {
-            Err(EAGAIN) => {}
-            Err(_) => return Err("header_refused"),
-            Ok(h) => {
-                let (serial, width) = (u32_at(&h, 24), u32_at(&h, 28));
-                let pixels = u64::from(width) * u64::from(u32_at(&h, 32));
-                // At most 32 MiB of packed XR24, no row padding.
-                if u64_at(&h, 0) != 1
-                    || u64_at(&h, 8) == 0
-                    || u64_at(&h, 16) == 0
-                    || serial == 0
-                    || pixels == 0
-                    || pixels > 8 << 20
-                    || u64::from(u32_at(&h, 36)) != u64::from(width) * 4
-                    || u32_at(&h, 40) != XR24
-                    || u32_at(&h, 44) != 0
-                {
-                    return Err("header_format");
-                }
-                let total = pixels as usize * 4;
-                if serial != seen
-                    && p.scan(serial, width as usize, total, [0x7c, 0x36, 0xad, 0xff])?
-                {
-                    return Ok(());
-                }
-                seen = serial;
+        if let Some(f) = frames.pin()?
+            && f.serial > first.serial
+            && f.serial != seen
+        {
+            // A repaint may advance the scene. The output may not change.
+            if (f.output, f.width, f.height) != (first.output, first.width, first.height) {
+                return Err("identity");
+            }
+            seen = f.serial;
+            // The same row and the two marks: a whole frame is hundreds of
+            // round trips, and a moved layout would break the aim anyway.
+            if frames.scan(f, row..row + 1, NEXT)?.is_some()
+                && frames.marked(f, NEXT, (x, y), PRESS)?
+                && frames.marked(f, NEXT, (x + 4, y + 1), RELEASE)?
+            {
+                return Ok(());
             }
         }
-        p.pause()?;
+        frames.pause()?;
     }
 }
 
-fn run() -> Result<(), &'static str> {
-    let mut args = std::env::args();
-    let (Some(_), Some(mode), None) = (args.next(), args.next(), args.next()) else {
-        return Err("arguments");
-    };
-    type Run = fn(&mut Peer) -> Result<(), &'static str>;
-    let (name, flags, role): (&[u8], u32, Run) = match mode.as_str() {
-        "input" => (b"input-v1", 2, input),
-        "frames" => (b"frames-v1", 0, frames),
-        "observe" => (b"frames-v1", 0, observe),
-        _ => return Err("mode"),
-    };
-    let end = Instant::now() + if mode == "observe" { OBSERVE } else { TRIAL };
-    let owned = std::io::stdin()
-        .as_fd()
-        .try_clone_to_owned()
-        .map_err(|_| "stdin")?;
+/// Version, attach, walk and open one preassigned stream.
+fn open(fd: BorrowedFd<'_>, name: &[u8], flags: u32, end: Instant) -> Result<Peer, &'static str> {
+    let owned = fd.try_clone_to_owned().map_err(|_| "stream")?;
     let limits = PipelineLimits {
         msize: 8192,
         max_outstanding: 2,
@@ -333,37 +462,80 @@ fn run() -> Result<(), &'static str> {
     let Reply::Lopen { .. } = wire.wait(tag, limit).map_err(transport)? else {
         return Err("open");
     };
-    let mut peer = Peer {
+    Ok(Peer {
         wire,
         file,
         end,
         sequence: 0,
+    })
+}
+
+/// One start through the sole launch file. Nothing about it is printed.
+fn launch(p: &mut Peer) -> Result<(), &'static str> {
+    // No result before a control: an empty Rread.
+    let tag = p.wire.read(p.file, 0, 16).map_err(transport)?;
+    match p.wire.wait(tag, p.limit()).map_err(transport)? {
+        Reply::Read(data) if data.is_empty() => {}
+        _ => return Err("early_result"),
+    }
+    if p.write(&2u64.to_le_bytes())? != EINVAL {
+        return Err("invalid");
+    }
+    if p.write(&1u64.to_le_bytes())? != 0 {
+        return Err("refused");
+    }
+    // Sequence 1, outcome 1 started, cause 0.
+    match p.read(0, 16)? {
+        Ok(result) if result == [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] => {}
+        Ok(_) => return Err("result"),
+        Err(_) => return Err("result_refused"),
+    }
+    // One start per grant, also after its result was read.
+    if p.write(&1u64.to_le_bytes())? != EBUSY {
+        return Err("second");
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), &'static str> {
+    let mut args = std::env::args();
+    let (Some(_), Some(mode), None) = (args.next(), args.next(), args.next()) else {
+        return Err("arguments");
     };
+    let quick = matches!(mode.as_str(), "observe" | "act" | "interrupt" | "launch");
+    let end = Instant::now() + if quick { OBSERVE } else { TRIAL };
+    if matches!(mode.as_str(), "act" | "interrupt") {
+        // Standard output is the input stream here. Never print to it.
+        let mut frames = open(std::io::stdin().as_fd(), b"frames-v1", 0, end)?;
+        let mut input = open(std::io::stdout().as_fd(), b"input-v1", 2, end)?;
+        if mode == "act" {
+            act(&mut frames, &mut input)?;
+        } else {
+            interrupt(&mut frames, &mut input)?;
+        }
+        eprintln!("desktop_peer {mode} pass");
+        return Ok(());
+    }
+    type Run = fn(&mut Peer) -> Result<(), &'static str>;
+    let (name, flags, role): (&[u8], u32, Run) = match mode.as_str() {
+        "input" => (b"input-v1", 2, input),
+        "frames" => (b"frames-v1", 0, frames),
+        "observe" => (b"frames-v1", 0, observe),
+        "launch" => (b"launch-v1", 2, launch),
+        _ => return Err("mode"),
+    };
+    let mut peer = open(std::io::stdin().as_fd(), name, flags, end)?;
     role(&mut peer)?;
     let mut out = std::io::stdout();
     writeln!(out, "desktop_peer {mode} pass")
         .and_then(|()| out.flush())
         .map_err(|_| "stdout")?;
     // The agent keeps a clone through stop: leave without clunk or EOF.
-    if mode == "observe" {
+    if matches!(mode.as_str(), "observe" | "launch") {
         return Ok(());
     }
-    // Hold the stream until the owner closes it. Only a clean EOF passes.
-    loop {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err("no_eof");
-        }
-        peer.wire.wait_for_io(left).map_err(transport)?;
-        match peer.wire.poll() {
-            Ok(()) => {}
-            Err(PipelineError::Io(std::io::ErrorKind::UnexpectedEof)) => return Ok(()),
-            Err(_) => return Err("close"),
-        }
-        if peer.wire.take_reply().is_some() {
-            return Err("unexpected_reply");
-        }
-    }
+    // Hold the stream until the owner closes it.
+    peer.closed(None)
 }
 
 fn main() -> ExitCode {

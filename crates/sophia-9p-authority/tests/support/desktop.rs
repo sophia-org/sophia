@@ -1,7 +1,7 @@
 //! Independent input and frames connections to the private desktop role.
 use super::*;
 use sophia_9p_authority::{
-    desktop::{Frame, Service, View},
+    desktop::{Frame, LaunchOutcome, Service, View},
     driver::Outcome,
 };
 use std::sync::Arc;
@@ -226,7 +226,9 @@ fn malformed_events_are_refused_and_reserve_nothing() {
 fn a_result_read_waits_for_the_decision_and_a_new_topology_settles_it() {
     let mut t = Trial::ready();
     t.call(INPUT, &write(&key()), 0);
+    assert!(!t.owner.result_requested().unwrap());
     t.send(INPUT, &read(0, 16));
+    assert!(t.owner.result_requested().unwrap());
     t.peers[INPUT].set_nonblocking(true).unwrap();
     assert!(t.peers[INPUT].read(&mut [0]).is_err());
     t.peers[INPUT].set_nonblocking(false).unwrap();
@@ -238,8 +240,10 @@ fn a_result_read_waits_for_the_decision_and_a_new_topology_settles_it() {
         Some((1, Outcome::Protected))
     );
     t.result(1, Outcome::Protected);
+    assert!(t.owner.result_requested().is_err());
 
     t.call(INPUT, &write(&key()), 0);
+    assert!(!t.owner.result_requested().unwrap());
     t.send(INPUT, &read(0, 16));
     assert!(t.owner.resync(1).is_err());
     t.owner.resync(2).unwrap();
@@ -376,4 +380,118 @@ fn backpressured_pixels_do_not_block_input_or_survive_resync() {
     assert!(t.ended());
     drop(t.writer);
     assert_eq!(t.peers[FRAMES].read(&mut [0; 1]).unwrap(), 0);
+}
+
+const ONE: [u8; 8] = 1u64.to_le_bytes();
+
+/// The launch stream is peer 0. Peer 1 is an unrelated socket.
+fn launcher() -> Trial {
+    let (peer, stream) = UnixStream::pair().unwrap();
+    let (spare, writer) = UnixStream::pair().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let expires = Instant::now() + Duration::from_secs(15);
+    let mut t = Trial {
+        owner: Service::launch(7, expires, stream).unwrap(),
+        peers: [peer, spare],
+        writer,
+    };
+    t.call(0, &tversion(), 0);
+    t.call(0, &tattach(0, b"", b"other", 0), EACCES);
+    t.call(0, &tattach(0, b"", b"", 0), 0);
+    for name in ["input-v1", "frames-v1"] {
+        t.call(0, &walk(0, 1, &[name]), 2);
+    }
+    t.call(0, &walk(0, 1, &["launch-v1"]), 0);
+    t.call(0, &tlopen(1, 0), EACCES);
+    t.call(0, &tlopen(1, 2), 0);
+    t
+}
+
+/// A waiting read has sent nothing after two more owner turns.
+fn silent(t: &mut Trial) -> bool {
+    for _ in 0..2 {
+        t.owner.pump().unwrap();
+    }
+    t.peers[0].set_nonblocking(true).unwrap();
+    let quiet = t.peers[0].read(&mut [0]).is_err();
+    t.peers[0].set_nonblocking(false).unwrap();
+    quiet
+}
+
+#[test]
+fn a_launch_grant_takes_one_request_and_reports_one_outcome() {
+    let mut t = launcher();
+    assert!(!t.owner.claim_launch());
+    assert!(t.owner.finish_launch(LaunchOutcome::Started).is_err());
+    assert!(t.call(0, &read(0, 16), 0).is_empty());
+    t.call(0, &read(0, 8), EINVAL);
+    t.call(0, &read(8, 16), EINVAL);
+    let malformed: [&[u8]; 5] = [
+        &ONE[..7],
+        &[1, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[0; 8],
+        &2u64.to_le_bytes(),
+        b"/bin/sh\0",
+    ];
+    for bad in malformed {
+        t.call(0, &write(bad), EINVAL);
+    }
+    assert!(!t.owner.claim_launch());
+    assert_eq!(t.call(0, &write(&ONE), 0), 8u32.to_le_bytes());
+    t.call(0, &write(&ONE), 16);
+    t.call(0, &write(&[0; 8]), EINVAL);
+    // No input, image or topology exists on this service.
+    assert!(t.owner.publish(picture(VIEW, 1)).is_err());
+    assert!(t.owner.resync(2).is_err());
+    assert!(t.owner.commit(|_, _| unreachable!("no input")).is_none());
+
+    t.send(0, &read(0, 16));
+    assert!(silent(&mut t));
+    assert!(t.owner.finish_launch(LaunchOutcome::Started).is_err());
+    assert!(t.owner.claim_launch());
+    assert!(!t.owner.claim_launch());
+    assert!(silent(&mut t));
+    t.owner.finish_launch(LaunchOutcome::Denied).unwrap();
+    assert!(t.owner.finish_launch(LaunchOutcome::Started).is_err());
+    let mut expected = 16u32.to_le_bytes().to_vec();
+    expected.extend(ONE);
+    expected.extend([3, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(t.reply(0), (117, expected));
+    // The outcome is read once. The grant never takes a second request.
+    assert!(t.call(0, &read(0, 16), 0).is_empty());
+    t.call(0, &write(&ONE), 16);
+    assert!(!t.owner.claim_launch());
+
+    // The desktop rights have no launch file and nothing to claim.
+    let mut desktop = Trial::ready();
+    for peer in [INPUT, FRAMES] {
+        desktop.call(peer, &walk(0, 2, &["launch-v1"]), 2);
+    }
+    assert!(!desktop.owner.claim_launch());
+    let expires = Instant::now() + Duration::from_secs(15);
+    let (_peer, stream) = UnixStream::pair().unwrap();
+    assert!(Service::launch(0, expires, stream).is_err());
+    let (_peer, stream) = UnixStream::pair().unwrap();
+    assert!(Service::launch(7, Instant::now(), stream).is_err());
+}
+
+#[test]
+fn losing_the_launch_stream_or_closing_its_file_ends_the_request() {
+    for clunk in [false, true] {
+        for claimed in [false, true] {
+            let mut t = launcher();
+            t.call(0, &write(&ONE), 0);
+            assert!(!claimed || t.owner.claim_launch());
+            if clunk {
+                t.peers[0]
+                    .write_all(&frame(120, &1u32.to_le_bytes()))
+                    .unwrap();
+            } else {
+                t.peers[0].shutdown(std::net::Shutdown::Both).unwrap();
+            }
+            assert!(t.ended(), "clunk {clunk} claimed {claimed}");
+            assert!(!t.owner.claim_launch());
+            assert!(t.owner.finish_launch(LaunchOutcome::Started).is_err());
+        }
+    }
 }

@@ -128,7 +128,9 @@ impl Reply {
             "catalog": p.commands.generation, "inspection": p.inspection,
             "commands": p.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
         });
-        if let Some(access) = p.desktop_access {
+        if p.desktop_access == Some(DesktopAccess::LaunchWitness) {
+            review["launch_application"] = json!("launchproof");
+        } else if let Some(access) = p.desktop_access {
             review["desktop_access"] = json!({"input": access.input(), "frames": access.frames()});
         }
         if let Some(access) = p.window_access {

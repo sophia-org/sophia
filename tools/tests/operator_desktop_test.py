@@ -11,8 +11,9 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_operator_desktop import (FRAME_ACCESS, NATIVE_WINDOW, TRIAL_KEY, TRIAL_WINDOW, review,
-                                    window_passed)
+from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, LAUNCH_LINES, LAUNCH_NOTICE,
+                                    NATIVE_WINDOW, TRIAL_KEY, TRIAL_WINDOW, desktop_lines, desktop_passed,
+                                    frames_drained, launch_passed, review, window_passed)
 
 
 class OwnerDisplay(unittest.TestCase):
@@ -45,15 +46,75 @@ class OwnerDisplay(unittest.TestCase):
 
     def test_frame_peer_refuses_every_other_scope(self):
         launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
-        base = [sys.executable, "-B", launcher, "--installed", "/", "--wm", sys.executable,
-                "--layout", "test", "--frame-peer", sys.executable]
-        for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
-                      ["--disconnect"], ["--command-peer", sys.executable],
-                      ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
-                      ["--native-peer", sys.executable], ["--stop-during", "key"]):
-            with self.subTest(extra=extra):
-                result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
-                self.assertEqual(result.returncode, 2, result.stderr)
+        empty = self.enterContext(tempfile.TemporaryDirectory())
+        base = [sys.executable, "-B", launcher, "--installed", empty, "--wm", sys.executable,
+                "--layout", "test"]
+        for peer, other in (("--frame-peer", "--desktop-peer"), ("--desktop-peer", "--frame-peer")):
+            for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
+                          ["--disconnect"], ["--command-peer", sys.executable],
+                          ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
+                          ["--native-peer", sys.executable], ["--stop-during", "key"],
+                          ["--stop-during", "drag", "focus"],
+                          ["--stop-during", "drag", "--native-peer", sys.executable],
+                          [other, sys.executable]):
+                with self.subTest(peer=peer, extra=extra):
+                    result = subprocess.run(base + [peer, sys.executable] + extra,
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+            # Only the desktop peer may be stopped, and only during its drag. An accepted
+            # command line gets as far as the installation check in the empty root.
+            for extra in (["--stop-during", "drag"], ["--stop-during", "drag", "--restart"]):
+                with self.subTest(peer=peer, extra=extra):
+                    result = subprocess.run(base + [peer, sys.executable] + extra,
+                                            capture_output=True, text=True, timeout=5)
+                    if peer == "--desktop-peer":
+                        self.assertEqual((result.returncode, result.stderr.strip()),
+                                         (1, f"missing executable: {Path(empty).resolve()}/sophia-operator-trial"))
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_desktop_input_needs_each_exact_line_once_per_round(self):
+        log = lambda lines, rounds=1: ("\n".join(["operator_window A"] + lines) + "\n") * rounds
+        layout = "sophia_live_wm schema=1 status=layout_committed transaction=7 surfaces={} outcome=Committed"
+        checkpoint = "operator_trial checkpoint=committed"
+        self.assertEqual(desktop_lines("drag"), [
+            "operator_trial desktop_peer=exited",
+            "operator_trial desktop_input=pass applied=4 origin=synthetic grant=1 interrupted=drag",
+            "operator_desktop_witness status=pass target=B interrupted=drag"])
+        self.assertEqual(desktop_lines()[1:], [
+            "operator_trial desktop_input=pass applied=6 origin=synthetic grant=1",
+            "operator_desktop_witness status=pass target=B"])
+        for stop, other in ((None, "drag"), ("drag", None)):
+            good, wrong = desktop_lines(stop), desktop_lines(other)
+            session = log([layout.format(0), layout.format(2), *good, layout.format(0), checkpoint])
+            with self.subTest(stop=stop):
+                self.assertTrue(desktop_passed(log(good), 1, stop))
+                self.assertTrue(desktop_passed(log(good, 2), 2, stop))
+                self.assertFalse(desktop_passed(log(good, 2), 1, stop))
+                self.assertFalse(desktop_passed(log(good), 2, stop))
+                self.assertFalse(desktop_passed(log(good), 1, other))
+                self.assertTrue(frames_drained(session * 2, 2, True, stop))
+                self.assertFalse(frames_drained(session * 2, 2, True, other))
+                self.assertFalse(frames_drained(session * 2, 1, True, stop))
+                # The windows must be gone before the checkpoint, in every round.
+                self.assertFalse(frames_drained(
+                    log([layout.format(0), layout.format(2), *good, checkpoint]), 1, True, stop))
+                # Two verdicts in one round do not cover a round with none.
+                self.assertFalse(frames_drained(session.replace(good[1], "", 1) + session, 2, True, stop))
+            for i, line in enumerate(good):
+                with self.subTest(stop=stop, line=line):
+                    for lines in (good[:i] + good[i + 1:], good + [line],
+                                  good[:i] + [" " + line] + good[i + 1:],
+                                  good[:i] + [line + " extra=1"] + good[i + 1:],
+                                  good[:i] + [wrong[i]] + good[i + 1:] if i else good + [line + "x"]):
+                        self.assertFalse(desktop_passed(log(lines), 1, stop))
+            for extra in ("operator_desktop_witness status=fail", "operator_desktop_witness status=fail reason=x",
+                          "operator_trial desktop_input=fail", "operator_trial desktop_peer=failed",
+                          "operator_trial desktop_input=pass applied=5 origin=synthetic grant=1 interrupted=drag",
+                          "operator_trial desktop_input=pass applied=4 origin=synthetic grant=1 interrupted=key",
+                          "operator_trial desktop_input=pass applied=6 origin=physical grant=1", wrong[1], wrong[2]):
+                with self.subTest(stop=stop, extra=extra):
+                    self.assertFalse(desktop_passed(log(good + [extra]), 1, stop))
 
     def test_each_window_mode_needs_its_own_witness_and_host_lines(self):
         witness = {None: "operator_window_driver status=pass",
@@ -90,16 +151,16 @@ class OwnerDisplay(unittest.TestCase):
         self.assertFalse(window_passed(log("drag", "drag").replace("applied=3", "applied=5"), 1, "drag"))
 
     def exchange(self, changes=None, restart=False, relay=False, disconnect=False,
-                 window=False, native=False, at=None, frames=False):
+                 window=False, native=False, at=None, frames=False, desktop=False, launch=False):
         target = NATIVE_WINDOW if native else TRIAL_WINDOW
-        actions = [] if window or frames else ["focus"]
+        actions = [] if window or frames or launch else ["focus"]
         bad = None if not changes else (1 if restart else 2) if at is None else at
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
             previous = None
             if restart:
-                previous = (dict(expires=expires, catalog=1, inspection=None if window or frames else 2,
+                previous = (dict(expires=expires, catalog=1, inspection=None if window or frames or launch else 2,
                                  session=7),
                             {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
@@ -121,7 +182,11 @@ class OwnerDisplay(unittest.TestCase):
                 if frames:
                     frame.update(commands=[], inspection=None, profile="Operator",
                                  source={"principal": 42, "namespace": 4, "audience": 42},
-                                 desktop_access=dict(FRAME_ACCESS))
+                                 desktop_access=dict(FRAME_ACCESS, input=desktop))
+                if launch:
+                    frame.update(commands=[], inspection=None, profile="Operator",
+                                 source={"principal": 42, "namespace": 5, "audience": 42},
+                                 launch_application="launchproof")
                 if i == bad:
                     frame.update(changes)
                 peer.sendall(json.dumps(frame).encode() + b"\n")
@@ -129,13 +194,17 @@ class OwnerDisplay(unittest.TestCase):
             if changes:
                 with self.assertRaises(ValueError):
                     review(owner, actions, previous, relay=relay, window=window, native=native,
-                           frames=frames)
+                           frames=frames, desktop=desktop, launch=launch)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
                 review(owner, actions, previous, relay=relay, disconnect=disconnect, window=window, native=native,
-                       frames=frames)
+                       frames=frames, desktop=desktop, launch=launch)
                 output = display.getvalue()
-                self.assertEqual(frames, "the peer can read and save ordinary desktop frames"
+                self.assertEqual(launch, output.count(LAUNCH_NOTICE) == (1 if restart else 2))
+                self.assertEqual(launch, "no input, frames, clipboard or commands" in output)
+                self.assertEqual(desktop, output.count(DESKTOP_WARNING) == (1 if restart else 2))
+                self.assertEqual(desktop, "account's authority" in output)
+                self.assertEqual(frames and not desktop, "the peer can read and save ordinary desktop frames"
                                  " | no input or command grant" in output)
                 self.assertEqual(window, "keys, buttons and drag to this window only" in output)
                 scopes = (4, 3) if native else (2, 4)
@@ -219,6 +288,135 @@ class OwnerDisplay(unittest.TestCase):
                 review(None, [], frames=True, **wrong)
         with self.assertRaisesRegex(ValueError, "frame access takes no"):
             review(None, ["focus"], frames=True)
+
+    def test_desktop_access_scope_is_exact_at_every_stage(self):
+        for restart in (False, True):
+            self.exchange(restart=restart, frames=True, desktop=True)
+        both = dict(input=True, frames=True)
+        access = [FRAME_ACCESS, dict(input=True, frames=False), dict(input=False, frames=False),
+                  dict(input=1, frames=1), dict(input=True), dict(frames=True),
+                  dict(both, clipboard=True), dict(both, commands=True), None, True,
+                  "ask-every-time", [both]]
+        changes = [dict(desktop_access=value) for value in access] + [
+            dict(profile="Isolated"), dict(desktop="Personal"), dict(inspection=2),
+            dict(commands=["focus"]), dict(consent="AlwaysAllowWhileUnlocked"),
+            dict(source={"principal": 42, "namespace": 3, "audience": 42}),
+            dict(source={"ssh_host_sha256": [3] * 32}), dict(window_input="ask-every-time"),
+            dict(window_input=dict(TRIAL_WINDOW)), dict(window_semantics=dict(TRIAL_WINDOW)),
+            dict(toggle="activate"), dict(clipboard=True), dict(capture=True),
+            dict(receipt=[9] * 15), dict(receipt=[3] * 16), dict(lease=20000)]
+        for change in changes:
+            for restart, at in ((False, 0), (False, 1), (False, 2), (True, 1), (True, 2)):
+                if change == dict(receipt=[3] * 16) and not restart:
+                    continue  # Fresh in a first run. Only a restart has seen it.
+                with self.subTest(change=change, restart=restart, at=at):
+                    self.exchange(change, restart, frames=True, desktop=True, at=at)
+        for wrong in (dict(), dict(window=True), dict(frames=True, window=True),
+                      dict(frames=True, relay=True), dict(frames=True, disconnect=True)):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                review(None, [], desktop=True, **wrong)
+        with self.assertRaises(ValueError):
+            review(None, ["focus"], frames=True, desktop=True)
+
+    def test_launch_peer_refuses_every_other_scope(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        empty = self.enterContext(tempfile.TemporaryDirectory())
+        base = [sys.executable, "-B", launcher, "--installed", empty, "--wm", sys.executable,
+                "--layout", "test", "--launch-peer", sys.executable]
+        for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
+                      ["--disconnect"], ["--command-peer", sys.executable],
+                      ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
+                      ["--frame-peer", sys.executable], ["--desktop-peer", sys.executable],
+                      ["--native-peer", sys.executable], ["--stop-during", "key"],
+                      ["--stop-during", "drag"], ["--launch-peer", sys.executable, "focus"]):
+            with self.subTest(extra=extra):
+                result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+        for extra in ([], ["--restart"]):
+            with self.subTest(extra=extra):
+                result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
+                self.assertEqual((result.returncode, result.stderr.strip()),
+                                 (1, f"missing executable: {Path(empty).resolve()}/sophia-operator-trial"))
+
+    def test_launch_needs_each_exact_line_once_per_round(self):
+        layout = "sophia_live_wm schema=1 status=layout_committed transaction=7 surfaces={} outcome=Committed"
+        focus = ["operator_window A", "operator_window B", "operator_window C"]
+        def session(lines, surfaces=(0, 1, 2, 3, 0)):
+            return "\n".join([layout.format(n) for n in surfaces[:-1]] + focus + lines
+                             + [layout.format(surfaces[-1]), "operator_trial checkpoint=committed"]) + "\n"
+        good = session(LAUNCH_LINES)
+        self.assertEqual(LAUNCH_LINES, [
+            "operator_trial launch_peer=exited",
+            "operator_trial launch=started grant=1 application=launchproof",
+            "operator_launch_witness status=pass target=C"])
+        self.assertTrue(launch_passed(good, 1))
+        self.assertTrue(launch_passed(good * 2, 2))
+        self.assertFalse(launch_passed(good * 2, 1))
+        self.assertFalse(launch_passed(good, 2))
+        self.assertTrue(frames_drained(good * 2, 2, False, launch=True))
+        self.assertFalse(frames_drained(good * 2, 1, False, launch=True))
+        # The launched window must appear, and every window must be gone, in every round.
+        self.assertFalse(frames_drained(session(LAUNCH_LINES, (0, 1, 2, 0)), 1, False, launch=True))
+        self.assertFalse(frames_drained(session(LAUNCH_LINES, (0, 1, 2, 3, 3)), 1, False, launch=True))
+        # Two verdicts in one round do not cover a round with none.
+        self.assertFalse(frames_drained(session(LAUNCH_LINES + LAUNCH_LINES[1:2]) + session(
+            LAUNCH_LINES[:1] + LAUNCH_LINES[2:]), 2, False, launch=True))
+        for i, line in enumerate(LAUNCH_LINES):
+            with self.subTest(line=line):
+                for lines in (LAUNCH_LINES[:i] + LAUNCH_LINES[i + 1:], LAUNCH_LINES + [line],
+                              LAUNCH_LINES[:i] + [" " + line] + LAUNCH_LINES[i + 1:],
+                              LAUNCH_LINES[:i] + [line + " extra=1"] + LAUNCH_LINES[i + 1:],
+                              LAUNCH_LINES + [line + "x"]):
+                    self.assertFalse(launch_passed(session(lines), 1))
+        for extra in ("operator_launch_witness status=fail reason=arguments",
+                      "operator_trial launch=started grant=2 application=launchproof",
+                      "operator_trial launch=started grant=1 application=terminal",
+                      "operator_trial launch=refused", "operator_trial launch_peer=failed",
+                      "operator_desktop_witness status=pass target=B",
+                      "operator_trial desktop_input=pass applied=6 origin=synthetic grant=1",
+                      "operator_trial desktop_peer=exited", "operator_trial frame_peer=exited"):
+            with self.subTest(extra=extra):
+                self.assertFalse(launch_passed(session(LAUNCH_LINES + [extra]), 1))
+
+    def test_launch_scope_is_exact_at_every_stage(self):
+        for restart in (False, True):
+            self.exchange(restart=restart, launch=True)
+        changes = [dict(launch_application=value) for value in (
+            "terminal", "launchproof ", "registered:launchproof", ["launchproof"], None, True, 1,
+            {"application": "launchproof"}, {"application": "launchproof", "arguments": []})] + [
+            dict(launch_arguments=[]), dict(launch_arguments=["x"]), dict(arguments=["x"]),
+            dict(desktop_access=dict(FRAME_ACCESS)), dict(desktop_access=dict(input=True, frames=True)),
+            dict(desktop_access=dict(input=False, frames=False)),
+            dict(window_input="ask-every-time"), dict(window_input=dict(TRIAL_WINDOW)),
+            dict(window_semantics=dict(TRIAL_WINDOW)), dict(clipboard=True), dict(capture=True),
+            dict(profile="Isolated"), dict(desktop="Personal"), dict(inspection=2), dict(inspection=0),
+            dict(commands=["focus"]), dict(commands=["launchproof"]),
+            dict(consent="AlwaysAllowWhileUnlocked"),
+            dict(source={"principal": 42, "namespace": 4, "audience": 42}),
+            dict(source={"principal": 42, "namespace": 3, "audience": 42}),
+            dict(source={"ssh_host_sha256": [3] * 32}),
+            dict(receipt=[9] * 15), dict(receipt=[3] * 16), dict(lease=20000)]
+        for change in changes:
+            for restart, at in ((False, 0), (False, 1), (False, 2), (True, 1), (True, 2)):
+                if change == dict(receipt=[3] * 16) and not restart:
+                    continue  # Fresh in a first run. Only a restart has seen it.
+                with self.subTest(change=change, restart=restart, at=at):
+                    self.exchange(change, restart, launch=True, at=at)
+        # The field must be present at every stage, and no other trial accepts it.
+        for at in (0, 1, 2):
+            with self.subTest(at=at):
+                self.exchange(dict(source={"principal": 42, "namespace": 5, "audience": 42},
+                                   launch_application="launchproof"), at=at)
+                self.exchange(dict(launch_application="launchproof"), at=at)
+                self.exchange(dict(launch_application="launchproof"), window=True, at=at)
+                self.exchange(dict(launch_application="launchproof"), frames=True, at=at)
+                self.exchange(dict(launch_application="launchproof"), frames=True, desktop=True, at=at)
+        for wrong in (dict(window=True), dict(frames=True), dict(frames=True, desktop=True),
+                      dict(relay=True), dict(disconnect=True)):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                review(None, [], launch=True, **wrong)
+        with self.assertRaisesRegex(ValueError, "a launch takes no"):
+            review(None, ["focus"], launch=True)
 
     def test_window_input_is_refused_outside_the_window_trial(self):
         for value in ("ask-every-time", dict(TRIAL_WINDOW), None):

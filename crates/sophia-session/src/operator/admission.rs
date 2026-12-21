@@ -27,6 +27,8 @@ mod owner;
 mod window;
 pub use binding::*;
 pub use checkpoint::{CheckpointCustodian, SessionHandoff};
+#[cfg(feature = "operator-trial")]
+pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;

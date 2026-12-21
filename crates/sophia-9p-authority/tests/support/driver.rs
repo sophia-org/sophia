@@ -596,3 +596,273 @@ fn fence_loss_in_the_scene_or_before_a_turn_ends_the_grant_and_its_holds() {
         assert_eq!(write(&mut s, g, &KEY), Err(Errno::ESTALE));
     }
 }
+
+fn other() -> Target {
+    Target {
+        application: admission(2, NS),
+        surface: SurfaceId::new(4, 1),
+    }
+}
+
+#[derive(Default)]
+struct Sink {
+    refuse: Option<Errno>,
+    result: Option<Outcome>,
+    /// Releases accepted before the writer reports busy.
+    accept: usize,
+    submitted: Vec<(SurfaceId, u64)>,
+    commits: usize,
+    finished: usize,
+    released: Vec<(InputEventKind, u64)>,
+}
+
+struct Bound(Arc<Mutex<Sink>>);
+
+impl WindowOutput for Bound {
+    fn submit(&mut self, route: AuthorityRoutedInput, _: Instant) -> Result<(), Errno> {
+        let mut sink = self.0.lock().unwrap();
+        if let Some(errno) = sink.refuse.take() {
+            return Err(errno);
+        }
+        sink.submitted
+            .push((route.request.target_surface, route.request.serial));
+        Ok(())
+    }
+
+    fn commit(&mut self, _: Point) -> Option<Outcome> {
+        let mut sink = self.0.lock().unwrap();
+        sink.commits += 1;
+        sink.result
+    }
+
+    fn finish(&mut self) {
+        self.0.lock().unwrap().finished += 1;
+    }
+
+    fn release(&mut self, kind: InputEventKind, time_msec: u64) -> bool {
+        let mut sink = self.0.lock().unwrap();
+        if sink.accept == 0 {
+            return false;
+        }
+        sink.accept -= 1;
+        sink.released.push((kind, time_msec));
+        true
+    }
+}
+
+fn bound() -> (DesktopMailbox, Arc<Mutex<Sink>>, Arc<Mutex<Sink>>) {
+    let sink = || {
+        Arc::new(Mutex::new(Sink {
+            result: Some(Outcome::Applied),
+            accept: usize::MAX,
+            ..Sink::default()
+        }))
+    };
+    let (a, b) = (sink(), sink());
+    let mut m = DesktopMailbox::default();
+    m.bind(vec![
+        (
+            target(),
+            Box::new(Bound(a.clone())) as Box<dyn WindowOutput>,
+        ),
+        (other(), Box::new(Bound(b.clone()))),
+    ])
+    .unwrap();
+    (m, a, b)
+}
+
+fn route(t: Target, serial: u64, kind: InputEventKind, x: f64) -> AuthorityRoutedInput {
+    AuthorityRoutedInput {
+        origin: AuthorityRoutedInputOrigin::Synthetic,
+        mode: AuthorityRoutedInputMode::Deliver,
+        route_lease: None,
+        delivery: None,
+        request: RoutedInputRequest {
+            serial,
+            seat: SEAT,
+            device: DEVICE,
+            time_msec: 0,
+            target_surface: t.surface,
+            global_position: Point::default(),
+            local_position: Point { x, y: 6.0 },
+            kind,
+        },
+    }
+}
+
+fn far() -> Instant {
+    Instant::now() + Duration::from_secs(5)
+}
+
+/// Submit, return through the owner, commit and close the ticket.
+fn settle(m: &mut DesktopMailbox, serial: u64, kind: InputEventKind) -> Outcome {
+    assert_eq!(
+        m.deliver(target(), route(target(), serial, kind, 5.0), far()),
+        None
+    );
+    let outcome = m.deliver(target(), route(target(), serial, kind, 5.0), far());
+    m.finish();
+    outcome.unwrap()
+}
+
+fn key(keycode: u32, pressed: bool) -> InputEventKind {
+    Key { keycode, pressed }
+}
+
+#[test]
+fn a_bound_ticket_stays_pinned_to_its_serial_target_and_point() {
+    let (mut m, a, b) = bound();
+    let press = key(30, true);
+    assert_eq!(
+        m.deliver(target(), route(target(), 7, press, 5.0), far()),
+        None
+    );
+    for (t, serial, x) in [(target(), 8, 5.0), (other(), 7, 5.0), (target(), 7, 9.0)] {
+        assert_eq!(
+            m.deliver(t, route(t, serial, press, x), far()),
+            Some(Outcome::EpochChanged)
+        );
+    }
+    assert_eq!(a.lock().unwrap().submitted, [(target().surface, 7)]);
+    assert_eq!(
+        m.deliver(target(), route(target(), 7, key(31, true), 5.0), far()),
+        Some(Outcome::EpochChanged)
+    );
+    assert_eq!(a.lock().unwrap().commits, 0);
+    assert!(b.lock().unwrap().submitted.is_empty());
+    a.lock().unwrap().result = None;
+    assert_eq!(
+        m.deliver(target(), route(target(), 7, press, 5.0), far()),
+        None
+    );
+    a.lock().unwrap().result = Some(Outcome::Applied);
+    assert_eq!(
+        m.deliver(target(), route(target(), 7, press, 5.0), far()),
+        Some(Outcome::Applied)
+    );
+    assert_eq!(a.lock().unwrap().commits, 2);
+    // The decided ticket still owns the output until the owner closes it.
+    assert_eq!(
+        m.deliver(target(), route(target(), 8, key(30, false), 5.0), far()),
+        Some(Outcome::EpochChanged)
+    );
+    assert_eq!(a.lock().unwrap().finished, 0);
+    m.finish();
+    m.finish();
+    assert_eq!(a.lock().unwrap().finished, 1);
+    // A held control keeps every later input on its target.
+    assert_eq!(
+        m.deliver(other(), route(other(), 8, key(31, true), 5.0), far()),
+        Some(Outcome::NotTargetable)
+    );
+    assert_eq!(settle(&mut m, 8, key(30, false)), Outcome::Applied);
+    let unbound = Target {
+        application: admission(3, NS),
+        surface: SurfaceId::new(5, 1),
+    };
+    assert_eq!(
+        m.deliver(unbound, route(unbound, 9, press, 5.0), far()),
+        Some(Outcome::TargetRetired)
+    );
+    assert_eq!(a.lock().unwrap().submitted.len(), 2);
+    assert!(b.lock().unwrap().submitted.is_empty());
+    assert_eq!(b.lock().unwrap().finished, 0);
+}
+
+#[test]
+fn bound_pressure_leaves_no_ticket_or_hold_and_keeps_room_for_every_release() {
+    let (mut m, a, _b) = bound();
+    for (errno, outcome) in [
+        (Errno::EAGAIN, Outcome::Unavailable),
+        (Errno::ESTALE, Outcome::TargetRetired),
+        (Errno::EACCES, Outcome::Protected),
+    ] {
+        a.lock().unwrap().refuse = Some(errno);
+        assert_eq!(
+            m.deliver(target(), route(target(), 1, key(30, true), 5.0), far()),
+            Some(outcome)
+        );
+    }
+    a.lock().unwrap().result = Some(Outcome::Unavailable);
+    assert_eq!(settle(&mut m, 2, key(30, true)), Outcome::Unavailable);
+    // No refusal left a press behind. Its release has nothing to end.
+    assert_eq!(
+        m.deliver(target(), route(target(), 3, key(30, false), 5.0), far()),
+        Some(Outcome::NotTargetable)
+    );
+    assert!(a.lock().unwrap().released.is_empty());
+    assert_eq!(a.lock().unwrap().submitted, [(target().surface, 2)]);
+    assert_eq!(a.lock().unwrap().finished, 1);
+    a.lock().unwrap().result = Some(Outcome::Applied);
+    for code in 200..327 {
+        assert_eq!(
+            settle(&mut m, u64::from(code), key(code, true)),
+            Outcome::Applied
+        );
+    }
+    // One more press would take the room owed to a release. It never reaches the writer.
+    assert_eq!(
+        m.deliver(target(), route(target(), 400, key(327, true), 5.0), far()),
+        Some(Outcome::Unavailable)
+    );
+    assert_eq!(a.lock().unwrap().submitted.len(), 128);
+    assert!(m.release(9));
+    let released = std::mem::take(&mut a.lock().unwrap().released);
+    assert!(
+        released
+            .iter()
+            .copied()
+            .eq((200..327).map(|code| (key(code, false), 9)))
+    );
+    assert_eq!(settle(&mut m, 401, key(327, true)), Outcome::Applied);
+}
+
+#[test]
+fn an_owed_release_is_retried_in_order_before_any_other_input() {
+    let (mut m, a, b) = bound();
+    let button = |pressed| PointerButton {
+        button: 272,
+        pressed,
+    };
+    assert_eq!(settle(&mut m, 1, key(30, true)), Outcome::Applied);
+    assert_eq!(settle(&mut m, 2, button(true)), Outcome::Applied);
+    assert_eq!(m.captured(), Some(target()));
+    assert!(!m.drag_motion_pending());
+    // An undecided ticket is discarded. It never held anything.
+    assert_eq!(
+        m.deliver(
+            target(),
+            route(target(), 3, InputEventKind::PointerMotion, 5.0),
+            far()
+        ),
+        None
+    );
+    assert!(m.drag_motion_pending());
+    a.lock().unwrap().accept = 0;
+    assert!(!m.release(40));
+    assert!(!m.drag_motion_pending());
+    assert_eq!(a.lock().unwrap().finished, 3);
+    assert_eq!(m.captured(), None);
+    for t in [target(), other()] {
+        assert_eq!(
+            m.deliver(t, route(t, 4, key(32, true), 5.0), far()),
+            Some(Outcome::Unavailable)
+        );
+    }
+    // Only the bound writer may receive the owed releases.
+    assert!(m.take().is_none());
+    a.lock().unwrap().accept = 1;
+    assert!(!m.release(41));
+    assert_eq!(a.lock().unwrap().released, [(key(30, false), 41)]);
+    a.lock().unwrap().accept = usize::MAX;
+    assert!(m.release(42));
+    assert!(m.release(43));
+    assert_eq!(
+        a.lock().unwrap().released,
+        [(key(30, false), 41), (button(false), 42)]
+    );
+    assert_eq!(a.lock().unwrap().submitted.len(), 3);
+    assert_eq!(a.lock().unwrap().finished, 3);
+    assert!(b.lock().unwrap().released.is_empty() && b.lock().unwrap().submitted.is_empty());
+    assert_eq!(settle(&mut m, 5, key(32, true)), Outcome::Applied);
+}

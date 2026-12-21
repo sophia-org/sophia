@@ -1,9 +1,10 @@
-# Disposable desktop input and frames
+# Disposable desktop input, frames and application launch
 
 **Private Session fixture for [t364](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).**
 Only the [desktop approval](sophia-operator-security.md#desktop-approval)
-can issue these streams. No login, shell, application or other operator
-role can request either file through its own tree. Keep both off on
+can issue input or frame streams. Launch requires its own approval.
+No login, shell, application or other operator
+role can request these files through its own tree. Keep all three off on
 personal desktops. A client can save every pixel it receives. Input to
 an unrestricted application can confer account authority.
 
@@ -12,7 +13,7 @@ an unrestricted application can confer account authority.
 The owner assigns a connected [9P2000.L](sophia-9p-profile.md) stream
 per right. Each root lists exactly one file. Attach once with empty names
 and no afid. Open the root with flags 0. Open the file once. A second
-attach or file open is busy. Neither stream can walk the other's file.
+attach or file open is busy. No stream can walk another stream's file.
 Use an 8192-byte msize. All integers below are little-endian.
 
 The owner checks the common operator lease through each nonblocking
@@ -22,6 +23,23 @@ either peer, renegotiation after attach or clunk of an opened file.
 Drop pending input and drain reserved releases to the original target.
 Only a new proof and approval can restore access. Peers must discard
 incomplete replies on disconnection. Never replay a write.
+
+## One application launch
+
+The [launch trial](sophia-operator-security.md#launching-one-disposable-application)
+has its own signed scope. Its only file is `launch-v1`. It has no
+input, frame, command or inspection connection. Open with flags 2.
+Use offset zero. Write exactly one little-endian u64 with value 1.
+The file accepts no path, arguments, environment, recipe or name.
+Malformed requests get `EINVAL`. Every subsequent well-formed write
+gets `EBUSY`, even after reading the outcome. Never retry a lost reply.
+
+Read with count 16. Expect an empty read before submission or after
+consuming the outcome. The read waits during preparation. The one result
+is a u64 sequence of 1, a u32 status and a zero u32. Status 1 means
+Started, 2 Failed and 3 Denied. Started means the supervised process
+reported startup. A client needs separate evidence of a mapped window.
+Loss of the lease before the result can leave the outcome unknown.
 
 ## Input
 
@@ -45,8 +63,13 @@ valid request gets `EAGAIN` until the result is consumed. Read 16 bytes
 at offset zero for the [driver result](sophia-driver-files.md#result).
 A read waits for a pending decision and returns empty when idle.
 Requests have two seconds to reach a decision. A full write alone
-proves submission. Applied means the isolated application mailbox
-accepted the event. Verify the application's effect independently.
+proves submission. Applied means the destination queue accepted the
+event. The harness uses an application mailbox. The installed X11 trial
+requires delivery to the connection bound to that surface. It rechecks
+the projection and target while an ingress reply is pending. A wheel
+step requires both button masks and capacity for both events. Revocation
+discards uncommitted tickets and retries any held releases on the original
+connection. Verify the application's effect independently.
 
 The owner supplies up to eight distinct completed output projections.
 Key delivery requires one focused confined application. For pointer input
@@ -90,7 +113,8 @@ The [C](../tools/probes/desktop_peer.c) and
 [Rust](../crates/sophia-session/examples/desktop_peer.rs) probes use the
 generic SDKs. The [Session harness](../crates/sophia-session/tests/support/desktop_control.rs)
 supplies the projections and uses the CPU renderer for the two test
-images. The separate [installed test](sophia-operator-security.md#reading-a-disposable-desktop-frame)
-grants only frame reads for one isolated software output. It never
-offers a frame until a fresh composition after approval. Neither probe
-is a production client.
+images. The [installed reader](sophia-operator-security.md#reading-a-disposable-desktop-frame)
+receives only frames. The [combined test](sophia-operator-security.md#acting-on-a-disposable-desktop)
+also drives the X11 application. Both use one isolated software output
+and require a fresh composition after approval. Neither probe is a
+production client.

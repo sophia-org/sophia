@@ -6,15 +6,22 @@ impl LiveWmSession {
     /// Requests already sent to the policy peer and not yet settled.
     ///
     /// Distinct from `pending_request_count`, which also counts causes still
-    /// queued locally. At a runtime deadline only this matters: a queued cause
-    /// was promised to nobody and can be dropped when the session stops, while
-    /// an issued request is owed an answer. Counting the queue there never
-    /// converges anyway, because a moving pointer keeps raising fresh causes
-    /// for as long as the drain waits.
+    /// queued locally. Only issued requests are owed an answer.
     fn in_flight_request_count(&self) -> usize {
         self.public
             .as_ref()
             .map_or(0, |public| usize::from(public.in_flight_request.is_some()))
+    }
+
+    // A second withdrawal can stale the first response. Drain the coalesced
+    // relayout across that retry without waiting for a moving pointer.
+    fn draining_request_count(&self) -> usize {
+        self.in_flight_request_count() + usize::from(self.public.as_ref().is_some_and(|public| {
+            public.queue.iter().any(|request| {
+                matches!(request.source, LiveWmProposalSource::Relayout)
+                    && matches!(request.cause, sophia_protocol::PolicyRequestCause::SceneChanged)
+            })
+        }))
     }
 
     fn pending_request_count(&self) -> usize {

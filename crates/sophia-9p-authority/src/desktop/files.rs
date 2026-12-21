@@ -25,6 +25,7 @@ impl Files {
         match role {
             Role::Input => &mut self.input,
             Role::Frames => &mut self.frames,
+            Role::Launch => &mut self.launch,
         }
     }
 
@@ -33,6 +34,8 @@ impl Files {
             Ok(Role::Input)
         } else if self.frames.connection == Some(connection) {
             Ok(Role::Frames)
+        } else if self.launch.connection == Some(connection) {
+            Ok(Role::Launch)
         } else {
             Err(Errno::EACCES)
         }
@@ -127,11 +130,14 @@ impl Export for Files {
             } else {
                 NodeKind::Directory
             },
-            qid_path: (self.lease << 2) | ((node.role as u64) << 1) | u64::from(node.file),
+            // A launch service has no other file, so it reuses the input paths.
+            qid_path: (self.lease << 2)
+                | (u64::from(node.role == Role::Frames) << 1)
+                | u64::from(node.file),
             qid_version: 0,
             permissions: match (node.file, node.role) {
                 (false, _) => 0o500,
-                (true, Role::Input) => 0o600,
+                (true, Role::Input | Role::Launch) => 0o600,
                 (true, Role::Frames) => 0o400,
             },
             size: 0,
@@ -139,7 +145,7 @@ impl Export for Files {
     }
 
     fn open(&mut self, node: &Node, flags: OpenFlags) -> Result<(), Errno> {
-        let wanted = if node.file && node.role == Role::Input {
+        let wanted = if node.file && node.role != Role::Frames {
             2
         } else {
             0
@@ -163,8 +169,9 @@ impl Export for Files {
         match (node.file, node.role) {
             (false, _) => Err(Errno::EISDIR),
             (true, Role::Frames) => self.pixels(offset, count),
-            (true, Role::Input) if offset != 0 || count != RESULT => Err(Errno::EINVAL),
+            (true, _) if offset != 0 || count != RESULT => Err(Errno::EINVAL),
             (true, Role::Input) => Ok(self.result()),
+            (true, Role::Launch) => Ok(self.started()),
         }
     }
 
@@ -176,6 +183,15 @@ impl Export for Files {
             (true, Role::Input) => {
                 self.submit(data)?;
                 Ok(EVENT as u32)
+            }
+            // The only request is the number one. It carries no path or argument.
+            (true, Role::Launch) if offset != 0 || data != 1u64.to_le_bytes().as_slice() => {
+                Err(Errno::EINVAL)
+            }
+            (true, Role::Launch) if self.start != Start::Idle => Err(EBUSY),
+            (true, Role::Launch) => {
+                self.start = Start::Queued;
+                Ok(8)
             }
         }
     }

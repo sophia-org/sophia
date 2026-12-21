@@ -266,6 +266,7 @@ fn restart_child() {
         DesktopAccess::Input,
         DesktopAccess::Frames,
         DesktopAccess::InputAndFrames,
+        DesktopAccess::LaunchWitness,
     ] {
         let policies = directory(&format!("desktop-policies-{access:?}"));
         let receipts = directory(&format!("desktop-receipts-{access:?}"));

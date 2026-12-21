@@ -335,6 +335,71 @@ fn reference(
 }
 
 impl ApplicationLaunchTurn<'_> {
+    /// Re-resolve on every preparation turn. The only signed trial target
+    /// has its own X group and no issuer, portal or developer privileges.
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn advance_launch_witness(
+        &mut self,
+        config: &PersistentXtermSessionConfig,
+        child: &mut Option<ManagedSessionChild>,
+    ) -> io::Result<()> {
+        use crate::diagnostics::application::LaunchSource;
+        const ID: &str = "registered:launchproof";
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let app = config
+            .applications
+            .applications
+            .get("launchproof")
+            .ok_or_else(denied)?;
+        let prepared = self.applications.prepared.as_mut().ok_or_else(denied)?;
+        if !config.normal_session
+            || app.id != "launchproof"
+            || app.executable != Path::new("/launch-proof")
+            || !app.arguments.is_empty()
+            || prepared.policy != config.core_config_state.active().session.namespace_policy
+            || prepared.policy.grants.issuers.contains_key(ID)
+        {
+            return Err(denied());
+        }
+        let command = ApplicationLaunchCommand {
+            executable: app.executable.clone(),
+            arguments: vec![],
+            working_directory: None,
+            namespace_recipe: None,
+        };
+        let recipe = prepared
+            .recipes
+            .application(ID, &command)
+            .map_err(|_| denied())?
+            .ok_or_else(denied)?;
+        let policy = recipe.policy();
+        if policy.name != "proof"
+            || policy.profile != (NamespaceRecipeProfile::ConfinedX { group: 2 })
+            || policy.source.is_some()
+            || policy.developer_launch
+            || !policy.request.is_empty()
+            || !policy.publish.is_empty()
+            || !policy.capture_outputs.is_empty()
+        {
+            return Err(denied());
+        }
+        if child.is_none() {
+            let process = prepared.start(
+                Some(ID),
+                recipe,
+                &command,
+                self.authentication,
+                self.wake.clone(),
+                LaunchContext {
+                    source: LaunchSource::Operator,
+                    transaction: None,
+                },
+            )?;
+            *child = Some(ManagedSessionChild::new(Some(app.id.clone()), process));
+        }
+        Ok(())
+    }
+
     pub(super) fn spawn_developer(
         &mut self,
         config: &PersistentXtermSessionConfig,

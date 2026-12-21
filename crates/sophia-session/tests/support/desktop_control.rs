@@ -1,5 +1,5 @@
 use super::*;
-use op::DesktopAccess::{self, Frames, Input, InputAndFrames};
+use op::DesktopAccess::{self, Frames, Input, InputAndFrames, LaunchWitness};
 use sophia_protocol::OutputId;
 use sophia_renderer_live::{
     LiveCpuComposedFrame, LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame,
@@ -7,14 +7,7 @@ use sophia_renderer_live::{
 use std::io::{BufRead, BufReader};
 use std::sync::{Arc, mpsc};
 
-fn open(
-    access: DesktopAccess,
-) -> (
-    Approval,
-    op::Indicator,
-    op::DesktopControl,
-    op::DesktopStreams,
-) {
+fn grant(access: DesktopAccess) -> (Approval, op::Indicator, op::DesktopGrant) {
     let mut owner = Approval::with_policy(None, Some(access));
     let s = owner.signer.prove(
         &mut owner.seat,
@@ -23,7 +16,7 @@ fn open(
         &owner.catalog,
     );
     let hash = s.binding().unwrap();
-    for other in [Input, Frames, InputAndFrames] {
+    for other in [Input, Frames, InputAndFrames, LaunchWitness] {
         let mut changed = s.clone();
         changed.policy.desktop_access = Some(other);
         assert_eq!(hash == changed.binding().unwrap(), access == other);
@@ -43,12 +36,74 @@ fn open(
         panic!("not granted")
     };
     assert!(streams.commands.is_none() && streams.inspection.is_none() && streams.input.is_none());
-    let (ctrl, peers) = streams.desktop.unwrap().open(1, SEAT, DEVICE).unwrap();
+    (owner, *indicator, streams.desktop.unwrap())
+}
+
+fn open(
+    access: DesktopAccess,
+) -> (
+    Approval,
+    op::Indicator,
+    op::DesktopControl,
+    op::DesktopStreams,
+) {
+    let (owner, indicator, desktop) = grant(access);
+    let (ctrl, peers) = desktop.open(1, SEAT, DEVICE).unwrap();
     assert_eq!(
         (peers.input.is_some(), peers.frames.is_some()),
         (access.input(), access.frames())
     );
-    (owner, *indicator, ctrl, peers)
+    (owner, indicator, ctrl, peers)
+}
+
+#[test]
+fn launch_is_separate() {
+    let (_owner, _indicator, desktop) = grant(LaunchWitness);
+    assert!(desktop.open(1, SEAT, DEVICE).is_err());
+    #[cfg(feature = "operator-trial")]
+    {
+        let (_owner, _indicator, desktop) = grant(InputAndFrames);
+        assert!(desktop.open_launch().is_err());
+    }
+}
+
+#[cfg(feature = "operator-trial")]
+#[test]
+#[ignore = "requires SOPHIA_DESKTOP_C and SOPHIA_DESKTOP_RUST"]
+fn independent_desktop_peers_stop_during_launch() {
+    for key in ["SOPHIA_DESKTOP_C", "SOPHIA_DESKTOP_RUST"] {
+        let (mut owner, _indicator, desktop) = grant(LaunchWitness);
+        let (mut control, stream) = desktop.open_launch().unwrap();
+        let peer = Command::new(std::env::var_os(key).unwrap())
+            .env_clear()
+            .arg("launch")
+            .stdin(Stdio::from(OwnedFd::from(stream)))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut claimed = false;
+        while !claimed {
+            assert!(Instant::now() < deadline);
+            control
+                .turn(|| {
+                    claimed = true;
+                    None
+                })
+                .unwrap();
+            std::thread::yield_now();
+        }
+        owner.seat.interrupt();
+        assert!(
+            control
+                .turn(|| panic!("revoked preparation polled"))
+                .is_err()
+        );
+        drop(control);
+        let output = peer.wait_with_output().unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+    }
 }
 
 fn frame(second: bool) -> LiveCpuComposedFrame {
