@@ -85,7 +85,7 @@ mod service;
 mod session_lock;
 pub use session_lock::LiveSessionLockCoverage;
 mod session_notice;
-pub use session_notice::{LiveSessionNotice, PresentedSessionNotice};
+pub use session_notice::{LiveSessionNotice, PresentedSessionNotice, SessionNoticeCoverage};
 mod software_present;
 mod translation;
 pub use compositor_graphics::{

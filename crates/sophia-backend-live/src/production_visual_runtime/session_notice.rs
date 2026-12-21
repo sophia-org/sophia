@@ -29,7 +29,6 @@ pub struct LiveSessionNotice {
 impl LiveSessionNotice {
     /// The bundled mono font advances 0.6 em. Allow extra room for rounding.
     pub fn new(lines: Vec<String>) -> Option<Self> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         if !(1..=24).contains(&lines.len())
             || lines.iter().any(|s| {
                 s.is_empty()
@@ -39,11 +38,8 @@ impl LiveSessionNotice {
         {
             return None;
         }
-        let generation = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            .ok()?;
         Some(Self {
-            generation,
+            generation: 0,
             lines: lines.into(),
         })
     }
@@ -154,7 +150,25 @@ pub(super) struct Installed {
     pub(super) notice: LiveSessionNotice,
     owner: crate::NativeFrameOwner,
     targets: Vec<HeadRenderTarget>,
+    coverage: Option<Arc<()>>,
     watch: Option<UnixStream>,
+}
+
+/// Identifies one uninterrupted installation while an owner decision is pending.
+/// Reinstalling even the same notice cannot restore the original coverage.
+#[must_use]
+pub struct SessionNoticeCoverage(std::sync::Weak<()>);
+
+impl SessionNoticeCoverage {
+    pub fn lost(&self) -> bool {
+        self.0.strong_count() == 0
+    }
+}
+
+impl Installed {
+    fn monitored(&self) -> bool {
+        self.coverage.is_some() || self.watch.is_some()
+    }
 }
 
 /// Borrowing both owners prevents carrying a receipt across a frame transition.
@@ -162,7 +176,19 @@ pub struct PresentedSessionNotice<'a>(&'a mut Installed);
 
 impl PresentedSessionNotice<'_> {
     pub fn confirms(&self, expected: &LiveSessionNotice) -> bool {
-        self.0.notice.generation == expected.generation
+        // Only a clone of the owner's request shares this allocation.
+        Arc::ptr_eq(&self.0.notice.lines, &expected.lines)
+    }
+
+    pub fn track(self) -> SessionNoticeCoverage {
+        SessionNoticeCoverage(Arc::downgrade(self.0.coverage.get_or_insert_default()))
+    }
+
+    pub fn continues(&self, coverage: &SessionNoticeCoverage) -> bool {
+        self.0
+            .coverage
+            .as_ref()
+            .is_some_and(|current| std::sync::Weak::ptr_eq(&coverage.0, &Arc::downgrade(current)))
     }
 
     pub fn watch(self) -> std::io::Result<UnixStream> {
@@ -192,7 +218,7 @@ impl LiveProductionVisualRuntime {
         native: &mut T,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.session_notice = None;
-        if let Some(notice) = notice {
+        if let Some(mut notice) = notice {
             if self.session_lock.is_some()
                 || self.native_suspended
                 || !native.frame_service_available()
@@ -218,10 +244,17 @@ impl LiveProductionVisualRuntime {
             if targets.is_empty() {
                 return Err("session notice requires an output".into());
             }
+            // Even a reinstall of the same request needs new frames. A
+            // previous scanout may still be visible while repaint queues.
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            notice.generation = NEXT
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .map_err(|_| "session notice generation exhausted")?;
             self.session_notice = Some(Installed {
                 notice,
                 owner: native.frame_owner(),
                 targets,
+                coverage: None,
                 watch: None,
             });
         }
@@ -244,7 +277,7 @@ impl LiveProductionVisualRuntime {
         native: &'a T,
     ) -> Option<PresentedSessionNotice<'a>> {
         if !self.notice_covered(native) {
-            if self.session_notice.as_ref()?.watch.is_some() {
+            if self.session_notice.as_ref()?.monitored() {
                 self.session_notice = None;
             }
             return None;
@@ -256,7 +289,7 @@ impl LiveProductionVisualRuntime {
         if self
             .session_notice
             .as_ref()
-            .is_some_and(|i| i.watch.is_some())
+            .is_some_and(Installed::monitored)
             && !self.notice_covered(native)
         {
             self.session_notice = None;

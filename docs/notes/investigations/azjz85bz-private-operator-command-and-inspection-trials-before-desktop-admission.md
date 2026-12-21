@@ -17,6 +17,8 @@ excludes vendor identities. The [security protocol](../../sophia-operator-securi
 defines the signed statement, channel checks and private control records.
 No installed Session issues grants. Keep the task open.
 
+The [approval checks](#approval-continuity-on-crunch-2026-12-20)
+now bind one presentation and pin the approved enrollment source.
 The [window driver](#private-window-driver-on-crunch-2026-12-20) has a
 separate private file service and both SDK clients. Read its limits
 before treating a mailbox delivery as evidence about a desktop.
@@ -53,6 +55,38 @@ must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Approval continuity on crunch, 2026-12-20
+
+These changes extend `707f808a7`. Local evidence is under
+`~/.local/state/t331/t364-display-euQA8u8L/`. See `continuity.sha256`.
+
+The first new mirror test tried to present a notice after locking the
+fixture. Moving lock to the end corrected the setup (`visibility.log`).
+The [Session check](../../../crates/sophia-session/tests/support/operator_presentation.rs)
+then exposed an old frame satisfying a reinstall of the same request
+before all heads repainted (`visibility2.log`). Each installation now
+gets a fresh compositor generation. An owner decision also needs the
+original installation to have stayed visible since the first receipt.
+The check covers a second display, a missing initial receipt and
+replacement before approval or before indicator acknowledgment.
+
+`visibility3.log` covers two backend tests, thirteen automatic admission
+tests and strict Clippy with devices hidden and only loopback networking.
+Two protected instances of the same sleeper ran concurrently with
+different launch principals. Session refused the sibling launch for
+the enrolled agent, an SSH connection with the local agent's key, a
+second agent claiming the same local launch and a local client claiming
+human status. Retiring the sibling left the approved grant working.
+The checkpoint test refused a different SSH host after restart.
+The test process still supplies the local signatures. No signer isolation
+or human confirmation follows from these tests.
+
+`continuity-interop.log` covers the offline Go vectors and SSH peer,
+both supervised SDK command clients and the separate window driver peers.
+The two and eight command desktop runs each matched the independent X11
+focus sequence and reported clean teardown. The console still acknowledges
+a fixed test request on simulated heads. No installed grant was issued.
 
 ## Private window driver on crunch, 2026-12-20
 

@@ -32,6 +32,38 @@ pub enum Channel {
     },
 }
 
+/// Keep the stable part of the approved channel with the enrollment.
+/// The launch generation or SSH session ID must still be proven afresh.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum EnrollmentSource {
+    Launch {
+        principal: u64,
+        namespace: u64,
+        audience: u64,
+    },
+    Ssh([u8; 32]),
+}
+
+impl Channel {
+    pub(super) fn source(&self) -> EnrollmentSource {
+        match *self {
+            Self::Launch {
+                principal,
+                namespace,
+                audience,
+                ..
+            } => EnrollmentSource::Launch {
+                principal,
+                namespace,
+                audience,
+            },
+            Self::Ssh {
+                host_key_sha256, ..
+            } => EnrollmentSource::Ssh(host_key_sha256),
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq)]
 pub struct Statement {
     pub purpose: Purpose,

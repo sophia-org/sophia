@@ -25,6 +25,11 @@ impl TrialDisplay {
     }
 
     pub(in crate::live_session) fn show(&mut self, seat: &mut AuthenticatedSeat) {
+        self.install(seat);
+        seat.track_notice(self.receipt()).unwrap();
+    }
+
+    fn install(&mut self, seat: &mut AuthenticatedSeat) {
         self.0.queue_notice(Some(seat.pending_notice().unwrap()));
         for out in Self::outputs() {
             self.0.simulate_submit(out.id);
@@ -113,6 +118,67 @@ fn native_review_and_indicator_require_distinct_all_output_retirements() {
     // No seat tick between withdrawal and the next 9P read.
     display.clear();
     assert!(client.commands().is_err());
+}
+
+#[test]
+fn owner_reply_requires_continuous_coverage_of_one_installation() {
+    let (_f, mut seat, lock, catalog) = fixture();
+    let who = Signer::new(42);
+    let mut display = TrialDisplay::new();
+    let mut other = TrialDisplay::new();
+    let statement = who.prove(
+        &mut seat,
+        Request::Enroll(who.policy(catalog.clone())),
+        &lock,
+        &catalog,
+    );
+    let approve = |seat: &mut AuthenticatedSeat, display: &mut TrialDisplay| {
+        seat.settle_visible(
+            display.receipt(),
+            &statement,
+            Decision::ConfirmEnrollment,
+            &lock,
+            &catalog,
+        )
+    };
+    display.install(&mut seat);
+    assert!(approve(&mut seat, &mut display).is_err());
+    seat.track_notice(display.receipt()).unwrap();
+    other.install(&mut seat);
+    assert!(seat.track_notice(other.receipt()).is_err());
+    assert!(approve(&mut seat, &mut other).is_err());
+    display.clear();
+    display.install(&mut seat);
+    assert!(approve(&mut seat, &mut display).is_err());
+    seat.observe(&lock, catalog.generation);
+    assert!(seat.pending_notice().is_err());
+    assert!(
+        seat.begin(who.request(), who.peer(), &lock, &catalog)
+            .is_err()
+    );
+
+    who.enroll(&mut seat, who.policy(catalog.clone()), &lock, &catalog);
+    let admit = who.prove(&mut seat, who.request(), &lock, &catalog);
+    display.show(&mut seat);
+    let indicator = seat
+        .settle_visible(
+            display.receipt(),
+            &admit,
+            Decision::ApproveOnce,
+            &lock,
+            &catalog,
+        )
+        .unwrap()
+        .unwrap();
+    display.show(&mut seat);
+    display.clear();
+    display.install(&mut seat);
+    assert!(
+        seat.presented_visible(display.receipt(), &indicator, None, &lock, &catalog)
+            .is_err()
+    );
+    seat.observe(&lock, catalog.generation);
+    assert!(seat.pending_notice().is_err());
 }
 
 fn pause(device: u64, pressed: bool) -> InputEventPacket {

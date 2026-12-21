@@ -156,6 +156,10 @@ fn restart_child() {
     );
 
     // A signature from before the restart answers no new challenge.
+    assert!(
+        seat.begin(reader.request(), reader.relay_on([7; 32]), &lock, &wide)
+            .is_err()
+    );
     for armor in [&reader_armor, &writer_armor] {
         seat.begin(reader.request(), reader.peer(), &lock, &wide)
             .unwrap();

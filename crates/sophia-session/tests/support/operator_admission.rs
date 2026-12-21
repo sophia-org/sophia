@@ -56,6 +56,10 @@ impl Signer {
     }
 
     pub(super) fn peer(&self) -> Peer {
+        self.relay_on([3; 32])
+    }
+
+    fn relay_on(&self, host: [u8; 32]) -> Peer {
         let serial = self.connection.get() + 1;
         self.connection.set(serial);
         let mut session_id = vec![self.seed; 32];
@@ -67,7 +71,7 @@ impl Signer {
             )
             .unwrap(),
             self.key().public.0,
-            [3; 32],
+            host,
             session_id,
         )
     }
@@ -296,7 +300,11 @@ fn substituted_key_channel_scope_and_reused_signatures_are_refused() {
     let (_f, mut seat, lock, c) = fixture();
     let a = Signer::new(1);
     let b = Signer::new(2);
-    a.enroll(&mut seat, a.policy(c.clone()), &lock, &c);
+    let policy = a.policy(c.clone());
+    a.enroll(&mut seat, policy.clone(), &lock, &c);
+    for request in [a.request(), Request::Enroll(policy)] {
+        assert!(seat.begin(request, a.relay_on([4; 32]), &lock, &c).is_err());
+    }
     let mut old = None;
     for i in 0..5 {
         seat.begin(a.request(), a.peer(), &lock, &c).unwrap();
@@ -390,21 +398,25 @@ fn replacement_retires_old_key_and_expired_credential_cannot_enroll() {
     );
 }
 
-#[test]
-fn protected_registration_ends_access_before_child_exit() {
+fn protected_sleeper(
+    f: &mut Fixture,
+    principal: u64,
+) -> (
+    crate::launch_authentication::Registration,
+    sophia_runtime::ProcessSupervisor,
+    crate::launch_authentication::WorkerAuthority,
+) {
     use crate::launch_authentication::{LaunchPolicy, Phase};
     use sophia_runtime::{
         ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
         SupervisedProcessKind,
     };
-    let (mut f, mut seat, lock, c) = fixture();
-    let a = Signer::new(1);
     let role = ProtectionDomainRole::NamespaceClient;
     let r = f
         .coordinator
         .reserve(
             LaunchPolicy {
-                principal: 77,
+                principal,
                 namespace: 2,
                 audience: 2,
                 role,
@@ -438,10 +450,54 @@ fn protected_registration_ends_access_before_child_exit() {
         .coordinator
         .worker_authority(r, &mut child, Instant::now())
         .unwrap();
+    (r, child, worker)
+}
+
+#[test]
+fn protected_registration_ends_access_before_child_exit() {
+    let (mut f, mut seat, lock, c) = fixture();
+    let a = Signer::new(1);
+    let (r, mut child, worker) = protected_sleeper(&mut f, 77);
+    let (other, mut sibling, unrelated) = protected_sleeper(&mut f, 78);
+    let deadline = Instant::now() + Duration::from_secs(8);
     let (_second, other_seat, _, _) = fixture();
     assert!(other_seat.protected_peer(worker.clone()).is_err());
+    let mut human = a.policy(c.clone());
+    human.principal = Principal::HumanDevice(NonZeroU64::MIN);
+    human.consent = AssistantConsent::AskEveryTime;
+    assert!(
+        seat.begin(
+            Request::Enroll(human),
+            seat.protected_peer(worker.clone()).unwrap(),
+            &lock,
+            &c
+        )
+        .is_err()
+    );
     let mut grant = None;
     for request in [Request::Enroll(a.policy(c.clone())), a.request()] {
+        if matches!(request, Request::Admit { .. }) {
+            assert!(seat.begin(a.request(), a.peer(), &lock, &c).is_err());
+            assert!(
+                seat.begin(
+                    a.request(),
+                    seat.protected_peer(unrelated.clone()).unwrap(),
+                    &lock,
+                    &c
+                )
+                .is_err()
+            );
+            let b = Signer::new(2);
+            assert!(
+                seat.begin(
+                    Request::Enroll(b.policy(c.clone())),
+                    seat.protected_peer(worker.clone()).unwrap(),
+                    &lock,
+                    &c
+                )
+                .is_err()
+            );
+        }
         seat.begin(
             request,
             seat.protected_peer(worker.clone()).unwrap(),
@@ -476,6 +532,12 @@ fn protected_registration_ends_access_before_child_exit() {
     }
     let (streams, _display) = grant.unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    f.coordinator.revoke(other, Instant::now()).unwrap();
+    sibling.request_termination().unwrap();
+    while sibling.poll().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(client.commands().unwrap(), c);
     f.coordinator.revoke(r, Instant::now()).unwrap();
     // No Session poll between withdrawal and the retained read.

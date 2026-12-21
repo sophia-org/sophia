@@ -14,8 +14,8 @@ use std::{
     os::unix::fs::{FileExt, MetadataExt},
 };
 
-const MAGIC: &[u8; 8] = b"SOPHOP01";
-const LIMIT: usize = 64 + MAX_ENROLLED * (ADMIN_CATALOG_MAX_BYTES + 96) + MAX_RETIRED * 41;
+const MAGIC: &[u8; 8] = b"SOPHOP02";
+const LIMIT: usize = 64 + MAX_ENROLLED * (ADMIN_CATALOG_MAX_BYTES + 128) + MAX_RETIRED * 41;
 
 fn protected(file: &File) -> io::Result<()> {
     let meta = file.metadata()?;
@@ -199,6 +199,22 @@ impl AuthenticatedSeat {
             let p = &r.policy;
             principal_to(&mut out, p.principal);
             out.extend(p.key);
+            match r.source {
+                EnrollmentSource::Launch {
+                    principal,
+                    namespace,
+                    audience,
+                } => {
+                    out.push(1);
+                    for value in [principal, namespace, audience] {
+                        out.extend(value.to_le_bytes());
+                    }
+                }
+                EnrollmentSource::Ssh(host) => {
+                    out.push(2);
+                    out.extend(host);
+                }
+            }
             out.extend(r.generation.to_le_bytes());
             out.extend(p.expires_unix.to_le_bytes());
             out.push(match p.profile {
@@ -246,6 +262,15 @@ impl AuthenticatedSeat {
         for _ in 0..count {
             let principal = principal_from(&mut bytes)?;
             let key = read(&mut bytes)?;
+            let source = match read(&mut bytes)? {
+                [1] => EnrollmentSource::Launch {
+                    principal: u64::from_le_bytes(read(&mut bytes)?),
+                    namespace: u64::from_le_bytes(read(&mut bytes)?),
+                    audience: u64::from_le_bytes(read(&mut bytes)?),
+                },
+                [2] => EnrollmentSource::Ssh(read(&mut bytes)?),
+                _ => return Err(denied()),
+            };
             let generation = u64::from_le_bytes(read(&mut bytes)?);
             let expires_unix = u64::from_le_bytes(read(&mut bytes)?);
             let profile = match read(&mut bytes)? {
@@ -265,6 +290,7 @@ impl AuthenticatedSeat {
             bytes = rest;
             let commands = decode_admin_catalog(encoded).map_err(|_| denied())?;
             if generation == 0
+                || !self.accepts_source(principal, source)
                 || generation > self.last
                 || key == [0; 32]
                 || self.retired.iter().any(|(k, _)| *k == key)
@@ -299,6 +325,7 @@ impl AuthenticatedSeat {
                 .ok_or_else(denied)?;
             self.records.push(Record {
                 policy,
+                source,
                 generation,
                 expires,
             });

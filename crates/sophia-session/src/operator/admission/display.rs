@@ -5,7 +5,7 @@ use sophia_backend_live::{LiveSessionNotice, PresentedSessionNotice};
 
 impl AuthenticatedSeat {
     /// Install this notice on the trusted compositor. Repeated polls for one
-    /// stage must keep its generation until it is presented or cancelled.
+    /// stage must keep the same request until it is presented or cancelled.
     pub fn pending_notice(&mut self) -> io::Result<LiveSessionNotice> {
         let p = self.pending.as_mut().ok_or_else(denied)?;
         if let Some(notice) = &p.notice {
@@ -39,6 +39,23 @@ impl AuthenticatedSeat {
                     ),
                     format!("Consent  |  {consent}"),
                 ];
+                match s.channel.source() {
+                    EnrollmentSource::Launch {
+                        principal,
+                        namespace,
+                        audience,
+                    } => {
+                        lines.push(format!("Local launch {principal}  |  Namespace {namespace}  |  Audience {audience}"));
+                    }
+                    EnrollmentSource::Ssh(host) => {
+                        use std::fmt::Write;
+                        let mut line = String::from("SSH host SHA256 (hex)  |  ");
+                        for byte in host {
+                            write!(line, "{byte:02x}").expect("format into String");
+                        }
+                        lines.push(line);
+                    }
+                }
                 if s.purpose == Purpose::Admit {
                     lines.push(format!("This invocation  |  Up to {} ms", s.lease_ms));
                 }
@@ -67,13 +84,24 @@ impl AuthenticatedSeat {
         Ok(notice)
     }
 
+    /// Start accepting an owner reply only after every head shows the notice.
+    /// A lost presentation spends this attempt, even if the same text returns.
+    pub fn track_notice(&mut self, shown: PresentedSessionNotice<'_>) -> io::Result<()> {
+        let p = self.pending.as_mut().ok_or_else(denied)?;
+        if p.coverage.is_some() || !shown.confirms(p.notice.as_ref().ok_or_else(denied)?) {
+            return Err(denied());
+        }
+        p.coverage = Some(shown.track());
+        Ok(())
+    }
+
     fn confirm_notice(&self, shown: &PresentedSessionNotice<'_>) -> io::Result<()> {
-        let expected = self
+        let coverage = self
             .pending
             .as_ref()
-            .and_then(|p| p.notice.as_ref())
+            .and_then(|p| p.coverage.as_ref())
             .ok_or_else(denied)?;
-        shown.confirms(expected).then_some(()).ok_or_else(denied)
+        shown.continues(coverage).then_some(()).ok_or_else(denied)
     }
 
     pub fn settle_visible(

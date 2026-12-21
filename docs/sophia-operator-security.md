@@ -182,7 +182,7 @@ retains the verified statement. The owner gets the review with
 [`pending_notice`](../crates/sophia-session/src/operator/admission/display.rs)
 and installs it with `set_session_notice`. The review names the principal by
 type and local number. It shows the key fingerprint, desktop, profile,
-credential, expiry, consent, lease for admission, inspection scope and
+credential, expiry, consent, source, lease for admission, inspection scope and
 each permitted action. Cancel a rejected or unpresentable review.
 
 The [visual runtime](../crates/sophia-backend-live/src/production_visual_runtime/session_notice.rs)
@@ -198,13 +198,18 @@ abbreviate a command or approve a partially visible scope.
 head of every output has retired the expected top layer. A queued
 repaint, an old generation with identical text, a CPU frame retaining
 an older snapshot, a changed target or a missing mirror cannot qualify.
-The review receipt and the trusted owner's decision are separate inputs
-to `settle_visible`. A confirmed enrollment stores policy and returns
+Call `track_notice` with the first complete receipt before requesting
+an owner decision. While a reply is outstanding, loss of coverage ends
+that presentation. A second installation of the same notice cannot
+take its place. Use a fresh receipt from the same installation and
+the trusted owner's decision to call `settle_visible`.
+A confirmed enrollment stores policy and returns
 no grant. An approval returns an `Indicator` tied to this attempt.
 No stream exists at this point.
 
 Request the new notice for this indicator, even for a standing Assistant.
-Only the owner calls `presented_visible` with its separate receipt.
+Again call `track_notice` before requesting acknowledgment. Only the
+owner calls `presented_visible` with a fresh receipt for this indicator.
 Keep the indicator alive until the grant ends. The compositor holds a
 private connection for the lifetime of coverage. Replacement, lock,
 native detach and topology rebind close it. The backend rechecks watched
@@ -352,6 +357,15 @@ at capacity without evicting revocations. Stop and removal remain available.
 
 ### Local launch
 
+The private trial pins each credential to the approved source. The review
+shows the local launch principal, namespace and audience, or the SSH
+host key's SHA-256 digest in hex. These fields already occur in the signed
+statement. Admission and reapproval with the same key require an exact
+match. Changing source requires enrollment with a replacement key and
+explicit confirmation. The launcher must keep the meaning of each local
+identifier stable across restarts. Retire the enrollment before reusing
+an identifier.
+
 Reuse [Factotum launch authentication](factotum-launch-authentication.md)
 for launch, namespace and audience checks. That exchange establishes
 custody of a provisioned channel. Deliver the challenge only on the
@@ -364,7 +378,10 @@ Local launches need no SSH listener. The trial requires a protected
 namespace client on the seat's own Factotum connection. A host process,
 an observation grant or another role fails this check. The command and
 inspection workers check the registration, supervisor custody and peer
-lifetime before operations. The test signer is supplied separately.
+lifetime before operations. Only a confined agent can enroll through
+this path. Two current agents cannot share one launch policy tuple.
+This restriction alone cannot establish signer isolation. The test
+signer is supplied separately.
 
 ### Remote relay
 
@@ -471,7 +488,9 @@ owner loop. Stop and removal end access immediately without disk I/O.
    its children. `open_checkpoint` locks the policy, rechecks the digest,
    validates the records and durably invalidates the file before use.
 4. **Close.** Session retires all attempts and grants. `close_checkpoint`
-   saves the policy, key generations, revocations and attempt counter.
+   saves the policy, approved sources, key generations, revocations and
+   attempt counter. The private `SOPHOP02` format refuses older snapshots
+   that lack a source. Never infer a source from a reconnecting client.
    It syncs the body before marking the checkpoint complete. After clean
    Session exit the launcher calls `commit` with that Session's returned
    digest. It must regain the policy lock, match the saved bytes and

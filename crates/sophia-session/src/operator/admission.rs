@@ -110,6 +110,7 @@ impl Indicator {
 
 struct Record {
     policy: Policy,
+    source: EnrollmentSource,
     generation: u64,
     expires: Instant,
 }
@@ -125,6 +126,7 @@ enum State {
 struct Pending {
     state: State,
     notice: Option<sophia_backend_live::LiveSessionNotice>,
+    coverage: Option<sophia_backend_live::SessionNoticeCoverage>,
     statement: Statement,
     binding: [u8; 32],
     peer: Peer,
@@ -197,6 +199,26 @@ impl AuthenticatedSeat {
         self.records
             .iter()
             .find(|r| r.policy.principal == principal)
+    }
+
+    fn accepts_source(&self, principal: Principal, source: EnrollmentSource) -> bool {
+        match source {
+            EnrollmentSource::Ssh(host) => host != [0; 32],
+            EnrollmentSource::Launch {
+                principal: app,
+                namespace,
+                audience,
+            } => {
+                matches!(principal, Principal::ConfinedAgent(_))
+                    && app != 0
+                    && namespace != 0
+                    && audience != 0
+                    && !self
+                        .records
+                        .iter()
+                        .any(|r| r.policy.principal != principal && r.source == source)
+            }
+        }
     }
 
     fn channel(&mut self, peer: &Peer, key: [u8; 32]) -> io::Result<Channel> {
@@ -313,6 +335,16 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         let channel = self.channel(&peer, policy.key)?;
+        let source = channel.source();
+        // A new source needs explicit enrollment with a replacement key.
+        // The same key cannot carry approval to a different host or launch.
+        if !self.accepts_source(policy.principal, source)
+            || self
+                .record(policy.principal)
+                .is_some_and(|r| r.policy.key == policy.key && r.source != source)
+        {
+            return Err(denied());
+        }
         let statement = Statement {
             purpose,
             seat: self.seat,
@@ -343,6 +375,7 @@ impl AuthenticatedSeat {
         self.pending = Some(Pending {
             state: State::Beginning(ticket),
             notice: None,
+            coverage: None,
             statement,
             binding,
             peer,
@@ -435,6 +468,7 @@ impl AuthenticatedSeat {
             self.clear_record(policy.principal, Some(policy.key));
             self.records.push(Record {
                 policy: p.statement.policy,
+                source: p.statement.channel.source(),
                 generation: approved.credential,
                 expires: p.expires,
             });
@@ -451,6 +485,7 @@ impl AuthenticatedSeat {
         }
         p.state = State::AwaitingIndicator;
         p.notice = None;
+        p.coverage = None;
         self.pending = Some(p);
         Ok(Some(Indicator {
             statement: approved.clone(),
@@ -631,6 +666,7 @@ impl AuthenticatedSeat {
             || lock.holds_input()
             || self.pending.as_ref().is_some_and(|p| {
                 p.statement.lock_epoch != epoch
+                    || p.coverage.as_ref().is_some_and(|c| c.lost())
                     || p.statement.policy.commands.generation != generation
                     || Instant::now() >= p.deadline
                     || !p.peer.live(&self.ingress)
