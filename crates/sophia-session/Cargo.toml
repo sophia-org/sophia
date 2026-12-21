@@ -27,6 +27,8 @@ path = "examples/semantic_peer.rs"
 required-features = ["operator-trial"]
 
 [dependencies]
+ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"], optional = true }
+zeroize = { version = "1.8", default-features = false, features = ["alloc"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 sophia-linux-peer = { path = "../sophia-linux-peer", optional = true }
@@ -54,6 +56,7 @@ x11rb = { version = "0.13.1", features = ["xtest"] }
 zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "std"] }
 sophia-portal-client.workspace = true
 sophia-text-client.workspace = true
@@ -77,6 +80,7 @@ sophia-shell-client = { workspace = true }
 sophia-renderer-native-egl = { path = "../sophia-renderer-native-egl", features = ["gbm-platform"] }
 
 [features]
+assistant-signer = ["native-session", "dep:ssh-key", "dep:zeroize"]
 operator-trial = ["native-session", "sophia-backend-live/test-support"]
 portal-transport = ["observer-transport", "sophia-portal/portal-transport"]
 observer-transport = ["sophia-runtime/observer-transport"]

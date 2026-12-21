@@ -28,7 +28,9 @@ mod presenter;
 mod window;
 pub use binding::*;
 pub(crate) use checkpoint::AssistantSelection;
-pub use checkpoint::{CheckpointCustodian, CheckpointScope, SessionHandoff};
+#[cfg(any(test, feature = "assistant-signer"))]
+pub use checkpoint::{AssistantKey, AssistantSigner};
+pub use checkpoint::{AssistantLink, CheckpointCustodian, CheckpointScope, SessionHandoff};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

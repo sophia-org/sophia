@@ -1,10 +1,13 @@
 //! A real supervised agent on the personal console. The launcher keeps the
 //! enrollment intent and the launch tuple. Session supplies the launch generation,
-//! attempt and lock epoch. The key store, keyboard and display are fixtures.
+//! attempt and lock epoch. The signer has its own private tmpfs directory.
+//! The keyboard and display are fixtures.
 //! There is no personal login here.
 use super::*;
 use crate::live_session::c_sdk_fixture_process::Scratch;
 use sophia_factotum::operator::Purpose;
+#[path = "operator_signer_process.rs"]
+mod isolated;
 
 const AGENT: u8 = 77;
 const EXPIRES: u64 = 4_102_444_800;
@@ -26,6 +29,9 @@ fn launcher_child() {
     use rustix::fs::{Mode, OFlags, open};
     let (policies, receipts) = presenter::roots();
     let scope = checkpoint_scope(Desktop::Personal);
+    let provisioner = isolated::Process::start(true);
+    let public = provisioner.public;
+    provisioner.finish();
     // First sign a valid request outside the selected scope. Only the
     // replacement Session receives a selection that matches the signer.
     let mut confirmed = None;
@@ -36,7 +42,9 @@ fn launcher_child() {
             scope.resume(&policies, &receipts)
         }
         .unwrap();
-        let mut selection = selection::selection(&Signer::new(AGENT));
+        let mut signer = isolated::Process::start(false);
+        assert!(signer.public == public);
+        let mut selection = selection::selection(public);
         if mismatch {
             selection["commands"] = serde_json::json!(["focus previous"]);
         }
@@ -48,17 +56,21 @@ fn launcher_child() {
                 .is_err()
         );
         let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+        signer.attach(&mut custodian);
         let (mut presenter, session) = custodian.assistant_presenter().unwrap();
         assert!(custodian.assistant_presenter().is_err());
         let worker = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(15);
             let start = presenter.startup(deadline).unwrap();
             assert_eq!(start.last_attempt, u64::from(!mismatch));
+            signer.authorize(start, 0, !mismatch);
             let review = presenter.review(deadline).unwrap().unwrap();
-            assert!(review.request() == (Purpose::Enroll, Signer::new(AGENT).principal()));
+            let principal = Principal::ConfinedAgent(NonZeroU64::new(u64::from(AGENT)).unwrap());
+            assert!(review.request() == (Purpose::Enroll, principal));
             let result = review.enroll_assistant().unwrap();
             if mismatch {
                 assert!(result.is_none());
+                signer.finish();
                 return (presenter, None);
             }
             let enrollment = result.unwrap();
@@ -75,6 +87,7 @@ fn launcher_child() {
                 ..enrollment
             };
             review.confirm(&expected, Decision::ApproveOnce).unwrap();
+            signer.finish();
             (presenter, Some(expected))
         });
         let module = module_path!().split_once("::").unwrap().1;
@@ -120,6 +133,9 @@ fn launcher_child() {
     // policy it restored from its own committed checkpoint. A fresh signer
     // must prove the same key and the owner must approve again.
     let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+    let mut signer = isolated::Process::start(false);
+    assert!(signer.public == restored.0.key);
+    signer.attach(&mut custodian);
     let (mut presenter, session) = custodian.assistant_presenter().unwrap();
     let (policy, credential) = restored.clone();
     let earlier = expected.seat;
@@ -128,6 +144,7 @@ fn launcher_child() {
         let start = presenter.startup(deadline).unwrap();
         assert_eq!(start.last_attempt, ENROLLED + 1);
         assert!(start.seat != earlier);
+        signer.authorize(start, credential, true);
         let review = presenter.review(deadline).unwrap().unwrap();
         assert!(review.request() == (Purpose::Admit, policy.principal));
         assert!(review.asks_each_time());
@@ -150,6 +167,7 @@ fn launcher_child() {
             lease_ms: 10_000,
         };
         review.confirm(&expected, Decision::ApproveOnce).unwrap();
+        signer.finish();
         // Keep the endpoint alive until Session has retired its grant.
         presenter
     });
@@ -182,7 +200,15 @@ fn restored_child() {
 }
 
 fn run(restored: bool) {
-    let handoff = presenter::handoff();
+    let mut handoff = presenter::handoff();
+    let agent = NonZeroU64::new(u64::from(AGENT)).unwrap();
+    assert!(
+        handoff
+            .take_assistant(NonZeroU64::new(78).unwrap())
+            .is_none()
+    );
+    let mut signer = handoff.take_assistant(agent).unwrap();
+    assert!(handoff.take_assistant(agent).is_none());
     assert_eq!(rustix::fs::statfs("/tmp").unwrap().f_type, 0x0102_1994);
     let mismatch = !handoff.resumed();
     assert!(!(restored && mismatch));
@@ -192,11 +218,12 @@ fn run(restored: bool) {
     let mut seat = handoff.open(Desktop::Personal, &f.coordinator).unwrap();
     owner::review::pin_handoff(&mut seat);
     assert!(!seat.needs_notice() && !seat.stop_current());
-    // Stands in for provisioning the key the launcher already knows.
+    assert!(!std::path::Path::new("/tmp/assistant").exists());
+    let public = signer.public_key();
     let keys = Scratch::new();
-    let mut store = [[AGENT; 32].as_slice(), &EXPIRES.to_le_bytes()].concat();
+    let mut store = [public.as_slice(), &EXPIRES.to_le_bytes()].concat();
     if restored {
-        // Stands in for the signer's own record of its enrollment.
+        // Stands in for the requesting agent's own record of its enrollment.
         store.extend(ENROLLED.to_le_bytes());
     }
     std::fs::write(keys.0.join("fixture"), store).unwrap();
@@ -211,7 +238,14 @@ fn run(restored: bool) {
     let mut display = TrialDisplay::new();
     if !restored {
         let request = Request::Enroll(agent.policy.clone());
-        let enrollment = drive(&mut seat, &mut agent, &mut display, &lock, request);
+        let enrollment = drive(
+            &mut seat,
+            &mut agent,
+            &mut signer,
+            &mut display,
+            &lock,
+            request,
+        );
         if mismatch {
             assert!(enrollment.is_err());
             assert!(!seat.needs_notice());
@@ -222,9 +256,15 @@ fn run(restored: bool) {
     if !mismatch {
         // The restored Session admits from its checkpoint with no enrollment.
         let request = agent.request();
-        let OwnerEvent::Granted(_indicator, streams) =
-            drive(&mut seat, &mut agent, &mut display, &lock, request).unwrap()
-        else {
+        let OwnerEvent::Granted(_indicator, streams) = drive(
+            &mut seat,
+            &mut agent,
+            &mut signer,
+            &mut display,
+            &lock,
+            request,
+        )
+        .unwrap() else {
             panic!("expected a fresh grant")
         };
         assert!(
@@ -234,7 +274,7 @@ fn run(restored: bool) {
         agent.handoff(streams.commands.unwrap());
         assert!(seat.stop_current());
     }
-    // The signer checks stream loss before launch revocation.
+    // The agent checks stream loss before launch revocation.
     let registration = agent.registration;
     agent.finish();
     f.coordinator.revoke(registration, Instant::now()).unwrap();
@@ -244,6 +284,7 @@ fn run(restored: bool) {
 fn drive(
     seat: &mut AuthenticatedSeat,
     agent: &mut Agent,
+    signer: &mut AssistantLink,
     display: &mut TrialDisplay,
     lock: &SessionLockState,
     request: Request,
@@ -267,7 +308,7 @@ fn drive(
             assert!(
                 matches!(ch.statement.channel, Channel::Launch { launch: n, .. } if n == launch)
             );
-            let armor = Agent::exchange(wire, launch, &ch);
+            let armor = isolated::exchange(signer, wire, launch, &ch);
             reply.send((ch.statement.attempt, armor)).unwrap();
         });
         let until = Instant::now() + Duration::from_secs(5);

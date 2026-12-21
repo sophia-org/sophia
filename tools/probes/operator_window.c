@@ -20,6 +20,21 @@ static void fail(const char *reason) {
     failed = 1;
 }
 
+/* An application driven over 9P holds no XTEST admission. Session tells such
+ * a client the extension is absent, by name and in the list. */
+static int xtest_absent(Display *d) {
+    int opcode, event, error, count = 0, listed = 0;
+    if (XQueryExtension(d, "XTEST", &opcode, &event, &error))
+        return 0;
+    char **names = XListExtensions(d, &count);
+    if (!names)
+        return 0;
+    for (int i = 0; i < count; i++)
+        listed |= !strcmp(names[i], "XTEST");
+    XFreeExtensionList(names);
+    return count > 0 && !listed;
+}
+
 static Window open_window(Display *d, const char *name) {
     Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 240, 120, 0, 0, 0xffffff);
     XWMHints hints = {.flags = InputHint, .input = True};
@@ -188,6 +203,14 @@ int main(int argc, char **argv) {
                                                  "drag_motion",  "button_release", "extra_event"};
             fail(reason[phase]);
             continue;
+        }
+        /* Check the application's own connection after its first key press. */
+        if (step == 0) {
+            if (!xtest_absent(d)) {
+                fail("xtest_discovery");
+                return 1;
+            }
+            fprintf(stderr, "\noperator_xtest status=absent\n");
         }
         if (editing)
             edit(&e, text);

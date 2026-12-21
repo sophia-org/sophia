@@ -267,12 +267,7 @@ impl OwnerReview<'_> {
         let lifetime = remaining(p.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
         let deadline = self.deadline.min(Instant::now() + lifetime);
         let startup = self.presenter.startup.ok_or_else(denied)?;
-        if expected.desktop != Desktop::Personal
-            || !p.eligible(Desktop::Personal)
-            || p.key == [0; 32]
-            || !expected.channel.source().supports(p.principal)
-            || matches!(expected.channel, Channel::Launch { launch: 0, .. })
-            || expected.credential == 0
+        if !expected.valid_personal_request()
             || startup.seat != expected.seat
             || startup.session != expected.session
             || self.question.bytes != owner::frame(expected, false, self.question.receipt)?
@@ -280,25 +275,12 @@ impl OwnerReview<'_> {
             return Err(denied());
         }
         let answer = match (expected.purpose, decision) {
-            (Purpose::Enroll, Decision::ConfirmEnrollment)
-                if expected.lease_ms == 0 && expected.credential == expected.attempt =>
+            (Purpose::Enroll, Decision::ConfirmEnrollment) => b'E',
+            (Purpose::Admit, Decision::ApproveOnce) => b'A',
+            (Purpose::Admit, Decision::InvokeStandingAssistant)
+                if p.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
             {
-                b'E'
-            }
-            (Purpose::Admit, choice)
-                if expected.credential < expected.attempt
-                    && expected.lease_ms != 0
-                    && Duration::from_millis(expected.lease_ms) <= MAX_LEASE =>
-            {
-                match choice {
-                    Decision::ApproveOnce => b'A',
-                    Decision::InvokeStandingAssistant
-                        if p.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
-                    {
-                        b'S'
-                    }
-                    _ => return Err(denied()),
-                }
+                b'S'
             }
             _ => return Err(denied()),
         };
@@ -317,7 +299,11 @@ impl OwnerReview<'_> {
     }
 }
 
-fn read_before(channel: &mut UnixStream, bytes: &mut [u8], deadline: Instant) -> io::Result<usize> {
+pub(super) fn read_before(
+    channel: &mut UnixStream,
+    bytes: &mut [u8],
+    deadline: Instant,
+) -> io::Result<usize> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() || bytes.is_empty() {
         return Err(denied());

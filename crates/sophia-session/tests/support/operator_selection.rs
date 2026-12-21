@@ -23,18 +23,16 @@ fn mine() -> CheckpointScope {
     selection_scope(1, 1, Desktop::Personal)
 }
 
-fn public_key(signer: &Signer) -> String {
-    PrivateKey::new(KeypairData::Ed25519(signer.key()), "")
-        .unwrap()
-        .public_key()
+fn public_key(public: [u8; 32]) -> String {
+    ssh_key::PublicKey::from(ssh_key::public::Ed25519PublicKey(public))
         .to_openssh()
         .unwrap()
 }
 
-pub(super) fn selection(signer: &Signer) -> Value {
+pub(super) fn selection(public: [u8; 32]) -> Value {
     json!({
         "version": 1, "owner": 1, "authority": 1, "agent": 77,
-        "key": public_key(signer), "expires_unix": 4_102_444_800u64,
+        "key": public_key(public), "expires_unix": 4_102_444_800u64,
         "principal": 77, "namespace": 2, "audience": 2,
         "commands": ["focus next"],
     })
@@ -79,7 +77,7 @@ fn selection_child() {
         std::path::Path::new("/tmp")
     );
     let signer = Signer::new(77);
-    let good = selection(&signer);
+    let good = selection(signer.key().public.0);
     let exact = serde_json::to_vec(&good).unwrap();
     let with = |key: &str, value: Value| {
         let mut changed = good.clone();
@@ -171,7 +169,7 @@ fn selection_child() {
 
     // Strict contents. Each case changes one thing in the accepted bytes.
     let text = String::from_utf8(exact.clone()).unwrap();
-    let key = public_key(&signer);
+    let key = public_key(signer.key().public.0);
     let (algorithm, encoded) = key.split_once(' ').unwrap();
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("empty", Vec::new()),
@@ -282,7 +280,7 @@ fn selection_child() {
     let (policies, receipts) = presenter::roots();
     let (mut owner, _file) = mine().create(&policies, &receipts).unwrap();
     owner.select_assistant(stored(&exact)).unwrap();
-    let mut next = selection(&Signer::new(78));
+    let mut next = selection(Signer::new(78).key().public.0);
     next["agent"] = json!(78);
     next["principal"] = json!(78);
     let reserve = |owner: &mut CheckpointCustodian, data: &Value| {

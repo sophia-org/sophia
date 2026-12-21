@@ -18,6 +18,8 @@ mod scope;
 mod selection;
 #[path = "operator_signer.rs"]
 mod signer;
+#[path = "operator_signer_storage.rs"]
+mod signer_storage;
 #[path = "operator_ssh.rs"]
 mod ssh;
 use crate::launch_authentication::LaunchPolicy;
@@ -632,57 +634,9 @@ fn protected_checkpoint_across_session_replacement() {
     );
 }
 
-fn send_handoff(
-    fds: &[std::os::fd::BorrowedFd<'_>],
-    tag: u8,
-    len: usize,
-    end: bool,
-    digest: u8,
-) -> io::Result<SessionHandoff> {
-    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
-    use std::{io::IoSlice, os::unix::net::UnixStream};
-    let (parent, child) = UnixStream::pair().unwrap();
-    let mut header = [digest; 34];
-    header[0] = tag;
-    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
-    let mut control = SendAncillaryBuffer::new(&mut storage);
-    assert!(control.push(SendAncillaryMessage::ScmRights(fds)));
-    assert_eq!(
-        sendmsg(
-            &parent,
-            &[IoSlice::new(&header[..len])],
-            &mut control,
-            SendFlags::NOSIGNAL
-        )
-        .unwrap(),
-        len
-    );
-    if end {
-        parent.shutdown(std::net::Shutdown::Write).unwrap();
-    }
-    SessionHandoff::receive(child)
-}
-
-#[test]
-fn handoff_requires_exact_header_descriptors_and_end_of_request() {
-    use std::{os::fd::AsFd, os::unix::net::UnixStream};
-    let file = std::fs::File::open("/dev/null").unwrap();
-    let (console, _owner) = UnixStream::pair().unwrap();
-    let fds = [file.as_fd(), console.as_fd(), file.as_fd()];
-    for (tag, len, count, end, digest) in [
-        (0, 32, 2, true, 0),
-        (0, 34, 2, true, 0),
-        (0, 33, 1, true, 0),
-        (0, 33, 2, false, 0),
-        (0, 33, 2, true, 1),
-        (2, 33, 2, true, 0),
-        (2, 33, 3, true, 0),
-        (0, 33, 3, true, 0),
-        (4, 33, 2, true, 0),
-    ] {
-        assert!(send_handoff(&fds[..count], tag, len, end, digest).is_err());
-    }
-}
+#[path = "operator_handoff.rs"]
+mod handoff;
+use handoff::send_handoff;
 
 fn checkpoint_scope(desktop: Desktop) -> CheckpointScope {
     CheckpointScope {
@@ -693,6 +647,10 @@ fn checkpoint_scope(desktop: Desktop) -> CheckpointScope {
 }
 
 fn checkpoint_command(test: &str) -> std::process::Command {
+    checkpoint_command_with_mounts(test, &[])
+}
+
+fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::Command {
     // Only namespace root writes the disposable file. No host privileges,
     // desktop devices, network or writable host path enter the child.
     let mut sandbox = std::process::Command::new("/usr/bin/timeout");
@@ -729,6 +687,7 @@ fn checkpoint_command(test: &str) -> std::process::Command {
             "--chdir",
             "/tmp",
         ])
+        .args(mounts)
         .arg(std::env::current_exe().unwrap())
         .args(["--ignored", test, "--nocapture"]);
     sandbox

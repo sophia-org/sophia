@@ -13,7 +13,7 @@ const WAIT: Duration = Duration::from_secs(2);
 const FIRST: [u8; 16] = [8; 16];
 const SECOND: [u8; 16] = [9; 16];
 
-fn statement(purpose: Purpose) -> Statement {
+pub(super) fn statement(purpose: Purpose) -> Statement {
     let admit = purpose == Purpose::Admit;
     let signer = Signer::new(42);
     Statement {

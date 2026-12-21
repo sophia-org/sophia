@@ -2111,6 +2111,7 @@ dependencies = [
  "tracing-subscriber",
  "x11rb",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

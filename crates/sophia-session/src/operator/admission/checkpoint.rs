@@ -3,10 +3,16 @@
 //! Consume the previous checkpoint durably *before* using any permission.
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
+mod links;
+pub use links::AssistantLink;
 mod selection;
+#[cfg(any(test, feature = "assistant-signer"))]
+mod signer;
 use rustix::fs::{Mode, OFlags, openat};
 pub(crate) use selection::AssistantSelection;
 use sha2::{Digest, Sha256};
+#[cfg(any(test, feature = "assistant-signer"))]
+pub use signer::{AssistantKey, AssistantSigner};
 use sophia_protocol::admin_files::{
     ADMIN_CATALOG_MAX_BYTES, decode_admin_catalog, encode_admin_catalog,
 };
@@ -55,6 +61,7 @@ pub struct CheckpointCustodian {
     expected: Option<[u8; 32]>,
     keyboard: Option<File>,
     selected: Option<Vec<AssistantSelection>>,
+    signers: Vec<AssistantLink>,
 }
 
 fn keyboard_directory(node: &File) -> io::Result<()> {
@@ -64,14 +71,18 @@ fn keyboard_directory(node: &File) -> io::Result<()> {
     Ok(())
 }
 
+fn protected_directory(dir: &File) -> io::Result<std::fs::Metadata> {
+    let m = dir.metadata()?;
+    if !m.is_dir() || m.uid() != 0 || m.mode() & 0o7777 != 0o700 {
+        return Err(denied());
+    }
+    Ok(m)
+}
+
 fn protected_pair(policy: &File, receipts: &File) -> io::Result<()> {
-    let a = policy.metadata()?;
-    let b = receipts.metadata()?;
-    if (a.dev(), a.ino()) == (b.dev(), b.ino())
-        || [&a, &b]
-            .iter()
-            .any(|m| !m.is_dir() || m.uid() != 0 || m.mode() & 0o7777 != 0o700)
-    {
+    let a = protected_directory(policy)?;
+    let b = protected_directory(receipts)?;
+    if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
         return Err(denied());
     }
     Ok(())
@@ -178,6 +189,7 @@ impl CheckpointScope {
                 expected,
                 keyboard: None,
                 selected: Some(Vec::new()),
+                signers: Vec::new(),
             },
             session,
         ))
@@ -226,7 +238,7 @@ impl CheckpointCustodian {
     /// Launch one trusted Session in a prepared sandbox. Neither protected
     /// directory may be visible there. Stdin is reserved for the handoff.
     pub fn run_session(
-        self,
+        mut self,
         policy: File,
         console: &UnixStream,
         mut command: std::process::Command,
@@ -251,6 +263,7 @@ impl CheckpointCustodian {
             header[0] |= 2;
             fds.push(node.as_fd());
         }
+        header[0] |= (self.signers.len() as u8) << 2;
         let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
         let mut control = SendAncillaryBuffer::new(&mut storage);
         if !control.push(SendAncillaryMessage::ScmRights(&fds))
@@ -264,6 +277,9 @@ impl CheckpointCustodian {
             return Err(denied());
         }
         drop(policy);
+        for signer in self.signers.drain(..) {
+            signer.send_to(&parent)?;
+        }
         parent.shutdown(std::net::Shutdown::Write)?;
         command.stdin(OwnedFd::from(child));
         sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
@@ -312,6 +328,7 @@ impl CheckpointCustodian {
 /// Startup only, on the dedicated channel from CheckpointCustodian.
 /// Never accept a handoff over an application or operator connection.
 pub struct SessionHandoff {
+    signers: Vec<AssistantLink>,
     policy: File,
     keyboard: Option<File>,
     expected: Option<[u8; 32]>,
@@ -326,13 +343,15 @@ impl SessionHandoff {
         let mut header = [0; 33];
         let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut header)?;
         let has_keyboard = header[0] & 2 != 0;
+        let count = usize::from(header[0] >> 2);
         if rights.bytes != header.len()
             || rights.count != 2 + usize::from(has_keyboard)
-            || channel.read(&mut [0])? != 0
+            || count > MAX_ENROLLED
+            || (count != 0 && !has_keyboard)
         {
             return Err(denied());
         }
-        let expected = match header[0] & !2 {
+        let expected = match header[0] & 1 {
             0 if header[1..] == [0; 32] => None,
             1 => Some(header[1..].try_into().map_err(|_| denied())?),
             _ => return Err(denied()),
@@ -341,7 +360,12 @@ impl SessionHandoff {
         if let Some(node) = &keyboard {
             keyboard_directory(node)?;
         }
+        let signers = links::receive(&channel, count)?;
+        if channel.read(&mut [0])? != 0 {
+            return Err(denied());
+        }
         Ok(Self {
+            signers,
             keyboard,
             policy: File::from(rights.descriptors[0].take().ok_or_else(denied)?),
             console: UnixStream::from(rights.descriptors[1].take().ok_or_else(denied)?),

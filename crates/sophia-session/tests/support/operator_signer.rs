@@ -68,19 +68,18 @@ fn signing_child() {
     let phase = std::env::var("TEST_PHASE").unwrap();
     // A resumed signer keeps its own record of the enrollment generation.
     let resumed = matches!(phase.as_str(), "resume" | "personal-resume");
-    // The personal launcher provisions the key. This child only signs with it.
     let desktop = fixture_desktop(&phase);
-    let provisioned = desktop == Desktop::Personal;
+    let personal = desktop == Desktop::Personal;
     let store = format!("/run/keys/{id}");
     let sibling = if id == 77 { 78 } else { 77 };
     assert!(!std::path::Path::new(&format!("/run/keys/{sibling}")).exists());
     let path = std::path::Path::new(&store).join("fixture");
-    let mut seed = [0; 32];
+    let mut material = zeroize::Zeroizing::new([0; 32]);
     let mut generation = None;
-    let expires = if resumed || provisioned {
+    let expires = if resumed || personal {
         let mut file = File::open(&path).unwrap();
         let mut word = [0; 8];
-        file.read_exact(&mut seed).unwrap();
+        file.read_exact(&mut *material).unwrap();
         file.read_exact(&mut word).unwrap();
         let expires = u64::from_le_bytes(word);
         if resumed {
@@ -91,7 +90,7 @@ fn signing_child() {
     } else {
         File::open("/dev/urandom")
             .unwrap()
-            .read_exact(&mut seed)
+            .read_exact(&mut *material)
             .unwrap();
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -99,9 +98,19 @@ fn signing_child() {
             .as_secs()
             + 120
     };
-    let pair = Ed25519Keypair::from_seed(&seed);
-    let policy = policy(id, pair.public.0, expires, desktop);
-    let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
+    let (public, signer) = if personal {
+        // The confined requester has only a public key. No signer endpoint.
+        assert!(!std::path::Path::new("/tmp/assistant/identity").exists());
+        assert_eq!(std::fs::read_dir(&store).unwrap().count(), 1);
+        (*material, None)
+    } else {
+        let pair = Ed25519Keypair::from_seed(&material);
+        (
+            pair.public.0,
+            Some(PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap()),
+        )
+    };
+    let policy = policy(id, public, expires, desktop);
     wire.write_all(&policy.key).unwrap();
     wire.write_all(&expires.to_le_bytes()).unwrap();
     let mut original = None;
@@ -126,7 +135,7 @@ fn signing_child() {
         let credential = *generation.get_or_insert(attempt);
         if purpose == Purpose::Admit {
             assert!(attempt > credential);
-        } else if !provisioned {
+        } else if !personal {
             // Only this child's private test mount in the launcher's tmpfs.
             let mut file = File::options()
                 .write(true)
@@ -134,7 +143,7 @@ fn signing_child() {
                 .mode(0o600)
                 .open(&path)
                 .unwrap();
-            file.write_all(&seed).unwrap();
+            file.write_all(&*material).unwrap();
             file.write_all(&expires.to_le_bytes()).unwrap();
             file.write_all(&credential.to_le_bytes()).unwrap();
         }
@@ -160,19 +169,24 @@ fn signing_child() {
                 10_000
             },
         };
-        let data = sophia_factotum::operator::message(purpose, expected.binding().unwrap(), nonce);
-        let proof = SshSig::sign(
-            &signer,
-            sophia_factotum::operator::namespace(purpose),
-            HashAlg::Sha512,
-            &data,
-        )
-        .unwrap()
-        .to_pem(LineEnding::LF)
-        .unwrap();
-        assert!(proof.len() <= MAX_PROOF_BYTES);
-        wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
-        wire.write_all(proof.as_bytes()).unwrap();
+        let binding = expected.binding().unwrap();
+        if let Some(signer) = &signer {
+            let data = sophia_factotum::operator::message(purpose, binding, nonce);
+            let proof = SshSig::sign(
+                signer,
+                sophia_factotum::operator::namespace(purpose),
+                HashAlg::Sha512,
+                &data,
+            )
+            .unwrap()
+            .to_pem(LineEnding::LF)
+            .unwrap();
+            assert!(proof.len() <= MAX_PROOF_BYTES);
+            wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
+            wire.write_all(proof.as_bytes()).unwrap();
+        } else {
+            wire.write_all(&binding).unwrap();
+        }
         if phase == "personal-refused" {
             assert_eq!(read::<1>(&mut wire), [1]);
             return;
@@ -260,7 +274,8 @@ impl Agent {
         )
         .unwrap();
         let ch = challenge(seat, lock, catalog);
-        let armor = Self::exchange(&mut self.wire, self.registration.launch_generation(), &ch);
+        Self::send_challenge(&mut self.wire, self.registration.launch_generation(), &ch);
+        let armor = read_proof(&mut self.wire).unwrap();
         let s = ch.statement;
         seat.submit_proof(s.attempt, &armor).unwrap();
         assert!(
@@ -269,14 +284,13 @@ impl Agent {
         s
     }
 
-    fn exchange(wire: &mut UnixStream, launch: u64, ch: &Challenge) -> Vec<u8> {
+    fn send_challenge(wire: &mut UnixStream, launch: u64, ch: &Challenge) {
         let s = &ch.statement;
         wire.write_all(&s.seat).unwrap();
         wire.write_all(&s.session.to_le_bytes()).unwrap();
         wire.write_all(&launch.to_le_bytes()).unwrap();
         wire.write_all(&s.attempt.to_le_bytes()).unwrap();
         wire.write_all(&ch.nonce).unwrap();
-        read_proof(wire).unwrap()
     }
 
     fn handoff(&mut self, stream: UnixStream) {

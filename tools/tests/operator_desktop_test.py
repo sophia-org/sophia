@@ -27,6 +27,13 @@ class OwnerDisplay(unittest.TestCase):
         second = "operator_trial checkpoint=committed round=1\n"
         good = health + cleanup + first + health + cleanup + second
         self.assertTrue(clean_rounds(good, 2))
+        absent = "operator_xtest status=absent\n"
+        checked = good.replace(health, absent + health)
+        self.assertTrue(clean_rounds(checked, 2, x11_window=True))
+        self.assertFalse(clean_rounds(checked, 2))
+        for bad in (good, absent * 2 + good, checked.replace(absent, "", 1),
+                    checked.replace("absent", "present", 1), checked + absent):
+            self.assertFalse(clean_rounds(bad, 2, x11_window=True))
         for bad in (good.replace(cleanup, "noise " + cleanup, 1),
                     good.replace(first, second), good.replace("removed", "removed?", 1),
                     health + first + health + cleanup * 2 + second):

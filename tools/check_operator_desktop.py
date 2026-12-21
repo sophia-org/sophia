@@ -155,16 +155,18 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         return policy, receipts
 
 
-def clean_rounds(log, rounds):
-    """Each checkpoint needs its own whole health and cleanup records."""
+def clean_rounds(log, rounds, x11_window=False):
+    """Each checkpoint needs its own application checks, health and cleanup."""
     health = ("sophia_live_session_health schema=1 status=clean protocol_errors=0 pending_wm=0"
               " pending_actions=0 pending_input=0 wm_degraded=false")
     cleanup = ("sophia_live_session_cleanup schema=1 status=clean app_groups=0 frontend_workers=0"
                " namespace=revoked xauthority=removed")
-    prefix = ("sophia_live_session_health ", "sophia_live_session_cleanup ", "operator_trial checkpoint=")
+    discovery = ["operator_xtest status=absent"] if x11_window else []
+    prefix = ("operator_xtest ", "sophia_live_session_health ", "sophia_live_session_cleanup ",
+              "operator_trial checkpoint=")
     return [line for line in log.splitlines() if line.startswith(prefix)] == [
         line for i in range(rounds)
-        for line in (health, cleanup, f"operator_trial checkpoint=committed round={i}")
+        for line in (*discovery, health, cleanup, f"operator_trial checkpoint=committed round={i}")
     ]
 
 
@@ -440,7 +442,7 @@ exec /build/trial launch
         required.append("operator_trial frame_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
     if (process.returncode or focus != expected or lost != int(args.disconnect)
-            or not clean_rounds(log, rounds)
+            or not clean_rounds(log, rounds, x11_window=window and not native)
             or "operator_window_driver status=fail" in log
             or "operator_toggle_witness status=fail" in log
             or (toggle and not toggle_passed(log, rounds, toggle))
@@ -456,7 +458,7 @@ exec /build/trial launch
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
         if line.startswith(("operator_trial ", "operator_desktop_witness ", "operator_launch_witness ",
-                            "operator_toggle_witness ", "operator_edit_witness ",
+                            "operator_toggle_witness ", "operator_edit_witness ", "operator_xtest ",
                             "sophia_live_session_health ", "sophia_live_session_cleanup ")):
             print(line)
     print("Native" if native else "X11", "focus sequence verified", " ".join(focus))

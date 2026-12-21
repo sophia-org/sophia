@@ -31,6 +31,8 @@ uses the WM's focus and a real headless CPU composition. The
 [installed native check](#installed-native-input-on-crunch-2026-12-21)
 now exercises the same grant with an independent native 9P witness.
 Both kinds of application now [verify edits and interruption](#application-editing-and-local-preemption-on-crunch-2026-12-21).
+The X11 application also checks [XTEST discovery](#xtest-discovery-on-crunch-2026-12-21)
+on its own connection after the first delivered key press.
 The [expiry check](#request-expiry-and-log-review-on-crunch-2026-12-21)
 withholds commit from a release while the grant remains active.
 Separate [lock checks](#held-input-across-unlock-on-crunch-2026-12-21)
@@ -74,7 +76,9 @@ now verifies the exact signed attempt in a separate disposable process.
 For [local enrollment](#protected-assistant-selection-on-crunch-2026-12-21)
 the launcher now reads a separate protected selection. After restart
 the presenter can read the committed scope and consent before handing
-off to Session. The test supplies both the selection and signer.
+off to Session. An [isolated signer](#isolated-assistant-signer-on-crunch-2026-12-21)
+now holds the key across Session replacements. The test launcher
+supplies intent and owns the temporary store.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -110,6 +114,106 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## XTEST discovery on crunch, 2026-12-21
+
+The [X11 witness](../../../tools/probes/operator_window.c) now asks for
+XTEST by name and lists the extensions on the same connection. It must
+get an absent answer and a nonempty list without XTEST. The
+[checker](../../../tools/check_operator_desktop.py) requires one exact
+record per X11 window round before Session health, cleanup and commit.
+Two records in one round cannot cover a missing check after restart.
+The probe uses only Xlib and sends no synthetic input of its own.
+
+See `~/.local/state/t331/t364-console-r1Gyq1qc/` on crunch.
+`xtest-control.log` records the isolated Xvfb control. The same discovery
+function rejected a server offering XTEST and accepted one with XTEST
+disabled. The Xvfb socket directory was private to the test. The 22
+Python checks passed. In `xtest-registration.log` the existing
+[registration check](../../../crates/sophia-session/tests/support/xtest_acceptance/groups.rs)
+passed separately on a private Session service. Admitted and ordinary
+connections saw different discovery answers. The ordinary connection
+received BadAccess on the four XTEST requests. All three actors exited.
+
+In `separate-xtest.log` the [selection exercise](../../validation.md#xtest-selection-between-real-clients)
+passed in another headless Session with XTEST explicitly admitted.
+Two xterms produced one selection owner change, two conversions and
+four injected button events. The blank row, missing admission and
+missing paste controls all failed as required. These checks do not
+exercise two concurrent grants on the installed desktop.
+
+The installed run used the revised C and Python checks. See
+`signer-installed.log`, `signer-counts.txt`, `signer-code.sha256`
+and `signer-install-programs.sha256`. The launcher passed 22 unit tests.
+All 19 invocations passed, including 17 restarts. Each of the 36 rounds
+reported stop, clean health, clean teardown with the namespace revoked
+and a committed checkpoint. All seven X11 window rounds reported XTEST
+absent. Both SDK drivers edited B in both X11 and native applications,
+then did so again after restart. Each of those eight rounds had 11
+applied events and an independent application report of three characters,
+one click and one drag. Six more window rounds stopped during a held
+key or drag, including supplied output replacement and suspend.
+
+Both SDKs observed focus over local and private SSH transports. Each
+lost both retained streams on disconnect. The remaining rounds checked
+desktop input, interruption during a drag, frame reads, a confined launch
+and reading or activating one toggle. The disposable trial uses its
+own test agent and no personal signer channels. It cannot qualify a
+personal login, real display changes or physical input.
+
+`signer-log-review.txt` records the [pattern check](#request-expiry-and-log-review-on-crunch-2026-12-21)
+over the installed run, the focused admission run and both Sophia XTEST
+logs. All 24 controls passed. None of the 250 trial records triggered
+a flag. This check covers only the listed patterns and files.
+
+## Isolated Assistant signer on crunch, 2026-12-21
+
+The [personal launcher test](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+now runs the agent, Session and [signer](../../../crates/sophia-session/tests/support/operator_signer_process.rs)
+in separate processes. A provisioning process generated one Ed25519
+identity. Each of three replacement signers opened that file read-only
+on the launcher's private tmpfs and created its own stream pair.
+Neither the agent nor Session had the key directory in its temporary
+filesystem. The signer could see neither selection nor policy directory.
+The presenter supplied startup facts over a separate inherited stream.
+The [worker](../../sophia-operator-security.md#isolated-assistant-signer)
+compared the agent's requested digest with Session's challenge. The
+signer reconstructed its own intent and Factotum verified the result.
+
+The first review failed on a different owner selection. The second
+Session enrolled the same public key and issued a separate command
+grant. Stop ended the stream. The third opened the committed policy.
+It required fresh proof and approval before the agent could read its
+catalog again. The test still supplies the registration, fixed catalog,
+credential generation, local gestures and presentation receipts.
+The store disappears on launcher exit. This gives no evidence of a
+durable login deployment, physical confirmation or protection against
+an unconfined process with access to the store.
+
+The [storage checks](../../../crates/sophia-session/tests/support/operator_signer_storage.rs)
+covered exclusive creation, reopening, malformed keys, file permissions,
+links and refusal to replace an existing identity. After a valid admission,
+replaying its attempt or changing the launch, epoch, catalog, inspection,
+lease, action or purpose ended that channel. The [handoff checks](../../../crates/sophia-session/tests/support/operator_handoff.rs)
+covered missing and excess channels, duplicate assignments, wrong
+endpoint types, deadlines, digest disagreement and creator exit with
+the stream still open. A pidfd checks the creator's lifetime. The
+launcher must still prevent copying the open endpoint.
+
+On crunch, `~/.local/state/t331/t364-console-r1Gyq1qc/signer-focused-final.log`
+records 46 admission tests passed and 19 ignored entries including
+child helpers run by parent tests. Strict Clippy for Session, the live
+backend and Factotum passed, as did workspace formatting, layout and
+the native Session library check without the optional signer.
+`signer-workspace.log` records a successful device-hidden
+`cargo xtask check`. The code hashes in `signer-workspace.sha256`
+matched after the run. The X11 discovery check changed the C witness
+and Python tools after that run.
+
+The launcher's only opportunity to pass signer endpoints is startup.
+After a lock epoch or catalog change, or a failed exchange, this
+version requires another Session for a new channel. The supervised
+worker and transfer of fresh intent during a login remain open.
+
 ## Protected Assistant selection on crunch, 2026-12-21
 
 The [launcher](../../../crates/sophia-session/src/operator/admission/checkpoint/selection.rs)
@@ -139,7 +243,7 @@ request from an unknown agent. The first agent could still enroll.
 A repeat from the second agent failed. These are constructed console
 records. The test checked the individual replies and their receipts.
 
-In the [three-process case](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+In the original [launcher case](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
 the launcher selected a different focus action from the one the agent
 signed. Factotum verified possession and the test supplied the local
 gesture. The presenter refused the mismatched selection and Session
@@ -155,8 +259,8 @@ a new seat, no outstanding review and no active grant. The presenter
 used the restored credential and launch registration. A newly launched
 signer proved the same key again. One fresh approval allowed the agent
 to read its command catalog until stop. The committed enrollment and
-credential generation stayed unchanged. The fixture supplies the same
-key and generation in a new private tmpfs each time it needs them.
+credential generation stayed unchanged. The original fixture supplied
+the same key and generation in a new private tmpfs each time.
 This checks restoration at a fixed WM catalog generation. It cannot
 establish key storage across logins or approval after a catalog change.
 

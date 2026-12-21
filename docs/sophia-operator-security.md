@@ -303,6 +303,14 @@ seat, application session, driver and both namespaces. The agent receives
 only the [driver stream](sophia-driver-files.md) and passes it on standard
 input to the SDK peer. Stop must close the copy the agent kept.
 
+After the first delivered key press, the X11 application queries its
+own connection. `QueryExtension` must report XTEST absent and the
+nonempty `ListExtensions` reply must omit it. Each X11 window round
+requires one `operator_xtest status=absent` before cleanup. No native
+round may supply that record. This checks discovery on the driven
+connection. The [separate XTEST exercise](validation.md#xtest-selection-between-real-clients)
+checks an explicitly admitted client in another session.
+
 Add `--native-peer "$dir/sophia-operator-native"` for the
 [Rust application](../crates/sophia-session/examples/operator_native.rs)
 or `--native-peer "$dir/sophia-operator-native-c"` for the
@@ -1156,9 +1164,82 @@ tmpfs. The test replaces both processes and the Session owner. The new
 processes get read-only access to their respective test keys. The
 revoked agent cannot return. The other must sign a fresh admission.
 The trusted fixture owns this temporary filesystem. It disappears with
-the test. Provisioning persistent agent keys,
-checking them independently at enrollment and protecting the signer
-from an untrusted application remain separate requirements.
+the test. This case exercises launch custody. The agent itself holds
+the test key.
+
+### Isolated Assistant signer
+
+For a personal Assistant, provision one key in a separate protection
+domain per agent. Build the [signer library](../crates/sophia-session/src/operator/admission/checkpoint/signer.rs)
+with `assistant-signer` for that process. Keep its key directory and
+signing endpoint out of applications. Session gets only the public key
+and the worker end of a private proof channel. No public file, listener
+or general signing service exposes this operation.
+
+The trusted launcher assigns a stable directory owned by UID 0 with
+mode 0700. Only explicit provisioning can create `identity` there.
+`AssistantKey::provision` generates an Ed25519 key with OS randomness,
+creates the file exclusively, syncs the file and directory and returns
+the OpenSSH public key. Record it independently for the owner's
+[selection](#choosing-a-local-assistant). On subsequent starts give
+the signer read-only access. Loading requires one regular file owned
+by UID 0 with mode 0600, one link and 1 to 1,024 bytes of canonical
+unencrypted OpenSSH Ed25519 private key data. Neither operation follows
+a final symlink. A failed write or a missing or damaged key requires
+owner recovery. Never generate a substitute on restart. The filesystem
+and process boundary protect the secret, including any backup.
+
+The signer creates a Unix stream pair and passes one end to the trusted
+launcher. Keep the other end in the creating process. The launcher checks
+the public key against the provisioned identity and the registration,
+then calls `attach_assistant` before [handoff](#policy-checkpoints).
+That call checks channel shape and uniqueness. Session compares the
+assignment with the signed policy when the worker requests a proof.
+Session can take that endpoint once by agent number. Both receivers
+require quiet, unnamed streams and reject repeated agent numbers,
+public keys or socket inodes. The launcher and Session check the
+creator's pidfd. The worker checks again before sending and after
+receiving. This detects creator exit. A surviving creator could still
+copy the descriptor, so the launcher must enforce confinement.
+
+The protected caller gives `AssistantSigner` the seat, Session number,
+last attempt, policy, approved launch registration, lock epoch and any
+restored credential generation independently of the proof channel.
+It chooses enrollment or admission and the lease for each call.
+Enrollment uses its attempt number as the candidate generation.
+Signing it cannot establish that the owner accepted it. Recreate the
+signer on a change of Session, registration, scope, catalog, credential
+or epoch.
+
+The [worker](../crates/sophia-session/src/operator/admission/checkpoint/links.rs)
+checks the requesting agent's statement digest against Session's own
+challenge. It sends exactly 104 bytes on the inherited channel.
+
+| Bytes | Field |
+| --- | --- |
+| 0–39 | Five little-endian `u64` values for launch generation, attempt, lock epoch, command catalog generation and inspection generation (zero if absent) |
+| 40–71 | Statement digest |
+| 72–103 | Factotum nonce |
+
+The first launch generation binds the channel. Attempts must increase.
+The signer checks the epoch and both generations and reconstructs the
+whole statement from its own intent. Only a matching digest can produce
+a proof. The reply is a little-endian `u32` length followed by 1 to 512
+bytes of ASCII SSHSIG armor. Each end bounds the exchange by the caller's
+deadline, remaining key lifetime and 30 seconds. Failure closes that
+endpoint. Keep blocking I/O off the owner loop. Factotum still verifies
+the proof and Session still checks the live launch, consent and display.
+The signer's lifetime check ends with the exchange. The requesting
+process remains under supervision for the grant.
+
+The [process test](../crates/sophia-session/tests/support/operator_signer_process.rs)
+uses temporary storage, a test worker and a test launcher. Channels can
+only enter at startup. After a lock epoch or catalog change, a failed
+exchange or even an idle timeout, the current trial needs a new Session
+to replace the channel. Never reuse a stale scope. A personal login
+still needs protected storage, independent registration, a supervised
+worker and a trusted way to supply fresh intent. Leave personal access
+disabled.
 
 ### Remote relay
 
@@ -1313,15 +1394,19 @@ owner loop. Stop and removal end access immediately without disk I/O.
    one flags byte and 32 bytes for the digest. Bit 0 marks resume with
    the expected digest. Creation clears bit 0 and uses 32 zero bytes.
    Bit 1 announces the [owner keyboard](#local-confirmation).
-   Other bits must be zero. The same send carries the policy file and
+   Bits 2 through 7 encode the number of Assistant channels, at most
+   16 and zero unless bit 1 is set. The same send carries the policy file and
    owner console in that order via `SCM_RIGHTS`. Only when bit 1 is set,
    `with_owner_keyboard` adds the event directory as a third descriptor.
    A personal Session requires that selection. A disposable Session
    rejects it. The launcher checks before spawning the child and
    Session checks again before opening the policy file. The receiver
    rejects a descriptor count that disagrees
-   with the flags and takes all handles close-on-exec. The launcher closes its
-   write half. This channel has no public endpoint or 9P operation.
+   with the flags and takes all handles close-on-exec. For each
+   [signer](#isolated-assistant-signer) a separate send follows with
+   a nonzero little-endian `u64` agent number, 32 raw Ed25519 public key
+   bytes and one stream descriptor via `SCM_RIGHTS`. The launcher then
+   closes its write half. This channel has no public endpoint or 9P operation.
    Mark inherited input close-on-exec before starting any children.
    `SessionHandoff` requires the complete message and end of input.
    It opens the checkpoint and binds the console before any admission.

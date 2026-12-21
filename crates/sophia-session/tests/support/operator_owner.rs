@@ -204,38 +204,43 @@ fn a_stalled_signer_cannot_prevent_stop_or_answer_after_it() {
     assert!(!seat.needs_notice());
 }
 
-#[test]
-fn presenter_exit_ends_review_and_grant() {
+pub(super) fn creator_pair() -> (std::process::Child, UnixStream, UnixStream, UnixStream) {
     use std::os::fd::{AsFd, OwnedFd};
     use std::process::Command;
     let module = module_path!().split_once("::").unwrap().1;
+    let (barrier, child) = UnixStream::pair().unwrap();
+    let presenter = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--ignored",
+            &format!("{module}::presenter_child"),
+        ])
+        .stdin(OwnedFd::from(child))
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut tag = [0];
+    let mut pair = loop {
+        match sophia_linux_peer::receive_rights(barrier.as_fd(), &mut tag) {
+            Ok(r) => break r,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => panic!("console transfer: {e}"),
+        }
+    };
+    assert_eq!((tag, pair.bytes, pair.count), (*b"C", 1, 2));
+    let session = UnixStream::from(pair.descriptors[0].take().unwrap());
+    let owner = UnixStream::from(pair.descriptors[1].take().unwrap());
+    (presenter, barrier, session, owner)
+}
+
+#[test]
+fn presenter_exit_ends_review_and_grant() {
     for during_review in [true, false] {
         let (_f, mut seat, lock, c) = fixture();
-        let (mut barrier, child) = UnixStream::pair().unwrap();
-        let mut presenter = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "--ignored",
-                &format!("{module}::presenter_child"),
-            ])
-            .stdin(OwnedFd::from(child))
-            .spawn()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(4);
-        let mut tag = [0];
-        let mut pair = loop {
-            match sophia_linux_peer::receive_rights(barrier.as_fd(), &mut tag) {
-                Ok(r) => break r,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline);
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                Err(e) => panic!("console transfer: {e}"),
-            }
-        };
-        assert_eq!((tag, pair.bytes, pair.count), (*b"C", 1, 2));
-        let session = UnixStream::from(pair.descriptors[0].take().unwrap());
-        let mut owner = UnixStream::from(pair.descriptors[1].take().unwrap());
+        let (mut presenter, mut barrier, session, mut owner) = creator_pair();
         owner
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();

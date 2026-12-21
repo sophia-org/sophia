@@ -173,6 +173,27 @@ pub struct Statement {
 }
 
 impl Statement {
+    /// The signer and the presenter independently construct their intent.
+    /// Neither accepts an invalid credential, launch or lease.
+    pub(super) fn valid_personal_request(&self) -> bool {
+        self.desktop == Desktop::Personal
+            && self.seat != [0; 32]
+            && self.session != 0
+            && self.credential != 0
+            && self.policy.key != [0; 32]
+            && self.policy.eligible(Desktop::Personal)
+            && self.channel.source().supports(self.policy.principal)
+            && !matches!(self.channel, Channel::Launch { launch: 0, .. })
+            && match self.purpose {
+                Purpose::Enroll => self.credential == self.attempt && self.lease_ms == 0,
+                Purpose::Admit => {
+                    self.credential < self.attempt
+                        && self.lease_ms != 0
+                        && Duration::from_millis(self.lease_ms) <= MAX_LEASE
+                }
+            }
+    }
+
     /// Only policy actions can appear. The canonical catalog carries both
     /// generation and lengths. A peer must reconstruct this from its own
     /// expected scope and channel before it signs.
