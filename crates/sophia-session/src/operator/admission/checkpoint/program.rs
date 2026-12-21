@@ -133,7 +133,7 @@ impl AssistantProgram {
         }
     }
 
-    pub(crate) fn next_instruction(&mut self) -> io::Result<Option<SignerInstruction>> {
+    pub(crate) fn next_instruction(&mut self) -> io::Result<Option<(SignerInstruction, bool)>> {
         let mut packet = [0; 25];
         match sophia_linux_peer::recv_plain(self.instructions.as_fd(), &mut packet, false) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
@@ -141,8 +141,12 @@ impl AssistantProgram {
             _ => return Err(denied()),
         }
         self.sequence = self.sequence.checked_add(1).ok_or_else(denied)?;
+        let standing_only = packet[0] == control::STANDING_ONLY;
+        if standing_only {
+            packet[0] = 2;
+        }
         let (op, left) = SignerInstruction::decode(&packet, self.sequence)?;
-        Ok((!left.is_zero()).then_some(op))
+        Ok((!left.is_zero()).then_some((op, standing_only)))
     }
 
     /// At most one packet per turn. A consumed instruction is never replayed.
@@ -155,13 +159,21 @@ impl AssistantProgram {
         catalog: &ControlCatalog,
         inspection: Option<NonZeroU64>,
     ) -> io::Result<()> {
-        let Some(op) = self.next_instruction()? else {
+        let Some((op, standing_only)) = self.next_instruction()? else {
             return Ok(());
         };
         let principal = self.initial.principal;
         let source = self.registration.source;
         let previous = seat.record(principal);
         let (kind, lease_ms) = op.fields(previous.is_some())?;
+        // Stop may have withdrawn standing consent since the last owner review.
+        // Spend stale intent before the requester starts waiting for a stream.
+        if standing_only
+            && previous
+                .is_none_or(|r| r.policy.consent != AssistantConsent::AlwaysAllowWhileUnlocked)
+        {
+            return Ok(());
+        }
         let inspection = if self.initial.inspection.is_some() {
             let Some(generation) = inspection else {
                 return Ok(());

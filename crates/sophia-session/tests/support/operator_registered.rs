@@ -205,6 +205,15 @@ fn registered_launcher() {
                 assert!(active.channel == s.channel);
                 // Fixture barrier only. No second intent until stop has finished.
                 assert_eq!(read::<1>(&mut bounded(stopped)), *b"!");
+                // The presenter has not learned about withdrawal yet. Session
+                // must spend this instruction without spending attempt 3.
+                let short = Instant::now() + Duration::from_millis(500);
+                assert!(
+                    parent
+                        .invoke(10_000, Decision::InvokeStandingAssistant, short)
+                        .unwrap()
+                        .is_none()
+                );
             }
             let active = parent
                 .invoke(10_000, Decision::ApproveOnce, deadline)

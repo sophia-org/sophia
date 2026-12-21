@@ -7,6 +7,8 @@ use rustix::{
 };
 
 const MAGIC: &[u8; 8] = b"SOPHSI01";
+// Only the Session instruction channel distinguishes the consent required.
+pub(super) const STANDING_ONLY: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SignerInstruction {
@@ -240,7 +242,20 @@ impl SignerControl {
 
     /// Issue one independent intent. A later call cannot replace it.
     pub fn arm(&mut self, instruction: SignerInstruction, deadline: Instant) -> io::Result<()> {
-        if !matches!(self.phase, Phase::Ready) {
+        self.arm_instruction(instruction, deadline, false)
+    }
+
+    pub(super) fn arm_instruction(
+        &mut self,
+        instruction: SignerInstruction,
+        deadline: Instant,
+        standing_only: bool,
+    ) -> io::Result<()> {
+        if !matches!(self.phase, Phase::Ready)
+            || (standing_only
+                && (self.session.is_none()
+                    || !matches!(instruction, SignerInstruction::Admit { .. })))
+        {
             return Err(denied());
         }
         let (kind, lease) = instruction.fields(self.enrolled)?;
@@ -260,6 +275,9 @@ impl SignerControl {
         let fd = self.channel.take().ok_or_else(denied)?;
         send(&fd.0, &bytes)?;
         if let Some(session) = &self.session {
+            if standing_only {
+                bytes[0] = STANDING_ONLY;
+            }
             send(&session.0, &bytes)?;
         }
         self.channel = Some(fd);

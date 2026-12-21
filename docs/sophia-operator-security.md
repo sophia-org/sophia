@@ -1422,8 +1422,17 @@ own domain with Session's configured Bubblewrap. The requester connects to
 checks the peer UID and supervised PID and removes the rendezvous.
 The requester receives neither the signing key nor a control socket.
 
-After startup, `arm` sends the same 25-byte operation packet first
-to the signer and then to Session. A malformed sequence, excess packet
+After startup the parent sends a 25-byte operation packet first
+to the signer and then to Session. For a standing invocation only, the
+parent sends admission byte 2 to the signer and byte 4 to Session.
+All other bytes match. Session resolves byte 4 to an admission only
+while the committed policy still allows standing consent. Otherwise
+it spends the instruction before any challenge, review or requester
+traffic. The idle signer expires normally. A new one-time invocation
+uses byte 2 on both channels and requires a fresh local gesture.
+The signer and requester never receive byte 4.
+
+A malformed sequence, excess packet
 or channel loss disables this route. Wait for the previous grant to
 end before issuing another instruction. Session discards instructions
 received while busy, locked or without a usable display. An expired

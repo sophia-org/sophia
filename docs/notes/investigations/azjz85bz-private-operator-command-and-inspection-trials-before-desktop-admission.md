@@ -219,6 +219,20 @@ registered PAM session with independent protected directories, registration,
 keyboard and intent. No test here ran that full login, proved physical
 visibility or takeover, or enabled remote-only control.
 
+The development worker in `tools/development_seat/worker.py` opens a
+PAM session as root, but requires a dedicated seat without a VT. It cannot
+supply the personal login. See `pam-caller.txt` in the same evidence directory.
+
+The presenter can still expect standing consent just after a local stop.
+Previously a stale invocation reached the requester before the presenter
+learned of the reduction. A refusal there could leave the requester waiting
+for a stream. The parent now marks standing invocations on the private
+Session channel. Session discards them before proof when consent is gone.
+In `withdraw.log` the registered process test issued one after stop. It
+returned no statement. A separate one-time approval still took attempt 3,
+and restart restored ask each time. The signer and requester executables
+were unchanged. Strict Session library Clippy passed.
+
 ## Protected signer control on crunch, 2026-12-21
 
 The [launcher](../../../crates/sophia-session/src/operator/admission/checkpoint/control.rs)

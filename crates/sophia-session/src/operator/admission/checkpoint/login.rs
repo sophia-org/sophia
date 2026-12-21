@@ -160,15 +160,21 @@ impl AssistantOwner {
         deadline: Instant,
     ) -> io::Result<Option<Statement>> {
         let (policy, credential) = self.approved.as_mut().ok_or_else(denied)?;
-        match decision {
-            Decision::ApproveOnce => {}
+        let standing_only = match decision {
+            Decision::ApproveOnce => false,
             Decision::InvokeStandingAssistant
-                if policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked => {}
+                if policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
+            {
+                true
+            }
             _ => return Err(denied()),
-        }
+        };
         let deadline = deadline.min(Instant::now() + Duration::from_millis(CHALLENGE_MSEC));
-        self.signer
-            .arm(SignerInstruction::Admit { lease_ms }, deadline)?;
+        self.signer.arm_instruction(
+            SignerInstruction::Admit { lease_ms },
+            deadline,
+            standing_only,
+        )?;
         // Idle is only sent at expiry. Allow time for that status alone.
         match self.signer.collect(deadline + Duration::from_millis(500))? {
             SignerOutcome::Idle => return Ok(None),
