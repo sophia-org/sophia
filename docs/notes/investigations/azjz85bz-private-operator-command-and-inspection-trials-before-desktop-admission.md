@@ -79,6 +79,9 @@ The [dependent agent check](#dependent-agent-on-crunch-2026-12-21)
 binds a narrower grant to both a remote human and a protected launch.
 The [direct handoff](#direct-agent-handoff-on-crunch-2026-12-21)
 now reaches both SDK readers inside that launch.
+The [installed remote check](#installed-remote-application-on-crunch-2026-12-21)
+also drives a real X11 application over two 9P channels on one SSH
+transport while the simulated console stays locked.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -145,6 +148,41 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Installed remote application on crunch, 2026-12-21
+
+The [installed trial](../../sophia-operator-security.md#remote-application-over-ssh)
+used a fresh application Session, the external WM, two X11 windows and
+an independent SSH client and relay on private socket pairs. The host
+network and devices were unavailable. The approval monitor matched the
+exact retired lines for enrollment and for remote access during the next
+lock. The disposable owner required a fresh SSH transport, a signature
+bound to that transport and lock, a correlated test response through
+Factotum and PAM and a retired activity line on four simulated heads.
+
+The C and Rust peers each found the initial paint over 9P. Each received
+six Applied results for a key pair, scroll and drag. The application
+checked the seven corresponding X events in focused window B, including
+the scroll button pair. Its repaint placed different marks at the press
+and release. The peers verified those pixels on the new background.
+The Session log recorded synthetic origin and grant 1 without typed
+content. No console frame or lock credential went to either reader.
+
+After the workload each run cut SSH with the relay still alive and
+two retained stream copies. Session ended the holder, closed the
+streams and left all four simulated heads covered. The Rust peer also
+passed an explicit stop and an ordinary local desktop run. All four
+Sessions reported clean health, drained the layout and revoked their
+namespaces.
+
+Evidence on crunch is under `~/.local/state/t331/t364-offscreen.tKrUJjnW`.
+`installed.log`, `final-installed.sha256`, `final-source-diff.sha256` and
+`build2.log` identify the runs and focused build. The external fixture
+is in `ssh/`. Rebuild with `GOPROXY=off CGO_ENABLED=0 go build -buildvcs=false`
+using the cached Go modules. The PAM policy supplied success, the
+launcher supplied owner decisions and the separate console simulated
+scanout. This run does not qualify physical privacy, real human
+verification or personal login.
 
 ## Direct agent handoff on crunch, 2026-12-21
 

@@ -3,6 +3,8 @@
 mod application;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
+#[path = "operator_desktop_remote.rs"]
+mod locked;
 #[path = "operator_desktop_native.rs"]
 mod native;
 #[path = "operator_desktop_ssh.rs"]
@@ -76,6 +78,7 @@ fn policy(
 enum Event {
     Launched(Box<ProcessSupervisor>, UnixStream, u64),
     Challenge(Box<Challenge>),
+    Prompt([u8; 32]),
     Enrolled,
     Granted(OperatorStreams),
     Window(UnixStream),
@@ -88,6 +91,7 @@ enum Event {
 enum Reply {
     Relay(Box<(Peer, [u8; 32])>),
     Proof(u64, Vec<u8>),
+    Pam([u8; 32]),
     Stop,
     Disconnected,
 }
@@ -119,6 +123,7 @@ struct Trial {
     desktop: Option<DesktopAccess>,
     edit: bool,
     reader: Option<frame::Reader>,
+    locked: Option<Box<locked::Entry>>,
     application: Option<application::Launch>,
     ingress: Option<sophia_x_authority::XWindowIngress>,
     stop_during: String,
@@ -128,6 +133,15 @@ struct Trial {
 }
 
 impl OperatorHost for Trial {
+    fn unavailable(&mut self) {
+        if self.locked.as_ref().is_some_and(|entry| entry.started())
+            || self.reader.as_ref().is_some_and(frame::Reader::remote)
+        {
+            self.locked.take();
+            self.stop_reader();
+            self.phase = Phase::Stopped;
+        }
+    }
     fn disposable_display(&self) -> Option<Box<dyn OperatorDisplay>> {
         let mut display = TrialDisplay::try_new().ok()?;
         display.request = self.change_request.clone();
@@ -225,6 +239,9 @@ impl OperatorHost for Trial {
             registration.launch_generation(),
         ))?;
         self.wake = Some(wake);
+        if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
+            self.locked = Some(Box::new(locked::Entry::new(launches)?));
+        }
         Ok(self
             .handoff
             .take()
@@ -329,6 +346,7 @@ impl OperatorHost for Trial {
 
 impl Trial {
     fn failed(&mut self, seat: &mut AuthenticatedSeat, error: Box<dyn std::error::Error>) {
+        self.locked.take();
         seat.interrupt();
         self.windows.take();
         self.stop_reader();
@@ -370,6 +388,9 @@ impl Trial {
             return Ok(());
         }
         if self.phase == Phase::Active {
+            if let Some(reader) = &self.reader {
+                reader.check_generation(catalog.generation)?;
+            }
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
                 self.stop_reader();
@@ -379,8 +400,12 @@ impl Trial {
             match self.replies.try_recv() {
                 Ok(end @ (Reply::Stop | Reply::Disconnected)) => {
                     if matches!(end, Reply::Disconnected) {
-                        seat.observe(lock, catalog.generation);
-                        require(!seat.needs_notice(), "grant survived disconnect")?;
+                        if let Some(reader) = &self.reader {
+                            require(reader.disconnected(), "remote holder survived disconnect")?;
+                        } else {
+                            seat.observe(lock, catalog.generation);
+                            require(!seat.needs_notice(), "grant survived disconnect")?;
+                        }
                         self.console.write_all(b"disconnected\n")?;
                         eprintln!("operator_trial status=disconnected");
                     } else {
@@ -393,10 +418,13 @@ impl Trial {
                                 "display change incomplete",
                             )?;
                             windows.finish(self.display_change)?;
+                        } else if let Some(reader) = self.reader.as_mut().filter(|r| r.remote()) {
+                            require(!reader.disconnected(), "remote holder lost before stop")?;
+                            reader.stop();
                         } else if !self
                             .reader
                             .as_ref()
-                            .is_some_and(|reader| reader.interrupted)
+                            .is_some_and(|reader| reader.interrupted())
                         {
                             require(seat.stop_current(), "stop did not retire grant")?;
                         }
@@ -429,6 +457,25 @@ impl Trial {
             return Ok(());
         }
         if !public.configured || public.reducer.scene().surfaces.len() < 2 {
+            return Ok(());
+        }
+        if let Some(entry) = &mut self.locked {
+            if let Some((active, streams)) = entry.turn(
+                &self.console,
+                catalog,
+                self.expires_unix,
+                &self.replies,
+                &self.events,
+            )? {
+                self.locked.take();
+                self.reader = Some(frame::Reader::locked(
+                    active,
+                    self.ingress.take().ok_or("no X route")?,
+                ));
+                self.phase = Phase::Active;
+                self.console.write_all(b"active\n")?;
+                self.events.try_send(Event::Desktop(streams))?;
+            }
             return Ok(());
         }
         let source = if self.desktop.is_some() {
@@ -708,12 +755,17 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         _ => return Err("edit needs an uninterrupted window input trial".into()),
     };
     if frames {
+        let remote = std::path::Path::new("/build/ssh-relay").is_file();
         require(
             !driving
                 && !native
                 && (stop_during.is_empty()
                     || (desktop == Some(DesktopAccess::InputAndFrames) && stop_during == "drag"))
-                && ["command-peer", "observe-peer", "ssh-relay"]
+                && (!remote
+                    || (desktop == Some(DesktopAccess::InputAndFrames)
+                        && !resumed
+                        && stop_during.is_empty()))
+                && ["command-peer", "observe-peer"]
                     .iter()
                     .all(|peer| !std::path::Path::new("/build").join(peer).exists()),
             "incompatible frame trial",
@@ -792,6 +844,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         desktop,
         ingress: None,
         reader: None,
+        locked: None,
         application: None,
         native,
         stop_during,

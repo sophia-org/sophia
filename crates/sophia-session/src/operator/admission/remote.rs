@@ -30,7 +30,7 @@ pub struct Cover {
 /// excludes other admissions and policy mutations. Drop it before withdrawal.
 #[must_use]
 pub struct Approval<'a> {
-    seat: &'a mut AuthenticatedSeat,
+    seat: Seat<'a>,
     enrollment: Statement,
     agent: Option<Dependent>,
     next_epoch: u64,
@@ -78,10 +78,34 @@ impl<'a> Review<'a> {
     }
 }
 
+/// Keep one seat exclusively across owner-loop turns. A short-lived
+/// caller can instead lend its existing seat for the entire attempt.
+pub(crate) enum Seat<'a> {
+    Owned(Box<AuthenticatedSeat>),
+    Borrowed(&'a mut AuthenticatedSeat),
+}
+
+impl std::ops::Deref for Seat<'_> {
+    type Target = AuthenticatedSeat;
+    fn deref(&self) -> &AuthenticatedSeat {
+        match self {
+            Self::Borrowed(s) => s,
+            Self::Owned(s) => s,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Seat<'_> {
+    fn deref_mut(&mut self) -> &mut AuthenticatedSeat {
+        match self {
+            Self::Borrowed(s) => s,
+            Self::Owned(s) => s,
+        }
+    }
+}
+
 impl AuthenticatedSeat {
     /// Run before locking, off the owner loop (private Factotum handshake).
-    /// The trusted launcher supplies a fresh, dedicated socket and login name.
-    /// Ordinary enrollment alone never arms remote access.
     pub fn review_remote<'a>(
         &'a mut self,
         enrollment: &Statement,
@@ -90,6 +114,25 @@ impl AuthenticatedSeat {
         lease_ms: u64,
         user: String,
         pam: UnixStream,
+    ) -> io::Result<Review<'a>> {
+        Seat::Borrowed(self).review_remote(enrollment, agent, lock, lease_ms, user, || {
+            SessionClient::over(pam, Duration::from_secs(5)).map_err(|_| denied())
+        })
+    }
+}
+
+impl<'a> Seat<'a> {
+    /// The trusted launcher supplies a fresh, dedicated client and login name.
+    /// Complete the private Factotum handshake off the owner loop.
+    /// Ordinary enrollment alone never arms remote access.
+    pub fn review_remote(
+        self,
+        enrollment: &Statement,
+        agent: Option<(Principal, WorkerAuthority)>,
+        lock: &SessionLockState,
+        lease_ms: u64,
+        user: String,
+        pam: impl FnOnce() -> io::Result<SessionClient>,
     ) -> io::Result<Review<'a>> {
         let p = &enrollment.policy;
         let Principal::HumanDevice(id) = p.principal else {
@@ -164,7 +207,7 @@ impl AuthenticatedSeat {
         ];
         let mut deadline = record.expires.min(Instant::now() + Duration::from_secs(30));
         let agent = if let Some((principal, worker)) = agent {
-            let agent = Dependent::review(self, principal, worker, enrollment, &mut lines)?;
+            let agent = Dependent::review(&self, principal, worker, enrollment, &mut lines)?;
             deadline = deadline.min(agent.expires);
             Some(agent)
         } else {
@@ -179,7 +222,7 @@ impl AuthenticatedSeat {
             next_epoch: lock.last_lock_epoch().checked_add(1).ok_or_else(denied)?,
             lease_ms,
             user,
-            pam: SessionClient::over(pam, Duration::from_secs(5)).map_err(|_| denied())?,
+            pam: pam()?,
         };
         Ok(Review {
             approval,

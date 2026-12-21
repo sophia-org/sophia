@@ -69,6 +69,9 @@ fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream,
     if let Some(socket) = &enroll {
         cmd.env("ENROLL_TRANSPORT", socket.as_raw_fd().to_string());
     }
+    if std::path::Path::new("/desktop-peer").is_file() {
+        cmd.env("REMOTE_DESKTOP", "1");
+    }
     sophia_linux_peer::inherit_launch_fds_on_exec(&mut cmd, admit.into(), enroll.map(Into::into))
         .unwrap();
     let child = cmd.spawn().unwrap();
@@ -274,6 +277,46 @@ fn switched_focus(before: &InspectionSnapshot, after: &InspectionSnapshot) -> bo
         && old != new
 }
 
+fn desktop_peer(
+    wire: &mut UnixStream,
+    peer: &str,
+    mode: &str,
+    view: UnixStream,
+    input: Option<UnixStream>,
+) {
+    let mut cmd = Command::new(format!("/{peer}-peer"));
+    cmd.env_clear()
+        .arg(mode)
+        .stdin(OwnedFd::from(view.try_clone().unwrap()));
+    if let Some(keys) = &input {
+        cmd.stdout(OwnedFd::from(keys.try_clone().unwrap()))
+            .stderr(std::process::Stdio::piped());
+    } else {
+        cmd.stdout(std::process::Stdio::piped());
+    }
+    sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    let marker = format!("desktop_peer {mode} pass\n");
+    let mut seen = Vec::new();
+    let result: &mut dyn Read = if input.is_some() {
+        child.stderr.as_mut().unwrap()
+    } else {
+        child.stdout.as_mut().unwrap()
+    };
+    result
+        .take(marker.len() as u64 + 1)
+        .read_to_end(&mut seen)
+        .unwrap();
+    assert!(child.wait().unwrap().success() && seen == marker.as_bytes());
+    stop_barrier(wire);
+    require_closed(&view);
+    if let Some(keys) = input {
+        require_closed(&keys);
+    }
+    eprintln!("operator_trial {peer}_peer=exited");
+}
+
 fn main() {
     assert!(std::env::var_os("DISPLAY").is_none());
     assert!(!std::path::Path::new("/tmp/.X11-unix").exists());
@@ -285,7 +328,12 @@ fn main() {
     let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
     if std::path::Path::new("/ssh-operator").is_file() {
         let (commands, inspection, mut client) = operator(&mut wire, &scope);
-        exercise(wire, actions, scope, commands, inspection);
+        if std::path::Path::new("/desktop-peer").is_file() {
+            assert!(actions.is_empty());
+            desktop_peer(&mut wire, "desktop", "act", commands, Some(inspection));
+        } else {
+            exercise(wire, actions, scope, commands, inspection);
+        }
         assert!(client.wait().unwrap().success());
     } else {
         let right = std::env::var("TRIAL_TOGGLE").unwrap_or_default();
@@ -335,37 +383,7 @@ fn main() {
             let view = receive_stream(&wire, tag);
             let input =
                 (access == DesktopAccess::InputAndFrames).then(|| receive_stream(&wire, b'I'));
-            let mut cmd = Command::new(format!("/{peer}-peer"));
-            cmd.env_clear()
-                .arg(mode)
-                .stdin(OwnedFd::from(view.try_clone().unwrap()));
-            if let Some(keys) = &input {
-                cmd.stdout(OwnedFd::from(keys.try_clone().unwrap()))
-                    .stderr(std::process::Stdio::piped());
-            } else {
-                cmd.stdout(std::process::Stdio::piped());
-            }
-            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
-            let mut child = cmd.spawn().unwrap();
-            drop(cmd);
-            let marker = format!("desktop_peer {mode} pass\n");
-            let mut seen = Vec::new();
-            let result: &mut dyn Read = if input.is_some() {
-                child.stderr.as_mut().unwrap()
-            } else {
-                child.stdout.as_mut().unwrap()
-            };
-            result
-                .take(marker.len() as u64 + 1)
-                .read_to_end(&mut seen)
-                .unwrap();
-            assert!(child.wait().unwrap().success() && seen == marker.as_bytes());
-            stop_barrier(&mut wire);
-            require_closed(&view);
-            if let Some(keys) = input {
-                require_closed(&keys);
-            }
-            eprintln!("operator_trial {peer}_peer=exited");
+            desktop_peer(&mut wire, peer, mode, view, input);
             return;
         }
         if !right.is_empty() {

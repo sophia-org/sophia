@@ -14,6 +14,7 @@ pub(super) fn relay(
     next: impl Fn() -> Result<Event, std::sync::mpsc::RecvTimeoutError>,
 ) -> TrialResult {
     let disconnect = !resumed && std::env::var("SOPHIA_TRIAL_DISCONNECT")? == "1";
+    let desktop = std::path::Path::new("/build/desktop-peer").is_file();
     let (control, relay_control) = UnixStream::pair()?;
     let (owner, relay_io) = UnixStream::pair()?;
     let mut owner = bounded(owner)?;
@@ -25,6 +26,9 @@ pub(super) fn relay(
         .env("CONTROL", relay_control.as_raw_fd().to_string());
     if disconnect {
         cmd.env("HOLD_AFTER_LOSS", "1");
+    }
+    if desktop {
+        cmd.env("REMOTE_DESKTOP", "1");
     }
     sophia_linux_peer::inherit_one_fd_on_exec(&mut cmd, relay_control.into())?;
     let mut child = cmd.spawn()?;
@@ -77,21 +81,35 @@ pub(super) fn relay(
                 owner.write_all(&[1])?;
                 continue;
             }
+            if desktop {
+                let Event::Prompt(binding) = next()? else {
+                    return Err("missing remote prompt".into());
+                };
+                owner.write_all(b"P")?;
+                owner.write_all(&binding)?;
+                let reply = read(&mut owner)?;
+                require(read::<1>(&mut owner)? == [1], "missing test response")?;
+                replies.send(Reply::Pam(reply))?;
+            }
             let event = next()?;
-            let Event::Granted(streams) = &event else {
-                return Err("unexpected relay event".into());
-            };
+            require(
+                matches!(
+                    (&event, desktop),
+                    (Event::Desktop(_), true) | (Event::Granted(_), false)
+                ),
+                "unexpected relay event",
+            )?;
             let copies = if disconnect {
+                let pair = match &event {
+                    Event::Granted(s) => (&s.commands, &s.inspection),
+                    Event::Desktop(s) => (&s.frames, &s.input),
+                    _ => return Err("unexpected relay streams".into()),
+                };
                 Some([
-                    streams
-                        .commands
+                    pair.0.as_ref().ok_or("missing first stream")?.try_clone()?,
+                    pair.1
                         .as_ref()
-                        .ok_or("missing grant stream")?
-                        .try_clone()?,
-                    streams
-                        .inspection
-                        .as_ref()
-                        .ok_or("missing grant stream")?
+                        .ok_or("missing second stream")?
                         .try_clone()?,
                 ])
             } else {

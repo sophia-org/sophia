@@ -1,0 +1,291 @@
+//! The simulated console has its own lock, presenter and one-use seat.
+//! The installed headless Session supplies only ordinary application frames.
+use super::*;
+use sophia_factotum::{
+    agent::{AgentConfig, serve},
+    client::SessionClient,
+    operator::Proof,
+    pam_helper::PamHelper,
+    proto::Settings,
+    secret::SecretBytes,
+};
+
+enum Step {
+    Waiting,
+    Enrolling,
+    Confirm(Box<Statement>, TrialDecision),
+    Arm(Box<remote::Review<'static>>, TrialDecision),
+    Locked(Box<remote::Approval<'static>>),
+    Verify(Box<remote::Attempt<'static>>),
+}
+
+pub(super) struct Entry {
+    display: Option<TrialDisplay>,
+    lock: SessionLockState,
+    seat: Option<Box<AuthenticatedSeat>>,
+    pam: Option<SessionClient>,
+    step: Option<Step>,
+}
+
+pub(super) struct Active {
+    display: TrialDisplay,
+    lock: SessionLockState,
+    holder: remote::Offscreen<'static>,
+    pub(super) disconnected: bool,
+    pub(super) generation: u64,
+}
+
+impl Entry {
+    pub(super) fn new(launches: &LaunchCoordinator) -> TrialResult<Self> {
+        let (socket, server) = UnixStream::pair()?;
+        let config = AgentConfig {
+            settings: Settings {
+                owner: "trial".into(),
+                pam_service: "sophia-remote".into(),
+            },
+            helper: PamHelper {
+                path: "/helper/pam".into(),
+                confdir: Some("/etc/pam.d".into()),
+                deadline: Duration::from_secs(3),
+            },
+            workers: 1,
+        };
+        std::thread::Builder::new()
+            .name("trial-remote-pam".into())
+            .spawn(move || {
+                if serve(config, server).is_err() {
+                    eprintln!("operator_trial remote_pam=failed");
+                }
+            })?;
+        let pam = SessionClient::over(socket, Duration::from_secs(3))
+            .map_err(|_| "remote PAM startup")?;
+        Ok(Self {
+            seat: Some(Box::new(AuthenticatedSeat::new(
+                Desktop::Disposable,
+                launches,
+            )?)),
+            display: Some(TrialDisplay::try_new()?),
+            lock: SessionLockState::new(),
+            pam: Some(pam),
+            step: Some(Step::Waiting),
+        })
+    }
+
+    pub(super) fn started(&self) -> bool {
+        !matches!(self.step, Some(Step::Waiting))
+    }
+
+    pub(super) fn turn(
+        &mut self,
+        console: &UnixStream,
+        catalog: &ControlCatalog,
+        expires: u64,
+        replies: &Receiver<Reply>,
+        events: &SyncSender<Event>,
+    ) -> TrialResult<Option<(Box<Active>, DesktopStreams)>> {
+        let screen = self.display.as_mut().ok_or("console ended")?;
+        let reply = match replies.try_recv() {
+            Ok(r) => Some(r),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(e) => return Err(e.into()),
+        };
+        let lock = &mut self.lock;
+        let next = match (self.step.take().ok_or("entry ended")?, reply) {
+            (Step::Waiting, Some(Reply::Relay(facts))) => {
+                let (peer, key) = *facts;
+                let mut p = policy(
+                    Some(DesktopAccess::InputAndFrames),
+                    None,
+                    key,
+                    ControlCatalog {
+                        generation: catalog.generation,
+                        commands: vec![],
+                    },
+                    0,
+                    expires,
+                );
+                p.principal = Principal::HumanDevice(NonZeroU64::new(42).unwrap());
+                self.seat
+                    .as_mut()
+                    .unwrap()
+                    .begin(Request::Enroll(p), peer, lock, catalog)?;
+                Step::Enrolling
+            }
+            (Step::Enrolling, answer @ (None | Some(Reply::Proof(..)))) => {
+                let seat = self.seat.as_mut().unwrap();
+                if let Some(Reply::Proof(attempt, armor)) = answer {
+                    seat.submit_proof(attempt, &armor)?;
+                }
+                match seat.poll(lock, catalog)? {
+                    Some(Progress::Challenge(ch)) => {
+                        events.try_send(Event::Challenge(Box::new(ch)))?;
+                        Step::Enrolling
+                    }
+                    Some(Progress::Verified(s)) => {
+                        let shown = seat.present_on(screen)?.ok_or("enrollment not visible")?;
+                        Step::Confirm(Box::new(s), TrialDecision::trial_lines(console, shown)?)
+                    }
+                    None => Step::Enrolling,
+                }
+            }
+            (Step::Confirm(s, mut decision), None) => {
+                let mut seat = self.seat.take().unwrap();
+                let shown = seat.present_on(screen)?.ok_or("enrollment lost")?;
+                match decision.read(console)? {
+                    None => {
+                        self.seat = Some(seat);
+                        Step::Confirm(s, decision)
+                    }
+                    Some(b'E') => {
+                        seat.settle_visible(shown, &s, Decision::ConfirmEnrollment, lock, catalog)?;
+                        screen.set_notice(None)?;
+                        let mut review = remote::Seat::Owned(seat).review_remote(
+                            &s,
+                            None,
+                            lock,
+                            10000,
+                            "trial".into(),
+                            || {
+                                self.pam
+                                    .take()
+                                    .ok_or_else(|| std::io::Error::other("PAM consumed"))
+                            },
+                        )?;
+                        screen.set_notice(Some(review.notice()))?;
+                        review.track(screen.presented().ok_or("review not visible")?)?;
+                        let reply = TrialDecision::trial_lines(
+                            console,
+                            screen.presented().ok_or("review lost")?,
+                        )?;
+                        Step::Arm(Box::new(review), reply)
+                    }
+                    _ => return Err("enrollment refused".into()),
+                }
+            }
+            (Step::Arm(review, mut decision), None) => {
+                let shown = screen.presented().ok_or("review lost")?;
+                match decision.read(console)? {
+                    None => Step::Arm(review, decision),
+                    Some(b'A') => {
+                        let approval = review.confirm(lock, shown)?;
+                        screen.set_notice(None)?;
+                        lock.lock().map_err(|_| "cannot lock")?;
+                        let cover = screen.lock(lock.cover_epoch().ok_or("missing epoch")?);
+                        require(
+                            lock.observe_covered(Some(cover.presented.epoch), true),
+                            "uncovered",
+                        )?;
+                        events.try_send(Event::Enrolled)?;
+                        Step::Locked(Box::new(approval))
+                    }
+                    _ => return Err("remote entry refused".into()),
+                }
+            }
+            (Step::Locked(approval), Some(Reply::Relay(facts))) => {
+                let (peer, _) = *facts;
+                Step::Verify(Box::new(approval.begin(
+                    peer,
+                    lock,
+                    screen.coverage(),
+                    catalog,
+                )?))
+            }
+            (Step::Verify(mut attempt), answer) => {
+                require(console_connected(console), "owner lost")?;
+                let response = match answer {
+                    None => None,
+                    Some(Reply::Proof(2, armor)) => Some(remote::Reply::Signature(Box::new(
+                        Proof::new(&armor).ok_or("invalid proof")?,
+                    ))),
+                    Some(Reply::Pam(binding)) => Some(remote::Reply::Pam(
+                        binding,
+                        SecretBytes::from_slice(b"fixture"),
+                    )),
+                    _ => return Err("unexpected remote reply".into()),
+                };
+                let cover = screen.coverage();
+                match attempt.turn(lock, Some(cover), catalog.generation, response)? {
+                    Some(remote::Event::Challenge(ch)) => {
+                        require(
+                            ch.agent.is_none() && ch.signer == remote::Signer::Human,
+                            "unexpected recipient",
+                        )?;
+                        events.try_send(Event::Challenge(Box::new(Challenge {
+                            statement: ch.statement,
+                            nonce: ch.nonce,
+                        })))?;
+                    }
+                    Some(remote::Event::Prompt(binding)) => {
+                        events.try_send(Event::Prompt(binding))?
+                    }
+                    Some(remote::Event::Authenticated(notice)) => {
+                        screen.set_notice(Some(notice))?;
+                        let shown = screen.presented().ok_or("activity line missing")?;
+                        let input = (
+                            sophia_protocol::SeatId::from_raw(1),
+                            sophia_protocol::DeviceId::from_raw(99),
+                        );
+                        let (holder, streams) =
+                            attempt.open(lock, cover, catalog.generation, shown, input, None)?;
+                        let active = Active {
+                            display: self.display.take().unwrap(),
+                            lock: lock.clone(),
+                            holder,
+                            disconnected: false,
+                            generation: catalog.generation,
+                        };
+                        eprintln!(
+                            "operator_trial remote=active holder=human42 pam=fixture outputs={} heads={} console=locked",
+                            cover.presented.outputs, cover.presented.heads
+                        );
+                        return Ok(Some((Box::new(active), streams.ok_or("no relay streams")?)));
+                    }
+                    None => (),
+                }
+                Step::Verify(attempt)
+            }
+            (waiting @ (Step::Waiting | Step::Locked(_)), None) => waiting,
+            _ => return Err("out-of-order remote entry".into()),
+        };
+        self.step = Some(next);
+        Ok(None)
+    }
+}
+
+impl Active {
+    pub(super) fn turn(
+        &mut self,
+        service: impl FnOnce(&mut DesktopControl) -> TrialResult,
+    ) -> TrialResult {
+        let cover = self.display.coverage();
+        if self.disconnected {
+            self.stop();
+            return Ok(());
+        }
+        let result = self
+            .holder
+            .turn(&self.lock, Some(cover), self.generation, |control| {
+                service(control).map_err(|e| std::io::Error::other(e.to_string()))
+            });
+        if let Err(error) = result {
+            if self.holder.relay_live() {
+                return Err(error.into());
+            }
+            self.disconnected = true;
+            self.stop();
+        }
+        Ok(())
+    }
+
+    pub(super) fn stop(&mut self) -> bool {
+        let drained = self.holder.stop();
+        if drained && self.display.presented().is_some() {
+            self.display
+                .set_notice(None)
+                .expect("remove trial indicator");
+            assert!(self.lock.holds_input() && self.display.coverage().presented.heads == 4);
+            eprintln!("operator_trial remote=stopped console=locked");
+        }
+        drained
+    }
+}

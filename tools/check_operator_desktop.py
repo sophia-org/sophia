@@ -46,6 +46,49 @@ LAUNCH_NOTICE = (f"One confined launch | registered application {LAUNCH_APPLICAT
                  " no arguments | no input, frames, clipboard or commands")
 
 
+def remote_review(console, expires, disconnect):
+    """Confirm only the exact lines retired on the trial console, once."""
+    host = f"SSH host SHA256 (hex)  |  {TRIAL_HOST.hex()}"
+    key = f"Key fingerprint  |  {TRIAL_KEY}"
+    expiry = f"Credential 1  |  Expires at Unix time {expires}"
+    enrollment = [
+        "Review enrollment  |  Human device 42  |  Disposable  |  Operator",
+        key, re.escape(expiry) + r"  \|  Up to [1-6] min left at review",
+        "Consent  |  Ask every time", host,
+        "Desktop input  |  Keys, buttons, motion and scrolling in ordinary apps",
+        "Desktop frames  |  Can view and save ordinary app pixels",
+        "Warning  |  Input can act with this account's authority",
+        "No clipboard, launch or command files", "No window inspection",
+        r"Allowed commands: 0  \|  Catalog [1-9][0-9]{0,19}",
+    ]
+    arm = [
+        "Remote access on the next lock  |  Disposable  |  Human device 42",
+        key, host, expiry,
+        "Fresh PAM verification for trial  |  Once, up to 10000 ms",
+        "Human device permission ceiling", "Desktop input with account authority",
+        "Desktop frames can be saved",
+        "No clipboard, commands or inspection  |  Local console stays locked",
+        "Human device only  |  No agents",
+    ]
+    used = set()
+    with console.makefile("rb") as replies:
+        for tag, expected in ((b"E", enrollment), (b"A", arm)):
+            receipt, lines = json.loads(replies.readline(4096))
+            if (not isinstance(receipt, list) or len(receipt) != 16
+                    or not all(type(b) is int and 0 <= b < 256 for b in receipt)
+                    or bytes(receipt) in used or time.time() >= expires
+                    or not isinstance(lines, list) or len(lines) != len(expected)):
+                raise ValueError("invalid remote review")
+            for i, (line, want) in enumerate(zip(lines, expected)):
+                if not (re.fullmatch(want, line) if tag == b"E" and i in (2, 10) else line == want):
+                    raise ValueError(f"unexpected remote review line {i}")
+            used.add(bytes(receipt))
+            console.sendall(tag + bytes(receipt))
+        end = b"disconnected\n" if disconnect else b"stopped\n"
+        if replies.readline(16) != b"active\n" or replies.readline(16) != end:
+            raise ValueError("missing remote activation or stop")
+
+
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
            frames=False, desktop=False, launch=False, toggle=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
@@ -276,6 +319,8 @@ def run(probe, args):
     keys = bool(args.input_peer)
     desktop = bool(args.desktop_peer) or keys
     frames = bool(args.frame_peer or args.desktop_peer)
+    remote = bool(args.desktop_peer and args.ssh_relay)
+    expires = int(time.time()) + 300
     launch = bool(args.launch_peer)
     # The launch trial starts the frame witness as the frame trials do.
     confined = frames or desktop or launch
@@ -373,7 +418,7 @@ session {{ application-catalog "probe"; }}
         "--chdir", "/tmp", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
         "--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "trial",
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
-        "--setenv", "TRIAL_EXPIRES", str(int(time.time()) + 300),
+        "--setenv", "TRIAL_EXPIRES", str(expires),
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
         "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
@@ -390,6 +435,11 @@ exec /build/trial launch
 """,
     ]
     if args.ssh_relay:
+        if remote:
+            print("Disposable SSH desktop with simulated lock and PAM verdict |", DESKTOP_WARNING, flush=True)
+            (probe / "sophia-remote").write_text("auth required pam_permit.so\naccount required pam_permit.so\n")
+            pos = cmd.index("--chdir")
+            cmd[pos:pos] = ["--ro-bind", probe / "sophia-remote", "/etc/pam.d/sophia-remote"]
         # OpenSSH needs a name for the private user namespace's uid 0.
         (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
         pos = cmd.index("--chdir")
@@ -415,7 +465,7 @@ exec /build/trial launch
             child.close()
             owner.settimeout(12)
             try:
-                first = review(owner, args.action, relay=bool(args.ssh_relay),
+                first = remote_review(owner, expires, args.disconnect) if remote else review(owner, args.action, relay=bool(args.ssh_relay),
                                disconnect=args.disconnect, window=window, native=native, frames=frames,
                                desktop=desktop, launch=launch, toggle=toggle)
                 if args.restart:
@@ -438,6 +488,9 @@ exec /build/trial launch
     ]
     if args.ssh_relay:
         required.append("operator_trial ssh_relay=pass")
+    if remote:
+        required.extend(["operator_trial remote=active holder=human42 pam=fixture outputs=2 heads=4 console=locked",
+                         "operator_trial remote=stopped console=locked"])
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
@@ -567,6 +620,9 @@ if __name__ == "__main__":
                                  and not (options.desktop_peer and options.stop_during == "drag")):
         parser.error("--native-peer requires --window-peer. --stop-during requires --window-peer,"
                      " or drag with --desktop-peer")
+    elif options.ssh_relay and options.desktop_peer:
+        if options.action or options.workload or options.stop_during or options.restart:
+            parser.error("remote desktop needs one trial without other workloads or --stop-during")
     elif options.frame_peer or options.input_peer or options.desktop_peer or options.launch_peer:
         if options.action or options.ssh_relay or options.workload:
             parser.error("--frame-peer, --input-peer, --desktop-peer and --launch-peer take no actions, --ssh-relay"

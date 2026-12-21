@@ -14,7 +14,9 @@ Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. A [private remote verification](#remote-verification-while-locked)
 can authenticate a human device while locked. Only the disposable
 [offscreen trial](#remote-activity-under-lock) can then issue streams.
-Installed remote-only control, hardware verification and
+The [installed SSH check](#remote-application-over-ssh) now drives a
+headless application while a separate simulated console remains locked.
+Remote-only login, hardware verification and
 personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
@@ -463,6 +465,50 @@ Both copies must be quiet before disconnect and reach EOF or reset
 afterward. Session must retire the grant without an explicit stop.
 The console requires a distinct disconnect confirmation. With `--restart`
 the next Session requires fresh admission and ends by explicit stop.
+
+### Remote application over SSH
+
+To run the [installed trial](../crates/sophia-session/tests/support/operator_desktop_remote.rs)
+with an independent SSH fixture and an input and frames peer, run
+
+```sh
+python3 tools/check_operator_desktop.py --installed "$dir" \
+  --wm "$wm" --layout "$layout" --ssh-relay "$remote_fixture" \
+  --desktop-peer "$desktop_peer" --disconnect
+```
+
+Omit `--disconnect` for explicit stop. Use a fresh disposable installation
+and the public fixture keys only. The launcher approves the exact lines
+reported by the simulated compositor for enrollment and the next lock.
+Each decision echoes a separate random receipt. The console uses a
+one-use seat on Session's Factotum connection. It restores no policy
+and does not write this enrollment to the desktop checkpoint.
+
+Use the [transport above](#disposable-ssh-transport) with
+`REMOTE_DESKTOP=1` on both roles, first attempt 1, both purposes and
+no actions. Use human device 42, Operator, ask every time, input and
+frames, inspection generation zero, credential 1, lock epochs 0 and 1
+and lease lengths 0 and 10000 ms. Enroll with the ordinary desktop
+binding. For admission use the [remote binding](#remote-verification-while-locked).
+After Factotum verifies the second proof, Session sends byte `P` and
+that 32-byte binding to the relay. The client checks it against its own
+request and sends back the binding and byte 1 over the admission channel.
+Only in this trial does Session turn this marker into a fixed test
+response. A dedicated Factotum runs the private `sophia-remote` PAM
+configuration with supplied success. Never send a password to this
+fixture. The local lock service retains its deny policy.
+
+Wait for the activity line on every simulated head. Send frame and
+input descriptors to the relay with tags `F` and `I`, respectively,
+then byte 1 on its control input. The client exposes these channels
+on its standard input and output sockets. The [desktop peer](#acting-on-a-disposable-desktop)
+drives the application and checks its repaint. Session serves those
+streams from the separate ordinary CPU composition. The console
+retains its own lock state and never supplies application pixels.
+Both explicit stop and SSH loss must leave it locked.
+
+This exercises installed software with no physical scanout or input.
+It proves neither a real user's presence nor privacy on physical heads.
 
 ## Who controls access
 

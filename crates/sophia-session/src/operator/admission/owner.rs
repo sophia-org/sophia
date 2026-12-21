@@ -53,7 +53,7 @@ pub enum OwnerEvent {
     Granted(Box<Indicator>, OperatorStreams),
 }
 
-pub(super) struct Reply {
+pub(crate) struct Reply {
     receipt: [u8; 16],
     bytes: [u8; 17],
     used: usize,
@@ -187,7 +187,29 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
 }
 
 impl Reply {
-    fn request(mut channel: &UnixStream, s: &Statement, active: bool) -> io::Result<Self> {
+    fn request(channel: &UnixStream, s: &Statement, active: bool) -> io::Result<Self> {
+        Self::send(channel, |receipt| frame(s, active, receipt))
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn trial_lines(
+        channel: &UnixStream,
+        shown: PresentedSessionNotice<'_>,
+    ) -> io::Result<Self> {
+        Self::send(channel, |receipt| {
+            let mut bytes = serde_json::to_vec(&(receipt, shown.presented_lines()))?;
+            bytes.push(b'\n');
+            if bytes.len() > MAX_FRAME {
+                return Err(denied());
+            }
+            Ok(bytes)
+        })
+    }
+
+    fn send(
+        mut channel: &UnixStream,
+        encode: impl FnOnce([u8; 16]) -> io::Result<Vec<u8>>,
+    ) -> io::Result<Self> {
         let mut receipt = [0; 16];
         if !quiet(channel)
             || rustix::rand::getrandom(&mut receipt, rustix::rand::GetRandomFlags::NONBLOCK)?
@@ -195,7 +217,7 @@ impl Reply {
         {
             return Err(denied());
         }
-        let frame = frame(s, active, receipt)?;
+        let frame = encode(receipt)?;
         // Never block the Session loop on the presenter or repeat a partial request.
         if channel.write(&frame)? != frame.len() {
             return Err(denied());
@@ -208,7 +230,7 @@ impl Reply {
         })
     }
 
-    fn read(&mut self, mut channel: &UnixStream) -> io::Result<Option<u8>> {
+    pub(crate) fn read(&mut self, mut channel: &UnixStream) -> io::Result<Option<u8>> {
         if self.used < self.bytes.len() {
             match channel.read(&mut self.bytes[self.used..]) {
                 Ok(0) => return Err(denied()),

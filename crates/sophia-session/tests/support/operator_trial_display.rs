@@ -90,7 +90,7 @@ impl OperatorDisplay for TrialDisplay {
 }
 
 impl TrialDisplay {
-    #[cfg(all(test, feature = "operator-trial"))]
+    #[cfg(feature = "operator-trial")]
     pub(super) fn lock(
         &mut self,
         epoch: sophia_engine::SessionLockEpoch,
@@ -116,7 +116,7 @@ impl TrialDisplay {
         self.coverage()
     }
 
-    #[cfg(all(test, feature = "operator-trial"))]
+    #[cfg(feature = "operator-trial")]
     pub(super) fn coverage(&self) -> crate::operator::remote::Cover {
         let (owner, presented) = self.screen.lock_coverage(&self.runtime).unwrap();
         crate::operator::remote::Cover {

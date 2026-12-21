@@ -6,7 +6,16 @@ use sophia_renderer_live::LiveCpuComposedFrame;
 use sophia_x_authority::XWindowIngress;
 
 pub(super) struct Reader {
-    control: DesktopControl,
+    control: Control,
+    state: State,
+}
+
+enum Control {
+    Local(Box<DesktopControl>),
+    Remote(Box<locked::Active>),
+}
+
+struct State {
     generation: NonZeroU64,
     frames: bool,
     pending: Option<(LivePresentedInputProjection, Option<LiveCpuComposedFrame>)>,
@@ -14,7 +23,7 @@ pub(super) struct Reader {
     ingress: Option<XWindowIngress>,
     bound: Option<[Target; 2]>,
     applied: Option<u64>,
-    pub(super) interrupted: bool,
+    interrupted: bool,
 }
 
 impl Reader {
@@ -43,8 +52,34 @@ impl Reader {
             "wrong frame grant",
         )?;
         Ok((
-            Self {
-                control,
+            Self::new(
+                Control::Local(Box::new(control)),
+                generation,
+                access,
+                ingress,
+            ),
+            Event::Desktop(streams),
+        ))
+    }
+
+    pub(super) fn locked(active: Box<locked::Active>, ingress: XWindowIngress) -> Self {
+        Self::new(
+            Control::Remote(active),
+            NonZeroU64::MIN,
+            DesktopAccess::InputAndFrames,
+            Some(ingress),
+        )
+    }
+
+    fn new(
+        control: Control,
+        generation: NonZeroU64,
+        access: DesktopAccess,
+        ingress: Option<XWindowIngress>,
+    ) -> Self {
+        Self {
+            control,
+            state: State {
                 generation,
                 frames: access.frames(),
                 pending: None,
@@ -54,8 +89,26 @@ impl Reader {
                 applied: access.input().then_some(0),
                 interrupted: false,
             },
-            Event::Desktop(streams),
-        ))
+        }
+    }
+
+    pub(super) fn remote(&self) -> bool {
+        matches!(self.control, Control::Remote(_))
+    }
+
+    pub(super) fn disconnected(&self) -> bool {
+        matches!(&self.control, Control::Remote(remote) if remote.disconnected)
+    }
+
+    pub(super) fn check_generation(&self, generation: u64) -> TrialResult {
+        if let Control::Remote(remote) = &self.control {
+            require(remote.generation == generation, "remote catalog changed")?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn interrupted(&self) -> bool {
+        self.state.interrupted
     }
 
     pub(super) fn composed(
@@ -63,10 +116,10 @@ impl Reader {
         heads: &[LivePresentedInputProjection],
         frame: Option<&LiveCpuComposedFrame>,
     ) {
-        self.pending = match (heads, frame) {
-            ([head], Some(frame)) => Some((head.clone(), self.frames.then(|| frame.clone()))),
+        self.state.pending = match (heads, frame) {
+            ([head], Some(frame)) => Some((head.clone(), self.state.frames.then(|| frame.clone()))),
             _ => {
-                self.control.stop();
+                self.stop();
                 None
             }
         };
@@ -78,10 +131,37 @@ impl Reader {
         seat: &mut AuthenticatedSeat,
         interrupt: bool,
     ) -> TrialResult {
-        if self.interrupted {
+        if self.state.interrupted {
             self.stop();
             return Ok(());
         }
+        let turn = |control: &mut DesktopControl| self.state.turn(control, scene, seat, interrupt);
+        match &mut self.control {
+            Control::Local(control) => turn(control),
+            Control::Remote(active) => active.turn(turn),
+        }
+    }
+
+    pub(super) fn stop(&mut self) -> bool {
+        match &mut self.control {
+            Control::Local(control) => control.stop(),
+            Control::Remote(active) => active.stop(),
+        }
+    }
+
+    pub(super) fn finish(self, interrupt: bool) -> TrialResult {
+        self.state.finish(interrupt)
+    }
+}
+
+impl State {
+    fn turn(
+        &mut self,
+        control: &mut DesktopControl,
+        scene: Option<DriverScene<'_>>,
+        seat: &mut AuthenticatedSeat,
+        interrupt: bool,
+    ) -> TrialResult {
         let scene = scene.ok_or("frame scene lost")?;
         let [a, b] = scene.committed else {
             return Err("expected two witness surfaces".into());
@@ -112,14 +192,14 @@ impl Reader {
         )?;
         self.bound = Some(targets);
         if let Some(ingress) = self.ingress.take() {
-            self.control.bind_x(ingress, &targets)?;
+            control.bind_x(ingress, &targets)?;
         }
         if let Some((mut head, frame)) = self.pending.take() {
             require(&head == scene.head, "frame projection replaced")?;
             // Completed software composition in this turn. No physical presentation.
             head.frame_completed = true;
             if let Some(frame) = frame {
-                self.control.publish(1, &head, &frame)?;
+                control.publish(1, &head, &frame)?;
             }
             head.frame_completed = scene.head.frame_completed;
             self.published = Some(head);
@@ -133,9 +213,9 @@ impl Reader {
                     head: &head,
                     ..scene
                 };
-                if interrupt && *applied == 4 && self.control.drag_motion_pending() {
+                if interrupt && *applied == 4 && control.drag_motion_pending() {
                     // The test peer asks for a result only after seeing the full Rwrite.
-                    if !self.control.result_requested()? {
+                    if !control.result_requested()? {
                         return Ok(());
                     }
                     require(seat.needs_notice(), "grant already ended")?;
@@ -154,11 +234,11 @@ impl Reader {
                     );
                     require(events == [motion], "local motion swallowed")?;
                     require(
-                        !seat.needs_notice() && self.control.commit(&[scene]).is_err(),
+                        !seat.needs_notice() && control.commit(&[scene]).is_err(),
                         "motion survived interruption",
                     )?;
                     self.interrupted = true;
-                } else if let Some((serial, outcome)) = self.control.commit(&[scene])? {
+                } else if let Some((serial, outcome)) = control.commit(&[scene])? {
                     if outcome != Outcome::Applied || serial != *applied + 1 {
                         eprintln!(
                             "operator_trial desktop_input=refused outcome={outcome:?} sequence={serial}"
@@ -171,16 +251,12 @@ impl Reader {
             }
         }
         if self.published.is_some() {
-            self.control.pump()?;
+            control.pump()?;
         }
         Ok(())
     }
 
-    pub(super) fn stop(&mut self) -> bool {
-        self.control.stop()
-    }
-
-    pub(super) fn finish(self, interrupt: bool) -> TrialResult {
+    fn finish(self, interrupt: bool) -> TrialResult {
         require(self.published.is_some(), "no completed projection")?;
         require(self.interrupted == interrupt, "missing interruption")?;
         if let Some(n) = self.applied {

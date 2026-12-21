@@ -44,6 +44,8 @@ pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
+#[cfg(feature = "operator-trial")]
+pub(crate) use owner::Reply as TrialDecision;
 pub use presenter::{OwnerPresenter, OwnerReview, OwnerStartup};
 pub use window::{Toggle, WindowGrant, WindowInput};
 

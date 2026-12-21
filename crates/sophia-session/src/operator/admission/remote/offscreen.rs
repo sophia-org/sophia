@@ -19,7 +19,7 @@ impl<'a> Attempt<'a> {
         events: &mut Vec<sophia_protocol::InputEventPacket>,
     ) {
         if !events.is_empty() {
-            crate::live_session::preempt_operator(Some(self.owner.seat), held, events);
+            crate::live_session::preempt_operator(Some(&mut self.owner.seat), held, events);
             self.end();
         }
     }
@@ -124,6 +124,10 @@ impl<'a> Attempt<'a> {
 }
 
 impl Offscreen<'_> {
+    pub(crate) fn relay_live(&self) -> bool {
+        self.attempt.peer.live(&self.attempt.owner.seat.ingress)
+    }
+
     /// Ordinary input stays available to the lock. Pause is consumed locally.
     pub fn preempt(
         &mut self,
