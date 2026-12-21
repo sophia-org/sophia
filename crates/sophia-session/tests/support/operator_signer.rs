@@ -10,8 +10,10 @@ use sophia_runtime::{
     ProcessLaunchSpec, ProcessSupervisor, ProtectionDomainRole, ProtectionDomainSpec,
     ProtectionPath,
 };
+use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -55,24 +57,48 @@ fn signing_child() {
         _ => panic!("unknown fixture principal"),
     };
     let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
+    let resumed = std::env::var("TEST_PHASE").unwrap() == "resume";
+    let store = format!("/run/keys/{id}");
+    let sibling = if id == 77 { 78 } else { 77 };
+    assert!(!std::path::Path::new(&format!("/run/keys/{sibling}")).exists());
+    let path = std::path::Path::new(&store).join("fixture");
     let mut seed = [0; 32];
-    std::fs::File::open("/dev/urandom")
-        .unwrap()
-        .read_exact(&mut seed)
-        .unwrap();
+    let mut generation = None;
+    let expires = if resumed {
+        let mut file = File::open(&path).unwrap();
+        let mut word = [0; 8];
+        file.read_exact(&mut seed).unwrap();
+        file.read_exact(&mut word).unwrap();
+        let expires = u64::from_le_bytes(word);
+        file.read_exact(&mut word).unwrap();
+        generation = Some(u64::from_le_bytes(word));
+        expires
+    } else {
+        File::open("/dev/urandom")
+            .unwrap()
+            .read_exact(&mut seed)
+            .unwrap();
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 120
+    };
     let pair = Ed25519Keypair::from_seed(&seed);
-    let expires = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 120;
     let policy = policy(id, pair.public.0, expires);
     let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
     wire.write_all(&policy.key).unwrap();
     wire.write_all(&expires.to_le_bytes()).unwrap();
     let mut original = None;
-    let mut generation = None;
+    if resumed && id == 78 {
+        // A revoked agent never even receives an admission challenge.
+        assert_eq!(read::<1>(&mut wire), [1]);
+        return;
+    }
     for purpose in [Purpose::Enroll, Purpose::Admit] {
+        if purpose == Purpose::Enroll && resumed {
+            continue;
+        }
         let seat = read(&mut wire);
         let session = u64::from_le_bytes(read(&mut wire));
         let launch = u64::from_le_bytes(read(&mut wire));
@@ -85,6 +111,17 @@ fn signing_child() {
         let credential = *generation.get_or_insert(attempt);
         if purpose == Purpose::Admit {
             assert!(attempt > credential);
+        } else {
+            // Only this child's private test mount in the launcher's tmpfs.
+            let mut file = File::options()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .unwrap();
+            file.write_all(&seed).unwrap();
+            file.write_all(&expires.to_le_bytes()).unwrap();
+            file.write_all(&credential.to_le_bytes()).unwrap();
         }
         let expected = Statement {
             purpose,
@@ -155,11 +192,19 @@ struct Agent {
 }
 
 impl Agent {
-    fn spawn(fixture: &mut Fixture, id: u64) -> Self {
+    fn spawn(fixture: &mut Fixture, id: u64, keys: &Scratch, resumed: bool) -> Self {
         let dir = Scratch::new();
         let listener = UnixListener::bind(dir.0.join("owner")).unwrap();
         listener.set_nonblocking(true).unwrap();
+        let dest = format!("/run/keys/{id}");
+        let mount = if resumed {
+            ProtectionPath::read_only_at(&keys.0, dest)
+        } else {
+            ProtectionPath::read_write_at(&keys.0, dest)
+        };
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
+            .unwrap()
+            .path(mount)
             .unwrap()
             .path(ProtectionPath::read_only_at(&dir.0, "/run/fixture"))
             .unwrap();
@@ -170,6 +215,7 @@ impl Agent {
             .arg("--ignored")
             .arg("--nocapture")
             .env("TEST_AGENT", id.to_string())
+            .env("TEST_PHASE", if resumed { "resume" } else { "initial" })
             .stdin_null()
             .protection_domain(domain);
         let (registration, mut supervisor, worker) = protected_process(fixture, id, spec);
@@ -261,6 +307,48 @@ impl Agent {
         assert_eq!(read::<1>(&mut self.wire), *b"R");
     }
 
+    fn exercise(
+        mut self,
+        seat: &mut AuthenticatedSeat,
+        display: &mut TrialDisplay,
+        f: &mut Fixture,
+        lock: &SessionLockState,
+        remove: bool,
+    ) -> Statement {
+        let s = self.prove(seat, lock, self.request());
+        let catalog = &self.policy.commands;
+        display.show(seat);
+        let indicator = seat
+            .settle_visible(display.receipt(), &s, Decision::ApproveOnce, lock, catalog)
+            .unwrap()
+            .unwrap();
+        display.show(seat);
+        let streams = seat
+            .presented_visible(display.receipt(), &indicator, None, lock, catalog)
+            .unwrap();
+        self.handoff(streams.commands.unwrap());
+        if remove {
+            seat.remove(self.policy.principal);
+            assert!(
+                seat.begin(
+                    self.request(),
+                    seat.protected_peer(self.worker.clone()).unwrap(),
+                    lock,
+                    &self.policy.commands
+                )
+                .is_err()
+            );
+        } else {
+            seat.interrupt();
+        }
+        // The child must already see loss on the stream before launch
+        // revocation could independently cause the same refusal.
+        let registration = self.registration;
+        self.finish();
+        f.coordinator.revoke(registration, Instant::now()).unwrap();
+        s
+    }
+
     fn finish(mut self) {
         self.wire.write_all(&[1]).unwrap();
         let deadline = Instant::now() + WAIT;
@@ -274,12 +362,42 @@ impl Agent {
 
 #[test]
 fn separate_launch_domains_keep_their_own_signing_keys() {
+    let module = module_path!().split_once("::").unwrap().1;
+    checkpoint_process(
+        &format!("{module}::restart_owner"),
+        std::process::Stdio::null(),
+    );
+}
+
+#[test]
+#[ignore = "called only in a private user namespace with a fresh tmpfs"]
+fn restart_owner() {
+    assert_eq!(rustix::process::geteuid().as_raw(), 0);
+    assert_eq!(std::env::temp_dir(), std::path::Path::new("/tmp"));
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/tmp")
+    );
+    // Linux TMPFS_MAGIC. No test keys on a persistent filesystem.
+    assert_eq!(rustix::fs::statfs("/tmp").unwrap().f_type, 0x0102_1994);
+    let (ka, kb) = (Scratch::new(), Scratch::new());
+    let (policy, receipt) = (Scratch::new(), Scratch::new());
+    let policy_dir = File::open(&policy.0).unwrap();
+    let receipt_dir = File::open(&receipt.0).unwrap();
+    let (owner, file) = CheckpointCustodian::create(&policy_dir, &receipt_dir).unwrap();
     let mut f = Fixture::new();
     let lock = SessionLockState::new();
-    let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Disposable,
+        &f.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
     let mut display = TrialDisplay::new();
-    let mut a = Agent::spawn(&mut f, 77);
-    let mut b = Agent::spawn(&mut f, 78);
+    let mut a = Agent::spawn(&mut f, 77, &ka, false);
+    let mut b = Agent::spawn(&mut f, 78, &kb, false);
+    let (original_a, original_b) = (a.policy.clone(), b.policy.clone());
     assert_ne!(a.policy.key, b.policy.key);
     for agent in [&mut a, &mut b] {
         let s = agent.prove(&mut seat, &lock, Request::Enroll(agent.policy.clone()));
@@ -307,33 +425,44 @@ fn separate_launch_domains_keep_their_own_signing_keys() {
             .is_err()
         );
     }
-    for mut agent in [a, b] {
-        let s = agent.prove(&mut seat, &lock, agent.request());
-        let catalog = &agent.policy.commands;
-        display.show(&mut seat);
-        let indicator = seat
-            .settle_visible(display.receipt(), &s, Decision::ApproveOnce, &lock, catalog)
-            .unwrap()
-            .unwrap();
-        display.show(&mut seat);
-        let streams = seat
-            .presented_visible(display.receipt(), &indicator, None, &lock, catalog)
-            .unwrap();
-        agent.handoff(streams.commands.unwrap());
-        seat.remove(agent.policy.principal);
+    let old = a.exercise(&mut seat, &mut display, &mut f, &lock, false);
+    b.exercise(&mut seat, &mut display, &mut f, &lock, true);
+    owner.commit(seat.close_checkpoint().unwrap()).unwrap();
+    drop((f, display));
+
+    let mut f = Fixture::new();
+    let (owner, file) = CheckpointCustodian::resume(&policy_dir, &receipt_dir).unwrap();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Disposable,
+        &f.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
+    let a = Agent::spawn(&mut f, 77, &ka, true);
+    let b = Agent::spawn(&mut f, 78, &kb, true);
+    assert!(a.policy == original_a && b.policy == original_b);
+    assert!(
+        seat.settle(&old, Decision::ApproveOnce, &lock, &original_a.commands)
+            .is_err()
+    );
+    for request in [b.request(), Request::Enroll(original_b)] {
         assert!(
             seat.begin(
-                agent.request(),
-                seat.protected_peer(agent.worker.clone()).unwrap(),
+                request,
+                seat.protected_peer(b.worker.clone()).unwrap(),
                 &lock,
-                &agent.policy.commands
+                &b.policy.commands
             )
             .is_err()
         );
-        // The child must already see loss on the stream before launch
-        // revocation could independently cause the same refusal.
-        let registration = agent.registration;
-        agent.finish();
-        f.coordinator.revoke(registration, Instant::now()).unwrap();
     }
+    let registration = b.registration;
+    b.finish();
+    f.coordinator.revoke(registration, Instant::now()).unwrap();
+    let new = a.exercise(&mut seat, &mut TrialDisplay::new(), &mut f, &lock, true);
+    assert_ne!(old.seat, new.seat);
+    assert!(old.attempt < new.attempt);
+    assert_eq!(old.credential, new.credential);
+    owner.commit(seat.close_checkpoint().unwrap()).unwrap();
 }

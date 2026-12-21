@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use sophia_9p::{ConnectionId, Errno, Limits, unix::Server};
@@ -25,6 +26,11 @@ use sophia_input_authority::{InjectionSeat, InjectionSwitch, InjectorSlot};
 const INJECTORS: usize = sophia_input_authority::Capacity::PLANNED.grants;
 const WINDOWS: usize = 1024;
 const JOURNAL: usize = 256;
+
+// A 9P connection number is local to one Server. Owner handles and late
+// timer pulses can outlive that server, including within the same Session.
+static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
+static NEXT_GRANT: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Window(u64);
@@ -55,6 +61,7 @@ pub struct Target {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Grant {
+    connection: ConnectionId,
     pub session: u64,
     pub driver: ClientAdmissionId,
     pub namespace: NamespaceId,
@@ -137,7 +144,6 @@ struct Files {
     journal: VecDeque<JournalEntry>,
     overwritten: u64,
     opens: u64,
-    issued: u64,
     serial: u64,
 }
 
@@ -314,7 +320,6 @@ impl DriverService {
             journal: VecDeque::with_capacity(JOURNAL),
             overwritten: 0,
             opens: 0,
-            issued: 0,
             serial: 0,
         };
         let limits = Limits::new(8192, 1024, 32, 16, 32768, INJECTORS).expect("driver limits");
@@ -378,11 +383,16 @@ impl DriverService {
         {
             return Err(Errno::EINVAL);
         }
-        if f.windows.len() == WINDOWS || f.issued == u64::MAX >> 2 {
+        if f.windows.len() == WINDOWS {
             return Err(Errno::ENOSPC);
         }
-        f.issued += 1;
-        let id = Window(f.issued);
+        // The low two QID bits distinguish the window and its input file.
+        let next = NEXT_WINDOW
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n <= u64::MAX >> 2).then_some(n + 1)
+            })
+            .map_err(|_| Errno::ENOSPC)?;
+        let id = Window(next);
         f.windows.insert(id, target);
         Ok(id)
     }
@@ -434,13 +444,17 @@ impl DriverService {
             .and_then(|s| s.reserve(seat, namespace))
             .ok_or(io::ErrorKind::PermissionDenied)?;
         let transport = stream.try_clone()?;
+        let generation = NEXT_GRANT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .map_err(|_| io::Error::other("driver grant generation exhausted"))?;
         let id = self.0.adopt(stream).map_err(|e| e.error)?;
         let grant = Grant {
+            connection: id,
             seat,
             session,
             driver: driver.client_id,
             namespace,
-            generation: id.0,
+            generation,
         };
         self.0.export_mut().peers.insert(
             id,
@@ -458,7 +472,7 @@ impl DriverService {
     }
 
     pub fn revoke(&mut self, grant: Grant) {
-        let id = ConnectionId(grant.generation);
+        let id = grant.connection;
         let f = self.0.export_mut();
         if f.peers.get(&id).is_some_and(|p| p.grant == grant) {
             f.revoke(id);

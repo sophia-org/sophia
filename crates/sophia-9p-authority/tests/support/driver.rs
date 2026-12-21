@@ -66,29 +66,26 @@ fn grant(s: &mut DriverService, id: u64) -> (Grant, UnixStream) {
     )
 }
 
+fn window(s: &DriverService) -> Window {
+    *s.0.export().windows.keys().next().unwrap()
+}
+
 fn write(s: &mut DriverService, g: Grant, bytes: &[u8]) -> Result<(), Errno> {
-    s.0.export_mut().accept(
-        ConnectionId(g.generation),
-        Window(1),
-        1,
-        Transition::decode(bytes),
-    )
+    let window = window(s);
+    s.0.export_mut()
+        .accept(g.connection, window, 1, Transition::decode(bytes))
 }
 
 fn apply(s: &mut DriverService, g: Grant, bytes: &[u8]) -> Outcome {
     write(s, g, bytes).unwrap();
     let result = s.commit_next(&Scene::default()).unwrap();
-    let peer =
-        s.0.export_mut()
-            .peers
-            .get_mut(&ConnectionId(g.generation))
-            .unwrap();
+    let peer = s.0.export_mut().peers.get_mut(&g.connection).unwrap();
     assert_eq!(peer.cell.take().unwrap().result, Some(result));
     result
 }
 
 fn event(s: &mut DriverService) -> Transition {
-    s.next_event(Window(1)).unwrap()
+    s.next_event(window(s)).unwrap()
 }
 
 #[test]
@@ -118,7 +115,7 @@ fn bounded_ingress_and_commit_time_eligibility() {
         }),
         Some(Outcome::NotTargetable)
     );
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
     assert_eq!(write(&mut s, a, &KEY), Err(Errno::EAGAIN));
     s.revoke(a);
     assert_eq!(
@@ -146,7 +143,7 @@ fn late_commit_and_expiry_each_decide_once() {
             (!timer_first).then_some(Outcome::Expired)
         );
         s.0.export_mut().advance(Instant::now());
-        assert!(s.next_event(Window(1)).is_none());
+        assert!(s.next_event(window(&s)).is_none());
         assert_eq!(s.journal().1.count(), 1);
         assert_eq!(
             s.journal().1.next().unwrap().decision,
@@ -183,7 +180,7 @@ fn drag_stays_with_its_press_and_cannot_cross_a_grant() {
         event(&mut s).kind,
         PointerButton { pressed: false, .. }
     ));
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
 }
 
 #[test]
@@ -195,7 +192,7 @@ fn release_is_reserved_even_under_pressure_and_only_the_last_source_releases() {
     assert_eq!(apply(&mut s, b, &KEY), Outcome::Applied);
     assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
     s.revoke(a);
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
     assert_eq!(apply(&mut s, b, &BUTTON), Outcome::Applied);
     for _ in 0..125 {
         assert_eq!(apply(&mut s, b, &MOTION), Outcome::Applied);
@@ -214,7 +211,7 @@ fn release_is_reserved_even_under_pressure_and_only_the_last_source_releases() {
         event(&mut s).kind,
         PointerButton { pressed: false, .. }
     ));
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
 }
 
 #[test]
@@ -226,15 +223,15 @@ fn physical_holds_survive_revocation_and_reserved_chords_never_commit() {
     physical.origin = AuthorityRoutedInputOrigin::Physical;
     physical.request.device = DeviceId::from_raw(7);
     assert_eq!(s.commit_next(&Scene::default()), Some(Outcome::Applied));
-    assert_eq!(s.physical(Window(1), &physical), Outcome::Applied);
+    assert_eq!(s.physical(window(&s), &physical), Outcome::Applied);
     assert_eq!(event(&mut s).kind, physical.request.kind);
     s.revoke(g);
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
     physical.request.kind = Key {
         keycode: 30,
         pressed: false,
     };
-    assert_eq!(s.physical(Window(1), &physical), Outcome::Applied);
+    assert_eq!(s.physical(window(&s), &physical), Outcome::Applied);
     assert_eq!(event(&mut s).kind, physical.request.kind);
     let (b, _b) = grant(&mut s, 12);
     for code in [29, 56, 14, 59] {
@@ -247,18 +244,21 @@ fn physical_holds_survive_revocation_and_reserved_chords_never_commit() {
         };
         assert_eq!(apply(&mut s, b, &key), expected);
     }
-    s.focus_lost(Window(1));
+    s.focus_lost(window(&s));
     for pressed in [true, true, false, false] {
         assert!(matches!(event(&mut s).kind,Key{pressed:p,..} if p==pressed));
     }
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
 }
 
 #[test]
 fn an_unsent_result_prefix_is_fenced_on_every_retry() {
     let mut s = service();
     let (g, _c) = grant(&mut s, 10);
-    let mut c = Connection::new(ConnectionId(g.generation), None, Limits::default());
+    let mut c = Connection::new(g.connection, None, Limits::default());
+    let mut walk = b"\x01\0\0\0\x02\0\0\0\x03\0\x06\0inject\x10\x00".to_vec();
+    walk.extend(window(&s).name().bytes());
+    walk.extend(b"\x05\0input");
     let mut write = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0].to_vec();
     write.extend(KEY);
     for (kind, body) in [
@@ -267,10 +267,7 @@ fn an_unsent_result_prefix_is_fenced_on_every_retry() {
             104,
             &[1, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0],
         ),
-        (
-            110,
-            b"\x01\0\0\0\x02\0\0\0\x03\0\x06\0inject\x10\x000000000000000001\x05\0input",
-        ),
+        (110, walk.as_slice()),
         (12, &[2, 0, 0, 0, 2, 0, 0, 0]),
         (118, &write),
         (116, &write[..16]),
@@ -299,6 +296,29 @@ fn an_unsent_result_prefix_is_fenced_on_every_retry() {
 }
 
 #[test]
+fn replacement_service_rejects_old_handles_even_when_the_connection_number_repeats() {
+    let mut first = service();
+    let old = window(&first);
+    let (grant_a, _a) = grant(&mut first, 10);
+    assert_eq!(apply(&mut first, grant_a, &KEY), Outcome::Applied);
+    let held = first.held_key().unwrap();
+    drop(first);
+    let mut second = service();
+    let new = window(&second);
+    let (grant_b, _b) = grant(&mut second, 10);
+    assert_eq!(grant_a.connection, grant_b.connection);
+    assert_ne!(grant_a.generation, grant_b.generation);
+    assert_ne!(old.name(), new.name());
+    second.revoke(grant_a);
+    second.retire(old);
+    assert_eq!(apply(&mut second, grant_b, &KEY), Outcome::Applied);
+    assert!(!second.repeat(held, &Scene::default()));
+    assert!(second.next_event(old).is_none());
+    assert!(!second.next_event(new).unwrap().repeat);
+    assert!(second.next_event(new).is_none());
+}
+
+#[test]
 fn repeats_require_the_original_held_press_and_current_focus() {
     let mut s = service();
     let (g, _c) = grant(&mut s, 10);
@@ -322,5 +342,5 @@ fn repeats_require_the_original_held_press_and_current_focus() {
     assert!(!s.repeat(next, &Scene::default()));
     assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
     assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
-    assert!(s.next_event(Window(1)).is_none());
+    assert!(s.next_event(window(&s)).is_none());
 }

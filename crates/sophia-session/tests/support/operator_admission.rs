@@ -666,9 +666,9 @@ fn checkpoint_process(test: &str, input: std::process::Stdio) -> Vec<u8> {
     // desktop devices, network or writable host path enter the child.
     let mut sandbox = std::process::Command::new("/usr/bin/timeout");
     sandbox.args(["25s", "/usr/bin/bwrap"]);
-    if test == "operator_admission::checkpoint_child" {
+    if test == "operator_admission::checkpoint_child" || test.ends_with("::signer::restart_owner") {
         // The disposable launcher maps its own namespace UID 0 once more
-        // for the writer. Only the outer user namespace needs SETFCAP.
+        // for the writer or signers. Only the outer user namespace needs SETFCAP.
         sandbox.args(["--cap-add", "CAP_SETFCAP"]);
     }
     let result = sandbox

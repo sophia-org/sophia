@@ -49,13 +49,44 @@ handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
 exit reporting. The [compositor trial](#presentation-and-restart-on-crunch-2026-12-20)
 now requires completion on every output. Next, qualify trusted local decisions
-and takeover during output changes. The [separate signers](#separate-signers-on-crunch-2026-12-20)
-are ephemeral. The SSH proof test used an external
+and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
+uses test keys in a private tmpfs. The SSH proof test used an external
 client and a restricted test relay over a socket pair. A production relay
 must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Signer and driver replacement on crunch, 2026-12-20
+
+The follow-up to `b2208b1ee` uses the same evidence directory as the
+separate signers below. In `restart-both.log` both protected processes
+were replaced. A trusted test launcher kept separate key directories
+on a temporary filesystem and reopened the policy by receipt. Each
+new launch mounted just its own test key directory read-only. Both
+keys and policies matched the originals. Session refused the withdrawn
+agent's admission and re-enrollment before sending a challenge. It
+rejected the surviving agent's old approval. Only a new signature and
+review on a fresh seat led to a working grant.
+
+The fixture reconstructs Session and Factotum in the test owner and
+starts new supervised OS processes for the agents. It does not restart
+an installed desktop. The fixture controls all mounts. It supplies no
+evidence for persistent storage on a personal desktop.
+
+The [driver replacement test](../../../crates/sophia-9p-authority/tests/support/driver.rs)
+creates two services in succession with the same seat, Session, client
+and 9P connection number. The first grant cannot revoke its successor.
+The old window cannot retire or read the new target and a late key pulse
+cannot reach it. Window numbers and grant generations now advance across
+service replacement within a process. After process exit the connection
+and its authority are gone. No wire record changed.
+
+See `replacement.sha256` for the final sources. After extracting the
+exercise helper, `restart-recheck.log` covers the signer restart, all
+fourteen automatic admission checks, Session's window driver tests,
+the two independent driver peers, focused strict Clippy and the layout
+check. The full workspace result below predates this follow-up.
 
 ## Separate signers on crunch, 2026-12-20
 
