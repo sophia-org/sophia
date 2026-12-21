@@ -28,9 +28,9 @@ drives a real external WM and observes focus in X11. Both
 [SDK peers](#sdk-desktop-actions-on-crunch-2026-12-20) can now run a
 single advertised focus action there. The launcher checks
 the fixed test identity and scope. Session now accepts explicit decisions
-on the [bound owner console](#owner-console-on-crunch-2026-12-20).
-Use it for bounded
-navigation regressions. Keep the application witness separate from
+on the [bound owner console](#owner-console-on-crunch-2026-12-20) and
+checks the [presenter process](#presenter-lifetime-on-crunch-2026-12-20).
+Use it for bounded navigation regressions. Keep the application witness separate from
 the agent's 9P observations. The [owner checks](#owner-display-and-stop-on-crunch-2026-12-20)
 exercise display loss and stop. Personal approval and hardware input
 remain unverified.
@@ -59,6 +59,33 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Presenter lifetime on crunch, 2026-12-20
+
+After `4dac6d2fa`, Session pins the process at the other end of the
+owner console during admission. The [grant](../../../crates/sophia-runtime/src/control/operator.rs)
+also watches the process for each display at commit. See
+`~/.local/state/t331/t364-console-r1Gyq1qc/`.
+
+In the [presenter exit test](../../../crates/sophia-session/tests/support/operator_owner.rs)
+a child created the pair and passed both endpoints to the test parent.
+The child exited with a complete enrollment confirmation queued in
+one case, and after a successful command catalog read in another.
+Session refused the confirmation. The active client lost access without
+an intervening Session poll. In both cases the owner endpoint could
+still write after refusal. The test deliberately retained copies to
+distinguish process exit from EOF. It cannot prove exclusive custody
+during the creator's lifetime.
+
+`custody-desktop.log` records the cross-namespace socket with the
+test launcher outside the sandbox. Both SDK clients and the built-in
+client passed focus, inspection, stop and cleanup. These checks used
+simulated outputs and no host devices.
+
+`custody-01.log` records eight runtime lifetime tests and 21 automatic
+Session admission tests, followed by strict Clippy for both crates and
+the layout check. All passed. Eight additional entry points were marked
+ignored, including separately spawned children and the SSH fixtures.
 
 ## Owner console on crunch, 2026-12-20
 

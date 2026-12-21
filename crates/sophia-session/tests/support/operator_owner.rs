@@ -66,6 +66,104 @@ pub(super) fn standing_grant(
     )
 }
 
+// The child creates the console, then leaves both descriptors with this
+// test process. This keeps the socket connected after its creator exits.
+#[test]
+#[ignore = "private console creator for presenter_exit_ends_review_and_grant"]
+fn presenter_child() {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    use std::io::{IoSlice, Read};
+    use std::os::fd::AsFd;
+    let (session, owner) = UnixStream::pair().unwrap();
+    let fds = [session.as_fd(), owner.as_fd()];
+    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+    let mut ancillary = SendAncillaryBuffer::new(&mut storage);
+    assert!(ancillary.push(SendAncillaryMessage::ScmRights(&fds)));
+    let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
+    assert_eq!(
+        sendmsg(
+            &barrier,
+            &[IoSlice::new(b"C")],
+            &mut ancillary,
+            SendFlags::NOSIGNAL
+        )
+        .unwrap(),
+        1
+    );
+    barrier
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut done = [0];
+    barrier.read_exact(&mut done).unwrap();
+    assert_eq!(done, *b"X");
+}
+
+#[test]
+fn presenter_exit_ends_review_and_grant() {
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::process::Command;
+    let module = module_path!().split_once("::").unwrap().1;
+    for during_review in [true, false] {
+        let (_f, mut seat, lock, c) = fixture();
+        let (mut barrier, child) = UnixStream::pair().unwrap();
+        let mut presenter = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "--ignored",
+                &format!("{module}::presenter_child"),
+            ])
+            .stdin(OwnedFd::from(child))
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut tag = [0];
+        let mut pair = loop {
+            match sophia_linux_peer::receive_rights(barrier.as_fd(), &mut tag) {
+                Ok(r) => break r,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(e) => panic!("console transfer: {e}"),
+            }
+        };
+        assert_eq!((tag, pair.bytes, pair.count), (*b"C", 1, 2));
+        let session = UnixStream::from(pair.descriptors[0].take().unwrap());
+        let mut owner = UnixStream::from(pair.descriptors[1].take().unwrap());
+        owner
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        seat.bind_owner(session).unwrap();
+        let who = Signer::new(42);
+        let mut display = TrialDisplay::new();
+        who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+        let enroll = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+        owner.write_all(&[&b"E"[..], &enroll].concat()).unwrap();
+        let mut exit = || {
+            barrier.write_all(b"X").unwrap();
+            assert!(presenter.wait().unwrap().success());
+        };
+        if during_review {
+            exit();
+            assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
+            assert!(!seat.needs_notice());
+        } else {
+            assert!(matches!(
+                seat.poll_owner(display.receipt(), None, &lock, &c),
+                Ok(Some(OwnerEvent::Enrolled))
+            ));
+            who.prove(&mut seat, who.request(), &lock, &c);
+            let (_indicator, mut client) =
+                standing_grant(&mut seat, &mut display, &mut owner, &lock, &c);
+            assert_eq!(client.commands().unwrap(), c);
+            exit();
+            assert!(client.commands().is_err());
+        }
+        // The seat retains its endpoint. Neither refusal was caused by EOF.
+        owner.write_all(b"!").unwrap();
+    }
+}
+
 #[test]
 fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
     let (_f, mut seat, lock, c) = fixture();

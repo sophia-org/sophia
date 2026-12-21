@@ -3,6 +3,22 @@
 use super::*;
 use sophia_backend_live::PresentedSessionNotice;
 use std::io::{Read, Write};
+use std::os::fd::AsFd;
+
+pub(super) struct Console {
+    pub(super) channel: UnixStream,
+    presenter: OwnedFd,
+}
+
+impl Console {
+    pub(super) fn live(&self) -> bool {
+        OperatorCommands::check_peer(&self.presenter).is_ok()
+    }
+
+    pub(super) fn available(&self) -> bool {
+        self.live() && quiet(&self.channel)
+    }
+}
 
 pub enum OwnerEvent {
     Enrolled,
@@ -15,7 +31,7 @@ pub(super) struct Reply {
     used: usize,
 }
 
-pub(super) fn quiet(channel: &UnixStream) -> bool {
+fn quiet(channel: &UnixStream) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(channel, PollFlags::IN)];
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
@@ -108,11 +124,18 @@ impl AuthenticatedSeat {
     /// No switch to in-process approval after binding, even on EOF.
     pub fn bind_owner(&mut self, console: UnixStream) -> io::Result<()> {
         // Checkpoint restoration preserves attempt numbers across Sessions.
-        if self.started || self.console.is_some() || !quiet(&console) {
+        if self.started || self.console.is_some() {
             return Err(denied());
         }
-        rustix::io::fcntl_setfd(&console, rustix::io::FdFlags::CLOEXEC)?;
-        console.set_nonblocking(true)?;
+        let console = Console {
+            presenter: sophia_linux_peer::socket_peer_pidfd(console.as_fd())?,
+            channel: console,
+        };
+        if !console.available() {
+            return Err(denied());
+        }
+        rustix::io::fcntl_setfd(&console.channel, rustix::io::FdFlags::CLOEXEC)?;
+        console.channel.set_nonblocking(true)?;
         self.console = Some(console);
         Ok(())
     }
@@ -142,7 +165,7 @@ impl AuthenticatedSeat {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
     ) -> io::Result<Option<OwnerEvent>> {
-        let console = self.console.as_ref().ok_or_else(denied)?;
+        let console = &self.console.as_ref().ok_or_else(denied)?.channel;
         let p = self.pending.as_mut().ok_or_else(denied)?;
         let Some(reply) = &mut p.reply else {
             p.reply = Some(Reply::request(

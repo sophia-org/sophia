@@ -186,7 +186,7 @@ impl AuthenticatedSeat {
         let bind = || {
             indicator.watch(shown.watch()?)?;
             if let Some(owner) = &self.console {
-                indicator.watch(owner.try_clone()?)?;
+                indicator.watch(owner.channel.try_clone()?)?;
             }
             Ok(())
         };

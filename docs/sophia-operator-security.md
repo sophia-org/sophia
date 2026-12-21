@@ -243,8 +243,9 @@ can exercise proof and custody without them. No 9P command reports
 visibility or makes an owner decision.
 
 When Session has a separate owner console, it also watches the console
-connection under the commit fence before releasing either stream. EOF,
-unexpected data or a poll failure ends access even between Session polls.
+connection under the commit fence before releasing either stream. Exit of
+either presenter, EOF, unexpected data or a poll failure ends access even
+between Session polls.
 Keeping a connection open cannot establish that an output still shows
 the indicator.
 
@@ -277,6 +278,16 @@ its first attempt in this Session. Session sets close-on-exec on its end.
 Keep all duplicates away from agents, role clients and the SSH relay.
 Once bound, the seat refuses a replacement and refuses in-process
 decisions, including after disconnect.
+
+The trusted presenter must create the pair and keep its endpoint.
+Session pins the socket peer with Linux `SO_PEERPIDFD` at binding and
+checks that process throughout admission. The grant watches the socket
+and the peer process for each display. Failure to obtain a process
+reference refuses the binding. Passing a duplicate cannot prolong
+authority past the original presenter's exit. The process reference
+cannot identify who holds a duplicate while the creator lives. Do not
+let a long-lived broker create the pair on behalf of a shorter-lived
+presenter.
 
 Call `poll_owner` with the current display receipt. After every head
 qualifies, Session writes one newline-terminated JSON object of at most

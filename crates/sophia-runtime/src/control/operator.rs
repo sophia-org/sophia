@@ -32,16 +32,17 @@ pub struct OperatorVisibility(pub(crate) std::sync::Weak<Lease>);
 
 impl OperatorVisibility {
     /// Attach the trusted presenter's idle channel before releasing streams.
-    /// EOF, unexpected data or a poll failure retires the display.
+    /// Presenter exit, EOF, unexpected data or a poll failure retires it.
     pub fn watch(&self, channel: std::os::unix::net::UnixStream) -> io::Result<()> {
         let lost = || io::Error::other("operator display lost");
         let lease = self.0.upgrade().ok_or_else(lost)?;
+        let presenter = sophia_linux_peer::socket_peer_pidfd(channel.as_fd())?;
         lease
             .displays
             .iter()
             .find(|slot| slot.get().is_none())
             .ok_or_else(|| io::Error::other("display capacity exceeded"))?
-            .set(channel.into())
+            .set((channel, presenter))
             .map_err(|_| io::Error::other("display already bound"))?;
         lease.live().map(drop).ok_or_else(lost)
     }
@@ -84,7 +85,7 @@ pub(crate) struct Lease {
     /// another process cannot keep the grant alive.
     pub(crate) child: Option<OwnedFd>,
     // Compositor coverage and, when present, the external owner console.
-    displays: [std::sync::OnceLock<OwnedFd>; 2],
+    displays: [std::sync::OnceLock<(UnixStream, OwnedFd)>; 2],
     custody: std::sync::OnceLock<Arc<OperatorCustody>>,
 }
 
@@ -132,7 +133,7 @@ impl Lease {
                     .displays
                     .iter()
                     .filter_map(|slot| slot.get())
-                    .any(signalled)
+                    .any(|(channel, presenter)| signalled(channel) || signalled(presenter))
                 || self.custody.get().is_some_and(|c| !c.live()))
         {
             *active = false;

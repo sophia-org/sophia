@@ -155,7 +155,7 @@ struct Holder {
 }
 
 pub struct AuthenticatedSeat {
-    console: Option<UnixStream>,
+    console: Option<owner::Console>,
     started: bool,
     grants: OperatorSeat,
     seat: [u8; 32],
@@ -286,7 +286,7 @@ impl AuthenticatedSeat {
     ) -> io::Result<()> {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
-            || self.console.as_ref().is_some_and(|c| !owner::quiet(c))
+            || self.console.as_ref().is_some_and(|c| !c.available())
             || self.pending.is_some()
             || self.holder.is_some()
             || !peer.live(&self.ingress)
@@ -698,6 +698,7 @@ impl AuthenticatedSeat {
             || lock.holds_input()
             || self.pending.as_ref().is_some_and(|p| {
                 p.statement.lock_epoch != epoch
+                    || self.console.as_ref().is_some_and(|c| !c.live())
                     || p.coverage.as_ref().is_some_and(|c| c.lost())
                     || p.statement.policy.commands.generation != generation
                     || Instant::now() >= p.deadline
