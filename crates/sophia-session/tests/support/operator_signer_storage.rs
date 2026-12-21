@@ -227,7 +227,7 @@ fn fixed_signer_scope(dir: &File) {
             s.attempt,
             s.lock_epoch,
             s.policy.commands.generation,
-            s.policy.inspection.unwrap().get(),
+            s.policy.inspection.map_or(0, NonZeroU64::get),
         ] {
             bytes.extend(n.to_le_bytes());
         }
@@ -240,6 +240,7 @@ fn fixed_signer_scope(dir: &File) {
         "attempt",
         "launch",
         "epoch",
+        "stale epoch digest",
         "catalog",
         "inspection",
         "lease",
@@ -272,7 +273,8 @@ fn fixed_signer_scope(dir: &File) {
                     *launch += 1
                 }
             }
-            "epoch" => changed.lock_epoch += 1,
+            "epoch" => changed.lock_epoch -= 1,
+            "stale epoch digest" => (),
             "catalog" => changed.policy.commands.generation += 1,
             "inspection" => changed.policy.inspection = NonZeroU64::new(12),
             "lease" => changed.lease_ms += 1,
@@ -284,9 +286,101 @@ fn fixed_signer_scope(dir: &File) {
             }
             _ => unreachable!(),
         }
-        client.write_all(&packet(&changed)).unwrap();
+        let mut request = packet(&changed);
+        if field == "stale epoch digest" {
+            request[16..24].copy_from_slice(&(changed.lock_epoch + 1).to_le_bytes());
+        }
+        client.write_all(&request).unwrap();
         assert!(signer.admit(s.lease_ms, deadline).is_err(), "{field}");
         assert!(signer.admit(s.lease_ms, deadline).is_err());
         assert_eq!(std::io::Read::read(&mut client, &mut [0; 1]).unwrap(), 0);
+    }
+    for change in [
+        "valid",
+        "decline",
+        "wrong attempt",
+        "inspection change",
+        "standing",
+        "command",
+        "expiry",
+        "drop inspection",
+        "partial",
+    ] {
+        let (mut client, wire) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut signer = AssistantSigner::open(
+            AssistantKey::load(dir).unwrap(),
+            wire,
+            startup,
+            s.policy.clone(),
+            source,
+            s.lock_epoch,
+            NonZeroU64::new(s.credential),
+        )
+        .unwrap();
+        let short = Instant::now() + Duration::from_millis(40);
+        if change == "partial" {
+            client.write_all(&[1]).unwrap();
+            assert!(signer.reapprove_catalog(short).is_err());
+            assert_eq!(std::io::Read::read(&mut client, &mut [0; 1]).unwrap(), 0);
+            continue;
+        }
+        if change == "valid" {
+            assert_eq!(
+                signer.reapprove_catalog(short).unwrap_err().kind(),
+                io::ErrorKind::TimedOut
+            );
+        }
+        let mut next = s.clone();
+        next.purpose = Purpose::Enroll;
+        next.credential = next.attempt;
+        next.lease_ms = 0;
+        next.policy.commands.generation += 1;
+        next.policy.consent = AssistantConsent::AskEveryTime;
+        match change {
+            "standing" => next.policy.consent = AssistantConsent::AlwaysAllowWhileUnlocked,
+            "command" => next.policy.commands.commands[0].name = "focus previous".into(),
+            "expiry" => next.policy.expires_unix += 1,
+            "drop inspection" => next.policy.inspection = None,
+            "valid" | "decline" | "wrong attempt" => (),
+            "inspection change" => {
+                next.policy.commands.generation = s.policy.commands.generation;
+                next.policy.inspection = NonZeroU64::new(12);
+            }
+            _ => unreachable!(),
+        }
+        client.write_all(&packet(&next)).unwrap();
+        if matches!(
+            change,
+            "valid" | "decline" | "wrong attempt" | "inspection change"
+        ) {
+            let result = std::thread::scope(|scope| {
+                let signing = scope.spawn(|| signer.reapprove_catalog(deadline));
+                crate::live_session::operator_process::read_proof(&mut client).unwrap();
+                let ack = next.attempt + u64::from(change == "wrong attempt");
+                client.write_all(&ack.to_le_bytes()).unwrap();
+                client.write_all(&[u8::from(change != "decline")]).unwrap();
+                signing.join().unwrap()
+            });
+            if change == "wrong attempt" {
+                assert!(result.is_err());
+                continue;
+            }
+            assert_eq!(result.unwrap(), change != "decline");
+            let mut admission = s.clone();
+            admission.attempt += 1;
+            if change != "decline" {
+                admission.policy = next.policy;
+                admission.credential = next.attempt;
+            }
+            client.write_all(&packet(&admission)).unwrap();
+            signer.admit(admission.lease_ms, deadline).unwrap();
+            crate::live_session::operator_process::read_proof(&mut client).unwrap();
+        } else {
+            assert!(signer.reapprove_catalog(deadline).is_err(), "{change}");
+            assert_eq!(std::io::Read::read(&mut client, &mut [0; 1]).unwrap(), 0);
+        }
     }
 }

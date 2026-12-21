@@ -77,8 +77,12 @@ For [local enrollment](#protected-assistant-selection-on-crunch-2026-12-21)
 the launcher now reads a separate protected selection. After restart
 the presenter can read the committed scope and consent before handing
 off to Session. An [isolated signer](#isolated-assistant-signer-on-crunch-2026-12-21)
-now holds the key across Session replacements. The test launcher
-supplies intent and owns the temporary store.
+holds the key across Session replacements. The
+[personal proof exchange](#personal-proof-exchange-on-crunch-2026-12-21)
+now runs on the Session admission loop. It required fresh proof after
+unlock and fresh review after a catalog change. A supplied Pause
+withdrew standing consent across Session replacement.
+The test launcher supplies intent and owns the temporary store.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -113,6 +117,121 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Personal proof exchange on crunch, 2026-12-21
+
+Session now owns the [nonblocking exchange](../../sophia-operator-security.md#proof-exchange-on-the-owner-loop)
+instead of relying on a test thread. The
+[registration](../../../crates/sophia-session/src/launch_authentication/custody.rs)
+keeps the supervisor's client PID for the private rendezvous check.
+Session compares it with the connector while the launch is still live.
+Session forwards Factotum's nonce only to the signer. Admission returns
+the signer link after Factotum verification. Enrollment holds the link
+through the owner decision. The signer accepts a new credential only
+on a positive reply for that attempt.
+
+The [process test](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+used three Sessions and the same protected test key. The first signer
+received a decline after the presenter found a different command.
+The second learned the catalog generation from Session while keeping
+its own approved command. The launcher explicitly selected standing
+consent. Enrollment required a supplied review gesture. The fixture
+then locked the seat, tried admission while locked and unlocked.
+The locked request failed. No grant appeared at unlock. A fresh proof
+at the higher epoch and a standing invocation on the trusted console
+let the agent read its catalog without another gesture. The input
+handler consumed both supplied Pause events. The stream closed and
+the committed policy required approval on every invocation.
+
+In the third Session the restored agent proved possession again and
+needed a new gesture on attempt 4. Changing the catalog generation
+from 5 to 6 then closed its stream. The old approval failed.
+A new enrollment on attempt 5
+preserved the command and key expiry and required confirmation.
+Attempt 6 needed another proof and approval. The agent read the
+new catalog before stop. The launcher reopened the committed policy
+and checked credential 5 and the exact new scope.
+
+The [fragmented reply test](../../../crates/sophia-session/tests/support/operator_exchange.rs)
+used a real supervised requester and a controlled signer socket.
+Session rejected another process's socket and a direct proof. A
+cancellation before dispatch left the link available. Eight turns
+passed with only half a length field. Stop, lock followed by unlock,
+catalog change and creator exit each prevented a queued answer from
+reaching review. The test also refused a different digest, zero and
+oversized lengths, trailing data and invalid armor. A valid answer
+reached review and stop returned a decline for the right attempt.
+Simply closing the local descriptor originally left the signer waiting
+on a retained copy. Explicit shutdown fixed that failure.
+
+The [signer checks](../../../crates/sophia-session/tests/support/operator_signer_storage.rs)
+and [presenter checks](../../../crates/sophia-session/tests/support/operator_presenter_wire.rs)
+covered reduced consent, changed commands, expiry and inspection.
+The signer retained the old credential after a decline, refused an
+answer for another attempt and accepted an inspection generation
+change without changing the inspection permission. An idle receive
+timeout allowed another call. A partial request ended the channel.
+
+The [separate launch test](../../../crates/sophia-session/tests/support/operator_signer.rs)
+used one executable in two protection domains. Both saw the same
+service generation. Reader could discover only `focus next`. Writer
+could also discover `focus previous`. Each checked its own command
+list over 9P and observed the end of its stream. After Writer's removal
+and restart, its launch could neither request Reader's grant nor
+authenticate or enroll as Writer. Reader proved possession again and
+saw only its original command. Both this test and the
+[replay test](../../../crates/sophia-session/tests/support/operator_restart.rs)
+checked that their network namespaces contained only loopback.
+The authorization path has no external account input. The tests used
+no vendor service and changed no external account.
+
+On crunch, `~/.local/state/t331/t364-console-r1Gyq1qc/exchange-workspace.log`
+records a passing device-hidden `cargo xtask check` for the owner
+loop changes. The recorded code hashes matched at completion. The
+standing consent, distinct scope and network assertions followed that
+run. With those test changes, `exchange-focused.log` records 46 admission
+tests passed with 20 ignored entries including child helpers invoked
+by parent tests. Strict Clippy for Session, Factotum and the live
+backend, workspace formatting, layout and the native Session library
+check passed. Both optional SSH tests passed separately in
+`exchange-ssh-check.log` with temporary offline builds of the
+independent peers. One observed command refusal before relay exit.
+
+The fresh disposable installation used the C and Rust SDK observation
+peers directly and through the SSH test relay. Each peer discovered
+and invoked `focus-column-prev` and checked the inspection snapshots
+before and after Session replacement. The independent X11 witness
+verified `A B A` in each of eight rounds. In both SSH runs transport
+loss ended access with two streams retained. `exchange-focus.txt`
+records these four pairs. `exchange-focus.sha256` identifies the peers.
+
+`exchange-installed.log` records 22 passing runner tests and 36 clean
+rounds across 19 invocations, including 17 replacements. The eight
+editing rounds each confirmed the edit, click and drag in the intended
+application. The other checks covered the toggle, launch, desktop
+input and frame reads, interrupted holds and supplied display loss.
+All rounds reported clean health, stop and cleanup. See
+`exchange-counts.txt` for the counts and `exchange-install-programs.sha256`
+for the temporary installation. The log review passed 24 controls
+and flagged none of the 250 operator records in `exchange-log-review.txt`.
+These installed checks still use disposable policy. The personal
+signer ran only in the separate process tests.
+
+These tests supply the keyboard, lock verdict, display receipts,
+catalog and timing of signer calls. The [normal Session entry](../../../crates/sophia-session/src/live_session/run.rs)
+passes no operator host. A personal host would require native scanout
+and a match for the selected keyboard in the input worker's inventory.
+The [installed trial](../../../crates/sophia-session/tests/support/operator_desktop.rs)
+refuses native scanout and physical input. Its headless display cannot
+qualify a personal review.
+
+The personal launcher still needs to own the policy and receipt roots,
+choose the keyboard and bind each launch registration to its protected
+agent. It must coordinate the presenter and each isolated signer before
+Session can deliver approved streams. Keep signer keys, enrollment
+selections and receipts outside Session and its applications. An
+interrupted partial exchange requires a fresh startup channel. Keep
+personal control disabled.
 
 ## XTEST discovery on crunch, 2026-12-21
 
@@ -194,9 +313,10 @@ covered exclusive creation, reopening, malformed keys, file permissions,
 links and refusal to replace an existing identity. After a valid admission,
 replaying its attempt or changing the launch, epoch, catalog, inspection,
 lease, action or purpose ended that channel. The [handoff checks](../../../crates/sophia-session/tests/support/operator_handoff.rs)
-covered missing and excess channels, duplicate assignments, wrong
-endpoint types, deadlines, digest disagreement and creator exit with
-the stream still open. A pidfd checks the creator's lifetime. The
+covered missing and excess channels, duplicate assignments and wrong
+endpoint types. The [exchange checks](../../../crates/sophia-session/tests/support/operator_exchange.rs)
+now cover digest disagreement and creator exit with the stream still
+open. A pidfd checks the creator's lifetime. The
 launcher must still prevent copying the open endpoint.
 
 On crunch, `~/.local/state/t331/t364-console-r1Gyq1qc/signer-focused-final.log`
@@ -209,10 +329,10 @@ the native Session library check without the optional signer.
 matched after the run. The X11 discovery check changed the C witness
 and Python tools after that run.
 
-The launcher's only opportunity to pass signer endpoints is startup.
-After a lock epoch or catalog change, or a failed exchange, this
-version requires another Session for a new channel. The supervised
-worker and transfer of fresh intent during a login remain open.
+This earlier run used a blocking worker with fixed generations.
+The [later owner loop](#personal-proof-exchange-on-crunch-2026-12-21)
+replaced that worker and exercised new proofs after unlock and
+catalog replacement.
 
 ## Protected Assistant selection on crunch, 2026-12-21
 

@@ -30,7 +30,8 @@ pub use binding::*;
 pub(crate) use checkpoint::AssistantSelection;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
-pub use checkpoint::{AssistantLink, CheckpointCustodian, CheckpointScope, SessionHandoff};
+use checkpoint::{AssistantLink, Exchange};
+pub use checkpoint::{CheckpointCustodian, CheckpointScope, SessionHandoff};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};
@@ -155,6 +156,7 @@ enum State {
 }
 
 struct Pending {
+    exchange: Option<Box<Exchange>>,
     reply: Option<owner::Reply>,
     indicator: Option<Box<Indicator>>,
     state: State,
@@ -174,6 +176,7 @@ struct Holder {
 }
 
 pub struct AuthenticatedSeat {
+    signers: Vec<AssistantLink>,
     console: Option<owner::Console>,
     started: bool,
     grants: OperatorSeat,
@@ -214,6 +217,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         Ok(Self {
+            signers: Vec::new(),
             console: None,
             started: false,
             grants: OperatorSeat::new(desktop),
@@ -286,6 +290,48 @@ impl AuthenticatedSeat {
         peer: Peer,
         lock: &SessionLockState,
         catalog: &ControlCatalog,
+    ) -> io::Result<()> {
+        if self.grants.desktop == Desktop::Personal
+            && self.return_receipt.is_some()
+            && matches!(peer.origin, Origin::Protected(_))
+        {
+            return Err(denied());
+        }
+        self.reserve(request, peer, lock, catalog, None)
+    }
+
+    /// Use only the private rendezvous accepted from the supervised agent.
+    /// poll drives both ends without exporting the challenge to the host.
+    pub fn begin_assistant(
+        &mut self,
+        request: Request,
+        worker: WorkerAuthority,
+        wire: &UnixStream,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<()> {
+        if self.grants.desktop != Desktop::Personal
+            || self.return_receipt.is_none()
+            || !worker.operator_connector(wire)
+        {
+            return Err(denied());
+        }
+        self.reserve(
+            request,
+            self.protected_peer(worker)?,
+            lock,
+            catalog,
+            Some(wire),
+        )
+    }
+
+    fn reserve(
+        &mut self,
+        request: Request,
+        peer: Peer,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+        wire: Option<&UnixStream>,
     ) -> io::Result<()> {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
@@ -392,22 +438,28 @@ impl AuthenticatedSeat {
             lease_ms,
         };
         let binding = statement.binding()?;
+        let exchange = wire
+            .map(|wire| Exchange::new(&mut self.signers, wire, &statement))
+            .transpose()?;
         let deadline = expires.min(now + Duration::from_millis(CHALLENGE_MSEC));
-        let ticket = self
-            .ingress
-            .submit(
-                Command::OperatorBegin {
-                    purpose,
-                    binding,
-                    key: statement.policy.key,
-                },
-                now,
-                deadline,
-            )
-            .map_err(|_| denied())?;
+        let Ok(ticket) = self.ingress.submit(
+            Command::OperatorBegin {
+                purpose,
+                binding,
+                key: statement.policy.key,
+            },
+            now,
+            deadline,
+        ) else {
+            if let Some(exchange) = exchange {
+                self.signers.push(exchange.signer);
+            }
+            return Err(denied());
+        };
         self.started = true;
         self.last = attempt;
         self.pending = Some(Pending {
+            exchange,
             reply: None,
             indicator: None,
             state: State::Beginning(ticket),
@@ -425,10 +477,18 @@ impl AuthenticatedSeat {
     /// Every challenge and prompt result names the exact attempt it answers.
     pub fn submit_proof(&mut self, attempt: u64, armor: &[u8]) -> io::Result<()> {
         let p = self.pending.as_mut().ok_or_else(denied)?;
-        if p.statement.attempt != attempt || !matches!(p.state, State::Challenged) {
+        if p.exchange.is_some()
+            || p.statement.attempt != attempt
+            || !matches!(p.state, State::Challenged)
+        {
             return Err(denied());
         }
-        let ticket = Proof::new(armor).and_then(|proof| {
+        self.verify_proof(Proof::new(armor))
+    }
+
+    fn verify_proof(&mut self, proof: Option<Proof>) -> io::Result<()> {
+        let p = self.pending.as_mut().ok_or_else(denied)?;
+        let ticket = proof.and_then(|proof| {
             self.ingress
                 .submit(
                     Command::OperatorVerify {
@@ -457,18 +517,44 @@ impl AuthenticatedSeat {
         let p = self.pending.as_mut().ok_or_else(denied)?;
         let result = match &mut p.state {
             State::Beginning(t) | State::Verifying(t) => t.take(Instant::now()),
+            State::Challenged => {
+                let Some(exchange) = &mut p.exchange else {
+                    return Ok(None);
+                };
+                match exchange.poll() {
+                    Ok(None) => return Ok(None),
+                    Ok(Some(proof)) => self.verify_proof(Some(proof))?,
+                    Err(error) => {
+                        self.cancel();
+                        return Err(error);
+                    }
+                }
+                return Ok(None);
+            }
             _ => return Ok(None),
         };
         match result {
             Ok(None) => Ok(None),
             Ok(Some(Response::Challenge(nonce))) if matches!(p.state, State::Beginning(_)) => {
                 p.state = State::Challenged;
+                if let Some(exchange) = &mut p.exchange {
+                    if let Err(error) = exchange.start(&p.statement, p.binding, nonce.0) {
+                        self.cancel();
+                        return Err(error);
+                    }
+                    return Ok(None);
+                }
                 Ok(Some(Progress::Challenge(Challenge {
                     statement: p.statement.clone(),
                     nonce: nonce.0,
                 })))
             }
             Ok(Some(Response::Done)) if matches!(p.state, State::Verifying(_)) => {
+                if p.statement.purpose == Purpose::Admit
+                    && let Some(exchange) = p.exchange.take()
+                {
+                    self.signers.push(exchange.signer);
+                }
                 p.state = State::Verified;
                 Ok(Some(Progress::Verified(p.statement.clone())))
             }
@@ -493,15 +579,24 @@ impl AuthenticatedSeat {
         if !matches!(p.state, State::Verified) || p.statement != *approved {
             return Err(denied());
         }
-        let mut p = self.pending.take().ok_or_else(denied)?;
         let policy = &p.statement.policy;
         if !current(&policy.commands, catalog) || validate_control_catalog(catalog).is_err() {
+            self.cancel();
             return Err(denied());
         }
         if approved.purpose == Purpose::Enroll {
             if decision != Decision::ConfirmEnrollment {
+                self.cancel();
                 return Err(denied());
             }
+            if let Some(exchange) = &p.exchange {
+                exchange.settle(approved.attempt, true)?;
+            }
+            let p = self.pending.take().ok_or_else(denied)?;
+            if let Some(exchange) = p.exchange {
+                self.signers.push(exchange.signer);
+            }
+            let policy = &p.statement.policy;
             self.clear_record(policy.principal, Some(policy.key));
             self.records.push(Record {
                 policy: p.statement.policy,
@@ -511,6 +606,8 @@ impl AuthenticatedSeat {
             });
             return Ok(None);
         }
+        let mut p = self.pending.take().ok_or_else(denied)?;
+        let policy = &p.statement.policy;
         let record = self.record(policy.principal).ok_or_else(denied)?;
         if decision == Decision::ConfirmEnrollment
             || record.generation != approved.credential
@@ -686,6 +783,16 @@ impl AuthenticatedSeat {
 
     pub fn cancel(&mut self) {
         let Some(p) = self.pending.take() else { return };
+        if let Some(exchange) = p.exchange {
+            if matches!(p.state, State::Beginning(_))
+                || (matches!(p.state, State::Verified)
+                    && exchange.settle(p.statement.attempt, false).is_ok())
+            {
+                self.signers.push(exchange.signer);
+            } else {
+                exchange.cancel();
+            }
+        }
         if p.statement.desktop == Desktop::Personal
             && let Some(console) = &mut self.console
             && let Some(reply) = p.reply
@@ -718,7 +825,9 @@ impl AuthenticatedSeat {
             || lock.holds_input()
             || self.pending.as_ref().is_some_and(|p| {
                 p.statement.lock_epoch != epoch
-                    || self.console.as_ref().is_some_and(|c| !c.live())
+                    || self.console.as_ref().is_some_and(|c| {
+                        !c.live() || (p.reply.is_none() && !owner::quiet(&c.channel))
+                    })
                     || p.coverage.as_ref().is_some_and(|c| c.lost())
                     || p.statement.policy.commands.generation != generation
                     || Instant::now() >= p.deadline

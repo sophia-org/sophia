@@ -522,3 +522,67 @@ fn the_active_review_needs_a_new_receipt_and_the_same_scope() {
         assert!(result.is_err() && rest.is_empty(), "{name}");
     }
 }
+
+#[test]
+fn catalog_review_keeps_rights_and_never_restores_standing_consent() {
+    let prior = statement(Purpose::Enroll).policy;
+    assert!(prior.consent == AssistantConsent::AlwaysAllowWhileUnlocked);
+    let source = EnrollmentSource::Launch {
+        principal: 42,
+        namespace: 2,
+        audience: 2,
+    };
+    for case in [
+        "valid",
+        "unchanged",
+        "inspection",
+        "command",
+        "expiry",
+        "standing",
+        "source",
+    ] {
+        let (mut presenter, channel) = started(2);
+        let mut s = statement(Purpose::Enroll);
+        s.attempt = 3;
+        s.credential = 3;
+        s.policy = prior.clone();
+        s.policy.commands.generation = if case == "unchanged" { 5 } else { 6 };
+        if case != "standing" {
+            s.policy.consent = AssistantConsent::AskEveryTime;
+        }
+        if case == "inspection" {
+            s.policy.inspection = NonZeroU64::new(12);
+        }
+        if case == "command" {
+            s.policy.commands.commands[0].name = "focus previous".into();
+        }
+        if case == "expiry" {
+            s.policy.expires_unix += 1;
+        }
+        let audience = if case == "source" { 9 } else { 2 };
+        s.channel = Channel::Launch {
+            principal: 42,
+            namespace: 2,
+            audience,
+            launch: 7,
+        };
+        let mut question = review(&s, "enroll", FIRST);
+        question["source"] = json!({"principal":42,"namespace":2,"audience":audience,"launch":7});
+        question["credential"] = json!(3);
+        question["attempt"] = json!(3);
+        question["catalog"] = json!(s.policy.commands.generation);
+        question["inspection"] = json!(s.policy.inspection);
+        question["commands"] = json!([s.policy.commands.commands[0].name]);
+        if case != "standing" {
+            question["consent"] = json!("AskEveryTime");
+        }
+        send(&channel, &frame(&question));
+        let pending = presenter.review(Instant::now() + WAIT).unwrap().unwrap();
+        let result = pending.reapprove_catalog(&prior, source).unwrap();
+        assert!(result.as_ref() == (case == "valid").then_some(&s), "{case}");
+        assert!(
+            answered(&channel, if case == "valid" { b'E' } else { b'D' }, FIRST),
+            "{case}"
+        );
+    }
+}

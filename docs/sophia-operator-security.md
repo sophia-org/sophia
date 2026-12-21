@@ -550,9 +550,10 @@ that the enrollment survived restart.
 Use the committed policy for later admissions. Never process the
 selection again to refresh a key, change scope or reinstate standing
 consent. Those operations need a separate local decision. A change in
-catalog or inspection generation also requires renewed approval. The
-personal login path cannot yet obtain that approval. Keep access closed
-when the generations differ.
+catalog or inspection generation requires
+[fresh approval](#reapproval-after-a-service-change). The protected
+test launcher can request it. The personal login path cannot yet do so.
+Keep access closed when the generations differ.
 
 ## One admission
 
@@ -780,11 +781,13 @@ Keep this Session and seat for the lifetime of the pair. Accept only
 larger attempt numbers and never move the lock epoch backward.
 These startup facts carry no identity, policy or approval.
 
-The disposable trial and personal test use `admission_turn` after
-`begin`. Queue at most one challenge without waiting. A worker exchanges
-it for a proof outside the owner loop. Keep observing lock, stop and
-custody while waiting. Refuse a late proof after cancellation. Failure
-to queue the challenge cancels the attempt.
+Both trials use `admission_turn`. The disposable desktop calls `begin`
+and dispatches one challenge to a worker outside the owner loop.
+The personal test calls `begin_assistant` and lets Session advance the
+[proof exchange](#proof-exchange-on-the-owner-loop) on each turn.
+Keep observing lock, stop and custody while waiting. Refuse a late
+proof after cancellation. Failure to queue the challenge cancels the
+attempt.
 
 Call `poll_owner` with the current display receipt. After every head
 qualifies, Session writes one newline-terminated JSON object of at most
@@ -1173,7 +1176,7 @@ For a personal Assistant, provision one key in a separate protection
 domain per agent. Build the [signer library](../crates/sophia-session/src/operator/admission/checkpoint/signer.rs)
 with `assistant-signer` for that process. Keep its key directory and
 signing endpoint out of applications. Session gets only the public key
-and the worker end of a private proof channel. No public file, listener
+and one end of a private proof channel. No public file, listener
 or general signing service exposes this operation.
 
 The trusted launcher assigns a stable directory owned by UID 0 with
@@ -1193,53 +1196,96 @@ The signer creates a Unix stream pair and passes one end to the trusted
 launcher. Keep the other end in the creating process. The launcher checks
 the public key against the provisioned identity and the registration,
 then calls `attach_assistant` before [handoff](#policy-checkpoints).
-That call checks channel shape and uniqueness. Session compares the
-assignment with the signed policy when the worker requests a proof.
-Session can take that endpoint once by agent number. Both receivers
-require quiet, unnamed streams and reject repeated agent numbers,
-public keys or socket inodes. The launcher and Session check the
-creator's pidfd. The worker checks again before sending and after
-receiving. This detects creator exit. A surviving creator could still
-copy the descriptor, so the launcher must enforce confinement.
+That call checks channel shape and uniqueness. Both receivers require
+quiet unnamed streams. They reject duplicate agent numbers, public
+keys or socket inodes. The launcher and Session check the creator's
+pidfd. The check detects creator exit. It cannot distinguish copies of
+the same endpoint while the creator lives, so enforce confinement.
 
 The protected caller gives `AssistantSigner` the seat, Session number,
-last attempt, policy, approved launch registration, lock epoch and any
-restored credential generation independently of the proof channel.
-It chooses enrollment or admission and the lease for each call.
-Enrollment uses its attempt number as the candidate generation.
-Signing it cannot establish that the owner accepted it. Recreate the
-signer on a change of Session, registration, scope, catalog, credential
-or epoch.
+last attempt, policy, approved launch registration, minimum lock epoch
+and any restored credential generation independently of the proof
+channel. It chooses enrollment or admission and the lease for each
+call. On initial enrollment the service generations come from Session.
+The requested commands and whether inspection is allowed remain fixed.
+Enrollment uses its attempt number as the candidate credential
+generation. Signing it cannot establish that the owner accepted it.
+Recreate the signer for a new Session, launch, registration or scope.
 
-The [worker](../crates/sophia-session/src/operator/admission/checkpoint/links.rs)
-checks the requesting agent's statement digest against Session's own
-challenge. It sends exactly 104 bytes on the inherited channel.
+#### Proof exchange on the owner loop
+
+After [handoff](#policy-checkpoints), use `begin_assistant` for local
+launches. Session matches the requester socket's peer credentials with
+the supervised namespace client while its original custody is live.
+It takes the matching agent and key from the idle signer set. The
+ordinary challenge and proof API cannot substitute for this exchange.
+Keep the requester rendezvous private and separate from 9P.
+
+Session sends the agent 80 bytes. The 32-byte seat comes first, then
+six little-endian `u64` values for Session, launch, attempt, lock epoch,
+command catalog and inspection generations. Zero means no inspection.
+The agent reconstructs the statement from its own operation, scope,
+credential and lease and returns only its 32-byte digest. Session
+requires equality with its own digest before sending these 104 bytes
+to the signer.
 
 | Bytes | Field |
 | --- | --- |
-| 0–39 | Five little-endian `u64` values for launch generation, attempt, lock epoch, command catalog generation and inspection generation (zero if absent) |
+| 0–39 | Launch, attempt, lock epoch, catalog and inspection as above |
 | 40–71 | Statement digest |
 | 72–103 | Factotum nonce |
 
-The first launch generation binds the channel. Attempts must increase.
-The signer checks the epoch and both generations and reconstructs the
+The first launch generation binds the channel. Attempt numbers must
+increase. The signer and presenter both refuse a decreasing lock epoch.
+Session supplies the epoch and checks it against the lock on every turn.
+A later epoch requires a fresh proof after unlock. It never revives a
+grant. The signer checks both service generations and reconstructs the
 whole statement from its own intent. Only a matching digest can produce
 a proof. The reply is a little-endian `u32` length followed by 1 to 512
-bytes of ASCII SSHSIG armor. Each end bounds the exchange by the caller's
-deadline, remaining key lifetime and 30 seconds. Failure closes that
-endpoint. Keep blocking I/O off the owner loop. Factotum still verifies
-the proof and Session still checks the live launch, consent and display.
-The signer's lifetime check ends with the exchange. The requesting
-process remains under supervision for the grant.
+bytes of ASCII SSHSIG armor. Factotum verifies that proof before the
+owner sees a question. For admission, successful verification returns
+the signer link to the idle set. Session still checks launch custody,
+consent and display.
+
+For enrollment the signer waits for nine more bytes. Session sends the
+little-endian `u64` attempt number followed by one byte. A 1 confirms
+the in-memory enrollment after review and the local gesture. A 0
+declines it. Only a matching positive answer replaces the signer's
+policy and credential. A decline spends the attempt and retains the
+old policy. Neither answer proves a durable checkpoint or grants access.
+If the answer is lost, never infer acceptance.
+
+The [pending exchange](../crates/sophia-session/src/operator/admission/checkpoint/links.rs)
+advances by at most one nonblocking read and one send per owner turn.
+It rejects short sends, EOF, ancillary data, invalid lengths and extra
+queued bytes. The existing attempt deadline covers the whole exchange.
+The signer bounds its wait by the caller's deadline, remaining key
+lifetime and 30 seconds. An idle receive timeout before any bytes
+leaves the channel available for a new explicit call. Coordinate that
+call with the request. A missed request or a different operation can
+cost the channel for the rest of the Session. A partial record cannot
+resume on another call. Cancelling before dispatch returns the untouched
+link. Cancelling an incomplete proof after dispatch shuts down both
+the signer stream and the requester rendezvous, even if the sender
+retained a copy. Only startup can supply a replacement signer channel.
+
+#### Reapproval after a service change
+
+A new catalog or inspection generation cannot use the old approval.
+For the same local Assistant the trusted caller can explicitly choose
+`reapprove_catalog` on the signer and presenter. Each starts with the
+previous protected policy and launch registration. Only the generation
+numbers come from Session. At least one must change. Preserve the exact
+command names, presence or absence of inspection, key and expiry. Always
+return to asking on each invocation. Reapproval cannot restore a withdrawn
+standing preference. This is a fresh enrollment, including a new proof
+and local gesture. It issues no grant. A separate admission must prove
+the new credential generation and obtain approval.
 
 The [process test](../crates/sophia-session/tests/support/operator_signer_process.rs)
-uses temporary storage, a test worker and a test launcher. Channels can
-only enter at startup. After a lock epoch or catalog change, a failed
-exchange or even an idle timeout, the current trial needs a new Session
-to replace the channel. Never reuse a stale scope. A personal login
-still needs protected storage, independent registration, a supervised
-worker and a trusted way to supply fresh intent. Leave personal access
-disabled.
+uses temporary storage and a test launcher. A personal login still
+needs protected storage, independent registration, trusted orchestration
+of fresh intent and physical qualification. Leave personal access disabled.
 
 ### Remote relay
 

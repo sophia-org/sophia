@@ -9,6 +9,28 @@
 //! scope after the restart.
 use super::*;
 
+pub(super) fn assert_offline() {
+    let devices = std::fs::read_to_string("/proc/net/dev").unwrap();
+    let mut names = devices
+        .lines()
+        .skip(2)
+        .map(|line| line.split_once(':').unwrap().0.trim());
+    assert_eq!(names.next(), Some("lo"));
+    assert!(names.next().is_none());
+}
+
+pub(super) fn catalog() -> ControlCatalog {
+    ControlCatalog {
+        generation: 5,
+        commands: ["focus next", "focus previous"]
+            .map(|name| ControlCommand {
+                owner: ControlOwner::Policy,
+                name: name.into(),
+            })
+            .into(),
+    }
+}
+
 /// One fresh proof, keeping the signature so it can be replayed later.
 fn proved(
     who: &Signer,
@@ -72,17 +94,11 @@ fn restart_child() {
     let scope = checkpoint_scope(Desktop::Personal);
     let policies = directory("policies");
     let receipts = directory("receipts");
-    let command = |name: &str| ControlCommand {
-        owner: ControlOwner::Policy,
-        name: name.into(),
-    };
-    let wide = ControlCatalog {
-        generation: 5,
-        commands: vec![command("focus next"), command("focus previous")],
-    };
+    assert_offline();
+    let wide = catalog();
     let narrow = ControlCatalog {
         generation: 5,
-        commands: vec![command("focus next")],
+        commands: vec![wide.commands[0].clone()],
     };
     let lock = SessionLockState::new();
     let reader = Signer::new(42);

@@ -208,9 +208,9 @@ impl OwnerReview<'_> {
                 .selected
                 .iter()
                 .position(|s| s.principal() == self.principal)
-            && let Ok(expected) = self.enrollment(&self.presenter.selected[index])
-            && owner::frame(&expected, false, self.question.receipt)
-                .is_ok_and(|frame| self.question.bytes == frame)
+            && let Ok(expected) = self.enrollment(|catalog, inspection| {
+                self.presenter.selected[index].resolve(catalog, inspection)
+            })
         {
             self.presenter.selected.swap_remove(index);
             self.confirm(&expected, Decision::ConfirmEnrollment)?;
@@ -220,7 +220,29 @@ impl OwnerReview<'_> {
         Ok(None)
     }
 
-    fn enrollment(&self, intent: &AssistantSelection) -> io::Result<Statement> {
+    /// Only for a deliberate re-review against a protected earlier policy.
+    /// Never reconstruct rights or consent from the incoming question.
+    pub fn reapprove_catalog(
+        self,
+        prior: &Policy,
+        source: EnrollmentSource,
+    ) -> io::Result<Option<Statement>> {
+        if self.purpose == Purpose::Enroll
+            && let Ok(expected) = self.enrollment(|catalog, inspection| {
+                Ok((prior.refreshed(catalog, inspection)?, source))
+            })
+        {
+            self.confirm(&expected, Decision::ConfirmEnrollment)?;
+            return Ok(Some(expected));
+        }
+        self.decline()?;
+        Ok(None)
+    }
+
+    fn enrollment(
+        &self,
+        resolve: impl FnOnce(u64, Option<NonZeroU64>) -> io::Result<(Policy, EnrollmentSource)>,
+    ) -> io::Result<Statement> {
         let startup = self.presenter.startup.ok_or_else(denied)?;
         let facts = &self.question.facts;
         let catalog = facts["catalog"].as_u64().ok_or_else(denied)?;
@@ -229,7 +251,7 @@ impl OwnerReview<'_> {
             Some(n) => Some(n.as_u64().and_then(NonZeroU64::new).ok_or_else(denied)?),
             None => return Err(denied()),
         };
-        let (policy, source) = intent.resolve(catalog, inspection)?;
+        let (policy, source) = resolve(catalog, inspection)?;
         let EnrollmentSource::Launch {
             principal,
             namespace,
@@ -257,6 +279,9 @@ impl OwnerReview<'_> {
             },
         };
         remaining(expected.policy.expires_unix)?;
+        if self.question.bytes != owner::frame(&expected, false, self.question.receipt)? {
+            return Err(denied());
+        }
         Ok(expected)
     }
 

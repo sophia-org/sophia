@@ -329,8 +329,7 @@ impl AuthenticatedSeat {
         u32::try_from(time_msec).is_ok_and(|at| reply.gesture.advance(pressed, at, monotonic_ms()))
     }
 
-    /// Advance one turn after begin. The host only queues a challenge.
-    /// A worker handles the signer socket and returns proof on a later turn.
+    /// Dispatch an external challenge or advance the local signer exchange.
     #[cfg(any(test, feature = "operator-trial"))]
     pub(crate) fn admission_turn(
         &mut self,

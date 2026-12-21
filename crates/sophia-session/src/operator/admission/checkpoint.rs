@@ -4,7 +4,7 @@
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
 mod links;
-pub use links::AssistantLink;
+pub(super) use links::{AssistantLink, Exchange};
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;
@@ -389,6 +389,7 @@ impl SessionHandoff {
         let mut seat =
             AuthenticatedSeat::open_checkpoint(desktop, launches, self.policy, self.expected)?;
         seat.bind_owner(self.console)?;
+        seat.signers = self.signers;
         seat.owner_keyboard_node = self.keyboard;
         seat.return_receipt = Some(self.channel);
         Ok(seat)

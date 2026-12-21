@@ -18,30 +18,34 @@ use std::os::unix::net::UnixStream;
 
 #[path = "operator_agent_io.rs"]
 mod agent_io;
+#[path = "operator_exchange.rs"]
+mod exchange;
 #[path = "operator_presenter_local.rs"]
 mod presenter_local;
 
 use crate::live_session::operator_process::{launch, read_proof, send_stream, wait_success};
 use agent_io::{bounded, read, receive_stream};
-fn policy(id: u64, key: [u8; 32], expires_unix: u64, desktop: Desktop) -> Policy {
+fn policy(id: u64, key: [u8; 32], expires_unix: u64, phase: &str) -> Policy {
+    let mut commands = restart::catalog();
+    if id == 77 {
+        commands.commands.truncate(1);
+    }
     Policy {
         principal: Principal::ConfinedAgent(NonZeroU64::new(id).unwrap()),
         key,
         expires_unix,
         // A personal desktop refuses the Isolated profile.
-        profile: if desktop == Desktop::Personal {
+        profile: if fixture_desktop(phase) == Desktop::Personal {
             OperatorProfile::Assistant
         } else {
             OperatorProfile::Isolated
         },
-        consent: AssistantConsent::AskEveryTime,
-        commands: ControlCatalog {
-            generation: 5,
-            commands: vec![ControlCommand {
-                owner: ControlOwner::Policy,
-                name: "focus next".into(),
-            }],
+        consent: if phase == "personal-standing" {
+            AssistantConsent::AlwaysAllowWhileUnlocked
+        } else {
+            AssistantConsent::AskEveryTime
         },
+        commands,
         inspection: None,
         window_access: None,
         desktop_access: None,
@@ -50,7 +54,9 @@ fn policy(id: u64, key: [u8; 32], expires_unix: u64, desktop: Desktop) -> Policy
 
 fn fixture_desktop(phase: &str) -> Desktop {
     match phase {
-        "personal" | "personal-refused" | "personal-resume" => Desktop::Personal,
+        "personal-standing" | "personal-refused" | "personal-resume" | "personal-cancel" => {
+            Desktop::Personal
+        }
         "initial" | "resume" => Desktop::Disposable,
         _ => panic!("unknown fixture phase"),
     }
@@ -110,7 +116,7 @@ fn signing_child() {
             Some(PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap()),
         )
     };
-    let policy = policy(id, public, expires, desktop);
+    let mut policy = policy(id, public, expires, &phase);
     wire.write_all(&policy.key).unwrap();
     wire.write_all(&expires.to_le_bytes()).unwrap();
     let mut original = None;
@@ -119,15 +125,32 @@ fn signing_child() {
         assert_eq!(read::<1>(&mut wire), [1]);
         return;
     }
-    for purpose in [Purpose::Enroll, Purpose::Admit] {
+    let operations: &[Purpose] = match phase.as_str() {
+        "personal-resume" => &[Purpose::Admit, Purpose::Enroll, Purpose::Admit],
+        "resume" => &[Purpose::Admit],
+        _ => &[Purpose::Enroll, Purpose::Admit],
+    };
+    for &purpose in operations {
         if purpose == Purpose::Enroll && resumed {
-            continue;
+            policy.commands.generation += 1;
+            generation = None;
+            wire.write_all(b"N").unwrap();
         }
         let seat = read(&mut wire);
         let session = u64::from_le_bytes(read(&mut wire));
         let launch = u64::from_le_bytes(read(&mut wire));
         let attempt = u64::from_le_bytes(read(&mut wire));
-        let nonce = read(&mut wire);
+        let (epoch, nonce) = if personal {
+            let epoch = u64::from_le_bytes(read(&mut wire));
+            assert_eq!(
+                u64::from_le_bytes(read(&mut wire)),
+                policy.commands.generation
+            );
+            assert_eq!(u64::from_le_bytes(read(&mut wire)), 0);
+            (epoch, None)
+        } else {
+            (0, Some(read(&mut wire)))
+        };
         assert_eq!(
             *original.get_or_insert((seat, session, launch)),
             (seat, session, launch)
@@ -154,7 +177,7 @@ fn signing_child() {
             session,
             attempt,
             credential,
-            lock_epoch: 0,
+            lock_epoch: epoch,
             desktop,
             policy: policy.clone(),
             channel: Channel::Launch {
@@ -171,7 +194,7 @@ fn signing_child() {
         };
         let binding = expected.binding().unwrap();
         if let Some(signer) = &signer {
-            let data = sophia_factotum::operator::message(purpose, binding, nonce);
+            let data = sophia_factotum::operator::message(purpose, binding, nonce.unwrap());
             let proof = SshSig::sign(
                 signer,
                 sophia_factotum::operator::namespace(purpose),
@@ -187,16 +210,22 @@ fn signing_child() {
         } else {
             wire.write_all(&binding).unwrap();
         }
+        if phase == "personal-cancel" {
+            assert_eq!(wire.read(&mut [0]).unwrap(), 0);
+            return;
+        }
         if phase == "personal-refused" {
             assert_eq!(read::<1>(&mut wire), [1]);
             return;
         }
+        if purpose == Purpose::Admit {
+            let mut client = AdminClient::over(receive_stream(&wire, b'C')).unwrap();
+            assert_eq!(client.commands().unwrap(), policy.commands);
+            wire.write_all(b"R").unwrap();
+            assert_eq!(read::<1>(&mut wire), [1]);
+            assert!(client.commands().is_err());
+        }
     }
-    let mut client = AdminClient::over(receive_stream(&wire, b'C')).unwrap();
-    assert_eq!(client.commands().unwrap(), policy.commands);
-    wire.write_all(b"R").unwrap();
-    assert_eq!(read::<1>(&mut wire), [1]);
-    assert!(client.commands().is_err());
 }
 
 struct Agent {
@@ -216,7 +245,6 @@ impl Agent {
         } else {
             ProtectionPath::read_only_at(&keys.0, dest)
         };
-        let desktop = fixture_desktop(phase);
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
             .unwrap()
             .path(mount)
@@ -241,7 +269,7 @@ impl Agent {
             id,
             read(&mut wire),
             u64::from_le_bytes(read(&mut wire)),
-            desktop,
+            phase,
         );
         Self {
             registration,
@@ -265,7 +293,7 @@ impl Agent {
         lock: &SessionLockState,
         request: Request,
     ) -> Statement {
-        let catalog = &self.policy.commands;
+        let catalog = &restart::catalog();
         seat.begin(
             request,
             seat.protected_peer(self.worker.clone()).unwrap(),
@@ -307,7 +335,7 @@ impl Agent {
         remove: bool,
     ) -> Statement {
         let s = self.prove(seat, lock, self.request());
-        let catalog = &self.policy.commands;
+        let catalog = &restart::catalog();
         display.show(seat);
         let indicator = seat
             .settle_visible(display.receipt(), &s, Decision::ApproveOnce, lock, catalog)
@@ -325,7 +353,7 @@ impl Agent {
                     self.request(),
                     seat.protected_peer(self.worker.clone()).unwrap(),
                     lock,
-                    &self.policy.commands
+                    catalog
                 )
                 .is_err()
             );
@@ -358,6 +386,7 @@ fn separate_launch_domains_keep_their_own_signing_keys() {
 #[test]
 #[ignore = "called only in a private user namespace with a fresh tmpfs"]
 fn restart_owner() {
+    restart::assert_offline();
     assert_eq!(rustix::process::geteuid().as_raw(), 0);
     assert_eq!(std::env::temp_dir(), std::path::Path::new("/tmp"));
     assert_eq!(
@@ -386,6 +415,11 @@ fn restart_owner() {
     let mut b = Agent::spawn(&mut f, 78, &kb, "initial");
     let (original_a, original_b) = (a.policy.clone(), b.policy.clone());
     assert_ne!(a.policy.key, b.policy.key);
+    let catalog = restart::catalog();
+    assert_eq!(a.policy.commands.commands.len(), 1);
+    assert_eq!(a.policy.commands.commands[0].name, "focus next");
+    assert_eq!(b.policy.commands, catalog);
+    assert_eq!(catalog.commands.len(), 2);
     for agent in [&mut a, &mut b] {
         let s = agent.prove(&mut seat, &lock, Request::Enroll(agent.policy.clone()));
         display.show(&mut seat);
@@ -408,7 +442,7 @@ fn restart_owner() {
                 &s,
                 Decision::ConfirmEnrollment,
                 &lock,
-                &agent.policy.commands
+                &catalog
             )
             .unwrap()
             .is_none()
@@ -420,7 +454,7 @@ fn restart_owner() {
                 request,
                 seat.protected_peer(wrong.worker.clone()).unwrap(),
                 &lock,
-                &wrong.policy.commands
+                &catalog
             )
             .is_err()
         );
@@ -443,16 +477,16 @@ fn restart_owner() {
     let b = Agent::spawn(&mut f, 78, &kb, "resume");
     assert!(a.policy == original_a && b.policy == original_b);
     assert!(
-        seat.settle(&old, Decision::ApproveOnce, &lock, &original_a.commands)
+        seat.settle(&old, Decision::ApproveOnce, &lock, &catalog)
             .is_err()
     );
-    for request in [b.request(), Request::Enroll(original_b)] {
+    for request in [a.request(), b.request(), Request::Enroll(original_b)] {
         assert!(
             seat.begin(
                 request,
                 seat.protected_peer(b.worker.clone()).unwrap(),
                 &lock,
-                &b.policy.commands
+                &catalog
             )
             .is_err()
         );

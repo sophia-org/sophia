@@ -47,6 +47,8 @@ fn launcher_child() {
         let mut selection = selection::selection(public);
         if mismatch {
             selection["commands"] = serde_json::json!(["focus previous"]);
+        } else {
+            selection["consent"] = serde_json::json!("AlwaysAllowWhileUnlocked");
         }
         let input = selection::stored(&serde_json::to_vec(&selection).unwrap());
         custodian.select_assistant(input).unwrap();
@@ -74,9 +76,10 @@ fn launcher_child() {
                 return (presenter, None);
             }
             let enrollment = result.unwrap();
-            assert!(enrollment.policy.consent == AssistantConsent::AskEveryTime);
+            assert!(enrollment.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked);
             let review = presenter.review(deadline).unwrap().unwrap();
             assert!(review.request() == (Purpose::Admit, enrollment.policy.principal));
+            assert!(review.lock_epoch() > enrollment.lock_epoch);
             // Keep the approved launch and scope. The second question cannot
             // replace any part of them, even with another valid launch.
             let expected = Statement {
@@ -86,7 +89,9 @@ fn launcher_child() {
                 lease_ms: 10_000,
                 ..enrollment
             };
-            review.confirm(&expected, Decision::ApproveOnce).unwrap();
+            review
+                .confirm(&expected, Decision::InvokeStandingAssistant)
+                .unwrap();
             signer.finish();
             (presenter, Some(expected))
         });
@@ -100,7 +105,9 @@ fn launcher_child() {
         confirmed = worker.join().unwrap().1;
         assert_eq!(confirmed.is_none(), mismatch);
     }
-    let expected = confirmed.unwrap();
+    let mut expected = confirmed.unwrap();
+    // The supplied Pause ended the first grant and withdrew standing consent.
+    expected.policy.consent = AssistantConsent::AskEveryTime;
     // The committed checkpoint holds the launcher's intent under its own source.
     let (mut custodian, file) = scope.resume(&policies, &receipts).unwrap();
     assert!(
@@ -167,6 +174,21 @@ fn launcher_child() {
             lease_ms: 10_000,
         };
         review.confirm(&expected, Decision::ApproveOnce).unwrap();
+        let review = presenter.review(deadline).unwrap().unwrap();
+        let updated = review
+            .reapprove_catalog(&expected.policy, source)
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.policy.commands.generation, 6);
+        assert!(updated.channel == expected.channel);
+        let review = presenter.review(deadline).unwrap().unwrap();
+        let fresh = Statement {
+            purpose: Purpose::Admit,
+            attempt: review.attempt(),
+            lease_ms: 10_000,
+            ..updated
+        };
+        review.confirm(&fresh, Decision::ApproveOnce).unwrap();
         signer.finish();
         // Keep the endpoint alive until Session has retired its grant.
         presenter
@@ -179,12 +201,14 @@ fn launcher_child() {
         .run_session(file, &session, cmd)
         .unwrap();
     drop(worker.join().unwrap());
-    // One more admission changed neither the enrollment nor its generation.
+    // Reapproval changed only the service and credential generations.
     let (mut custodian, _file) = scope.resume(&policies, &receipts).unwrap();
     let after = custodian
         .restored_policy(restored.0.principal, source)
         .unwrap();
-    assert!(after == restored);
+    let mut expected = restored.0;
+    expected.commands.generation = 6;
+    assert!(after.0 == expected && after.1 == ENROLLED + 3);
 }
 
 #[test]
@@ -200,26 +224,24 @@ fn restored_child() {
 }
 
 fn run(restored: bool) {
-    let mut handoff = presenter::handoff();
+    let handoff = presenter::handoff();
     let agent = NonZeroU64::new(u64::from(AGENT)).unwrap();
     assert!(
         handoff
-            .take_assistant(NonZeroU64::new(78).unwrap())
+            .assistant_key(NonZeroU64::new(78).unwrap())
             .is_none()
     );
-    let mut signer = handoff.take_assistant(agent).unwrap();
-    assert!(handoff.take_assistant(agent).is_none());
+    let public = handoff.assistant_key(agent).unwrap();
     assert_eq!(rustix::fs::statfs("/tmp").unwrap().f_type, 0x0102_1994);
     let mismatch = !handoff.resumed();
     assert!(!(restored && mismatch));
     assert!(!std::path::Path::new("/tmp/selection").exists());
     let mut f = Fixture::new();
-    let lock = SessionLockState::new();
+    let mut lock = SessionLockState::new();
     let mut seat = handoff.open(Desktop::Personal, &f.coordinator).unwrap();
     owner::review::pin_handoff(&mut seat);
     assert!(!seat.needs_notice() && !seat.stop_current());
     assert!(!std::path::Path::new("/tmp/assistant").exists());
-    let public = signer.public_key();
     let keys = Scratch::new();
     let mut store = [public.as_slice(), &EXPIRES.to_le_bytes()].concat();
     if restored {
@@ -232,47 +254,60 @@ fn run(restored: bool) {
     } else if mismatch {
         "personal-refused"
     } else {
-        "personal"
+        "personal-standing"
     };
     let mut agent = Agent::spawn(&mut f, u64::from(AGENT), &keys, phase);
     let mut display = TrialDisplay::new();
     if !restored {
         let request = Request::Enroll(agent.policy.clone());
-        let enrollment = drive(
-            &mut seat,
-            &mut agent,
-            &mut signer,
-            &mut display,
-            &lock,
-            request,
-        );
+        let enrollment = drive(&mut seat, &mut agent, &mut display, &lock, request);
         if mismatch {
             assert!(enrollment.is_err());
             assert!(!seat.needs_notice());
         } else {
             assert!(matches!(enrollment.unwrap(), OwnerEvent::Enrolled));
+            // An idle signer can answer a fresh invocation after unlock.
+            lock.lock().unwrap();
+            seat.observe(&lock, agent.policy.commands.generation);
+            assert!(
+                seat.begin_assistant(
+                    agent.request(),
+                    agent.worker.clone(),
+                    &agent.wire,
+                    &lock,
+                    &agent.policy.commands
+                )
+                .is_err()
+            );
+            let attempt = lock.begin_attempt().unwrap();
+            lock.settle(attempt, SessionUnlockVerdict::Accepted);
+            assert!(lock.observe_unlocked(true));
+            assert!(!seat.needs_notice() && !seat.stop_current());
         }
     }
     if !mismatch {
-        // The restored Session admits from its checkpoint with no enrollment.
-        let request = agent.request();
-        let OwnerEvent::Granted(_indicator, streams) = drive(
-            &mut seat,
-            &mut agent,
-            &mut signer,
-            &mut display,
-            &lock,
-            request,
-        )
-        .unwrap() else {
-            panic!("expected a fresh grant")
-        };
-        assert!(
-            streams.inspection.is_none() && streams.input.is_none() && streams.desktop.is_none()
-        );
-        // The agent reads its catalog over the granted stream before replying.
-        agent.handoff(streams.commands.unwrap());
-        assert!(seat.stop_current());
+        admit(&mut seat, &mut agent, &mut display, &lock);
+        if restored {
+            // Replacing the catalog ends the old grant before re-review.
+            agent.policy.commands.generation += 1;
+            seat.observe(&lock, agent.policy.commands.generation);
+            agent.wire.write_all(&[1]).unwrap();
+            assert_eq!(read::<1>(&mut agent.wire), *b"N");
+            let stale = agent.request();
+            assert!(drive(&mut seat, &mut agent, &mut display, &lock, stale).is_err());
+            let fresh = Request::Enroll(agent.policy.clone());
+            assert!(matches!(
+                drive(&mut seat, &mut agent, &mut display, &lock, fresh).unwrap(),
+                OwnerEvent::Enrolled
+            ));
+            admit(&mut seat, &mut agent, &mut display, &lock);
+        }
+        use crate::live_session::{operator_trial_display::pause, preempt_operator};
+        let mut held = Default::default();
+        let mut events = vec![pause(256, true), pause(256, false)];
+        preempt_operator(Some(&mut seat), &mut held, &mut events);
+        assert!(held.is_empty() && events.is_empty());
+        assert!(!seat.needs_notice() && !seat.stop_current());
     }
     // The agent checks stream loss before launch revocation.
     let registration = agent.registration;
@@ -281,61 +316,55 @@ fn run(restored: bool) {
     seat.finish_session().unwrap();
 }
 
+fn admit(
+    seat: &mut AuthenticatedSeat,
+    agent: &mut Agent,
+    display: &mut TrialDisplay,
+    lock: &SessionLockState,
+) {
+    let request = agent.request();
+    let OwnerEvent::Granted(_indicator, streams) =
+        drive(seat, agent, display, lock, request).unwrap()
+    else {
+        panic!("expected a fresh grant")
+    };
+    assert!(streams.inspection.is_none() && streams.input.is_none() && streams.desktop.is_none());
+    agent.handoff(streams.commands.unwrap());
+}
+
 fn drive(
     seat: &mut AuthenticatedSeat,
     agent: &mut Agent,
-    signer: &mut AssistantLink,
     display: &mut TrialDisplay,
     lock: &SessionLockState,
     request: Request,
 ) -> io::Result<OwnerEvent> {
-    use std::sync::mpsc::sync_channel;
     let catalog = &agent.policy.commands;
-    seat.begin(
-        request,
-        seat.protected_peer(agent.worker.clone())?,
-        lock,
-        catalog,
-    )?;
-    let launch = agent.registration.launch_generation();
-    let wire = &mut agent.wire;
-    let (send, challenges) = sync_channel::<Challenge>(1);
-    let (reply, proofs) = sync_channel(1);
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            let ch = challenges.recv_timeout(Duration::from_secs(3)).unwrap();
-            assert!(ch.statement.desktop == Desktop::Personal);
-            assert!(
-                matches!(ch.statement.channel, Channel::Launch { launch: n, .. } if n == launch)
-            );
-            let armor = isolated::exchange(signer, wire, launch, &ch);
-            reply.send((ch.statement.attempt, armor)).unwrap();
-        });
-        let until = Instant::now() + Duration::from_secs(5);
-        let mut confirmed = false;
-        loop {
-            assert!(Instant::now() < until);
-            seat.observe(lock, catalog.generation);
-            let shown = if seat.needs_notice() {
-                seat.present_on(display)?
-            } else {
-                None
-            };
-            let prompt = shown.is_some() && !confirmed;
-            let event =
-                seat.admission_turn(lock, catalog, shown, None, proofs.try_recv().ok(), |ch| {
-                    send.try_send(ch).unwrap();
-                    Ok(())
-                })?;
-            if let Some(event) = event {
-                assert!(confirmed);
-                return Ok(event);
-            }
-            if prompt {
-                owner::review::confirm(seat);
-                confirmed = true;
-            }
-            std::thread::sleep(Duration::from_millis(1));
+    let standing = matches!(request, Request::Admit { .. })
+        && agent.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked;
+    seat.begin_assistant(request, agent.worker.clone(), &agent.wire, lock, catalog)?;
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut confirmed = false;
+    loop {
+        assert!(Instant::now() < until);
+        seat.observe(lock, catalog.generation);
+        let shown = if seat.needs_notice() {
+            seat.present_on(display)?
+        } else {
+            None
+        };
+        let prompt = shown.is_some() && !confirmed;
+        let event = seat.admission_turn(lock, catalog, shown, None, None, |_| {
+            panic!("a local challenge escaped Session")
+        })?;
+        if let Some(event) = event {
+            assert_eq!(confirmed, !standing);
+            return Ok(event);
         }
-    })
+        if prompt && !standing {
+            owner::review::confirm(seat);
+            confirmed = true;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }

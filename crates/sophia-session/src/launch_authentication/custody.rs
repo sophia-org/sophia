@@ -18,7 +18,7 @@ pub struct WorkerAuthority {
     active: Arc<AtomicBool>,
     ingress: Ingress,
     custody: LaunchCustody,
-    confined_client: bool,
+    confined_pid: Option<u32>,
     grant: Option<Arc<super::grants::Life>>,
 }
 
@@ -26,8 +26,19 @@ impl WorkerAuthority {
     /// Neither host clients nor independent observation grants are confined
     /// operator launches, even if they use the same authentication service.
     pub(crate) fn operator_launch(&self, ingress: &Ingress) -> Option<(Identity, u64)> {
-        (self.confined_client && self.ingress.same_connection(ingress) && self.live().ok()?)
-            .then(|| (self.identity(), self.audience))
+        (self.confined_pid.is_some()
+            && self.ingress.same_connection(ingress)
+            && self.live().ok()?)
+        .then(|| (self.identity(), self.audience))
+    }
+
+    /// Compare the connector while the original launch is still pinned.
+    pub(crate) fn operator_connector(&self, wire: &std::os::unix::net::UnixStream) -> bool {
+        rustix::net::sockopt::socket_peercred(wire).is_ok_and(|peer| {
+            peer.uid == rustix::process::geteuid()
+                && self.confined_pid == Some(peer.pid.as_raw_pid() as u32)
+                && self.live().unwrap_or(false)
+        })
     }
 
     pub(crate) fn operator_custody(&self) -> (LaunchCustody, Arc<AtomicBool>) {
@@ -46,7 +57,7 @@ impl WorkerAuthority {
             audience,
             ingress,
             custody: life.issuer_custody()?,
-            confined_client: false,
+            confined_pid: None,
             grant: Some(life),
             active: Arc::new(AtomicBool::new(true)),
         })
@@ -224,10 +235,12 @@ impl LaunchBook {
             active: record.worker_active.clone(),
             ingress,
             custody,
-            confined_client: record.role == ProtectionDomainRole::NamespaceClient
-                && supervisor.protection_evidence().is_some_and(|e| {
-                    e.roles.len() == 1 && e.roles.contains(&ProtectionDomainRole::NamespaceClient)
-                }),
+            confined_pid: supervisor.protection_evidence().and_then(|e| {
+                (record.role == ProtectionDomainRole::NamespaceClient
+                    && e.roles.len() == 1
+                    && e.roles.contains(&ProtectionDomainRole::NamespaceClient))
+                .then_some(e.peer_pid)
+            }),
             grant: None,
         })
     }

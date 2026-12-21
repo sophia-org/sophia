@@ -657,6 +657,7 @@ fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::
     sandbox.args(["25s", "/usr/bin/bwrap"]);
     if test == "operator_admission::checkpoint_child"
         || test.ends_with("::signer::restart_owner")
+        || test.ends_with("::signer::exchange::exchange_child")
         || test.ends_with("::presenter::launcher_child")
         || test.ends_with("::presenter_local::launcher_child")
         || test.ends_with("::presenter_local::session_child")

@@ -4,22 +4,10 @@ use super::*;
 use rustix::net::{AddressFamily, SendFlags, SocketType, send, sockopt};
 use sophia_factotum::operator::MAX_PROOF_BYTES;
 
-pub(super) fn read_record(
-    channel: &mut UnixStream,
-    mut dst: &mut [u8],
-    deadline: Instant,
-) -> io::Result<()> {
-    while !dst.is_empty() {
-        let n = presenter::read_before(channel, dst, deadline)?;
-        dst = &mut dst[n..];
-    }
-    Ok(())
-}
-
-pub struct AssistantLink {
+pub(crate) struct AssistantLink {
     agent: NonZeroU64,
     key: [u8; 32],
-    channel: Option<UnixStream>,
+    channel: UnixStream,
     peer: OwnedFd,
 }
 
@@ -41,10 +29,7 @@ fn insert(
     }
     let id = rustix::fs::fstat(&channel)?.st_ino;
     for l in links.iter() {
-        if l.agent == agent
-            || l.key == key
-            || rustix::fs::fstat(l.channel.as_ref().ok_or_else(denied)?)?.st_ino == id
-        {
+        if l.agent == agent || l.key == key || rustix::fs::fstat(&l.channel)?.st_ino == id {
             return Err(denied());
         }
     }
@@ -53,7 +38,7 @@ fn insert(
     links.push(AssistantLink {
         agent,
         key,
-        channel: Some(channel),
+        channel,
         peer,
     });
     Ok(())
@@ -78,7 +63,7 @@ impl CheckpointCustodian {
 impl AssistantLink {
     pub(super) fn send_to(self, parent: &UnixStream) -> io::Result<()> {
         use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, sendmsg};
-        let channel = self.channel.ok_or_else(denied)?;
+        let channel = self.channel;
         let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut control = SendAncillaryBuffer::new(&mut storage);
         let fds = [channel.as_fd()];
@@ -96,67 +81,6 @@ impl AssistantLink {
             return Err(denied());
         }
         Ok(())
-    }
-
-    pub fn public_key(&self) -> [u8; 32] {
-        self.key
-    }
-
-    /// Worker only. A failed exchange permanently closes this endpoint.
-    /// Session still has to submit the returned proof to Factotum.
-    pub fn request(
-        &mut self,
-        ch: &Challenge,
-        requested: [u8; 32],
-        deadline: Instant,
-    ) -> io::Result<Proof> {
-        let mut channel = self.channel.take().ok_or_else(denied)?;
-        let s = &ch.statement;
-        let ttl = remaining(s.policy.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
-        let deadline = deadline.min(Instant::now() + ttl);
-        let Channel::Launch { launch, .. } = s.channel else {
-            return Err(denied());
-        };
-        if s.policy.principal != Principal::ConfinedAgent(self.agent)
-            || s.policy.profile != OperatorProfile::Assistant
-            || s.policy.key != self.key
-            || !s.valid_personal_request()
-            || s.binding()? != requested
-            || !owner::quiet(&channel)
-            || Instant::now() >= deadline
-        {
-            return Err(denied());
-        }
-        OperatorCommands::check_peer(&self.peer)?;
-        let mut bytes = Vec::with_capacity(104);
-        for n in [
-            launch,
-            s.attempt,
-            s.lock_epoch,
-            s.policy.commands.generation,
-            s.policy.inspection.map_or(0, NonZeroU64::get),
-        ] {
-            bytes.extend(n.to_le_bytes());
-        }
-        bytes.extend(requested);
-        bytes.extend(ch.nonce);
-        if send(&channel, &bytes, SendFlags::NOSIGNAL | SendFlags::DONTWAIT)? != bytes.len() {
-            return Err(denied());
-        }
-        let mut len = [0; 4];
-        read_record(&mut channel, &mut len, deadline)?;
-        let mut armor = [0; MAX_PROOF_BYTES];
-        let input = armor
-            .get_mut(..u32::from_le_bytes(len) as usize)
-            .ok_or_else(denied)?;
-        read_record(&mut channel, input, deadline)?;
-        let proof = Proof::new(input).ok_or_else(denied)?;
-        OperatorCommands::check_peer(&self.peer)?;
-        if Instant::now() >= deadline || !owner::quiet(&channel) {
-            return Err(denied());
-        }
-        self.channel = Some(channel);
-        Ok(proof)
     }
 }
 
@@ -184,8 +108,170 @@ pub(super) fn receive(channel: &UnixStream, count: usize) -> io::Result<Vec<Assi
 }
 
 impl SessionHandoff {
-    pub fn take_assistant(&mut self, agent: NonZeroU64) -> Option<AssistantLink> {
-        let i = self.signers.iter().position(|s| s.agent == agent)?;
-        Some(self.signers.swap_remove(i))
+    pub fn assistant_key(&self, agent: NonZeroU64) -> Option<[u8; 32]> {
+        self.signers
+            .iter()
+            .find(|s| s.agent == agent)
+            .map(|s| s.key)
+    }
+}
+
+// Only one exchange exists per seat. Taking its link out of the idle set
+// makes cancellation terminal even in the middle of a record.
+pub(crate) struct Exchange {
+    pub(in crate::operator::admission) signer: AssistantLink,
+    agent: UnixStream,
+    request: [u8; 104],
+    buffer: [u8; MAX_PROOF_BYTES],
+    used: usize,
+    stage: Stage,
+}
+
+enum Stage {
+    Ready,
+    Digest,
+    Length,
+    Armor(usize),
+}
+
+fn send_once(channel: &UnixStream, bytes: &[u8]) -> io::Result<()> {
+    if !owner::quiet(channel)
+        || send(channel, bytes, SendFlags::NOSIGNAL | SendFlags::DONTWAIT)? != bytes.len()
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+impl Exchange {
+    // One decision for the exact enrollment the signer just proved.
+    pub(in crate::operator::admission) fn settle(
+        &self,
+        attempt: u64,
+        accepted: bool,
+    ) -> io::Result<()> {
+        OperatorCommands::check_peer(&self.signer.peer)?;
+        let mut bytes = [0; 9];
+        bytes[..8].copy_from_slice(&attempt.to_le_bytes());
+        bytes[8] = u8::from(accepted);
+        send_once(&self.signer.channel, &bytes)
+    }
+
+    pub(in crate::operator::admission) fn cancel(&self) {
+        // A late digest must not remain in the host's copy of the rendezvous.
+        let _ = self.agent.shutdown(std::net::Shutdown::Both);
+        let _ = self.signer.channel.shutdown(std::net::Shutdown::Both);
+    }
+
+    pub(in crate::operator::admission) fn new(
+        signers: &mut Vec<AssistantLink>,
+        wire: &UnixStream,
+        s: &Statement,
+    ) -> io::Result<Box<Self>> {
+        if s.policy.profile != OperatorProfile::Assistant
+            || !s.valid_personal_request()
+            || !matches!(s.channel, Channel::Launch { .. })
+            || sockopt::socket_domain(wire)? != AddressFamily::UNIX
+            || sockopt::socket_type(wire)? != SocketType::STREAM
+            || !owner::quiet(wire)
+        {
+            return Err(denied());
+        }
+        let index = signers
+            .iter()
+            .position(|l| {
+                s.policy.principal == Principal::ConfinedAgent(l.agent) && s.policy.key == l.key
+            })
+            .ok_or_else(denied)?;
+        OperatorCommands::check_peer(&signers[index].peer)?;
+        Ok(Box::new(Self {
+            agent: wire.try_clone()?,
+            signer: signers.swap_remove(index),
+            request: [0; 104],
+            buffer: [0; MAX_PROOF_BYTES],
+            used: 0,
+            stage: Stage::Ready,
+        }))
+    }
+
+    pub(in crate::operator::admission) fn start(
+        &mut self,
+        s: &Statement,
+        binding: [u8; 32],
+        nonce: [u8; 32],
+    ) -> io::Result<()> {
+        let Channel::Launch { launch, .. } = s.channel else {
+            return Err(denied());
+        };
+        let mut bytes = Vec::with_capacity(80);
+        bytes.extend(s.seat);
+        for n in [
+            s.session,
+            launch,
+            s.attempt,
+            s.lock_epoch,
+            s.policy.commands.generation,
+            s.policy.inspection.map_or(0, NonZeroU64::get),
+        ] {
+            bytes.extend(n.to_le_bytes());
+        }
+        send_once(&self.agent, &bytes)?;
+        // Only the middle five counters are common to both recipients.
+        self.request[..40].copy_from_slice(&bytes[40..]);
+        self.request[40..72].copy_from_slice(&binding);
+        self.request[72..].copy_from_slice(&nonce);
+        self.stage = Stage::Digest;
+        Ok(())
+    }
+
+    // At most one nonblocking receive and one send per owner turn.
+    pub(in crate::operator::admission) fn poll(&mut self) -> io::Result<Option<Proof>> {
+        OperatorCommands::check_peer(&self.signer.peer)?;
+        let (source, size) = match self.stage {
+            Stage::Ready => return Err(denied()),
+            Stage::Digest => (&self.agent, 32),
+            Stage::Length => (&self.signer.channel, 4),
+            Stage::Armor(size) => (&self.signer.channel, size),
+        };
+        match sophia_linux_peer::recv_plain(
+            source.as_fd(),
+            &mut self.buffer[self.used..size],
+            false,
+        ) {
+            Ok(0) => return Err(denied()),
+            Ok(n) => self.used += n,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        if self.used != size {
+            return Ok(None);
+        }
+        self.used = 0;
+        match self.stage {
+            Stage::Ready => return Err(denied()),
+            Stage::Digest => {
+                if self.buffer[..32] != self.request[40..72] || !owner::quiet(&self.agent) {
+                    return Err(denied());
+                }
+                send_once(&self.signer.channel, &self.request)?;
+                self.stage = Stage::Length;
+            }
+            Stage::Length => {
+                let len =
+                    u32::from_le_bytes(self.buffer[..4].try_into().map_err(|_| denied())?) as usize;
+                if !(1..=MAX_PROOF_BYTES).contains(&len) {
+                    return Err(denied());
+                }
+                self.stage = Stage::Armor(len);
+            }
+            Stage::Armor(len) => {
+                OperatorCommands::check_peer(&self.signer.peer)?;
+                if !owner::quiet(&self.signer.channel) || !owner::quiet(&self.agent) {
+                    return Err(denied());
+                }
+                return Proof::new(&self.buffer[..len]).map(Some).ok_or_else(denied);
+            }
+        }
+        Ok(None)
     }
 }

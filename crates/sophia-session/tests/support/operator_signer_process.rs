@@ -94,12 +94,12 @@ fn signer_child() {
     let last_attempt = u64::from_le_bytes(read(&mut owner));
     let credential = NonZeroU64::new(u64::from_le_bytes(read(&mut owner)));
     let admit = read::<1>(&mut owner) == [1];
-    let policy = policy(
-        u64::from(AGENT),
-        key.public_key(),
-        EXPIRES,
-        Desktop::Personal,
-    );
+    let phase = match (credential, admit) {
+        (Some(_), _) => "personal-resume",
+        (None, true) => "personal-standing",
+        (None, false) => "personal-refused",
+    };
+    let mut policy = policy(u64::from(AGENT), key.public_key(), EXPIRES, phase);
     let source = EnrollmentSource::Launch {
         principal: u64::from(AGENT),
         namespace: 2,
@@ -110,30 +110,23 @@ fn signer_child() {
         session,
         last_attempt,
     };
+    if credential.is_none() {
+        // First enrollment knows the actions before Session assigns generations.
+        policy.commands.generation = 1;
+    }
     let mut signer =
         AssistantSigner::open(key, wire, startup, policy, source, 0, credential).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     if credential.is_none() {
-        signer.enroll(deadline).unwrap();
+        assert_eq!(signer.enroll(deadline).unwrap(), admit);
     }
     if admit {
         signer.admit(10_000, deadline).unwrap();
     }
+    if credential.is_some() {
+        assert!(signer.reapprove_catalog(deadline).unwrap());
+        signer.admit(10_000, deadline).unwrap();
+    }
     // Keep the signer alive through the worker's final peer check.
     assert_eq!(owner.read(&mut [0]).unwrap(), 0);
-}
-
-pub(super) fn exchange(
-    signer: &mut AssistantLink,
-    agent: &mut UnixStream,
-    launch: u64,
-    ch: &Challenge,
-) -> Vec<u8> {
-    Agent::send_challenge(agent, launch, ch);
-    let requested = read::<32>(agent);
-    signer
-        .request(ch, requested, Instant::now() + Duration::from_secs(3))
-        .unwrap()
-        .as_bytes()
-        .to_vec()
 }

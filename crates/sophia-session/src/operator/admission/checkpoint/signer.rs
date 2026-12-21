@@ -109,8 +109,10 @@ impl AssistantKey {
 }
 
 /// A protected signer's fixed intent for one launch. Recreate on Session,
-/// policy, credential, catalog or epoch change. The agent cannot select
-/// these facts, the operation, or the lease on the private proof channel.
+/// registration or rights change. The Session lock epoch may only
+/// advance. Neither the requester nor Session chooses the operation or lease.
+/// A receive timeout before any bytes returns TimedOut and leaves the channel
+/// idle. A new call requires fresh intent. A partial record ends the channel.
 pub struct AssistantSigner {
     key: AssistantKey,
     wire: Option<UnixStream>,
@@ -161,16 +163,28 @@ impl AssistantSigner {
 
     /// Only when the protected caller independently intends to enroll.
     /// A proof creates no grant and does not establish that Session saved it.
-    pub fn enroll(&mut self, deadline: Instant) -> io::Result<()> {
+    pub fn enroll(&mut self, deadline: Instant) -> io::Result<bool> {
+        if self.credential.is_some() {
+            return Err(denied());
+        }
+        self.answer(Purpose::Enroll, 0, deadline)
+    }
+
+    /// Explicit enrollment for a changed catalog or inspection generation.
+    /// Preserve the exact rights and key expiry, always ask for consent.
+    pub fn reapprove_catalog(&mut self, deadline: Instant) -> io::Result<bool> {
+        if self.credential.is_none() {
+            return Err(denied());
+        }
         self.answer(Purpose::Enroll, 0, deadline)
     }
 
     /// Authorize a single fresh proof. Session still checks consent.
     pub fn admit(&mut self, lease_ms: u64, deadline: Instant) -> io::Result<()> {
-        self.answer(Purpose::Admit, lease_ms, deadline)
+        self.answer(Purpose::Admit, lease_ms, deadline).map(|_| ())
     }
 
-    fn answer(&mut self, purpose: Purpose, lease_ms: u64, deadline: Instant) -> io::Result<()> {
+    fn answer(&mut self, purpose: Purpose, lease_ms: u64, deadline: Instant) -> io::Result<bool> {
         use rustix::net::{SendFlags, send};
         let mut wire = self.wire.take().ok_or_else(denied)?;
         let ttl = remaining(self.policy.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
@@ -183,33 +197,69 @@ impl AssistantSigner {
         else {
             return Err(denied());
         };
-        if (purpose == Purpose::Enroll) != self.credential.is_none() {
+        if purpose == Purpose::Admit && self.credential.is_none() {
             return Err(denied());
         }
         let mut request = [0; 104];
-        links::read_record(&mut wire, &mut request, deadline)?;
+        let mut used = 0;
+        while used < request.len() {
+            match presenter::read_before(&mut wire, &mut request[used..], deadline) {
+                Err(e)
+                    if used == 0
+                        && matches!(
+                            e.kind(),
+                            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                        ) =>
+                {
+                    self.wire = Some(wire);
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                result => used += result?,
+            }
+        }
         let mut bytes = request.as_slice();
         let launch = u64::from_le_bytes(read(&mut bytes)?);
         let attempt = u64::from_le_bytes(read(&mut bytes)?);
+        let epoch = u64::from_le_bytes(read(&mut bytes)?);
+        let catalog = u64::from_le_bytes(read(&mut bytes)?);
+        let inspection = NonZeroU64::new(u64::from_le_bytes(read(&mut bytes)?));
         if attempt <= self.startup.last_attempt
             || *self.launch.get_or_insert(launch) != launch
-            || u64::from_le_bytes(read(&mut bytes)?) != self.epoch
-            || u64::from_le_bytes(read(&mut bytes)?) != self.policy.commands.generation
-            || u64::from_le_bytes(read(&mut bytes)?)
-                != self.policy.inspection.map_or(0, NonZeroU64::get)
+            || epoch < self.epoch
         {
             return Err(denied());
         }
-        let credential = self.credential.map_or(attempt, NonZeroU64::get);
+        let policy = if purpose == Purpose::Enroll {
+            if self.credential.is_some() {
+                self.policy.refreshed(catalog, inspection)?
+            } else {
+                if self.policy.inspection.is_some() != inspection.is_some() {
+                    return Err(denied());
+                }
+                let mut initial = self.policy.clone();
+                initial.commands.generation = catalog;
+                initial.inspection = inspection;
+                initial
+            }
+        } else {
+            if self.policy.commands.generation != catalog || self.policy.inspection != inspection {
+                return Err(denied());
+            }
+            self.policy.clone()
+        };
+        let credential = match purpose {
+            Purpose::Enroll => attempt,
+            Purpose::Admit => self.credential.ok_or_else(denied)?.get(),
+        };
         let intent = Statement {
             purpose,
             seat: self.startup.seat,
             session: self.startup.session,
             attempt,
             credential,
-            lock_epoch: self.epoch,
+            lock_epoch: epoch,
             desktop: Desktop::Personal,
-            policy: self.policy.clone(),
+            policy,
             window: None,
             lease_ms,
             channel: Channel::Launch {
@@ -230,9 +280,25 @@ impl AssistantSigner {
         {
             return Err(denied());
         }
+        self.epoch = epoch;
         self.startup.last_attempt = attempt;
-        self.credential = NonZeroU64::new(credential);
+        let mut accepted = true;
+        if purpose == Purpose::Enroll {
+            let mut reply = [0; 9];
+            let mut used = 0;
+            while used < reply.len() {
+                used += presenter::read_before(&mut wire, &mut reply[used..], deadline)?;
+            }
+            if reply[..8] != attempt.to_le_bytes() || reply[8] > 1 || Instant::now() >= deadline {
+                return Err(denied());
+            }
+            accepted = reply[8] == 1;
+            if accepted {
+                self.policy = intent.policy;
+                self.credential = NonZeroU64::new(credential);
+            }
+        }
         self.wire = Some(wire);
-        Ok(())
+        Ok(accepted)
     }
 }

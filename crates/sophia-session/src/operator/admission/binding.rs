@@ -56,6 +56,30 @@ pub struct Policy {
 }
 
 impl Policy {
+    // A changed service generation always needs a new enrollment. Only the
+    // counters come from Session. Even a standing Assistant goes back to asking.
+    pub(super) fn refreshed(
+        &self,
+        catalog: u64,
+        inspection: Option<NonZeroU64>,
+    ) -> io::Result<Self> {
+        if self.profile != OperatorProfile::Assistant
+            || !self.eligible(Desktop::Personal)
+            || self.inspection.is_some() != inspection.is_some()
+            || (catalog == self.commands.generation && inspection == self.inspection)
+        {
+            return Err(denied());
+        }
+        let mut next = self.clone();
+        next.commands.generation = catalog;
+        next.inspection = inspection;
+        next.consent = AssistantConsent::AskEveryTime;
+        if !next.eligible(Desktop::Personal) {
+            return Err(denied());
+        }
+        Ok(next)
+    }
+
     pub(super) fn eligible(&self, desktop: Desktop) -> bool {
         if self.desktop_access.is_some() {
             return desktop == Desktop::Disposable
