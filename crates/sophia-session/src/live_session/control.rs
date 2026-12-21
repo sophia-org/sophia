@@ -19,6 +19,9 @@ impl crate::operator::OperatorDisplay for NativeOperatorDisplay<'_> {
 /// configuration, control ticket or application can install an owner.
 trait OperatorHost {
     fn unavailable(&mut self) {}
+    fn namespace_capabilities(&self) -> NamespaceCapabilities {
+        NamespaceCapabilities::NONE
+    }
     fn disposable_display(&self) -> Option<Box<dyn crate::operator::OperatorDisplay>> {
         None
     }
@@ -50,6 +53,7 @@ trait OperatorHost {
         _control: &mut crate::session_control::FrontendControl,
         _batches: std::sync::mpsc::SyncSender<AuthorityObservedTransactionBatch>,
         _acks: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
+        _portal: sophia_portal::execution_fence::PortalExecutionFence,
     ) {}
     fn composed(
         &mut self,

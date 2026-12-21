@@ -148,6 +148,7 @@ impl Toggle {
 
 /// A one-way transfer. Both sockets stay private to their original admissions.
 pub struct Clipboard {
+    generation: NonZeroU64,
     window: WindowInput,
     target: Target,
     epoch: u64,
@@ -156,6 +157,10 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
+    pub fn lease(&self) -> u64 {
+        self.generation.get()
+    }
+
     /// Loss of focus or coverage closes both streams permanently.
     pub fn turn(
         &mut self,
@@ -215,6 +220,7 @@ impl WindowGrant {
         let service = Paste::start(self.generation.get(), self.deadline, peers, policy, barrier)?;
         Ok((
             Clipboard {
+                generation: self.generation,
                 window: self.scope,
                 target,
                 epoch,

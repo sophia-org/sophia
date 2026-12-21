@@ -231,7 +231,7 @@ int main(int argc, char **argv) {
     if (!stop)
         stop = "";
     if (editing) {
-        const char *toggle = getenv("TRIAL_TOGGLE");
+        const char *toggle = getenv("TRIAL_WINDOW_RIGHT");
         witness = "operator_edit_witness";
         /* The edit fixture is its own mode. It never combines with another. */
         if (strcmp(mode, "1") || *stop || (toggle && *toggle))

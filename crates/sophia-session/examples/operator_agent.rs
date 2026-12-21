@@ -336,16 +336,19 @@ fn main() {
         }
         assert!(client.wait().unwrap().success());
     } else {
-        let right = std::env::var("TRIAL_TOGGLE").unwrap_or_default();
+        let right = std::env::var("TRIAL_WINDOW_RIGHT").unwrap_or_default();
         let window = match (
             std::path::Path::new("/window-peer").is_file(),
             std::path::Path::new("/semantic-peer").is_file(),
+            std::path::Path::new("/clipboard-peer").is_file(),
             right.as_str(),
         ) {
-            (false, false, "") => None,
-            (true, false, "") => Some(WindowAccess::Input),
-            (false, true, "read") => Some(WindowAccess::ReadToggle),
-            (false, true, "activate") => Some(WindowAccess::ActivateToggle),
+            (false, false, false, "") => None,
+            (true, false, false, "") => Some(WindowAccess::Input),
+            (false, false, true, "copy") => Some(WindowAccess::CopyFromWindow),
+            (false, false, true, "paste") => Some(WindowAccess::PasteToWindow),
+            (false, true, false, "read") => Some(WindowAccess::ReadToggle),
+            (false, true, false, "activate") => Some(WindowAccess::ActivateToggle),
             _ => panic!("ambiguous window peer"),
         };
         let drive = window.is_some();
@@ -387,13 +390,15 @@ fn main() {
             return;
         }
         if !right.is_empty() {
-            let stream = receive_stream(&wire, b'T');
-            let mode = if right == "activate" {
-                "recipient"
-            } else {
-                "observe"
+            let (role, peer, marker, mode, tag) = match right.as_str() {
+                "copy" => ("clipboard", "clipboard", "desktop", "receive", b'P'),
+                "paste" => ("clipboard", "clipboard", "desktop", "send", b'P'),
+                "read" => ("toggle", "semantic", "semantic", "observe", b'T'),
+                "activate" => ("toggle", "semantic", "semantic", "recipient", b'T'),
+                _ => unreachable!(),
             };
-            let mut cmd = Command::new("/semantic-peer");
+            let stream = receive_stream(&wire, tag);
+            let mut cmd = Command::new(format!("/{peer}-peer"));
             cmd.env_clear()
                 .arg(mode)
                 .stdin(OwnedFd::from(stream.try_clone().unwrap()))
@@ -401,7 +406,7 @@ fn main() {
             sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
             let mut child = cmd.spawn().unwrap();
             drop(cmd);
-            let expected = format!("semantic_peer {mode} pass\n");
+            let expected = format!("{marker}_peer {mode} pass\n");
             let mut marker = vec![0; expected.len()];
             child
                 .stdout
@@ -410,6 +415,11 @@ fn main() {
                 .read_exact(&mut marker)
                 .unwrap();
             assert!(marker == expected.as_bytes());
+            // A sender's Rwrite alone cannot confirm that the application read.
+            // The receiving witness closes after checking the complete value.
+            if right == "paste" {
+                assert!(child.wait().unwrap().success());
+            }
             stop_barrier(&mut wire);
             let output = child.wait_with_output().unwrap();
             assert!(output.status.success() && output.stdout.is_empty());
@@ -417,7 +427,7 @@ fn main() {
             // Session and the supervised application share this diagnostic stream.
             std::io::stderr()
                 .write_all(
-                    format!("\noperator_trial toggle_peer=exited right={right}\n").as_bytes(),
+                    format!("\noperator_trial {role}_peer=exited right={right}\n").as_bytes(),
                 )
                 .unwrap();
             return;

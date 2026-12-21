@@ -83,6 +83,7 @@ enum Event {
     Granted(OperatorStreams),
     Window(UnixStream),
     Toggle(UnixStream),
+    Clipboard(UnixStream),
     Desktop(DesktopStreams),
     Application(UnixStream),
     Stopped,
@@ -133,6 +134,10 @@ struct Trial {
 }
 
 impl OperatorHost for Trial {
+    fn namespace_capabilities(&self) -> NamespaceCapabilities {
+        window::capabilities(window::right_name(self.window_access), false)
+    }
+
     fn unavailable(&mut self) {
         if self.locked.as_ref().is_some_and(|entry| entry.started())
             || self.reader.as_ref().is_some_and(frame::Reader::remote)
@@ -183,6 +188,7 @@ impl OperatorHost for Trial {
             "observe-peer",
             "window-peer",
             "semantic-peer",
+            "clipboard-peer",
             "frame-peer",
             "capture-peer",
             "input-peer",
@@ -208,7 +214,7 @@ impl OperatorHost for Trial {
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
             .env("NATIVE_APPLICATION", self.native.to_string())
-            .env("TRIAL_TOGGLE", window::toggle_name(self.window_access))
+            .env("TRIAL_WINDOW_RIGHT", window::right_name(self.window_access))
             .env("TRIAL_EDIT", if self.edit { "1" } else { "" })
             .env("RESUMED", self.enrolled.to_string());
         let policy = LaunchPolicy {
@@ -230,7 +236,7 @@ impl OperatorHost for Trial {
                 registration.launch_generation(),
                 &self.stop_during,
                 self.native.then_some(launches),
-                window::toggle_name(self.window_access),
+                window::right_name(self.window_access),
                 self.edit,
             )?);
         }
@@ -288,8 +294,12 @@ impl OperatorHost for Trial {
         control: &mut crate::session_control::FrontendControl,
         batches: SyncSender<AuthorityObservedTransactionBatch>,
         acks: SyncSender<AuthorityClientControlAck>,
+        portal: sophia_portal::execution_fence::PortalExecutionFence,
     ) {
-        if let Some(app) = self.windows.as_mut().and_then(|w| w.native.as_mut()) {
+        if let Some(windows) = &mut self.windows
+            && let Some(app) = windows.native.as_mut()
+        {
+            windows.portal = Some(portal);
             app.attach(control, batches, acks);
         }
     }
@@ -325,6 +335,7 @@ impl OperatorHost for Trial {
                 self.phase == Phase::Draining,
                 self.display_change,
                 &self.change_request,
+                &self.events,
             )
         {
             self.failed(seat, error);
@@ -578,10 +589,13 @@ impl Trial {
                     return Ok(());
                 }
                 eprintln!("operator_trial status=active profile=isolated consent=once");
-                self.events.try_send(match self.windows.as_mut() {
+                let event = match self.windows.as_mut() {
                     Some(windows) => windows.open(streams)?,
-                    None => Event::Granted(streams),
-                })?;
+                    None => Some(Event::Granted(streams)),
+                };
+                if let Some(event) = event {
+                    self.events.try_send(event)?;
+                }
                 self.phase = Phase::Active;
             }
         }
@@ -715,17 +729,28 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     let frames = desktop.is_some();
     let native = std::path::Path::new("/build/native-peer").is_file();
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
+    let clipboard = std::env::var("SOPHIA_TRIAL_CLIPBOARD").unwrap_or_default();
     let window_access = match (
         std::path::Path::new("/build/window-peer").is_file(),
         std::path::Path::new("/build/semantic-peer").is_file(),
+        std::path::Path::new("/build/clipboard-peer").is_file(),
+        clipboard.as_str(),
         std::env::var("SOPHIA_TRIAL_TOGGLE")
             .unwrap_or_default()
             .as_str(),
     ) {
-        (false, false, "") if !native => None,
-        (true, false, "") => Some(WindowAccess::Input),
-        (false, true, "read") if native && stop_during.is_empty() => Some(WindowAccess::ReadToggle),
-        (false, true, "activate") if native && stop_during.is_empty() => {
+        (false, false, false, "", "") if !native => None,
+        (true, false, false, "", "") => Some(WindowAccess::Input),
+        (false, false, true, "copy", "") if native && stop_during.is_empty() => {
+            Some(WindowAccess::CopyFromWindow)
+        }
+        (false, false, true, "paste", "") if native && stop_during.is_empty() => {
+            Some(WindowAccess::PasteToWindow)
+        }
+        (false, true, false, "", "read") if native && stop_during.is_empty() => {
+            Some(WindowAccess::ReadToggle)
+        }
+        (false, true, false, "", "activate") if native && stop_during.is_empty() => {
             Some(WindowAccess::ActivateToggle)
         }
         _ => return Err("invalid window trial".into()),
@@ -948,6 +973,10 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
     }
     if let Event::Window(stream) = event {
         send_stream(target, b'I', stream)?;
+        return Ok(());
+    }
+    if let Event::Clipboard(stream) = event {
+        send_stream(target, b'P', stream)?;
         return Ok(());
     }
     if let Event::Toggle(stream) = event {

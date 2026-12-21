@@ -57,7 +57,8 @@ The general application frontend and physical acceptance remain open.
 
 The [clipboard check](#one-clipboard-transfer-on-crunch-2026-12-21)
 uses a separate signed window grant for each direction and the common
-portal owner. The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
+portal owner. The [installed native application](#installed-clipboard-on-crunch-2026-12-21)
+can now send or receive one text value on its own supervised stream. The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
 uses separate signed read or activation approval for one opt-in toggle.
 The [installed native witness](#installed-native-toggle-on-crunch-2026-12-21)
 now supplies the toggle in the same process that owns the focused window. The
@@ -153,6 +154,33 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Installed clipboard on crunch, 2026-12-21
+
+The [installed native trial](../../sophia-operator-security.md#native-clipboard-transfer)
+ran six clipboard grants on disposable Sessions with devices and network
+hidden. The C operator copied from window B and sent text to B, each
+before and after Session replacement. The Rust operator ran once in
+each direction. Each agent reconstructed the expected window, direction
+and launch before signing. The owner required fresh approval and
+indicator acknowledgment on restart.
+
+The [application](../../../crates/sophia-session/examples/operator_native.rs)
+opened its surface and transfer connections from the same supervised
+launch. The [Session owner](../../../crates/sophia-session/tests/support/operator_desktop_window.rs)
+checked the completed scene and a single namespace pair. Each recipient
+checked the test value. On paste the application closed the receive
+stream after comparison. The owner required no window input entries.
+Both peers exited, both windows retired and Session reported clean
+shutdown each time. A separate read-only toggle run also passed.
+
+Local evidence is under `~/.local/state/t331/t364-clipboard-installed.11vj9FlS`.
+See `build.log` for the focused build and strict Clippy, `installed.log`
+and `final-installed.sha256` for the disposable installation and
+`unit.log` for 23 launcher tests including mixed permission refusals.
+The application was the Rust native witness. These checks supply owner
+decisions and software presentation. They establish no real clipboard
+integration for arbitrary clients, physical input or display privacy.
+
 ## One clipboard transfer on crunch, 2026-12-21
 
 The [Session check](../../../crates/sophia-session/tests/support/operator_clipboard.rs)
@@ -171,7 +199,7 @@ See `~/.local/state/t331/t364-paste.rz3s1oci/build.log` for the
 focused build and Clippy, and `peers.log` for the peer hashes, source
 diff digest and `independent_clipboard_peers`. Devices and the network
 were hidden. This tested cooperating peers in the Session harness.
-The installed application launcher does not wire these sockets. There
+This earlier run did not wire the installed application launcher. There
 was no X selection, application edit, desktop clipboard or hardware
 observation. The checkpoint cases were extended but not run here.
 

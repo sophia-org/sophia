@@ -279,6 +279,33 @@ follows the prefix. This version fixes the target and the trusted
 installation. It cannot authorize arbitrary registrations or verify
 the installation's integrity.
 
+#### Native clipboard transfer
+
+Use the installed Rust native witness and either desktop peer. For
+example, run the C client in both directions with a restart.
+
+```sh
+for direction in copy paste; do
+  python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+    --wm "$wm" --layout "$layout" --clipboard-peer "$dir/sophia-desktop-peer-c" \
+    --native-peer "$dir/sophia-operator-native" --clipboard "$direction" --restart
+done
+```
+
+The [review](#clipboard-approval) names the second focused window and
+one direction. Session assigns only the corresponding publish or
+request capability to each confined namespace. The application opens
+a second supervised connection for this operation. The signed grant,
+current scene and Session portal fence all have to remain valid.
+
+For copy, the agent asks to stop after its peer checks the test text.
+For paste, the application checks the text and closes its receiving
+stream. The agent waits for its sender to see closure before asking
+the fixture to finish. Neither a write reply nor connection loss alone
+proves receipt. Require the recipient check, both peer exits and an
+empty input journal. This exercises a cooperating native application.
+It leaves X selections and the login desktop clipboard alone.
+
 #### One native toggle
 
 Use the installed Rust native witness for both rights. Run once with
@@ -1143,8 +1170,8 @@ and the exact transfer direction. Require the same focused, presented
 window and live indicator through each turn. Lose either and both
 connections end. A new selection needs another signed admission.
 The [private files](sophia-desktop-files.md#one-clipboard-transfer)
-serve cooperating clients only. Ordinary desktop launch does not
-supply these streams.
+serve cooperating clients in the [installed disposable trial](#native-clipboard-transfer).
+Ordinary desktop launch does not supply these streams.
 
 #### Toggle approval
 

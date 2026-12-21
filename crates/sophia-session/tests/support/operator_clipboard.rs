@@ -1,25 +1,14 @@
 use super::*;
-use sophia_portal::{coordinator::PortalPolicy, execution_fence::PortalExecutionFence};
-use sophia_protocol::{
-    NamespaceCapabilities, NamespaceContext, NamespaceId, PortalRequest, PortalTransferKind,
-};
+use sophia_portal::execution_fence::PortalExecutionFence;
+use sophia_protocol::NamespaceCapabilities;
 use std::{
     io::Read,
     sync::{Arc, mpsc},
 };
 
-struct Direction(NamespaceContext, NamespaceContext);
-
-impl PortalPolicy for Direction {
-    fn namespace(&self, id: NamespaceId) -> Option<NamespaceContext> {
-        [self.0, self.1].into_iter().find(|ns| ns.id == id)
-    }
-    fn allow(&self, r: &PortalRequest) -> bool {
-        r.transfer.kind == PortalTransferKind::Clipboard
-            && r.transfer.source_namespace == self.0.id
-            && r.transfer.target_namespace == self.1.id
-    }
-}
+#[path = "operator_clipboard_policy.rs"]
+mod policy;
+use policy::Direction;
 
 #[test]
 #[ignore = "requires SOPHIA_DESKTOP_C and SOPHIA_DESKTOP_RUST peers"]

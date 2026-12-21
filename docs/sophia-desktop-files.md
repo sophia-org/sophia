@@ -1,4 +1,4 @@
-# Disposable desktop input, screenshots, frames and application launch
+# Disposable desktop input, clipboard, screenshots, frames and application launch
 
 **Private Session fixture for [t364](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).**
 Only the [desktop approval](sophia-operator-security.md#desktop-approval)
@@ -44,7 +44,9 @@ return the same text while the grant is current. A stop cannot erase
 delivered bytes. Clipboard policy, source generation and the execution
 fence guard the final delivery. The [C](../tools/probes/desktop_peer.c)
 and [Rust](../crates/sophia-session/examples/desktop_peer.rs) probes
-use the generic SDKs in `send` and `receive` modes.
+use the generic SDKs in `send` and `receive` modes. The
+[installed native trial](sophia-operator-security.md#native-clipboard-transfer)
+checks each direction with window input disabled.
 
 ## One application launch
 

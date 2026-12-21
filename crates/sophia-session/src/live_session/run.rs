@@ -196,7 +196,9 @@ fn run_session(
     if let Some(mut host) = operator_host {
         let namespace = match assistant_namespace {
             Some(id) => id,
-            None => private_namespace()?,
+            None => namespace_registry.lock()
+                .map_err(|_| "Sophia namespace registry lock was poisoned")?
+                .create_namespace(NamespaceProfile::Confined, host.namespace_capabilities()).id,
         };
         scripting.operator = Some(host.connect(
             &mut authenticated_launches, namespace, &namespace_registry,
@@ -456,7 +458,7 @@ fn run_session(
     let control_sender = {
         let mut control = control_sender;
         if let Some(host) = scripting.operator_host.as_mut() {
-            host.attach_native(&mut control, authority_sender.clone(), trial_acks);
+            host.attach_native(&mut control, authority_sender.clone(), trial_acks, portal_fence.clone());
         }
         control
     };

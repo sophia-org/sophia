@@ -24,8 +24,8 @@ pub struct Record {
 }
 
 pub struct Peer {
-    wire: Pipeline,
-    file: Fid,
+    pub(super) wire: Pipeline,
+    pub(super) file: Fid,
     end: Instant,
 }
 
@@ -57,7 +57,13 @@ impl Peer {
             Reply::Walk(qids) if qids.len() == 1 => {}
             _ => return Err("walk"),
         }
-        let tag = wire.lopen(file, 2).map_err(transport)?;
+        let flags = match name {
+            b"send-v1" => 1,
+            b"receive-v1" => 0,
+            b"offers-v1" | b"semantics-v1" => 2,
+            _ => return Err("file"),
+        };
+        let tag = wire.lopen(file, flags).map_err(transport)?;
         let Reply::Lopen { .. } = wire.wait(tag, limit).map_err(transport)? else {
             return Err("open");
         };
@@ -83,7 +89,7 @@ impl Peer {
         }
     }
 
-    fn limit(&self) -> Instant {
+    pub(super) fn limit(&self) -> Instant {
         (Instant::now() + REPLY_WAIT).min(self.end)
     }
 

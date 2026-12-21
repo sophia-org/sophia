@@ -37,13 +37,16 @@ impl Application {
         registry: &Arc<Mutex<NamespaceRegistry>>,
         launches: &mut LaunchCoordinator,
         stop: &str,
-        toggle: &str,
+        right: &str,
         edit: bool,
     ) -> TrialResult<Self> {
         let namespace = registry
             .lock()
             .map_err(|_| "poisoned registry")?
-            .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE)
+            .create_namespace(
+                NamespaceProfile::Confined,
+                window::capabilities(right, true),
+            )
             .id;
         let policy = LaunchPolicy {
             principal: 43,
@@ -58,8 +61,8 @@ impl Application {
             ProcessLaunchSpec::new("/build/native-peer")
                 .env("TRIAL_STOP", stop)
                 .env("TRIAL_EDIT", if edit { "1" } else { "" })
-                .env("TRIAL_TOGGLE", toggle),
-            !toggle.is_empty(),
+                .env("TRIAL_WINDOW_RIGHT", right),
+            !right.is_empty(),
         )?;
         let admission = registry
             .lock()

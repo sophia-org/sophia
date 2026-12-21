@@ -40,6 +40,11 @@ TOGGLE_NOTICE = {
     "activate": "WARNING window toggle, read and activate | the peer can read one toggle published by this"
                 " window and ask the application to flip it | no other input, capture or clipboard",
 }
+CLIPBOARD_NOTICE = {
+    "copy": "Copy once from window to operator | operator can save up to 4096 bytes | no input",
+    "paste": "Send text once from operator to window | app can use up to 4096 bytes | no input",
+}
+CLIPBOARD_FIELD = {"copy": "copy_from_window", "paste": "paste_to_window"}
 # The launch trial adds a second confined X group, so the agent namespace is the fifth.
 LAUNCH_APPLICATION = "launchproof"
 LAUNCH_NOTICE = (f"One confined launch | registered application {LAUNCH_APPLICATION}, started once with"
@@ -90,13 +95,16 @@ def remote_review(console, expires, disconnect):
 
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
-           frames=False, desktop=False, launch=False, capture=False, toggle=None):
+           frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
         raise ValueError("window input takes no actions or relay")
     if toggle and (toggle not in TOGGLE_NOTICE or not native):
         raise ValueError("a toggle grant needs the native window and one known right")
+    if clipboard and (clipboard not in CLIPBOARD_FIELD or not native or toggle):
+        raise ValueError("a clipboard transfer requires a native window and one direction")
+    notice = CLIPBOARD_NOTICE.get(clipboard) or TOGGLE_NOTICE.get(toggle)
     if (frames or desktop) and (window or commands or relay or disconnect):
         raise ValueError("desktop access takes no actions, relay or window")
     if capture and (window or frames or desktop or commands or relay or disconnect or launch):
@@ -148,8 +156,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             if launch:
                 expected["launch_application"] = LAUNCH_APPLICATION
             if window:
-                expected["window_semantics" if toggle else "window_input"] = (
-                    "ask-every-time" if stage == "enroll" else target)
+                field = CLIPBOARD_FIELD.get(clipboard, "window_semantics" if toggle else "window_input")
+                expected[field] = "ask-every-time" if stage == "enroll" else target
             if toggle:
                 expected["toggle"] = toggle
             # Match JSON types as well as values. Python equates true and 1.
@@ -174,7 +182,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                           " | no input or command grant", flush=True)
                 elif window:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
-                    print(TOGGLE_NOTICE[toggle] + " | target reviewed before access" if toggle else
+                    print(notice + " | target reviewed before access" if notice else
                           "Window input | each target reviewed before access", flush=True)
                 else:
                     print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
@@ -184,7 +192,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 print(f"Window {w['target']} | application session {w['application_session']}"
                       f" | namespace {w['namespace']} | seat {w['seat']}")
                 print(f"Driver {w['driver']} | namespace {w['driver_namespace']}")
-                print("Verified for up to 10 seconds |", TOGGLE_NOTICE[toggle] if toggle else
+                print("Verified for up to 10 seconds |", notice if notice else
                       "keys, buttons and drag to this window only | no actions, capture or clipboard",
                       flush=True)
             elif stage == "admit" and capture:
@@ -242,22 +250,24 @@ def window_passed(log, rounds, stop, edit=False, display_loss=None):
             and [line for line in lines if line.startswith("operator_trial window_input=")] == [host] * rounds)
 
 
-def toggle_lines(right):
-    return [f"operator_toggle_witness status=pass target=B right={right}",
-            f"operator_trial toggle_peer=exited right={right}",
-            f"operator_trial toggle=pass grant=1 target={NATIVE_WINDOW['target']} right={right}"]
+def toggle_lines(right, role="toggle"):
+    return [f"operator_{role}_witness status=pass target=B right={right}",
+            f"operator_trial {role}_peer=exited right={right}",
+            f"operator_trial {role}=pass grant=1 target={NATIVE_WINDOW['target']} right={right}"]
 
 
-def toggle_passed(log, rounds, right):
-    """Each toggle verdict once per round for this right, and no input, desktop or launch verdict."""
+def toggle_passed(log, rounds, right, role="toggle"):
+    """One matching native verdict per peer and round, without any other grant."""
     sessions = log.split("operator_trial checkpoint=committed")
-    prefixes = ("operator_toggle_witness ", "operator_trial toggle_peer=", "operator_trial toggle=")
+    prefixes = (f"operator_{role}_witness ", f"operator_trial {role}_peer=", f"operator_trial {role}=")
+    other = "clipboard" if role == "toggle" else "toggle"
     return (len(sessions) == rounds + 1
             and all([line for line in session.splitlines() if line.startswith(prefix)] == [exact]
                     for session in sessions[:-1]
-                    for prefix, exact in zip(prefixes, toggle_lines(right)))
+                    for prefix, exact in zip(prefixes, toggle_lines(right, role)))
             and not any(line.startswith(prefixes) for line in sessions[-1].splitlines())
             and not any(line.startswith((
+                f"operator_{other}_witness ", f"operator_trial {other}",
                 "operator_window_driver ", "operator_trial window_", "operator_desktop_witness ",
                 "operator_trial desktop_", "operator_trial capture_peer=", "operator_trial frame_peer=", "operator_launch_witness ",
                 "operator_trial launch")) for line in log.splitlines()))
@@ -324,7 +334,8 @@ def build_session():
 def run(probe, args):
     # The toggle trial reuses the native window trial. Only the right and the peer differ.
     toggle = args.toggle if args.semantic_peer else None
-    window = bool(args.window_peer or toggle)
+    clipboard = args.clipboard
+    window = bool(args.window_peer or toggle or clipboard)
     native = bool(args.native_peer)
     keys = bool(args.input_peer)
     desktop = bool(args.desktop_peer) or keys
@@ -435,6 +446,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
         "--setenv", "SOPHIA_TRIAL_DISPLAY_LOSS", args.display_loss or "",
         "--setenv", "SOPHIA_TRIAL_TOGGLE", toggle or "",
+        "--setenv", "SOPHIA_TRIAL_CLIPBOARD", clipboard or "",
         "--setenv", "SOPHIA_TRIAL_EDIT", "1" if args.edit else "",
         "/bin/bash", "-ec", """
 umask 077
@@ -459,7 +471,7 @@ exec /build/trial launch
                          (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer"),
                          (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer"),
                          (args.input_peer, "input-peer"), (args.capture_peer, "capture-peer"),
-                         (args.semantic_peer, "semantic-peer")):
+                         (args.semantic_peer, "semantic-peer"), (args.clipboard_peer, "clipboard-peer")):
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
             pos = cmd.index("--chdir")
@@ -478,10 +490,10 @@ exec /build/trial launch
             try:
                 first = remote_review(owner, expires, args.disconnect) if remote else review(owner, args.action, relay=bool(args.ssh_relay),
                                disconnect=args.disconnect, window=window, native=native, frames=frames,
-                               desktop=desktop, launch=launch, capture=capture, toggle=toggle)
+                               desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
                 if args.restart:
                     review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
-                           frames=frames, desktop=desktop, launch=launch, capture=capture, toggle=toggle)
+                           frames=frames, desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -518,6 +530,7 @@ exec /build/trial launch
             or "operator_window_driver status=fail" in log
             or "operator_toggle_witness status=fail" in log
             or (toggle and not toggle_passed(log, rounds, toggle))
+            or (clipboard and not toggle_passed(log, rounds, clipboard, "clipboard"))
             or ("operator_edit_witness " in log and not args.edit)
             or (args.window_peer and (not window_passed(log, rounds, args.stop_during, args.edit, args.display_loss)
                 or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
@@ -530,12 +543,14 @@ exec /build/trial launch
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
         if line.startswith(("operator_trial ", "operator_desktop_witness ", "operator_launch_witness ",
-                            "operator_toggle_witness ", "operator_edit_witness ", "operator_xtest ",
+                            "operator_toggle_witness ", "operator_clipboard_witness ", "operator_edit_witness ", "operator_xtest ",
                             "sophia_live_session_health ", "sophia_live_session_cleanup ")):
             print(line)
     print("Native" if native else "X11", "focus sequence verified", " ".join(focus))
     if toggle:
         print("Toggle verified |", TOGGLE_NOTICE[toggle])
+    elif clipboard:
+        print("Clipboard verified |", CLIPBOARD_NOTICE[clipboard])
     elif launch:
         print("Launch verified |", LAUNCH_NOTICE)
     elif desktop and args.stop_during:
@@ -602,13 +617,17 @@ if __name__ == "__main__":
                        help="SDK peer with desktop input and ordinary frames, no command or clipboard grant")
     peers.add_argument("--launch-peer", type=executable,
                        help="SDK peer that starts one registered confined application once, no other grant")
+    peers.add_argument("--clipboard-peer", type=executable,
+                       help="SDK peer for a single one-way text transfer with the native witness")
+    parser.add_argument("--clipboard", choices=tuple(CLIPBOARD_NOTICE),
+                        help="copy from the reviewed window or paste into it")
     peers.add_argument("--semantic-peer", type=executable,
                        help="SDK peer that reads, or with --toggle activate flips, one toggle of the"
                        " reviewed native window. No input grant")
     parser.add_argument("--toggle", choices=tuple(TOGGLE_NOTICE),
                         help="the single right granted to --semantic-peer")
     parser.add_argument("--native-peer", type=executable,
-                        help="trusted native application witness for --window-peer or --semantic-peer")
+                        help="trusted native application witness for input, toggle or clipboard")
     parser.add_argument("--stop-during", choices=("key", "drag"),
                         help="with --window-peer, stop the grant while a key or button is held."
                         " With --desktop-peer, drag only")
@@ -625,10 +644,12 @@ if __name__ == "__main__":
         parser.error("--disconnect requires --ssh-relay")
     if bool(options.semantic_peer) != bool(options.toggle):
         parser.error("--semantic-peer and --toggle come together")
-    if options.semantic_peer:
+    if bool(options.clipboard_peer) != bool(options.clipboard):
+        parser.error("--clipboard-peer and --clipboard come together")
+    if options.semantic_peer or options.clipboard_peer:
         if (not options.native_peer or options.action or options.ssh_relay or options.workload
                 or options.stop_during):
-            parser.error("--semantic-peer requires --native-peer and takes no actions, --ssh-relay,"
+            parser.error("toggle and clipboard require --native-peer and take no actions, --ssh-relay,"
                          " --workload or --stop-during")
     elif options.window_peer:
         if options.action or options.ssh_relay or options.workload:

@@ -6,8 +6,22 @@ use sophia_protocol::{AuthorityRoutedInputOrigin, ClientAuthenticationMethod};
 use sophia_runtime::AdmissionLease;
 use sophia_x_authority::XWindowIngress;
 
-pub(super) fn toggle_name(access: Option<WindowAccess>) -> &'static str {
+#[path = "operator_clipboard_policy.rs"]
+mod policy;
+
+pub(super) fn capabilities(right: &str, app: bool) -> NamespaceCapabilities {
+    let cap = sophia_protocol::PortalTransferKind::Clipboard.capability();
+    match (right, app) {
+        ("copy", true) | ("paste", false) => NamespaceCapabilities::NONE.with_publish(cap),
+        ("copy", false) | ("paste", true) => NamespaceCapabilities::NONE.with_request(cap),
+        _ => NamespaceCapabilities::NONE,
+    }
+}
+
+pub(super) fn right_name(access: Option<WindowAccess>) -> &'static str {
     match access {
+        Some(WindowAccess::CopyFromWindow) => "copy",
+        Some(WindowAccess::PasteToWindow) => "paste",
         Some(WindowAccess::ReadToggle) => "read",
         Some(WindowAccess::ActivateToggle) => "activate",
         _ => "",
@@ -21,6 +35,9 @@ pub(super) struct Windows {
     bound: Option<(WindowInput, Target)>,
     grant: Option<Grant>,
     toggle: Option<Toggle>,
+    pub(super) portal: Option<sophia_portal::execution_fence::PortalExecutionFence>,
+    pending_clipboard: Option<WindowGrant>,
+    clipboard: Option<Clipboard>,
     right: &'static str,
     frame: Option<LivePresentedInputProjection>,
     first: Option<Target>,
@@ -65,6 +82,9 @@ impl Windows {
             bound: None,
             grant: None,
             toggle: None,
+            portal: None,
+            pending_clipboard: None,
+            clipboard: None,
             right,
             edit,
             frame: None,
@@ -107,6 +127,7 @@ impl Windows {
         draining: bool,
         display_change: Option<DisplayChange>,
         request: &ChangeRequest,
+        events: &SyncSender<Event>,
     ) -> TrialResult {
         require(self.driver.is_live(), "driver admission ended")?;
         if let Some(app) = self.native.as_mut() {
@@ -141,7 +162,48 @@ impl Windows {
                 focus == Some(target),
                 "window no longer focused or presented",
             )?;
-            if let Some(toggle) = self.toggle.as_mut() {
+            if let Some(grant) = self.pending_clipboard.take() {
+                require(
+                    native_ready && owner.needs_notice(),
+                    "clipboard presentation lost",
+                )?;
+                let app = self
+                    .native
+                    .as_mut()
+                    .and_then(|app| app.producer.take())
+                    .ok_or("missing application stream")?;
+                let driver = self.driver.context();
+                let application = target.application.namespace;
+                let pair = match self.right {
+                    "copy" => policy::Direction(application, driver.namespace),
+                    "paste" => policy::Direction(driver.namespace, application),
+                    _ => return Err("unknown clipboard direction".into()),
+                };
+                let (clipboard, stream) = grant.open_clipboard(
+                    &self.service,
+                    driver,
+                    &scene,
+                    app,
+                    Arc::new(pair),
+                    self.portal.take().ok_or("missing portal lock fence")?,
+                )?;
+                self.clipboard = Some(clipboard);
+                events.try_send(Event::Clipboard(stream))?;
+            }
+            if let Some(clipboard) = self.clipboard.as_mut() {
+                if !self.revoked {
+                    require(
+                        native_ready && owner.needs_notice(),
+                        "clipboard authority ended",
+                    )?;
+                    if !clipboard.turn(&self.service, Some(&scene))? {
+                        // The receiving application closes only after checking the value.
+                        // Its independent success marker is required at shutdown.
+                        require(self.right == "paste", "copy closed early")?;
+                        self.revoked = true;
+                    }
+                }
+            } else if let Some(toggle) = self.toggle.as_mut() {
                 require(
                     native_ready
                         && owner.needs_notice()
@@ -216,9 +278,11 @@ impl Windows {
         {
             let namespace = target.application.namespace.id;
             self.service.set_active(true);
-            self.service
-                .allow(namespace, true)
-                .map_err(|_| "driver unavailable")?;
+            if self.right.is_empty() {
+                self.service
+                    .allow(namespace, true)
+                    .map_err(|_| "driver unavailable")?;
+            }
             let window = if let Some(app) = self.native.as_mut() {
                 app.frontend.bind(&mut self.service, &scene)?
             } else {
@@ -246,7 +310,7 @@ impl Windows {
         Ok(())
     }
 
-    pub(super) fn open(&mut self, streams: OperatorStreams) -> TrialResult<Event> {
+    pub(super) fn open(&mut self, streams: OperatorStreams) -> TrialResult<Option<Event>> {
         require(
             self.driver.is_live()
                 && streams.commands.is_none()
@@ -255,6 +319,11 @@ impl Windows {
             "invalid window grant",
         )?;
         let window = streams.input.ok_or("missing window permission")?;
+        if matches!(self.right, "copy" | "paste") {
+            // Opening needs the current presented scene from the next owner turn.
+            self.pending_clipboard = Some(window);
+            return Ok(None);
+        }
         if !self.right.is_empty() {
             let producer = self
                 .native
@@ -265,11 +334,11 @@ impl Windows {
             let (toggle, stream) =
                 window.open_toggle(&self.service, self.driver.context(), target, producer)?;
             self.toggle = Some(toggle);
-            return Ok(Event::Toggle(stream));
+            return Ok(Some(Event::Toggle(stream)));
         }
         let (grant, stream) = window.open(&mut self.service, self.driver.context())?;
         self.grant = Some(grant);
-        Ok(Event::Window(stream))
+        Ok(Some(Event::Window(stream)))
     }
 
     pub(super) fn drained(&self) -> bool {
@@ -283,6 +352,22 @@ impl Windows {
             lost == 0 && !self.service.pending(),
             "incomplete window delivery",
         )?;
+        if let Some(mut clipboard) = self.clipboard.take() {
+            require(
+                self.grant.is_none()
+                    && entries.next().is_none()
+                    && self.revoked == (self.right == "paste")
+                    && !clipboard.turn(&self.service, None)?,
+                "unexpected clipboard delivery",
+            )?;
+            eprintln!(
+                "operator_trial clipboard=pass grant={} target={} right={}",
+                clipboard.lease(),
+                window.name(),
+                self.right
+            );
+            return Ok(());
+        }
         require(self.revoked == self.stop_after.is_some(), "missing stop")?;
         if let Some(mut toggle) = self.toggle.take() {
             require(

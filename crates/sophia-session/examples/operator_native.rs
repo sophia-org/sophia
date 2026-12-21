@@ -248,13 +248,37 @@ fn exercise(witness: &mut Witness, stop: &str, editing: bool) -> Result<Editor, 
     Ok(editor)
 }
 
-fn run(stop: &str, toggle: &str, edit_mode: &str) -> Result<Option<Editor>, &'static str> {
+fn copy_text(peer: &mut offers::Peer) -> Result<(), &'static str> {
+    loop {
+        let tag = peer.wire.write(peer.file, 0, b"paste").map_err(transport)?;
+        match peer.wire.wait(tag, peer.limit()).map_err(transport)? {
+            Reply::Write(5) => return Ok(()),
+            Reply::Error(e) if e.0 == 11 => peer.pause()?,
+            _ => return Err("copy"),
+        }
+    }
+}
+
+fn paste_text(peer: &mut offers::Peer) -> Result<(), &'static str> {
+    loop {
+        let tag = peer.wire.read(peer.file, 0, 4096).map_err(transport)?;
+        match peer.wire.wait(tag, peer.limit()).map_err(transport)? {
+            Reply::Read(text) if text == b"paste" => return Ok(()),
+            Reply::Error(e) if e.0 == 11 => peer.pause()?,
+            _ => return Err("paste"),
+        }
+    }
+}
+
+fn run(stop: &str, right: &str, edit_mode: &str) -> Result<Option<Editor>, &'static str> {
     type Role = fn(&mut offers::Peer) -> Result<(), &'static str>;
-    let role: Option<Role> = match toggle {
+    let role: Option<Role> = match right {
+        "copy" => Some(copy_text),
+        "paste" => Some(paste_text),
         "" => None,
         "read" => Some(offers::publish),
         "activate" => Some(offers::producer),
-        _ => return Err("toggle_mode"),
+        _ => return Err("window_right"),
     };
     // The edit fixture is its own mode. It never combines with another.
     let editing = match edit_mode {
@@ -285,12 +309,12 @@ fn run(stop: &str, toggle: &str, edit_mode: &str) -> Result<Option<Editor>, &'st
         ),
         Some(role) => {
             // Both streams come from this supervised process before either
-            // speaks 9P: the surface first, then the semantic producer.
+            // speaks 9P: the surface first, then the reviewed window file.
             let surface = UnixStream::connect(OWNER).map_err(|_| "connect")?;
-            let semantic = UnixStream::connect(OWNER).map_err(|_| "connect")?;
+            let transfer = UnixStream::connect(OWNER).map_err(|_| "connect")?;
             (
                 Pipeline::over(surface, limits, EVENT_WAIT).map_err(transport)?,
-                Some((semantic, role)),
+                Some((transfer, role)),
             )
         }
     };
@@ -317,9 +341,16 @@ fn run(stop: &str, toggle: &str, edit_mode: &str) -> Result<Option<Editor>, &'st
     witness.window(A, COLOR_A, "A")?;
     witness.window(B, COLOR_B, "B")?;
     let editor = if let Some((stream, role)) = offered {
-        let mut peer = offers::Peer::over(stream, b"offers-v1", end)?;
+        let name: &[u8] = match right {
+            "copy" => b"send-v1",
+            "paste" => b"receive-v1",
+            _ => b"offers-v1",
+        };
+        let mut peer = offers::Peer::over(stream, name, end)?;
         role(&mut peer)?;
-        peer.closed()?;
+        if right != "paste" {
+            peer.closed()?;
+        }
         None
     } else {
         let app = exercise(&mut witness, stop, editing)?;
@@ -342,21 +373,25 @@ fn marker(line: &str) -> Result<(), &'static str> {
 
 fn main() -> ExitCode {
     let stop = std::env::var("TRIAL_STOP").unwrap_or_default();
-    let toggle = std::env::var("TRIAL_TOGGLE").unwrap_or_default();
+    let right = std::env::var("TRIAL_WINDOW_RIGHT").unwrap_or_default();
     let edit_mode = std::env::var("TRIAL_EDIT").unwrap_or_default();
-    // run() accepts only the two known rights before either is printed.
+    // run() accepts only known rights before either is printed.
     let (name, detail) = if !edit_mode.is_empty() {
         ("operator_edit_witness", String::new())
-    } else if toggle.is_empty() {
+    } else if right.is_empty() {
         let suffix = if stop.is_empty() { "" } else { " revoked=" };
         ("operator_window_driver", format!("{suffix}{stop}"))
     } else {
         (
-            "operator_toggle_witness",
-            format!(" target=B right={toggle}"),
+            if matches!(right.as_str(), "copy" | "paste") {
+                "operator_clipboard_witness"
+            } else {
+                "operator_toggle_witness"
+            },
+            format!(" target=B right={right}"),
         )
     };
-    let result = run(&stop, &toggle, &edit_mode).and_then(|editor| {
+    let result = run(&stop, &right, &edit_mode).and_then(|editor| {
         // Counts from the editor's own state, never its contents.
         let detail = editor.map_or(detail, |e| {
             let (length, clicks, drags) = (e.text.len(), e.clicks, e.drags);

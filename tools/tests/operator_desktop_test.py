@@ -215,7 +215,7 @@ class OwnerDisplay(unittest.TestCase):
 
     def exchange(self, changes=None, restart=False, relay=False, disconnect=False,
                  window=False, native=False, at=None, frames=False, desktop=False, launch=False,
-                 toggle=None):
+                 toggle=None, clipboard=None):
         target = NATIVE_WINDOW if native else TRIAL_WINDOW
         actions = [] if window or frames or desktop or launch else ["focus"]
         bad = None if not changes else (1 if restart else 2) if at is None else at
@@ -245,6 +245,9 @@ class OwnerDisplay(unittest.TestCase):
                                  window_input=dict(target) if i else "ask-every-time")
                 if toggle:
                     frame.update(window_semantics=frame.pop("window_input"), toggle=toggle)
+                if clipboard:
+                    field = "copy_from_window" if clipboard == "copy" else "paste_to_window"
+                    frame[field] = frame.pop("window_input")
                 if frames or desktop:
                     frame.update(commands=[], inspection=None, profile="Operator",
                                  source={"principal": 42, "namespace": 4, "audience": 42},
@@ -260,11 +263,11 @@ class OwnerDisplay(unittest.TestCase):
             if changes:
                 with self.assertRaises(ValueError):
                     review(owner, actions, previous, relay=relay, window=window, native=native,
-                           frames=frames, desktop=desktop, launch=launch, toggle=toggle)
+                           frames=frames, desktop=desktop, launch=launch, toggle=toggle, clipboard=clipboard)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
                 review(owner, actions, previous, relay=relay, disconnect=disconnect, window=window, native=native,
-                       frames=frames, desktop=desktop, launch=launch, toggle=toggle)
+                       frames=frames, desktop=desktop, launch=launch, toggle=toggle, clipboard=clipboard)
                 output = display.getvalue()
                 for right, notice in TOGGLE_NOTICE.items():
                     self.assertEqual(output.count(notice), (1 if restart else 2) * (right == toggle))
@@ -276,7 +279,8 @@ class OwnerDisplay(unittest.TestCase):
                 self.assertEqual(desktop, "account's authority" in output)
                 self.assertEqual(frames and not desktop, "the peer can read and save ordinary desktop frames"
                                  " | no input or command grant" in output)
-                self.assertEqual(window and not toggle, "keys, buttons and drag to this window only" in output)
+                self.assertEqual(window and not toggle and not clipboard,
+                                 "keys, buttons and drag to this window only" in output)
                 scopes = (4, 3) if native else (2, 4)
                 self.assertEqual(window, "Window 0000000000000001 | application session 1"
                                  f" | namespace {scopes[0]} | seat 1\nDriver 2 | namespace {scopes[1]}\n" in output)
@@ -391,6 +395,17 @@ class OwnerDisplay(unittest.TestCase):
                 review(None, [], desktop=True, **wrong)
         with self.assertRaises(ValueError):
             review(None, ["focus"], frames=True, desktop=True)
+
+    def test_clipboard_requires_one_direction_and_the_approved_window(self):
+        for direction, other in (("copy", "paste_to_window"), ("paste", "copy_from_window")):
+            options = dict(window=True, native=True, clipboard=direction)
+            self.exchange(**options)
+            for at in (0, 1, 2):
+                scope = NATIVE_WINDOW if at else "ask-every-time"
+                for change in ({other: scope}, {"window_input": scope}, {"toggle": "read"}):
+                    self.exchange(change, at=at, **options)
+            with self.assertRaises(ValueError):
+                review(None, [], toggle="activate", **options)
 
     def test_toggle_scope_is_exact_at_every_stage(self):
         for bad in (dict(toggle="read"), dict(toggle="read", window=True),
