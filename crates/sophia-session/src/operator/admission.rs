@@ -30,11 +30,11 @@ pub use binding::*;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
-pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 pub use checkpoint::{
-    AssistantRegistration, CheckpointCustodian, CheckpointScope, SessionHandoff, SignerControl,
-    SignerInstruction, SignerOutcome,
+    AssistantLogin, AssistantOwner, AssistantRegistration, CheckpointCustodian, CheckpointScope,
+    SessionHandoff, SignerControl, SignerInstruction, SignerOutcome,
 };
+pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

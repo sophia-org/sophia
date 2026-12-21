@@ -189,11 +189,26 @@ their own missing-input checks on that same binary. See
 `entry-correction.log` and `entry-helpers.log`. The workspace suite
 and installed trials were not repeated after this correction.
 
-The next integration point is the privileged login parent. It must
-select the account, independent protected directories, registration,
-keyboard and intent. The normal desktop has no such parent. No test
-here ran that login, proved physical visibility or takeover, or enabled
-remote-only control.
+The [login parent](../../../crates/sophia-session/src/operator/admission/checkpoint/login.rs)
+now connects the custodian, presenter and signer for one registered
+Assistant. The process test uses its startup, enrollment and invocation
+methods on both sides of restart. It substitutes a test seat command
+for the native child and runs both processes as namespace root.
+Strict Session library Clippy and the focused process test passed.
+See `~/.local/state/t331/t364-login.mywTVJIF/login3.log`.
+
+In a separate disposable namespace, UID 0 created the handoff pair
+and UID 1 ran the existing native CLI. Argument validation accepted
+the complete handoff and refused a missing keyboard descriptor.
+Starting without a seat failed. None returned a receipt. A separate
+UID 1 probe could poll a pidfd for the root peer and lock and write
+the passed policy descriptor while direct path access failed. See
+`login-uid.py` and `login-uid.log` in the same directory.
+
+The normal desktop still needs an authenticated manager to supply the
+account, independent protected directories, registration, keyboard and
+intent. Neither test ran the full parent-to-native login, proved physical
+visibility or takeover, or enabled remote-only control.
 
 ## Protected signer control on crunch, 2026-12-21
 

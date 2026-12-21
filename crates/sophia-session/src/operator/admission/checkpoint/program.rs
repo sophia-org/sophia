@@ -14,24 +14,27 @@ pub struct AssistantRegistration {
     pub sha256: [u8; 32],
 }
 
+// The protected installation must stay fixed through exec. Never follow
+// an alias selected outside that tree, even to another trusted program.
+pub(super) fn protected_executable(path: &std::path::Path) -> io::Result<File> {
+    let canonical = sophia_factotum::agent::check_helper(path).map_err(|_| denied())?;
+    if canonical.as_os_str() != path.as_os_str() {
+        return Err(denied());
+    }
+    let file = File::open(path)?;
+    if file.metadata()?.mode() & 0o6000 != 0 {
+        return Err(denied());
+    }
+    Ok(file)
+}
+
 impl AssistantRegistration {
-    // The protected installation must stay fixed through exec. Never follow
-    // an alias selected outside that tree, even to another trusted program.
     fn check(&self) -> io::Result<()> {
         let path = &self.program;
-        if path.as_os_str().len() > PATH_LIMIT
-            || sophia_factotum::agent::check_helper(path)
-                .map_err(|_| denied())?
-                .as_os_str()
-                != path.as_os_str()
-            || path.starts_with("/run/sophia-assistant")
-        {
+        if path.as_os_str().len() > PATH_LIMIT || path.starts_with("/run/sophia-assistant") {
             return Err(denied());
         }
-        let mut file = File::open(path)?;
-        if file.metadata()?.mode() & 0o6000 != 0 {
-            return Err(denied());
-        }
+        let mut file = protected_executable(path)?;
         let mut hash = Sha256::new();
         io::copy(&mut file, &mut hash)?;
         if <[u8; 32]>::from(hash.finalize()) != self.sha256 {

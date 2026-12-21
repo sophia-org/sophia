@@ -1347,8 +1347,33 @@ host admin inspection and XTEST. The owner keyboard, presentation
 and review requirements still apply. Keep this entry out of ordinary
 login until launcher custody and physical acceptance are qualified.
 
-For one local Assistant call `attach_registered_assistant` in place of
-`attach_assistant`. The launcher supplies the agent number, launch
+For one local Assistant the authenticated login manager uses the
+[protected parent](../crates/sophia-session/src/operator/admission/checkpoint/login.rs).
+It owns the PAM session, seat, protected mounts and independent source
+of owner intent. No command, argument or environment variable may come
+from the requester or a user shell.
+
+1. Create or resume the [checkpoint](#policy-checkpoints). For a new
+   enrollment call `select_assistant` first. Otherwise use the committed
+   policy for the exact principal and launch source.
+2. As root call `CheckpointCustodian::prepare_login` with the matching
+   policy file, owner keyboard directory, registration and control end
+   of the isolated signer. It attaches the signer and presenter once.
+3. Run `AssistantLogin::run` in the prepared sandbox. Supply the protected
+   Sophia executable, authenticated account, fixed environment and Session
+   arguments. It clears the inherited environment, sets `LOGNAME` and
+   `USER`, and starts the child under the supplied nonzero UID and GID.
+   Keep the parent's UID 0 mapped in the child's user namespace.
+4. In the creating process on a separate thread, call `AssistantOwner::start`
+   once. Call `enroll` for a new selection or an explicit catalog review.
+   Call `invoke` only for a fresh owner instruction with a specific lease
+   and decision. Standing consent never starts an operation by itself.
+   A returned statement records the presenter's answer. Only Session can
+   issue a grant. On error drop the owner handle and do not replay the
+   instruction. Keep both owner and signer alive through normal shutdown.
+   Only clean exit with a matching checkpoint receipt permits restoration.
+
+Internally `attach_registered_assistant` uses the agent number, launch
 principal, namespace, audience, canonical executable path and SHA-256
 from its protected registration. It must keep that installation,
 interpreter and libraries fixed through launch. The launcher and Session

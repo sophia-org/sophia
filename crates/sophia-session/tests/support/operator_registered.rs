@@ -151,89 +151,80 @@ fn registered_launcher() {
         }
         let (control, child) = pair();
         let mut process = isolated::spawn(false, child);
-        let mut signer = owner
-            .attach_registered_assistant(registration(PROGRAM, digest), control, deadline)
+        let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+        let (login, mut parent) = owner
+            .prepare_login(
+                file,
+                node.into(),
+                registration(PROGRAM, digest),
+                control,
+                deadline,
+            )
             .unwrap();
-        let (mut presenter, console) = owner.assistant_presenter().unwrap();
         let (stopped, signal) = UnixStream::pair().unwrap();
         let worker = std::thread::spawn(move || {
-            let start = presenter.startup(deadline).unwrap();
-            assert_eq!(start.last_attempt, if resumed { 3 } else { 0 });
-            signer.start(start, 0, deadline).unwrap();
-            let (policy, credential) = if let Some((prior, _)) = restored {
+            let startup = parent.start(deadline).unwrap();
+            assert_eq!(startup.last_attempt, if resumed { 3 } else { 0 });
+            if let Some((prior, _)) = restored {
                 assert!(prior.consent == AssistantConsent::AskEveryTime);
-                // The WM has replaced its catalog. A stale invocation must
-                // neither reach the requester nor prevent explicit reapproval.
-                signer
-                    .arm(
-                        SignerInstruction::Admit { lease_ms: 10_000 },
-                        Instant::now() + Duration::from_millis(500),
-                    )
+                assert!(
+                    parent
+                        .invoke(10_000, Decision::InvokeStandingAssistant, deadline)
+                        .is_err()
+                );
+                // A stale invocation spends the instruction but never reaches
+                // the requester. Catalog approval needs its own operation.
+                let short = Instant::now() + Duration::from_millis(500);
+                assert!(
+                    parent
+                        .invoke(10_000, Decision::ApproveOnce, short)
+                        .unwrap()
+                        .is_none()
+                );
+                let s = parent
+                    .enroll(SignerInstruction::ReapproveCatalog, deadline)
+                    .unwrap()
                     .unwrap();
-                assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Idle);
-                signer
-                    .arm(SignerInstruction::ReapproveCatalog, deadline)
-                    .unwrap();
-                let review = presenter.review(deadline).unwrap().unwrap();
-                let s = review.reapprove_catalog(&prior, source).unwrap().unwrap();
                 assert_eq!(s.attempt, 4);
                 assert_eq!(s.policy.commands.generation, 6);
-                assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Enrolled);
-                (s.policy, s.credential)
             } else {
-                signer.arm(SignerInstruction::Enroll, deadline).unwrap();
-                let review = presenter.review(deadline).unwrap().unwrap();
-                let mut s = review.enroll_assistant().unwrap().unwrap();
-                assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Enrolled);
-                assert!(s.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked);
-                admit_proof(&mut signer, deadline);
-                let review = presenter.review(deadline).unwrap().unwrap();
-                assert!(!review.asks_each_time());
-                review
-                    .admit_assistant(
-                        s.policy.clone(),
-                        s.credential,
-                        s.channel,
-                        10_000,
-                        Decision::InvokeStandingAssistant,
-                    )
+                assert!(
+                    parent
+                        .invoke(10_000, Decision::ApproveOnce, deadline)
+                        .is_err()
+                );
+                let s = parent
+                    .enroll(SignerInstruction::Enroll, deadline)
                     .unwrap()
                     .unwrap();
+                assert!(s.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked);
+                let active = parent
+                    .invoke(10_000, Decision::InvokeStandingAssistant, deadline)
+                    .unwrap()
+                    .unwrap();
+                assert!(active.channel == s.channel);
                 // Fixture barrier only. No second intent until stop has finished.
                 assert_eq!(read::<1>(&mut bounded(stopped)), *b"!");
-                s.policy.consent = AssistantConsent::AskEveryTime;
-                (s.policy, s.credential)
-            };
-            admit_proof(&mut signer, deadline);
-            let review = presenter.review(deadline).unwrap().unwrap();
-            assert!(review.asks_each_time());
-            assert_eq!(review.attempt(), if resumed { 5 } else { 3 });
-            let launch = review.launch_generation().unwrap().get();
-            let channel = Channel::Launch {
-                principal: 77,
-                namespace: 2,
-                launch,
-                audience: 2,
-            };
+            }
+            let active = parent
+                .invoke(10_000, Decision::ApproveOnce, deadline)
+                .unwrap()
+                .unwrap();
+            assert!(active.policy.consent == AssistantConsent::AskEveryTime);
+            assert_eq!(active.attempt, if resumed { 5 } else { 3 });
             assert!(
-                review
-                    .admit_assistant(policy, credential, channel, 10_000, Decision::ApproveOnce)
-                    .unwrap()
-                    .is_some()
+                parent
+                    .invoke(10_000, Decision::InvokeStandingAssistant, deadline)
+                    .is_err()
             );
-            (presenter, signer)
+            parent
         });
-        let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
         let module = module_path!().split_once("::").unwrap().1;
         let mut cmd = checkpoint_command(&format!("{module}::registered_session"));
         if !resumed {
             cmd.stderr(OwnedFd::from(signal));
         }
-        owner
-            .with_owner_keyboard(node.into())
-            .unwrap()
-            .run_session(file, &console, cmd)
-            .unwrap();
+        login.run_prepared(cmd).unwrap();
         drop(worker.join().unwrap());
         assert!(process.wait().unwrap().success());
     }

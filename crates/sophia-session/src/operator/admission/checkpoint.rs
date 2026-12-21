@@ -5,6 +5,8 @@
 use super::*;
 mod control;
 mod links;
+mod login;
+pub use login::{AssistantLogin, AssistantOwner};
 mod program;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
