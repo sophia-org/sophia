@@ -651,6 +651,14 @@ fn checkpoint_command(test: &str) -> std::process::Command {
 }
 
 fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::Command {
+    let mut sandbox = checkpoint_sandbox(test, mounts);
+    sandbox
+        .arg(std::env::current_exe().unwrap())
+        .args(["--ignored", test, "--nocapture"]);
+    sandbox
+}
+
+fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
     // Only namespace root writes the disposable file. No host privileges,
     // desktop devices, network or writable host path enter the child.
     let mut sandbox = std::process::Command::new("/usr/bin/timeout");
@@ -688,9 +696,7 @@ fn checkpoint_command_with_mounts(test: &str, mounts: &[&str]) -> std::process::
             "--chdir",
             "/tmp",
         ])
-        .args(mounts)
-        .arg(std::env::current_exe().unwrap())
-        .args(["--ignored", test, "--nocapture"]);
+        .args(mounts);
     sandbox
 }
 

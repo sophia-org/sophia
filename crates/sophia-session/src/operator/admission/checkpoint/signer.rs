@@ -167,7 +167,7 @@ impl AssistantSigner {
         if self.credential.is_some() {
             return Err(denied());
         }
-        self.answer(Purpose::Enroll, 0, deadline)
+        self.answer(Purpose::Enroll, 0, deadline, None)
     }
 
     /// Explicit enrollment for a changed catalog or inspection generation.
@@ -176,17 +176,24 @@ impl AssistantSigner {
         if self.credential.is_none() {
             return Err(denied());
         }
-        self.answer(Purpose::Enroll, 0, deadline)
+        self.answer(Purpose::Enroll, 0, deadline, None)
     }
 
     /// Authorize a single fresh proof. Session still checks consent.
     pub fn admit(&mut self, lease_ms: u64, deadline: Instant) -> io::Result<()> {
-        self.answer(Purpose::Admit, lease_ms, deadline).map(|_| ())
+        self.answer(Purpose::Admit, lease_ms, deadline, None)
+            .map(|_| ())
     }
 
-    fn answer(&mut self, purpose: Purpose, lease_ms: u64, deadline: Instant) -> io::Result<bool> {
+    pub(super) fn answer(
+        &mut self,
+        purpose: Purpose,
+        lease_ms: u64,
+        deadline: Instant,
+        control: Option<&OwnedFd>,
+    ) -> io::Result<bool> {
         use rustix::net::{SendFlags, send};
-        let mut wire = self.wire.take().ok_or_else(denied)?;
+        let wire = self.wire.take().ok_or_else(denied)?;
         let ttl = remaining(self.policy.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
         let deadline = deadline.min(Instant::now() + ttl);
         let EnrollmentSource::Launch {
@@ -201,21 +208,11 @@ impl AssistantSigner {
             return Err(denied());
         }
         let mut request = [0; 104];
-        let mut used = 0;
-        while used < request.len() {
-            match presenter::read_before(&mut wire, &mut request[used..], deadline) {
-                Err(e)
-                    if used == 0
-                        && matches!(
-                            e.kind(),
-                            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                        ) =>
-                {
-                    self.wire = Some(wire);
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                result => used += result?,
+        if let Err(e) = receive_record(&wire, &mut request, control, deadline) {
+            if e.kind() == io::ErrorKind::TimedOut {
+                self.wire = Some(wire);
             }
+            return Err(e);
         }
         let mut bytes = request.as_slice();
         let launch = u64::from_le_bytes(read(&mut bytes)?);
@@ -275,6 +272,7 @@ impl AssistantSigner {
         let armor = proof.as_bytes();
         let reply = [&(armor.len() as u32).to_le_bytes()[..], armor].concat();
         if Instant::now() >= deadline
+            || control.is_some_and(|fd| !owner::quiet(fd))
             || !owner::quiet(&wire)
             || send(&wire, &reply, SendFlags::NOSIGNAL | SendFlags::DONTWAIT)? != reply.len()
         {
@@ -285,10 +283,16 @@ impl AssistantSigner {
         let mut accepted = true;
         if purpose == Purpose::Enroll {
             let mut reply = [0; 9];
-            let mut used = 0;
-            while used < reply.len() {
-                used += presenter::read_before(&mut wire, &mut reply[used..], deadline)?;
-            }
+            // Once signed there is no authority left to spend. Allow the
+            // controlled enrollment its full review period to report a result.
+            let deadline = if control.is_some() {
+                Instant::now()
+                    + remaining(self.policy.expires_unix)?
+                        .min(Duration::from_millis(CHALLENGE_MSEC))
+            } else {
+                deadline
+            };
+            receive_record(&wire, &mut reply, control, deadline).map_err(|_| denied())?;
             if reply[..8] != attempt.to_le_bytes() || reply[8] > 1 || Instant::now() >= deadline {
                 return Err(denied());
             }
@@ -300,5 +304,26 @@ impl AssistantSigner {
         }
         self.wire = Some(wire);
         Ok(accepted)
+    }
+}
+
+// TimedOut is reserved for a wait that consumed no part of a request.
+fn receive_record(
+    wire: &UnixStream,
+    mut bytes: &mut [u8],
+    control: Option<&OwnedFd>,
+    deadline: Instant,
+) -> io::Result<()> {
+    control::wait(wire, Some(deadline), control)?;
+    loop {
+        let n = sophia_linux_peer::recv_plain(wire.as_fd(), bytes, false)?;
+        if n == 0 {
+            return Err(denied());
+        }
+        bytes = &mut bytes[n..];
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        control::wait(wire, Some(deadline), control).map_err(|_| denied())?;
     }
 }

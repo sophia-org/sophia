@@ -524,6 +524,96 @@ fn the_active_review_needs_a_new_receipt_and_the_same_scope() {
 }
 
 #[test]
+fn assistant_admission_declines_changes_to_the_protected_intent() {
+    let launch = |launch| Channel::Launch {
+        principal: 42,
+        namespace: 2,
+        audience: 2,
+        launch,
+    };
+    let mut s = statement(Purpose::Admit);
+    s.attempt = 3;
+    s.channel = launch(7);
+    for case in ["credential", "lease", "launch", "command", "consent", "ssh"] {
+        let (mut presenter, channel) = started(2);
+        let mut question = review(&s, "admit", FIRST);
+        question["attempt"] = json!(3);
+        question["source"] = json!({"principal":42,"namespace":2,"audience":2,"launch":7});
+        let mut intent = s.clone();
+        match case {
+            "credential" => intent.credential = 2,
+            "lease" => intent.lease_ms -= 1,
+            "launch" => intent.channel = launch(8),
+            "command" => intent.policy.commands.commands[0].name = "focus previous".into(),
+            "consent" => intent.policy.consent = AssistantConsent::AskEveryTime,
+            "ssh" => {
+                intent.channel = statement(Purpose::Admit).channel;
+                question["source"] = json!({"ssh_host_sha256":vec![3u8; 32]});
+                question["binding"] = json!(intent.binding().unwrap());
+            }
+            _ => unreachable!(),
+        }
+        send(&channel, &frame(&question));
+        let pending = presenter.review(Instant::now() + WAIT).unwrap().unwrap();
+        let result = pending.admit_assistant(
+            intent.policy,
+            intent.credential,
+            intent.channel,
+            intent.lease_ms,
+            Decision::ApproveOnce,
+        );
+        assert!(result.unwrap().is_none(), "{case}");
+        assert!(answered(&channel, b'D', FIRST), "{case}");
+    }
+}
+
+#[test]
+fn stale_standing_decision_declines_only_that_invocation() {
+    let (mut presenter, channel) = started(1);
+    let mut s = statement(Purpose::Admit);
+    s.policy.consent = AssistantConsent::AskEveryTime;
+    s.channel = Channel::Launch {
+        principal: 42,
+        namespace: 2,
+        audience: 2,
+        launch: 7,
+    };
+    let expected = s.clone();
+    let worker = std::thread::spawn(move || {
+        for decision in [Decision::InvokeStandingAssistant, Decision::ApproveOnce] {
+            let pending = presenter.review(Instant::now() + WAIT).unwrap().unwrap();
+            let result = pending
+                .admit_assistant(
+                    expected.policy.clone(),
+                    expected.credential,
+                    expected.channel.clone(),
+                    expected.lease_ms,
+                    decision,
+                )
+                .unwrap();
+            assert_eq!(
+                result.map(|s| s.attempt),
+                (decision == Decision::ApproveOnce).then_some(3)
+            );
+        }
+    });
+    for (stage, attempt, receipt, code) in [
+        ("admit", 2, FIRST, b'D'),
+        ("admit", 3, SECOND, b'A'),
+        ("active", 3, [10; 16], b'V'),
+    ] {
+        s.attempt = attempt;
+        let mut question = review(&s, stage, receipt);
+        question["source"] = json!({"principal":42,"namespace":2,"audience":2,"launch":7});
+        question["consent"] = json!("AskEveryTime");
+        question["attempt"] = json!(attempt);
+        send(&channel, &frame(&question));
+        assert!(answered(&channel, code, receipt));
+    }
+    worker.join().unwrap();
+}
+
+#[test]
 fn catalog_review_keeps_rights_and_never_restores_standing_consent() {
     let prior = statement(Purpose::Enroll).policy;
     assert!(prior.consent == AssistantConsent::AlwaysAllowWhileUnlocked);

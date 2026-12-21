@@ -829,6 +829,17 @@ presenter reconstructs the question and checks every byte, including
 the receipt and signed binding. Duplicate keys, unrecognized fields
 and alternate encodings cannot authorize access.
 
+For a local Assistant, `OwnerReview::admit_assistant` builds that
+statement from the protected policy, credential generation, launch
+channel, requested lease and the presenter's Session facts. Supply
+the channel from the confirmed enrollment. On restart combine the
+restored registration with the first fresh launch generation checked
+by the signer. Keep that channel for the rest of the launch. Choose
+`ApproveOnce` or explicitly invoke existing standing consent. Never
+let a question select the decision. A mismatch, including an attempt
+to invoke standing consent after withdrawal, sends a decline for this
+attempt. A failed reply still ends the console.
+
 Startup has its own caller deadline. The review and any activity
 acknowledgment share one absolute deadline. Limit approval to 30
 seconds from the question and the remaining credential lifetime.
@@ -1193,10 +1204,10 @@ owner recovery. Never generate a substitute on restart. The filesystem
 and process boundary protect the secret, including any backup.
 
 The signer creates a Unix stream pair and passes one end to the trusted
-launcher. Keep the other end in the creating process. The launcher checks
-the public key against the provisioned identity and the registration,
-then calls `attach_assistant` before [handoff](#policy-checkpoints).
-That call checks channel shape and uniqueness. Both receivers require
+launcher. Keep the other end in the creating process. Before
+[handoff](#policy-checkpoints), `attach_assistant` checks the agent,
+registration and key against the protected selection or committed
+policy. It also checks channel shape and uniqueness. Both receivers require
 quiet unnamed streams. They reject duplicate agent numbers, public
 keys or socket inodes. The launcher and Session check the creator's
 pidfd. The check detects creator exit. It cannot distinguish copies of
@@ -1211,6 +1222,99 @@ The requested commands and whether inspection is allowed remain fixed.
 Enrollment uses its attempt number as the candidate credential
 generation. Signing it cannot establish that the owner accepted it.
 Recreate the signer for a new Session, launch, registration or scope.
+
+#### Launcher control of the signer
+
+Build the [standalone signer](../crates/sophia-session/src/bin/assistant_signer.rs)
+with `assistant-signer`. The normal desktop does not start it. Run one
+supervised process per Assistant in a private domain. Mount only that
+agent's protected key directory as the read-only working directory.
+Pass no arguments, clear the environment and close unrelated descriptors.
+The program requires core dumps disabled and the process marked
+undumpable before loading the key. Memory locking uses Factotum's
+best-effort hardening. The program never provisions a key.
+
+The protected launcher creates an unnamed Unix `SOCK_SEQPACKET` pair
+with close-on-exec. Give one end to the signer as standard input.
+Keep the other in the launcher. Keep both processes in the same
+monotonic clock domain. This [private channel](../crates/sophia-session/src/operator/admission/checkpoint/control.rs)
+never enters Session or the agent. Only Session receives the other end
+of the signer's separate proof stream. Neither socket is a 9P export.
+
+Call `attach_assistant` before `assistant_presenter`. Supply the agent
+and its launch principal, namespace and audience from the protected
+registration. Never derive those facts from the signer. A new selection
+must match that registration. Otherwise require a current committed
+policy for the same agent and registration. A mismatch cannot fall
+back to another identity. The signer checks the key against its own
+before returning its stream. The launcher checks the returned agent
+and key before giving Session the stream.
+
+Each row below is one packet. All integers are unsigned and
+little-endian. Only the second packet carries a descriptor. Reject
+truncation, extra fields, unexpected descriptors and out-of-order
+messages. Close the channel on a protocol error.
+
+| Direction | Contents |
+| --- | --- |
+| Launcher to signer | ASCII `SOPHSI01`, then one [checkpoint record](../crates/sophia-session/src/operator/admission/checkpoint.rs) for a local Assistant. Only here does credential generation zero mean a new selection. The initial catalog and any requested inspection generation use 1 as a placeholder. |
+| Signer to launcher | Agent number as `u64`, 32 raw public key bytes and one Unix stream via `SCM_RIGHTS`. |
+| Launcher to signer | 32-byte seat followed by three `u64` values for Session number, last attempt and minimum lock epoch. |
+| Signer to launcher | One byte equal to 1 for readiness. |
+| Launcher to signer | Operation byte followed by three `u64` values for sequence, lease in milliseconds and the absolute `CLOCK_MONOTONIC` deadline in nanoseconds. |
+| Signer to launcher | Matching `u64` sequence followed by one outcome byte. |
+
+The first packet contains only one policy. After the eight-byte magic,
+use these fields in order. This subset of the checkpoint encoding
+cannot describe an SSH principal, desktop input or a window driver.
+
+| Bytes in packet | Value |
+| --- | --- |
+| 8–16 | Confined agent tag 2 followed by its `u64` identity |
+| 17–48 | Raw Ed25519 public key |
+| 49–73 | Launch tag 1 followed by `u64` principal, namespace and audience |
+| 74–89 | `u64` credential generation and `u64` expiry in Unix seconds |
+| 90–91 | Assistant tag 2 and consent byte, 0 for ask each time or 1 for standing |
+| 92–99 | `u64` inspection generation or zero for no inspection |
+| 100–103 | `u32` catalog byte count |
+| 104 onward | Exact [admin catalog](sophia-admin-files.md) bytes |
+
+Call `SignerControl::start` once with the protected presenter's startup
+facts and the minimum lock epoch. The standalone signer's initial
+30 seconds cover both attachment and Session startup. Each `arm`
+authorizes exactly one operation for at most 30 seconds. Sequence
+numbers start at 1 and increase by one. Operation 1 enrolls a new
+selection. Operation 2 requests an admission proof for an existing
+credential with a lease of 1 to 300,000 ms. Operation 3 requests
+[reapproval](#reapproval-after-a-service-change) for a changed service
+generation. Both enrollment operations require a zero lease. Never
+switch to enrollment automatically after an admission fails.
+
+Coordinate the operation with the supervised request. The signer
+consumes no request between instructions. It rejects a different
+operation or lease even when the requester uses the right key.
+For enrollment or reapproval, answer the owner's question before
+collecting the result. The signing deadline limits when the signer
+can release a proof. Once it does, the signer waits up to 30 seconds
+for the enrollment answer, bounded by key expiry. Session still
+enforces its own deadline. For admission, collect the signed result
+before answering the question. A collection timeout leaves the same
+instruction pending. Continue collecting it without resending it.
+If a signer fails during a review, decline that question. Dropping
+an unanswered review closes the console for every principal.
+
+| Outcome | Meaning |
+| --- | --- |
+| 0 | The instruction expired without consuming a request. Another attempt needs fresh intent. |
+| 1 | Session declined enrollment. The previous credential stays in force. |
+| 2 | Session confirmed enrollment in memory. Require a separate admission. |
+| 3 | The signer sent an admission proof. Session must still verify it, obtain approval and present the indicator. |
+
+Keep the signer alive until Session ends. Losing control during the
+exchange ends the signer. Dropping the launcher handle shuts down the
+socket even if a duplicate remains. Protect those descriptors throughout
+the launch. A crash can leave inherited copies open. Supervise both
+processes and never reattach a replacement to the same Session.
 
 #### Proof exchange on the owner loop
 
@@ -1259,8 +1363,11 @@ The [pending exchange](../crates/sophia-session/src/operator/admission/checkpoin
 advances by at most one nonblocking read and one send per owner turn.
 It rejects short sends, EOF, ancillary data, invalid lengths and extra
 queued bytes. The existing attempt deadline covers the whole exchange.
-The signer bounds its wait by the caller's deadline, remaining key
-lifetime and 30 seconds. An idle receive timeout before any bytes
+The signer bounds proof generation by the caller's deadline, remaining
+key lifetime and 30 seconds. After sending a controlled enrollment
+proof it waits up to 30 seconds or the remaining key lifetime, whichever
+is shorter, for the review outcome. This wait cannot produce another
+proof or extend Session's deadline. An idle receive timeout before any bytes
 leaves the channel available for a new explicit call. Coordinate that
 call with the request. A missed request or a different operation can
 cost the channel for the rest of the Session. A partial record cannot

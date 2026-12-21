@@ -31,7 +31,10 @@ pub(crate) use checkpoint::AssistantSelection;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
-pub use checkpoint::{CheckpointCustodian, CheckpointScope, SessionHandoff};
+pub use checkpoint::{
+    CheckpointCustodian, CheckpointScope, SessionHandoff, SignerControl, SignerInstruction,
+    SignerOutcome,
+};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

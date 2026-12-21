@@ -3,6 +3,8 @@
 //! namespace on a tmpfs /tmp, as the other checkpoint cases do. The file's
 //! bytes are compared but never printed.
 use super::*;
+#[path = "operator_signer_control.rs"]
+mod control;
 use std::{
     fs::{DirBuilder, File, Permissions},
     os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
@@ -81,6 +83,7 @@ fn storage_child() {
     // Another directory gets another key.
     let other = directory("other");
     assert!(named(&AssistantKey::provision(&other).unwrap()) != public);
+    control::check(&keys, &other);
     fixed_signer_scope(&keys);
     proof_scope(
         AssistantKey::load(&keys).unwrap(),

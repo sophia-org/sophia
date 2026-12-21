@@ -211,9 +211,10 @@ impl OwnerReview<'_> {
             && let Ok(expected) = self.enrollment(|catalog, inspection| {
                 self.presenter.selected[index].resolve(catalog, inspection)
             })
+            && let Ok(reply) = self.approval(&expected, Decision::ConfirmEnrollment)
         {
             self.presenter.selected.swap_remove(index);
-            self.confirm(&expected, Decision::ConfirmEnrollment)?;
+            self.respond(&expected, reply)?;
             return Ok(Some(expected));
         }
         self.decline()?;
@@ -231,8 +232,9 @@ impl OwnerReview<'_> {
             && let Ok(expected) = self.enrollment(|catalog, inspection| {
                 Ok((prior.refreshed(catalog, inspection)?, source))
             })
+            && let Ok(reply) = self.approval(&expected, Decision::ConfirmEnrollment)
         {
-            self.confirm(&expected, Decision::ConfirmEnrollment)?;
+            self.respond(&expected, reply)?;
             return Ok(Some(expected));
         }
         self.decline()?;
@@ -243,7 +245,6 @@ impl OwnerReview<'_> {
         &self,
         resolve: impl FnOnce(u64, Option<NonZeroU64>) -> io::Result<(Policy, EnrollmentSource)>,
     ) -> io::Result<Statement> {
-        let startup = self.presenter.startup.ok_or_else(denied)?;
         let facts = &self.question.facts;
         let catalog = facts["catalog"].as_u64().ok_or_else(denied)?;
         let inspection = match facts.get("inspection") {
@@ -260,36 +261,75 @@ impl OwnerReview<'_> {
         else {
             return Err(denied());
         };
-        let expected = Statement {
-            purpose: Purpose::Enroll,
-            seat: startup.seat,
-            session: startup.session,
-            attempt: self.attempt,
-            credential: self.attempt,
-            lock_epoch: self.epoch,
-            desktop: Desktop::Personal,
+        self.assistant_request(
+            Purpose::Enroll,
             policy,
-            window: None,
-            lease_ms: 0,
-            channel: Channel::Launch {
+            self.attempt,
+            Channel::Launch {
                 principal,
                 namespace,
                 audience,
                 launch: self.launch.ok_or_else(denied)?.get(),
             },
-        };
-        remaining(expected.policy.expires_unix)?;
-        if self.question.bytes != owner::frame(&expected, false, self.question.receipt)? {
-            return Err(denied());
-        }
-        Ok(expected)
+            0,
+        )
     }
 
-    /// Supply independently authorized intent and trusted launch facts.
-    /// Success means replies sent. Only Session can confirm a grant or save.
-    pub fn confirm(mut self, expected: &Statement, decision: Decision) -> io::Result<()> {
-        let p = &expected.policy;
-        let lifetime = remaining(p.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
+    /// Use the approved launch and credential, never the question's rights.
+    /// After restore pin the first launch generation for this Session.
+    /// Standing consent still needs an explicit invocation by the caller.
+    pub fn admit_assistant(
+        self,
+        policy: Policy,
+        credential: u64,
+        channel: Channel,
+        lease_ms: u64,
+        decision: Decision,
+    ) -> io::Result<Option<Statement>> {
+        if let Ok(expected) =
+            self.assistant_request(Purpose::Admit, policy, credential, channel, lease_ms)
+            && let Ok(reply) = self.approval(&expected, decision)
+        {
+            self.respond(&expected, reply)?;
+            return Ok(Some(expected));
+        }
+        self.decline()?;
+        Ok(None)
+    }
+
+    fn assistant_request(
+        &self,
+        purpose: Purpose,
+        policy: Policy,
+        credential: u64,
+        channel: Channel,
+        lease_ms: u64,
+    ) -> io::Result<Statement> {
+        if self.purpose != purpose
+            || policy.profile != OperatorProfile::Assistant
+            || !matches!(channel, Channel::Launch { .. })
+        {
+            return Err(denied());
+        }
+        let startup = self.presenter.startup.ok_or_else(denied)?;
+        Ok(Statement {
+            purpose,
+            seat: startup.seat,
+            session: startup.session,
+            attempt: self.attempt,
+            credential,
+            lock_epoch: self.epoch,
+            desktop: Desktop::Personal,
+            policy,
+            window: None,
+            lease_ms,
+            channel,
+        })
+    }
+
+    fn approval(&self, expected: &Statement, decision: Decision) -> io::Result<(u8, Instant)> {
+        let lifetime =
+            remaining(expected.policy.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
         let deadline = self.deadline.min(Instant::now() + lifetime);
         let startup = self.presenter.startup.ok_or_else(denied)?;
         if !expected.valid_personal_request()
@@ -303,12 +343,27 @@ impl OwnerReview<'_> {
             (Purpose::Enroll, Decision::ConfirmEnrollment) => b'E',
             (Purpose::Admit, Decision::ApproveOnce) => b'A',
             (Purpose::Admit, Decision::InvokeStandingAssistant)
-                if p.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
+                if expected.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
             {
                 b'S'
             }
             _ => return Err(denied()),
         };
+        Ok((answer, deadline))
+    }
+
+    /// Supply independently authorized intent and trusted launch facts.
+    /// Success means replies sent. Only Session can confirm a grant or save.
+    pub fn confirm(self, expected: &Statement, decision: Decision) -> io::Result<()> {
+        let reply = self.approval(expected, decision)?;
+        self.respond(expected, reply)
+    }
+
+    fn respond(
+        mut self,
+        expected: &Statement,
+        (answer, deadline): (u8, Instant),
+    ) -> io::Result<()> {
         self.question.answer(&self.channel, answer, deadline)?;
         if expected.purpose == Purpose::Admit {
             let active = Question::read(&mut self.channel, deadline)?.ok_or_else(denied)?;
@@ -317,7 +372,7 @@ impl OwnerReview<'_> {
             {
                 return Err(denied());
             }
-            remaining(p.expires_unix)?;
+            remaining(expected.policy.expires_unix)?;
             active.answer(&self.channel, b'V', deadline)?;
         }
         self.finish()

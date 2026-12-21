@@ -24,16 +24,43 @@ fn local_agent_is_confirmed_from_launcher_intent_and_its_own_launch() {
 }
 
 #[test]
+#[ignore = "requires SOPHIA_ASSISTANT_SIGNER_PEER pointing at the standalone signer"]
+fn isolated_signer_executable() {
+    let module = module_path!().split_once("::").unwrap().1;
+    let binary = std::env::var("SOPHIA_ASSISTANT_SIGNER_PEER").unwrap();
+    let result = checkpoint_command_with_mounts(
+        &format!("{module}::launcher_child"),
+        &[
+            "--ro-bind",
+            &binary,
+            isolated::BINARY,
+            "--setenv",
+            "TEST_SIGNER",
+            "1",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{result:?}"
+    );
+}
+
+#[test]
 #[ignore = "launched under namespace root by local_agent_is_confirmed_from_launcher_intent_and_its_own_launch"]
 fn launcher_child() {
     use rustix::fs::{Mode, OFlags, open};
     let (policies, receipts) = presenter::roots();
     let scope = checkpoint_scope(Desktop::Personal);
-    let provisioner = isolated::Process::start(true);
-    let public = provisioner.public;
-    provisioner.finish();
-    // First sign a valid request outside the selected scope. Only the
-    // replacement Session receives a selection that matches the signer.
+    let public = isolated::provision();
+    let source = EnrollmentSource::Launch {
+        principal: u64::from(AGENT),
+        namespace: 2,
+        audience: 2,
+    };
+    // The protected selection now binds the signer before it releases a
+    // proof. A mismatch must end the exchange before any owner question.
     let mut confirmed = None;
     for mismatch in [true, false] {
         let (mut custodian, file) = if mismatch {
@@ -42,8 +69,6 @@ fn launcher_child() {
             scope.resume(&policies, &receipts)
         }
         .unwrap();
-        let mut signer = isolated::Process::start(false);
-        assert!(signer.public == public);
         let mut selection = selection::selection(public);
         if mismatch {
             selection["commands"] = serde_json::json!(["focus previous"]);
@@ -58,42 +83,42 @@ fn launcher_child() {
                 .is_err()
         );
         let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
-        signer.attach(&mut custodian);
+        let (mut child, mut signer) = isolated::attach(&mut custodian, source);
         let (mut presenter, session) = custodian.assistant_presenter().unwrap();
         assert!(custodian.assistant_presenter().is_err());
         let worker = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(15);
             let start = presenter.startup(deadline).unwrap();
             assert_eq!(start.last_attempt, u64::from(!mismatch));
-            signer.authorize(start, 0, !mismatch);
+            signer.start(start, 0, deadline).unwrap();
+            signer.arm(SignerInstruction::Enroll, deadline).unwrap();
+            if mismatch {
+                assert!(signer.collect(deadline).is_err());
+                return (presenter, signer, None);
+            }
             let review = presenter.review(deadline).unwrap().unwrap();
             let principal = Principal::ConfinedAgent(NonZeroU64::new(u64::from(AGENT)).unwrap());
             assert!(review.request() == (Purpose::Enroll, principal));
-            let result = review.enroll_assistant().unwrap();
-            if mismatch {
-                assert!(result.is_none());
-                signer.finish();
-                return (presenter, None);
-            }
-            let enrollment = result.unwrap();
+            let enrollment = review.enroll_assistant().unwrap().unwrap();
+            assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Enrolled);
+            admit_proof(&mut signer, deadline);
             assert!(enrollment.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked);
             let review = presenter.review(deadline).unwrap().unwrap();
             assert!(review.request() == (Purpose::Admit, enrollment.policy.principal));
             assert!(review.lock_epoch() > enrollment.lock_epoch);
             // Keep the approved launch and scope. The second question cannot
             // replace any part of them, even with another valid launch.
-            let expected = Statement {
-                purpose: Purpose::Admit,
-                attempt: review.attempt(),
-                lock_epoch: review.lock_epoch(),
-                lease_ms: 10_000,
-                ..enrollment
-            };
-            review
-                .confirm(&expected, Decision::InvokeStandingAssistant)
+            let expected = review
+                .admit_assistant(
+                    enrollment.policy,
+                    enrollment.credential,
+                    enrollment.channel,
+                    10_000,
+                    Decision::InvokeStandingAssistant,
+                )
+                .unwrap()
                 .unwrap();
-            signer.finish();
-            (presenter, Some(expected))
+            (presenter, signer, Some(expected))
         });
         let module = module_path!().split_once("::").unwrap().1;
         let cmd = checkpoint_command(&format!("{module}::session_child"));
@@ -102,7 +127,8 @@ fn launcher_child() {
             .unwrap()
             .run_session(file, &session, cmd)
             .unwrap();
-        confirmed = worker.join().unwrap().1;
+        confirmed = worker.join().unwrap().2;
+        assert_eq!(child.wait().unwrap().success(), !mismatch);
         assert_eq!(confirmed.is_none(), mismatch);
     }
     let mut expected = confirmed.unwrap();
@@ -115,11 +141,6 @@ fn launcher_child() {
             .select_assistant(File::open("selection").unwrap())
             .is_err()
     );
-    let source = EnrollmentSource::Launch {
-        principal: u64::from(AGENT),
-        namespace: 2,
-        audience: 2,
-    };
     let other = EnrollmentSource::Launch {
         principal: u64::from(AGENT),
         namespace: 2,
@@ -140,9 +161,7 @@ fn launcher_child() {
     // policy it restored from its own committed checkpoint. A fresh signer
     // must prove the same key and the owner must approve again.
     let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
-    let mut signer = isolated::Process::start(false);
-    assert!(signer.public == restored.0.key);
-    signer.attach(&mut custodian);
+    let (mut child, mut signer) = isolated::attach(&mut custodian, source);
     let (mut presenter, session) = custodian.assistant_presenter().unwrap();
     let (policy, credential) = restored.clone();
     let earlier = expected.seat;
@@ -151,47 +170,51 @@ fn launcher_child() {
         let start = presenter.startup(deadline).unwrap();
         assert_eq!(start.last_attempt, ENROLLED + 1);
         assert!(start.seat != earlier);
-        signer.authorize(start, credential, true);
+        signer.start(start, 0, deadline).unwrap();
+        admit_proof(&mut signer, deadline);
         let review = presenter.review(deadline).unwrap().unwrap();
         assert!(review.request() == (Purpose::Admit, policy.principal));
         assert!(review.asks_each_time());
-        let expected = Statement {
-            purpose: Purpose::Admit,
-            seat: start.seat,
-            session: start.session,
-            attempt: review.attempt(),
-            credential,
-            lock_epoch: review.lock_epoch(),
-            desktop: Desktop::Personal,
-            policy,
-            window: None,
-            channel: Channel::Launch {
-                principal: u64::from(AGENT),
-                namespace: 2,
-                launch: review.launch_generation().unwrap().get(),
-                audience: 2,
-            },
-            lease_ms: 10_000,
+        let channel = Channel::Launch {
+            principal: u64::from(AGENT),
+            namespace: 2,
+            launch: review.launch_generation().unwrap().get(),
+            audience: 2,
         };
-        review.confirm(&expected, Decision::ApproveOnce).unwrap();
+        let expected = review
+            .admit_assistant(policy, credential, channel, 10_000, Decision::ApproveOnce)
+            .unwrap()
+            .unwrap();
+        // All processes are ready. Let the signing window close while the
+        // presenter holds the verified question. Review has its own bound.
+        let signing = Instant::now() + Duration::from_secs(2);
+        signer
+            .arm(SignerInstruction::ReapproveCatalog, signing)
+            .unwrap();
         let review = presenter.review(deadline).unwrap().unwrap();
+        std::thread::sleep(signing.saturating_duration_since(Instant::now()));
+        assert!(Instant::now() >= signing);
         let updated = review
             .reapprove_catalog(&expected.policy, source)
             .unwrap()
             .unwrap();
+        assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Enrolled);
+        admit_proof(&mut signer, deadline);
         assert_eq!(updated.policy.commands.generation, 6);
         assert!(updated.channel == expected.channel);
         let review = presenter.review(deadline).unwrap().unwrap();
-        let fresh = Statement {
-            purpose: Purpose::Admit,
-            attempt: review.attempt(),
-            lease_ms: 10_000,
-            ..updated
-        };
-        review.confirm(&fresh, Decision::ApproveOnce).unwrap();
-        signer.finish();
-        // Keep the endpoint alive until Session has retired its grant.
-        presenter
+        review
+            .admit_assistant(
+                updated.policy,
+                updated.credential,
+                updated.channel,
+                10_000,
+                Decision::ApproveOnce,
+            )
+            .unwrap()
+            .unwrap();
+        // Both protected processes outlive Session.
+        (presenter, signer)
     });
     let module = module_path!().split_once("::").unwrap().1;
     let cmd = checkpoint_command(&format!("{module}::restored_child"));
@@ -201,6 +224,7 @@ fn launcher_child() {
         .run_session(file, &session, cmd)
         .unwrap();
     drop(worker.join().unwrap());
+    assert!(child.wait().unwrap().success());
     // Reapproval changed only the service and credential generations.
     let (mut custodian, _file) = scope.resume(&policies, &receipts).unwrap();
     let after = custodian
@@ -209,6 +233,13 @@ fn launcher_child() {
     let mut expected = restored.0;
     expected.commands.generation = 6;
     assert!(after.0 == expected && after.1 == ENROLLED + 3);
+}
+
+fn admit_proof(signer: &mut SignerControl, deadline: Instant) {
+    signer
+        .arm(SignerInstruction::Admit { lease_ms: 10_000 }, deadline)
+        .unwrap();
+    assert_eq!(signer.collect(deadline).unwrap(), SignerOutcome::Signed);
 }
 
 #[test]
@@ -252,7 +283,7 @@ fn run(restored: bool) {
     let phase = if restored {
         "personal-resume"
     } else if mismatch {
-        "personal-refused"
+        "personal-cancel"
     } else {
         "personal-standing"
     };
@@ -311,7 +342,11 @@ fn run(restored: bool) {
     }
     // The agent checks stream loss before launch revocation.
     let registration = agent.registration;
-    agent.finish();
+    if mismatch {
+        wait_success(agent.supervisor).unwrap();
+    } else {
+        agent.finish();
+    }
     f.coordinator.revoke(registration, Instant::now()).unwrap();
     seat.finish_session().unwrap();
 }

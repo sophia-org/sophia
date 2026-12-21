@@ -11,7 +11,7 @@ pub(crate) struct AssistantLink {
     peer: OwnedFd,
 }
 
-fn insert(
+pub(super) fn insert(
     links: &mut Vec<AssistantLink>,
     agent: NonZeroU64,
     key: [u8; 32],
@@ -44,65 +44,40 @@ fn insert(
     Ok(())
 }
 
-impl CheckpointCustodian {
-    /// The launcher checks the public key against independent provisioning.
-    /// Supply one dedicated signer-created endpoint for this registration.
-    pub fn attach_assistant(
-        &mut self,
-        agent: NonZeroU64,
-        key: [u8; 32],
-        channel: UnixStream,
-    ) -> io::Result<()> {
-        if self.scope.desktop != Desktop::Personal {
-            return Err(denied());
-        }
-        insert(&mut self.signers, agent, key, channel)
+impl AssistantLink {
+    pub(super) fn send_to(self, parent: &UnixStream) -> io::Result<()> {
+        send_link(parent, self.agent, self.key, self.channel)
     }
 }
 
-impl AssistantLink {
-    pub(super) fn send_to(self, parent: &UnixStream) -> io::Result<()> {
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, sendmsg};
-        let channel = self.channel;
-        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut storage);
-        let fds = [channel.as_fd()];
-        if !control.push(SendAncillaryMessage::ScmRights(&fds))
-            || sendmsg(
-                parent,
-                &[
-                    IoSlice::new(&self.agent.get().to_le_bytes()),
-                    IoSlice::new(&self.key),
-                ],
-                &mut control,
-                SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
-            )? != 40
-        {
-            return Err(denied());
-        }
-        Ok(())
+pub(super) fn send_link(
+    parent: &impl AsFd,
+    agent: NonZeroU64,
+    key: [u8; 32],
+    channel: UnixStream,
+) -> io::Result<()> {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, sendmsg};
+    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut storage);
+    let fds = [channel.as_fd()];
+    if !control.push(SendAncillaryMessage::ScmRights(&fds))
+        || sendmsg(
+            parent,
+            &[IoSlice::new(&agent.get().to_le_bytes()), IoSlice::new(&key)],
+            &mut control,
+            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+        )? != 40
+    {
+        return Err(denied());
     }
+    Ok(())
 }
 
 pub(super) fn receive(channel: &UnixStream, count: usize) -> io::Result<Vec<AssistantLink>> {
     let mut links = Vec::with_capacity(count);
     for _ in 0..count {
-        let mut data = [0; 40];
-        let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut data)?;
-        if rights.bytes != data.len() || rights.count != 1 {
-            return Err(denied());
-        }
-        let agent = NonZeroU64::new(u64::from_le_bytes(
-            data[..8].try_into().map_err(|_| denied())?,
-        ))
-        .ok_or_else(denied)?;
-        let wire = UnixStream::from(rights.descriptors[0].take().ok_or_else(denied)?);
-        insert(
-            &mut links,
-            agent,
-            data[8..].try_into().map_err(|_| denied())?,
-            wire,
-        )?;
+        let (agent, key, wire) = receive_link(channel)?;
+        insert(&mut links, agent, key, wire)?;
     }
     Ok(links)
 }
@@ -114,6 +89,20 @@ impl SessionHandoff {
             .find(|s| s.agent == agent)
             .map(|s| s.key)
     }
+}
+
+pub(super) fn receive_link(channel: &impl AsFd) -> io::Result<(NonZeroU64, [u8; 32], UnixStream)> {
+    let mut data = [0; 40];
+    let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut data)?;
+    if rights.bytes != data.len() || rights.count != 1 {
+        return Err(denied());
+    }
+    let agent = NonZeroU64::new(u64::from_le_bytes(
+        data[..8].try_into().map_err(|_| denied())?,
+    ))
+    .ok_or_else(denied)?;
+    let wire = UnixStream::from(rights.descriptors[0].take().ok_or_else(denied)?);
+    Ok((agent, data[8..].try_into().map_err(|_| denied())?, wire))
 }
 
 // Only one exchange exists per seat. Taking its link out of the idle set

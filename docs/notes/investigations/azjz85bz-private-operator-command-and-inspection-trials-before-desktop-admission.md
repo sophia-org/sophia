@@ -82,7 +82,9 @@ holds the key across Session replacements. The
 now runs on the Session admission loop. It required fresh proof after
 unlock and fresh review after a catalog change. A supplied Pause
 withdrew standing consent across Session replacement.
-The test launcher supplies intent and owns the temporary store.
+The [standalone signer](#protected-signer-control-on-crunch-2026-12-21)
+now receives one instruction at a time from the protected test launcher.
+The launcher supplies intent and owns the temporary store.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -117,6 +119,117 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Protected signer control on crunch, 2026-12-21
+
+The [launcher](../../../crates/sophia-session/src/operator/admission/checkpoint/control.rs)
+now binds an isolated signer to the independently selected agent,
+key, launch registration and rights. On restart it uses the committed
+record for that registration. The [standalone process](../../../crates/sophia-session/src/bin/assistant_signer.rs)
+no longer needs a fixture identity, catalog, lease, consent or script
+of future operations. Its [private channel](../../sophia-operator-security.md#launcher-control-of-the-signer)
+carries the registration, startup facts, instructions and results.
+Only Session gets the separate proof stream.
+
+The [three-Session test](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+ran with the library in a separate process and with the standalone
+executable in a nested Bubblewrap domain. The first request differed
+from the chosen command. The signer now refuses it before the presenter
+gets a question. The earlier test below reached the presenter because
+its signer used a fixed policy. The second and third Sessions retained
+the fresh proof after unlock, withdrawal on a supplied Pause, checkpoint
+restart and catalog reapproval checks. The launcher served the owner
+review before collecting each enrollment result. Admission proof alone
+could not issue a grant.
+
+The [control checks](../../../crates/sophia-session/tests/support/operator_signer_control.rs)
+used a private tmpfs. They refused another launch registration, a stream
+in place of a packet socket, the wrong signer's key, an instruction
+before startup, repeated startup, admission before enrollment and
+overlapping instructions. A collection timeout preserved the pending
+instruction. Its idle expiry allowed a fresh choice. Keeping a duplicate
+of the launcher's socket originally left the signer waiting after the
+controller dropped. Explicit shutdown now wakes it even with the
+duplicate and the proof channel still open.
+
+On crunch, `~/.local/state/t331/t364-console-r1Gyq1qc/coordinator-controls2.log`
+records the passing storage and control checks and the independent
+signer executable test. `coordinator-duplicate-control.log` records
+the earlier timeout. The first process run also exposed a conversion
+of an unnamed socket address to an empty pathname. The check now
+uses the address family and length reported by the kernel.
+
+An independent Python peer drove the executable with a temporary
+Ed25519 key. OpenSSH verified enrollment and admission and refused each
+proof with a changed message or the other namespace. The peer requested
+a proof within 1.5 seconds and withheld approval until half a second
+after that window closed. Enrollment still completed. Admission needed
+a new instruction and repeating its attempt ended the signer.
+`independent-signer1.log` records all 15 cases.
+
+`independent-signer-edge2.log` records ten more checks. The signer
+refused a writable store, an extra argument, descriptor transfers on
+either channel, a partial request past its deadline, a truncated or
+mismatched acknowledgment and a different lease. Losing control during
+a partial request or while waiting for review ended the signer. The first
+peer run treated a reset with unread request bytes as a harness error.
+The corrected check requires a failed process, silence and either EOF or
+reset without any reply bytes. `independent-signer.sha256` and
+`independent-signer-edge.sha256` identify the peers and executable.
+
+The [presenter](../../../crates/sophia-session/src/operator/admission/presenter.rs)
+now reconstructs local admission from the protected channel, policy,
+credential and lease. The caller chooses whether to invoke standing
+consent. The [wire test](../../../crates/sophia-session/tests/support/operator_presenter_wire.rs)
+checked explicit declines for a changed launch, credential, command,
+lease or consent and for an SSH channel. The three-Session test now
+holds the verified catalog question until the two-second signing
+window closes. The later decision and gesture succeeded.
+
+`coordinator-workspace.log` records the passing offline workspace
+check before that presenter change. With the change,
+`coordinator-focused2.log` records formatting, 47 passing admission
+tests, 21 ignored entries, strict Clippy on Session, backend and
+Factotum, layout and the native Session library build.
+`coordinator-controls3.log` records the separate executable test and
+all 25 peer cases on the build with only `assistant-signer` enabled.
+`coordinator-binary.sha256` and `coordinator-binary-edge.sha256`
+identify that executable and the scripts.
+
+The separate [disposable installation](#installed-trial-on-crunch-2026-12-20)
+repeated all 19 invocations with C and Rust peers. All 36 rounds,
+including 17 restarts, reported clean health, stop and cleanup.
+The eight focus checks ran locally and through the SSH test relay.
+The eight editing checks verified the edit, click and drag in the
+intended application. Other rounds covered interruption, display
+replacement and suspend with supplied device facts, frame reads,
+launch and the opt-in toggle. See `coordinator-installed.log`,
+`coordinator-counts.txt` and `coordinator-focus.txt`. The log review
+passed 24 controls and flagged none of the 250 trial records in
+`coordinator-log-review.txt`. This installation used disposable policy
+and preceded the change to handling stale presenter decisions.
+
+A caller that invoked standing consent after withdrawal originally
+lost the entire console. `coordinator-decline-control.log` records
+the failing test. The local presenter now validates the decision
+before sending any approval. The same test saw a decline, then a
+one-time approval and activity acknowledgment on the same console.
+The generic `confirm` path still closes on a conflicting decision.
+
+After this correction `coordinator-focused3.log` records 48 passing
+admission tests and 21 ignored entries, formatting, strict Clippy,
+layout and the native Session library check. The standalone process
+test and all 25 independent signer cases passed again in
+`coordinator-final-controls.log`. The subsequent SSH fixture build
+failed to read version control metadata outside a repository.
+With Go version control stamping off, both independent SSH tests
+passed offline in `coordinator-final-ssh.log`. The relay test confirmed
+command refusal before relay exit.
+
+The policy and receipt roots, launch mapping, keyboard and presentation
+remain test inputs. No installed personal login uses this launcher.
+The trial exercises signer supervision and control ordering. It cannot
+establish that a person chose a command or saw an indicator.
 
 ## Personal proof exchange on crunch, 2026-12-21
 

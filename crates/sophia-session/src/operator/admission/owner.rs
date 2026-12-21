@@ -91,7 +91,7 @@ impl Gesture {
     }
 }
 
-pub(super) fn quiet(channel: &UnixStream) -> bool {
+pub(super) fn quiet(channel: &impl AsFd) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(channel, PollFlags::IN)];
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))

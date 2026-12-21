@@ -133,6 +133,11 @@ impl CheckpointScope {
 }
 
 impl AssistantSelection {
+    pub(super) fn signer_policy(&self) -> io::Result<(Policy, EnrollmentSource)> {
+        // New enrollment binds only the permission. Session assigns both generations.
+        self.resolve(1, self.selection.inspection.then_some(NonZeroU64::MIN))
+    }
+
     pub(crate) fn principal(&self) -> Principal {
         Principal::ConfinedAgent(self.selection.agent)
     }

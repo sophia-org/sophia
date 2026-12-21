@@ -3,7 +3,9 @@
 //! Consume the previous checkpoint durably *before* using any permission.
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
+mod control;
 mod links;
+pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
@@ -467,53 +469,115 @@ impl AuthenticatedSeat {
         }
         out.push(self.records.len() as u8);
         for r in &self.records {
-            let p = &r.policy;
-            principal_to(&mut out, p.principal);
-            out.extend(p.key);
-            match r.source {
-                EnrollmentSource::Launch {
-                    principal,
-                    namespace,
-                    audience,
-                } => {
-                    out.push(1);
-                    for value in [principal, namespace, audience] {
-                        out.extend(value.to_le_bytes());
-                    }
-                }
-                EnrollmentSource::Ssh(host) => {
-                    out.push(2);
-                    out.extend(host);
-                }
-            }
-            out.extend(r.generation.to_le_bytes());
-            out.extend(p.expires_unix.to_le_bytes());
-            out.push(match (p.profile, p.window_access, p.desktop_access) {
-                (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
-                (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
-                (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
-                (OperatorProfile::Isolated, None, None) => 1,
-                (OperatorProfile::Assistant, None, None) => 2,
-                (OperatorProfile::Operator, None, None) => 3,
-                (OperatorProfile::Operator, None, Some(DesktopAccess::Input)) => 7,
-                (OperatorProfile::Operator, None, Some(DesktopAccess::Frames)) => 8,
-                (OperatorProfile::Operator, None, Some(DesktopAccess::InputAndFrames)) => 9,
-                (OperatorProfile::Operator, None, Some(DesktopAccess::LaunchWitness)) => 10,
-                _ => return Err(denied()),
-            });
-            out.push(u8::from(
-                p.consent == AssistantConsent::AlwaysAllowWhileUnlocked,
-            ));
-            out.extend(p.inspection.map_or(0, NonZeroU64::get).to_le_bytes());
-            let catalog = encode_admin_catalog(&p.commands).map_err(|_| denied())?;
-            out.extend((catalog.len() as u32).to_le_bytes());
-            out.extend(catalog);
+            encode_record(&mut out, &r.policy, r.source, r.generation)?;
         }
         if out.len() > LIMIT {
             return Err(denied());
         }
         Ok(out)
     }
+}
+
+fn encode_record(
+    out: &mut Vec<u8>,
+    p: &Policy,
+    source: EnrollmentSource,
+    generation: u64,
+) -> io::Result<()> {
+    principal_to(out, p.principal);
+    out.extend(p.key);
+    match source {
+        EnrollmentSource::Launch {
+            principal,
+            namespace,
+            audience,
+        } => {
+            out.push(1);
+            for value in [principal, namespace, audience] {
+                out.extend(value.to_le_bytes());
+            }
+        }
+        EnrollmentSource::Ssh(host) => {
+            out.push(2);
+            out.extend(host);
+        }
+    }
+    out.extend(generation.to_le_bytes());
+    out.extend(p.expires_unix.to_le_bytes());
+    out.push(match (p.profile, p.window_access, p.desktop_access) {
+        (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
+        (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
+        (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
+        (OperatorProfile::Isolated, None, None) => 1,
+        (OperatorProfile::Assistant, None, None) => 2,
+        (OperatorProfile::Operator, None, None) => 3,
+        (OperatorProfile::Operator, None, Some(DesktopAccess::Input)) => 7,
+        (OperatorProfile::Operator, None, Some(DesktopAccess::Frames)) => 8,
+        (OperatorProfile::Operator, None, Some(DesktopAccess::InputAndFrames)) => 9,
+        (OperatorProfile::Operator, None, Some(DesktopAccess::LaunchWitness)) => 10,
+        _ => return Err(denied()),
+    });
+    out.push(u8::from(
+        p.consent == AssistantConsent::AlwaysAllowWhileUnlocked,
+    ));
+    out.extend(p.inspection.map_or(0, NonZeroU64::get).to_le_bytes());
+    let catalog = encode_admin_catalog(&p.commands).map_err(|_| denied())?;
+    out.extend((catalog.len() as u32).to_le_bytes());
+    out.extend(catalog);
+    Ok(())
+}
+
+fn decode_record(bytes: &mut &[u8]) -> io::Result<(Policy, EnrollmentSource, u64)> {
+    let principal = principal_from(bytes)?;
+    let key = read(bytes)?;
+    let source = match read(bytes)? {
+        [1] => EnrollmentSource::Launch {
+            principal: u64::from_le_bytes(read(bytes)?),
+            namespace: u64::from_le_bytes(read(bytes)?),
+            audience: u64::from_le_bytes(read(bytes)?),
+        },
+        [2] => EnrollmentSource::Ssh(read(bytes)?),
+        _ => return Err(denied()),
+    };
+    let generation = u64::from_le_bytes(read(bytes)?);
+    let expires_unix = u64::from_le_bytes(read(bytes)?);
+    let window = |access| (OperatorProfile::Isolated, Some(access), None);
+    let desktop = |access| (OperatorProfile::Operator, None, Some(access));
+    let (profile, window_access, desktop_access) = match read(bytes)? {
+        [1] => (OperatorProfile::Isolated, None, None),
+        [2] => (OperatorProfile::Assistant, None, None),
+        [3] => (OperatorProfile::Operator, None, None),
+        [4] => window(WindowAccess::Input),
+        [5] => window(WindowAccess::ReadToggle),
+        [6] => window(WindowAccess::ActivateToggle),
+        [7] => desktop(DesktopAccess::Input),
+        [8] => desktop(DesktopAccess::Frames),
+        [9] => desktop(DesktopAccess::InputAndFrames),
+        [10] => desktop(DesktopAccess::LaunchWitness),
+        _ => return Err(denied()),
+    };
+    let consent = match read(bytes)? {
+        [0] => AssistantConsent::AskEveryTime,
+        [1] => AssistantConsent::AlwaysAllowWhileUnlocked,
+        _ => return Err(denied()),
+    };
+    let inspection = NonZeroU64::new(u64::from_le_bytes(read(bytes)?));
+    let len = u32::from_le_bytes(read(bytes)?) as usize;
+    let (encoded, rest) = bytes.split_at_checked(len).ok_or_else(denied)?;
+    *bytes = rest;
+    let commands = decode_admin_catalog(encoded).map_err(|_| denied())?;
+    let policy = Policy {
+        window_access,
+        desktop_access,
+        principal,
+        key,
+        expires_unix,
+        profile,
+        consent,
+        commands,
+        inspection,
+    };
+    Ok((policy, source, generation))
 }
 
 struct Snapshot {
@@ -550,44 +614,13 @@ impl Snapshot {
         }
         let mut records = Vec::with_capacity(count);
         for _ in 0..count {
-            let principal = principal_from(&mut bytes)?;
-            let key = read(&mut bytes)?;
-            let source = match read(&mut bytes)? {
-                [1] => EnrollmentSource::Launch {
-                    principal: u64::from_le_bytes(read(&mut bytes)?),
-                    namespace: u64::from_le_bytes(read(&mut bytes)?),
-                    audience: u64::from_le_bytes(read(&mut bytes)?),
-                },
-                [2] => EnrollmentSource::Ssh(read(&mut bytes)?),
-                _ => return Err(denied()),
-            };
-            let generation = u64::from_le_bytes(read(&mut bytes)?);
-            let expires_unix = u64::from_le_bytes(read(&mut bytes)?);
-            let window = |access| (OperatorProfile::Isolated, Some(access), None);
-            let desktop = |access| (OperatorProfile::Operator, None, Some(access));
-            let (profile, window_access, desktop_access) = match read(&mut bytes)? {
-                [1] => (OperatorProfile::Isolated, None, None),
-                [2] => (OperatorProfile::Assistant, None, None),
-                [3] => (OperatorProfile::Operator, None, None),
-                [4] => window(WindowAccess::Input),
-                [5] => window(WindowAccess::ReadToggle),
-                [6] => window(WindowAccess::ActivateToggle),
-                [7] => desktop(DesktopAccess::Input),
-                [8] => desktop(DesktopAccess::Frames),
-                [9] => desktop(DesktopAccess::InputAndFrames),
-                [10] => desktop(DesktopAccess::LaunchWitness),
-                _ => return Err(denied()),
-            };
-            let consent = match read(&mut bytes)? {
-                [0] => AssistantConsent::AskEveryTime,
-                [1] => AssistantConsent::AlwaysAllowWhileUnlocked,
-                _ => return Err(denied()),
-            };
-            let inspection = NonZeroU64::new(u64::from_le_bytes(read(&mut bytes)?));
-            let len = u32::from_le_bytes(read(&mut bytes)?) as usize;
-            let (encoded, rest) = bytes.split_at_checked(len).ok_or_else(denied)?;
-            bytes = rest;
-            let commands = decode_admin_catalog(encoded).map_err(|_| denied())?;
+            let (policy, source, generation) = decode_record(&mut bytes)?;
+            let Policy {
+                principal,
+                key,
+                expires_unix,
+                ..
+            } = policy;
             if generation == 0
                 || !source.available_to(principal, &records)
                 || generation > last
@@ -601,17 +634,6 @@ impl Snapshot {
             {
                 return Err(denied());
             }
-            let policy = Policy {
-                window_access,
-                desktop_access,
-                principal,
-                key,
-                expires_unix,
-                profile,
-                consent,
-                commands,
-                inspection,
-            };
             if !policy.eligible(kind) {
                 return Err(denied());
             }
