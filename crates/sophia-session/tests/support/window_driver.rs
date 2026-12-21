@@ -26,10 +26,11 @@ mod x_fixture;
 #[cfg(feature = "operator-trial")]
 pub(in crate::live_session) fn remote_peers(
     remote: &mut op::remote::Offscreen<'_>,
-    streams: &op::DesktopStreams,
+    streams: Option<&op::DesktopStreams>,
     lock: &SessionLockState,
     display: &TrialDisplay,
     swap: bool,
+    wire: &mut UnixStream,
 ) {
     use sophia_renderer_live::{LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame};
     let mut app = x_fixture::Fixture::new();
@@ -55,10 +56,32 @@ pub(in crate::live_session) fn remote_peers(
     .frame;
     remote
         .turn(lock, Some(display.coverage()), 5, |c| {
-            c.bind_x(app.ingress.take().unwrap(), &[app.target, app.other])?;
+            if streams.is_some() {
+                c.bind_x(app.ingress.take().unwrap(), &[app.target, app.other])?;
+            }
             c.publish(1, &desktop.head, &frame)
         })
         .unwrap();
+    let Some(streams) = streams else {
+        use std::io::Read;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        wire.set_nonblocking(true).unwrap();
+        let mut tag = [0];
+        loop {
+            remote
+                .turn(lock, Some(display.coverage()), 5, op::DesktopControl::pump)
+                .unwrap();
+            match wire.read(&mut tag) {
+                Ok(1) if tag == *b"R" => break,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+                _ => panic!("confined reader failed"),
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        wire.set_nonblocking(false).unwrap();
+        return;
+    };
     let mut peers = ["SOPHIA_DESKTOP_C", "SOPHIA_DESKTOP_RUST"];
     if swap {
         peers.reverse();

@@ -84,22 +84,40 @@ fn remote_holder_never_unlocks_the_console() {
     let catalog = restart::catalog();
     let signer = Signer::new(8);
     let s = enrolled(&signer, &mut seat, true, &unlocked, &catalog);
-    use sophia_runtime::{ProcessLaunchSpec, ProtectionDomainRole, ProtectionDomainSpec};
-    let spec = ProcessLaunchSpec::new("/usr/bin/sleep")
-        .arg("60")
-        .protection_domain(
-            ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap(),
-        );
-    let (registration, mut child, worker) =
-        protected_process(&mut f.coordinator, fixture_policy(77), spec).unwrap();
-    let delegate = Signer::new(19);
-    let mut policy = delegate.policy(ControlCatalog {
-        generation: catalog.generation,
-        commands: vec![],
-    });
-    policy.profile = OperatorProfile::Operator;
-    policy.desktop_access = Some(DesktopAccess::Frames);
-    policy.consent = AssistantConsent::AskEveryTime;
+    use crate::live_session::operator_process::{launch, read, read_proof, wait_success};
+    use sophia_runtime::{
+        ProcessLaunchSpec, ProtectionDomainRole, ProtectionDomainSpec, ProtectionPath,
+    };
+    use std::io::Write;
+    let mut domain =
+        ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient]).unwrap();
+    for (key, dest) in [
+        ("SOPHIA_DESKTOP_C", "/reader-c"),
+        ("SOPHIA_DESKTOP_RUST", "/reader-rust"),
+    ] {
+        domain = domain
+            .path(ProtectionPath::read_only_at(
+                std::env::var_os(key).unwrap(),
+                dest,
+            ))
+            .unwrap();
+    }
+    let module = module_path!()
+        .split_once("::")
+        .unwrap()
+        .1
+        .rsplit_once("::")
+        .unwrap()
+        .0;
+    let spec = ProcessLaunchSpec::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(format!("{module}::remote_agent::confined_child"))
+        .arg("--ignored")
+        .arg("--nocapture")
+        .env("TEST_EXPIRES", s.policy.expires_unix.to_string());
+    let (registration, child, worker, mut wire, _) =
+        launch(&mut f.coordinator, fixture_policy(77), domain, spec, false).unwrap();
+    let policy = remote_agent::policy(read(&mut wire).unwrap(), s.policy.expires_unix);
     seat.begin(
         Request::Enroll(policy),
         seat.protected_peer(worker.clone()).unwrap(),
@@ -108,7 +126,12 @@ fn remote_holder_never_unlocks_the_console() {
     )
     .unwrap();
     let ch = challenge(&mut seat, &unlocked, &catalog);
-    seat.submit_proof(ch.statement.attempt, &delegate.sign(&ch))
+    wire.write_all(&ch.statement.seat).unwrap();
+    wire.write_all(&ch.statement.session.to_le_bytes()).unwrap();
+    wire.write_all(&registration.launch_generation().to_le_bytes())
+        .unwrap();
+    wire.write_all(&ch.nonce).unwrap();
+    seat.submit_proof(ch.statement.attempt, &read_proof(&mut wire).unwrap())
         .unwrap();
     let Progress::Verified(agent_record) = progress(&mut seat, &unlocked, &catalog).unwrap() else {
         panic!()
@@ -164,7 +187,7 @@ fn remote_holder_never_unlocks_the_console() {
         let (client, server) = UnixStream::pair().unwrap();
         let agent = std::thread::spawn(move || serve(config, server));
         let delegated = case.starts_with("agent_");
-        let selected = delegated.then(|| (delegate.principal(), worker.clone()));
+        let selected = delegated.then(|| (agent_record.policy.principal, worker.clone()));
         let mut review = seat
             .review_remote(&s, selected, &unlocked, 10000, "fixture".into(), client)
             .unwrap();
@@ -263,16 +286,22 @@ fn remote_holder_never_unlocks_the_console() {
                                 remote::Signer::Agent,
                             )
                             .unwrap();
-                        let key = if case == "agent_wrong_key" {
-                            key
+                        let armor = if case == "agent_wrong_key" {
+                            SshSig::sign(&key, name, HashAlg::Sha512, &bytes)
+                                .unwrap()
+                                .to_pem(LineEnding::LF)
+                                .unwrap()
+                                .into_bytes()
                         } else {
-                            PrivateKey::new(KeypairData::Ed25519(delegate.key()), "").unwrap()
+                            let Channel::Ssh { session_id, .. } = &ch.statement.channel else {
+                                panic!()
+                            };
+                            wire.write_all(&ch.statement.attempt.to_le_bytes()).unwrap();
+                            wire.write_all(&session_id[..8]).unwrap();
+                            wire.write_all(&request.nonce).unwrap();
+                            read_proof(&mut wire).unwrap()
                         };
-                        let armor = SshSig::sign(&key, name, HashAlg::Sha512, &bytes)
-                            .unwrap()
-                            .to_pem(LineEnding::LF)
-                            .unwrap();
-                        let proof = Box::new(Proof::new(armor.as_bytes()).unwrap());
+                        let proof = Box::new(Proof::new(&armor).unwrap());
                         a.turn(&lock, Some(cover), 5, Some(Reply::Signature(proof)))
                             .unwrap();
                         if case == "agent_wrong_key" {
@@ -303,19 +332,22 @@ fn remote_holder_never_unlocks_the_console() {
                             cover,
                             5,
                             receipt,
-                            sophia_protocol::SeatId::from_raw(1),
-                            sophia_protocol::DeviceId::from_raw(99),
+                            (
+                                sophia_protocol::SeatId::from_raw(1),
+                                sophia_protocol::DeviceId::from_raw(99),
+                            ),
+                            delegated.then_some(&wire),
                         )
                         .unwrap();
-                    assert_eq!(streams.input.is_none(), delegated);
-                    assert!(streams.frames.is_some());
-                    if matches!(case, "loss" | "notice") {
+                    assert_eq!(streams.is_none(), delegated);
+                    if delegated || matches!(case, "loss" | "notice") {
                         super::super::application_lease_routing::remote_peers(
                             &mut remote,
-                            &streams,
+                            streams.as_ref(),
                             &lock,
                             &display,
                             case == "notice",
+                            &mut wire,
                         );
                     }
                     let mut changed = cover;
@@ -367,7 +399,13 @@ fn remote_holder_never_unlocks_the_console() {
                             .turn(&lock, Some(cover), 5, DesktopControl::pump)
                             .is_err()
                     );
-                    for mut stream in streams.input.into_iter().chain(streams.frames) {
+                    if delegated {
+                        assert_eq!(read::<1>(&mut wire).unwrap(), *b"X");
+                    }
+                    for mut stream in streams
+                        .into_iter()
+                        .flat_map(|s| s.input.into_iter().chain(s.frames))
+                    {
                         stream.set_nonblocking(true).unwrap();
                         assert_eq!(std::io::Read::read(&mut stream, &mut [0]).unwrap(), 0);
                     }
@@ -386,10 +424,5 @@ fn remote_holder_never_unlocks_the_console() {
         drop(a);
         agent.join().unwrap().unwrap();
     }
-    child.request_termination().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while child.poll().unwrap().is_none() {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    wait_success(child).unwrap();
 }

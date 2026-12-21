@@ -143,6 +143,15 @@ pub(super) fn bounded(stream: UnixStream) -> io::Result<UnixStream> {
 }
 
 pub(super) fn send_stream(wire: &UnixStream, tag: u8, stream: UnixStream) -> io::Result<()> {
+    send_stream_with_flags(wire, tag, stream, rustix::net::SendFlags::empty())
+}
+
+pub(crate) fn send_stream_with_flags(
+    wire: &UnixStream,
+    tag: u8,
+    stream: UnixStream,
+    flags: rustix::net::SendFlags,
+) -> io::Result<()> {
     use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
     let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
     let mut control = SendAncillaryBuffer::new(&mut space);
@@ -152,7 +161,7 @@ pub(super) fn send_stream(wire: &UnixStream, tag: u8, stream: UnixStream) -> io:
             wire,
             &[io::IoSlice::new(&[tag])],
             &mut control,
-            SendFlags::NOSIGNAL,
+            SendFlags::NOSIGNAL | flags,
         )? != 1
     {
         return Err(io::ErrorKind::WriteZero.into());

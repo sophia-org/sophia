@@ -77,6 +77,8 @@ now requires the retired indicator on every simulated mirror before
 issuing input and frame streams to the test peers.
 The [dependent agent check](#dependent-agent-on-crunch-2026-12-21)
 binds a narrower grant to both a remote human and a protected launch.
+The [direct handoff](#direct-agent-handoff-on-crunch-2026-12-21)
+now reaches both SDK readers inside that launch.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -144,6 +146,26 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Direct agent handoff on crunch, 2026-12-21
+
+The [protected signer](../../../crates/sophia-session/tests/support/operator_remote_agent.rs)
+replaced the sleeper in the [holder trial](../../../crates/sophia-session/tests/support/operator_remote.rs).
+It generated its own temporary key in a supervised namespace, signed
+enrollment and reconstructed the paired statements for two separate
+remote attempts. Session verified the launch socket and sent only the
+frame stream directly to the signer. The relay received no streams.
+
+The signer ran the C reader for the first grant and the Rust reader
+for the second. Both reported the expected pixels from the separate
+CPU composition. The signer retained each socket and checked EOF
+after human relay loss and launch withdrawal respectively. Both losses
+occurred between pumps in a single service turn.
+
+Evidence on crunch is in `~/.local/state/t331/t364-handoff.AI7COEM6/first.log`.
+This device-hidden Session library run used fixture human credentials,
+transport observations, PAM outcomes and display completions. It does
+not demonstrate an installed remote session or physical privacy.
+
 ## Dependent agent on crunch, 2026-12-21
 
 The [holder trial](../../../crates/sophia-session/tests/support/operator_remote.rs)
@@ -162,8 +184,8 @@ Evidence on crunch is in `~/.local/state/t331/t364-dependent.mUw6gkRA/final.log`
 The protected process was a supervised sleeper. The harness held the
 test keys, supplied the SSH observations and retained the socket.
 This checks the [dependent authorization](../../sophia-operator-security.md#dependent-agent)
-and custody path. A client inside that launch still needs to sign and
-consume the stream in an installed disposable session.
+and custody path. The [later handoff](#direct-agent-handoff-on-crunch-2026-12-21)
+adds a signer and readers inside the launch.
 
 ## Locked activity on crunch, 2026-12-21
 

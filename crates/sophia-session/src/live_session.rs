@@ -9,6 +9,8 @@ mod content_mapping_evidence;
 pub(crate) mod login;
 mod native_owner_retirement;
 mod operator_launch;
+#[cfg(feature = "operator-trial")]
+pub(crate) use operator_launch::send_stream_with_flags;
 #[cfg(any(test, feature = "operator-trial"))]
 #[path = "../tests/support/operator_process.rs"]
 mod operator_process;

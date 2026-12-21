@@ -1877,6 +1877,15 @@ Sign the digest followed by a fresh Factotum nonce under
    compositor watch under the delivery fence. Loss of either party
    ends the whole attempt. Never fall back to a human grant.
 
+At handoff Session checks the private Unix socket's peer UID and PID
+against the live protected launch. Session sends each authorized
+descriptor directly to that process using one nonblocking
+`SCM_RIGHTS` message per stream. Send frames first with byte `F`,
+then input with byte `I`. Omit absent rights. Start service only after
+every send succeeds. A partial handoff ends the grant before the first
+service turn. Return no delegated descriptors to the relay. Human-only
+access rejects an agent socket.
+
 ## Ending access
 
 Invalidate the affected grants and pending attempts before accepting more

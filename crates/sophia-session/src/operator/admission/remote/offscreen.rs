@@ -43,17 +43,17 @@ impl<'a> Attempt<'a> {
     }
 
     /// The owner passes the retired lock receipt after authentication. A
-    /// failed handoff spends this attempt. Pass the streams only to the
-    /// reviewed launch when delegated, otherwise to the authenticated relay.
+    /// failed handoff spends this attempt. Delegation requires the reviewed
+    /// launch's private socket and returns no streams for the human relay.
     pub fn open(
         mut self,
         lock: &SessionLockState,
         cover: Cover,
         generation: u64,
         shown: PresentedSessionNotice<'_>,
-        seat: SeatId,
-        device: DeviceId,
-    ) -> io::Result<(Offscreen<'a>, DesktopStreams)> {
+        input: (SeatId, DeviceId),
+        recipient: Option<&UnixStream>,
+    ) -> io::Result<(Offscreen<'a>, Option<DesktopStreams>)> {
         self.turn(lock, Some(cover), generation, None)?;
         let Phase::Holder(notice) = &self.phase else {
             return Err(denied());
@@ -64,9 +64,15 @@ impl<'a> Attempt<'a> {
         let Origin::Relay { custody, .. } = &self.peer.origin else {
             return Err(denied());
         };
-        let (statement, peer) = match &self.owner.agent {
-            Some(agent) => (&agent.statement, &agent.peer),
-            None => (&self.owner.enrollment, &self.peer),
+        let (statement, peer) = match (&self.owner.agent, recipient) {
+            (Some(agent), Some(wire))
+                if matches!(&agent.peer.origin,
+                Origin::Protected(worker) if worker.operator_connector(wire)) =>
+            {
+                (&agent.statement, &agent.peer)
+            }
+            (None, None) => (&self.owner.enrollment, &self.peer),
+            _ => return Err(denied()),
         };
         let indicator = Indicator {
             statement: statement.clone(),
@@ -89,7 +95,23 @@ impl<'a> Attempt<'a> {
                 .ok_or_else(denied)?
                 .watch_peer(watch.try_clone()?, self.peer.pidfd.try_clone()?)?;
         }
-        let (control, streams) = grant.open(1, seat, device)?;
+        let (control, streams) = grant.open(1, input.0, input.1)?;
+        let streams = if let Some(wire) = recipient {
+            // No service turn runs until the complete handoff succeeds.
+            for (tag, stream) in [(b'F', streams.frames), (b'I', streams.input)] {
+                if let Some(stream) = stream {
+                    crate::live_session::send_stream_with_flags(
+                        wire,
+                        tag,
+                        stream,
+                        rustix::net::SendFlags::DONTWAIT,
+                    )?;
+                }
+            }
+            None
+        } else {
+            Some(streams)
+        };
         Ok((
             Offscreen {
                 attempt: self,
