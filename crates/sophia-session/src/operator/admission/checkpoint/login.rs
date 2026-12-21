@@ -90,12 +90,11 @@ impl AssistantLogin {
             .current_dir("/")
             .env_clear()
             .envs(environment.iter().map(|(key, value)| (key, value)))
-            .env("LOGNAME", user)
-            .env("USER", user)
             .gid(gid)
             .uid(uid)
             .arg("_assistant-session")
             .args(args);
+        crate::live_session::login::bind_child(&mut command, uid, user).map_err(|_| denied())?;
         self.run_prepared(command)
     }
 

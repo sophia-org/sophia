@@ -205,9 +205,18 @@ UID 1 probe could poll a pidfd for the root peer and lock and write
 the passed policy descriptor while direct path access failed. See
 `login-uid.py` and `login-uid.log` in the same directory.
 
-The normal desktop still needs an authenticated manager to supply the
-account, independent protected directories, registration, keyboard and
-intent. Neither test ran the full parent-to-native login, proved physical
+The parent and native Session now check [the caller's login](../../../crates/sophia-session/src/live_session/login.rs)
+through the host system bus. On crunch the calling process and the
+greeter have different login1 sessions. The caller has no seat and the
+greeter has class `greeter`. Neither qualifies. With devices hidden,
+strict Session library Clippy and six login tests passed in `account.log`.
+The personal case used supplied observations for the active owner and
+refusals. The earlier UID handoff check stopped before this admission.
+
+The installed desktop starts from a user script after greetd switches
+accounts. A privileged manager still needs to call the parent from the
+registered PAM session with independent protected directories, registration,
+keyboard and intent. No test here ran that full login, proved physical
 visibility or takeover, or enabled remote-only control.
 
 ## Protected signer control on crunch, 2026-12-21

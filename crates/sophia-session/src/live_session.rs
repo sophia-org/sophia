@@ -6,6 +6,7 @@ pub(crate) mod authenticated_shell_peer;
 #[path = "../tests/support/c_sdk_process.rs"]
 mod c_sdk_fixture_process;
 mod content_mapping_evidence;
+pub(crate) mod login;
 mod native_owner_retirement;
 mod operator_launch;
 #[cfg(any(test, feature = "operator-trial"))]

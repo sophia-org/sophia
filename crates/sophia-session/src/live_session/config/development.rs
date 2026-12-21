@@ -2,8 +2,7 @@
 //! Output selection and ambient XDG variables alone grant no seat authority.
 use std::time::Duration;
 
-#[path = "development/login.rs"]
-mod login;
+use super::login::{Login, Observation};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct DevelopmentSeat(String);
@@ -61,7 +60,7 @@ impl DevelopmentSeat {
         if uid == 0 || uid != rustix::process::geteuid().as_raw() {
             return Err("development seat requires an unprivileged login".into());
         }
-        let bus = login::Login::connect()?;
+        let bus = Login::connect()?;
         admit(self, uid, &environment, || bus.observe())
     }
 }
@@ -76,23 +75,6 @@ impl Admission {
         }
         Ok(())
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Observation {
-    owner: String,
-    path: String,
-    id: String,
-    uid: u32,
-    seat: String,
-    seat_path: String,
-    active: bool,
-    remote: bool,
-    kind: String,
-    class: String,
-    tty: String,
-    vt: u32,
-    seat_has_vts: bool,
 }
 
 #[derive(Default)]

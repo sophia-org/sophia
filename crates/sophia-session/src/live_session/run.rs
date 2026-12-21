@@ -21,6 +21,8 @@ fn run_session(
     if let Some(host) = &operator_host {
         host.validate(&config)?;
     }
+    let personal_login = (operator_host.is_some() && config.native_scanout)
+        .then(|| login::personal(&config)).transpose()?;
     record_loaded_session_profiles(&config)?;
     let prepared_public_launch = LiveWmSession::prepare_public_launch(&mut config)?;
     let terminal = if config.client.is_none() {
@@ -81,6 +83,11 @@ fn run_session(
     if let Some(controller) = seat_controller.as_mut() {
         if let (Some(seat), Some(admission)) = (&config.development_seat, &development_admission) {
             admission.check_opened_seat(controller.device_opener().name(), &seat.attest()?)?;
+        }
+        if let Some(before) = personal_login
+            && (controller.device_opener().name() != before.seat || login::personal(&config)? != before)
+        {
+            return Err("personal login changed or libseat opened another seat".into());
         }
         controller.set_owner_wake(owner_wake.notifier());
         crate::session_println!(

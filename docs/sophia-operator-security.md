@@ -1361,8 +1361,8 @@ from the requester or a user shell.
    of the isolated signer. It attaches the signer and presenter once.
 3. Run `AssistantLogin::run` in the prepared sandbox. Supply the protected
    Sophia executable, authenticated account, fixed environment and Session
-   arguments. It clears the inherited environment, sets `LOGNAME` and
-   `USER`, and starts the child under the supplied nonzero UID and GID.
+   arguments. It clears the inherited environment, binds the child to
+   the manager's login and starts it under the supplied nonzero UID and GID.
    Keep the parent's UID 0 mapped in the child's user namespace.
 4. In the creating process on a separate thread, call `AssistantOwner::start`
    once. Call `enroll` for a new selection or an explicit catalog review.
@@ -1372,6 +1372,23 @@ from the requester or a user shell.
    issue a grant. On error drop the owner handle and do not replay the
    instruction. Keep both owner and signer alive through normal shutdown.
    Only clean exit with a matching checkpoint receipt permits restoration.
+
+The manager must already belong to the PAM login it opened. Both processes
+need the host system bus at `/run/dbus/system_bus_socket`. The shared
+[login query](../crates/sophia-session/src/live_session/login.rs)
+checks the root-owned login1 service and asks for the calling process's
+session with `GetSessionByPID(0)`. Require the expected UID and account name,
+an active local user session, a nonempty seat with virtual terminals and
+the matching `ttyN`. Reject a locked hint, a greeter or a remote login.
+An unlocked hint cannot override Sophia's lock.
+
+The parent sets `LOGNAME`, `USER`, `XDG_SESSION_ID`, `XDG_SESSION_TYPE`,
+`XDG_SEAT`, `XDG_VTNR` and `LIBSEAT_BACKEND=logind` from that admission.
+It removes any system bus override. Before opening devices, Session checks
+these values, its Factotum account and any explicit input seat against its
+own observation. It repeats the query after opening libseat. A changed
+observation or different opened seat aborts startup. Argument validation
+alone never takes the seat or establishes this admission.
 
 Internally `attach_registered_assistant` uses the agent number, launch
 principal, namespace, audience, canonical executable path and SHA-256

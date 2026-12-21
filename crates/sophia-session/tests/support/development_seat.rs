@@ -7,10 +7,12 @@ fn observation() -> Observation {
         path: "/org/freedesktop/login1/session/_88".into(),
         id: "88".into(),
         uid: 1000,
+        user: "owner".into(),
         seat: "seat-sophia-dev".into(),
         seat_path: "/org/freedesktop/login1/seat/seat_2dsophia_2ddev".into(),
         active: true,
         remote: false,
+        locked: false,
         kind: "wayland".into(),
         class: "user".into(),
         tty: String::new(),
@@ -29,6 +31,34 @@ fn environment() -> Environment {
 
 fn seat() -> DevelopmentSeat {
     DevelopmentSeat::parse("seat-sophia-dev".into()).unwrap()
+}
+
+#[test]
+fn personal_control_requires_the_owners_active_local_vt() {
+    let mut login = observation();
+    assert!(login.check_personal(1000, "owner").is_err());
+    login.seat = "seat0".into();
+    login.seat_has_vts = true;
+    login.vt = 7;
+    login.tty = "tty7".into();
+    login.check_personal(1000, "owner").unwrap();
+    assert!(login.check_personal(1001, "owner").is_err());
+    assert!(login.check_personal(1000, "other").is_err());
+    let changes: [fn(&mut Observation); 8] = [
+        |r| r.active = false,
+        |r| r.remote = true,
+        |r| r.locked = true,
+        |r| r.class = "greeter".into(),
+        |r| r.vt = 8,
+        |r| r.seat_has_vts = false,
+        |r| r.seat.clear(),
+        |r| r.id.clear(),
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        let mut row = login.clone();
+        change(&mut row);
+        assert!(row.check_personal(1000, "owner").is_err(), "field {index}");
+    }
 }
 
 #[test]
