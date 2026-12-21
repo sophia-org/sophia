@@ -1,6 +1,6 @@
 # Sophia
 
-Sophia is a secure desktop inspired by Plan 9. It aims to be cross-platform and
+Sophia is a desktop inspired by Plan 9. It aims to be cross-platform and
 runs on Linux first. Engine owns input, the scene, transaction commits,
 rendering and scanout. A native X11 server written in Rust serves ordinary
 applications. The portal owner and coordinator run inside Session. Window
