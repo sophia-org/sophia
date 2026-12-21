@@ -58,11 +58,55 @@ private handoff. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
 now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
 on every output. Next, qualify protected presenter custody, human decisions
 and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
-uses test keys in a private tmpfs. The [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
+uses test keys in a private tmpfs. The
+[SSH desktop trial](#ssh-desktop-on-crunch-2026-12-20) carries both
+SDK streams over the admission transport. The earlier
+[SSH trial](#relay-lifetime-on-crunch-2026-12-20)
 checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## SSH desktop on crunch, 2026-12-20
+
+After `83c14f051`, the [SSH mode](../../sophia-operator-security.md#disposable-ssh-transport)
+of the disposable desktop launcher runs a separate relay and confined
+client on socket pairs. Each builds its own view of the SSH transport.
+The client uses OpenSSH to sign the statement it reconstructed. Session
+uses the authenticated key, host digest and session identifier from
+the relay. Factotum checks agreement. The console pins the host digest
+and refuses either a substituted digest or the local launch tuple.
+
+Both C and Rust observation peers invoked one permitted command through
+SSH and read the two inspection snapshots. The X11 witness independently
+saw focus move from B to A. After stop both connections closed and both
+SSH processes exited successfully. Each peer repeated the check after
+Session replacement without enrolling again. Admission required a new
+proof and decision. No application input or remote unlock was granted.
+
+The external test fixture uses Go's SSH implementation at both ends
+and public fixture seeds. It handles only private trial channels.
+The first draft waited for settlement before checking for SSH loss.
+The revised relay watches the connection from authentication onward.
+The standalone harness ended the operator after proof, withheld the
+grant and observed the watch signal while the relay was still alive.
+It also checked separate traffic on both channels, closure of either
+stream and transport loss during transfer. These loss cases used
+fixture bytes outside Session.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`relay-review.md` records the independent review and preliminary
+fixture. Use the revised source and module files under `ssh-desktop/`
+to reproduce the run. With the cached Go dependencies, build there
+with `GOPROXY=off CGO_ENABLED=0 go build -buildvcs=false -o "$fixture" .`
+to a private temporary path. `ssh-desktop/hashes` records the source
+and executable hashes. `ssh-isolated.log` covers the revised standalone
+harness. `relay.sha256` identifies the Sophia changes and `relay-final.log`
+records the client hashes, desktop trials and admission checks.
+
+The external executable is test apparatus on crunch. There was no
+network listener, installed relay, personal credential, hardware display
+or human consent. The installed launcher still issues no grants.
 
 ## Supervised desktop agent on crunch, 2026-12-20
 

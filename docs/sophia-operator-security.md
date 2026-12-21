@@ -45,6 +45,11 @@ invokes each command once,
 waits for the matching focus change and checks both streams after stop.
 An uncertain command ends the test. Never retry it in the same desktop.
 
+For the [restricted SSH trial](#disposable-ssh-transport), also pass
+`--ssh-relay "$fixture"`. The agent still runs in its own sandbox.
+Only the relay receives Session's streams. The agent reaches them through
+two channels on the transport it used for admission.
+
 To test an independent C or Rust SDK command client, add
 `--command-peer "$peer"` and give exactly one focus action. Use a trusted
 `admin_conformance_peer` supporting `- ACTION operator-desktop`. Inside the
@@ -119,6 +124,49 @@ redirected.
 Its acknowledgments cannot prove physical visibility or human consent.
 The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#owner-display-and-stop-on-crunch-2026-12-20)
 records the checks and the remaining admission work.
+
+### Disposable SSH transport
+
+The [test adapter](../crates/sophia-session/tests/support/operator_desktop_ssh.rs)
+expects a trusted external test executable with two roles. The
+[trial record](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#ssh-desktop-on-crunch-2026-12-20)
+identifies the implementation and its limits. The launcher selects the
+SSH host digest in place of the local launch tuple and refuses a change
+of source. The client pins the host key. Use only the public fixture
+keys. All transports are private socket pairs with no network listener.
+
+For a new enrollment the purpose list is `enroll,admit`. After restart
+it is `admit`. Session starts `relay PURPOSES` with a private control
+socket in `CONTROL`. Inside the supervised sandbox the harness runs
+`operator FIRST_ATTEMPT PURPOSES EXPIRES ACTION...`. It passes the client
+ends in `ENROLL_TRANSPORT` when enrolling and `ADMIT_TRANSPORT` on each
+run. The client uses standard input and output as separate bidirectional
+sockets for commands and inspection. Each SSH transport authenticates
+one attempt. The fixture permits only admission and, after approval,
+one channel for each granted stream. It accepts no SSH session requests.
+
+The following exchange is private to the fixture. Integers use little
+endian. Each control tag carries one descriptor on the provisioning
+socket. The 9P streams carry bytes only.
+
+1. For each attempt Session sends the server transport end with `T` and
+   a fresh lifetime socket with `W`. The relay signals loss on this socket
+   even while Session waits for a decision.
+2. After SSH authentication the relay writes the 32-byte operator key,
+   32-byte host key digest, one-byte identifier length and the SSH session
+   identifier to standard output. Session binds the attempt to those
+   facts, the relay pidfd and the lifetime socket.
+3. Session sends the 32-byte seat, three 64-bit numbers for Session,
+   catalog and inspection generations and a 32-byte nonce to standard
+   input. The client builds the statement from its own transport and
+   expected scope. The relay returns a 32-bit length and up to 512 bytes
+   of SSHSIG armor. Factotum verifies the proof.
+4. On confirmed enrollment Session writes byte 1. The relay closes the
+   first transport before authenticating the next one. For admission
+   Session waits for approval and presentation, sends the command and
+   inspection streams with `C` and `V`, then writes byte 1. The client
+   starts 9P only after the harness signals readiness. Losing either
+   stream ends both channels and the transport.
 
 ## Who controls access
 

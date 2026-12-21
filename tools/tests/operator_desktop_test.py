@@ -13,7 +13,7 @@ from check_operator_desktop import TRIAL_KEY, review
 
 
 class OwnerDisplay(unittest.TestCase):
-    def exchange(self, changes=None, restart=False):
+    def exchange(self, changes=None, restart=False, relay=False):
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
@@ -30,16 +30,19 @@ class OwnerDisplay(unittest.TestCase):
                              principal={"agent": 42}, source={"principal": 42, "namespace": 3, "audience": 42},
                              desktop="Disposable", profile="Isolated", consent="AskEveryTime",
                              session=8, attempt=3 if restart else (2 if i else 1))
+                if relay:
+                    host = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
+                    frame["source"] = {"ssh_host_sha256": list(host)}
                 if i == (1 if restart else 2) and changes:
                     frame.update(changes)
                 peer.sendall(json.dumps(frame).encode() + b"\n")
             peer.sendall(b"active\nstopped\n")
             if changes:
                 with self.assertRaises(ValueError):
-                    review(owner, ["focus"], previous)
+                    review(owner, ["focus"], previous, relay=relay)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
-                review(owner, ["focus"], previous)
+                review(owner, ["focus"], previous, relay=relay)
                 output = display.getvalue()
                 self.assertLess(output.index("CONTROL ARMED"), output.index("CONTROL ACTIVE"))
                 self.assertLess(output.index("CONTROL ACTIVE"), output.index("CONTROL STOPPED"))
@@ -51,6 +54,12 @@ class OwnerDisplay(unittest.TestCase):
                 if not changes:
                     expected += b"V" + bytes([2]) * 16
                 self.assertEqual(replies.read(), expected)
+
+    def test_relay_requires_the_pinned_host(self):
+        for restart in (False, True):
+            self.exchange(restart=restart, relay=True)
+            self.exchange(dict(source={"ssh_host_sha256": [3] * 32}), restart, relay=True)
+            self.exchange(dict(source={"principal": 42, "namespace": 3, "audience": 42}), restart, relay=True)
 
     def test_restart_requires_fresh_admission_for_unchanged_policy(self):
         self.exchange(restart=True)

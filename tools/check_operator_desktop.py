@@ -17,9 +17,14 @@ import time
 TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
 
 
-def review(console, actions, previous=None):
+TRIAL_HOST = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
+
+
+def review(console, actions, previous=None, *, relay=False):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
+    source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
+              {"principal": 42, "namespace": 3, "audience": 42})
     with console.makefile("rb") as frames:
         policy = None
         receipts = set() if previous is None else previous[1].copy()
@@ -43,7 +48,7 @@ def review(console, actions, previous=None):
                     raise ValueError("restored policy changed")
             expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
                             commands=commands, epoch=0, credential=1,
-                            principal={"agent": 42}, source={"principal": 42, "namespace": 3, "audience": 42},
+                            principal={"agent": 42}, source=source,
                             desktop="Disposable", profile="Isolated", consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
@@ -145,6 +150,11 @@ printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/s
 exec /build/trial --ignored --exact live_session::tests::operator_desktop::desktop_launcher --nocapture
 """,
     ]
+    if args.ssh_relay:
+        # OpenSSH needs a name for the private user namespace's uid 0.
+        (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
+        pos = cmd.index("--chdir")
+        cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
     if args.command_peer or args.observe_peer:
         # Only the agent passes the authorized streams to the SDK peer.
         pos = cmd.index("--chdir")
@@ -158,9 +168,9 @@ exec /build/trial --ignored --exact live_session::tests::operator_desktop::deskt
             child.close()
             owner.settimeout(12)
             try:
-                first = review(owner, args.action)
+                first = review(owner, args.action, relay=bool(args.ssh_relay))
                 if args.restart:
-                    review(owner, args.action, first)
+                    review(owner, args.action, first, relay=bool(args.ssh_relay))
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -179,6 +189,8 @@ exec /build/trial --ignored --exact live_session::tests::operator_desktop::deskt
         "status=clean protocol_errors=0 pending_wm=0 pending_actions=0 pending_input=0 wm_degraded=false",
         "status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed",
     ]
+    if args.ssh_relay:
+        required.append("operator_trial ssh_relay=pass")
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
@@ -202,6 +214,8 @@ if __name__ == "__main__":
 
     parser.add_argument("--wm", type=executable, required=True, help="external 9P window manager")
     parser.add_argument("--workload", type=executable, help="trusted two-window X11 focus witness")
+    parser.add_argument("--ssh-relay", type=executable,
+                        help="trusted two-role SSH interoperability fixture for socket pairs")
     peers = parser.add_mutually_exclusive_group()
     peers.add_argument("--command-peer", type=executable,
                        help="SDK admin conformance peer for a single focus action")

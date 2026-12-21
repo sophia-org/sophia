@@ -1,4 +1,6 @@
 //! Disposable Session with a supervised signing agent and no public endpoint.
+#[path = "operator_desktop_ssh.rs"]
+mod ssh;
 use super::operator_admission::{
     Signer, TrialDisplay,
     signer::{bounded, launch, read, read_proof, receive_stream, send_stream, wait_success},
@@ -45,11 +47,13 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
 enum Event {
     Launched(Box<ProcessSupervisor>, UnixStream, u64),
     Challenge(Box<Challenge>),
+    Enrolled,
     Granted(OperatorStreams),
     Stopped,
 }
 
 enum Reply {
+    Relay(Box<(Peer, [u8; 32])>),
     Proof(u64, Vec<u8>),
     Stop,
 }
@@ -64,7 +68,7 @@ enum Phase {
 
 struct Trial {
     handoff: Option<SessionHandoff>,
-    resumed: bool,
+    enrolled: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     agent: Option<(WorkerAuthority, [u8; 32])>,
@@ -119,6 +123,15 @@ impl OperatorHost for Trial {
                 domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
             }
         }
+        let relay = std::path::Path::new("/build/ssh-relay").is_file();
+        if relay {
+            domain = domain
+                .path(ProtectionPath::read_only_at(
+                    "/build/ssh-relay",
+                    "/ssh-operator",
+                ))?
+                .path(ProtectionPath::read_only_at("/probe/passwd", "/etc/passwd"))?;
+        }
         let spec = ProcessLaunchSpec::new(std::env::current_exe()?)
             .arg("--ignored")
             .arg("--exact")
@@ -126,7 +139,7 @@ impl OperatorHost for Trial {
             .arg("--nocapture")
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
-            .env("RESUMED", self.resumed.to_string());
+            .env("RESUMED", self.enrolled.to_string());
         let policy = LaunchPolicy {
             principal: 42,
             namespace: namespace.raw(),
@@ -134,7 +147,7 @@ impl OperatorHost for Trial {
             role: ProtectionDomainRole::NamespaceClient,
         };
         let (registration, supervisor, worker, mut wire) = launch(launches, policy, domain, spec);
-        self.agent = Some((worker, read(&mut wire)));
+        self.agent = (!relay).then(|| (worker, read(&mut wire)));
         self.events
             .try_send(Event::Launched(
                 Box::new(supervisor),
@@ -193,8 +206,15 @@ impl OperatorHost for Trial {
         else {
             return;
         };
-        let (worker, key) = self.agent.as_ref().unwrap();
         if self.phase == Phase::Waiting {
+            let (peer, key) = match &self.agent {
+                Some((worker, key)) => (seat.protected_peer(worker.clone()).unwrap(), *key),
+                None => match self.replies.try_recv() {
+                    Ok(Reply::Relay(facts)) => *facts,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                    _ => panic!("missing relay observations"),
+                },
+            };
             let mut permitted = catalog.clone();
             permitted
                 .commands
@@ -204,18 +224,12 @@ impl OperatorHost for Trial {
                 self.scope.len(),
                 "unavailable or ineligible action in requested scope"
             );
-            let request = if self.resumed {
+            let request = if self.enrolled {
                 request()
             } else {
-                Request::Enroll(policy(*key, permitted, source.generation()))
+                Request::Enroll(policy(key, permitted, source.generation()))
             };
-            seat.begin(
-                request,
-                seat.protected_peer(worker.clone()).unwrap(),
-                lock,
-                catalog,
-            )
-            .unwrap();
+            seat.begin(request, peer, lock, catalog).unwrap();
             self.phase = Phase::Proving;
             return;
         }
@@ -226,13 +240,11 @@ impl OperatorHost for Trial {
             {
                 None => (),
                 Some(OwnerEvent::Enrolled) => {
-                    seat.begin(
-                        request(),
-                        seat.protected_peer(worker.clone()).unwrap(),
-                        lock,
-                        catalog,
-                    )
-                    .unwrap();
+                    self.enrolled = true;
+                    self.phase = Phase::Waiting;
+                    if self.agent.is_none() {
+                        self.events.try_send(Event::Enrolled).unwrap();
+                    }
                 }
                 Some(OwnerEvent::Granted(indicator, streams)) => {
                     self.indicator = Some(indicator);
@@ -248,7 +260,7 @@ impl OperatorHost for Trial {
         if let Ok(reply) = self.replies.try_recv() {
             match reply {
                 Reply::Proof(attempt, proof) => seat.submit_proof(attempt, &proof).unwrap(),
-                Reply::Stop => panic!("agent started before approval"),
+                _ => panic!("expected a proof before approval"),
             }
         }
         match seat.poll(lock, catalog).unwrap() {
@@ -377,7 +389,7 @@ fn delegated_desktop() {
     let trial = Trial {
         console: handoff.console.try_clone().unwrap(),
         handoff: Some(handoff),
-        resumed,
+        enrolled: resumed,
         indicator: None,
         events,
         replies,
@@ -410,36 +422,54 @@ fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) {
     let Event::Launched(supervisor, mut wire, launch) = next() else {
         panic!()
     };
-    let proofs = if resumed { 1 } else { 2 };
-    for _ in 0..proofs {
-        let Event::Challenge(ch) = next() else {
-            panic!()
-        };
-        let s = &ch.statement;
-        wire.write_all(&s.seat).unwrap();
-        for value in [
-            s.session,
-            launch,
-            s.policy.commands.generation,
-            s.policy.inspection.unwrap().get(),
-        ] {
-            wire.write_all(&value.to_le_bytes()).unwrap();
+    let relay = if std::path::Path::new("/build/ssh-relay").is_file() {
+        Some(ssh::relay(&mut wire, resumed, &replies, next))
+    } else {
+        let proofs = if resumed { 1 } else { 2 };
+        for _ in 0..proofs {
+            let Event::Challenge(ch) = next() else {
+                panic!()
+            };
+            answer(&mut wire, Some(launch), &ch, &replies);
         }
-        wire.write_all(&ch.nonce).unwrap();
-        let proof = read_proof(&mut wire);
-        replies.send(Reply::Proof(s.attempt, proof)).unwrap();
-    }
-    let Event::Granted(streams) = next() else {
-        panic!()
+        deliver(&wire, next());
+        None
     };
-    send_stream(&wire, b'C', streams.commands.unwrap());
-    send_stream(&wire, b'V', streams.inspection.unwrap());
     assert_eq!(read::<1>(&mut wire), [1]);
     replies.send(Reply::Stop).unwrap();
     assert!(matches!(next(), Event::Stopped));
     wire.write_all(&[2]).unwrap();
+    if let Some(mut child) = relay {
+        assert!(child.wait().unwrap().success());
+        eprintln!("operator_trial ssh_relay=pass");
+    }
     wait_success(*supervisor);
     eprintln!("operator_trial stop=pass");
+}
+
+fn answer(wire: &mut UnixStream, launch: Option<u64>, ch: &Challenge, replies: &SyncSender<Reply>) {
+    let s = &ch.statement;
+    wire.write_all(&s.seat).unwrap();
+    wire.write_all(&s.session.to_le_bytes()).unwrap();
+    if let Some(launch) = launch {
+        wire.write_all(&launch.to_le_bytes()).unwrap();
+    }
+    wire.write_all(&s.policy.commands.generation.to_le_bytes())
+        .unwrap();
+    wire.write_all(&s.policy.inspection.unwrap().get().to_le_bytes())
+        .unwrap();
+    wire.write_all(&ch.nonce).unwrap();
+    replies
+        .send(Reply::Proof(s.attempt, read_proof(wire)))
+        .unwrap();
+}
+
+fn deliver(target: &UnixStream, event: Event) {
+    let Event::Granted(streams) = event else {
+        panic!()
+    };
+    send_stream(target, b'C', streams.commands.unwrap());
+    send_stream(target, b'V', streams.inspection.unwrap());
 }
 
 fn prove(wire: &mut UnixStream, scope: &[String]) {
@@ -601,9 +631,25 @@ fn agent() {
     scope.dedup();
     assert!(!std::path::Path::new("/custody").exists());
     let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
-    prove(&mut wire, &scope);
-    let commands = receive_stream(&wire, b'C');
-    let inspection = receive_stream(&wire, b'V');
+    if std::path::Path::new("/ssh-operator").is_file() {
+        let (commands, inspection, mut client) = ssh::operator(&mut wire, &scope);
+        exercise(wire, actions, scope, commands, inspection);
+        assert!(client.wait().unwrap().success());
+    } else {
+        prove(&mut wire, &scope);
+        let commands = receive_stream(&wire, b'C');
+        let inspection = receive_stream(&wire, b'V');
+        exercise(wire, actions, scope, commands, inspection);
+    }
+}
+
+fn exercise(
+    mut wire: UnixStream,
+    actions: Vec<String>,
+    scope: Vec<String>,
+    commands: UnixStream,
+    inspection: UnixStream,
+) {
     if std::path::Path::new("/observe-peer").is_file() {
         assert_eq!(actions.len(), 1);
         sdk_observation(&mut wire, commands, inspection, &actions[0]);
