@@ -16,7 +16,7 @@ pub(super) fn toggle_name(access: Option<WindowAccess>) -> &'static str {
 
 pub(super) struct Windows {
     driver: AdmissionLease,
-    service: DriverService,
+    pub(super) service: DriverService,
     ingress: Option<XWindowIngress>,
     bound: Option<(WindowInput, Target)>,
     grant: Option<Grant>,
@@ -189,7 +189,10 @@ impl Windows {
                         )?;
                         self.revoked = true;
                     }
-                    let outcome = self.service.commit_next(&scene);
+                    let outcome = match self.native.as_mut() {
+                        Some(app) => app.commit(&mut self.service, scope, &scene)?,
+                        None => self.service.commit_next(&scene),
+                    };
                     if self.revoked {
                         require(
                             outcome == Some(Outcome::GrantEnded),

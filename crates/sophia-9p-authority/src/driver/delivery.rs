@@ -211,6 +211,12 @@ impl Delivery {
     }
 }
 
+struct NativeDelivery<'a> {
+    window: Window,
+    target: Target,
+    enqueue: &'a mut dyn FnMut(Transition) -> io::Result<()>,
+}
+
 impl Files {
     pub(super) fn drain_releases(&mut self) {
         let time = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -227,7 +233,12 @@ impl Files {
         }
     }
 
-    fn commit(&mut self, p: &mut Pending, scene: &impl Presented) -> Option<Outcome> {
+    fn commit(
+        &mut self,
+        p: &mut Pending,
+        scene: &impl Presented,
+        native: Option<NativeDelivery<'_>>,
+    ) -> Option<Outcome> {
         let peer = &self.peers[&p.connection];
         if !peer.live() {
             return Some(Outcome::GrantEnded);
@@ -241,6 +252,14 @@ impl Files {
         let Some(&target) = self.windows.get(&p.window) else {
             return Some(Outcome::TargetRetired);
         };
+        if let Some(app) = &native
+            && (app.window != p.window
+                || app.target != target
+                || peer.only != Some(p.window)
+                || self.outputs.contains_key(&p.window))
+        {
+            return Some(Outcome::NotTargetable);
+        }
         let r = &mut p.route.request;
         if target.surface != r.target_surface
             || target.application.namespace.id != peer.grant.namespace
@@ -290,9 +309,14 @@ impl Files {
             if now >= p.deadline {
                 return Some(Outcome::Expired);
             }
-            let Some(output) = self.outputs.get_mut(&p.window) else {
+            let output = self.outputs.get_mut(&p.window);
+            if output.is_none() && native.is_none() {
                 return Some(mailbox.apply(source, r));
-            };
+            }
+            // A queued release or physical event belongs to the old source.
+            if native.is_some() && !mailbox.events.is_empty() {
+                return None;
+            }
             // Stage only the isolated hold ledger until the writer accepts.
             // A busy or refused writer must leave no press or capture behind.
             let mut staged = mailbox.clone();
@@ -300,10 +324,18 @@ impl Files {
             if outcome != Outcome::Applied {
                 return Some(outcome);
             }
-            if staged.events.len() != 1 {
-                return Some(Outcome::Unavailable);
-            }
-            let outcome = output.commit(r.global_position)?;
+            let outcome = if let Some(app) = native {
+                // A second holder changes the ledger without another edge.
+                match staged.events.front().map(|&event| (app.enqueue)(event)) {
+                    None | Some(Ok(())) => Outcome::Applied,
+                    Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => return None,
+                    Some(Err(_)) => Outcome::Unavailable,
+                }
+            } else if let Some(output) = output.filter(|_| staged.events.len() == 1) {
+                output.commit(r.global_position)?
+            } else {
+                Outcome::Unavailable
+            };
             if outcome == Outcome::Applied {
                 staged.events.clear();
                 *mailbox = staged;
@@ -348,11 +380,40 @@ impl DriverService {
 
     /// Commit one queued record. Never retarget a stale request.
     pub fn commit_next(&mut self, scene: &impl Presented) -> Option<Outcome> {
+        self.commit_front(scene, None)
+    }
+
+    /// Commit directly to the original native frontend's bounded event cell.
+    /// The owner resolves the current client and surface before each call.
+    /// Enqueue must never block or retain a refused event. WouldBlock retries
+    /// the whole decision. Drain owed releases separately with next_event.
+    pub fn commit_native(
+        &mut self,
+        scene: &impl Presented,
+        window: Window,
+        target: Target,
+        mut enqueue: impl FnMut(Transition) -> io::Result<()>,
+    ) -> Option<Outcome> {
+        self.commit_front(
+            scene,
+            Some(NativeDelivery {
+                window,
+                target,
+                enqueue: &mut enqueue,
+            }),
+        )
+    }
+
+    fn commit_front(
+        &mut self,
+        scene: &impl Presented,
+        native: Option<NativeDelivery<'_>>,
+    ) -> Option<Outcome> {
         let f = self.0.export_mut();
         let mut request = f.pending.pop_front()?;
         let connection = request.connection;
         let window = request.window;
-        let Some(outcome) = f.commit(&mut request, scene) else {
+        let Some(outcome) = f.commit(&mut request, scene, native) else {
             f.pending.push_front(request);
             return None;
         };

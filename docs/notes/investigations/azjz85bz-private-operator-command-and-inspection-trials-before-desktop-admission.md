@@ -40,6 +40,8 @@ through the signed trial. The [installed X11 check](#installed-window-input-on-c
 uses the WM's focus and a real headless CPU composition. The
 [installed native check](#installed-native-input-on-crunch-2026-12-21)
 now exercises the same grant with an independent native 9P witness.
+The [native delivery check](#native-delivery-at-commit-on-crunch-2026-12-21)
+now binds the application's event queue to the grant at commit.
 Both kinds of application now [verify edits and interruption](#application-editing-and-local-preemption-on-crunch-2026-12-21).
 The X11 application also checks [XTEST discovery](#xtest-discovery-on-crunch-2026-12-21)
 on its own connection after the first delivered key press.
@@ -131,6 +133,41 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Native delivery at commit on crunch, 2026-12-21
+
+The [native frontend](../../../crates/sophia-session/tests/support/operator_desktop_native.rs)
+previously consumed a mailbox after the driver had recorded delivery.
+It now supplies its current client admission and surface to
+[`commit_native`](../../../crates/sophia-9p-authority/src/driver/delivery.rs).
+The owner checks the exact signed window and target and enqueues the
+application event under the grant. A busy destination cannot establish
+a hold. An earlier physical edge or cleanup release drains first.
+Another source holding the same key contributes no duplicate press.
+
+The [startup switch](../../../crates/sophia-session/src/live_session/x_frontend/xtest.rs)
+now selects the same namespace generation and seat budget as the driver
+when both adapters exist. A Session test used that selection to fill
+the shared capacity, close the namespace with a request queued and
+require fresh admission on reopen. It also checked the X-only lifetime
+and refused a mismatched seat. The installed trial still forbids XTEST.
+
+On crunch, `~/.local/state/t331/t364-native.d1N2VpSi` holds
+`delivery.log` for the switch test and `final.log` for strict library
+Clippy and 17 driver tests. The latter include a busy frontend, a
+substituted client and overlapping physical and synthetic holds.
+`final-installed.log` records seven clean disposable rounds. The C
+driver edited the Rust native witness and the Rust driver edited the C
+witness before and after restart. Both applications independently
+checked three characters, a click and a drag. Supplied Pause stopped
+a held key in the first pairing and a drag in the second. The Rust
+driver also edited the X11 witness with XTEST absent.
+
+Only the trial host and C witnesses were rebuilt for the installation.
+`final-installed.sha256` identifies the programs and
+`final-source-diff.sha256` the code patch against `57fa4bcd2`.
+The application still uses the private two-window fixture. No hardware
+input, general native frontend or personal desktop was exercised.
 
 ## Assistant supervisor on crunch, 2026-12-21
 

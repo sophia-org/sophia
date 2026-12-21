@@ -32,6 +32,9 @@ trait OperatorHost {
         bubblewrap: &std::path::Path,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
     fn attach_x(&mut self, _ingress: sophia_x_authority::XWindowIngress) {}
+    fn window_driver(&mut self) -> Option<&mut sophia_9p_authority::driver::DriverService> {
+        None
+    }
     #[cfg(feature = "operator-trial")]
     fn launch_turn(
         &mut self,

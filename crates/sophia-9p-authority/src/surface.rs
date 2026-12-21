@@ -54,7 +54,7 @@ struct Files {
 
 impl Files {
     fn ready(&self) -> bool {
-        self.focused == LAST && self.event.is_none() && !self.ended
+        self.focused == LAST && self.event.is_none() && !self.ended && !self.closed
     }
 
     fn push(&mut self, kind: u8, slot: u8, payload: [u8; 16]) -> io::Result<()> {

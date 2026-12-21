@@ -1,7 +1,7 @@
 //! Confined native application in the installed, device-hidden operator trial.
 use super::*;
 use sophia_9p_authority::{
-    driver::{DriverService, Target},
+    driver::{DriverService, Outcome, Target},
     surface::SurfaceService,
 };
 use sophia_protocol::{
@@ -363,6 +363,27 @@ impl Application {
             )?;
         }
         Ok(self.shown == 2 && target.surface == surface(2) && self.service.ready())
+    }
+
+    pub(super) fn commit(
+        &mut self,
+        driver: &mut DriverService,
+        scope: WindowInput,
+        scene: &DriverScene<'_>,
+    ) -> TrialResult<Option<Outcome>> {
+        require(
+            self.admission.is_live()
+                && self.worker.live().unwrap_or(false)
+                && self.focus == Some(surface(2)),
+            "native frontend unavailable",
+        )?;
+        let target = Target {
+            application: self.admission.context(),
+            surface: surface(2),
+        };
+        Ok(driver.commit_native(scene, scope.window, target, |event| {
+            self.service.input(event)
+        }))
     }
 
     pub(super) fn deliver(

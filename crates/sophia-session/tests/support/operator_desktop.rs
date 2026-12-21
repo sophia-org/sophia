@@ -239,6 +239,10 @@ impl OperatorHost for Trial {
         }
     }
 
+    fn window_driver(&mut self) -> Option<&mut sophia_9p_authority::driver::DriverService> {
+        self.windows.as_mut().map(|windows| &mut windows.service)
+    }
+
     fn launch_turn(
         &mut self,
         seat: &mut AuthenticatedSeat,

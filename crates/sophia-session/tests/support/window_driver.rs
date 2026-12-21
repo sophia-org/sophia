@@ -685,7 +685,7 @@ fn verify_mailbox(
 #[test]
 fn one_budget_two_grants_and_no_revival_on_reopen() {
     use crate::live_session::x_frontend::xtest::{
-        LiveXTestEvidence, LiveXTestInjectionPolicy, LiveXTestPointerScene,
+        LiveXTestEvidence, LiveXTestInjectionPolicy, LiveXTestPointerScene, startup_switch,
     };
     use sophia_input_authority::{RegistrationError, RequestCompletion};
     use sophia_protocol::{InjectionIssueRefusal, InjectionRefusal};
@@ -698,6 +698,16 @@ fn one_budget_two_grants_and_no_revival_on_reopen() {
     s.set_active(true);
     let namespace = admission(1, 4).namespace.id;
     assert!(s.injection_switch(namespace).is_none());
+    let mut standalone = None;
+    let other = SeatId::from_raw(2);
+    let x_only = startup_switch(SEAT, namespace, None, &mut standalone).unwrap();
+    assert!(x_only.open());
+    drop(standalone.take());
+    assert!(!x_only.open());
+    assert!(startup_switch(other, namespace, Some(&mut s), &mut standalone).is_none());
+    assert!(s.injection_switch(namespace).is_none());
+    let switch = startup_switch(SEAT, namespace, Some(&mut s), &mut standalone).unwrap();
+    assert!(standalone.is_none());
     s.allow(namespace, true).unwrap();
     let mut broker = XServerFrontendRouteBroker::new(std::num::NonZeroUsize::new(4).unwrap());
     let policy = LiveXTestInjectionPolicy {
@@ -705,7 +715,7 @@ fn one_budget_two_grants_and_no_revival_on_reopen() {
         seat: SEAT,
         device: DEVICE,
         sender: broker.routed_input_sender(),
-        switch: s.injection_switch(namespace).unwrap(),
+        switch,
         evidence: Arc::new(LiveXTestEvidence::default()),
         scene: Arc::new(LiveXTestPointerScene::default()),
     };

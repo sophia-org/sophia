@@ -515,6 +515,76 @@ fn window_grant(
 }
 
 #[test]
+fn native_commit_pins_the_frontend_and_only_holds_after_enqueue() {
+    for retry in [true, false] {
+        let mut s = service();
+        let w = window(&s);
+        let (grant, live, _peer) = window_grant(&mut s, NS, w, true);
+        let grant = grant.unwrap();
+        write(&mut s, grant, &BUTTON).unwrap();
+        let scene = Scene::default();
+        assert_eq!(
+            s.commit_native(&scene, w, target(), |_| {
+                assert!(live.try_lock().is_err());
+                Err(io::ErrorKind::WouldBlock.into())
+            }),
+            None
+        );
+        assert!(s.pending() && s.next_event(w).is_none());
+        if retry {
+            assert_eq!(
+                s.commit_native(&scene, w, target(), |event| {
+                    assert!(matches!(event.kind, PointerButton { pressed: true, .. }));
+                    assert_eq!((event.x, event.y), (12, 34));
+                    Ok(())
+                }),
+                Some(Outcome::Applied)
+            );
+            assert!(s.next_event(w).is_none());
+            s.revoke(grant);
+            assert!(matches!(
+                event(&mut s).kind,
+                PointerButton { pressed: false, .. }
+            ));
+        } else {
+            let replacement = Target {
+                application: admission(2, NS),
+                ..target()
+            };
+            assert_eq!(
+                s.commit_native(&scene, w, replacement, |_| panic!("retargeted")),
+                Some(Outcome::NotTargetable)
+            );
+            s.revoke(grant);
+        }
+        assert!(s.next_event(w).is_none());
+    }
+}
+
+#[test]
+fn native_aggregate_press_never_resends_a_physical_edge() {
+    let mut s = service();
+    let w = window(&s);
+    let (grant, _live, _peer) = window_grant(&mut s, NS, w, true);
+    let grant = grant.unwrap();
+    write(&mut s, grant, &KEY).unwrap();
+    let mut physical = s.0.export().pending[0].route.clone();
+    physical.origin = AuthorityRoutedInputOrigin::Physical;
+    physical.request.device = DeviceId::from_raw(7);
+    assert_eq!(s.physical(w, &physical), Outcome::Applied);
+    let commit = |s: &mut DriverService| {
+        s.commit_native(&Scene::default(), w, target(), |_| panic!("duplicate edge"))
+    };
+    assert_eq!(commit(&mut s), None);
+    assert_eq!(event(&mut s).kind, physical.request.kind);
+    assert_eq!(commit(&mut s), Some(Outcome::Applied));
+    s.device_removed(physical.request.device);
+    assert!(s.next_event(w).is_none());
+    s.revoke(grant);
+    assert!(matches!(event(&mut s).kind, Key { pressed: false, .. }));
+}
+
+#[test]
 fn a_window_grant_needs_its_window_and_fence_and_never_widens() {
     let mut s = service();
     let w = window(&s);

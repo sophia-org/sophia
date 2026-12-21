@@ -430,12 +430,16 @@ fn run_session(
     let input_sender = crate::input_delivery::FrontendInput::new(broker.routed_input_sender());
     let xtest_evidence = Arc::new(x_frontend::xtest::LiveXTestEvidence::default());
     let xtest_scene = Arc::new(x_frontend::xtest::LiveXTestPointerScene::default());
-    let mut injection = sophia_input_authority::InjectionSeat::new(SeatId::from_raw(SESSION_SEAT_RAW));
+    let mut standalone_injection = None;
     if config.admit_xtest {
         // Attached here rather than where the config was built, because the
         // sender an injector needs exists only once the broker does.
         frontend_config = x_frontend::xtest::LiveXTestInjectionPolicy {
-            switch: injection.enable(xtest_namespace).ok_or("invalid XTEST namespace")?,
+            switch: x_frontend::xtest::startup_switch(
+                SeatId::from_raw(SESSION_SEAT_RAW), xtest_namespace,
+                scripting.operator_host.as_mut().and_then(|host| host.window_driver()),
+                &mut standalone_injection,
+            ).ok_or("invalid XTEST seat or namespace")?,
             namespace: xtest_namespace,
             seat: SeatId::from_raw(SESSION_SEAT_RAW),
             device: DeviceId::from_raw(SESSION_XTEST_DEVICE_RAW),

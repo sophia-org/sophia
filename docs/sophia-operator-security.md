@@ -311,6 +311,13 @@ round may supply that record. This checks discovery on the driven
 connection. The [separate XTEST exercise](validation.md#xtest-selection-between-real-clients)
 checks an explicitly admitted client in another session.
 
+At startup, an explicitly enabled XTEST policy uses the window driver's
+[seat switch](../crates/sophia-session/src/live_session/x_frontend/xtest.rs)
+when that service exists. A mismatched seat fails startup. Only an X
+frontend without a driver gets its own seat budget. A switch and capacity
+slot still require separate protocol permission. Neither the private
+trial nor the personal Assistant profile permits enabling XTEST.
+
 Add `--native-peer "$dir/sophia-operator-native"` for the
 [Rust application](../crates/sophia-session/examples/operator_native.rs)
 or `--native-peer "$dir/sophia-operator-native-c"` for the
@@ -319,8 +326,14 @@ either driver. The [native frontend](../crates/sophia-session/tests/support/oper
 authenticates a second supervised process, independent of the driver.
 It uses a [private 9P stream](native-surface-files.md) for two solid
 windows. The WM places and focuses them. The owner requires B's frontend
-focus to agree with the composed scene before committing input. It waits
-for the application to acknowledge each event before committing another.
+focus to agree with the composed scene before committing input. For each
+transition the [delivery owner](../crates/sophia-9p-authority/src/driver/delivery.rs)
+matches the frontend's admission and surface against the signed window
+and queues the event on the application's export while the grant is live.
+A busy export leaves the request pending and all holds unchanged.
+Retry checks the scene, deadline and authority again. The application
+acknowledges each event before the next can commit. Cleanup releases
+remain deliverable to the original target after withdrawal.
 The witnesses interpret the printable key locally with a fixed US map.
 This grants no text commit authority.
 

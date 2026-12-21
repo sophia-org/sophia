@@ -204,6 +204,27 @@ pub(crate) fn resolve_pointer_target(
     }
 }
 
+/// Choose the seat owner once at startup. A switch alone admits neither
+/// protocol. Never fall back to a second budget if a driver is present.
+pub(crate) fn startup_switch(
+    seat: SeatId,
+    namespace: NamespaceId,
+    driver: Option<&mut sophia_9p_authority::driver::DriverService>,
+    standalone: &mut Option<sophia_input_authority::InjectionSeat>,
+) -> Option<sophia_input_authority::InjectionSwitch> {
+    if let Some(driver) = driver {
+        if driver.seat() != seat {
+            return None;
+        }
+        driver.allow(namespace, true).ok()?;
+        driver.injection_switch(namespace)
+    } else {
+        standalone
+            .insert(sophia_input_authority::InjectionSeat::new(seat))
+            .enable(namespace)
+    }
+}
+
 /// Issues an injector to a client admitted into the nominated namespace, and
 /// to nobody else.
 pub(crate) struct LiveXTestInjectionPolicy {
