@@ -211,6 +211,19 @@ fn run_session(
             .map(sophia_backend_live::LiveSeatController::device_opener),
         &owner_wake.notifier(),
     )?;
+    if let Some(operator) = scripting.operator.as_mut()
+        && !operator.is_disposable()
+    {
+        let Some(SessionPhysicalInput::Threaded(poller)) = physical_input.as_ref() else {
+            return Err("personal operator review requires native input".into());
+        };
+        let inventory = poller.device_inventory();
+        let keyboard = operator.owner_keyboard_node.take()
+            .filter(|_| config.native_scanout)
+            .and_then(|node| poller.owner_keyboard(&node))
+            .ok_or("personal operator review requires a trusted display and keyboard")?;
+        operator.bind_owner_keyboard(device_map.seat, keyboard, &inventory)?;
+    }
     if let Some(physical_input) = physical_input.as_ref() {
         let open_usec = opening.elapsed().as_micros();
         let policy = physical_input.policy_report();

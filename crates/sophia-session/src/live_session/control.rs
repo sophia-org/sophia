@@ -39,7 +39,7 @@ trait OperatorHost {
 
 struct LiveControlState {
     notice_installed: bool,
-    operator_stop_keys: std::collections::BTreeSet<sophia_protocol::DeviceId>,
+    operator_keys: std::collections::BTreeSet<(DeviceId, u32)>,
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
     service: Option<sophia_runtime::ControlService>,
@@ -109,7 +109,7 @@ impl LiveControlState {
         };
         Self {
             notice_installed: false,
-            operator_stop_keys: Default::default(),
+            operator_keys: Default::default(),
             operator_host: None,
             operator: None,
             service,

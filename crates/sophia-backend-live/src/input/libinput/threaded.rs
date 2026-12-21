@@ -122,7 +122,7 @@ pub struct ThreadedNativeLibinputEventPoller {
     max_queue_dwell_msec: usize,
     event_timings: VecDeque<ThreadedNativeInputEventTiming>,
     saturation: Arc<Mutex<NativeInputAcquisitionSaturation>>,
-    inventory: Arc<Mutex<Vec<NativeLibinputDeviceRecord>>>,
+    inventory: Arc<Mutex<NativeLibinputDeviceRoster>>,
     max_read_per_poll: usize,
     worker: Option<JoinHandle<()>>,
 }
@@ -156,7 +156,14 @@ impl ThreadedNativeLibinputEventPoller {
     pub fn device_inventory(&self) -> Vec<NativeLibinputDeviceRecord> {
         self.inventory
             .lock()
-            .map_or_else(|_| Vec::new(), |inventory| inventory.clone())
+            .map_or_else(|_| Vec::new(), |inventory| inventory.inventory())
+    }
+
+    /// Match the launcher's preopened sysfs event directory to the current
+    /// roster. Device names and paths stay inside the backend. Startup only.
+    pub fn owner_keyboard(&self, node: &std::fs::File) -> Option<DeviceId> {
+        let name = super::roster::owner_keyboard_name(node)?;
+        self.inventory.lock().ok()?.device_for(&name)
     }
 
     pub fn drain_event_timings(&mut self) -> Vec<ThreadedNativeInputEventTiming> {

@@ -287,10 +287,48 @@ batch. Pause (Linux key code 119) during an attempt or active grant stops
 that principal and withdraws its standing preference. Stop takes precedence
 over motion in the same batch. Session consumes the key's repeats and
 release from the same device, and forgets the hold on device removal.
-Pause otherwise keeps its usual meaning. Other local activity interrupts
-access and leaves consent intact. Use the named stop operation to withdraw
-consent while idle. The local input path can end access but cannot approve
-it. A virtual input device reaching this path is no proof of a human.
+Pause otherwise keeps its usual meaning. During grants, other local
+activity interrupts access and leaves consent intact. Use the named
+stop operation to withdraw consent while idle.
+
+### Local confirmation
+
+Personal review on a bound console requires a second input from the
+owner for enrollment or one-time approval. The trusted host must
+separately establish which keyboard the owner controls. Before Session
+opens the seat, supply an `O_PATH` handle to that keyboard's sysfs
+event directory. The handle conveys no keyboard input. The
+[backend](../crates/sophia-backend-live/src/input/libinput/roster.rs)
+requires sysfs, a current input class link to the same directory,
+a matching filesystem and inode, a nonzero bus other than the virtual
+bus and a path outside the virtual device tree. Missing information
+refuses the selection.
+
+Session requires native scanout and matches the selected node against
+the current libinput roster. It pins the seat and minted device ID.
+A class ID or a device without keyboard capability cannot qualify.
+Removal disables new admissions through this console for the rest of
+the Session. A replacement cannot inherit the selection.
+
+The [input path](../crates/sophia-session/src/live_session/input.rs)
+reserves F12 during a personal review. Hold F12 for one to five seconds
+and release on the selected keyboard. Both events must follow full
+presentation and the console request for this review. Session rejects
+events over 500 ms old, future timestamps, repeats, an unmatched release
+and activity on another device. Other activity cancels the review.
+The captured key and its release stay out of application input even if
+the review ends early. Pause still takes precedence in the same batch.
+The owner console must also approve the same review. Neither input alone
+establishes consent. A trusted standing invocation still requires the
+exact enrolled Assistant, fresh proof, the console decision and a
+visible indicator. It requires no new gesture.
+
+The gesture only enters through native input. No 9P or XTEST operation
+can supply it. Trust the host kernel and its device and sysfs mounts.
+Matching a node cannot establish that the keyboard is exclusively held,
+that it is protected against event injection or who pressed the key.
+The installed launcher has no trusted selector and issues no grants.
+The disposable desktop test exercises the console without local input.
 
 ### Local owner console
 
@@ -330,8 +368,8 @@ that stage, with no terminator.
 
 | Stage | Reply | Effect |
 | --- | --- | --- |
-| `enroll` | `E` | Confirm the displayed enrollment. Issue no stream. |
-| `admit` | `A` | Approve this invocation only. |
+| `enroll` | `E` | Confirm the displayed enrollment, subject to local confirmation on a personal desktop. Issue no stream. |
+| `admit` | `A` | Approve this invocation only, with local confirmation on a personal desktop. |
 | `admit` | `S` | Invoke the exact enrolled Assistant under current standing consent. |
 | `active` | `V` | Acknowledge the indicator. Recheck authority and bind both watches before releasing streams. |
 | Any | `D` | Refuse this attempt. |
@@ -623,10 +661,15 @@ owner loop. Stop and removal end access immediately without disk I/O.
    Keep both directories and the receipt descriptor out of Session and
    its children. `CheckpointCustodian::run_session` reserves standard
    input for one private Unix socket pair. Before spawning, it queues
-   one byte for the operation and 32 bytes for the digest. Creation uses
-   zero and 32 zero bytes. Resume uses one and the expected digest.
-   The same send carries exactly two descriptors via `SCM_RIGHTS`, the
-   policy file followed by the owner console. The launcher closes its
+   one flags byte and 32 bytes for the digest. Bit 0 marks resume with
+   the expected digest. Creation clears bit 0 and uses 32 zero bytes.
+   Bit 1 announces the [owner keyboard](#local-confirmation).
+   Other bits must be zero. The same send carries the policy file and
+   owner console in that order via `SCM_RIGHTS`. Only when bit 1 is set,
+   `with_owner_keyboard` adds the event directory as a third descriptor.
+   A personal Session requires that selection. A disposable Session
+   rejects it. The receiver rejects a descriptor count that disagrees
+   with the flags and takes all handles close-on-exec. The launcher closes its
    write half. This channel has no public endpoint or 9P operation.
    Mark inherited input close-on-exec before starting any children.
    `SessionHandoff` requires the complete message and end of input.

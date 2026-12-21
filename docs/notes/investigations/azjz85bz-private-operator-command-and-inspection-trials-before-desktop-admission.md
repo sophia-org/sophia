@@ -33,8 +33,9 @@ on the [bound owner console](#owner-console-on-crunch-2026-12-20) and
 checks the [presenter process](#presenter-lifetime-on-crunch-2026-12-20).
 Use it for bounded navigation regressions. Keep the application witness separate from
 the agent's 9P observations. The [owner checks](#owner-display-and-stop-on-crunch-2026-12-20)
-exercise display loss and stop. Personal approval and hardware input
-remain unverified.
+exercise display loss and stop. Personal console approvals also require a
+[local gesture](#local-review-on-crunch-2026-12-20). The launcher must
+still establish keyboard custody and qualify human input and visibility.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -61,6 +62,48 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Local review on crunch, 2026-12-20
+
+After `355bc576e`, a positive owner-console reply alone cannot enroll
+a principal or approve one invocation on a personal seat. The
+[local confirmation](../../sophia-operator-security.md#local-confirmation)
+also requires a fresh F12 hold and release on the selected keyboard.
+Standing Assistant invocation retains its separate console decision.
+The installed launcher still supplies no operator host.
+
+The [selection check](../../../crates/sophia-backend-live/tests/support/owner_keyboard.rs)
+used an isolated filesystem model. Matching the selected event node
+worked only with a current class link, directory identity and readable
+bus information. Replacing a directory under the same name failed.
+The virtual device tree failed even when its bus file said USB.
+The real filesystem gate refused the model. The
+[handoff test](../../../crates/sophia-session/tests/support/operator_admission.rs)
+passed a private empty directory to a child and checked descriptor
+flags. It exercised transport only.
+
+The [review cases](../../../crates/sophia-session/tests/support/operator_review.rs)
+fed modeled batches before ordinary routing. They exercised held
+confirmation, missing or wrong keyboard, a different seat, input before
+presentation, stale and future timestamps, a repeated press, a short hold,
+Pause, other activity and display loss. No matching release escaped after
+cancellation. Ordinary F12 input passed through outside review.
+The [console tests](../../../crates/sophia-session/tests/support/operator_owner.rs)
+required both decisions and kept stop separate from interruption.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`observe-workspace.log` records the successful device-hidden workspace
+gate on the parent commit. `keyboard.sha256` identifies the revised
+sources. `keyboard-final.log` records the sysfs case, 13 device identity
+tests, 25 admission tests, backend and Session Clippy, the layout check,
+1,362 Session library tests passed with 98 ignored and both SDK
+observation peers across disposable Session replacement.
+
+The disposable runs use no personal input. No physical keyboard, secure
+attention, human consent or hardware visibility was qualified. The
+launcher must select an independently protected keyboard before opening
+the seat. Access to the device, its kernel event source and the integrity
+of the device mounts remain part of that qualification.
 
 ## SDK snapshot pairs on crunch, 2026-12-20
 

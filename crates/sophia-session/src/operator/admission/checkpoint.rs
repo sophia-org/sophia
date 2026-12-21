@@ -42,6 +42,14 @@ pub struct CheckpointCustodian {
     receipt: File,
     policy: File,
     expected: Option<[u8; 32]>,
+    keyboard: Option<File>,
+}
+
+fn keyboard_directory(node: &File) -> io::Result<()> {
+    if !rustix::fs::fcntl_getfl(node)?.contains(OFlags::PATH) || !node.metadata()?.is_dir() {
+        return Err(denied());
+    }
+    Ok(())
 }
 
 impl CheckpointCustodian {
@@ -115,9 +123,21 @@ impl CheckpointCustodian {
                 receipt,
                 policy,
                 expected,
+                keyboard: None,
             },
             session,
         ))
+    }
+
+    /// A trusted launcher selects a protected keyboard before opening the seat.
+    /// Session checks this handle against sysfs and the live roster at startup.
+    pub fn with_owner_keyboard(mut self, node: File) -> io::Result<Self> {
+        if self.keyboard.is_some() {
+            return Err(denied());
+        }
+        keyboard_directory(&node)?;
+        self.keyboard = Some(node);
+        Ok(self)
     }
 
     /// Launch one trusted Session in a prepared sandbox. Neither protected
@@ -140,8 +160,12 @@ impl CheckpointCustodian {
             header[0] = 1;
             header[1..].copy_from_slice(&expected);
         }
-        let fds = [policy.as_fd(), console.as_fd()];
-        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut fds = vec![policy.as_fd(), console.as_fd()];
+        if let Some(node) = &self.keyboard {
+            header[0] |= 2;
+            fds.push(node.as_fd());
+        }
+        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
         let mut control = SendAncillaryBuffer::new(&mut storage);
         if !control.push(SendAncillaryMessage::ScmRights(&fds))
             || sendmsg(
@@ -200,6 +224,7 @@ impl CheckpointCustodian {
 /// Never accept a handoff over an application or operator connection.
 pub struct SessionHandoff {
     policy: File,
+    keyboard: Option<File>,
     expected: Option<[u8; 32]>,
     channel: UnixStream,
     pub(crate) console: UnixStream,
@@ -211,15 +236,24 @@ impl SessionHandoff {
         channel.set_nonblocking(true)?;
         let mut header = [0; 33];
         let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut header)?;
-        if rights.bytes != header.len() || rights.count != 2 || channel.read(&mut [0])? != 0 {
+        let has_keyboard = header[0] & 2 != 0;
+        if rights.bytes != header.len()
+            || rights.count != 2 + usize::from(has_keyboard)
+            || channel.read(&mut [0])? != 0
+        {
             return Err(denied());
         }
-        let expected = match header[0] {
+        let expected = match header[0] & !2 {
             0 if header[1..] == [0; 32] => None,
             1 => Some(header[1..].try_into().map_err(|_| denied())?),
             _ => return Err(denied()),
         };
+        let keyboard = rights.descriptors[2].take().map(File::from);
+        if let Some(node) = &keyboard {
+            keyboard_directory(node)?;
+        }
         Ok(Self {
+            keyboard,
             policy: File::from(rights.descriptors[0].take().ok_or_else(denied)?),
             console: UnixStream::from(rights.descriptors[1].take().ok_or_else(denied)?),
             expected,
@@ -236,9 +270,13 @@ impl SessionHandoff {
         desktop: Desktop,
         launches: &LaunchCoordinator,
     ) -> io::Result<AuthenticatedSeat> {
+        if self.keyboard.is_some() && desktop != Desktop::Personal {
+            return Err(denied());
+        }
         let mut seat =
             AuthenticatedSeat::open_checkpoint(desktop, launches, self.policy, self.expected)?;
         seat.bind_owner(self.console)?;
+        seat.owner_keyboard_node = self.keyboard;
         seat.return_receipt = Some(self.channel);
         Ok(seat)
     }

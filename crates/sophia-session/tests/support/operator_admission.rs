@@ -583,7 +583,7 @@ fn handoff_requires_exact_header_descriptors_and_end_of_request() {
     use std::{io::IoSlice, os::fd::AsFd, os::unix::net::UnixStream};
     let file = std::fs::File::open("/dev/null").unwrap();
     let (console, _owner) = UnixStream::pair().unwrap();
-    let fds = [file.as_fd(), console.as_fd()];
+    let fds = [file.as_fd(), console.as_fd(), file.as_fd()];
     for (tag, len, count, end, digest) in [
         (0, 32, 2, true, 0),
         (0, 34, 2, true, 0),
@@ -591,11 +591,14 @@ fn handoff_requires_exact_header_descriptors_and_end_of_request() {
         (0, 33, 2, false, 0),
         (0, 33, 2, true, 1),
         (2, 33, 2, true, 0),
+        (2, 33, 3, true, 0),
+        (0, 33, 3, true, 0),
+        (4, 33, 2, true, 0),
     ] {
         let (parent, child) = UnixStream::pair().unwrap();
         let mut header = [digest; 34];
         header[0] = tag;
-        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
         let mut control = SendAncillaryBuffer::new(&mut storage);
         assert!(control.push(SendAncillaryMessage::ScmRights(&fds[..count])));
         assert_eq!(
@@ -676,6 +679,19 @@ fn checkpoint_writer() {
     let handoff = SessionHandoff::receive(channel).unwrap();
     assert!(!handoff.resumed());
     let seat = handoff.open(Desktop::Personal, &f.coordinator).unwrap();
+    // Transport only. An empty directory is not an eligible sysfs node.
+    assert!(!std::path::Path::new("/tmp/selection").exists());
+    let node = seat.owner_keyboard_node.as_ref().unwrap();
+    assert!(
+        rustix::io::fcntl_getfd(node)
+            .unwrap()
+            .contains(rustix::io::FdFlags::CLOEXEC)
+    );
+    assert!(
+        rustix::fs::fcntl_getfl(node)
+            .unwrap()
+            .contains(rustix::fs::OFlags::PATH)
+    );
     seat.finish_session().unwrap();
 }
 
@@ -723,12 +739,22 @@ fn checkpoint_child() {
     assert!(CheckpointCustodian::create(&policies, &receipts).is_err());
     assert!(resume().is_err());
     let (console, _presenter) = std::os::unix::net::UnixStream::pair().unwrap();
+    let _selection = directory("selection");
+    let with_keyboard = |owner: CheckpointCustodian| {
+        use rustix::fs::{Mode, OFlags, open};
+        let node = open("selection", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+        owner.with_owner_keyboard(node.into()).unwrap()
+    };
     for test in ["checkpoint_bad_exit", "checkpoint_extra_byte"] {
         let p = directory(&format!("policies-{test}"));
         let r = directory(&format!("receipts-{test}"));
         let (custodian, policy) = CheckpointCustodian::create(&p, &r).unwrap();
         let cmd = checkpoint_command(&format!("operator_admission::{test}"));
-        assert!(custodian.run_session(policy, &console, cmd).is_err());
+        assert!(
+            with_keyboard(custodian)
+                .run_session(policy, &console, cmd)
+                .is_err()
+        );
         assert!(
             std::fs::read(format!("policies-{test}/policy"))
                 .unwrap()
@@ -737,7 +763,9 @@ fn checkpoint_child() {
         assert!(CheckpointCustodian::resume(&p, &r).is_err());
     }
     let cmd = checkpoint_command("operator_admission::checkpoint_writer");
-    owner.run_session(file, &console, cmd).unwrap();
+    with_keyboard(owner)
+        .run_session(file, &console, cmd)
+        .unwrap();
     let (owner, file) = resume().unwrap();
     let (f, _, lock, c) = fixture();
     let mut seat = AuthenticatedSeat::open_checkpoint(

@@ -111,6 +111,11 @@ impl AuthenticatedSeat {
                 for command in &policy.commands.commands {
                     lines.push(format!("  > {}", command.name));
                 }
+                if s.desktop == Desktop::Personal && self.console.is_some() {
+                    lines.push(
+                        "Hold F12 for 1-5 seconds and release to confirm. Pause stops.".into(),
+                    );
+                }
                 lines
             }
             State::AwaitingIndicator => vec![format!(

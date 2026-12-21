@@ -1,0 +1,224 @@
+//! Feed modeled batches at the native routing boundary. This tests Session
+//! state and routing only. It supplies no physical-device evidence.
+use super::*;
+use crate::live_session::preempt_operator;
+use sophia_backend_live::{NativeDeviceCapabilities, NativeLibinputDeviceRecord};
+use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
+
+const SEAT: SeatId = SeatId::from_raw(1);
+const KEYBOARD: DeviceId = DeviceId::from_raw(256);
+
+fn device() -> NativeLibinputDeviceRecord {
+    NativeLibinputDeviceRecord {
+        device: KEYBOARD,
+        capabilities: NativeDeviceCapabilities {
+            keyboard: true,
+            ..Default::default()
+        },
+        virtual_bus: false,
+    }
+}
+
+pub(super) fn pin(seat: &mut AuthenticatedSeat) {
+    seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+        .unwrap();
+}
+
+fn key(pressed: bool) -> InputEventPacket {
+    let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let ms = (t.tv_sec as u32)
+        .wrapping_mul(1000)
+        .wrapping_add((t.tv_nsec / 1_000_000) as u32);
+    InputEventPacket {
+        seat: SEAT,
+        device: KEYBOARD,
+        serial: if pressed { 1 } else { 2 },
+        kind: InputEventKind::Key {
+            keycode: 88,
+            pressed,
+        },
+        time_msec: u64::from(ms),
+        global_position: None,
+        target_surface: None,
+        local_position: None,
+    }
+}
+
+pub(super) fn confirm(seat: &mut AuthenticatedSeat) {
+    let mut held = Default::default();
+    for (pressed, delay) in [(true, 5), (false, 1050)] {
+        std::thread::sleep(Duration::from_millis(delay));
+        let mut events = vec![key(pressed)];
+        preempt_operator(Some(seat), &mut held, &mut events);
+        assert!(events.is_empty());
+        assert!(seat.reviewing_locally());
+    }
+    assert!(held.is_empty());
+}
+
+#[test]
+fn personal_console_requires_a_pinned_native_keyboard() {
+    let (_f, mut seat, lock, c) = fixture();
+    let (session, _owner) = UnixStream::pair().unwrap();
+    assert!(
+        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+            .is_err()
+    );
+    seat.bind_owner(session).unwrap();
+    let who = Signer::new(42);
+    let enroll = || Request::Enroll(who.policy(c.clone()));
+    assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+    for record in [
+        NativeLibinputDeviceRecord {
+            device: DeviceId::from_raw(3),
+            ..device()
+        },
+        NativeLibinputDeviceRecord {
+            virtual_bus: true,
+            ..device()
+        },
+        NativeLibinputDeviceRecord {
+            capabilities: Default::default(),
+            ..device()
+        },
+    ] {
+        assert!(
+            seat.bind_owner_keyboard(SEAT, record.device, &[record])
+                .is_err()
+        );
+    }
+    assert!(seat.bind_owner_keyboard(SEAT, KEYBOARD, &[]).is_err());
+    pin(&mut seat);
+    assert!(
+        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+            .is_err()
+    );
+    who.prove(&mut seat, enroll(), &lock, &c);
+    let mut held = Default::default();
+    let mut events = vec![InputEventPacket {
+        kind: InputEventKind::DeviceRemoved,
+        ..key(false)
+    }];
+    preempt_operator(Some(&mut seat), &mut held, &mut events);
+    assert_eq!(events.len(), 1);
+    assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+    assert!(
+        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+            .is_err()
+    );
+}
+
+#[test]
+fn invalid_gestures_end_review_and_cannot_leave_a_release_for_the_application() {
+    let (_f, mut seat, lock, c) = fixture();
+    let mut owner = console(&mut seat);
+    let mut display = TrialDisplay::new();
+    let who = Signer::new(42);
+    let mut held = Default::default();
+    let mut ordinary = vec![key(true), key(false)];
+    let original = ordinary.clone();
+    preempt_operator(Some(&mut seat), &mut held, &mut ordinary);
+    assert_eq!(ordinary, original);
+    for case in [
+        "before display",
+        "queued",
+        "old",
+        "future",
+        "other device",
+        "other seat",
+        "repeat",
+        "short",
+        "pause",
+        "ordinary",
+        "extra reply",
+    ] {
+        who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+        let queued = key(true);
+        if case != "before display" {
+            let token = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+            owner.write_all(&[&b"E"[..], &token].concat()).unwrap();
+            assert!(
+                seat.poll_owner(display.receipt(), None, &lock, &c)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(3));
+        let mut down = key(true);
+        match case {
+            "queued" => down = queued,
+            "old" => down.time_msec = u64::from((down.time_msec as u32).wrapping_sub(1000)),
+            "future" => down.time_msec = u64::from((down.time_msec as u32).wrapping_add(1000)),
+            "other device" => down.device = DeviceId::from_raw(257),
+            "other seat" => down.seat = SeatId::from_raw(2),
+            _ => (),
+        }
+        let mut events = vec![down.clone()];
+        match case {
+            "repeat" => events.push(down.clone()),
+            "pause" => {
+                for pressed in [true, false] {
+                    events.push(InputEventPacket {
+                        kind: InputEventKind::Key {
+                            keycode: 119,
+                            pressed,
+                        },
+                        ..key(pressed)
+                    });
+                }
+            }
+            "ordinary" => events.push(InputEventPacket {
+                kind: InputEventKind::PointerMotion,
+                ..key(false)
+            }),
+            _ => (),
+        }
+        preempt_operator(Some(&mut seat), &mut held, &mut events);
+        if case == "ordinary" {
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].kind, InputEventKind::PointerMotion);
+        } else {
+            assert!(events.is_empty());
+        }
+        assert_eq!(
+            seat.needs_notice(),
+            matches!(case, "short" | "extra reply"),
+            "{case}"
+        );
+        if case == "extra reply" {
+            owner.write_all(b"!").unwrap();
+            assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
+        }
+        let mut up = vec![InputEventPacket {
+            device: down.device,
+            seat: down.seat,
+            ..key(false)
+        }];
+        preempt_operator(Some(&mut seat), &mut held, &mut up);
+        assert!(up.is_empty() && held.is_empty(), "{case}");
+        assert!(!seat.needs_notice(), "{case}");
+        assert!(seat.begin(who.request(), who.peer(), &lock, &c).is_err());
+    }
+}
+
+#[test]
+fn gesture_alone_cannot_enroll_or_cross_a_lost_display() {
+    let (_f, mut seat, lock, c) = fixture();
+    let mut owner = console(&mut seat);
+    let mut display = TrialDisplay::new();
+    let who = Signer::new(42);
+    who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+    let token = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+    confirm(&mut seat);
+    assert!(
+        seat.poll_owner(display.receipt(), None, &lock, &c)
+            .unwrap()
+            .is_none()
+    );
+    assert!(seat.reviewing_locally());
+    display.clear();
+    owner.write_all(&[&b"E"[..], &token].concat()).unwrap();
+    seat.observe(&lock, c.generation);
+    assert!(!seat.needs_notice());
+    assert!(seat.begin(who.request(), who.peer(), &lock, &c).is_err());
+}

@@ -2,6 +2,8 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
+#[path = "operator_review.rs"]
+mod review;
 
 pub(super) fn console(seat: &mut AuthenticatedSeat) -> UnixStream {
     let (session, owner) = UnixStream::pair().unwrap();
@@ -9,6 +11,7 @@ pub(super) fn console(seat: &mut AuthenticatedSeat) -> UnixStream {
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
     seat.bind_owner(session).unwrap();
+    review::pin(seat);
     assert!(seat.bind_owner(owner.try_clone().unwrap()).is_err());
     owner
 }
@@ -134,11 +137,13 @@ fn presenter_exit_ends_review_and_grant() {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         seat.bind_owner(session).unwrap();
+        review::pin(&mut seat);
         let who = Signer::new(42);
         let mut display = TrialDisplay::new();
         who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
         let enroll = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
         owner.write_all(&[&b"E"[..], &enroll].concat()).unwrap();
+        review::confirm(&mut seat);
         let mut exit = || {
             barrier.write_all(b"X").unwrap();
             assert!(presenter.wait().unwrap().success());
@@ -189,6 +194,13 @@ fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
             .is_none()
     );
     owner.write_all(&enroll).unwrap();
+    // A complete positive reply is held until fresh local confirmation.
+    assert!(
+        seat.poll_owner(display.receipt(), None, &lock, &c)
+            .unwrap()
+            .is_none()
+    );
+    review::confirm(&mut seat);
     assert!(matches!(
         seat.poll_owner(display.receipt(), None, &lock, &c),
         Ok(Some(OwnerEvent::Enrolled))
@@ -236,6 +248,7 @@ fn stop_withdraws_standing_consent_and_a_fresh_approval_cannot_confirm_visibilit
     who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
     let enroll = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
     owner.write_all(&[&b"E"[..], &enroll].concat()).unwrap();
+    review::confirm(&mut seat);
     assert!(matches!(
         seat.poll_owner(display.receipt(), None, &lock, &c),
         Ok(Some(OwnerEvent::Enrolled))
@@ -251,6 +264,12 @@ fn stop_withdraws_standing_consent_and_a_fresh_approval_cannot_confirm_visibilit
             assert!(result.is_err());
         } else {
             assert!(result.unwrap().is_none());
+            review::confirm(&mut seat);
+            assert!(
+                seat.poll_owner(display.receipt(), None, &lock, &c)
+                    .unwrap()
+                    .is_none()
+            );
             let current = request(&mut seat, &mut display, &owner, &lock, &c, "active");
             assert_ne!(current, receipt);
             owner.write_all(&[&b"V"[..], &receipt].concat()).unwrap();

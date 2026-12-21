@@ -345,7 +345,7 @@ fn consumer(
         max_queue_dwell_msec: 0,
         event_timings: VecDeque::new(),
         saturation: Arc::new(Mutex::new(NativeInputAcquisitionSaturation::default())),
-        inventory: Arc::new(Mutex::new(Vec::new())),
+        inventory: Default::default(),
         max_read_per_poll,
         worker: None,
     };

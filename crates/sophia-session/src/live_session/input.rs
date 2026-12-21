@@ -380,7 +380,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
     let mut events = poller.poll_ready()?;
     preempt_operator(
         context.control.operator.as_mut(),
-        &mut context.control.operator_stop_keys,
+        &mut context.control.operator_keys,
         &mut events,
     );
     let PhysicalInputRoutingContext {
@@ -499,33 +499,60 @@ fn route_physical_input<P: NonBlockingInputPoller>(
 /// batch. Match releases by device even after the owner has gone away.
 fn preempt_operator(
     mut operator: Option<&mut crate::operator::AuthenticatedSeat>,
-    held: &mut std::collections::BTreeSet<sophia_protocol::DeviceId>,
+    held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
     events: &mut Vec<sophia_protocol::InputEventPacket>,
 ) {
     use sophia_protocol::InputEventKind;
     const KEY_PAUSE: u32 = 119;
+    const KEY_F12: u32 = 88;
     if events.is_empty() || (operator.is_none() && held.is_empty()) {
         return;
     }
+    // Only the selected keyboard's complete review gesture can leave a
+    // pending attempt intact. Pause still wins anywhere in this batch.
+    let mut interrupted = false;
     events.retain(|event| match event.kind {
-        InputEventKind::Key { keycode: KEY_PAUSE, pressed: false } => !held.remove(&event.device),
+        InputEventKind::Key { keycode: KEY_F12, pressed } => {
+            let key = (event.device, KEY_F12);
+            if pressed && operator.as_ref().is_some_and(|seat| seat.reviewing_locally()) {
+                interrupted |= !held.insert(key);
+            } else if !held.contains(&key) {
+                return true;
+            }
+            if !pressed {
+                held.remove(&key);
+            }
+            interrupted |= !operator.as_mut().is_some_and(|seat| {
+                seat.review_key(event.seat, event.device, pressed, event.time_msec)
+            });
+            false
+        }
+        InputEventKind::Key { keycode: KEY_PAUSE, pressed: false } => {
+            interrupted = true;
+            !held.remove(&(event.device, KEY_PAUSE))
+        }
         InputEventKind::Key { keycode: KEY_PAUSE, pressed: true } => {
-            if held.contains(&event.device) {
+            interrupted = true;
+            if held.contains(&(event.device, KEY_PAUSE)) {
                 return false;
             }
             if operator.as_mut().is_some_and(|owner| owner.stop_current()) {
-                held.insert(event.device);
+                held.insert((event.device, KEY_PAUSE));
                 return false;
             }
             true
         }
         InputEventKind::DeviceRemoved => {
-            held.remove(&event.device);
+            held.remove(&(event.device, KEY_PAUSE));
+            held.remove(&(event.device, KEY_F12));
+            if let Some(seat) = operator.as_mut() {
+                seat.owner_device_removed(event.device);
+            }
             true
         }
         _ => true,
     });
-    if let Some(operator) = operator {
+    if (interrupted || !events.is_empty()) && let Some(operator) = operator {
         operator.interrupt();
     }
 }

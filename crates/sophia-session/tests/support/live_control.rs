@@ -79,7 +79,7 @@ fn owner_run(delegated: bool) {
     let lock = crate::session_lock::SessionLockState::new();
     let mut scripting = LiveControlState {
         notice_installed: false,
-        operator_stop_keys: Default::default(),
+        operator_keys: Default::default(),
         operator_host: None,
         operator: None,
         service: (!delegated).then(|| config.control_transport.bind(root).unwrap()),

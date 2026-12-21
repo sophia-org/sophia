@@ -168,6 +168,7 @@ pub struct AuthenticatedSeat {
     pending: Option<Pending>,
     holder: Option<Holder>,
     checkpoint: Option<std::fs::File>,
+    pub(crate) owner_keyboard_node: Option<std::fs::File>,
     return_receipt: Option<UnixStream>,
 }
 
@@ -207,6 +208,7 @@ impl AuthenticatedSeat {
             pending: None,
             holder: None,
             checkpoint: None,
+            owner_keyboard_node: None,
             return_receipt: None,
         })
     }
@@ -288,7 +290,9 @@ impl AuthenticatedSeat {
     ) -> io::Result<()> {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
-            || self.console.as_ref().is_some_and(|c| !c.available())
+            || self.console.as_ref().is_some_and(|c| {
+                !c.available() || (self.grants.desktop == Desktop::Personal && c.keyboard.is_none())
+            })
             || self.pending.is_some()
             || self.holder.is_some()
             || !peer.live(&self.ingress)

@@ -17,6 +17,51 @@ static NEXT_MINTED_RAW: AtomicU64 = AtomicU64::new(NATIVE_LIBINPUT_FIRST_MINTED_
 /// `linux/input.h`.
 const BUS_VIRTUAL: u32 = 0x06;
 
+#[path = "../../../tests/support/owner_keyboard.rs"]
+mod owner_keyboard_tests;
+
+/// The event node was selected before opening the seat. Never infer owner
+/// trust from a bus code, device name or the absence of a virtual flag.
+pub(super) fn owner_keyboard_name(node: &std::fs::File) -> Option<String> {
+    use rustix::fs::{OFlags, fcntl_getfl, fstatfs};
+    use std::os::fd::AsRawFd;
+    const SYSFS_MAGIC: u64 = 0x62656572; // linux/magic.h
+    if !fcntl_getfl(node).ok()?.contains(OFlags::PATH)
+        || fstatfs(node).ok()?.f_type as u64 != SYSFS_MAGIC
+    {
+        return None;
+    }
+    let resolved = std::fs::read_link(format!("/proc/self/fd/{}", node.as_raw_fd())).ok()?;
+    match_keyboard_node(Path::new("/sys"), node, &resolved)
+}
+
+fn match_keyboard_node(root: &Path, node: &std::fs::File, path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let devices = root.join("devices");
+    let name = path.file_name()?.to_str()?;
+    let number = name.strip_prefix("event")?;
+    if number.is_empty()
+        || !number.bytes().all(|b| b.is_ascii_digit())
+        || !path.starts_with(&devices)
+        || path.starts_with(devices.join("virtual"))
+    {
+        return None;
+    }
+    let class = root.join("class/input").join(name);
+    if class.canonicalize().ok()? != path {
+        return None;
+    }
+    let bus = std::fs::read_to_string(path.join("device/id/bustype")).ok()?;
+    let bus = u16::from_str_radix(bus.trim(), 16).ok()?;
+    let held = node.metadata().ok()?;
+    let current = class.metadata().ok()?;
+    (bus != 0
+        && u32::from(bus) != BUS_VIRTUAL
+        && held.is_dir()
+        && (held.dev(), held.ino()) == (current.dev(), current.ino()))
+        .then(|| name.to_owned())
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct NativeDeviceCapabilities {
     pub keyboard: bool,

@@ -27,7 +27,7 @@ pub struct NativeLibinputEventReader {
     pointer_position: Point,
     next_serial: u64,
     roster: NativeLibinputDeviceRoster,
-    inventory: Arc<Mutex<Vec<NativeLibinputDeviceRecord>>>,
+    inventory: Arc<Mutex<NativeLibinputDeviceRoster>>,
     /// Device announcements observed while opening, served before the first
     /// live read so the seat's inventory reaches the consumer in band and in
     /// order, the same way a later change does.
@@ -108,7 +108,7 @@ impl NativeLibinputEventReader {
             pointer_position: Point { x: 0.0, y: 0.0 },
             next_serial: 1,
             roster: NativeLibinputDeviceRoster::new(),
-            inventory: Arc::new(Mutex::new(Vec::new())),
+            inventory: Arc::new(Mutex::new(NativeLibinputDeviceRoster::new())),
             retained: VecDeque::new(),
         }
     }
@@ -140,7 +140,7 @@ impl NativeLibinputEventReader {
         self.roster.inventory()
     }
 
-    pub(crate) fn inventory_handle(&self) -> Arc<Mutex<Vec<NativeLibinputDeviceRecord>>> {
+    pub(crate) fn inventory_handle(&self) -> Arc<Mutex<NativeLibinputDeviceRoster>> {
         Arc::clone(&self.inventory)
     }
 
@@ -184,7 +184,7 @@ impl NativeLibinputEventReader {
 
     fn publish_inventory(&self) {
         if let Ok(mut inventory) = self.inventory.lock() {
-            *inventory = self.roster.inventory();
+            inventory.clone_from(&self.roster);
         }
     }
 
