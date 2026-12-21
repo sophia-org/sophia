@@ -25,6 +25,7 @@ struct Profile {
     audience: NonZeroU64,
     program: PathBuf,
     sha256: [u8; 32],
+    button_lease_ms: Option<NonZeroU64>,
 }
 
 impl Profile {
@@ -107,6 +108,10 @@ fn launch(
     };
     // Check the registered login before consuming a clean receipt.
     let profile: Profile = protected_object(profile.into(), 65536)?;
+    let button = profile.button_lease_ms;
+    if button.is_some_and(|lease| Duration::from_millis(lease.get()) > MAX_LEASE) {
+        return Err(denied());
+    }
     let command = command(&profile)?;
     let scope = CheckpointScope {
         desktop: Desktop::Personal,
@@ -139,8 +144,9 @@ fn launch(
     if let Some(selection) = selection {
         custodian.select_assistant(selection)?;
     }
+    custodian.assistant_button = button.is_some();
     let (login, owner) = custodian.prepare_login(file, keyboard, registration, signer, deadline)?;
-    login.run_managed(command, owner, manager, peer, deadline)
+    login.run_managed(command, owner, manager, peer, deadline, button)
 }
 
 impl AssistantLogin {
@@ -156,6 +162,7 @@ impl AssistantLogin {
         manager: OwnedFd,
         peer: OwnedFd,
         deadline: Instant,
+        button: Option<NonZeroU64>,
     ) -> io::Result<()> {
         let console = self.console.try_clone()?;
         std::thread::scope(|threads| {
@@ -163,14 +170,22 @@ impl AssistantLogin {
             // Session may still shut down normally and save its checkpoint.
             threads.spawn(|| {
                 let mut fds = [
-                    PollFd::new(&manager, PollFlags::RDHUP),
+                    PollFd::new(
+                        &manager,
+                        if button.is_some() {
+                            PollFlags::IN | PollFlags::RDHUP
+                        } else {
+                            PollFlags::RDHUP
+                        },
+                    ),
                     PollFd::new(&peer, PollFlags::IN),
                 ];
                 while matches!(poll(&mut fds, None), Err(rustix::io::Errno::INTR)) {}
                 let _ = console.shutdown(Shutdown::Both);
+                let _ = net::shutdown(&manager, net::Shutdown::Both);
             });
             threads.spawn(|| {
-                if serve(owner, &manager, &peer, deadline).is_err() {
+                if serve(owner, &manager, &peer, deadline, button).is_err() {
                     let _ = net::shutdown(&manager, net::Shutdown::Both);
                 }
             });
@@ -186,9 +201,25 @@ fn serve(
     manager: &OwnedFd,
     peer: &OwnedFd,
     deadline: Instant,
+    button: Option<NonZeroU64>,
 ) -> io::Result<()> {
     owner.start(deadline)?;
     control::send(manager, b"R")?;
+    if let Some(lease) = button {
+        loop {
+            let kind = owner.signer.button_request(manager)?;
+            let end = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
+            match kind {
+                1 => owner.enroll(SignerInstruction::Enroll, end)?,
+                2 => owner.invoke(lease.get(), Decision::ApproveOnce, end)?,
+                3 => owner.enroll(SignerInstruction::ReapproveCatalog, end)?,
+                control::STANDING_ONLY => {
+                    owner.invoke(lease.get(), Decision::InvokeStandingAssistant, end)?
+                }
+                _ => return Err(denied()),
+            };
+        }
+    }
     for sequence in 1..=u64::MAX {
         control::wait(manager, None, Some(peer))?;
         let mut packet = [0; 25];

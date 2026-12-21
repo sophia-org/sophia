@@ -172,7 +172,7 @@ impl LiveControlState {
     /// the owner. Keep the short service budget until review begins.
     pub(super) fn owner_work_pending(&self) -> bool {
         self.next.is_some() || self.operator.as_ref().is_some_and(|s| {
-            !s.is_disposable() && s.admission_pending() && !s.needs_notice()
+            !s.is_disposable() && ((s.admission_pending() && !s.needs_notice()) || s.button_pending())
         })
     }
 

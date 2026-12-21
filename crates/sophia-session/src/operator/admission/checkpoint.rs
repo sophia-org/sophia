@@ -82,6 +82,7 @@ pub struct CheckpointScope {
 
 /// Held only by the trusted launcher, outside the Session sandbox.
 pub struct CheckpointCustodian {
+    assistant_button: bool,
     scope: CheckpointScope,
     receipt: File,
     policy: File,
@@ -211,6 +212,7 @@ impl CheckpointScope {
         policy.unlock()?;
         Ok((
             CheckpointCustodian {
+                assistant_button: false,
                 scope: self,
                 receipt,
                 policy,

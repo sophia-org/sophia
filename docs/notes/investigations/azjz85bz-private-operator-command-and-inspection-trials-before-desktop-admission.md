@@ -22,7 +22,10 @@ use disposable sessions. Ordinary login issues no grants. Keep the task open.
 The [private login launcher](#private-login-launcher-on-crunch-2026-12-21)
 accepts a manager handoff after PAM. The disposable manager used the
 launcher with a supplied seat and revoked a pending command by disconnecting.
-The installed greeter has no such integration.
+The [Assistant key](#local-assistant-invocation-on-crunch-2026-12-21)
+now lets the owner initiate review or invoke one registered Assistant
+without per-request manager instructions. The installed greeter has no
+such integration.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -128,13 +131,35 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Local Assistant invocation on crunch, 2026-12-21
+
+The [Assistant key](../../sophia-operator-security.md#assistant-key)
+uses the existing local input path and the keyboard selected at startup.
+The protected profile set a ten-second lease. The manager sent no
+instructions after startup. The [disposable seat](../../../crates/sophia-session/tests/support/operator_registered.rs)
+supplied input, presentation and the WM catalog. A short tap produced
+no request. A second keyboard kept normal routing. Enrollment required
+separate confirmation. A fresh key hold then invoked the Assistant
+with standing consent. After interruption, Pause while idle withdrew
+that consent. The next invocation required F12. Restart with a changed
+catalog required separate confirmations for catalog and access.
+Manager loss prevented a pending 9P command from committing.
+
+In `~/.local/state/t331/t364-login.mywTVJIF`, `button-final.log`
+records strict Session library and login launcher Clippy followed by
+a Cargo filter error. The corrected run in `button-tests.log` passed
+both manager modes with the standalone signer and requester. These
+checks used a substitute for the native login command. They establish
+neither physical input and display custody nor a working PAM integration.
+The installed desktop remains unchanged.
+
 ## Private login launcher on crunch, 2026-12-21
 
 The [private manager entry](../../sophia-operator-security.md#private-login-manager-entry)
 connects an authenticated manager to the [registered Assistant](#registered-assistant-startup-on-crunch-2026-12-21).
 It requires a root parent, preopened files and an isolated signer. It
-checks the login before opening the checkpoint. The manager alone sends
-the instruction for each operation. The launcher watches its parent's
+checks the login before opening the checkpoint. In the default mode
+the manager sends each instruction. The launcher watches its parent's
 pidfd and the private socket while the presenter waits for owner input.
 
 The [process test](../../../crates/sophia-session/tests/support/operator_manager.rs)

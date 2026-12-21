@@ -108,6 +108,48 @@ fn key(pressed: bool) -> InputEventPacket {
     }
 }
 
+pub(in crate::live_session::tests::operator_admission) fn check_button_routing(
+    seat: &mut AuthenticatedSeat,
+    enabled: bool,
+) {
+    for device in [DeviceId::from_raw(257), KEYBOARD] {
+        let mut held = Default::default();
+        let mut events = [true, false]
+            .map(|pressed| InputEventPacket {
+                device,
+                kind: InputEventKind::Key {
+                    keycode: 0x247,
+                    pressed,
+                },
+                ..key(pressed)
+            })
+            .to_vec();
+        preempt_operator(Some(seat), &mut held, &mut events);
+        assert_eq!(events.is_empty(), enabled && device == KEYBOARD);
+        assert!(held.is_empty());
+        assert!(!seat.button_pending(), "a tap cannot invoke an Assistant");
+    }
+}
+
+pub(in crate::live_session::tests::operator_admission) fn local_key(
+    seat: &mut AuthenticatedSeat,
+    keycode: u32,
+) {
+    let mut held = Default::default();
+    for pressed in [true, false] {
+        if !pressed && keycode == 0x247 {
+            std::thread::sleep(Duration::from_millis(1050));
+        }
+        let mut event = key(pressed);
+        event.kind = InputEventKind::Key { keycode, pressed };
+        let mut events = vec![event];
+        preempt_operator(Some(seat), &mut held, &mut events);
+        assert!(events.is_empty());
+    }
+    assert!(held.is_empty());
+    assert_eq!(seat.button_pending(), keycode == 0x247);
+}
+
 pub(in crate::live_session::tests::operator_admission) fn confirm(seat: &mut AuthenticatedSeat) {
     let mut held = Default::default();
     for (pressed, delay) in [(true, 5), (false, 1050)] {

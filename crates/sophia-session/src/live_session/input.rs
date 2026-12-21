@@ -383,6 +383,9 @@ fn route_physical_input<P: NonBlockingInputPoller>(
         &mut context.control.operator_keys,
         &mut events,
     );
+    if context.session_lock.is_some() && let Some(operator) = context.control.operator.as_mut() {
+        operator.cancel_button();
+    }
     let PhysicalInputRoutingContext {
         control: _,
         session_lock,
@@ -505,6 +508,7 @@ fn preempt_operator(
     use sophia_protocol::InputEventKind;
     const KEY_PAUSE: u32 = 119;
     const KEY_F12: u32 = 88;
+    const KEY_ASSISTANT: u32 = 0x247;
     if events.is_empty() || (operator.is_none() && held.is_empty()) {
         return;
     }
@@ -512,6 +516,20 @@ fn preempt_operator(
     // pending attempt intact. Pause still wins anywhere in this batch.
     let mut interrupted = false;
     events.retain(|event| match event.kind {
+        InputEventKind::Key { keycode: KEY_ASSISTANT, pressed } => {
+            let key = (event.device, KEY_ASSISTANT);
+            let selected = operator.as_ref().is_some_and(|seat| seat.owns_button(event.seat, event.device));
+            if pressed && selected {
+                interrupted |= !held.is_empty();
+                interrupted |= !held.insert(key);
+            } else if !held.remove(&key) {
+                return true;
+            }
+            interrupted |= !selected || !operator.as_mut().is_some_and(|seat| {
+                seat.assistant_key(pressed, event.time_msec)
+            });
+            false
+        }
         InputEventKind::Key { keycode: KEY_F12, pressed } => {
             let key = (event.device, KEY_F12);
             if pressed && operator.as_ref().is_some_and(|seat| seat.reviewing_locally()) {
@@ -536,7 +554,9 @@ fn preempt_operator(
             if held.contains(&(event.device, KEY_PAUSE)) {
                 return false;
             }
-            if operator.as_mut().is_some_and(|owner| owner.stop_current()) {
+            if operator.as_mut().is_some_and(|owner| {
+                owner.stop_current() || owner.stop_idle_assistant(event.seat, event.device)
+            }) {
                 held.insert((event.device, KEY_PAUSE));
                 return false;
             }
@@ -545,6 +565,7 @@ fn preempt_operator(
         InputEventKind::DeviceRemoved => {
             held.remove(&(event.device, KEY_PAUSE));
             held.remove(&(event.device, KEY_F12));
+            held.remove(&(event.device, KEY_ASSISTANT));
             if let Some(seat) = operator.as_mut() {
                 seat.owner_device_removed(event.device);
             }

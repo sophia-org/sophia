@@ -686,9 +686,11 @@ batch. Pause (Linux key code 119) during an attempt or active grant stops
 that principal and withdraws its standing preference. Stop takes precedence
 over motion in the same batch. Session consumes the key's repeats and
 release from the same device, and forgets the hold on device removal.
-Pause otherwise keeps its usual meaning. During grants, other local
-activity interrupts access and leaves consent intact. Use the named
-stop operation to withdraw consent while idle.
+With the [Assistant key](#assistant-key) enabled, Pause on the selected
+keyboard also withdraws that Assistant's standing consent while idle.
+Pause otherwise keeps its usual meaning. Other local activity interrupts
+access and leaves consent intact. The named stop operation also works
+while idle.
 
 ### Local confirmation
 
@@ -735,8 +737,29 @@ The gesture only enters through native input. No 9P or XTEST operation
 can supply it. Trust the host kernel and its device and sysfs mounts.
 Matching a node cannot establish that the keyboard is exclusively held,
 that it is protected against event injection or who pressed the key.
-The personal desktop launcher has no trusted selector and issues no grants.
+The installed desktop entry has no trusted selector and issues no grants.
 The disposable desktop test exercises the console without local input.
+
+#### Assistant key
+
+The [private login manager](#private-login-manager-entry) can reserve
+Linux `KEY_ASSISTANT` (0x247) for one registered Assistant. This mode
+trusts Session's native input path to report intent. The manager still
+chooses the keyboard, registration, permission limits and lease. Use it
+only where the owner controls that keyboard and it has a dedicated key.
+Other keyboards and profiles without this option retain normal routing.
+
+While unlocked and idle, hold Assistant for one to five seconds and
+release it on the selected keyboard. Session consumes both events and
+accepts each only within 500 ms. A short tap, repeat, lock, removal or
+other local activity cancels the request. No public file can trigger it.
+
+The first request reviews a pending selection. A changed service
+generation requires catalog review. Both require a separate F12 gesture
+after presentation and grant no access. Invoke again to request access.
+Each invocation needs a fresh proof and visible indicator. Ask mode
+also requires a fresh F12 gesture. Standing consent permits the presenter
+to approve this invocation without F12. There is no automatic renewal.
 
 ### Local owner console
 
@@ -886,9 +909,9 @@ or disconnect there is no automatic reconnection.
 The test launcher preauthorizes a fixed fixture. A receipt correlates a
 decision to that request. It cannot authenticate a presenter, establish
 physical presence or supply human consent. The personal presenter is
-library code tested in disposable processes. The login path still needs
-an independent source of trusted intent, protected process custody and
-qualified local input.
+library code tested in disposable processes. The installed login path
+still needs a trusted manager, protected process custody and qualified
+local input.
 
 ## Credential protocol
 
@@ -1333,8 +1356,8 @@ is a child of a trusted manager that already opened the owner's local
 PAM login. Never install it setuid or invoke it from a user script. It
 opens no listener. The manager prepares the protected release and sandbox,
 keeps its protected directories outside the Session mounts, supervises the
-[isolated signer](#isolated-assistant-signer) and supplies independent owner
-intent. It must keep those processes in the same monotonic clock domain.
+[isolated signer](#isolated-assistant-signer) and selects the source of
+owner intent. It must keep those processes in the same monotonic clock domain.
 
 Start the launcher as root with no arguments, a clean environment and
 only a fresh unnamed Unix `SOCK_SEQPACKET` endpoint on standard input.
@@ -1353,7 +1376,7 @@ a new selection. Never follow a failed resume with automatic creation.
 
 The profile is a single JSON object in a root-owned, singly linked 0600
 regular file, opened read-only, at most 65,536 bytes. Require every field
-below and reject unknown fields. The manager chooses all values.
+in the table and reject unknown fields. The manager chooses all values.
 
 | Fields | Contents |
 | --- | --- |
@@ -1364,7 +1387,13 @@ below and reject unknown fields. The manager chooses all values.
 | `agent`, `principal`, `audience` | Nonzero local agent and launch assignments for namespace 2 |
 | `program`, `sha256` | Canonical requester executable and its digest as an array of 32 byte values |
 
-Wait for the one-byte ASCII reply `R`. Send one instruction at a time
+The only optional field is `button_lease_ms`. A value from 1 through
+300,000 enables the [Assistant key](#assistant-key) and fixes the lease
+in milliseconds for each admission. Wait for the one-byte ASCII reply
+`R`, then stay connected and silent. In this mode further manager data
+closes the console, including during review. There are no `Y` or `N` replies.
+
+Without that option, wait for `R`. Send one instruction at a time
 using the 25-byte [operation layout](#launcher-control-of-the-signer)
 and a fresh sequence starting at 1 on this connection. Send 1 for
 enrollment, 2 for one-time admission, 3 for catalog reapproval or 4
@@ -1457,7 +1486,8 @@ digest alone cannot protect a replaceable installation.
 
 The launcher creates a separate unnamed Unix `SOCK_SEQPACKET` pair
 for Session. It queues one [registration](../crates/sophia-session/src/operator/admission/checkpoint/program.rs)
-before startup. Send ASCII `SOPHAP01`, the same record as in the
+before startup. Send ASCII `SOPHAP01` (or `SOPHAP02` for the Assistant
+key), the same record as in the
 first signer packet without its magic, 32 digest bytes and the raw
 absolute Unix path to the end of the packet, at most 4,095 bytes
 without a terminator. Carry the receiving end in the
@@ -1477,7 +1507,13 @@ own domain with Session's configured Bubblewrap. The requester connects to
 checks the peer UID and supervised PID and removes the rendezvous.
 The requester receives neither the signing key nor a control socket.
 
-After startup the parent sends a 25-byte operation packet first
+In Assistant key mode Session sends one byte back on this pair after
+the gesture. It chooses operation 1, 2, 3 or 4 from the current enrollment
+and catalog. The launcher checks the operation against its own policy.
+Session accepts the matching instruction only once, within 500 ms of
+release. This deadline bounds the handoff, not the subsequent review.
+
+For either mode the parent sends a 25-byte operation packet first
 to the signer and then to Session. For a standing invocation only, the
 parent sends admission byte 2 to the signer and byte 4 to Session.
 All other bytes match. Session resolves byte 4 to an admission only

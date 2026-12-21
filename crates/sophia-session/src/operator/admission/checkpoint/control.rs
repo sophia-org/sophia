@@ -8,7 +8,7 @@ use rustix::{
 
 const MAGIC: &[u8; 8] = b"SOPHSI01";
 // Only the Session instruction channel distinguishes the consent required.
-const STANDING_ONLY: u8 = 4;
+pub(super) const STANDING_ONLY: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SignerInstruction {
@@ -194,7 +194,9 @@ impl CheckpointCustodian {
         }
         let mut bytes = MAGIC.to_vec();
         encode_record(&mut bytes, &policy, source, generation)?;
-        let route = registration.map(|r| r.prepare(&bytes[8..])).transpose()?;
+        let route = registration
+            .map(|r| r.prepare(&bytes[8..], self.assistant_button))
+            .transpose()?;
         send(&channel.0, &bytes)?;
         wait(&channel.0, Some(deadline), None)?;
         let (id, key, wire) = links::receive_link(&channel.0, None)?;
@@ -216,6 +218,19 @@ impl CheckpointCustodian {
 }
 
 impl SignerControl {
+    #[cfg(feature = "assistant-login")]
+    pub(super) fn button_request(&self, manager: &OwnedFd) -> io::Result<u8> {
+        let session = &self.session.as_ref().ok_or_else(denied)?.0;
+        wait(session, None, Some(manager))?;
+        let mut request = [0];
+        if sophia_linux_peer::recv_plain(session.as_fd(), &mut request, false)? != 1
+            || !owner::quiet(session)
+        {
+            return Err(denied());
+        }
+        Ok(request[0])
+    }
+
     /// Take startup from the protected presenter, never the requesting agent.
     pub fn start(
         &mut self,

@@ -181,6 +181,7 @@ struct Holder {
 }
 
 pub struct AuthenticatedSeat {
+    button: Option<owner::Button>,
     signers: Vec<AssistantLink>,
     console: Option<owner::Console>,
     started: bool,
@@ -226,6 +227,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         Ok(Self {
+            button: None,
             signers: Vec::new(),
             console: None,
             started: false,
@@ -821,6 +823,7 @@ impl AuthenticatedSeat {
     }
 
     pub fn interrupt(&mut self) {
+        self.cancel_button();
         self.cancel();
         self.holder = None;
         self.grants.interrupt();

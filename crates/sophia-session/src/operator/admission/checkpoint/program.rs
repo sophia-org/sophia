@@ -5,6 +5,7 @@ use rustix::net::{AddressFamily, SendFlags, SocketFlags, SocketType, send, socke
 use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
 const MAGIC: &[u8; 8] = b"SOPHAP01";
+const BUTTON_MAGIC: &[u8; 8] = b"SOPHAP02";
 const PATH_LIMIT: usize = 4095;
 
 pub struct AssistantRegistration {
@@ -43,7 +44,7 @@ impl AssistantRegistration {
         Ok(())
     }
 
-    pub(super) fn prepare(self, record: &[u8]) -> io::Result<(OwnedFd, OwnedFd)> {
+    pub(super) fn prepare(self, record: &[u8], button: bool) -> io::Result<(OwnedFd, OwnedFd)> {
         self.check()?;
         let (owner, session) = socketpair(
             AddressFamily::UNIX,
@@ -52,7 +53,11 @@ impl AssistantRegistration {
             None,
         )?;
         let bytes = [
-            MAGIC.as_slice(),
+            if button {
+                BUTTON_MAGIC.as_slice()
+            } else {
+                MAGIC.as_slice()
+            },
             record,
             &self.sha256,
             self.program.as_os_str().as_bytes(),
@@ -66,6 +71,8 @@ impl AssistantRegistration {
 }
 
 pub(crate) struct AssistantProgram {
+    button: bool,
+    waiting: bool,
     pub registration: AssistantRegistration,
     initial: Policy,
     generation: u64,
@@ -79,9 +86,11 @@ impl SessionHandoff {
         let mut buf = vec![0; ADMIN_CATALOG_MAX_BYTES + 160 + PATH_LIMIT];
         let n = sophia_linux_peer::recv_plain(instructions.as_fd(), &mut buf, false)?;
         let mut bytes = &buf[..n];
-        if read::<8>(&mut bytes)? != *MAGIC {
-            return Err(denied());
-        }
+        let button = match &read::<8>(&mut bytes)? {
+            MAGIC => false,
+            BUTTON_MAGIC => true,
+            _ => return Err(denied()),
+        };
         let (initial, source, generation) = decode_record(&mut bytes)?;
         let Principal::ConfinedAgent(agent) = initial.principal else {
             return Err(denied());
@@ -109,6 +118,8 @@ impl SessionHandoff {
             return Err(denied());
         }
         Ok(AssistantProgram {
+            button,
+            waiting: false,
             registration,
             initial,
             generation,
@@ -119,7 +130,7 @@ impl SessionHandoff {
 }
 
 impl AssistantProgram {
-    pub(crate) fn check_seat(&self, seat: &AuthenticatedSeat) -> io::Result<()> {
+    pub(crate) fn check_seat(&self, seat: &mut AuthenticatedSeat) -> io::Result<()> {
         match seat.record(self.initial.principal) {
             Some(r)
                 if r.policy == self.initial
@@ -130,7 +141,11 @@ impl AssistantProgram {
             }
             None if self.generation == 0 => Ok(()),
             _ => Err(denied()),
+        }?;
+        if self.button {
+            seat.enable_button(self.initial.principal);
         }
+        Ok(())
     }
 
     pub(crate) fn next_instruction(&mut self) -> io::Result<Option<(SignerInstruction, bool)>> {
@@ -141,6 +156,7 @@ impl AssistantProgram {
             _ => return Err(denied()),
         }
         self.sequence = self.sequence.checked_add(1).ok_or_else(denied)?;
+        self.waiting = false;
         let (op, standing_only, left) = SignerInstruction::decode_session(packet, self.sequence)?;
         Ok((!left.is_zero()).then_some((op, standing_only)))
     }
@@ -155,13 +171,50 @@ impl AssistantProgram {
         catalog: &ControlCatalog,
         inspection: Option<NonZeroU64>,
     ) -> io::Result<()> {
+        let principal = self.initial.principal;
+        if self.button && !self.waiting {
+            if lock.holds_input() || !seat.button_pending() {
+                return Ok(());
+            }
+            if self.initial.inspection.is_some() && inspection.is_none() {
+                seat.cancel_button();
+                return Ok(());
+            }
+            let kind = match seat.record(principal) {
+                None if self.generation == 0 => 1,
+                None => return Err(denied()),
+                Some(r)
+                    if r.policy.commands.generation != catalog.generation
+                        || (r.policy.inspection.is_some() && r.policy.inspection != inspection) =>
+                {
+                    3
+                }
+                Some(r) if r.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked => {
+                    control::STANDING_ONLY
+                }
+                Some(_) => 2,
+            };
+            if seat.request_button(kind) {
+                control::send(&self.instructions, &[kind])?;
+                self.waiting = true;
+            }
+            return Ok(());
+        }
         let Some((op, standing_only)) = self.next_instruction()? else {
             return Ok(());
         };
-        let principal = self.initial.principal;
         let source = self.registration.source;
+        let (kind, lease_ms) = op.fields(seat.record(principal).is_some())?;
+        if self.button
+            && !seat.take_button(if standing_only {
+                control::STANDING_ONLY
+            } else {
+                kind
+            })
+        {
+            return Ok(());
+        }
         let previous = seat.record(principal);
-        let (kind, lease_ms) = op.fields(previous.is_some())?;
         // Stop may have withdrawn standing consent since the last owner review.
         // Spend stale intent before the requester starts waiting for a stream.
         if standing_only

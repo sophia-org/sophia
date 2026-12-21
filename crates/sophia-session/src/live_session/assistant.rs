@@ -130,8 +130,8 @@ impl Agent {
         if expected != namespace {
             return Err("assistant namespace mismatch".into());
         }
-        let seat = handoff.open(Desktop::Personal, launches)?;
-        program.check_seat(&seat)?;
+        let mut seat = handoff.open(Desktop::Personal, launches)?;
+        program.check_seat(&mut seat)?;
         let role = ProtectionDomainRole::NamespaceClient;
         let policy = LaunchPolicy {
             principal,

@@ -11,7 +11,7 @@ pub struct AssistantLogin {
 /// Keep this in the creating process, on a different thread from the
 /// Session wait. Dropping it permanently withdraws the console.
 pub struct AssistantOwner {
-    signer: SignerControl,
+    pub(super) signer: SignerControl,
     presenter: OwnerPresenter,
     source: EnrollmentSource,
     approved: Option<(Policy, u64)>,

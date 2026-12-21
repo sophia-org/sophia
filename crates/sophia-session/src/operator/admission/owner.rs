@@ -6,6 +6,9 @@ use sophia_protocol::{DeviceId, SeatId};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 
+mod button;
+pub(super) use button::Button;
+
 pub(super) struct Console {
     pub(super) channel: UnixStream,
     presenter: OwnedFd,

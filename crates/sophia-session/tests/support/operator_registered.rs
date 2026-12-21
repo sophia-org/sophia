@@ -274,6 +274,12 @@ fn registered_session() {
     let mut gestures = 0;
     let mut standing = !resumed;
     let mut confirmed = false;
+    let button = std::env::var("TEST_BUTTON").as_deref() == Ok("1");
+    owner::review::check_button_routing(&mut seat, button);
+    let mut enrolled = false;
+    if button {
+        owner::review::local_key(&mut seat, 0x247);
+    }
     loop {
         assert!(Instant::now() < deadline);
         seat.observe(&lock, catalog.generation);
@@ -284,6 +290,10 @@ fn registered_session() {
         };
         let prompt = shown.is_some();
         agent.turn(&mut seat, &lock, &catalog, shown, None).unwrap();
+        if button && !enrolled && gestures == 1 && !seat.admission_pending() {
+            enrolled = true;
+            owner::review::local_key(&mut seat, 0x247);
+        }
         if !seat.reviewing_locally() {
             confirmed = false;
         }
@@ -296,10 +306,16 @@ fn registered_session() {
             assert_eq!(ticket.command.name, "focus next");
             if standing {
                 assert_eq!(gestures, 1);
-                assert!(seat.stop_current());
+                if button {
+                    seat.interrupt();
+                    owner::review::local_key(&mut seat, 119);
+                    owner::review::local_key(&mut seat, 0x247);
+                } else {
+                    assert!(seat.stop_current());
+                    io::stderr().write_all(b"!").unwrap();
+                }
                 assert!(!ticket.claim());
                 standing = false;
-                io::stderr().write_all(b"!").unwrap();
                 continue;
             }
             assert_eq!(gestures, 2);

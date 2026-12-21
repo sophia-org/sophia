@@ -10,13 +10,26 @@ fn managed_executables() {
 }
 
 #[test]
+#[ignore = "requires the standalone Assistant signer and requester"]
+fn button_executables() {
+    run_launcher("manager::button_manager");
+}
+
+#[test]
 #[ignore = "child of the disposable manager"]
 fn login_parent() {
     let name = module_path!().split_once("::").unwrap().1;
     let parent = name.strip_suffix("::manager").unwrap();
     let seat = checkpoint_command_with_mounts(
         &format!("{parent}::registered_session"),
-        &["--setenv", "TEST_MANAGER_LOSS", "1"],
+        &[
+            "--setenv",
+            "TEST_MANAGER_LOSS",
+            "1",
+            "--setenv",
+            "TEST_BUTTON",
+            &std::env::var("TEST_BUTTON").unwrap(),
+        ],
     );
     AssistantLogin::with_test_seat(io::stdin().as_fd().try_clone_to_owned().unwrap(), seat)
         .unwrap();
@@ -31,16 +44,29 @@ fn expect(fd: &OwnedFd, status: u8) {
 #[test]
 #[ignore = "private manager in a disposable root"]
 fn login_manager() {
+    run_manager(false);
+}
+
+#[test]
+#[ignore = "private manager in a disposable root"]
+fn button_manager() {
+    run_manager(true);
+}
+
+fn run_manager(button: bool) {
     let (policies, receipts) = presenter::roots();
     let public = isolated::provision();
     let mut hash = Sha256::new();
     io::copy(&mut File::open(PROGRAM).unwrap(), &mut hash).unwrap();
     let digest: [u8; 32] = hash.finalize().into();
-    let profile = serde_json::json!({
+    let mut profile = serde_json::json!({
         "version":1, "uid":1, "gid":1, "user":"trial",
         "owner":1, "authority":1, "session":"/test", "args":[], "environment":[],
         "agent":77, "principal":77, "audience":2, "program":PROGRAM, "sha256":digest
     });
+    if button {
+        profile["button_lease_ms"] = serde_json::json!(10_000);
+    }
     let profile = selection::stored(&serde_json::to_vec(&profile).unwrap());
     std::fs::rename("selection", "profile").unwrap();
     let mut chosen = selection::selection(public);
@@ -62,7 +88,10 @@ fn login_manager() {
                 "--nocapture",
             ])
             .stdin(child);
-        parent.stderr(OwnedFd::from(signal));
+        parent.env("TEST_BUTTON", if button { "1" } else { "0" });
+        if !button || mode == 2 {
+            parent.stderr(OwnedFd::from(signal));
+        }
         let mut launcher = parent.spawn().unwrap();
         drop(parent);
         let mut header = *b"SOPHLM01_";
@@ -104,16 +133,18 @@ fn login_manager() {
             expect(&manager, status);
         };
         let mut stopped = bounded(stopped);
-        if mode == 1 {
-            issue(1, 0, b'Y');
-            issue(4, 10_000, b'Y');
-            assert_eq!(read::<1>(&mut stopped), *b"!");
-            issue(4, 10_000, b'N');
-        } else {
-            issue(2, 10_000, b'N');
-            issue(3, 0, b'Y');
+        if !button {
+            if mode == 1 {
+                issue(1, 0, b'Y');
+                issue(4, 10_000, b'Y');
+                assert_eq!(read::<1>(&mut stopped), *b"!");
+                issue(4, 10_000, b'N');
+            } else {
+                issue(2, 10_000, b'N');
+                issue(3, 0, b'Y');
+            }
+            issue(2, 10_000, b'Y');
         }
-        issue(2, 10_000, b'Y');
         if mode == 2 {
             assert_eq!(read::<1>(&mut stopped), *b"!");
             drop(manager);

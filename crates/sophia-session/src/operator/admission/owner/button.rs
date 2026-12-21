@@ -1,0 +1,109 @@
+//! Only a registered personal Assistant may reserve KEY_ASSISTANT. A
+//! release requests review or invocation. It never confirms that review.
+use super::*;
+
+pub(in crate::operator::admission) struct Button {
+    principal: Principal,
+    state: State,
+}
+
+enum State {
+    Idle,
+    Down(Gesture, Instant),
+    Ready(Instant),
+    Waiting(Instant, u8),
+}
+
+impl AuthenticatedSeat {
+    pub(in crate::operator::admission) fn enable_button(&mut self, principal: Principal) {
+        self.button = Some(Button {
+            principal,
+            state: State::Idle,
+        });
+    }
+
+    pub(crate) fn owns_button(&self, seat: SeatId, device: DeviceId) -> bool {
+        self.button.is_some()
+            && self.console.as_ref().and_then(|c| c.keyboard) == Some((seat, device))
+    }
+
+    pub(crate) fn assistant_key(&mut self, pressed: bool, time_msec: u64) -> bool {
+        let Some(button) = self.button.as_mut() else {
+            return false;
+        };
+        let Ok(at) = u32::try_from(time_msec) else {
+            return false;
+        };
+        let now = monotonic_ms();
+        let age = now.wrapping_sub(at);
+        if self.pending.is_some() || self.holder.is_some() || age > 500 {
+            return false;
+        }
+        // Retained deadlines must not wrap with libinput's millisecond clock.
+        let fresh_until = Instant::now() + Duration::from_millis(u64::from(500 - age));
+        button.state = match &mut button.state {
+            State::Idle if pressed => {
+                State::Down(Gesture::Pressed(at), fresh_until + Duration::from_secs(5))
+            }
+            State::Down(gesture, end) if !pressed && Instant::now() < *end => {
+                if !gesture.advance(false, at, now) {
+                    return false;
+                }
+                State::Ready(fresh_until)
+            }
+            _ => return false,
+        };
+        true
+    }
+
+    pub(crate) fn stop_idle_assistant(&mut self, seat: SeatId, device: DeviceId) -> bool {
+        if !self.owns_button(seat, device) {
+            return false;
+        }
+        let Some(principal) = self.button.as_ref().map(|b| b.principal) else {
+            return false;
+        };
+        if self
+            .record(principal)
+            .is_none_or(|r| r.policy.consent != AssistantConsent::AlwaysAllowWhileUnlocked)
+        {
+            return false;
+        }
+        self.stop(principal);
+        true
+    }
+
+    pub(crate) fn cancel_button(&mut self) {
+        if let Some(button) = self.button.as_mut() {
+            button.state = State::Idle;
+        }
+    }
+
+    pub(crate) fn button_pending(&self) -> bool {
+        matches!(self.button.as_ref().map(|b| &b.state),
+            Some(State::Ready(end) | State::Waiting(end, _)) if Instant::now() < *end)
+    }
+
+    pub(in crate::operator::admission) fn request_button(&mut self, kind: u8) -> bool {
+        let Some(button) = self.button.as_mut() else {
+            return false;
+        };
+        let State::Ready(end) = button.state else {
+            return false;
+        };
+        if Instant::now() >= end {
+            button.state = State::Idle;
+            return false;
+        }
+        button.state = State::Waiting(end, kind);
+        true
+    }
+
+    pub(in crate::operator::admission) fn take_button(&mut self, kind: u8) -> bool {
+        let Some(button) = self.button.as_mut() else {
+            return false;
+        };
+        matches!(std::mem::replace(&mut button.state, State::Idle),
+            State::Waiting(end, expected) if kind == expected && Instant::now() < end)
+    }
+}
