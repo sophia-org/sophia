@@ -10,7 +10,8 @@ use sophia_protocol::admin_files::{
 };
 use std::{
     fs::File,
-    io::{Read, Seek},
+    io::{IoSlice, Read, Seek, Write},
+    os::fd::AsFd,
     os::unix::fs::{FileExt, MetadataExt},
 };
 
@@ -119,6 +120,63 @@ impl CheckpointCustodian {
         ))
     }
 
+    /// Launch one trusted Session in a prepared sandbox. Neither protected
+    /// directory may be visible there. Stdin is reserved for the handoff.
+    pub fn run_session(
+        self,
+        policy: File,
+        console: &UnixStream,
+        mut command: std::process::Command,
+    ) -> io::Result<()> {
+        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+        let source = policy.metadata()?;
+        let check = self.policy.metadata()?;
+        if (source.dev(), source.ino()) != (check.dev(), check.ino()) {
+            return Err(denied());
+        }
+        let (mut parent, child) = UnixStream::pair()?;
+        let mut header = [0; 33];
+        if let Some(expected) = self.expected {
+            header[0] = 1;
+            header[1..].copy_from_slice(&expected);
+        }
+        let fds = [policy.as_fd(), console.as_fd()];
+        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut control = SendAncillaryBuffer::new(&mut storage);
+        if !control.push(SendAncillaryMessage::ScmRights(&fds))
+            || sendmsg(
+                &parent,
+                &[IoSlice::new(&header)],
+                &mut control,
+                SendFlags::NOSIGNAL,
+            )? != header.len()
+        {
+            return Err(denied());
+        }
+        drop(policy);
+        parent.shutdown(std::net::Shutdown::Write)?;
+        command.stdin(OwnedFd::from(child));
+        sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut command);
+        let mut session = command.spawn()?;
+        drop(command);
+        // A digest sent before failed cleanup or a crash is not a receipt.
+        if !session.wait()?.success() {
+            return Err(denied());
+        }
+        parent.set_nonblocking(true)?;
+        let mut digest = [0; 32];
+        parent.read_exact(&mut digest)?;
+        // The digest must already be queued. A sandbox supervisor can
+        // report exit just before its last stdin reference is released.
+        // Allow only EOF during that short interval, never another byte.
+        parent.set_nonblocking(false)?;
+        parent.set_read_timeout(Some(Duration::from_millis(500)))?;
+        if parent.read(&mut [0])? != 0 {
+            return Err(denied());
+        }
+        self.commit(digest)
+    }
+
     pub fn expected(&self) -> Option<[u8; 32]> {
         self.expected
     }
@@ -138,7 +196,65 @@ impl CheckpointCustodian {
     }
 }
 
+/// Startup only, on the dedicated channel from CheckpointCustodian.
+/// Never accept a handoff over an application or operator connection.
+pub struct SessionHandoff {
+    policy: File,
+    expected: Option<[u8; 32]>,
+    channel: UnixStream,
+    pub(crate) console: UnixStream,
+}
+
+impl SessionHandoff {
+    pub fn receive(mut channel: UnixStream) -> io::Result<Self> {
+        rustix::io::fcntl_setfd(&channel, rustix::io::FdFlags::CLOEXEC)?;
+        channel.set_nonblocking(true)?;
+        let mut header = [0; 33];
+        let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut header)?;
+        if rights.bytes != header.len() || rights.count != 2 || channel.read(&mut [0])? != 0 {
+            return Err(denied());
+        }
+        let expected = match header[0] {
+            0 if header[1..] == [0; 32] => None,
+            1 => Some(header[1..].try_into().map_err(|_| denied())?),
+            _ => return Err(denied()),
+        };
+        Ok(Self {
+            policy: File::from(rights.descriptors[0].take().ok_or_else(denied)?),
+            console: UnixStream::from(rights.descriptors[1].take().ok_or_else(denied)?),
+            expected,
+            channel,
+        })
+    }
+
+    pub fn resumed(&self) -> bool {
+        self.expected.is_some()
+    }
+
+    pub fn open(
+        self,
+        desktop: Desktop,
+        launches: &LaunchCoordinator,
+    ) -> io::Result<AuthenticatedSeat> {
+        let mut seat =
+            AuthenticatedSeat::open_checkpoint(desktop, launches, self.policy, self.expected)?;
+        seat.bind_owner(self.console)?;
+        seat.return_receipt = Some(self.channel);
+        Ok(seat)
+    }
+}
+
 impl AuthenticatedSeat {
+    pub(crate) fn finish_session(mut self) -> io::Result<()> {
+        if let Some(mut channel) = self.return_receipt.take() {
+            channel.write_all(&self.close_checkpoint()?)
+        } else if self.checkpoint.is_some() {
+            Err(denied())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Startup only. The trusted launcher keeps the directory and the
     /// last successful receipt outside this user's control. Never infer
     /// the expected digest from the file being checked. None means a new,

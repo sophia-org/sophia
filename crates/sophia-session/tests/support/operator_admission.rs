@@ -67,6 +67,12 @@ impl Signer {
         self.relay_on([3; 32])
     }
 
+    pub(super) fn after_restart(seed: u8, previous_connections: u64) -> Self {
+        let signer = Self::new(seed);
+        signer.connection.set(previous_connections);
+        signer
+    }
+
     fn relay_on(&self, host: [u8; 32]) -> Peer {
         let serial = self.connection.get() + 1;
         self.connection.set(serial);
@@ -571,7 +577,45 @@ fn protected_checkpoint_across_session_replacement() {
     );
 }
 
-fn checkpoint_process(test: &str, input: std::process::Stdio) -> Vec<u8> {
+#[test]
+fn handoff_requires_exact_header_descriptors_and_end_of_request() {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    use std::{io::IoSlice, os::fd::AsFd, os::unix::net::UnixStream};
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let (console, _owner) = UnixStream::pair().unwrap();
+    let fds = [file.as_fd(), console.as_fd()];
+    for (tag, len, count, end, digest) in [
+        (0, 32, 2, true, 0),
+        (0, 34, 2, true, 0),
+        (0, 33, 1, true, 0),
+        (0, 33, 2, false, 0),
+        (0, 33, 2, true, 1),
+        (2, 33, 2, true, 0),
+    ] {
+        let (parent, child) = UnixStream::pair().unwrap();
+        let mut header = [digest; 34];
+        header[0] = tag;
+        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+        let mut control = SendAncillaryBuffer::new(&mut storage);
+        assert!(control.push(SendAncillaryMessage::ScmRights(&fds[..count])));
+        assert_eq!(
+            sendmsg(
+                &parent,
+                &[IoSlice::new(&header[..len])],
+                &mut control,
+                SendFlags::NOSIGNAL
+            )
+            .unwrap(),
+            len
+        );
+        if end {
+            parent.shutdown(std::net::Shutdown::Write).unwrap();
+        }
+        assert!(SessionHandoff::receive(child).is_err());
+    }
+}
+
+fn checkpoint_command(test: &str) -> std::process::Command {
     // Only namespace root writes the disposable file. No host privileges,
     // desktop devices, network or writable host path enter the child.
     let mut sandbox = std::process::Command::new("/usr/bin/timeout");
@@ -581,7 +625,7 @@ fn checkpoint_process(test: &str, input: std::process::Stdio) -> Vec<u8> {
         // for the writer or signers. Only the outer user namespace needs SETFCAP.
         sandbox.args(["--cap-add", "CAP_SETFCAP"]);
     }
-    let result = sandbox
+    sandbox
         .args([
             "--die-with-parent",
             "--unshare-all",
@@ -603,21 +647,22 @@ fn checkpoint_process(test: &str, input: std::process::Stdio) -> Vec<u8> {
             "/tmp",
         ])
         .arg(std::env::current_exe().unwrap())
-        .args(["--ignored", test, "--nocapture"])
-        .stdin(input)
-        .output()
-        .unwrap();
+        .args(["--ignored", test, "--nocapture"]);
+    sandbox
+}
+
+fn checkpoint_process(test: &str, input: std::process::Stdio) {
+    let result = checkpoint_command(test).stdin(input).output().unwrap();
     assert!(
         result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
         "{result:?}"
     );
-    result.stderr
 }
 
 #[test]
-#[ignore = "called by the private launcher with only a policy descriptor"]
+#[ignore = "called by the private launcher with a policy handoff"]
 fn checkpoint_writer() {
-    use std::{io::Write, os::fd::AsFd};
+    use std::{os::fd::AsFd, os::unix::net::UnixStream};
     assert_eq!(rustix::process::geteuid().as_raw(), 0);
     assert_eq!(
         std::env::current_dir().unwrap(),
@@ -626,17 +671,28 @@ fn checkpoint_writer() {
     rustix::io::fcntl_setfd(io::stdin(), rustix::io::FdFlags::CLOEXEC).unwrap();
     assert!(!std::path::Path::new("/tmp/receipts").exists());
     assert!(!std::path::Path::new("/tmp/policies").exists());
-    let policy = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
-    let (f, _, lock, c) = fixture();
-    let mut seat =
-        AuthenticatedSeat::open_checkpoint(Desktop::Personal, &f.coordinator, policy, None)
-            .unwrap();
-    for who in [Signer::new(1), Signer::new(2)] {
-        who.enroll(&mut seat, who.policy(c.clone()), &lock, &c);
-    }
-    // The harness dedicates this private pipe to the clean handoff.
-    io::stderr()
-        .write_all(&seat.close_checkpoint().unwrap())
+    let channel = UnixStream::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
+    let f = Fixture::new();
+    let handoff = SessionHandoff::receive(channel).unwrap();
+    assert!(!handoff.resumed());
+    let seat = handoff.open(Desktop::Personal, &f.coordinator).unwrap();
+    seat.finish_session().unwrap();
+}
+
+#[test]
+#[ignore = "private launcher refuses a valid digest followed by failure"]
+fn checkpoint_bad_exit() {
+    checkpoint_writer();
+    std::process::exit(3);
+}
+
+#[test]
+#[ignore = "private launcher refuses a valid digest followed by more data"]
+fn checkpoint_extra_byte() {
+    use std::{io::Write, os::fd::AsFd};
+    checkpoint_writer();
+    std::fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap())
+        .write_all(b"!")
         .unwrap();
 }
 
@@ -652,7 +708,7 @@ fn checkpoint_child() {
         std::env::current_dir().unwrap(),
         std::path::Path::new("/tmp")
     );
-    let directory = |name| {
+    let directory = |name: &str| {
         DirBuilder::new().mode(0o700).create(name).unwrap();
         File::open(name).unwrap()
     };
@@ -666,9 +722,35 @@ fn checkpoint_child() {
     assert!(owner.expected().is_none());
     assert!(CheckpointCustodian::create(&policies, &receipts).is_err());
     assert!(resume().is_err());
-    let old = checkpoint_process("operator_admission::checkpoint_writer", file.into())
-        .try_into()
-        .unwrap();
+    let (console, _presenter) = std::os::unix::net::UnixStream::pair().unwrap();
+    for test in ["checkpoint_bad_exit", "checkpoint_extra_byte"] {
+        let p = directory(&format!("policies-{test}"));
+        let r = directory(&format!("receipts-{test}"));
+        let (custodian, policy) = CheckpointCustodian::create(&p, &r).unwrap();
+        let cmd = checkpoint_command(&format!("operator_admission::{test}"));
+        assert!(custodian.run_session(policy, &console, cmd).is_err());
+        assert!(
+            std::fs::read(format!("policies-{test}/policy"))
+                .unwrap()
+                .starts_with(b"SOPHOP02")
+        );
+        assert!(CheckpointCustodian::resume(&p, &r).is_err());
+    }
+    let cmd = checkpoint_command("operator_admission::checkpoint_writer");
+    owner.run_session(file, &console, cmd).unwrap();
+    let (owner, file) = resume().unwrap();
+    let (f, _, lock, c) = fixture();
+    let mut seat = AuthenticatedSeat::open_checkpoint(
+        Desktop::Personal,
+        &f.coordinator,
+        file,
+        owner.expected(),
+    )
+    .unwrap();
+    for who in [Signer::new(1), Signer::new(2)] {
+        who.enroll(&mut seat, who.policy(c.clone()), &lock, &c);
+    }
+    let old = seat.close_checkpoint().unwrap();
     owner.commit(old).unwrap();
     let held = File::open("receipts/receipt").unwrap();
     held.try_lock().unwrap();
@@ -682,7 +764,6 @@ fn checkpoint_child() {
     assert!(resume().is_err());
     std::fs::write(receipt_path, old).unwrap();
     let open = || File::options().read(true).write(true).open(path).unwrap();
-    let (f, _, lock, c) = fixture();
     let a = Signer::new(1);
     let b = Signer::new(2);
     let stale = std::fs::read(path).unwrap();

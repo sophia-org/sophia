@@ -17,13 +17,14 @@ import time
 TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
 
 
-def review(console, actions):
+def review(console, actions, previous=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     with console.makefile("rb") as frames:
         policy = None
-        receipts = set()
-        for stage, decision in (("enroll", b"E"), ("admit", b"A"), ("active", b"V")):
+        receipts = set() if previous is None else previous[1].copy()
+        stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
+        for stage, decision in stages if previous is None else stages[1:]:
             frame = json.loads(frames.readline(4096))
             if not isinstance(frame, dict):
                 raise ValueError("invalid review")
@@ -38,11 +39,13 @@ def review(console, actions):
             receipts.add(bytes(receipt))
             if policy is None:
                 policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
+                if previous is not None and policy != dict(previous[0], session=frame["session"]):
+                    raise ValueError("restored policy changed")
             expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
                             commands=commands, epoch=0, credential=1,
                             principal={"agent": 42}, source={"ssh_host_sha256": [3] * 32},
                             desktop="Disposable", profile="Isolated", consent="AskEveryTime",
-                            attempt=1 if stage == "enroll" else 2,
+                            attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
             # Match JSON types as well as values. Python equates true and 1.
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
@@ -63,6 +66,7 @@ def review(console, actions):
         if frames.readline(16) != b"stopped\n":
             raise ValueError("no stop confirmation")
         print("CONTROL STOPPED", flush=True)
+        return policy, receipts
 
 
 def build_session():
@@ -121,7 +125,7 @@ session {{ application-catalog "probe"; }}
         "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--symlink", "usr/bin", "/bin", "--dev", "/dev", "--proc", "/proc",
-        "--tmpfs", "/tmp", "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
+        "--tmpfs", "/tmp", "--tmpfs", "/custody", "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
         "--ro-bind", probe, "/probe", "--ro-bind", host, "/build/trial",
         "--ro-bind", args.wm, "/build/wm", "--ro-bind", workload, "/windows",
         "--ro-bind", build / "sophia", "/build/sophia",
@@ -130,16 +134,14 @@ session {{ application-catalog "probe"; }}
         "--chdir", "/tmp", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
         "--setenv", "LANG", "C.UTF-8", "--setenv", "USER", "trial",
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
+        "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "/bin/bash", "-ec", """
 umask 077
-mkdir /tmp/{runtime,config,home,cache,state}
 export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
 export XDG_STATE_HOME=/tmp/state XDG_CACHE_HOME=/tmp/cache
 install -m 755 /build/pam /helper/pam
 printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/sophia-lock
-/build/trial --ignored --exact live_session::tests::operator_desktop::delegated_desktop --nocapture
-test -f /tmp/workload-done
-cat /tmp/witness
+exec /build/trial --ignored --exact live_session::tests::operator_desktop::desktop_launcher --nocapture
 """,
     ]
     if args.command_peer:
@@ -154,7 +156,9 @@ cat /tmp/witness
             child.close()
             owner.settimeout(12)
             try:
-                review(owner, args.action)
+                first = review(owner, args.action)
+                if args.restart:
+                    review(owner, args.action, first)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -164,8 +168,10 @@ cat /tmp/witness
         output.seek(0)
         log = output.read().decode()
     focus = re.findall(r"^operator_window (.)$", log, re.MULTILINE)
-    expected = ["AB"[i % 2] for i in range(2 + len(args.action))]
+    rounds = 2 if args.restart else 1
+    expected = ["AB"[i % 2] for i in range(2 + len(args.action))] * rounds
     required = [
+        "operator_trial checkpoint=committed",
         "operator_trial stop=pass",
         "status=bounded_complete display=:95 ",
         "status=clean protocol_errors=0 pending_wm=0 pending_actions=0 pending_input=0 wm_degraded=false",
@@ -173,7 +179,7 @@ cat /tmp/witness
     ]
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
-    if process.returncode or focus != expected or any(check not in log for check in required):
+    if process.returncode or focus != expected or any(log.count(check) != rounds for check in required):
         print(log, file=sys.stderr)
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
@@ -195,6 +201,8 @@ if __name__ == "__main__":
     parser.add_argument("--command-peer", type=executable,
                         help="SDK admin conformance peer for a single focus action")
     parser.add_argument("--layout", required=True)
+    parser.add_argument("--restart", action="store_true",
+                        help="start a second Session and reapprove the restored policy")
     parser.add_argument("action", nargs="+", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
     if options.command_peer and len(options.action) != 1:

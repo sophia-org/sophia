@@ -10,6 +10,7 @@ use sophia_protocol::{ControlCatalog, ControlOutcome, ControlOwner, inspection::
 use sophia_runtime::{AdminClient, OperatorProfile};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
@@ -33,6 +34,8 @@ enum Phase {
 }
 
 struct Trial {
+    handoff: Option<SessionHandoff>,
+    resumed: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     signer: Signer,
@@ -80,9 +83,11 @@ impl OperatorHost for Trial {
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         self.wake = Some(wake);
-        let mut seat = AuthenticatedSeat::new(Desktop::Disposable, launches)?;
-        seat.bind_owner(self.console.try_clone()?)?;
-        Ok(seat)
+        Ok(self
+            .handoff
+            .take()
+            .unwrap()
+            .open(Desktop::Disposable, launches)?)
     }
 
     fn service(
@@ -138,11 +143,16 @@ impl OperatorHost for Trial {
                 self.scope.len(),
                 "unavailable or ineligible action in requested scope"
             );
-            let mut policy = self.signer.policy(permitted);
-            policy.profile = OperatorProfile::Isolated;
-            policy.consent = AssistantConsent::AskEveryTime;
-            policy.inspection = std::num::NonZeroU64::new(source.generation());
-            seat.begin(Request::Enroll(policy), self.signer.peer(), lock, catalog)
+            let request = if self.resumed {
+                self.signer.request()
+            } else {
+                let mut policy = self.signer.policy(permitted);
+                policy.profile = OperatorProfile::Isolated;
+                policy.consent = AssistantConsent::AskEveryTime;
+                policy.inspection = std::num::NonZeroU64::new(source.generation());
+                Request::Enroll(policy)
+            };
+            seat.begin(request, self.signer.peer(), lock, catalog)
                 .unwrap();
             self.phase = Phase::Proving;
             return;
@@ -185,9 +195,87 @@ impl OperatorHost for Trial {
     }
 }
 
+fn private_input() -> UnixStream {
+    let stdin = std::io::stdin();
+    rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
+    UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap())
+}
+
+#[test]
+#[ignore = "requires the isolated launcher in check_operator_desktop.py"]
+fn desktop_launcher() {
+    assert_eq!(rustix::process::geteuid().as_raw(), 0);
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/tmp")
+    );
+    let console = private_input();
+    let directory = |path| {
+        std::fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+        std::fs::File::open(path).unwrap()
+    };
+    let policies = directory("/custody/policies");
+    let receipts = directory("/custody/receipts");
+    let rounds = if std::env::var("SOPHIA_TRIAL_RESTART").unwrap() == "1" {
+        2
+    } else {
+        1
+    };
+    for round in 0..rounds {
+        let (custodian, policy) = if round == 0 {
+            CheckpointCustodian::create(&policies, &receipts)
+        } else {
+            CheckpointCustodian::resume(&policies, &receipts)
+        }
+        .unwrap();
+        let mut command = std::process::Command::new("/usr/bin/bwrap");
+        command.args([
+            "--die-with-parent",
+            "--unshare-user",
+            "--unshare-all",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--cap-add",
+            "CAP_SETFCAP",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--tmpfs",
+            "/custody",
+            "--chdir",
+            "/tmp",
+            "/build/trial",
+            "--ignored",
+            "--exact",
+            "live_session::tests::operator_desktop::delegated_desktop",
+            "--nocapture",
+        ]);
+        custodian.run_session(policy, &console, command).unwrap();
+        eprintln!("operator_trial checkpoint=committed round={round}");
+    }
+}
+
 #[test]
 #[ignore = "needs a supplied, isolated, device-hidden Session and two independent application windows"]
 fn delegated_desktop() {
+    assert!(!std::path::Path::new("/custody/receipts").exists());
+    assert!(!std::path::Path::new("/custody/policies").exists());
+    let handoff = SessionHandoff::receive(private_input()).unwrap();
+    let resumed = handoff.resumed();
+    for name in ["runtime", "config", "home", "cache", "state"] {
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(format!("/tmp/{name}"))
+            .unwrap();
+    }
     let _ = crate::install_session_output(crate::SessionOutput::new(
         |line| eprintln!("{line}"),
         |line| eprintln!("{line}"),
@@ -219,21 +307,24 @@ fn delegated_desktop() {
     scope.dedup();
     let (events, rx) = sync_channel(1);
     let (tx, replies) = sync_channel(1);
-    // Private test launcher only. Never inherit its channel into an application.
-    let stdin = std::io::stdin();
-    rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
-    let console = UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap());
     let trial = Trial {
-        console,
+        console: handoff.console.try_clone().unwrap(),
+        handoff: Some(handoff),
+        resumed,
         indicator: None,
         events,
         replies,
-        signer: Signer::new(42),
+        // The first Session used two fixture transports for enrollment and admission.
+        signer: if resumed {
+            Signer::after_restart(42, 2)
+        } else {
+            Signer::new(42)
+        },
         scope: scope.clone(),
         wake: None,
         phase: Phase::Waiting,
     };
-    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions));
+    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions, resumed));
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // The test executable cannot re-exec as a broker.
@@ -241,6 +332,8 @@ fn delegated_desktop() {
     })
     .unwrap();
     worker.join().unwrap();
+    assert!(std::path::Path::new("/tmp/workload-done").is_file());
+    eprint!("{}", std::fs::read_to_string("/tmp/witness").unwrap());
 }
 
 // The monitor and the idle SDK command connection must both remain quiet.
@@ -255,10 +348,14 @@ fn operate(
     replies: SyncSender<Reply>,
     scope: Vec<String>,
     actions: Vec<String>,
+    resumed: bool,
 ) {
     let signer = Signer::new(42);
     let next = || rx.recv_timeout(Duration::from_secs(8)).unwrap();
     for purpose in [Purpose::Enroll, Purpose::Admit] {
+        if resumed && purpose == Purpose::Enroll {
+            continue;
+        }
         let Event::Challenge(ch) = next() else {
             panic!()
         };

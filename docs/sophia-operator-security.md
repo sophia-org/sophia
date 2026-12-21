@@ -50,8 +50,16 @@ It keeps a copy of the command socket to check for closure after stop.
 Neither the peer's exit status nor the command result proves a focus change.
 
 Invoking the launcher preauthorizes the fixed test agent for that command
-set and read-only WM inspection in one disposable Session. The launcher
-checks the fixture's pinned SSH fingerprint, expiry, exact command set,
+set and read-only WM inspection in one disposable Session by default.
+Add `--restart` to authorize a second run in a fresh Session after clean
+shutdown. A private launcher keeps the [policy checkpoint](#policy-checkpoints)
+outside both sandboxes. The second Session skips enrollment. It must
+obtain a fresh proof and new decisions for admission and display. The
+test requires the same scope, generations and key expiry, a new receipt
+for each stage and attempt 3 after enrollment and the first admission.
+The temporary policy and receipt disappear when the launcher exits.
+
+The launcher checks the fixture's pinned SSH fingerprint, expiry, exact command set,
 catalog and inspection generations and ten-second lease. It checks the
 same scope again before acknowledging the activity indicator. The
 [private console](#local-owner-console) carries a fresh receipt and a
@@ -81,7 +89,7 @@ health and cleanup. Use only synthetic data. The supplied workload and
 WM are part of the test apparatus and must be trusted for their evidence.
 
 This exercises the test build only. The fixture key and channel observations
-carry no authority in another Session. The console can run redirected.
+carry no authority outside this trial. The console can run redirected.
 Its acknowledgments cannot prove physical visibility or human consent.
 The [investigation](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#owner-display-and-stop-on-crunch-2026-12-20)
 records the checks and the remaining admission work.
@@ -594,19 +602,31 @@ owner loop. Stop and removal end access immediately without disk I/O.
    the bounded policy file. It empties the receipt and syncs the change
    before handing off the policy. A restored policy copy alone can no
    longer revive consent after a crash.
-3. **Hand off.** Give Session only the policy descriptor and expected
-   digest over the protected launch path. Close extra descriptor copies.
+3. **Hand off.** The trusted launcher prepares the Session sandbox.
    Keep both directories and the receipt descriptor out of Session and
-   its children. `open_checkpoint` locks the policy, rechecks the digest,
-   validates the records and durably invalidates the file before use.
+   its children. `CheckpointCustodian::run_session` reserves standard
+   input for one private Unix socket pair. Before spawning, it queues
+   one byte for the operation and 32 bytes for the digest. Creation uses
+   zero and 32 zero bytes. Resume uses one and the expected digest.
+   The same send carries exactly two descriptors via `SCM_RIGHTS`, the
+   policy file followed by the owner console. The launcher closes its
+   write half. This channel has no public endpoint or 9P operation.
+   Mark inherited input close-on-exec before starting any children.
+   `SessionHandoff` requires the complete message and end of input.
+   It opens the checkpoint and binds the console before any admission.
+   `open_checkpoint` locks the policy, rechecks the digest, validates
+   the records and durably invalidates the file before use.
 4. **Close.** Session retires all attempts and grants. `close_checkpoint`
    saves the policy, approved sources, key generations, revocations and
    attempt counter. The private `SOPHOP02` format refuses older snapshots
    that lack a source. Never infer a source from a reconnecting client.
-   It syncs the body before marking the checkpoint complete. After clean
-   Session exit the launcher calls `commit` with that Session's returned
-   digest. It must regain the policy lock, match the saved bytes and
-   sync the new receipt before reporting success.
+   It syncs the body before marking the checkpoint complete. Session
+   returns the digest on the same private socket only after successful
+   cleanup. The launcher requires a successful child exit and exactly
+   32 bytes already queued at exit. It allows up to 500 ms for EOF
+   while sandbox processes release their descriptors. Any further byte
+   or timeout fails the handoff. Only then can `commit` regain the
+   policy lock, match the saved bytes and sync the new receipt.
 
 On failure disable restoration and require trusted recovery. Never
 fall back to creation or load an earlier policy. No private key, stream,

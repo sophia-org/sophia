@@ -709,6 +709,7 @@ fn run_session(
             xtest_scene: Arc::clone(&xtest_scene),
         },
     );
+    scripting.interrupt_operator();
     if result.is_ok() {
         *stage = crate::diagnostics::SessionRunStage::Finished;
     }
@@ -826,6 +827,12 @@ fn run_session(
         session_error.is_none(),
         &mut outer_cleanup_failures,
     );
+    if session_error.is_none() && outer_cleanup_failures.is_empty()
+        && let Some(seat) = scripting.operator.take()
+        && let Err(error) = seat.finish_session()
+    {
+        outer_cleanup_failures.push(format!("operator checkpoint failed: {error}"));
+    }
     if outer_cleanup_failures.is_empty() {
         crate::session_println!(
             "sophia_live_session_cleanup schema=1 status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed"

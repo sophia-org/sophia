@@ -13,34 +13,51 @@ from check_operator_desktop import TRIAL_KEY, review
 
 
 class OwnerDisplay(unittest.TestCase):
-    def exchange(self, changes=None):
+    def exchange(self, changes=None, restart=False):
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
+            previous = None
+            if restart:
+                previous = (dict(expires=expires, catalog=1, inspection=2, session=7),
+                            {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
+                if restart and not i:
+                    continue
                 frame = dict(stage=stage, lease=10000 if i else 0, receipt=[i] * 16,
                              key=TRIAL_KEY, commands=["focus"], expires=expires,
                              catalog=1, inspection=2, epoch=0, credential=1,
                              principal={"agent": 42}, source={"ssh_host_sha256": [3] * 32},
                              desktop="Disposable", profile="Isolated", consent="AskEveryTime",
-                             session=8, attempt=2 if i else 1)
-                if i == 2 and changes:
+                             session=8, attempt=3 if restart else (2 if i else 1))
+                if i == (1 if restart else 2) and changes:
                     frame.update(changes)
                 peer.sendall(json.dumps(frame).encode() + b"\n")
             peer.sendall(b"active\nstopped\n")
             if changes:
                 with self.assertRaises(ValueError):
-                    review(owner, ["focus"])
+                    review(owner, ["focus"], previous)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
-                review(owner, ["focus"])
+                review(owner, ["focus"], previous)
                 output = display.getvalue()
                 self.assertLess(output.index("CONTROL ARMED"), output.index("CONTROL ACTIVE"))
                 self.assertLess(output.index("CONTROL ACTIVE"), output.index("CONTROL STOPPED"))
             owner.shutdown(socket.SHUT_WR)
             with peer.makefile("rb") as replies:
-                self.assertEqual(replies.read(), b"E" + bytes(16) + b"A" + bytes([1]) * 16
-                                 + (b"" if changes else b"V" + bytes([2]) * 16))
+                expected = b"" if restart else b"E" + bytes(16)
+                if not restart or not changes:
+                    expected += b"A" + bytes([1]) * 16
+                if not changes:
+                    expected += b"V" + bytes([2]) * 16
+                self.assertEqual(replies.read(), expected)
+
+    def test_restart_requires_fresh_admission_for_unchanged_policy(self):
+        self.exchange(restart=True)
+        for change in (dict(attempt=2), dict(stage="enroll"), dict(receipt=[3] * 16),
+                       dict(catalog=2), dict(inspection=3), dict(expires=int(time.time()) + 120)):
+            with self.subTest(change=change):
+                self.exchange(change, restart=True)
 
     def test_owner_verifies_each_frame_before_replying(self):
         self.exchange()

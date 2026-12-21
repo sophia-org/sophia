@@ -47,10 +47,11 @@ Factotum connection and supervisor custody. The supervised WM trial
 checks the grant at commit. Only projections that need no frontend
 negotiation qualify.
 
-The private launcher now keeps a separate locked receipt across a Session
-handoff. Interrupted ownership disables restoration. The installed launcher
-still needs protected directory selection, a private handoff and clean
-exit reporting. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
+The private launcher keeps a separate locked receipt across a
+[desktop restart](#desktop-restart-on-crunch-2026-12-20).
+Interrupted ownership disables restoration. The installed launcher
+still needs protected directory selection and integration with the
+private handoff. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
 now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
 on every output. Next, qualify protected presenter custody, human decisions
 and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
@@ -59,6 +60,45 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Desktop restart on crunch, 2026-12-20
+
+After `0770ed3e8`, the [disposable launcher](../../../tools/check_operator_desktop.py)
+uses a separate supervisor for [checkpoint custody](../../sophia-operator-security.md#policy-checkpoints).
+Run with `--restart` for two six-second Sessions. Each receives a fresh
+private channel, the policy file and the owner console. Each starts with
+empty temporary and runtime directories. Neither can see the policy
+or receipt directory. These are private tmpfs tests. They do not qualify
+an installed launcher, persistent storage after reboot or human approval.
+
+Evidence under `~/.local/state/t331/t364-console-r1Gyq1qc/` includes
+the following checks.
+
+- `custody-workspace.log` records a passing device-hidden `cargo xtask check`
+  on the parent revision. It verified six archived scanout runs. It
+  supplied no fresh hardware or GL pixel evidence.
+- `handoff-check.log` records 22 admission tests, the two console
+  tests, Session Clippy with warnings denied, the layout check and
+  the Session library run with 1,359 passed and 98 ignored. The
+  [checkpoint cases](../../../crates/sophia-session/tests/support/operator_admission.rs)
+  rejected a short or long header, wrong descriptor count, missing
+  end of request, invalid create digest and unknown operation. A child
+  that finished the policy and then exited unsuccessfully or sent an
+  extra byte left no usable receipt. `handoff.sha256` records the sources.
+- `handoff-desktop-01.log` shows an intermittent nonblocking read
+  failure after clean shutdown. The launcher still requires the digest
+  at exit and now allows 500 ms for the final EOF. The next two runs
+  passed. `handoff-desktop-02.log` used the original SDK peers.
+  `handoff-desktop.log` includes the final fixture transport numbering
+  and a rebuilt C peer during SDK development. The logs give the binary
+  hashes. Both exercised the existing `operator-desktop` mode.
+- Each peer committed one focus action in each Session. The supervising
+  agent observed it over 9P. X11 reported A B A twice. The built-in
+  client exercised two actions and saw A B A B twice. Each run
+  required closure of both streams on stop and a clean checkpoint for
+  each Session. The second admission used attempt 3, credential 1 and
+  the original scope and expiry. It needed fresh proof, approval and
+  presentation. The single-Session default also passed.
 
 ## Presenter lifetime on crunch, 2026-12-20
 

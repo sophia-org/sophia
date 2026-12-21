@@ -24,7 +24,7 @@ mod component;
 mod display;
 mod owner;
 pub use binding::*;
-pub use checkpoint::CheckpointCustodian;
+pub use checkpoint::{CheckpointCustodian, SessionHandoff};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
 
@@ -168,6 +168,7 @@ pub struct AuthenticatedSeat {
     pending: Option<Pending>,
     holder: Option<Holder>,
     checkpoint: Option<std::fs::File>,
+    return_receipt: Option<UnixStream>,
 }
 
 fn remaining(expires_unix: u64) -> io::Result<Duration> {
@@ -206,6 +207,7 @@ impl AuthenticatedSeat {
             pending: None,
             holder: None,
             checkpoint: None,
+            return_receipt: None,
         })
     }
 

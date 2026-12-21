@@ -234,7 +234,13 @@ impl LiveControlState {
             return;
         }
         if stopping || self.service.as_ref().is_some_and(|service| !service.is_running()) {
-            self.operator.take();
+            if stopping {
+                // Revoke now. Retain policy until clean shutdown is known.
+                self.interrupt_operator();
+                self.operator_host.take();
+            } else {
+                self.operator.take();
+            }
             if let Some(ticket) = self.next.take() {
                 ticket.finish(O::Unavailable);
             }
