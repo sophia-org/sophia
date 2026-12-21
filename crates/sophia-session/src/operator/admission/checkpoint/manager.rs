@@ -7,6 +7,8 @@ use rustix::{
     process,
 };
 use std::{net::Shutdown, path::PathBuf, process::Command};
+mod supervisor;
+pub use supervisor::{AssistantStartup, AssistantSupervisor};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

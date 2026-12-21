@@ -10,7 +10,7 @@ pub use login::{AssistantLogin, AssistantOwner};
 #[cfg(feature = "assistant-login")]
 mod manager;
 #[cfg(feature = "assistant-login")]
-pub use manager::run_assistant_login;
+pub use manager::{AssistantStartup, AssistantSupervisor, run_assistant_login};
 mod program;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
@@ -40,6 +40,27 @@ const LIMIT: usize = 64 + MAX_ENROLLED * (ADMIN_CATALOG_MAX_BYTES + 128) + MAX_R
 fn protected(file: &File) -> io::Result<()> {
     let meta = file.metadata()?;
     if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1 {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+fn send_files(
+    socket: &impl AsFd,
+    header: &[u8],
+    files: &[std::os::fd::BorrowedFd<'_>],
+) -> io::Result<()> {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
+    let mut control = SendAncillaryBuffer::new(&mut storage);
+    if !control.push(SendAncillaryMessage::ScmRights(files))
+        || sendmsg(
+            socket,
+            &[IoSlice::new(header)],
+            &mut control,
+            SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+        )? != header.len()
+    {
         return Err(denied());
     }
     Ok(())
@@ -274,7 +295,6 @@ impl CheckpointCustodian {
         console: &UnixStream,
         mut command: std::process::Command,
     ) -> io::Result<()> {
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
         if self.keyboard.is_some() != (self.scope.desktop == Desktop::Personal) {
             return Err(denied());
         }
@@ -295,18 +315,7 @@ impl CheckpointCustodian {
             fds.push(node.as_fd());
         }
         header[0] |= (self.signers.len() as u8) << 2;
-        let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(3))];
-        let mut control = SendAncillaryBuffer::new(&mut storage);
-        if !control.push(SendAncillaryMessage::ScmRights(&fds))
-            || sendmsg(
-                &parent,
-                &[IoSlice::new(&header)],
-                &mut control,
-                SendFlags::NOSIGNAL,
-            )? != header.len()
-        {
-            return Err(denied());
-        }
+        send_files(&parent, &header, &fds)?;
         drop(policy);
         for signer in self.signers.drain(..) {
             signer.send_to(&parent, self.instructions.take())?;

@@ -1407,7 +1407,40 @@ and active use. Manager loss shuts down the owner console even while
 waiting for a gesture. Session can finish normally and save its checkpoint.
 Exit status reports the Session and checkpoint outcome. The launcher
 cannot establish that a manager using this interface authenticated a person
-or supplied trustworthy intent. Those remain manager responsibilities.
+or selected a trustworthy source of intent. Those remain manager responsibilities.
+
+#### Supervising the Assistant key
+
+For the private Linux trial a trusted PAM manager can use
+[`AssistantSupervisor`](../crates/sophia-session/src/operator/admission/checkpoint/manager/supervisor.rs)
+with the `assistant-login` feature. Use the same protected root process
+and thread throughout. Keep the release and its libraries immutable.
+
+1. After authentication and registration, open the protected files,
+   directories and owner keyboard. Call `AssistantSupervisor::start`
+   with the canonical signer executable and its dedicated root-owned
+   0700 store. Do this while Bubblewrap can still resolve the directory.
+   The child gets the store read-only at `/key`, the signer, host
+   `/usr/lib`, loader cache and a private control socket. It gets
+   separate namespaces, no capabilities and no session environment.
+   This layout assumes the merged library directories used on crunch.
+2. Prepare the launcher's mount namespace. Hide the store, policy and
+   receipt roots and all other manager secrets from the account.
+   The manager owns this step. Keep the launcher and Session in the
+   authenticated login. Abandoning the supervisor stops its signer.
+3. Call `run` with the canonical launcher, profile with `button_lease_ms`,
+   policy root, receipt root, keyboard and one `AssistantStartup`.
+   Choose `Create(selection)`, `Resume` or `Reselect(selection)` for
+   modes 1, 2 or 3 respectively. The supervisor sends the two packets
+   above and closes its copy of the signer channel. Startup through
+   `R` must finish within 30 seconds of starting the signer.
+4. Keep PAM open while `run` waits. Signer exit closes the manager
+   connection and ends approval. The launcher may still wait for normal
+   Session logout. Success requires readiness and both children exiting
+   successfully. Never retry creation on an error.
+
+The installed greeter does not call this API. Do not expose it through
+a user command or allow the desktop account to supply its arguments.
 
 #### Registered Assistant startup
 
@@ -1719,7 +1752,7 @@ holds. Revocation cannot undo a commit or recall data already delivered.
 ### Policy checkpoints
 
 The default seat starts empty. The private trial provides
-`CheckpointCustodian` for the trusted launcher. The personal desktop launcher
+`CheckpointCustodian` for the trusted launcher. The installed desktop entry
 does not yet use it. Perform all storage operations outside the live
 owner loop. Stop and removal end access immediately without disk I/O.
 

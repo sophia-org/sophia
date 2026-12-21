@@ -24,8 +24,9 @@ accepts a manager handoff after PAM. The disposable manager used the
 launcher with a supplied seat and revoked a pending command by disconnecting.
 The [Assistant key](#local-assistant-invocation-on-crunch-2026-12-21)
 now lets the owner initiate review or invoke one registered Assistant
-without per-request manager instructions. The installed greeter has no
-such integration.
+without per-request manager instructions. The [supervisor](#assistant-supervisor-on-crunch-2026-12-21)
+can start the isolated signer and send the handoff. The installed greeter
+has no such integration.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -130,6 +131,25 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Assistant supervisor on crunch, 2026-12-21
+
+The [manager helper](../../sophia-operator-security.md#supervising-the-assistant-key)
+starts the signer before the trusted manager hides the protected
+directories. A local Bubblewrap check using an empty directory showed
+that `--ro-bind-fd` failed after an outer namespace hid the path.
+
+The first login in `manager::button_executables` now runs the supervisor's
+signer sandbox, creation packets, readiness check and child waits. The
+second login resumes using the independent sender to disconnect while
+a command is pending. Both completed. Strict Session library and launcher
+Clippy and this process test passed in
+`~/.local/state/t331/t364-login.mywTVJIF/supervisor.log`.
+
+The fixture supplies executable paths and a test launcher command inside
+a disposable root. It skips production executable path checks and uses a
+test seat. It does not exercise the manager's PAM or mount transition,
+supervisor modes 2 and 3, or a physical keyboard and display.
 
 ## Local Assistant invocation on crunch, 2026-12-21
 

@@ -27,8 +27,6 @@ mod owner;
 mod presenter;
 mod window;
 pub use binding::*;
-#[cfg(feature = "assistant-login")]
-pub use checkpoint::run_assistant_login;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
@@ -37,6 +35,8 @@ pub use checkpoint::{
     SessionHandoff, SignerControl, SignerInstruction, SignerOutcome,
 };
 pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
+#[cfg(feature = "assistant-login")]
+pub use checkpoint::{AssistantStartup, AssistantSupervisor, run_assistant_login};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};

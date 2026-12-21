@@ -74,24 +74,37 @@ fn run_manager(button: bool) {
     let selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
     let keyboard = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
     for mode in [1, 2] {
+        let module = module_path!().split_once("::").unwrap().1;
+        let mut parent = Command::new("/test");
+        parent.args([
+            "--ignored",
+            "--exact",
+            &format!("{module}::login_parent"),
+            "--nocapture",
+        ]);
+        parent.env("TEST_BUTTON", if button { "1" } else { "0" });
+        if button && mode == 1 {
+            AssistantSupervisor::test_signer(
+                std::path::Path::new(isolated::BINARY),
+                File::open("/tmp/assistant").unwrap(),
+            )
+            .unwrap()
+            .test_login(
+                parent,
+                profile.try_clone().unwrap(),
+                policies.try_clone().unwrap(),
+                receipts.try_clone().unwrap(),
+                keyboard.try_clone().unwrap().into(),
+                AssistantStartup::Create(selection.try_clone().unwrap()),
+            )
+            .unwrap();
+            continue;
+        }
         let (manager, child) = pair();
         let (control, signer) = pair();
         let mut signer = isolated::spawn(false, signer);
         let (stopped, signal) = UnixStream::pair().unwrap();
-        let module = module_path!().split_once("::").unwrap().1;
-        let mut parent = Command::new("/test");
-        parent
-            .args([
-                "--ignored",
-                "--exact",
-                &format!("{module}::login_parent"),
-                "--nocapture",
-            ])
-            .stdin(child);
-        parent.env("TEST_BUTTON", if button { "1" } else { "0" });
-        if !button || mode == 2 {
-            parent.stderr(OwnedFd::from(signal));
-        }
+        parent.stdin(child).stderr(OwnedFd::from(signal));
         let mut launcher = parent.spawn().unwrap();
         drop(parent);
         let mut header = *b"SOPHLM01_";
