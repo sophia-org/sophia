@@ -1,0 +1,259 @@
+use super::{PersistentLiveLayout, add_surface, admission, projection};
+use crate::operator::DriverScene;
+use sophia_9p_authority::driver::{Decision, DriverService, Outcome, Presented, Target};
+use sophia_backend_live::LivePresentedInputProjection;
+use sophia_engine::{InputFocusState, PresentedKeyboardScope};
+use sophia_protocol::{
+    CommittedSurfaceState, DeviceId, InputEventKind, Point, RoutedInputRequest, SeatId, SurfaceId,
+};
+use std::{
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const SEAT: SeatId = SeatId::from_raw(1);
+const DEVICE: DeviceId = DeviceId::from_raw(99);
+
+struct Desktop {
+    layout: PersistentLiveLayout,
+    head: LivePresentedInputProjection,
+    focus: InputFocusState,
+    committed: Vec<CommittedSurfaceState>,
+    target: Target,
+    other: Target,
+}
+
+impl Desktop {
+    fn new(namespace: u64) -> Self {
+        let mut layout = PersistentLiveLayout::default();
+        let target = Target {
+            application: admission(1, 4),
+            surface: SurfaceId::new(101, 1),
+        };
+        let other = Target {
+            application: admission(2, namespace),
+            surface: SurfaceId::new(102, 1),
+        };
+        let mut head = projection(vec![
+            add_surface(&mut layout, target.surface, target.application, 100),
+            add_surface(&mut layout, other.surface, other.application, 0),
+        ]);
+        head.frame_completed = true;
+        let committed: Vec<_> = head
+            .layers
+            .iter()
+            .map(CommittedSurfaceState::from_layer_snapshot)
+            .collect();
+        let mut focus = InputFocusState::new();
+        focus.focus_surface(SEAT, target.surface, &committed);
+        Self {
+            layout,
+            head,
+            focus,
+            committed,
+            target,
+            other,
+        }
+    }
+    fn scene(&self) -> DriverScene<'_> {
+        DriverScene {
+            routes: &self.layout.client_routes,
+            focused: &self.focus,
+            committed: &self.committed,
+            head: &self.head,
+            keyboard_grab: None,
+            pointer_grab: None,
+        }
+    }
+}
+
+#[test]
+fn same_namespace_is_insufficient_for_pointer_and_keyboard_delivery() {
+    let mut d = Desktop::new(4);
+    let target = d.target;
+    let request = RoutedInputRequest {
+        serial: 1,
+        seat: SEAT,
+        device: DEVICE,
+        time_msec: 1,
+        target_surface: target.surface,
+        global_position: Point::default(),
+        local_position: Point { x: 12.0, y: 34.0 },
+        kind: InputEventKind::PointerButton {
+            button: 272,
+            pressed: true,
+        },
+    };
+    let hit = |scene: &DriverScene<'_>| scene.pointer(target, &request, false);
+    assert_eq!(hit(&d.scene()), Some(Point { x: 112.0, y: 34.0 }));
+    assert_eq!(d.scene().keyboard(SEAT), Some(target));
+    assert!(d.scene().keyboard(SeatId::from_raw(2)).is_none());
+    let mut grabbed = d.scene();
+    grabbed.keyboard_grab = Some(d.other.surface);
+    grabbed.pointer_grab = Some(d.other.surface);
+    assert!(grabbed.keyboard(SEAT).is_none() && hit(&grabbed).is_none());
+    d.head.chrome_occlusion = Some(d.head.layers[0].geometry);
+    assert!(hit(&d.scene()).is_none());
+    d.head.chrome_occlusion = None;
+    d.head.layers[1].geometry.x = 100;
+    assert!(hit(&d.scene()).is_none());
+    d.focus.focus_surface(SEAT, d.other.surface, &d.committed);
+    assert_eq!(d.scene().keyboard(SEAT), Some(d.other));
+    d.head.presented_keyboard = PresentedKeyboardScope::Modal;
+    assert!(d.scene().keyboard(SEAT).is_none());
+    d.head.presented_keyboard = PresentedKeyboardScope::None;
+    d.head.frame_completed = false;
+    assert!(d.scene().keyboard(SEAT).is_none() && hit(&d.scene()).is_none());
+}
+
+#[test]
+#[ignore = "requires SOPHIA_WINDOW_DRIVER_PEER pointing to an independent SDK peer"]
+fn independent_window_driver() {
+    for case in [
+        Case::Success,
+        Case::Grab,
+        Case::Covered,
+        Case::WithdrawKey,
+        Case::LockDrag,
+    ] {
+        exercise(case);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Case {
+    Success,
+    Grab,
+    Covered,
+    WithdrawKey,
+    LockDrag,
+}
+
+fn exercise(case: Case) {
+    let mut desktop = Desktop::new(5);
+    let mut s = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+    let ns = desktop.target.application.namespace.id;
+    s.set_active(true);
+    s.allow(ns, true).unwrap();
+    let w = s.register(desktop.target).unwrap();
+    let hidden = s.register(desktop.other).unwrap();
+    let (c, server) = UnixStream::pair().unwrap();
+    let g = s
+        .admit(
+            admission(3, 6),
+            ns,
+            Instant::now() + Duration::from_secs(10),
+            server,
+        )
+        .unwrap();
+    let mut peer = Command::new(std::env::var_os("SOPHIA_WINDOW_DRIVER_PEER").unwrap())
+        .env_clear()
+        .stdin(Stdio::from(OwnedFd::from(c)))
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(8);
+    let mut count = 0;
+    loop {
+        s.turn().unwrap();
+        if s.pending() {
+            count += 1;
+            match (case, count) {
+                (Case::WithdrawKey, 2) => s.revoke(g),
+                (Case::LockDrag, 4) => {
+                    s.lock();
+                    s.set_active(true);
+                }
+                (Case::Covered, 3) => desktop.head.layers[1].geometry.x = 100,
+                _ => {}
+            }
+            let mut scene = desktop.scene();
+            if case == Case::Grab {
+                scene.keyboard_grab = Some(desktop.other.surface);
+            }
+            s.commit_next(&scene);
+        }
+        if let Some(status) = peer.try_wait().unwrap() {
+            assert_eq!(
+                status.code(),
+                Some(i32::from(case != Case::Success)),
+                "{case:?}"
+            );
+            break;
+        }
+        if Instant::now() >= end {
+            let _ = peer.kill();
+            let _ = peer.wait();
+            panic!("driver deadline");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    s.turn().unwrap();
+    let (lost, entries) = s.journal();
+    assert_eq!(lost, 0);
+    let (applied, failure) = match case {
+        Case::Success => (5, None),
+        Case::Grab => (0, Some(Outcome::NotTargetable)),
+        Case::Covered => (2, Some(Outcome::NotTargetable)),
+        Case::WithdrawKey => (1, Some(Outcome::GrantEnded)),
+        Case::LockDrag => (3, Some(Outcome::EpochChanged)),
+    };
+    let expected = applied + usize::from(failure.is_some());
+    assert_eq!(count, expected);
+    let entries: Vec<_> = entries.collect();
+    assert_eq!(entries.len(), expected);
+    for (i, j) in entries.into_iter().enumerate() {
+        assert_eq!((j.grant, j.window), (g, w));
+        assert_eq!(
+            j.origin,
+            sophia_protocol::AuthorityRoutedInputOrigin::Synthetic
+        );
+        assert_eq!(
+            j.decision,
+            Decision::Finished {
+                sequence: i as u64 + 1,
+                outcome: if i < applied {
+                    Outcome::Applied
+                } else {
+                    failure.unwrap()
+                }
+            }
+        );
+    }
+    use InputEventKind::{Key, PointerButton, PointerMotion};
+    let mut keyboard =
+        sophia_engine::TextKeyboard::new("", "", "us", "", "", "C.UTF-8".as_ref()).unwrap();
+    let mut text = String::new();
+    let mut held = false;
+    let mut moved = false;
+    let mut delivered = 0;
+    while let Some(event) = s.next_event(w) {
+        delivered += 1;
+        match event.kind {
+            Key { keycode, pressed } => {
+                assert!(delivered <= 2 && keycode == 30 && pressed == (delivered == 1));
+                let key = keyboard.map_text_key(keycode, pressed);
+                if pressed {
+                    text.push_str(key.text.as_deref().unwrap());
+                }
+            }
+            PointerButton { button, pressed } => {
+                assert!(button == 272 && pressed != held);
+                assert!((event.x, event.y) == if moved { (-1, 0) } else { (12, 34) });
+                held = pressed;
+            }
+            PointerMotion => {
+                assert!(held && !moved && (event.x, event.y) == (-1, 0));
+                moved = true;
+            }
+            _ => panic!("unexpected event class"),
+        }
+    }
+    assert_eq!(
+        delivered,
+        applied + usize::from(matches!(case, Case::WithdrawKey | Case::LockDrag))
+    );
+    assert!(text == if applied > 0 { "a" } else { "" });
+    assert!(!held && moved == (case == Case::Success));
+    assert!(s.next_event(hidden).is_none() && !s.pending());
+}

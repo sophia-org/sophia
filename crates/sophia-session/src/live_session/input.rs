@@ -8,6 +8,9 @@ use explicit_pointer_grab::*;
 mod lease_routing;
 use lease_routing::*;
 
+#[path = "input/window_driver.rs"]
+pub(crate) mod window_driver;
+
 #[path = "input/pointer_focus.rs"]
 mod pointer_focus;
 use pointer_focus::*;

@@ -1,0 +1,113 @@
+//! Borrow Session's current projection only at the delivery decision.
+//! This trial accepts one completed, untransformed disposable output.
+use sophia_9p_authority::driver::{Presented, Target};
+use sophia_backend_live::LivePresentedInputProjection;
+use sophia_engine::{InputFocusState, PresentedKeyboardScope};
+use sophia_protocol::{
+    AuthorityClientSurfaceRoutes, CommittedSurfaceState, InputEventKind, InputEventPacket,
+    LayerSnapshot, NamespaceProfile, Point, RoutedInputRequest, SeatId, SurfaceId, Transform,
+};
+
+/// The owner withholds the scene during lock, trusted review, an output
+/// transition or loss of the protected activity indicator.
+pub struct DriverScene<'a> {
+    pub routes: &'a AuthorityClientSurfaceRoutes,
+    pub focused: &'a InputFocusState,
+    pub committed: &'a [CommittedSurfaceState],
+    pub head: &'a LivePresentedInputProjection,
+    pub keyboard_grab: Option<SurfaceId>,
+    pub pointer_grab: Option<SurfaceId>,
+}
+
+impl DriverScene<'_> {
+    fn layer(&self, target: Target) -> Option<&LayerSnapshot> {
+        let head = self.head;
+        if !head.frame_completed
+            || head.epoch == 0
+            || !head.output.is_valid()
+            || head.presented_keyboard != PresentedKeyboardScope::None
+            || target.application.namespace.profile != NamespaceProfile::Confined
+            || self.routes.admission_for_surface(target.surface) != Some(target.application)
+            || !self.committed.iter().any(|c| c.surface == target.surface)
+            || !sophia_engine::scene_contains_input_surface(&head.layers, target.surface)
+        {
+            return None;
+        }
+        let mut matches = head.layers.iter().filter(|l| l.surface == target.surface);
+        let layer = matches.next()?;
+        (matches.next().is_none()
+            && layer.namespace == Some(target.application.namespace.id)
+            && layer.output.is_none_or(|id| id == head.output)
+            && layer.transform == Transform::IDENTITY
+            && layer.translation.is_none()
+            && layer.opacity > 0.0)
+            .then_some(layer)
+    }
+}
+
+impl Presented for DriverScene<'_> {
+    fn keyboard(&self, seat: SeatId) -> Option<Target> {
+        let surface = self.focused.focused_surface(seat)?;
+        if self.keyboard_grab.is_some_and(|s| s != surface) {
+            return None;
+        }
+        let target = Target {
+            surface,
+            application: self.routes.admission_for_surface(surface)?,
+        };
+        self.layer(target)?;
+        Some(target)
+    }
+
+    fn protected(&self, _: Target, kind: InputEventKind) -> bool {
+        // Pause is a physical stop. Do not synthesize it for an application.
+        matches!(kind, InputEventKind::Key { keycode: 119, .. })
+            || self.head.presented_keyboard != PresentedKeyboardScope::None
+    }
+
+    fn pointer(
+        &self,
+        target: Target,
+        request: &RoutedInputRequest,
+        captured: bool,
+    ) -> Option<Point> {
+        let head = self.head;
+        // shortcut: refuse shell content until its exact interaction masks are joined.
+        if !head.content.is_empty() || self.pointer_grab.is_some_and(|s| s != target.surface) {
+            return None;
+        }
+        let layer = self.layer(target)?;
+        let local = request.local_position;
+        let global = Point {
+            x: f64::from(layer.geometry.x) + local.x,
+            y: f64::from(layer.geometry.y) + local.y,
+        };
+        let event = InputEventPacket {
+            serial: request.serial,
+            seat: request.seat,
+            device: request.device,
+            time_msec: request.time_msec,
+            kind: request.kind,
+            global_position: Some(global),
+            target_surface: None,
+            local_position: None,
+        };
+        let route = if captured {
+            sophia_engine::route_scene_surface_for_input(&event, &head.layers, target.surface)
+        } else {
+            super::presented_application_scope(
+                &event,
+                &head.layers,
+                &head.chrome_targets,
+                head.chrome_occlusion,
+                &head.descriptor_targets,
+                head.descriptor_occlusion,
+                &head.tab_occlusions,
+                self.routes,
+            )?;
+            sophia_engine::hit_test_scene_surface_for_input(&event, &head.layers)
+        };
+        (route.target_surface == Some(target.surface) && route.local_position == Some(local))
+            .then_some(global)
+    }
+}

@@ -2,6 +2,8 @@
 //! AuthenticatedSeat. No export can call admission or change policy.
 #[cfg(feature = "native-session")]
 mod admission;
+#[cfg(feature = "native-session")]
+pub use crate::live_session::window_driver::DriverScene;
 use crate::session_lock::SessionLockState;
 #[cfg(feature = "native-session")]
 pub use admission::*;

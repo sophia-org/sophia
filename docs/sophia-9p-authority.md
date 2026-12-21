@@ -2,8 +2,8 @@
 
 **Role:** application frontend design under the accepted public 9P direction.
 
-**Status:** target architecture; application API and integration remain
-unimplemented. The checked-in crate is a scaffold, not conformance evidence.
+The application API and desktop integration remain open. The checked-in
+crate has an empty application root and two private trials.
 See the [public interface design](sophia-9p-control-bus.md) and its
 [accepted direction](notes/decisions/1uoozfl8-adopt-9p2000-l-as-the-target-public-interface-while-preserving-authority-boundaries.md).
 The admitted [Hagia-first implementation](notes/plans/80blhke8-migrate-the-hagia-wm-role-to-admitted-9p2000-l-files.md)
@@ -19,6 +19,9 @@ serving attached fids when the admission is revoked. The ordinary root
 has no drawing or input files. Session starts no application listener.
 The [native text trial](native-text-files.md) serves separate, preassigned
 connections for a presented editor and its optional input method.
+The [window driver trial](sophia-driver-files.md) needs a separate,
+owner-supplied stream and a disposable target. Its tests stop at the
+application authority's delivery queue.
 An operator screenshot can go directly to a client of the portal export.
 
 ## Purpose and scope
@@ -407,7 +410,10 @@ epoch. From that point a write is refused. A record accepted earlier and not
 yet committed carries the old epoch and is cancelled at commit; nothing
 reports applied in or after the lock's epoch. Effects already committed are
 not undone. Every injected hold is retired with the rest of the unlocked
-state. After unlock the grant may be used again; nothing pending is replayed.
+state. The base design permits reuse after unlock without replaying
+anything pending. The stricter t364 operator profile ends the grant on
+lock. After unlock an operator must authenticate again. Temporary seat
+inactivity alone preserves the grant and discards pending work.
 
 Revocation is decided at the same commit point. Cleanup of a revoked or
 disconnected driver's holds does not use the injection path, keeps reserved
@@ -491,7 +497,8 @@ Existing, with its source:
 | A nonblocking routed send that reports a full queue | `XAuthorityRoutedInputSender::try_send` |
 | Fids of an ended admission refused at once, by connection-bound epoch | `sophia-9p-authority`, `Export::check` |
 
-Required new work, none of it authorized here:
+The following was the implementation gap at design review. For the current
+subset and its limits see the [driver evidence](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#private-window-driver-on-crunch-2026-12-20).
 
 - Admission with a completion that never blocks. The live X injector's
   `send_with_completion` uses a queue send that can wait; the file needs the

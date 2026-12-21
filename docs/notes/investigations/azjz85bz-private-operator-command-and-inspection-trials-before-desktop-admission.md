@@ -17,6 +17,10 @@ excludes vendor identities. The [security protocol](../../sophia-operator-securi
 defines the signed statement, channel checks and private control records.
 No installed Session issues grants. Keep the task open.
 
+The [window driver](#private-window-driver-on-crunch-2026-12-20) has a
+separate private file service and both SDK clients. Read its limits
+before treating a mailbox delivery as evidence about a desktop.
+
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. The launcher checks
 the fixed test identity and scope, then acknowledges each review and
@@ -49,6 +53,60 @@ must keep its custody tied to one authenticated transport and retire it
 on loss. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Private window driver on crunch, 2026-12-20
+
+The [v1 file contract](../../sophia-driver-files.md) at `dace478c3` is
+copied byte for byte into the two signed SDK revisions on
+`dev/t364-operator`. The C revision is
+`912bc61ccb80fd57fd9cc0d5dc5bb2cafbac7e3d` and the Rust revision is
+`5f60fb3255d575bd5fc1a7ce09c620919e5b7104`. Both reject foreign opens
+locally. Closing a C open invalidates its copies. Rust's pipeline adds
+a directory reply variant. Check exhaustive matches before updating
+the vendor pins. Neither pin has changed.
+
+Evidence under `~/.local/state/t331/t364-display-euQA8u8L/` extends
+Sophia `9651a43bd`.
+
+* `sdk-c2.log` and `sdk-sanitize.log` cover the C suite and the driver
+  under AddressSanitizer and UndefinedBehaviorSanitizer. `sdk-rs.log`
+  covers the Rust workspace, formatting and strict Clippy.
+* `matrix.log` covers the [driver](../../../crates/sophia-9p-authority/src/driver.rs)
+  and [wire tests](../../../crates/sophia-9p-authority/tests/support/driver_socket.rs).
+  A write reserves one cell and one bounded queue entry. Clunk, flush,
+  competing reads, partial delivery, expiry, retirement, lock, revocation
+  and disconnect exercise distinct outcomes. The journal retains the
+  last 256 decisions and counts overwrites. It records identity, opaque
+  target, synthetic origin, kind and decision, without event payloads.
+* The [Session test](../../../crates/sophia-session/tests/support/window_driver.rs)
+  starts each independent SDK peer on an inherited socket. The test
+  supplies admissions, presented layers, focus and the namespace switch.
+  [Session](../../../crates/sophia-session/src/live_session/input/window_driver.rs)
+  checks the committed route and uses Engine's hit test at delivery.
+  Both peers saw one window and five applied results in sequence.
+  A recipient in the test maps the key through the US keyboard layout
+  and checks the press, drag beyond the left edge and release. The other
+  namespace received nothing.
+* Four deliberately failed peer runs per SDK exercise the keyboard grab,
+  a covering layer before the click, withdrawal during a held key and lock
+  during a drag. Check the enclosing test result. It requires the expected
+  terminal decisions and only the original recipient's owed releases.
+  The two authority tests for physical contributions and saturation use
+  scripted sources.
+
+Reproduce with `cargo-slot sophia cargo test -p sophia-9p-authority`.
+For each built peer set `SOPHIA_WINDOW_DRIVER_PEER` to its absolute path
+and run `cargo-slot sophia cargo test --all-features -p sophia-session --lib independent_window_driver -- --ignored --nocapture`
+in a disposable device-hidden test environment.
+
+This is an in-process delivery queue for confined targets on one ordinary
+output. It refuses transformed targets and pointer delivery with shell
+content. The fixture supplies independent authorization. No listener,
+installed operator grant, XTEST admission or application input stream
+comes from the trial. Still open are grant integration, shared XTEST
+switch and capacity, repeat, actual X11 and native client effects and
+the installed-session checks. The timeout in tests is a fixture value.
+Choose a production interval from delivery measurements.
 
 ## Presentation and restart on crunch, 2026-12-20
 

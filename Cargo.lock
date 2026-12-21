@@ -1695,6 +1695,7 @@ dependencies = [
 name = "sophia-9p-authority"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "sophia-9p",
  "sophia-protocol",
  "sophia-text-protocol",

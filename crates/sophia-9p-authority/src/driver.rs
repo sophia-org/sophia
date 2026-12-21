@@ -1,0 +1,487 @@
+//! Private driver file service. The trusted owner supplies current admission,
+//! window lifetimes and the commit path. No client can create a grant.
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io;
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+use sophia_9p::{ConnectionId, Errno, Limits, unix::Server};
+use sophia_protocol::{
+    AuthorityRoutedInput, AuthorityRoutedInputMode, AuthorityRoutedInputOrigin,
+    ClientAdmissionContext, ClientAdmissionId, DeviceId, NamespaceId, Point, RoutedInputRequest,
+    SeatId, SurfaceId,
+};
+
+mod delivery;
+mod files;
+mod record;
+#[cfg(all(test, unix))]
+#[path = "../tests/support/driver.rs"]
+mod tests;
+pub use delivery::Presented;
+pub use record::{Kind, Outcome, Transition};
+
+const INJECTORS: usize = 16;
+const WINDOWS: usize = 1024;
+const JOURNAL: usize = 256;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Window(u64);
+
+impl Window {
+    pub fn name(self) -> String {
+        format!("{:016x}", self.0)
+    }
+
+    fn parse(name: &[u8]) -> Option<Self> {
+        if name.len() != 16
+            || !name
+                .iter()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return None;
+        }
+        let raw = u64::from_str_radix(std::str::from_utf8(name).ok()?, 16).ok()?;
+        (raw != 0).then_some(Self(raw))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Target {
+    pub application: ClientAdmissionContext,
+    pub surface: SurfaceId,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Grant {
+    pub session: u64,
+    pub driver: ClientAdmissionId,
+    pub namespace: NamespaceId,
+    pub seat: SeatId,
+    pub generation: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Decision {
+    Refused(Errno),
+    Finished { sequence: u64, outcome: Outcome },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JournalEntry {
+    pub grant: Grant,
+    pub origin: AuthorityRoutedInputOrigin,
+    pub window: Window,
+    pub kind: Option<Kind>,
+    pub decision: Decision,
+}
+
+struct Peer {
+    transport: UnixStream,
+    grant: Grant,
+    attached: bool,
+    revoked: bool,
+    deadline: Instant,
+    sequence: u64,
+    cell: Option<Cell>,
+}
+
+impl Peer {
+    /// A hangup can precede the next server turn, even with unread bytes.
+    fn connected(&self) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        #[cfg(target_os = "linux")]
+        let interest = PollFlags::RDHUP;
+        #[cfg(not(target_os = "linux"))]
+        let interest = PollFlags::empty();
+        let mut fds = [PollFd::new(&self.transport, interest)];
+        matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+    }
+
+    fn live(&self) -> bool {
+        !self.revoked && Instant::now() < self.deadline
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    window: Window,
+    sequence: u64,
+    open: Option<u64>,
+    result: Option<Outcome>,
+}
+
+struct Pending {
+    connection: ConnectionId,
+    window: Window,
+    route: AuthorityRoutedInput,
+    epoch: u64,
+    deadline: Instant,
+}
+
+struct Files {
+    seat: SeatId,
+    device: DeviceId,
+    started: Instant,
+    delivery: delivery::Delivery,
+    session: u64,
+    epoch: u64,
+    active: bool,
+    allowed: BTreeSet<NamespaceId>,
+    peers: BTreeMap<ConnectionId, Peer>,
+    windows: BTreeMap<Window, Target>,
+    pending: VecDeque<Pending>,
+    capacity: usize,
+    timeout: Duration,
+    journal: VecDeque<JournalEntry>,
+    overwritten: u64,
+    opens: u64,
+    issued: u64,
+    serial: u64,
+}
+
+impl Files {
+    fn visible(&self, peer: &Peer, window: Window) -> bool {
+        self.windows
+            .get(&window)
+            .is_some_and(|w| w.application.namespace.id == peer.grant.namespace)
+    }
+
+    fn record(
+        &mut self,
+        connection: ConnectionId,
+        window: Window,
+        kind: Option<Kind>,
+        decision: Decision,
+    ) {
+        if self.journal.len() == JOURNAL {
+            self.journal.pop_front();
+            self.overwritten = self.overwritten.saturating_add(1);
+        }
+        self.journal.push_back(JournalEntry {
+            grant: self.peers[&connection].grant,
+            origin: AuthorityRoutedInputOrigin::Synthetic,
+            window,
+            kind,
+            decision,
+        });
+    }
+
+    fn accept(
+        &mut self,
+        connection: ConnectionId,
+        window: Window,
+        open: u64,
+        transition: Option<Transition>,
+    ) -> Result<(), Errno> {
+        let transition = transition.ok_or(Errno::EINVAL)?;
+        let peer = self.peers.get(&connection).ok_or(Errno::ESTALE)?;
+        if !peer.live() || !self.visible(peer, window) {
+            return Err(Errno::ESTALE);
+        }
+        if !self.active {
+            return Err(Errno::EACCES);
+        }
+        if peer.cell.is_some() || self.pending.len() == self.capacity {
+            return Err(Errno::EAGAIN);
+        }
+        let now = Instant::now();
+        let deadline = now.checked_add(self.timeout).ok_or(Errno::EIO)?;
+        let sequence = peer.sequence.checked_add(1).ok_or(Errno::EIO)?;
+        self.serial = self.serial.checked_add(1).ok_or(Errno::EIO)?;
+        let route = AuthorityRoutedInput {
+            origin: AuthorityRoutedInputOrigin::Synthetic,
+            mode: AuthorityRoutedInputMode::Deliver,
+            route_lease: None,
+            delivery: None,
+            request: RoutedInputRequest {
+                serial: self.serial,
+                seat: self.seat,
+                device: self.device,
+                time_msec: u64::try_from((now - self.started).as_millis()).unwrap_or(u64::MAX),
+                target_surface: self.windows[&window].surface,
+                global_position: Point::default(),
+                local_position: Point {
+                    x: f64::from(transition.x),
+                    y: f64::from(transition.y),
+                },
+                kind: transition.kind,
+            },
+        };
+        let peer = self.peers.get_mut(&connection).unwrap();
+        peer.sequence = sequence;
+        peer.cell = Some(Cell {
+            window,
+            sequence: peer.sequence,
+            open: Some(open),
+            result: None,
+        });
+        self.pending.push_back(Pending {
+            connection,
+            window,
+            route,
+            epoch: self.epoch,
+            deadline,
+        });
+        Ok(())
+    }
+
+    fn finish(&mut self, request: Pending, outcome: Outcome) {
+        let peer = self
+            .peers
+            .get_mut(&request.connection)
+            .expect("queued driver");
+        let cell = peer.cell.as_mut().expect("reserved result");
+        let sequence = cell.sequence;
+        if cell.open.is_none() || peer.revoked || outcome == Outcome::TargetRetired {
+            peer.cell = None;
+        } else {
+            cell.result = Some(outcome);
+        }
+        self.record(
+            request.connection,
+            request.window,
+            Some(Kind::of(request.route.request.kind)),
+            Decision::Finished { sequence, outcome },
+        );
+    }
+
+    fn revoke(&mut self, connection: ConnectionId) {
+        let Some(peer) = self.peers.get_mut(&connection) else {
+            return;
+        };
+        if peer.revoked {
+            return;
+        }
+        peer.revoked = true;
+        self.delivery.release_driver(connection);
+        if let Some(index) = self.pending.iter().position(|p| p.connection == connection) {
+            let request = self.pending.remove(index).unwrap();
+            self.finish(request, Outcome::GrantEnded);
+        }
+        self.peers.get_mut(&connection).unwrap().cell = None;
+    }
+
+    fn advance(&mut self, now: Instant) {
+        while let Some((&id, _)) = self
+            .peers
+            .iter()
+            .find(|(_, p)| !p.revoked && p.deadline <= now)
+        {
+            self.revoke(id);
+        }
+        while self.pending.front().is_some_and(|p| p.deadline <= now) {
+            let request = self.pending.pop_front().unwrap();
+            self.finish(request, Outcome::Expired);
+        }
+    }
+}
+
+/// One seat, driven by its owning event loop. The queue is independent of
+/// output buffering. Service the next deadline even if delivery is stalled.
+pub struct DriverService(Server<Files>);
+
+impl DriverService {
+    pub fn new(
+        seat: SeatId,
+        device: DeviceId,
+        session: u64,
+        capacity: usize,
+        timeout: Duration,
+    ) -> io::Result<Self> {
+        if !seat.is_valid()
+            || !device.is_valid()
+            || session == 0
+            || !(1..=INJECTORS).contains(&capacity)
+            || timeout.is_zero()
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let files = Files {
+            seat,
+            device,
+            started: Instant::now(),
+            delivery: delivery::Delivery::default(),
+            session,
+            epoch: 0,
+            active: false,
+            allowed: BTreeSet::new(),
+            peers: BTreeMap::new(),
+            windows: BTreeMap::new(),
+            pending: VecDeque::with_capacity(capacity),
+            capacity,
+            timeout,
+            journal: VecDeque::with_capacity(JOURNAL),
+            overwritten: 0,
+            opens: 0,
+            issued: 0,
+            serial: 0,
+        };
+        let limits = Limits::new(8192, 1024, 32, 16, 32768, INJECTORS).expect("driver limits");
+        Server::new(files, limits).map(Self)
+    }
+
+    pub fn set_active(&mut self, active: bool) {
+        let f = self.0.export_mut();
+        if f.active == active {
+            return;
+        }
+        f.active = active;
+        f.delivery.release_all();
+        f.epoch = f.epoch.checked_add(1).expect("seat epoch exhausted");
+        while let Some(request) = f.pending.pop_front() {
+            f.finish(request, Outcome::EpochChanged);
+        }
+    }
+
+    /// Operator grants end at lock. Resuming the seat cannot revive them.
+    pub fn lock(&mut self) {
+        self.set_active(false);
+        let f = self.0.export_mut();
+        while let Some((&id, _)) = f.peers.iter().find(|(_, p)| !p.revoked) {
+            f.revoke(id);
+        }
+    }
+
+    pub fn allow(&mut self, namespace: NamespaceId, allow: bool) -> Result<(), Errno> {
+        let f = self.0.export_mut();
+        if !namespace.is_valid() {
+            return Err(Errno::EINVAL);
+        }
+        if allow {
+            if f.allowed.len() >= WINDOWS && !f.allowed.contains(&namespace) {
+                return Err(Errno::ENOSPC);
+            }
+            f.allowed.insert(namespace);
+        } else {
+            f.allowed.remove(&namespace);
+            while let Some((&id, _)) = f
+                .peers
+                .iter()
+                .find(|(_, p)| p.grant.namespace == namespace && !p.revoked)
+            {
+                f.revoke(id);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn register(&mut self, target: Target) -> Result<Window, Errno> {
+        let f = self.0.export_mut();
+        if !target.application.is_valid()
+            || target.application.namespace.profile != sophia_protocol::NamespaceProfile::Confined
+            || target.application.auth_provenance.session_generation != f.session
+            || !target.surface.is_valid()
+            || f.windows.values().any(|t| t.surface == target.surface)
+        {
+            return Err(Errno::EINVAL);
+        }
+        if f.windows.len() == WINDOWS || f.issued == u64::MAX >> 2 {
+            return Err(Errno::ENOSPC);
+        }
+        f.issued += 1;
+        let id = Window(f.issued);
+        f.windows.insert(id, target);
+        Ok(id)
+    }
+
+    pub fn retire(&mut self, window: Window) {
+        let f = self.0.export_mut();
+        if f.windows.remove(&window).is_none() {
+            return;
+        }
+        f.delivery.retire(window);
+        while let Some(i) = f.pending.iter().position(|p| p.window == window) {
+            let request = f.pending.remove(i).unwrap();
+            f.finish(request, Outcome::TargetRetired);
+        }
+        for peer in f.peers.values_mut() {
+            if peer.cell.is_some_and(|c| c.window == window) {
+                peer.cell = None;
+            }
+        }
+    }
+
+    /// The owner has already authenticated, confined and authorized this
+    /// driver. No attach argument supplies any of these facts.
+    pub fn admit(
+        &mut self,
+        driver: ClientAdmissionContext,
+        namespace: NamespaceId,
+        deadline: Instant,
+        stream: UnixStream,
+    ) -> io::Result<Grant> {
+        let f = self.0.export();
+        if !driver.is_valid()
+            || driver.namespace.profile != sophia_protocol::NamespaceProfile::Confined
+            || driver.auth_provenance.session_generation != f.session
+            || driver.namespace.id == namespace
+            || f.peers
+                .values()
+                .any(|p| p.live() && p.grant.driver == driver.client_id)
+            || !f.active
+            || !f.allowed.contains(&namespace)
+            || deadline <= Instant::now()
+            || f.peers.len() == INJECTORS
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let (seat, session) = (f.seat, f.session);
+        let transport = stream.try_clone()?;
+        let id = self.0.adopt(stream).map_err(|e| e.error)?;
+        let grant = Grant {
+            seat,
+            session,
+            driver: driver.client_id,
+            namespace,
+            generation: id.0,
+        };
+        self.0.export_mut().peers.insert(
+            id,
+            Peer {
+                transport,
+                grant,
+                deadline,
+                attached: false,
+                revoked: false,
+                cell: None,
+                sequence: 0,
+            },
+        );
+        Ok(grant)
+    }
+
+    pub fn revoke(&mut self, grant: Grant) {
+        let id = ConnectionId(grant.generation);
+        let f = self.0.export_mut();
+        if f.peers.get(&id).is_some_and(|p| p.grant == grant) {
+            f.revoke(id);
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        let f = self.0.export();
+        f.peers
+            .values()
+            .filter(|p| !p.revoked)
+            .map(|p| p.deadline)
+            .chain(f.pending.front().map(|p| p.deadline))
+            .min()
+    }
+
+    /// Keep the owner runnable while any delivery still needs a decision.
+    pub fn pending(&self) -> bool {
+        !self.0.export().pending.is_empty()
+    }
+
+    pub fn turn(&mut self) -> io::Result<()> {
+        self.0.export_mut().advance(Instant::now());
+        self.0.turn(Some(Duration::ZERO))?;
+        self.0.flush().map(|_| ())
+    }
+
+    pub fn journal(&self) -> (u64, impl Iterator<Item = &JournalEntry>) {
+        let f = self.0.export();
+        (f.overwritten, f.journal.iter())
+    }
+}

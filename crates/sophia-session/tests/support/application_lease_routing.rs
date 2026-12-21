@@ -13,6 +13,8 @@ use std::sync::mpsc::SyncSender;
 
 #[path = "native_text.rs"]
 mod native_text;
+#[path = "window_driver.rs"]
+mod window_driver;
 
 fn admission(client: u64, namespace: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(

@@ -1,0 +1,311 @@
+//! The owner serializes presentation changes, input, deadlines and withdrawal.
+//! Each first press reserves room for its final release in the same mailbox.
+use super::*;
+use sophia_protocol::InputEventKind::{self, Key, PointerButton, PointerMotion};
+
+const EVENTS: usize = 128;
+
+/// Current committed state, borrowed only for this delivery. Exclude trusted
+/// surfaces, grabs directed elsewhere and any action reserved by Session.
+pub trait Presented {
+    fn keyboard(&self, seat: SeatId) -> Option<Target>;
+    fn protected(&self, target: Target, kind: InputEventKind) -> bool;
+    /// Translate through the current presentation. Unless captured, Engine's
+    /// hit test must resolve to this target at the supplied local point.
+    fn pointer(
+        &self,
+        target: Target,
+        request: &RoutedInputRequest,
+        captured: bool,
+    ) -> Option<Point>;
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Source {
+    Driver(ConnectionId),
+    Device(DeviceId),
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Control {
+    Key(u32),
+    Button(u32),
+}
+
+impl Control {
+    fn release(self) -> InputEventKind {
+        match self {
+            Self::Key(keycode) => Key {
+                keycode,
+                pressed: false,
+            },
+            Self::Button(button) => PointerButton {
+                button,
+                pressed: false,
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct Mailbox {
+    events: VecDeque<Transition>,
+    holds: BTreeMap<Control, BTreeSet<Source>>,
+    pointer: (i32, i32),
+}
+
+impl Mailbox {
+    fn apply(&mut self, source: Source, request: &RoutedInputRequest) -> Outcome {
+        let (x, y) = (
+            request.local_position.x as i32,
+            request.local_position.y as i32,
+        );
+        let event = Transition {
+            kind: request.kind,
+            x,
+            y,
+        };
+        let (control, down) = match request.kind {
+            Key { keycode, pressed } => (Control::Key(keycode), pressed),
+            PointerButton { button, pressed } => (Control::Button(button), pressed),
+            PointerMotion => {
+                if self.events.len() + self.holds.len() >= EVENTS {
+                    return Outcome::Unavailable;
+                }
+                self.pointer = (x, y);
+                self.events.push_back(event);
+                return Outcome::Applied;
+            }
+            _ => return Outcome::Unavailable,
+        };
+        if down {
+            if let Some(sources) = self.holds.get_mut(&control) {
+                if sources.contains(&source) {
+                    return Outcome::NotTargetable;
+                }
+                if sources.len() >= EVENTS {
+                    return Outcome::Unavailable;
+                }
+                sources.insert(source);
+                return Outcome::Applied;
+            }
+            if self.events.len() + self.holds.len() + 2 > EVENTS {
+                return Outcome::Unavailable;
+            }
+            self.holds.insert(control, BTreeSet::from([source]));
+        } else {
+            let Some(sources) = self.holds.get_mut(&control) else {
+                return Outcome::NotTargetable;
+            };
+            if !sources.remove(&source) {
+                return Outcome::NotTargetable;
+            }
+            if !sources.is_empty() {
+                return Outcome::Applied;
+            }
+            self.holds.remove(&control);
+        }
+        if matches!(control, Control::Button(_)) {
+            self.pointer = (x, y);
+        }
+        self.events.push_back(event);
+        Outcome::Applied
+    }
+
+    fn release(&mut self, remove: impl Fn(Source) -> bool) {
+        self.holds.retain(|&control, sources| {
+            sources.retain(|s| !remove(*s));
+            if !sources.is_empty() {
+                return true;
+            }
+            let (x, y) = match control {
+                Control::Key(_) => (0, 0),
+                Control::Button(_) => self.pointer,
+            };
+            self.events.push_back(Transition {
+                kind: control.release(),
+                x,
+                y,
+            });
+            false
+        });
+    }
+
+    fn reserved(&self, kind: InputEventKind) -> bool {
+        let Key {
+            keycode,
+            pressed: true,
+        } = kind
+        else {
+            return false;
+        };
+        let held = |code| code == keycode || self.holds.contains_key(&Control::Key(code));
+        let ctrl = held(29) || held(97);
+        let alt = held(56) || held(100);
+        // evdev Ctrl-Alt-Backspace and Ctrl-Alt-F1..F12, in any order.
+        ctrl && alt && (held(14) || (59..=68).any(held) || held(87) || held(88))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Delivery {
+    boxes: BTreeMap<Window, Mailbox>,
+}
+
+impl Delivery {
+    pub(super) fn release_driver(&mut self, id: ConnectionId) {
+        for mailbox in self.boxes.values_mut() {
+            mailbox.release(|s| s == Source::Driver(id));
+        }
+    }
+
+    pub(super) fn release_all(&mut self) {
+        for mailbox in self.boxes.values_mut() {
+            mailbox.release(|_| true);
+        }
+    }
+
+    pub(super) fn retire(&mut self, window: Window) {
+        self.boxes.remove(&window);
+    }
+
+    fn captured(&self, source: Source) -> Option<Window> {
+        self.boxes.iter().find_map(|(&window, mailbox)| {
+            mailbox
+                .holds
+                .iter()
+                .any(|(control, sources)| {
+                    matches!(control, Control::Button(_)) && sources.contains(&source)
+                })
+                .then_some(window)
+        })
+    }
+}
+
+impl Files {
+    fn commit(&mut self, p: &mut Pending, scene: &impl Presented) -> Outcome {
+        let peer = &self.peers[&p.connection];
+        if !peer.live() || !self.allowed.contains(&peer.grant.namespace) {
+            return Outcome::GrantEnded;
+        }
+        if !self.active || p.epoch != self.epoch {
+            return Outcome::EpochChanged;
+        }
+        if Instant::now() >= p.deadline {
+            return Outcome::Expired;
+        }
+        let Some(&target) = self.windows.get(&p.window) else {
+            return Outcome::TargetRetired;
+        };
+        let r = &mut p.route.request;
+        if target.surface != r.target_surface
+            || target.application.namespace.id != peer.grant.namespace
+        {
+            return Outcome::TargetRetired;
+        }
+        let source = Source::Driver(p.connection);
+        if scene.protected(target, r.kind) {
+            return Outcome::Protected;
+        }
+        match r.kind {
+            Key { .. } if scene.keyboard(r.seat) != Some(target) => return Outcome::NotTargetable,
+            Key { .. } => {}
+            PointerMotion | PointerButton { .. } => {
+                let drag = self.delivery.captured(source);
+                if drag.is_some_and(|w| w != p.window) {
+                    return Outcome::NotTargetable;
+                }
+                let captured =
+                    drag.is_some() && !matches!(r.kind, PointerButton { pressed: true, .. });
+                let Some(point) = scene.pointer(target, r, captured) else {
+                    return Outcome::NotTargetable;
+                };
+                if !point.x.is_finite() || !point.y.is_finite() {
+                    return Outcome::NotTargetable;
+                }
+                r.global_position = point;
+            }
+            _ => return Outcome::Unavailable,
+        }
+        let mailbox = self.delivery.boxes.entry(p.window).or_default();
+        if mailbox.reserved(r.kind) {
+            return Outcome::Protected;
+        }
+        // Scene resolution can take time. The timer need not have run.
+        if !peer.connected() {
+            return Outcome::GrantEnded;
+        }
+        let now = Instant::now();
+        if now >= peer.deadline {
+            return Outcome::GrantEnded;
+        }
+        if now >= p.deadline {
+            return Outcome::Expired;
+        }
+        mailbox.apply(source, r)
+    }
+}
+
+impl DriverService {
+    /// Notify on every focus replacement, even when no driver writes.
+    pub fn focus_lost(&mut self, window: Window) {
+        let f = self.0.export_mut();
+        while let Some(i) = f.pending.iter().position(|p| p.window == window) {
+            let p = f.pending.remove(i).unwrap();
+            f.finish(p, Outcome::NotTargetable);
+        }
+        if let Some(mailbox) = f.delivery.boxes.get_mut(&window) {
+            mailbox.release(|s| matches!(s, Source::Driver(_)));
+        }
+    }
+
+    /// Commit one queued record. Never retarget a stale request.
+    pub fn commit_next(&mut self, scene: &impl Presented) -> Option<Outcome> {
+        let f = self.0.export_mut();
+        let mut request = f.pending.pop_front()?;
+        let connection = request.connection;
+        let outcome = f.commit(&mut request, scene);
+        f.finish(request, outcome);
+        if outcome == Outcome::GrantEnded {
+            f.revoke(connection);
+        }
+        f.advance(Instant::now());
+        Some(outcome)
+    }
+
+    /// Already resolved seat input from the trusted frontend shares only the
+    /// target's delivered state. Drivers never enter physical shortcut policy.
+    pub fn physical(&mut self, window: Window, route: &AuthorityRoutedInput) -> Outcome {
+        let f = self.0.export_mut();
+        let r = &route.request;
+        if !f.active
+            || route.origin != AuthorityRoutedInputOrigin::Physical
+            || route.mode != AuthorityRoutedInputMode::Deliver
+            || !r.device.is_valid()
+            || r.device == f.device
+            || r.seat != f.seat
+            || f.windows
+                .get(&window)
+                .is_none_or(|t| t.surface != r.target_surface)
+        {
+            return Outcome::NotTargetable;
+        }
+        f.delivery
+            .boxes
+            .entry(window)
+            .or_default()
+            .apply(Source::Device(r.device), r)
+    }
+
+    /// The frontend consumes only an application event. No driver identity,
+    /// synthetic bit, global position or device crosses this boundary.
+    pub fn next_event(&mut self, window: Window) -> Option<Transition> {
+        self.0
+            .export_mut()
+            .delivery
+            .boxes
+            .get_mut(&window)?
+            .events
+            .pop_front()
+    }
+}

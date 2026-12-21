@@ -22,6 +22,9 @@ const ESTALE: u32 = 116;
 const O_DIRECTORY: u32 = 0o200000;
 const QID_DIRECTORY: u8 = 0x80;
 
+#[path = "support/driver_socket.rs"]
+mod driver;
+
 fn admission(client: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(
         ClientAdmissionId::from_raw(client),
