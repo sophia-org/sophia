@@ -11,10 +11,22 @@ use std::{
 
 fn run() -> io::Result<()> {
     let hardened = sophia_factotum::agent::harden(32 << 20);
-    if !hardened.undumpable || !hardened.no_core || std::env::args_os().len() != 1 {
+    if !hardened.undumpable || !hardened.no_core {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let dir = File::open(".")?;
+    let mut args = std::env::args_os().skip(1);
+    if let Some(mode) = args.next() {
+        if mode != "--provision"
+            || args.next().is_some()
+            || !rustix::process::getuid().is_root()
+            || !rustix::process::geteuid().is_root()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        use std::io::Write;
+        return writeln!(io::stdout().lock(), "{}", AssistantKey::provision(&dir)?);
+    }
     if !rustix::fs::fstatvfs(&dir)?
         .f_flag
         .contains(rustix::fs::StatVfsMountFlags::RDONLY)

@@ -21,6 +21,46 @@ pub struct AssistantSupervisor {
     deadline: Instant,
 }
 
+// The PAM manager selects the directory and keyboard before exec. Never
+// resolve login material relative to a home or a user-supplied environment.
+struct Installation {
+    profile: File,
+    store: File,
+    policies: File,
+    receipts: File,
+    startup: AssistantStartup,
+}
+
+impl Installation {
+    fn open(mode: &str) -> io::Result<Self> {
+        let root = File::open(".")?;
+        protected_directory(&root)?;
+        for parent in std::env::current_dir()?.ancestors().skip(1) {
+            let m = parent.metadata()?;
+            if m.uid() != 0 || m.mode() & 0o022 != 0 {
+                return Err(denied());
+            }
+        }
+        let open = |name: &str, kind: OFlags| -> io::Result<File> {
+            let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+            Ok(openat(&root, name, flags | kind, Mode::empty())?.into())
+        };
+        let startup = match mode {
+            "--create" => AssistantStartup::Create(open("selection", OFlags::empty())?),
+            "--resume" => AssistantStartup::Resume,
+            "--reselect" => AssistantStartup::Reselect(open("selection", OFlags::empty())?),
+            _ => return Err(denied()),
+        };
+        Ok(Self {
+            profile: open("profile", OFlags::empty())?,
+            store: open("assistant", OFlags::DIRECTORY)?,
+            policies: open("policies", OFlags::DIRECTORY)?,
+            receipts: open("receipts", OFlags::DIRECTORY)?,
+            startup,
+        })
+    }
+}
+
 fn pair() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok(socketpair(
         AddressFamily::UNIX,
@@ -31,6 +71,32 @@ fn pair() -> io::Result<(OwnedFd, OwnedFd)> {
 }
 
 impl AssistantSupervisor {
+    /// Private entry for the login manager's root child. The caller must
+    /// keep the authenticated login and trusted directories stable.
+    pub fn run_installed(mode: &str, keyboard: File) -> io::Result<()> {
+        if !process::getuid().is_root() || !process::geteuid().is_root() {
+            return Err(denied());
+        }
+        process::set_dumpable_behavior(process::DumpableBehavior::NotDumpable)?;
+        keyboard_directory(&keyboard)?;
+        let launcher = std::env::current_exe()?;
+        program::protected_executable(&launcher)?;
+        let files = Installation::open(mode)?;
+        // Check login1 before spawning a signer. The launcher checks again
+        // before consuming a receipt.
+        let profile: Profile = protected_object(files.profile.try_clone()?, 65536)?;
+        profile.command()?;
+        let signer = launcher.with_file_name("sophia-assistant-signer");
+        Self::start(&signer, files.store)?.run(
+            &launcher,
+            files.profile,
+            files.policies,
+            files.receipts,
+            keyboard,
+            files.startup,
+        )
+    }
+
     /// Call once in the protected login process. The store is dedicated
     /// to one preselected signer and must remain stable through startup.
     pub fn start(signer: &Path, store: File) -> io::Result<Self> {
@@ -199,19 +265,15 @@ impl Drop for AssistantSupervisor {
 
 #[cfg(test)]
 impl AssistantSupervisor {
-    pub(crate) fn test_signer(signer: &Path, store: File) -> io::Result<Self> {
-        Self::spawn(signer, store)
-    }
-
-    pub(crate) fn test_login(
-        self,
-        command: Command,
-        profile: File,
-        policies: File,
-        receipts: File,
-        keyboard: File,
-        startup: AssistantStartup,
-    ) -> io::Result<()> {
-        self.run_prepared(command, profile, policies, receipts, keyboard, startup)
+    pub(crate) fn test_login(signer: &Path, command: Command, keyboard: File) -> io::Result<()> {
+        let files = Installation::open("--create")?;
+        Self::spawn(signer, files.store)?.run_prepared(
+            command,
+            files.profile,
+            files.policies,
+            files.receipts,
+            keyboard,
+            files.startup,
+        )
     }
 }

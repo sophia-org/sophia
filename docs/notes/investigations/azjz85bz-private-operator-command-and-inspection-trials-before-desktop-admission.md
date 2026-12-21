@@ -27,8 +27,9 @@ now lets the owner initiate review or invoke one registered Assistant
 without per-request manager instructions. The [supervisor](#assistant-supervisor-on-crunch-2026-12-21)
 starts the isolated signer and sends the handoff. Its
 [private mounts](#launcher-mounts-on-crunch-2026-12-21) now hide the
-three storage directories before the launcher starts. The installed
-greeter has no such integration.
+three storage directories before the launcher starts. A manager
+can now [execute both helpers](#standalone-manager-entry-on-crunch-2026-12-21)
+without linking Session. The installed greeter has no such integration.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -159,6 +160,32 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Standalone manager entry on crunch, 2026-12-21
+
+The [post-PAM entry](../../sophia-operator-security.md#executing-the-supervisor-after-pam)
+and [provisioner](../../../crates/sophia-session/src/bin/assistant_signer.rs)
+ran as namespace root in disposable filesystems with no host devices,
+network, policy or key material. Provisioning returned one OpenSSH
+public key. A second attempt failed with no output and left the identity
+file unchanged. A wrong parent, unknown mode and symlinked profile
+failed before any login query. Creation, resume and reselection each
+connected to a private bus socket which immediately closed. All three
+refused startup and left the policy and receipt roots empty. Resume
+reached the login check without a selection file.
+
+The [manager test](../../../crates/sophia-session/tests/support/operator_manager.rs)
+used the installation directory reader and standalone provisioner.
+The first login masked the three roots, enrolled and invoked the
+Assistant. The second resumed through the independent packet sender.
+This positive case supplies a test seat, launcher command, display
+and keyboard. It does not run a privileged greeter or prove physical
+control. The installed login manager remains unchanged.
+
+Evidence under `~/.local/state/t331/t364-manager-entry.TpPyXYPH/`
+includes the private binary build in `manager.log`, the isolated
+probe in `check.py` and `check.log`, and the two-login test with
+strict library and helper Clippy in `final.log`.
 
 ## Locked takeover on crunch, 2026-12-21
 

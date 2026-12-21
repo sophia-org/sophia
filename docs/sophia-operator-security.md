@@ -1396,9 +1396,13 @@ The trusted launcher assigns a stable directory owned by UID 0 with
 mode 0700. Only explicit provisioning can create `identity` there.
 `AssistantKey::provision` generates an Ed25519 key with OS randomness,
 creates the file exclusively, syncs the file and directory and returns
-the OpenSSH public key. Record it independently for the owner's
-[selection](#choosing-a-local-assistant). On subsequent starts give
-the signer read-only access. Loading requires one regular file owned
+the OpenSSH public key. For a standalone installation, run
+`sophia-assistant-signer --provision` as root in the isolated provisioning
+domain with just this directory writable as the working directory. The
+only output on success is the public key and a newline. Capture it for
+the owner's independent [selection](#choosing-a-local-assistant). A
+repeat attempt fails even if the first process lost its output.
+On subsequent starts give the signer read-only access. Loading requires one regular file owned
 by UID 0 with mode 0600, one link and 1 to 1,024 bytes of canonical
 unencrypted OpenSSH Ed25519 private key data. Neither operation follows
 a final symlink. A failed write or a missing or damaged key requires
@@ -1443,7 +1447,7 @@ agent's protected key directory as the read-only working directory.
 Pass no arguments, clear the environment and close unrelated descriptors.
 The program requires core dumps disabled and the process marked
 undumpable before loading the key. Memory locking uses Factotum's
-best-effort hardening. The program never provisions a key.
+best-effort hardening. This no-argument mode cannot provision a key.
 
 The protected launcher creates an unnamed Unix `SOCK_SEQPACKET` pair
 with close-on-exec. Give one end to the signer as standard input.
@@ -1625,8 +1629,54 @@ and thread throughout. Keep the release and its libraries immutable.
    Session logout. Success requires readiness and both children exiting
    successfully. Never retry creation on an error.
 
-The installed greeter does not call this API. Do not expose it through
-a user command or allow the desktop account to supply its arguments.
+#### Executing the supervisor after PAM
+
+A privileged login manager can start the
+[supervisor](../crates/sophia-session/src/bin/assistant_login.rs)
+without linking Rust. Build both helpers from the same release.
+
+```sh
+cargo-slot sophia cargo build --offline --locked -p sophia-session \
+  --features assistant-login,assistant-signer \
+  --bin sophia-assistant-login --bin sophia-assistant-signer
+```
+
+Install them side by side in a protected executable directory. Neither
+may be setuid. After authentication and registration in login1, the
+manager starts `sophia-assistant-login MODE PARENT_PID` directly as
+root in the registered login. Use a clean environment, close unrelated
+descriptors and pass the selected [keyboard](#local-confirmation)
+directory as an `O_PATH` descriptor on standard input. Keep PAM and
+the parent thread alive through exit. Supply the manager's own PID in
+decimal. The helper arms a parent death signal before comparing the PID.
+The PID check binds lifetime. The parent is still responsible for
+authenticating the owner and choosing the keyboard.
+
+Set the working directory to a dedicated root-owned 0700 directory.
+Every ancestor must be root-owned and deny group and other writes.
+The [supervisor](../crates/sophia-session/src/operator/admission/checkpoint/manager/supervisor.rs)
+opens these exact children relative to that directory without following
+symlinks. Keep the installation and paths stable and exclude other
+mounts of the same stores.
+
+| Name | Contents |
+| --- | --- |
+| `profile` | [Protected profile](#private-login-manager-entry) with `button_lease_ms` |
+| `assistant` | Isolated signer's provisioned store |
+| `policies`, `receipts` | Separate protected [checkpoint roots](#policy-checkpoints) |
+| `selection` | Protected selection for creation or reselection only |
+
+Choose `--create` for first use, `--resume` for the existing registration
+or `--reselect` for a new selection on an existing checkpoint. Resume
+ignores any selection file. The supervisor checks the local login before
+starting the signer. It then starts a second copy of the login executable
+with no arguments and the private descriptor packets. That child checks
+the login again before consuming a receipt. Never retry a failure with
+`--create`.
+
+The installed greeter on crunch switches to the user before running
+the desktop entry. That entry cannot perform this handoff. Keep this
+mode out of user scripts and ordinary login until release acceptance.
 
 #### Registered Assistant startup
 

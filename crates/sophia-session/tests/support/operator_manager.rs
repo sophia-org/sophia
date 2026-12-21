@@ -94,18 +94,10 @@ fn run_manager(button: bool) {
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
         if button && mode == 1 {
             parent.env("TEST_MASKED", "1");
-            AssistantSupervisor::test_signer(
+            AssistantSupervisor::test_login(
                 std::path::Path::new(isolated::BINARY),
-                File::open("/tmp/assistant").unwrap(),
-            )
-            .unwrap()
-            .test_login(
                 parent,
-                profile.try_clone().unwrap(),
-                policies.try_clone().unwrap(),
-                receipts.try_clone().unwrap(),
                 keyboard.try_clone().unwrap().into(),
-                AssistantStartup::Create(selection.try_clone().unwrap()),
             )
             .unwrap();
             assert!(File::open("/tmp/assistant/identity").is_ok());

@@ -27,6 +27,26 @@ pub(super) fn provision() -> [u8; 32] {
         .mode(0o700)
         .create(STORE)
         .unwrap();
+    if std::env::var_os("TEST_SIGNER").is_some() {
+        let mut cmd = checkpoint_sandbox("signer", &["--bind", STORE, STORE]);
+        cmd.args([
+            "--ro-bind",
+            BINARY,
+            BINARY,
+            "--chdir",
+            STORE,
+            BINARY,
+            "--provision",
+        ]);
+        sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+        let first = cmd.output().unwrap();
+        assert!(first.status.success());
+        let again = cmd.output().unwrap();
+        assert!(!again.status.success() && again.stdout.is_empty());
+        let line = std::str::from_utf8(&first.stdout).unwrap();
+        return sophia_factotum::operator::enrollment_key(line.strip_suffix('\n').unwrap())
+            .unwrap();
+    }
     let (owner, child) = UnixStream::pair().unwrap();
     let mut child = spawn(true, child.into());
     let key = read(&mut bounded(owner));

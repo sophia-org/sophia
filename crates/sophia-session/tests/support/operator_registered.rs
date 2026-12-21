@@ -61,6 +61,8 @@ fn run_launcher(launcher: &str) {
             "/proc",
             "--dev",
             "/dev",
+            "--perms",
+            "0700",
             "--tmpfs",
             "/tmp",
             "--chdir",
