@@ -116,17 +116,26 @@ impl DesktopGrant {
             .unzip();
         let (frames, view) = self
             .access
-            .frames()
+            .pixels()
             .then(UnixStream::pair)
             .transpose()?
             .unzip();
-        let service = Service::new(
-            self.generation.get(),
-            self.deadline,
-            topology,
-            input,
-            frames,
-        )?;
+        let service = if self.access == DesktopAccess::Capture {
+            Service::capture(
+                self.generation.get(),
+                self.deadline,
+                topology,
+                frames.ok_or_else(denied)?,
+            )?
+        } else {
+            Service::new(
+                self.generation.get(),
+                self.deadline,
+                topology,
+                input,
+                frames,
+            )?
+        };
         Ok((
             DesktopControl {
                 fence: self.fence,
@@ -188,6 +197,9 @@ impl DesktopControl {
         {
             self.stop();
             return Err(denied());
+        }
+        if self.service.as_ref().is_some_and(Service::capture_complete) {
+            return self.guarded(|_, _| Ok(()));
         }
         // XR24 leaves one undefined byte per pixel. Do not export it, even
         // from the direct CPU path where the application owns the buffer.

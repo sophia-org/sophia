@@ -224,15 +224,19 @@ static int find(const struct header *f, uint32_t row, uint32_t end, const uint8_
 }
 
 /* Installed witness: a frame with one row holding the first fill. */
-static void observe(void) {
+static void observe(int capture) {
     struct header f;
     uint32_t seen = 0, x, y;
     for (;; pause_briefly()) {
         if (!pin(&f) || f.serial == seen)
             continue;
         seen = f.serial;
-        if (find(&f, 0, f.height, FILL, &x, &y))
+        if (find(&f, 0, f.height, FILL, &x, &y)) {
+            struct header again;
+            if (capture && (f.serial != 1 || !pin(&again) || !same(&f, &again)))
+                die("capture_changed");
             return;
+        }
     }
 }
 
@@ -427,7 +431,8 @@ static void launch(void) {
 int main(int argc, char **argv) {
     static uint8_t scratch[4096];
     const char *mode = argc == 2 ? argv[1] : "";
-    int keys = !strcmp(mode, "keys"), input = keys || !strcmp(mode, "input"), watch = !strcmp(mode, "observe"),
+    int capture = !strcmp(mode, "capture");
+    int keys = !strcmp(mode, "keys"), input = keys || !strcmp(mode, "input"), watch = capture || !strcmp(mode, "observe"),
         stop = !strcmp(mode, "interrupt"), both = stop || !strcmp(mode, "act"),
         start = !strcmp(mode, "launch");
     if (argc != 2)
@@ -435,7 +440,7 @@ int main(int argc, char **argv) {
     if (!input && !watch && !both && !start && strcmp(mode, "frames"))
         die("mode");
     end_ms = now_ms() + (watch || both || start || keys ? 4000 : 10000);
-    open_stream(0, 0, start ? "launch-v1" : input ? "input-v1" : "frames-v1", input || start ? 2 : 0);
+    open_stream(0, 0, start ? "launch-v1" : input ? "input-v1" : capture ? "capture-v1" : "frames-v1", input || start ? 2 : 0);
     if (both) {
         /* Standard output is the input stream here. Never print to it. */
         open_stream(1, 1, "input-v1", 2);
@@ -474,7 +479,7 @@ int main(int argc, char **argv) {
             apply(BUTTON, 0, 272, 21, 2, 10, 12, 0);
         }
     } else if (watch) {
-        observe();
+        observe(capture);
     } else {
         static const struct header first = {1, 11, 1, 1, 64, 32}, second = {2, 22, 2, 3, 32, 16};
         static const uint8_t a[4] = {0x11, 0x22, 0x33, 0xff}, b[4] = {0x44, 0x55, 0x66, 0xff};

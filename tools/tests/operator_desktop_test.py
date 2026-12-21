@@ -88,8 +88,8 @@ class OwnerDisplay(unittest.TestCase):
         base = [sys.executable, "-B", launcher, "--installed", empty, "--wm", sys.executable,
                 "--layout", "test"]
         for peer, other in (("--frame-peer", "--desktop-peer"), ("--desktop-peer", "--frame-peer"),
-                            ("--input-peer", "--frame-peer")):
-            for extra in (["focus"], ["--ssh-relay", sys.executable], ["--workload", sys.executable],
+                            ("--input-peer", "--frame-peer"), ("--capture-peer", "--frame-peer")):
+            for extra in (["focus"], ["--ssh-relay", sys.executable, "--restart"], ["--workload", sys.executable],
                           ["--disconnect"], ["--command-peer", sys.executable],
                           ["--observe-peer", sys.executable], ["--window-peer", sys.executable],
                           ["--native-peer", sys.executable], ["--stop-during", "key"],
@@ -100,9 +100,10 @@ class OwnerDisplay(unittest.TestCase):
                     result = subprocess.run(base + [peer, sys.executable] + extra,
                                             capture_output=True, text=True, timeout=5)
                     self.assertEqual(result.returncode, 2, result.stderr)
-            # Only the desktop peer may be stopped, and only during its drag. An accepted
+            # Only the desktop peer accepts SSH or a stop during a drag. An accepted
             # command line gets as far as the installation check in the empty root.
-            for extra in (["--stop-during", "drag"], ["--stop-during", "drag", "--restart"]):
+            for extra in (["--stop-during", "drag"], ["--stop-during", "drag", "--restart"],
+                          ["--ssh-relay", sys.executable]):
                 with self.subTest(peer=peer, extra=extra):
                     result = subprocess.run(base + [peer, sys.executable] + extra,
                                             capture_output=True, text=True, timeout=5)

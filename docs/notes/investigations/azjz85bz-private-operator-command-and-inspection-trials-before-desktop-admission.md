@@ -62,7 +62,9 @@ now supplies the toggle in the same process that owns the focused window. The
 [desktop stream check](#desktop-streams-on-crunch-2026-12-21) now covers
 separate rights, two output projections, a stalled reader and stop
 during a drag. The [installed reader](#installed-frame-reads-on-crunch-2026-12-21)
-can verify a real X11 paint on one headless CPU output. The
+can verify a real X11 paint on one headless CPU output. A
+[single screenshot](#one-screenshot-on-crunch-2026-12-21) now has a
+separate grant from streaming. The
 [input-only check](#desktop-input-without-frames-on-crunch-2026-12-21)
 discovers the completed scene over 9P without a frame grant. The
 [combined check](#desktop-input-and-visual-feedback-on-crunch-2026-12-21)
@@ -148,6 +150,29 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## One screenshot on crunch, 2026-12-21
+
+The [installed check](../../sophia-operator-security.md#reading-a-disposable-desktop-frame)
+ran with `--capture-peer` and `--restart` for both C and Rust. Each
+reader found the X11 witness color on one headless output and confirmed
+the same header after reading pixels. Each replacement Session required
+another proof and approval. All four grants stopped and each Session
+reported clean shutdown. A separate C streaming run also passed.
+
+The 9P check published different pixels before and after the first read.
+Only the first image was readable. Input, launch and streaming walks and
+a writable open failed. Topology change ended the grant. Session checked
+separate proof bindings, indicator loss and resync. The launcher checks
+now allow the earlier SSH desktop trial and refuse SSH capture.
+
+Local evidence lives under `~/.local/state/t331/t364-capture.bJsm94OE`.
+See `build.log` for the focused build and Clippy, `installed.log` and
+`final-installed.sha256` for peers and installed files, `tests.log` for
+the authority and Session checks and `launcher2.log` for 22 launcher
+tests. The first launcher run had a stale SSH refusal expectation.
+The trial supplied the owner decisions. Personal and physical displays
+were outside this check.
 
 ## Installed remote application on crunch, 2026-12-21
 

@@ -155,6 +155,8 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
     }
     if p.desktop_access == Some(DesktopAccess::LaunchWitness) {
         review["launch_application"] = json!("launchproof");
+    } else if p.desktop_access == Some(DesktopAccess::Capture) {
+        review["capture"] = json!("once");
     } else if let Some(access) = p.desktop_access {
         review["desktop_access"] = json!({"input": access.input(), "frames": access.frames()});
     }

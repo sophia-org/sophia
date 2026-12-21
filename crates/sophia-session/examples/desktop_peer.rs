@@ -519,7 +519,7 @@ fn run() -> Result<(), &'static str> {
     };
     let quick = matches!(
         mode.as_str(),
-        "observe" | "act" | "interrupt" | "launch" | "keys"
+        "capture" | "observe" | "act" | "interrupt" | "launch" | "keys"
     );
     let end = Instant::now() + if quick { OBSERVE } else { TRIAL };
     if matches!(mode.as_str(), "act" | "interrupt") {
@@ -540,6 +540,13 @@ fn run() -> Result<(), &'static str> {
         "keys" => (b"input-v1", 2, |p| input(p, false)),
         "frames" => (b"frames-v1", 0, frames),
         "observe" => (b"frames-v1", 0, observe),
+        "capture" => (b"capture-v1", 0, |p| {
+            let (first, _) = p.first_fill()?;
+            if first.serial != 1 || p.pin()? != Some(first) {
+                return Err("capture_changed");
+            }
+            Ok(())
+        }),
         "launch" => (b"launch-v1", 2, launch),
         _ => return Err("mode"),
     };

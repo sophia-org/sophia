@@ -90,7 +90,7 @@ def remote_review(console, expires, disconnect):
 
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
-           frames=False, desktop=False, launch=False, toggle=None):
+           frames=False, desktop=False, launch=False, capture=False, toggle=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -99,11 +99,14 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         raise ValueError("a toggle grant needs the native window and one known right")
     if (frames or desktop) and (window or commands or relay or disconnect):
         raise ValueError("desktop access takes no actions, relay or window")
+    if capture and (window or frames or desktop or commands or relay or disconnect or launch):
+        raise ValueError("one screenshot takes no other grant")
     if launch and (window or frames or desktop or commands or relay or disconnect):
         raise ValueError("a launch takes no actions, relay or other grant")
     target = NATIVE_WINDOW if native else TRIAL_WINDOW
-    operator = frames or desktop or launch
+    operator = frames or desktop or launch or capture
     scoped = window or operator
+    screenshot = "One screenshot | can save ordinary app pixels | no stream, input, commands or clipboard"
     warning = DESKTOP_WARNING if frames else INPUT_WARNING
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
               {"principal": 42, "namespace": 5 if launch else target["driver_namespace"] if scoped else 3,
@@ -138,6 +141,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                             consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
+            if capture:
+                expected["capture"] = "once"
             if frames or desktop:
                 expected["desktop_access"] = dict(input=desktop, frames=frames)
             if launch:
@@ -154,7 +159,10 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 print("Disposable desktop | test agent 42 |", "operator" if operator else "isolated",
                       "| one invocation")
                 print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
-                if launch:
+                if capture:
+                    print(f"Policy {frame['catalog']} | no WM inspection | no actions")
+                    print(screenshot, flush=True)
+                elif launch:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
                     print(LAUNCH_NOTICE, flush=True)
                 elif desktop:
@@ -179,6 +187,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 print("Verified for up to 10 seconds |", TOGGLE_NOTICE[toggle] if toggle else
                       "keys, buttons and drag to this window only | no actions, capture or clipboard",
                       flush=True)
+            elif stage == "admit" and capture:
+                print("Verified for up to 10 seconds |", screenshot, flush=True)
             elif stage == "admit" and launch:
                 print("Verified for up to 10 seconds |", LAUNCH_NOTICE, flush=True)
             elif stage == "admit" and desktop:
@@ -249,7 +259,7 @@ def toggle_passed(log, rounds, right):
             and not any(line.startswith(prefixes) for line in sessions[-1].splitlines())
             and not any(line.startswith((
                 "operator_window_driver ", "operator_trial window_", "operator_desktop_witness ",
-                "operator_trial desktop_", "operator_trial frame_peer=", "operator_launch_witness ",
+                "operator_trial desktop_", "operator_trial capture_peer=", "operator_trial frame_peer=", "operator_launch_witness ",
                 "operator_trial launch")) for line in log.splitlines()))
 
 
@@ -283,7 +293,7 @@ def launch_passed(log, rounds):
     return (all([line for line in lines if line.startswith(prefix)] == [exact] * rounds
                 for prefix, exact in zip(prefixes, LAUNCH_LINES))
             and not any(line.startswith(("operator_desktop_witness ", "operator_trial desktop_",
-                                         "operator_trial frame_peer=")) for line in lines))
+                                         "operator_trial capture_peer=", "operator_trial frame_peer=")) for line in lines))
 
 
 def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False):
@@ -318,12 +328,13 @@ def run(probe, args):
     native = bool(args.native_peer)
     keys = bool(args.input_peer)
     desktop = bool(args.desktop_peer) or keys
+    capture = bool(args.capture_peer)
     frames = bool(args.frame_peer or args.desktop_peer)
     remote = bool(args.desktop_peer and args.ssh_relay)
     expires = int(time.time()) + 300
     launch = bool(args.launch_peer)
     # The launch trial starts the frame witness as the frame trials do.
-    confined = frames or desktop or launch
+    confined = frames or desktop or launch or capture
     witness = "frame" if confined else "window" if window else "focus"
     if args.installed:
         build = args.installed.resolve()
@@ -363,7 +374,7 @@ session {{
     }}
 }}
 """)
-    elif (window and not native) or frames or desktop:
+    elif (window and not native) or frames or desktop or capture:
         # Session launches /windows itself: a confined client sees only its own
         # program, and its private /tmp cannot return a witness file.
         (probe / "core.kdl").write_text("""schema 2
@@ -447,7 +458,7 @@ exec /build/trial launch
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
                          (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer"),
                          (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer"),
-                         (args.input_peer, "input-peer"),
+                         (args.input_peer, "input-peer"), (args.capture_peer, "capture-peer"),
                          (args.semantic_peer, "semantic-peer")):
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
@@ -467,10 +478,10 @@ exec /build/trial launch
             try:
                 first = remote_review(owner, expires, args.disconnect) if remote else review(owner, args.action, relay=bool(args.ssh_relay),
                                disconnect=args.disconnect, window=window, native=native, frames=frames,
-                               desktop=desktop, launch=launch, toggle=toggle)
+                               desktop=desktop, launch=launch, capture=capture, toggle=toggle)
                 if args.restart:
                     review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
-                           frames=frames, desktop=desktop, launch=launch, toggle=toggle)
+                           frames=frames, desktop=desktop, launch=launch, capture=capture, toggle=toggle)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -497,6 +508,8 @@ exec /build/trial launch
         required.append("operator_trial sdk_inspection=pass")
     if native:
         required.append("operator_trial native_peer=exited")
+    if capture:
+        required.extend(["operator_trial capture_peer=exited", "profile=operator access=Capture consent=once"])
     if frames and not desktop:
         required.append("operator_trial frame_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
@@ -510,7 +523,7 @@ exec /build/trial launch
                 or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
                        for session in log.split("operator_trial checkpoint=committed")[:-1])))
             or (desktop and not desktop_passed(log, rounds, args.stop_during, keys))
-            or ((frames or desktop) and not frames_drained(log, rounds, desktop, args.stop_during, keys=keys))
+            or ((frames or desktop or capture) and not frames_drained(log, rounds, desktop, args.stop_during, keys=keys))
             or (launch and not frames_drained(log, rounds, False, launch=True))
             or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
@@ -545,6 +558,8 @@ exec /build/trial launch
     elif desktop:
         print("Desktop input verified | six synthetic events applied and witnessed"
               " | no command or clipboard grant")
+    elif capture:
+        print("Capture peer exited | one screenshot only")
     elif frames:
         print("Frame peer exited | frames grant only | no input or command grant")
 
@@ -577,6 +592,8 @@ if __name__ == "__main__":
                         help="cut SSH after the first workload with copies of both streams held open")
     peers.add_argument("--window-peer", type=executable,
                        help="SDK peer that drives one reviewed window in a confined namespace")
+    peers.add_argument("--capture-peer", type=executable,
+                       help="SDK peer that reads one ordinary desktop image without streaming")
     peers.add_argument("--frame-peer", type=executable,
                        help="SDK peer that reads ordinary desktop frames with no input or command grant")
     peers.add_argument("--input-peer", type=executable,
@@ -623,9 +640,9 @@ if __name__ == "__main__":
     elif options.ssh_relay and options.desktop_peer:
         if options.action or options.workload or options.stop_during or options.restart:
             parser.error("remote desktop needs one trial without other workloads or --stop-during")
-    elif options.frame_peer or options.input_peer or options.desktop_peer or options.launch_peer:
+    elif options.capture_peer or options.frame_peer or options.input_peer or options.desktop_peer or options.launch_peer:
         if options.action or options.ssh_relay or options.workload:
-            parser.error("--frame-peer, --input-peer, --desktop-peer and --launch-peer take no actions, --ssh-relay"
+            parser.error("desktop trials take no actions, --ssh-relay"
                          " or --workload")
     elif not options.action:
         parser.error("expected one to eight policy actions")

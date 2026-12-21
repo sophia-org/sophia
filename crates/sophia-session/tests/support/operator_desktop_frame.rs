@@ -48,7 +48,7 @@ impl Reader {
             "unexpected input grant",
         )?;
         require(
-            streams.frames.is_some() == access.frames(),
+            streams.frames.is_some() == access.pixels(),
             "wrong frame grant",
         )?;
         Ok((
@@ -81,7 +81,7 @@ impl Reader {
             control,
             state: State {
                 generation,
-                frames: access.frames(),
+                frames: access.pixels(),
                 pending: None,
                 published: None,
                 ingress,

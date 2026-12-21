@@ -24,6 +24,8 @@ pub enum DesktopAccess {
     /// Ordinary application frames. No input.
     Frames,
     InputAndFrames,
+    /// One completed image. No input or continuing stream.
+    Capture,
     /// One launch of the fixed, confined launchproof registration.
     LaunchWitness,
 }
@@ -31,6 +33,10 @@ pub enum DesktopAccess {
 impl DesktopAccess {
     pub fn input(self) -> bool {
         matches!(self, Self::Input | Self::InputAndFrames)
+    }
+
+    pub fn pixels(self) -> bool {
+        self == Self::Capture || self.frames()
     }
 
     pub fn frames(self) -> bool {
@@ -231,6 +237,7 @@ impl Statement {
                 DesktopAccess::LaunchWitness => hash.update(
                     b"sophia-operator-launch-v1\0launchproof\0/launch-proof\0proof\0confined-x:2\0",
                 ),
+                DesktopAccess::Capture => hash.update(b"sophia-operator-capture-v1\0"),
                 DesktopAccess::Input => hash.update(b"sophia-operator-desktop-v1\0\x01"),
                 DesktopAccess::Frames => hash.update(b"sophia-operator-desktop-v1\0\x02"),
                 DesktopAccess::InputAndFrames => hash.update(b"sophia-operator-desktop-v1\0\x03"),

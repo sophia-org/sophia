@@ -556,6 +556,7 @@ fn encode_record(
         (OperatorProfile::Operator, None, Some(DesktopAccess::Frames)) => 8,
         (OperatorProfile::Operator, None, Some(DesktopAccess::InputAndFrames)) => 9,
         (OperatorProfile::Operator, None, Some(DesktopAccess::LaunchWitness)) => 10,
+        (OperatorProfile::Operator, None, Some(DesktopAccess::Capture)) => 11,
         _ => return Err(denied()),
     });
     out.push(u8::from(
@@ -595,6 +596,7 @@ fn decode_record(bytes: &mut &[u8]) -> io::Result<(Policy, EnrollmentSource, u64
         [8] => desktop(DesktopAccess::Frames),
         [9] => desktop(DesktopAccess::InputAndFrames),
         [10] => desktop(DesktopAccess::LaunchWitness),
+        [11] => desktop(DesktopAccess::Capture),
         _ => return Err(denied()),
     };
     let consent = match read(bytes)? {

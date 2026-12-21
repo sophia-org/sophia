@@ -1,5 +1,5 @@
 use super::*;
-use op::DesktopAccess::{self, Frames, Input, InputAndFrames, LaunchWitness};
+use op::DesktopAccess::{self, Capture, Frames, Input, InputAndFrames, LaunchWitness};
 use sophia_protocol::OutputId;
 use sophia_renderer_live::{
     LiveCpuComposedFrame, LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame,
@@ -16,7 +16,7 @@ fn grant(access: DesktopAccess) -> (Approval, op::Indicator, op::DesktopGrant) {
         &owner.catalog,
     );
     let hash = s.binding().unwrap();
-    for other in [Input, Frames, InputAndFrames, LaunchWitness] {
+    for other in [Input, Frames, InputAndFrames, LaunchWitness, Capture] {
         let mut changed = s.clone();
         changed.policy.desktop_access = Some(other);
         assert_eq!(hash == changed.binding().unwrap(), access == other);
@@ -51,7 +51,7 @@ fn open(
     let (ctrl, peers) = desktop.open(1, SEAT, DEVICE).unwrap();
     assert_eq!(
         (peers.input.is_some(), peers.frames.is_some()),
-        (access.input(), access.frames())
+        (access.input(), access.pixels())
     );
     (owner, indicator, ctrl, peers)
 }
@@ -137,6 +137,10 @@ fn frame(second: bool) -> LiveCpuComposedFrame {
 #[test]
 fn separate_permissions_and_coverage() {
     let [a, _] = heads();
+    let (_owner, _indicator, mut control, _peers) = open(Capture);
+    control.publish(1, &a.head, &frame(false)).unwrap();
+    assert!(control.resync(2).is_err());
+    assert!(control.pump().is_err());
     let (_owner, _indicator, mut control, _peers) = open(Input);
     assert!(control.publish(1, &a.head, &frame(false)).is_err());
     assert!(control.pump().is_err());

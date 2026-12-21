@@ -1,10 +1,10 @@
-# Disposable desktop input, frames and application launch
+# Disposable desktop input, screenshots, frames and application launch
 
 **Private Session fixture for [t364](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).**
 Only the [desktop approval](sophia-operator-security.md#desktop-approval)
-can issue input or frame streams. Launch requires its own approval.
+can issue input or frame streams. Screenshots and launch each need their own approval.
 No login, shell, application or other operator
-role can request these files through its own tree. Keep all three off on
+role can request these files through its own tree. Keep these off on
 personal desktops. A client can save every pixel it receives. Input to
 an unrestricted application can confer account authority.
 
@@ -91,6 +91,16 @@ can hold controls at a time. The trial uses untransformed application
 layers and excludes grabs, trusted review, lock, shell content and
 emergency paths. It has no command, launch, window-management, clipboard
 or inspection files.
+
+## One screenshot
+
+Open `capture-v1` with flags 0. This is the only file. Use the
+[frame header and pixel reads](#frames) below. The owner freezes the
+first eligible image published after approval, even if the reader has
+yet to attach. The serial stays at 1. Before publication the header
+returns `EAGAIN`. Repeated header reads pin the same image. A topology
+change discards the image and ends the grant. A second screenshot
+requires fresh approval. Stop cannot erase a copy the client saved.
 
 ## Frames
 

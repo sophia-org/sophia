@@ -28,7 +28,7 @@ impl Dependent {
         if channel.source() != record.source
             || !policy.eligible(Desktop::Disposable)
             || policy.commands.generation != human.policy.commands.generation
-            || access == DesktopAccess::LaunchWitness
+            || (!access.frames() && !access.input())
             || (access.input() && !ceiling.input())
             || (access.frames() && !ceiling.frames())
             || Instant::now() >= record.expires

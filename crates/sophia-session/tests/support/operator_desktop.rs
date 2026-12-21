@@ -184,6 +184,7 @@ impl OperatorHost for Trial {
             "window-peer",
             "semantic-peer",
             "frame-peer",
+            "capture-peer",
             "input-peer",
             "desktop-peer",
             "launch-peer",
@@ -698,19 +699,19 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     };
     crate::install_session_output(crate::SessionOutput::new(record, record))?;
     let launching = std::path::Path::new("/build/launch-peer").is_file();
-    let desktop = match (
-        launching,
-        std::path::Path::new("/build/frame-peer").is_file(),
-        std::path::Path::new("/build/desktop-peer").is_file(),
-        std::path::Path::new("/build/input-peer").is_file(),
-    ) {
-        (false, false, false, false) => None,
-        (false, true, false, false) => Some(DesktopAccess::Frames),
-        (false, false, true, false) => Some(DesktopAccess::InputAndFrames),
-        (false, false, false, true) => Some(DesktopAccess::Input),
-        (true, false, false, false) => Some(DesktopAccess::LaunchWitness),
-        _ => return Err("ambiguous desktop trial".into()),
-    };
+    let mut desktop = None;
+    for (peer, access) in [
+        ("launch-peer", DesktopAccess::LaunchWitness),
+        ("frame-peer", DesktopAccess::Frames),
+        ("capture-peer", DesktopAccess::Capture),
+        ("desktop-peer", DesktopAccess::InputAndFrames),
+        ("input-peer", DesktopAccess::Input),
+    ] {
+        if std::path::Path::new("/build/").join(peer).is_file() && desktop.replace(access).is_some()
+        {
+            return Err("ambiguous desktop trial".into());
+        }
+    }
     let frames = desktop.is_some();
     let native = std::path::Path::new("/build/native-peer").is_file();
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();

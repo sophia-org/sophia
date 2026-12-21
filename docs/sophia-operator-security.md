@@ -201,6 +201,11 @@ pixels on one row. The agent checks the reader's completion and requires
 its retained stream to close on stop. This is one headless CPU output.
 Neither the review display nor the physical desktop supplies these pixels.
 
+For one [screenshot](sophia-desktop-files.md#one-screenshot), substitute
+`--capture-peer` for `--frame-peer`. The reader checks the same test
+color, then reads the header again and requires the same image and
+serial 1. This trial accepts only a local confined agent.
+
 #### Acting on a disposable desktop
 
 Use `--input-peer` in place of `--frame-peer` above for desktop input
@@ -1170,6 +1175,17 @@ The indicator names both the granted and withheld permissions and the
 stop key. The test owner passes only the selected descriptors. The disposable
 installation accepts input alone, frames alone or both. Personal access
 remains disabled.
+
+A single screenshot has its own statement. Start with ASCII
+`sophia-operator-capture-v1`, a zero byte and the ordinary statement
+starting at purpose. Omit the permission byte and window fields.
+Checkpoint code 11 remembers eligibility to ask for one screenshot.
+Require the field `capture` with string value `once` at every review
+stage. Omit `desktop_access`, launch and window fields. Warn that the
+recipient can save the image. Show one screenshot and the stop key on
+the indicator. The only descriptor leads to `capture-v1`. This approval
+cannot start a stream or issue input. Remote holders and their dependent
+agents cannot request this scope.
 
 The [owner](../crates/sophia-session/src/operator/admission/desktop.rs)
 serializes each turn under the lease. Supply only completed, ordinary

@@ -418,7 +418,14 @@ impl Approval {
         if self.desktop != Some(op::DesktopAccess::LaunchWitness) {
             assert!(frame.get("launch_application").is_none());
         }
+        if self.desktop != Some(op::DesktopAccess::Capture) {
+            assert!(frame.get("capture").is_none());
+        }
         match self.access {
+            None if self.desktop == Some(op::DesktopAccess::Capture) => {
+                assert_eq!(frame["capture"], "once");
+                assert!(frame.get("desktop_access").is_none());
+            }
             None if self.desktop == Some(op::DesktopAccess::LaunchWitness) => {
                 assert_eq!(frame["launch_application"], "launchproof");
                 for name in [

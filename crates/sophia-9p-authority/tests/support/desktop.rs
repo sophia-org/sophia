@@ -163,6 +163,34 @@ fn each_right_reaches_only_its_own_file_and_frames_stay_read_only() {
 }
 
 #[test]
+fn capture_freezes_first_publication_and_ends_on_resync() {
+    let mut t = Trial::new();
+    let expires = Instant::now() + Duration::from_secs(15);
+    t.owner = Service::capture(7, expires, VIEW.topology, t.writer.try_clone().unwrap()).unwrap();
+    t.call(FRAMES, &tversion(), 0);
+    t.call(FRAMES, &tattach(0, b"", b"", 0), 0);
+    for wrong in ["frames-v1", "input-v1", "launch-v1"] {
+        t.call(FRAMES, &walk(0, 1, &[wrong]), 2);
+    }
+    t.call(FRAMES, &walk(0, 1, &["capture-v1"]), 0);
+    t.call(FRAMES, &tlopen(1, 2), EACCES);
+    t.call(FRAMES, &tlopen(1, 0), 0);
+    t.call(FRAMES, &read(0, 48), EAGAIN);
+    t.owner.publish(picture(VIEW, 1)).unwrap();
+    for fill in [10, 20] {
+        t.owner.publish(picture(VIEW, fill)).unwrap();
+        let header = t.call(FRAMES, &read(0, 48), 0);
+        assert_eq!(&header[24..28], &1u32.to_le_bytes());
+        assert_eq!(
+            t.call(FRAMES, &read(at(1, 0), 8), 0),
+            (1..=8).collect::<Vec<_>>()
+        );
+    }
+    assert!(t.owner.resync(VIEW.topology + 1).is_err());
+    assert!(t.ended());
+}
+
+#[test]
 fn malformed_events_are_refused_and_reserve_nothing() {
     let mut t = Trial::ready();
     let zero = |field: usize| {

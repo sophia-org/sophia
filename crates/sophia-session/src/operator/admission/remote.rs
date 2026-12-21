@@ -152,7 +152,7 @@ impl<'a> Seat<'a> {
             || !self.ingress.is_open()
             || lease_ms == 0
             || Duration::from_millis(lease_ms) > MAX_LEASE
-            || access == DesktopAccess::LaunchWitness
+            || (!access.frames() && !access.input())
             || !p.eligible(Desktop::Disposable)
             || enrollment.purpose != Purpose::Enroll
             || enrollment.seat != self.seat

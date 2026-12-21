@@ -23,12 +23,13 @@ enum Role {
     Launch,
 }
 
-impl Role {
-    fn name(self) -> &'static [u8] {
-        match self {
-            Self::Input => b"input-v1",
-            Self::Frames => b"frames-v1",
-            Self::Launch => b"launch-v1",
+impl Files {
+    fn name(&self, role: Role) -> &'static [u8] {
+        match role {
+            Role::Input => b"input-v1",
+            Role::Frames if self.capture => b"capture-v1",
+            Role::Frames => b"frames-v1",
+            Role::Launch => b"launch-v1",
         }
     }
 }
@@ -181,6 +182,7 @@ struct Files {
     ended: bool,
     input: Peer,
     frames: Peer,
+    capture: bool,
     launch: Peer,
     start: Start,
     sequence: u64,
@@ -296,6 +298,23 @@ impl Service {
         Ok(Self(server))
     }
 
+    /// Freeze the first publication even if the peer delays its first read.
+    pub fn capture(
+        lease: u64,
+        expires: Instant,
+        topology: u64,
+        stream: UnixStream,
+    ) -> io::Result<Self> {
+        let mut service = Self::new(lease, expires, topology, None, Some(stream))?;
+        service.0.export_mut().capture = true;
+        Ok(service)
+    }
+
+    pub fn capture_complete(&self) -> bool {
+        let f = self.0.export();
+        f.capture && f.serial != 0
+    }
+
     /// One launch request on its own preassigned stream. There is no input,
     /// no image and no topology. `publish` and `resync` always refuse.
     pub fn launch(lease: u64, expires: Instant, stream: UnixStream) -> io::Result<Self> {
@@ -322,6 +341,7 @@ impl Service {
             pinned: None,
             input: Peer::default(),
             frames: Peer::default(),
+            capture: false,
             launch: Peer::default(),
             start: Start::Idle,
         };
@@ -361,6 +381,10 @@ impl Service {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         f.resync(topology);
+        if f.capture {
+            f.ended = true;
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
         Ok(())
     }
 
@@ -405,6 +429,9 @@ impl Service {
                 != Some(frame.pixels.len() as u32)
         {
             return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if f.capture && f.serial != 0 {
+            return Ok(());
         }
         f.serial = f
             .serial

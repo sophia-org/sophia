@@ -349,19 +349,18 @@ fn main() {
             _ => panic!("ambiguous window peer"),
         };
         let drive = window.is_some();
-        let desktop = match (
-            std::path::Path::new("/launch-peer").is_file(),
-            std::path::Path::new("/frame-peer").is_file(),
-            std::path::Path::new("/desktop-peer").is_file(),
-            std::path::Path::new("/input-peer").is_file(),
-        ) {
-            (false, false, false, false) => None,
-            (false, true, false, false) => Some(DesktopAccess::Frames),
-            (false, false, true, false) => Some(DesktopAccess::InputAndFrames),
-            (false, false, false, true) => Some(DesktopAccess::Input),
-            (true, false, false, false) => Some(DesktopAccess::LaunchWitness),
-            _ => panic!("ambiguous peer"),
-        };
+        let mut desktop = None;
+        for (peer, access) in [
+            ("launch-peer", DesktopAccess::LaunchWitness),
+            ("frame-peer", DesktopAccess::Frames),
+            ("capture-peer", DesktopAccess::Capture),
+            ("desktop-peer", DesktopAccess::InputAndFrames),
+            ("input-peer", DesktopAccess::Input),
+        ] {
+            if std::path::Path::new("/").join(peer).is_file() && desktop.replace(access).is_some() {
+                panic!("ambiguous peer");
+            }
+        }
         assert!(!(drive && desktop.is_some()));
         assert_eq!(drive || desktop.is_some(), scope.is_empty());
         prove(&mut wire, &scope, window, desktop);
@@ -376,6 +375,7 @@ fn main() {
                 DesktopAccess::LaunchWitness => ("launch", "launch", b'L'),
                 DesktopAccess::Input => ("input", "keys", b'I'),
                 DesktopAccess::Frames => ("frame", "observe", b'F'),
+                DesktopAccess::Capture => ("capture", "capture", b'F'),
                 DesktopAccess::InputAndFrames => {
                     ("desktop", if refused() { "interrupt" } else { "act" }, b'F')
                 }

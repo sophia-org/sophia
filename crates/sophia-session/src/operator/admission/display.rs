@@ -142,6 +142,9 @@ impl AuthenticatedSeat {
                 } else if policy.desktop_access == Some(DesktopAccess::LaunchWitness) {
                     lines.push("Launch launchproof once  |  Confined X group 2".into());
                     lines.push("No arguments, input, frames, clipboard or commands".into());
+                } else if policy.desktop_access == Some(DesktopAccess::Capture) {
+                    lines.push("One screenshot  |  Can save ordinary app pixels".into());
+                    lines.push("No streaming, input, clipboard, launch or commands".into());
                 } else if let Some(access) = policy.desktop_access {
                     // State the withheld permission as plainly as the granted one.
                     lines.push(
@@ -221,6 +224,7 @@ impl AuthenticatedSeat {
             State::AwaitingIndicator if policy.desktop_access.is_some() => vec![format!(
                 "{}  |  {principal}  |  Pause to stop",
                 match policy.desktop_access.ok_or_else(denied)? {
+                    DesktopAccess::Capture => "One screenshot  |  No streaming or input",
                     DesktopAccess::LaunchWitness => "One confined launch  |  launchproof",
                     DesktopAccess::Input => "Desktop input with account authority  |  No frames",
                     DesktopAccess::Frames => "Desktop frames  |  No input",

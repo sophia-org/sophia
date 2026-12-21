@@ -114,7 +114,7 @@ impl Export for Files {
     }
 
     fn lookup(&mut self, directory: &Node, name: WalkName<'_>) -> Result<Node, Errno> {
-        if directory.file || name != WalkName::Child(directory.role.name()) {
+        if directory.file || name != WalkName::Child(self.name(directory.role)) {
             return Err(Errno::ENOENT);
         }
         Ok(Node {
@@ -216,7 +216,7 @@ impl Export for Files {
             return Ok(Vec::new());
         }
         Ok(vec![DirEntry {
-            name: directory.role.name().to_vec(),
+            name: self.name(directory.role).to_vec(),
             entry: self.describe(
                 &Node {
                     file: true,
