@@ -15,16 +15,12 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 enum Event {
     Challenge(Box<Challenge>),
-    Review(Box<Statement>),
-    Display(Box<Indicator>),
     Granted(OperatorStreams),
     Stopped,
 }
 
 enum Reply {
     Proof(u64, Vec<u8>),
-    Approved(Box<Statement>),
-    Visible(Box<Indicator>),
     Stop,
 }
 
@@ -37,7 +33,6 @@ enum Phase {
 }
 
 struct Trial {
-    on_visible: Option<Event>,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     signer: Signer,
@@ -85,7 +80,9 @@ impl OperatorHost for Trial {
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         self.wake = Some(wake);
-        Ok(AuthenticatedSeat::new(Desktop::Disposable, launches)?)
+        let mut seat = AuthenticatedSeat::new(Desktop::Disposable, launches)?;
+        seat.bind_owner(self.console.try_clone()?)?;
+        Ok(seat)
     }
 
     fn service(
@@ -96,14 +93,6 @@ impl OperatorHost for Trial {
         public: &LivePublicPolicyState,
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) {
-        if self.on_visible.is_some() {
-            if shown.is_some() {
-                self.events
-                    .try_send(self.on_visible.take().unwrap())
-                    .unwrap();
-            }
-            return;
-        }
         if self.phase == Phase::Active {
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().unwrap());
@@ -113,6 +102,7 @@ impl OperatorHost for Trial {
             match self.replies.try_recv() {
                 Ok(Reply::Stop) => {
                     assert!(seat.stop_current());
+                    self.console.write_all(b"stopped\n").unwrap();
                     eprintln!("operator_trial status=stopped");
                     self.phase = Phase::Stopped;
                     self.events.try_send(Event::Stopped).unwrap();
@@ -157,48 +147,30 @@ impl OperatorHost for Trial {
             self.phase = Phase::Proving;
             return;
         }
-        if let Ok(reply) = self.replies.try_recv() {
-            match reply {
-                Reply::Proof(attempt, proof) => seat.submit_proof(attempt, &proof).unwrap(),
-                Reply::Approved(s) if s.purpose == Purpose::Enroll => {
-                    assert!(
-                        seat.settle_visible(
-                            shown.unwrap(),
-                            &s,
-                            Decision::ConfirmEnrollment,
-                            lock,
-                            catalog
-                        )
-                        .unwrap()
-                        .is_none()
-                    );
+        if let Some(receipt) = shown {
+            match seat
+                .poll_owner(receipt, Some(source), lock, catalog)
+                .unwrap()
+            {
+                None => (),
+                Some(OwnerEvent::Enrolled) => {
                     seat.begin(self.signer.request(), self.signer.peer(), lock, catalog)
                         .unwrap();
                 }
-                Reply::Approved(s) => {
-                    let display = seat
-                        .settle_visible(shown.unwrap(), &s, Decision::ApproveOnce, lock, catalog)
-                        .unwrap()
-                        .unwrap();
-                    self.on_visible = Some(Event::Display(Box::new(display)));
-                }
-                Reply::Visible(display) => {
-                    if !console_connected(&self.console) {
-                        seat.indicator_lost(&display);
-                        self.phase = Phase::Stopped;
-                        return;
-                    }
-                    let streams = seat
-                        .presented_visible(shown.unwrap(), &display, Some(source), lock, catalog)
-                        .unwrap();
-                    display.watch(self.console.try_clone().unwrap()).unwrap();
-                    self.indicator = Some(display);
+                Some(OwnerEvent::Granted(indicator, streams)) => {
+                    self.indicator = Some(indicator);
+                    self.console.write_all(b"active\n").unwrap();
                     seat.set_owner_wake(self.wake.as_ref().unwrap().clone());
                     eprintln!("operator_trial status=active profile=isolated consent=once");
                     self.events.try_send(Event::Granted(streams)).unwrap();
                     self.phase = Phase::Active;
-                    return;
                 }
+            }
+            return;
+        }
+        if let Ok(reply) = self.replies.try_recv() {
+            match reply {
+                Reply::Proof(attempt, proof) => seat.submit_proof(attempt, &proof).unwrap(),
                 Reply::Stop => panic!("agent started before approval"),
             }
         }
@@ -208,9 +180,7 @@ impl OperatorHost for Trial {
                 .events
                 .try_send(Event::Challenge(Box::new(ch)))
                 .unwrap(),
-            Some(Progress::Verified(s)) => {
-                self.on_visible = Some(Event::Review(Box::new(s)));
-            }
+            Some(Progress::Verified(_)) => (),
         }
     }
 }
@@ -254,8 +224,7 @@ fn delegated_desktop() {
     rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
     let console = UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap());
     let trial = Trial {
-        on_visible: None,
-        console: console.try_clone().unwrap(),
+        console,
         indicator: None,
         events,
         replies,
@@ -264,7 +233,7 @@ fn delegated_desktop() {
         wake: None,
         phase: Phase::Waiting,
     };
-    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions, console));
+    let worker = std::thread::spawn(move || operate(rx, tx, scope, actions));
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
         // The test executable cannot re-exec as a broker.
@@ -274,35 +243,11 @@ fn delegated_desktop() {
     worker.join().unwrap();
 }
 
-// An unexpected message, EOF or failure ends this one-use display.
+// The monitor and the idle SDK command connection must both remain quiet.
 fn console_connected(console: &UnixStream) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(console, PollFlags::IN)];
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
-}
-
-// Test barrier to the launcher outside the disposable desktop. Keep all
-// formatting and waits on the worker, never inside the Session owner loop.
-fn show(console: &mut UnixStream, stage: &str, s: &Statement) {
-    let mut receipt = [0u8; 16];
-    assert_eq!(
-        rustix::rand::getrandom(&mut receipt, rustix::rand::GetRandomFlags::NONBLOCK).unwrap(),
-        receipt.len()
-    );
-    let frame = serde_json::json!({
-        "stage": stage,
-        "receipt": receipt,
-        "key": sophia_factotum::operator::fingerprint(s.policy.key),
-        "expires": s.policy.expires_unix,
-        "lease": s.lease_ms,
-        "catalog": s.policy.commands.generation,
-        "inspection": s.policy.inspection,
-        "commands": s.policy.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
-    });
-    writeln!(console, "{frame}").unwrap();
-    let mut answer = [0u8; 16];
-    console.read_exact(&mut answer).unwrap();
-    assert!(answer == receipt, "launcher did not acknowledge this frame");
 }
 
 fn operate(
@@ -310,11 +255,7 @@ fn operate(
     replies: SyncSender<Reply>,
     scope: Vec<String>,
     actions: Vec<String>,
-    mut console: UnixStream,
 ) {
-    let timeout = Some(Duration::from_secs(2));
-    console.set_read_timeout(timeout).unwrap();
-    console.set_write_timeout(timeout).unwrap();
     let signer = Signer::new(42);
     let next = || rx.recv_timeout(Duration::from_secs(8)).unwrap();
     for purpose in [Purpose::Enroll, Purpose::Admit] {
@@ -346,30 +287,10 @@ fn operate(
         replies
             .send(Reply::Proof(s.attempt, signer.sign(&ch)))
             .unwrap();
-        let Event::Review(verified) = next() else {
-            panic!()
-        };
-        assert!(*verified == *s);
-        show(
-            &mut console,
-            if purpose == Purpose::Enroll {
-                "enroll"
-            } else {
-                "admit"
-            },
-            s,
-        );
-        replies.send(Reply::Approved(verified)).unwrap();
     }
-    let Event::Display(indicator) = next() else {
-        panic!()
-    };
-    show(&mut console, "active", indicator.statement());
-    replies.send(Reply::Visible(indicator)).unwrap();
     let Event::Granted(streams) = next() else {
         panic!()
     };
-    console.write_all(b"active\n").unwrap();
     // Only these two 9P streams and a private test barrier enter the agent.
     let mut command = std::process::Command::new("/usr/bin/bwrap");
     let (mut barrier, child_end) = UnixStream::pair().unwrap();
@@ -432,7 +353,6 @@ fn operate(
     let ready = barrier.read_exact(&mut token);
     replies.send(Reply::Stop).unwrap();
     assert!(matches!(next(), Event::Stopped));
-    console.write_all(b"stopped\n").unwrap();
     if ready.is_ok() && token == [1] {
         barrier.write_all(&[2]).unwrap();
     } else {

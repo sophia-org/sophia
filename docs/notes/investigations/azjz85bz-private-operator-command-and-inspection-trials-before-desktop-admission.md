@@ -27,8 +27,9 @@ The [disposable desktop check](../../sophia-operator-security.md#disposable-desk
 drives a real external WM and observes focus in X11. Both
 [SDK peers](#sdk-desktop-actions-on-crunch-2026-12-20) can now run a
 single advertised focus action there. The launcher checks
-the fixed test identity and scope, then acknowledges each review and
-the activity indicator over a private test channel. Use it for bounded
+the fixed test identity and scope. Session now accepts explicit decisions
+on the [bound owner console](#owner-console-on-crunch-2026-12-20).
+Use it for bounded
 navigation regressions. Keep the application witness separate from
 the agent's 9P observations. The [owner checks](#owner-display-and-stop-on-crunch-2026-12-20)
 exercise display loss and stop. Personal approval and hardware input
@@ -51,13 +52,47 @@ handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
 exit reporting. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
 now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
-on every output. Next, qualify trusted local decisions and takeover during
-output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
+on every output. Next, qualify protected presenter custody, human decisions
+and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
 uses test keys in a private tmpfs. The [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
 checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Owner console on crunch, 2026-12-20
+
+After `932087c75`, [Session](../../../crates/sophia-session/src/operator/admission/owner.rs)
+owns the private request and decision check. The disposable signer worker
+no longer receives the console. The [launcher](../../../tools/check_operator_desktop.py)
+checks the full expected fixture, including the host key digest, lock
+epoch, principal kind and number, desktop, consent and requested actions.
+It explicitly confirms enrollment, approves one invocation and acknowledges
+the indicator. The [console contract](../../sophia-operator-security.md#local-owner-console)
+describes the limits of this channel.
+
+In `~/.local/state/t331/t364-console-r1Gyq1qc/`, `owner03.log` records
+the [decision tests](../../../crates/sophia-session/tests/support/operator_owner.rs)
+and [restart check](../../../crates/sophia-session/tests/support/operator_restart.rs).
+An approval in fragments waits for completion. A refusal, wrong verb,
+stale receipt, extra data or EOF prevents approval. Closing the owner
+socket ends commands without waiting for another Session turn. Explicit
+stop prevents another standing invocation, and an admission receipt
+cannot acknowledge the indicator. The new Session can bind a fresh
+console before its first attempt despite a restored attempt counter.
+It refused Writer and granted only Reader's original scope after fresh
+proof, standing invocation and indicator acknowledgment.
+
+The final source hashes are in `owner.sha256`. In `owner-final.log` all
+20 automatic admission tests and the device-hidden Session library suite
+(1,357 passed, 94 ignored) passed. Strict Session Clippy, layout,
+workspace formatting and launcher review tests passed. The C and Rust
+peers each produced X11 focus A, B, A and the built-in client produced
+A, B, A, B. Inspection, withdrawal and cleanup passed in all three runs.
+
+The owner is a test launcher outside the disposable Session. The decision
+channel requires trusted endpoint custody. No production launcher or
+protected human input source has been qualified here.
 
 ## Owner loop presentation on crunch, 2026-12-20
 

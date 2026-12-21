@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+serde_json = { version = "1", optional = true }
 sophia-linux-peer = { path = "../sophia-linux-peer", optional = true }
 smallvec = "1"
 sophia-factotum = { path = "../sophia-factotum", optional = true }
@@ -69,6 +70,7 @@ experimental-combined-frame-job = ["sophia-runtime/experimental-combined-frame-j
 diagnostic-combined-witness = ["sophia-runtime/diagnostic-combined-witness", "sophia-backend-live?/diagnostic-combined-witness"]
 default = ["observer-transport"]
 native-session = [
+    "dep:serde_json",
     "dep:sophia-linux-peer",
     "dep:zbus",
     "dep:sophia-factotum",

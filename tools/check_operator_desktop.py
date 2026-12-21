@@ -22,22 +22,32 @@ def review(console, actions):
     commands = sorted(set(actions))
     with console.makefile("rb") as frames:
         policy = None
-        for stage in ("enroll", "admit", "active"):
+        receipts = set()
+        for stage, decision in (("enroll", b"E"), ("admit", b"A"), ("active", b"V")):
             frame = json.loads(frames.readline(4096))
-            if (not isinstance(frame, dict) or frame.pop("stage") != stage
-                    or frame.pop("lease") != (0 if stage == "enroll" else 10000)):
-                raise ValueError("wrong approval stage or duration")
-            receipt = frame.pop("receipt")
+            if not isinstance(frame, dict):
+                raise ValueError("invalid review")
+            receipt = frame.get("receipt")
             if (not isinstance(receipt, list) or len(receipt) != 16
                     or not all(type(b) is int and 0 <= b < 256 for b in receipt)
-                    or frame["key"] != TRIAL_KEY or frame["commands"] != commands
+                    or bytes(receipt) in receipts
                     or not all(type(frame[k]) is int and 0 < frame[k] < 2**64
-                               for k in ("inspection", "catalog", "expires"))
-                    or not time.time() < frame["expires"] <= time.time() + 3600
-                    or (policy is not None and policy != frame)):
+                               for k in ("session", "inspection", "catalog", "expires"))
+                    or not time.time() < frame["expires"] <= time.time() + 3600):
+                raise ValueError("unapproved operator or scope")
+            receipts.add(bytes(receipt))
+            if policy is None:
+                policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
+            expected = dict(policy, stage=stage, receipt=receipt, key=TRIAL_KEY,
+                            commands=commands, epoch=0, credential=1,
+                            principal={"agent": 42}, source={"ssh_host_sha256": [3] * 32},
+                            desktop="Disposable", profile="Isolated", consent="AskEveryTime",
+                            attempt=1 if stage == "enroll" else 2,
+                            lease=0 if stage == "enroll" else 10000)
+            # Match JSON types as well as values. Python equates true and 1.
+            if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
             if stage == "enroll":
-                policy = frame
                 print("Disposable desktop | test agent 42 | isolated | one invocation")
                 print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
                 print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
@@ -46,7 +56,7 @@ def review(console, actions):
                 print("Verified for up to 10 seconds | no typing, capture or clipboard", flush=True)
             else:
                 print("CONTROL ARMED | test agent 42 | Ctrl+C ends this disposable run", flush=True)
-            console.sendall(bytes(receipt))
+            console.sendall(decision + bytes(receipt))
         if frames.readline(16) != b"active\n":
             raise ValueError("no grant confirmation")
         print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)

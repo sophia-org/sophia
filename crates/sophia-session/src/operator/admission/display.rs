@@ -135,7 +135,7 @@ impl AuthenticatedSeat {
         Ok(())
     }
 
-    fn confirm_notice(&self, shown: &PresentedSessionNotice<'_>) -> io::Result<()> {
+    pub(super) fn confirm_notice(&self, shown: &PresentedSessionNotice<'_>) -> io::Result<()> {
         let coverage = self
             .pending
             .as_ref()
@@ -152,6 +152,9 @@ impl AuthenticatedSeat {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
     ) -> io::Result<Option<Indicator>> {
+        if self.console.is_some() {
+            return Err(denied());
+        }
         self.confirm_notice(&shown)?;
         self.finish_review(approved, decision, lock, catalog)
     }
@@ -164,9 +167,30 @@ impl AuthenticatedSeat {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
     ) -> io::Result<OperatorStreams> {
+        if self.console.is_some() {
+            return Err(denied());
+        }
+        self.issue_visible(shown, indicator, inspection, lock, catalog)
+    }
+
+    pub(super) fn issue_visible(
+        &mut self,
+        shown: PresentedSessionNotice<'_>,
+        indicator: &Indicator,
+        inspection: Option<OperatorInspectionSource>,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+    ) -> io::Result<OperatorStreams> {
         self.confirm_notice(&shown)?;
         let streams = self.issue_streams(indicator, inspection, lock, catalog)?;
-        if let Err(error) = shown.watch().and_then(|watch| indicator.watch(watch)) {
+        let bind = || {
+            indicator.watch(shown.watch()?)?;
+            if let Some(owner) = &self.console {
+                indicator.watch(owner.try_clone()?)?;
+            }
+            Ok(())
+        };
+        if let Err(error) = bind() {
             self.interrupt();
             return Err(error);
         }

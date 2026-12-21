@@ -1,0 +1,183 @@
+//! Independent local owner on a private pair. The signer has no approval endpoint.
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+
+pub(super) fn console(seat: &mut AuthenticatedSeat) -> UnixStream {
+    let (session, owner) = UnixStream::pair().unwrap();
+    owner
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    seat.bind_owner(session).unwrap();
+    assert!(seat.bind_owner(owner.try_clone().unwrap()).is_err());
+    owner
+}
+
+fn request(
+    seat: &mut AuthenticatedSeat,
+    display: &mut TrialDisplay,
+    owner: &UnixStream,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+    stage: &str,
+) -> [u8; 16] {
+    let receipt = seat.present_on(display).unwrap().unwrap();
+    assert!(
+        seat.poll_owner(receipt, None, lock, catalog)
+            .unwrap()
+            .is_none()
+    );
+    let mut line = String::new();
+    BufReader::new(owner).read_line(&mut line).unwrap();
+    let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(frame["stage"], stage);
+    assert_eq!(frame["principal"]["agent"], 42);
+    assert_eq!(frame["profile"], "Assistant");
+    assert_eq!(frame["desktop"], "Personal");
+    assert_eq!(frame["commands"], serde_json::json!(["focus next"]));
+    serde_json::from_value(frame["receipt"].clone()).unwrap()
+}
+
+pub(super) fn standing_grant(
+    seat: &mut AuthenticatedSeat,
+    display: &mut TrialDisplay,
+    owner: &mut UnixStream,
+    lock: &SessionLockState,
+    c: &ControlCatalog,
+) -> (Box<Indicator>, AdminClient) {
+    let admit = request(seat, display, owner, lock, c, "admit");
+    owner.write_all(&[&b"S"[..], &admit].concat()).unwrap();
+    assert!(
+        seat.poll_owner(display.receipt(), None, lock, c)
+            .unwrap()
+            .is_none()
+    );
+    assert!(seat.poll_owner(display.receipt(), None, lock, c).is_err());
+    let active = request(seat, display, owner, lock, c, "active");
+    owner.write_all(&[&b"V"[..], &active].concat()).unwrap();
+    let Some(OwnerEvent::Granted(indicator, streams)) =
+        seat.poll_owner(display.receipt(), None, lock, c).unwrap()
+    else {
+        panic!("missing grant")
+    };
+    (
+        indicator,
+        AdminClient::over(streams.commands.unwrap()).unwrap(),
+    )
+}
+
+#[test]
+fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
+    let (_f, mut seat, lock, c) = fixture();
+    let mut owner = console(&mut seat);
+    let mut display = TrialDisplay::new();
+    let who = Signer::new(42);
+    let s = who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+    let enroll = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+    assert!(
+        seat.settle_visible(
+            display.receipt(),
+            &s,
+            Decision::ConfirmEnrollment,
+            &lock,
+            &c
+        )
+        .is_err()
+    );
+    owner.write_all(b"E").unwrap();
+    assert!(
+        seat.poll_owner(display.receipt(), None, &lock, &c)
+            .unwrap()
+            .is_none()
+    );
+    owner.write_all(&enroll).unwrap();
+    assert!(matches!(
+        seat.poll_owner(display.receipt(), None, &lock, &c),
+        Ok(Some(OwnerEvent::Enrolled))
+    ));
+
+    who.prove(&mut seat, who.request(), &lock, &c);
+    let (_indicator, mut client) = standing_grant(&mut seat, &mut display, &mut owner, &lock, &c);
+    assert_eq!(client.commands().unwrap(), c);
+    drop(owner);
+    // No intervening owner turn.
+    assert!(client.commands().is_err());
+}
+
+#[test]
+fn a_refused_replayed_or_wrong_stage_answer_spends_the_review() {
+    let (_f, mut seat, lock, c) = fixture();
+    let mut owner = console(&mut seat);
+    let mut display = TrialDisplay::new();
+    let who = Signer::new(42);
+    let mut old: Option<[u8; 16]> = None;
+    for action in [b'D', b'V', b'A', b'S', b'E'] {
+        who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+        let challenge = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+        owner.write_all(&[action]).unwrap();
+        owner
+            .write_all(if action == b'E' {
+                old.as_ref().unwrap()
+            } else {
+                &challenge
+            })
+            .unwrap();
+        old = Some(challenge);
+        assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
+        assert!(!seat.needs_notice());
+        assert!(seat.begin(who.request(), who.peer(), &lock, &c).is_err());
+    }
+}
+
+#[test]
+fn stop_withdraws_standing_consent_and_a_fresh_approval_cannot_confirm_visibility() {
+    let (_f, mut seat, lock, c) = fixture();
+    let mut owner = console(&mut seat);
+    let mut display = TrialDisplay::new();
+    let who = Signer::new(42);
+    who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+    let enroll = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+    owner.write_all(&[&b"E"[..], &enroll].concat()).unwrap();
+    assert!(matches!(
+        seat.poll_owner(display.receipt(), None, &lock, &c),
+        Ok(Some(OwnerEvent::Enrolled))
+    ));
+    seat.stop(who.principal());
+    for action in [b'S', b'A'] {
+        who.prove(&mut seat, who.request(), &lock, &c);
+        let receipt = request(&mut seat, &mut display, &owner, &lock, &c, "admit");
+        owner.write_all(&[action]).unwrap();
+        owner.write_all(&receipt).unwrap();
+        let result = seat.poll_owner(display.receipt(), None, &lock, &c);
+        if action == b'S' {
+            assert!(result.is_err());
+        } else {
+            assert!(result.unwrap().is_none());
+            let current = request(&mut seat, &mut display, &owner, &lock, &c, "active");
+            assert_ne!(current, receipt);
+            owner.write_all(&[&b"V"[..], &receipt].concat()).unwrap();
+            assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
+        }
+        assert!(!seat.needs_notice());
+    }
+}
+
+#[test]
+fn no_consent_from_queued_bytes_or_a_closed_console() {
+    for extra in [true, false] {
+        let (_f, mut seat, lock, c) = fixture();
+        let mut owner = console(&mut seat);
+        let who = Signer::new(42);
+        let mut display = TrialDisplay::new();
+        who.prove(&mut seat, Request::Enroll(who.policy(c.clone())), &lock, &c);
+        let receipt = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+        owner.write_all(&[&b"E"[..], &receipt].concat()).unwrap();
+        if extra {
+            owner.write_all(b"A").unwrap();
+        } else {
+            drop(owner);
+        }
+        assert!(seat.poll_owner(display.receipt(), None, &lock, &c).is_err());
+        assert!(!seat.needs_notice());
+    }
+}

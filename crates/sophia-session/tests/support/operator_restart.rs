@@ -84,7 +84,7 @@ fn restart_child() {
         commands: vec![command("focus next")],
     };
     let lock = SessionLockState::new();
-    let reader = Signer::new(1);
+    let reader = Signer::new(42);
     let writer = Signer::new(2);
 
     let first = Fixture::new();
@@ -97,6 +97,8 @@ fn restart_child() {
     )
     .unwrap();
     reader.enroll(&mut seat, reader.policy(narrow.clone()), &lock, &wide);
+    let (late, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    assert!(seat.bind_owner(late).is_err());
     writer.enroll(&mut seat, writer.policy(wide.clone()), &lock, &wide);
 
     let (reader_statement, reader_armor) = proved(&reader, &mut seat, &lock, &wide);
@@ -126,6 +128,7 @@ fn restart_child() {
     .unwrap();
 
     // Neither grant returns, by its stream, its approval or its indicator.
+    let mut console = owner::console(&mut seat);
     assert!(reader_client.commands().is_err());
     assert!(writer_client.commands().is_err());
     for (statement, shown) in [
@@ -174,7 +177,9 @@ fn restart_child() {
     assert!(statement.seat != reader_statement.seat);
     assert!(statement.attempt > writer_statement.attempt);
     assert!(statement.policy == reader_statement.policy);
-    let (_shown, mut client) = granted(&statement, &mut seat, &lock, &wide);
+    let mut display = TrialDisplay::new();
+    let (_shown, mut client) =
+        owner::standing_grant(&mut seat, &mut display, &mut console, &lock, &wide);
     assert_eq!(client.commands().unwrap(), narrow);
 
     let receipt = seat.close_checkpoint().unwrap();

@@ -22,9 +22,11 @@ mod checkpoint;
 #[path = "../../tests/support/operator_component.rs"]
 mod component;
 mod display;
+mod owner;
 pub use binding::*;
 pub use checkpoint::CheckpointCustodian;
 pub(crate) use display::OperatorDisplay;
+pub use owner::OwnerEvent;
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
@@ -134,6 +136,8 @@ enum State {
 }
 
 struct Pending {
+    reply: Option<owner::Reply>,
+    indicator: Option<Box<Indicator>>,
     state: State,
     notice: Option<sophia_backend_live::LiveSessionNotice>,
     coverage: Option<sophia_backend_live::SessionNoticeCoverage>,
@@ -151,6 +155,8 @@ struct Holder {
 }
 
 pub struct AuthenticatedSeat {
+    console: Option<UnixStream>,
+    started: bool,
     grants: OperatorSeat,
     seat: [u8; 32],
     session: u64,
@@ -187,6 +193,8 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         Ok(Self {
+            console: None,
+            started: false,
             grants: OperatorSeat::new(desktop),
             seat,
             session,
@@ -278,6 +286,7 @@ impl AuthenticatedSeat {
     ) -> io::Result<()> {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
+            || self.console.as_ref().is_some_and(|c| !owner::quiet(c))
             || self.pending.is_some()
             || self.holder.is_some()
             || !peer.live(&self.ingress)
@@ -386,8 +395,11 @@ impl AuthenticatedSeat {
                 deadline,
             )
             .map_err(|_| denied())?;
+        self.started = true;
         self.last = attempt;
         self.pending = Some(Pending {
+            reply: None,
+            indicator: None,
             state: State::Beginning(ticket),
             notice: None,
             coverage: None,
@@ -499,6 +511,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         p.state = State::AwaitingIndicator;
+        p.reply = None;
         p.notice = None;
         p.coverage = None;
         self.pending = Some(p);

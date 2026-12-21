@@ -53,8 +53,9 @@ Invoking the launcher preauthorizes the fixed test agent for that command
 set and read-only WM inspection in one disposable Session. The launcher
 checks the fixture's pinned SSH fingerprint, expiry, exact command set,
 catalog and inspection generations and ten-second lease. It checks the
-same scope again before acknowledging the activity indicator. A private
-inherited test channel carries a fresh receipt for each step. Session
+same scope again before acknowledging the activity indicator. The
+[private console](#local-owner-console) carries a fresh receipt and a
+different decision for each step. Session
 marks the descriptor close-on-exec before starting clients. Application
 output cannot acknowledge a prompt. The launcher prints the scope and
 activity outside the test desktop. `CONTROL ARMED` precedes acknowledgment.
@@ -241,12 +242,11 @@ Only [component tests](../crates/sophia-session/tests/support/operator_component
 can exercise proof and custody without them. No 9P command reports
 visibility or makes an owner decision.
 
-For a separate owner console, also bind its private idle connection with
-`Indicator::watch` before releasing either stream. Discard the grant
-on failure. Each lease check polls that connection under the commit
-fence. EOF, unexpected data or a poll failure ends access even between
-Session polls. Only the presenter may hold the far end. Keeping a
-connection open cannot establish that an output still shows the indicator.
+When Session has a separate owner console, it also watches the console
+connection under the commit fence before releasing either stream. EOF,
+unexpected data or a poll failure ends access even between Session polls.
+Keeping a connection open cannot establish that an output still shows
+the indicator.
 
 Report display loss with `indicator_lost` even while presentation is
 pending. Once issued, dropping the indicator itself ends the lease under
@@ -265,6 +265,53 @@ Pause otherwise keeps its usual meaning. Other local activity interrupts
 access and leaves consent intact. Use the named stop operation to withdraw
 consent while idle. The local input path can end access but cannot approve
 it. A virtual input device reaching this path is no proof of a human.
+
+### Local owner console
+
+The [private console](../crates/sophia-session/src/operator/admission/owner.rs)
+is an optional channel between Session and a trusted local presenter.
+It has no listener, attach operation or client-visible path. The launcher
+must protect both endpoints and their holders. Bind one dedicated Unix
+stream with `bind_owner` after creating or restoring the seat and before
+its first attempt in this Session. Session sets close-on-exec on its end.
+Keep all duplicates away from agents, role clients and the SSH relay.
+Once bound, the seat refuses a replacement and refuses in-process
+decisions, including after disconnect.
+
+Call `poll_owner` with the current display receipt. After every head
+qualifies, Session writes one newline-terminated JSON object of at most
+4,096 bytes. It includes the stage, a fresh 16-byte receipt as an array
+of integers, the Session and lock epoch, attempt, credential generation,
+principal type and number, key fingerprint, source, expiry, desktop,
+profile, consent, lease in milliseconds, command names, catalog generation
+and optional inspection generation. An SSH source identifies the host by
+its key digest. A local source identifies the launch principal, namespace
+and audience. The trusted presenter must verify the entire request against
+its own intent. Never expose receipts or proof material in logs.
+
+The reply is one ASCII byte followed by the 16 raw receipt bytes for
+that stage, with no terminator.
+
+| Stage | Reply | Effect |
+| --- | --- | --- |
+| `enroll` | `E` | Confirm the displayed enrollment. Issue no stream. |
+| `admit` | `A` | Approve this invocation only. |
+| `admit` | `S` | Invoke the exact enrolled Assistant under current standing consent. |
+| `active` | `V` | Acknowledge the indicator. Recheck authority and bind both watches before releasing streams. |
+| Any | `D` | Refuse this attempt. |
+
+Only one question can be outstanding. Session polls without blocking.
+It accepts a fragmented reply within the original deadline. A short
+request write, a malformed answer, extra queued bytes, a mismatched
+receipt or a refusal ends the attempt. Do not repeat a failed request.
+The `active` question precedes the grant. Keep the console open and
+silent while the grant runs. Only the disposable test host sends
+`active` and `stopped` status lines to its launcher.
+
+The test launcher preauthorizes a fixed fixture. A receipt correlates a
+decision to that request. It cannot authenticate a presenter, establish
+physical presence or supply human consent. A personal desktop still
+requires a protected local presenter and trusted user input.
 
 ## Credential protocol
 
