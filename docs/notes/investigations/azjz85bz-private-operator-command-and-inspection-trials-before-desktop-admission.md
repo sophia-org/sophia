@@ -147,7 +147,9 @@ on every output. Next, qualify protected presenter custody, human decisions
 and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
 uses test keys in a private tmpfs. The
 [SSH desktop trial](#ssh-desktop-on-crunch-2026-12-20) carries both
-SDK streams over the admission transport. The earlier
+SDK streams over the admission transport. Its
+[checked-in relay](#disposable-ssh-relay-on-crunch-2026-12-21) now
+supports both the focus and locked desktop trials. The earlier
 [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
 checks the end of the authenticated transport independently of process
 exit. The [disconnect check](#retained-streams-on-crunch-2026-12-20)
@@ -155,6 +157,32 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Disposable SSH relay on crunch, 2026-12-21
+
+The [optional tool](../../sophia-operator-security.md#disposable-ssh-transport)
+replaces the separate scratch executables for commands and the locked
+desktop. It uses the same public fixture keys. The confined client signs
+with OpenSSH. The relay restricts the key, channel types and stream
+count and watches the admission channel after the last reply.
+The installed runs used inherited Unix sockets without network access.
+
+The C and Rust observation peers each changed focus from B to A and
+read both inspection snapshots. The C run cut the transport with two
+streams retained, then repeated the action after Session replacement.
+The X11 witness saw A B A in each Session. Both desktop peers also
+verified application feedback after six synthetic events. The simulated
+console stayed locked on C transport loss and Rust explicit stop.
+All five Sessions finished with no protocol errors or pending input.
+The disconnect runs cut the whole transport. They do not isolate the
+effect of closing only the admission channel.
+
+`~/.local/state/t331/t364-ssh-installed.ikvrWg8n/final.log`
+records the runs. The adjacent `final-installed.sha256` identifies
+the reused Rust binaries, C peers, relay and external WM. The relay
+built offline with Go 1.27.5. Module verification and `go vet` passed.
+The PAM result and display were supplied. This executable has neither
+a production identity nor a network entry point.
 
 ## Launcher mounts on crunch, 2026-12-21
 

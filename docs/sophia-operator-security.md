@@ -448,12 +448,27 @@ records the checks and the remaining admission work.
 ### Disposable SSH transport
 
 The [test adapter](../crates/sophia-session/tests/support/operator_desktop_ssh.rs)
-expects a trusted external test executable with two roles. The
-[trial record](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#ssh-desktop-on-crunch-2026-12-20)
-identifies the implementation and its limits. The launcher selects the
-SSH host digest in place of the local launch tuple and refuses a change
-of source. The client pins the host key. Use only the public fixture
-keys. All transports are private socket pairs with no network listener.
+runs two roles from one optional [test executable](../tools/probes/operator_ssh/main.go).
+Use the private installation directory above. This step needs Go 1.26
+or later, the pinned modules in the local Go cache and OpenSSH
+`ssh-keygen` for signing. The Rust build has no Go dependency.
+
+```sh
+fixture="$dir/operator-ssh"
+( cd tools/probes/operator_ssh &&
+  GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -mod=readonly -buildvcs=false -o "$fixture" . )
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" --ssh-relay "$fixture" \
+  --restart --disconnect "$previous"
+```
+
+The [relay](../tools/probes/operator_ssh/relay.go) accepts only the
+disposable operator key. The launcher pins the SSH host digest in place
+of the local launch tuple and refuses a change of source. The
+[client](../tools/probes/operator_ssh/operator.go) pins the host key
+and reconstructs its own statement. Both keys use public test seeds.
+Never trust these keys outside the disposable trial. All transports
+are inherited Unix socket pairs. Neither role opens a listener.
 
 For a new enrollment the purpose list is `enroll,admit`. After restart
 it is `admit`. Session starts `relay PURPOSES` with a private control
@@ -464,6 +479,10 @@ run. The client uses standard input and output as separate bidirectional
 sockets for commands and inspection. Each SSH transport authenticates
 one attempt. The fixture permits only admission and, after approval,
 one channel for each granted stream. It accepts no SSH session requests.
+The enrollment client checks that the relay refuses session, direct TCP,
+premature data channels and forwarding requests. After proof and any
+prompt response the admission channel stays open and idle. EOF or
+additional ordinary data there ends the watch and closes the transport.
 
 The following exchange is private to the fixture. Integers use little
 endian. Each control tag carries one descriptor on the provisioning
@@ -501,11 +520,11 @@ the next Session requires fresh admission and ends by explicit stop.
 ### Remote application over SSH
 
 To run the [installed trial](../crates/sophia-session/tests/support/operator_desktop_remote.rs)
-with an independent SSH fixture and an input and frames peer, run
+with the same SSH executable and an input and frames peer, run
 
 ```sh
 python3 tools/check_operator_desktop.py --installed "$dir" \
-  --wm "$wm" --layout "$layout" --ssh-relay "$remote_fixture" \
+  --wm "$wm" --layout "$layout" --ssh-relay "$fixture" \
   --desktop-peer "$desktop_peer" --disconnect
 ```
 
