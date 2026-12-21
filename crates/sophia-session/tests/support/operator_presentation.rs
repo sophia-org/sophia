@@ -3,6 +3,48 @@ use crate::live_session::operator_trial_display::{DisplayChange, pause};
 use crate::live_session::preempt_operator;
 use sophia_protocol::{InputEventKind, InputEventPacket};
 
+#[test]
+fn personal_review_shows_the_whole_scope_or_refuses_it() {
+    // Eight fixed lines at enrollment leave sixteen for the command list.
+    for (count, width) in [(16, 2), (17, 2), (1, 124), (1, 125)] {
+        let (_f, mut seat, lock, mut catalog) = fixture();
+        let _console = owner::console(&mut seat);
+        catalog.commands = (0..count)
+            .map(|i| ControlCommand {
+                owner: ControlOwner::Policy,
+                name: format!("{i:0width$}"),
+            })
+            .collect();
+        let who = Signer::new(42);
+        let mut policy = who.policy(catalog.clone());
+        policy.inspection = NonZeroU64::new(71);
+        who.prove(&mut seat, Request::Enroll(policy), &lock, &catalog);
+        if count > 16 || width > 124 {
+            assert!(seat.pending_notice().is_err());
+            continue;
+        }
+        let mut display = TrialDisplay::new();
+        if width == 124 {
+            // The label is legal but cannot fit this mode without clipping.
+            let notice = seat.pending_notice().unwrap();
+            assert!(display.set_notice(Some(notice)).is_err());
+            assert!(display.presented().is_none());
+            continue;
+        }
+        let shown = seat.present_on(&mut display).unwrap().unwrap();
+        let lines = shown.presented_lines();
+        assert_eq!(lines.len(), 24);
+        assert_eq!(
+            lines[5],
+            "Read window layout, focus and changes  |  Generation 71  |  No titles or pixels"
+        );
+        assert_eq!(lines[6], "Allowed commands: 16  |  Catalog 5");
+        for (index, command) in catalog.commands.iter().enumerate() {
+            assert_eq!(lines[7 + index], format!("  > {}", command.name));
+        }
+    }
+}
+
 impl TrialDisplay {
     pub(in crate::live_session) fn new() -> Self {
         Self::try_new().unwrap()

@@ -8,6 +8,16 @@ pub(crate) trait OperatorDisplay {
     fn presented(&mut self) -> Option<PresentedSessionNotice<'_>>;
 }
 
+const COMMAND_PREFIX: &str = "  > ";
+
+pub(super) fn reviewable_commands(names: &[String]) -> bool {
+    // Personal admission uses nine lines before counting individual commands.
+    names.len() + 9 <= LiveSessionNotice::MAX_LINES
+        && names
+            .iter()
+            .all(|name| COMMAND_PREFIX.len() + name.len() <= sophia_protocol::MAX_CHROME_LABEL_LEN)
+}
+
 impl AuthenticatedSeat {
     pub(crate) fn needs_notice(&self) -> bool {
         self.holder.is_some()
@@ -67,14 +77,20 @@ impl AuthenticatedSeat {
                     AssistantConsent::AskEveryTime => "Ask every time",
                     AssistantConsent::AlwaysAllowWhileUnlocked => "Always allow while unlocked",
                 };
+                let lifetime = remaining(policy.expires_unix)?
+                    .min(p.expires.saturating_duration_since(Instant::now()));
+                let minutes = lifetime.as_secs() / 60 + 1;
                 let mut lines = vec![
                     format!(
                         "{purpose}  |  {principal}  |  {:?}  |  {:?}",
                         s.desktop, policy.profile
                     ),
-                    sophia_factotum::operator::fingerprint(policy.key),
                     format!(
-                        "Credential {}  |  Expires at Unix time {}",
+                        "Key fingerprint  |  {}",
+                        sophia_factotum::operator::fingerprint(policy.key)
+                    ),
+                    format!(
+                        "Credential {}  |  Expires at Unix time {}  |  Up to {minutes} min left at review",
                         s.credential, policy.expires_unix
                     ),
                     format!("Consent  |  {consent}"),
@@ -171,7 +187,7 @@ impl AuthenticatedSeat {
                     }
                 }
                 lines.push(match policy.inspection {
-                    Some(generation) => format!("Read window layout  |  Generation {generation}"),
+                    Some(generation) => format!("Read window layout, focus and changes  |  Generation {generation}  |  No titles or pixels"),
                     None => "No window inspection".into(),
                 });
                 lines.push(format!(
@@ -180,12 +196,16 @@ impl AuthenticatedSeat {
                     policy.commands.generation
                 ));
                 for command in &policy.commands.commands {
-                    lines.push(format!("  > {}", command.name));
+                    lines.push(format!("{COMMAND_PREFIX}{}", command.name));
                 }
                 if s.desktop == Desktop::Personal && self.console.is_some() {
-                    lines.push(
-                        "Hold F12 for 1-5 seconds and release to confirm. Pause stops.".into(),
-                    );
+                    let instruction = match (s.purpose, policy.consent) {
+                        (Purpose::Admit, AssistantConsent::AlwaysAllowWhileUnlocked) => {
+                            "Standing access can start without F12. For one use hold F12 1-5 s and release. Pause stops."
+                        }
+                        _ => "Hold F12 for 1-5 seconds and release to confirm. Pause stops.",
+                    };
+                    lines.push(instruction.into());
                 }
                 lines
             }

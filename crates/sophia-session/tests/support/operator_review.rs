@@ -24,6 +24,70 @@ pub(super) fn pin(seat: &mut AuthenticatedSeat) {
         .unwrap();
 }
 
+pub(in crate::live_session::tests::operator_admission) fn pin_handoff(
+    seat: &mut AuthenticatedSeat,
+) {
+    // The launcher passes an empty directory. Supply only the sysfs match
+    // and roster here, keeping the real handoff and one-shot selection.
+    seat.select_owner_keyboard(SEAT, true, &[device()], |node| {
+        assert!(
+            rustix::io::fcntl_getfd(node)
+                .unwrap()
+                .contains(rustix::io::FdFlags::CLOEXEC)
+        );
+        assert!(
+            rustix::fs::fcntl_getfl(node)
+                .unwrap()
+                .contains(rustix::fs::OFlags::PATH)
+        );
+        Some(KEYBOARD)
+    })
+    .unwrap();
+    assert!(
+        seat.select_owner_keyboard(SEAT, true, &[device()], |_| panic!("reused node"))
+            .is_err()
+    );
+}
+
+pub(in crate::live_session::tests::operator_admission) fn refuse_handoffs(
+    f: &Fixture,
+    policies: &std::fs::File,
+    receipts: &std::fs::File,
+) {
+    use rustix::fs::{Mode, OFlags, open};
+    use std::os::fd::AsFd;
+    let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
+    for (i, (native, resolved)) in [
+        (false, Some(KEYBOARD)),
+        (true, None),
+        (true, Some(DeviceId::from_raw(257))),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let scope = CheckpointScope {
+            owner: NonZeroU64::new(20 + i as u64).unwrap(),
+            ..checkpoint_scope(Desktop::Personal)
+        };
+        let (_owner, file) = scope.create(policies, receipts).unwrap();
+        let (console, _peer) = UnixStream::pair().unwrap();
+        let fds = [file.as_fd(), console.as_fd(), node.as_fd()];
+        let handoff = send_handoff(&fds, 2, 33, true, 0).unwrap();
+        let mut seat = handoff.open(Desktop::Personal, &f.coordinator).unwrap();
+        assert!(
+            seat.select_owner_keyboard(SEAT, native, &[device()], |_| {
+                assert!(native);
+                resolved
+            })
+            .is_err()
+        );
+        assert!(
+            seat.select_owner_keyboard(SEAT, true, &[device()], |_| Some(KEYBOARD))
+                .is_err()
+        );
+    }
+}
+
 fn key(pressed: bool) -> InputEventPacket {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     let ms = (t.tv_sec as u32)
@@ -44,7 +108,7 @@ fn key(pressed: bool) -> InputEventPacket {
     }
 }
 
-pub(super) fn confirm(seat: &mut AuthenticatedSeat) {
+pub(in crate::live_session::tests::operator_admission) fn confirm(seat: &mut AuthenticatedSeat) {
     let mut held = Default::default();
     for (pressed, delay) in [(true, 5), (false, 1050)] {
         std::thread::sleep(Duration::from_millis(delay));

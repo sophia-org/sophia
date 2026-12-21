@@ -107,6 +107,12 @@ pub struct ThreadedNativeInputEventTiming {
     pub queue_dwell_msec: usize,
 }
 
+#[derive(Default)]
+struct QueueDepth {
+    current: AtomicUsize,
+    peak: AtomicUsize,
+}
+
 pub struct ThreadedNativeLibinputEventPoller {
     receiver: Receiver<QueuedInputEvent>,
     health: Receiver<Result<(), String>>,
@@ -116,8 +122,7 @@ pub struct ThreadedNativeLibinputEventPoller {
     stop_wake: Notifier,
     /// The consumer's wake, rung by the worker whenever it publishes.
     owner_wake: WakeSlot,
-    queue_depth: Arc<AtomicUsize>,
-    max_queue_depth: Arc<AtomicUsize>,
+    queue_depth: Arc<QueueDepth>,
     max_dispatch_gap_msec: Arc<AtomicUsize>,
     max_queue_dwell_msec: usize,
     event_timings: VecDeque<ThreadedNativeInputEventTiming>,
@@ -140,7 +145,7 @@ impl ThreadedNativeLibinputEventPoller {
     pub fn stats(&self) -> ThreadedNativeInputStats {
         ThreadedNativeInputStats {
             max_dispatch_gap_msec: self.max_dispatch_gap_msec.load(Ordering::Acquire),
-            max_queue_depth: self.max_queue_depth.load(Ordering::Acquire),
+            max_queue_depth: self.queue_depth.peak.load(Ordering::Acquire),
             max_queue_dwell_msec: self.max_queue_dwell_msec,
         }
     }
@@ -214,7 +219,7 @@ impl NonBlockingInputPoller for ThreadedNativeLibinputEventPoller {
                     break;
                 }
             };
-            self.queue_depth.fetch_sub(1, Ordering::AcqRel);
+            self.queue_depth.current.fetch_sub(1, Ordering::AcqRel);
             let queue_dwell_msec =
                 usize::try_from(queued.queued_at.elapsed().as_millis()).unwrap_or(usize::MAX);
             self.max_queue_dwell_msec = self.max_queue_dwell_msec.max(queue_dwell_msec);
@@ -228,7 +233,9 @@ impl NonBlockingInputPoller for ThreadedNativeLibinputEventPoller {
         }
         // The worker rings once per batch, and a ring is coalesced. What this
         // call leaves queued would otherwise wait for the next device event.
-        if packets.len() >= self.max_read_per_poll && self.queue_depth.load(Ordering::Acquire) > 0 {
+        if packets.len() >= self.max_read_per_poll
+            && self.queue_depth.current.load(Ordering::Acquire) > 0
+        {
             self.owner_wake.notify();
         }
         self.worker_error()?;
@@ -376,12 +383,10 @@ fn open_threaded_native_libinput_poller(
     let (startup_sender, startup_receiver) = sync_channel(1);
     let (health_sender, health) = sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
-    let queue_depth = Arc::new(AtomicUsize::new(0));
-    let max_queue_depth = Arc::new(AtomicUsize::new(0));
+    let queue_depth = Arc::new(QueueDepth::default());
     let max_dispatch_gap_msec = Arc::new(AtomicUsize::new(0));
     let worker_stop = Arc::clone(&stop);
     let worker_depth = Arc::clone(&queue_depth);
-    let worker_max_depth = Arc::clone(&max_queue_depth);
     let worker_max_gap = Arc::clone(&max_dispatch_gap_msec);
     let saturation = Arc::new(Mutex::new(NativeInputAcquisitionSaturation::default()));
     let worker_saturation = Arc::clone(&saturation);
@@ -416,26 +421,24 @@ fn open_threaded_native_libinput_poller(
             }
         };
         let mut poller = match opened {
-            Ok(poller) => {
-                let policy = poller.reader().policy_report();
-                let handle = poller.reader().policy_handle();
-                let inventory = poller.reader().inventory_handle();
-                let _ = startup_sender.send(Ok((policy, handle, inventory)));
-                poller
-            }
+            Ok(poller) => poller,
             Err(error) => {
                 let _ = startup_sender.send(Err(error));
                 return;
             }
         };
+        let policy = poller.reader().policy_handle();
+        let inventory = poller.reader().inventory_handle();
         let result = run_input_worker(
             &mut poller,
+            move || {
+                let _ = startup_sender.send(Ok((policy, inventory)));
+            },
             sender,
             &worker_stop,
             &stop_wake,
             &worker_owner_wake,
             &worker_depth,
-            &worker_max_depth,
             &worker_max_gap,
             &worker_saturation,
             capacity,
@@ -445,7 +448,7 @@ fn open_threaded_native_libinput_poller(
         worker_owner_wake.notify();
     });
     match startup_receiver.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok((_policy, policy, inventory))) => Ok(ThreadedNativeLibinputEventPoller {
+        Ok(Ok((policy, inventory))) => Ok(ThreadedNativeLibinputEventPoller {
             receiver,
             health,
             policy,
@@ -453,7 +456,6 @@ fn open_threaded_native_libinput_poller(
             stop_wake: stop_notifier,
             owner_wake,
             queue_depth,
-            max_queue_depth,
             max_dispatch_gap_msec,
             max_queue_dwell_msec: 0,
             event_timings: VecDeque::new(),
@@ -524,16 +526,17 @@ fn wait_for_input(source: BorrowedFd<'_>, stop: BorrowedFd<'_>) -> Result<bool, 
 
 fn run_input_worker(
     source: &mut impl AcquisitionSource,
+    ready: impl FnOnce(),
     sender: SyncSender<QueuedInputEvent>,
     stop: &AtomicBool,
     stop_wake: &Wake,
     owner_wake: &WakeSlot,
-    queue_depth: &AtomicUsize,
-    max_queue_depth: &AtomicUsize,
+    queue_depth: &QueueDepth,
     max_dispatch_gap_msec: &AtomicUsize,
     saturation: &Mutex<NativeInputAcquisitionSaturation>,
     capacity: BoundedCapacity,
 ) -> Result<(), String> {
+    let mut ready = Some(ready);
     let mut last_dispatch = Instant::now();
     // The first read never waits: announcements retained from the open, and
     // anything libinput queued meanwhile, have no readiness of their own.
@@ -549,6 +552,11 @@ fn run_input_worker(
         observe_max(max_dispatch_gap_msec, gap);
         last_dispatch = Instant::now();
         let events = source.read_batch().map_err(|error| error.to_string())?;
+        // Explicit paths publish their roster on this first read. The owner
+        // needs it before startup returns, but must be free to drain the batch.
+        if let Some(ready) = ready.take() {
+            ready();
+        }
         // A full batch can leave events in libinput's own queue, which does
         // not keep its descriptor readable. Read again before sleeping; a
         // short batch means the read ran libinput's queue dry.
@@ -566,15 +574,18 @@ fn run_input_worker(
                 // Claim the slot before the event becomes visible to the
                 // receiver, and release it if the offer failed. A claim made
                 // afterwards could be subtracted before it was ever added.
-                let depth = queue_depth.fetch_add(1, Ordering::AcqRel).saturating_add(1);
-                observe_max(max_queue_depth, depth);
+                let depth = queue_depth
+                    .current
+                    .fetch_add(1, Ordering::AcqRel)
+                    .saturating_add(1);
+                observe_max(&queue_depth.peak, depth);
                 match sender.try_send(QueuedInputEvent {
                     packet,
                     queued_at: Instant::now(),
                 }) {
                     Ok(()) => CapacityBatchAttempt::Accepted,
                     Err(TrySendError::Full(event)) => {
-                        queue_depth.fetch_sub(1, Ordering::AcqRel);
+                        queue_depth.current.fetch_sub(1, Ordering::AcqRel);
                         // The batch has not been rung for yet, and the
                         // deferral only ends early if the consumer drains.
                         owner_wake.notify();
@@ -584,7 +595,7 @@ fn run_input_worker(
                         }
                     }
                     Err(TrySendError::Disconnected(_)) => {
-                        queue_depth.fetch_sub(1, Ordering::AcqRel);
+                        queue_depth.current.fetch_sub(1, Ordering::AcqRel);
                         CapacityBatchAttempt::RecipientGone
                     }
                 }

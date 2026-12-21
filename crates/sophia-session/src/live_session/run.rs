@@ -220,12 +220,12 @@ fn run_session(
         let Some(SessionPhysicalInput::Threaded(poller)) = physical_input.as_ref() else {
             return Err("personal operator review requires native input".into());
         };
-        let inventory = poller.device_inventory();
-        let keyboard = operator.owner_keyboard_node.take()
-            .filter(|_| config.native_scanout)
-            .and_then(|node| poller.owner_keyboard(&node))
-            .ok_or("personal operator review requires a trusted display and keyboard")?;
-        operator.bind_owner_keyboard(device_map.seat, keyboard, &inventory)?;
+        operator.select_owner_keyboard(
+            device_map.seat,
+            config.native_scanout,
+            &poller.device_inventory(),
+            |node| poller.owner_keyboard(node),
+        ).map_err(|_| "personal operator review requires a trusted display and keyboard")?;
     }
     if let Some(physical_input) = physical_input.as_ref() {
         let open_usec = opening.elapsed().as_micros();

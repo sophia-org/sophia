@@ -27,9 +27,11 @@ pub struct LiveSessionNotice {
 }
 
 impl LiveSessionNotice {
+    pub const MAX_LINES: usize = 24;
+
     /// The bundled mono font advances 0.6 em. Allow extra room for rounding.
     pub fn new(lines: Vec<String>) -> Option<Self> {
-        if !(1..=24).contains(&lines.len())
+        if !(1..=Self::MAX_LINES).contains(&lines.len())
             || lines.iter().any(|s| {
                 s.is_empty()
                     || s.len() > MAX_CHROME_LABEL_LEN
@@ -175,6 +177,12 @@ impl Installed {
 pub struct PresentedSessionNotice<'a>(&'a mut Installed);
 
 impl PresentedSessionNotice<'_> {
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn presented_lines(&self) -> &[String] {
+        &self.0.notice.lines
+    }
+
     pub fn confirms(&self, expected: &LiveSessionNotice) -> bool {
         // Only a clone of the owner's request shares this allocation.
         Arc::ptr_eq(&self.0.notice.lines, &expected.lines)

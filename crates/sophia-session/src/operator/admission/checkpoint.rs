@@ -3,7 +3,9 @@
 //! Consume the previous checkpoint durably *before* using any permission.
 //! A crash during ownership disables restoration until trusted recovery.
 use super::*;
+mod selection;
 use rustix::fs::{Mode, OFlags, openat};
+pub(crate) use selection::AssistantSelection;
 use sha2::{Digest, Sha256};
 use sophia_protocol::admin_files::{
     ADMIN_CATALOG_MAX_BYTES, decode_admin_catalog, encode_admin_catalog,
@@ -36,13 +38,23 @@ fn contents(file: &mut File) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Held only by the trusted launcher. The two directory handles must be
-/// independently protected and dedicated to this owner, desktop and policy.
+/// Stable, never reused assignments from the trusted launcher. Neither the
+/// login uid nor anything supplied by an operator selects these numbers.
+#[derive(Clone, Copy)]
+pub struct CheckpointScope {
+    pub owner: NonZeroU64,
+    pub authority: NonZeroU64,
+    pub desktop: Desktop,
+}
+
+/// Held only by the trusted launcher, outside the Session sandbox.
 pub struct CheckpointCustodian {
+    scope: CheckpointScope,
     receipt: File,
     policy: File,
     expected: Option<[u8; 32]>,
     keyboard: Option<File>,
+    selected: Option<Vec<AssistantSelection>>,
 }
 
 fn keyboard_directory(node: &File) -> io::Result<()> {
@@ -52,27 +64,68 @@ fn keyboard_directory(node: &File) -> io::Result<()> {
     Ok(())
 }
 
-impl CheckpointCustodian {
+fn protected_pair(policy: &File, receipts: &File) -> io::Result<()> {
+    let a = policy.metadata()?;
+    let b = receipts.metadata()?;
+    if (a.dev(), a.ino()) == (b.dev(), b.ino())
+        || [&a, &b]
+            .iter()
+            .any(|m| !m.is_dir() || m.uid() != 0 || m.mode() & 0o7777 != 0o700)
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+impl CheckpointScope {
     /// Explicit provisioning only. Never retry a failed resume as creation.
-    pub fn create(policy: &File, receipts: &File) -> io::Result<(Self, File)> {
-        Self::prepare(policy, receipts, true)
+    pub fn create(self, policy: &File, receipts: &File) -> io::Result<(CheckpointCustodian, File)> {
+        self.prepare(policy, receipts, true)
     }
 
     /// Give Session only the returned policy file and the expected digest.
-    pub fn resume(policy: &File, receipts: &File) -> io::Result<(Self, File)> {
-        Self::prepare(policy, receipts, false)
+    pub fn resume(self, policy: &File, receipts: &File) -> io::Result<(CheckpointCustodian, File)> {
+        self.prepare(policy, receipts, false)
     }
 
-    fn prepare(policy_dir: &File, receipt_dir: &File, create: bool) -> io::Result<(Self, File)> {
-        let a = policy_dir.metadata()?;
-        let b = receipt_dir.metadata()?;
-        if (a.dev(), a.ino()) == (b.dev(), b.ino())
-            || [&a, &b]
-                .iter()
-                .any(|m| !m.is_dir() || m.uid() != 0 || m.mode() & 0o7777 != 0o700)
-        {
-            return Err(denied());
-        }
+    fn receipt(self, digest: [u8; 32]) -> [u8; 32] {
+        Sha256::new()
+            .chain_update(b"sophia-operator-receipt-v1")
+            .chain_update(self.owner.get().to_le_bytes())
+            .chain_update(self.authority.get().to_le_bytes())
+            .chain_update([u8::from(self.desktop == Desktop::Personal)])
+            .chain_update(digest)
+            .finalize()
+            .into()
+    }
+
+    fn prepare(
+        self,
+        policy: &File,
+        receipts: &File,
+        create: bool,
+    ) -> io::Result<(CheckpointCustodian, File)> {
+        protected_pair(policy, receipts)?;
+        let desktop = match self.desktop {
+            Desktop::Personal => "personal",
+            Desktop::Disposable => "disposable",
+        };
+        let name = format!("{desktop}-{}-{}", self.owner, self.authority);
+        let child = |root: &File| -> io::Result<File> {
+            if create {
+                rustix::fs::mkdirat(root, name.as_str(), Mode::RWXU)?;
+                root.sync_all()?;
+            }
+            Ok(File::from(openat(
+                root,
+                name.as_str(),
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                Mode::empty(),
+            )?))
+        };
+        let policy_dir = child(policy)?;
+        let receipt_dir = child(receipts)?;
+        protected_pair(&policy_dir, &receipt_dir)?;
         let open = |dir: &File, name: &str, flags: OFlags| -> io::Result<File> {
             let file = File::from(openat(
                 dir,
@@ -88,11 +141,11 @@ impl CheckpointCustodian {
         } else {
             OFlags::RDWR
         };
-        let receipt = open(receipt_dir, "receipt", flags)?;
+        let receipt = open(&receipt_dir, "receipt", flags)?;
         receipt.try_lock().map_err(|_| denied())?;
-        let session = open(policy_dir, "policy", flags)?;
+        let session = open(&policy_dir, "policy", flags)?;
         // A dup would share Session's file lock and offset.
-        let mut policy = open(policy_dir, "policy", OFlags::RDONLY)?;
+        let mut policy = open(&policy_dir, "policy", OFlags::RDONLY)?;
         let source = session.metadata()?;
         let check = policy.metadata()?;
         if (source.dev(), source.ino()) != (check.dev(), check.ino()) {
@@ -104,11 +157,10 @@ impl CheckpointCustodian {
             receipt_dir.sync_all()?;
             None
         } else {
-            let mut digest = [0; 32];
-            receipt.read_exact_at(&mut digest, 0)?;
-            if receipt.metadata()?.len() != 32
-                || <[u8; 32]>::from(Sha256::digest(contents(&mut policy)?)) != digest
-            {
+            let mut stored = [0; 32];
+            receipt.read_exact_at(&mut stored, 0)?;
+            let digest = Sha256::digest(contents(&mut policy)?).into();
+            if receipt.metadata()?.len() != 32 || self.receipt(digest) != stored {
                 return Err(denied());
             }
             // A previous policy copy must not work after a crash, even if
@@ -119,20 +171,51 @@ impl CheckpointCustodian {
         };
         policy.unlock()?;
         Ok((
-            Self {
+            CheckpointCustodian {
+                scope: self,
                 receipt,
                 policy,
                 expected,
                 keyboard: None,
+                selected: Some(Vec::new()),
             },
             session,
         ))
+    }
+}
+
+impl CheckpointCustodian {
+    /// Read the committed personal enrollment before handing off the file.
+    /// This is a ceiling for review, never proof or a decision for this run.
+    pub fn restored_policy(
+        &mut self,
+        principal: Principal,
+        source: EnrollmentSource,
+    ) -> io::Result<(Policy, u64)> {
+        if self.scope.desktop != Desktop::Personal {
+            return Err(denied());
+        }
+        let snapshot = self.restored_snapshot()?;
+        let record = snapshot
+            .records
+            .into_iter()
+            .find(|r| r.policy.principal == principal && r.source == source)
+            .ok_or_else(denied)?;
+        remaining(record.policy.expires_unix)?;
+        Ok((record.policy, record.generation))
+    }
+
+    fn restored_snapshot(&mut self) -> io::Result<Snapshot> {
+        let expected = self.expected.ok_or_else(denied)?;
+        protected(&self.policy)?;
+        let bytes = contents(&mut self.policy)?;
+        Snapshot::decode(self.scope.desktop, &bytes, expected)
     }
 
     /// A trusted launcher selects a protected keyboard before opening the seat.
     /// Session checks this handle against sysfs and the live roster at startup.
     pub fn with_owner_keyboard(mut self, node: File) -> io::Result<Self> {
-        if self.keyboard.is_some() {
+        if self.scope.desktop != Desktop::Personal || self.keyboard.is_some() {
             return Err(denied());
         }
         keyboard_directory(&node)?;
@@ -149,6 +232,9 @@ impl CheckpointCustodian {
         mut command: std::process::Command,
     ) -> io::Result<()> {
         use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+        if self.keyboard.is_some() != (self.scope.desktop == Desktop::Personal) {
+            return Err(denied());
+        }
         let source = policy.metadata()?;
         let check = self.policy.metadata()?;
         if (source.dev(), source.ino()) != (check.dev(), check.ino()) {
@@ -212,10 +298,13 @@ impl CheckpointCustodian {
         protected(&self.policy)?;
         protected(&self.receipt)?;
         let bytes = contents(&mut self.policy)?;
-        if !bytes.starts_with(MAGIC) || <[u8; 32]>::from(Sha256::digest(bytes)) != digest {
+        if !bytes.starts_with(MAGIC)
+            || bytes.get(MAGIC.len()) != Some(&u8::from(self.scope.desktop == Desktop::Personal))
+            || <[u8; 32]>::from(Sha256::digest(bytes)) != digest
+        {
             return Err(denied());
         }
-        self.receipt.write_all_at(&digest, 0)?;
+        self.receipt.write_all_at(&self.scope.receipt(digest), 0)?;
         self.receipt.sync_all()
     }
 }
@@ -270,7 +359,7 @@ impl SessionHandoff {
         desktop: Desktop,
         launches: &LaunchCoordinator,
     ) -> io::Result<AuthenticatedSeat> {
-        if self.keyboard.is_some() && desktop != Desktop::Personal {
+        if self.keyboard.is_some() != (desktop == Desktop::Personal) {
             return Err(denied());
         }
         let mut seat =
@@ -312,8 +401,11 @@ impl AuthenticatedSeat {
         let bytes = contents(&mut file)?;
         let mut seat = Self::new(desktop, launches)?;
         match expected {
-            Some(digest) if <[u8; 32]>::from(Sha256::digest(&bytes)) == digest => {
-                seat.restore(&bytes)?
+            Some(digest) => {
+                let snapshot = Snapshot::decode(desktop, &bytes, digest)?;
+                seat.last = snapshot.last;
+                seat.retired = snapshot.retired;
+                seat.records = snapshot.records;
             }
             None if bytes.is_empty() => (),
             _ => return Err(denied()),
@@ -397,30 +489,41 @@ impl AuthenticatedSeat {
         }
         Ok(out)
     }
+}
 
-    fn restore(&mut self, mut bytes: &[u8]) -> io::Result<()> {
-        if read::<8>(&mut bytes)? != *MAGIC
-            || read::<1>(&mut bytes)? != [u8::from(self.grants.desktop == Desktop::Personal)]
+struct Snapshot {
+    last: u64,
+    retired: Vec<([u8; 32], Principal)>,
+    records: Vec<Record>,
+}
+
+impl Snapshot {
+    fn decode(kind: Desktop, mut bytes: &[u8], digest: [u8; 32]) -> io::Result<Self> {
+        if <[u8; 32]>::from(Sha256::digest(bytes)) != digest
+            || read::<8>(&mut bytes)? != *MAGIC
+            || read::<1>(&mut bytes)? != [u8::from(kind == Desktop::Personal)]
         {
             return Err(denied());
         }
-        self.last = u64::from_le_bytes(read(&mut bytes)?);
+        let last = u64::from_le_bytes(read(&mut bytes)?);
         let retired = usize::from(u16::from_le_bytes(read(&mut bytes)?));
         if retired > MAX_RETIRED {
             return Err(denied());
         }
+        let mut retired_keys = Vec::with_capacity(retired);
         for _ in 0..retired {
             let id = principal_from(&mut bytes)?;
             let key = read(&mut bytes)?;
-            if key == [0; 32] || self.retired.iter().any(|(k, _)| *k == key) {
+            if key == [0; 32] || retired_keys.iter().any(|(k, _)| *k == key) {
                 return Err(denied());
             }
-            self.retired.push((key, id));
+            retired_keys.push((key, id));
         }
         let count = usize::from(read::<1>(&mut bytes)?[0]);
         if count > MAX_ENROLLED || count + retired > MAX_RETIRED {
             return Err(denied());
         }
+        let mut records = Vec::with_capacity(count);
         for _ in 0..count {
             let principal = principal_from(&mut bytes)?;
             let key = read(&mut bytes)?;
@@ -461,11 +564,11 @@ impl AuthenticatedSeat {
             bytes = rest;
             let commands = decode_admin_catalog(encoded).map_err(|_| denied())?;
             if generation == 0
-                || !self.accepts_source(principal, source)
-                || generation > self.last
+                || !source.available_to(principal, &records)
+                || generation > last
                 || key == [0; 32]
-                || self.retired.iter().any(|(k, _)| *k == key)
-                || self.records.iter().any(|r| {
+                || retired_keys.iter().any(|(k, _)| *k == key)
+                || records.iter().any(|r| {
                     r.generation == generation
                         || r.policy.key == key
                         || r.policy.principal == principal
@@ -484,14 +587,14 @@ impl AuthenticatedSeat {
                 commands,
                 inspection,
             };
-            if !policy.eligible(self.grants.desktop) {
+            if !policy.eligible(kind) {
                 return Err(denied());
             }
             let now = Instant::now();
             let expires = now
                 .checked_add(remaining(expires_unix).unwrap_or_default())
                 .ok_or_else(denied)?;
-            self.records.push(Record {
+            records.push(Record {
                 policy,
                 source,
                 generation,
@@ -501,7 +604,11 @@ impl AuthenticatedSeat {
         if !bytes.is_empty() {
             return Err(denied());
         }
-        Ok(())
+        Ok(Self {
+            last,
+            retired: retired_keys,
+            records,
+        })
     }
 }
 

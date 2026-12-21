@@ -1,0 +1,392 @@
+//! Personal command and inspection decisions in the protected owner process.
+//! The private console carries a question, never the intent used to answer it.
+use super::*;
+use rustix::net::{SendFlags, send};
+use std::io::Read;
+
+const START: &[u8; 8] = b"SOPHOW01";
+
+#[derive(Clone, Copy)]
+pub struct OwnerStartup {
+    pub seat: [u8; 32],
+    pub session: u64,
+    pub last_attempt: u64,
+}
+
+impl AuthenticatedSeat {
+    pub(super) fn announce_owner_startup(&self) -> io::Result<()> {
+        let console = self.console.as_ref().ok_or_else(denied)?;
+        let mut bytes = [0; 56];
+        bytes[..8].copy_from_slice(START);
+        bytes[8..40].copy_from_slice(&self.seat);
+        bytes[40..48].copy_from_slice(&self.session.to_le_bytes());
+        bytes[48..].copy_from_slice(&self.last.to_le_bytes());
+        if !console.available()
+            || send(
+                &console.channel,
+                &bytes,
+                SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
+            )? != bytes.len()
+        {
+            return Err(denied());
+        }
+        Ok(())
+    }
+}
+
+/// Keep this endpoint in the process that created the pair. Dropping it
+/// ends review or active access. No reconnect or replacement on failure.
+pub struct OwnerPresenter {
+    pub(super) selected: Vec<AssistantSelection>,
+    channel: Option<UnixStream>,
+    startup: Option<OwnerStartup>,
+    epoch: u64,
+}
+
+impl OwnerPresenter {
+    /// Pass only the returned Session end to the protected launcher.
+    pub fn pair() -> io::Result<(Self, UnixStream)> {
+        let (channel, session) = UnixStream::pair()?;
+        Ok((
+            Self {
+                channel: Some(channel),
+                startup: None,
+                selected: Vec::new(),
+                epoch: 0,
+            },
+            session,
+        ))
+    }
+
+    /// Pin the fresh Session and the restored attempt floor exactly once.
+    pub fn startup(&mut self, deadline: Instant) -> io::Result<OwnerStartup> {
+        let mut channel = self.channel.take().ok_or_else(denied)?;
+        if self.startup.is_some() {
+            return Err(denied());
+        }
+        let mut bytes = [0; 56];
+        let mut used = 0;
+        while used < bytes.len() {
+            used += read_before(&mut channel, &mut bytes[used..], deadline)?;
+        }
+        if &bytes[..8] != START || Instant::now() >= deadline {
+            return Err(denied());
+        }
+        let startup = OwnerStartup {
+            seat: bytes[8..40].try_into().map_err(|_| denied())?,
+            session: u64::from_le_bytes(bytes[40..48].try_into().map_err(|_| denied())?),
+            last_attempt: u64::from_le_bytes(bytes[48..].try_into().map_err(|_| denied())?),
+        };
+        if startup.session == 0 || startup.seat == [0; 32] || startup.last_attempt == u64::MAX {
+            return Err(denied());
+        }
+        self.startup = Some(startup);
+        self.channel = Some(channel);
+        Ok(startup)
+    }
+
+    /// Wait off the Session loop with a future deadline. An idle timeout
+    /// before the first byte leaves the console available. Passing an
+    /// elapsed deadline or timing out mid-question ends the console.
+    pub fn review(&mut self, deadline: Instant) -> io::Result<Option<OwnerReview<'_>>> {
+        let mut channel = self.channel.take().ok_or_else(denied)?;
+        let start = self.startup.ok_or_else(denied)?;
+        let Some(question) = Question::read(&mut channel, deadline)? else {
+            self.channel = Some(channel);
+            return Ok(None);
+        };
+        let facts = &question.facts;
+        let attempt = facts["attempt"].as_u64().ok_or_else(denied)?;
+        let epoch = facts["epoch"].as_u64().ok_or_else(denied)?;
+        let source = &facts["source"];
+        let launch = match (source.get("launch"), source.get("ssh_host_sha256")) {
+            (Some(id), None) => Some(id.as_u64().and_then(NonZeroU64::new).ok_or_else(denied)?),
+            (None, Some(_)) => None,
+            _ => return Err(denied()),
+        };
+        let principal = &facts["principal"];
+        let id = |v: &serde_json::Value| v.as_u64().and_then(NonZeroU64::new).ok_or_else(denied);
+        let principal = match (principal.get("agent"), principal.get("device")) {
+            (Some(n), None) => Principal::ConfinedAgent(id(n)?),
+            (None, Some(n)) => Principal::HumanDevice(id(n)?),
+            _ => return Err(denied()),
+        };
+        let purpose = match facts["stage"].as_str() {
+            Some("enroll") => Purpose::Enroll,
+            Some("admit") => Purpose::Admit,
+            _ => return Err(denied()),
+        };
+        if facts["session"] != start.session
+            || facts["desktop"] != "Personal"
+            || attempt <= start.last_attempt
+            || epoch < self.epoch
+        {
+            return Err(denied());
+        }
+        let asks_each_time = match facts["consent"].as_str() {
+            Some("AskEveryTime") => true,
+            Some("AlwaysAllowWhileUnlocked") => false,
+            _ => return Err(denied()),
+        };
+        Ok(Some(OwnerReview {
+            presenter: self,
+            principal,
+            purpose,
+            channel,
+            question,
+            attempt,
+            epoch,
+            launch,
+            asks_each_time,
+            deadline: deadline.min(Instant::now() + Duration::from_millis(CHALLENGE_MSEC)),
+        }))
+    }
+}
+
+/// Answer once. Dropping an unanswered review ends the console.
+pub struct OwnerReview<'a> {
+    presenter: &'a mut OwnerPresenter,
+    principal: Principal,
+    purpose: Purpose,
+    channel: UnixStream,
+    question: Question,
+    attempt: u64,
+    epoch: u64,
+    launch: Option<NonZeroU64>,
+    asks_each_time: bool,
+    deadline: Instant,
+}
+
+impl OwnerReview<'_> {
+    /// Routing hints only. The full statement must still match independent intent.
+    pub fn request(&self) -> (Purpose, Principal) {
+        (self.purpose, self.principal)
+    }
+
+    pub fn attempt(&self) -> u64 {
+        self.attempt
+    }
+
+    pub fn lock_epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// Session assigns this number. The owner still supplies the approved
+    /// principal, namespace and audience from the protected registration.
+    pub fn launch_generation(&self) -> Option<NonZeroU64> {
+        self.launch
+    }
+
+    /// Allows the caller to notice withdrawal. Never infer approval here.
+    pub fn asks_each_time(&self) -> bool {
+        self.asks_each_time
+    }
+
+    fn finish(self) -> io::Result<()> {
+        self.presenter
+            .startup
+            .as_mut()
+            .ok_or_else(denied)?
+            .last_attempt = self.attempt;
+        self.presenter.epoch = self.epoch;
+        self.presenter.channel = Some(self.channel);
+        Ok(())
+    }
+
+    pub fn decline(self) -> io::Result<()> {
+        self.question.answer(&self.channel, b'D', self.deadline)?;
+        self.finish()
+    }
+
+    /// Send E only for an exact selection. D spends the attempt but keeps
+    /// selections available. E consumes the selection even if Session
+    /// never saves it, for example if the local gesture times out.
+    pub fn enroll_assistant(self) -> io::Result<Option<Statement>> {
+        if self.purpose == Purpose::Enroll
+            && let Some(index) = self
+                .presenter
+                .selected
+                .iter()
+                .position(|s| s.principal() == self.principal)
+            && let Ok(expected) = self.enrollment(&self.presenter.selected[index])
+            && owner::frame(&expected, false, self.question.receipt)
+                .is_ok_and(|frame| self.question.bytes == frame)
+        {
+            self.presenter.selected.swap_remove(index);
+            self.confirm(&expected, Decision::ConfirmEnrollment)?;
+            return Ok(Some(expected));
+        }
+        self.decline()?;
+        Ok(None)
+    }
+
+    fn enrollment(&self, intent: &AssistantSelection) -> io::Result<Statement> {
+        let startup = self.presenter.startup.ok_or_else(denied)?;
+        let facts = &self.question.facts;
+        let catalog = facts["catalog"].as_u64().ok_or_else(denied)?;
+        let inspection = match facts.get("inspection") {
+            Some(serde_json::Value::Null) => None,
+            Some(n) => Some(n.as_u64().and_then(NonZeroU64::new).ok_or_else(denied)?),
+            None => return Err(denied()),
+        };
+        let (policy, source) = intent.resolve(catalog, inspection)?;
+        let EnrollmentSource::Launch {
+            principal,
+            namespace,
+            audience,
+        } = source
+        else {
+            return Err(denied());
+        };
+        let expected = Statement {
+            purpose: Purpose::Enroll,
+            seat: startup.seat,
+            session: startup.session,
+            attempt: self.attempt,
+            credential: self.attempt,
+            lock_epoch: self.epoch,
+            desktop: Desktop::Personal,
+            policy,
+            window: None,
+            lease_ms: 0,
+            channel: Channel::Launch {
+                principal,
+                namespace,
+                audience,
+                launch: self.launch.ok_or_else(denied)?.get(),
+            },
+        };
+        remaining(expected.policy.expires_unix)?;
+        Ok(expected)
+    }
+
+    /// Supply independently authorized intent and trusted launch facts.
+    /// Success means replies sent. Only Session can confirm a grant or save.
+    pub fn confirm(mut self, expected: &Statement, decision: Decision) -> io::Result<()> {
+        let p = &expected.policy;
+        let lifetime = remaining(p.expires_unix)?.min(Duration::from_millis(CHALLENGE_MSEC));
+        let deadline = self.deadline.min(Instant::now() + lifetime);
+        let startup = self.presenter.startup.ok_or_else(denied)?;
+        if expected.desktop != Desktop::Personal
+            || !p.eligible(Desktop::Personal)
+            || p.key == [0; 32]
+            || !expected.channel.source().supports(p.principal)
+            || matches!(expected.channel, Channel::Launch { launch: 0, .. })
+            || expected.credential == 0
+            || startup.seat != expected.seat
+            || startup.session != expected.session
+            || self.question.bytes != owner::frame(expected, false, self.question.receipt)?
+        {
+            return Err(denied());
+        }
+        let answer = match (expected.purpose, decision) {
+            (Purpose::Enroll, Decision::ConfirmEnrollment)
+                if expected.lease_ms == 0 && expected.credential == expected.attempt =>
+            {
+                b'E'
+            }
+            (Purpose::Admit, choice)
+                if expected.credential < expected.attempt
+                    && expected.lease_ms != 0
+                    && Duration::from_millis(expected.lease_ms) <= MAX_LEASE =>
+            {
+                match choice {
+                    Decision::ApproveOnce => b'A',
+                    Decision::InvokeStandingAssistant
+                        if p.consent == AssistantConsent::AlwaysAllowWhileUnlocked =>
+                    {
+                        b'S'
+                    }
+                    _ => return Err(denied()),
+                }
+            }
+            _ => return Err(denied()),
+        };
+        self.question.answer(&self.channel, answer, deadline)?;
+        if expected.purpose == Purpose::Admit {
+            let active = Question::read(&mut self.channel, deadline)?.ok_or_else(denied)?;
+            if active.receipt == self.question.receipt
+                || active.bytes != owner::frame(expected, true, active.receipt)?
+            {
+                return Err(denied());
+            }
+            remaining(p.expires_unix)?;
+            active.answer(&self.channel, b'V', deadline)?;
+        }
+        self.finish()
+    }
+}
+
+fn read_before(channel: &mut UnixStream, bytes: &mut [u8], deadline: Instant) -> io::Result<usize> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() || bytes.is_empty() {
+        return Err(denied());
+    }
+    channel.set_read_timeout(Some(left))?;
+    let n = channel.read(bytes)?;
+    if n == 0 {
+        return Err(denied());
+    }
+    Ok(n)
+}
+
+struct Question {
+    bytes: Vec<u8>,
+    facts: serde_json::Value,
+    receipt: [u8; 16],
+}
+
+impl Question {
+    fn read(channel: &mut UnixStream, deadline: Instant) -> io::Result<Option<Self>> {
+        let mut bytes = vec![0; owner::MAX_FRAME];
+        let mut used = 0;
+        loop {
+            let n = match read_before(channel, &mut bytes[used..], deadline) {
+                Err(e)
+                    if used == 0
+                        && matches!(
+                            e.kind(),
+                            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                        ) =>
+                {
+                    return Ok(None);
+                }
+                other => other?,
+            };
+            let complete = bytes[used..used + n].contains(&b'\n');
+            used += n;
+            if complete {
+                break;
+            }
+        }
+        bytes.truncate(used);
+        let mut facts: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
+        facts.sort_all_objects();
+        // Reject duplicate keys and alternate spellings before exposing facts.
+        if bytes.strip_suffix(b"\n") != Some(serde_json::to_vec(&facts)?.as_slice())
+            || Instant::now() >= deadline
+            || !owner::quiet(channel)
+        {
+            return Err(denied());
+        }
+        let receipt = serde_json::from_value(facts.get_mut("receipt").ok_or_else(denied)?.take())
+            .map_err(|_| denied())?;
+        Ok(Some(Self {
+            bytes,
+            facts,
+            receipt,
+        }))
+    }
+
+    fn answer(&self, channel: &UnixStream, answer: u8, deadline: Instant) -> io::Result<()> {
+        let mut reply = [answer; 17];
+        reply[1..].copy_from_slice(&self.receipt);
+        if Instant::now() >= deadline
+            || !owner::quiet(channel)
+            || send(channel, &reply, SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != reply.len()
+        {
+            return Err(denied());
+        }
+        Ok(())
+    }
+}

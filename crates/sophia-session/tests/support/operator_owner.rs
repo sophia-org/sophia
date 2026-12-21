@@ -3,7 +3,7 @@ use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 #[path = "operator_review.rs"]
-mod review;
+pub(super) mod review;
 
 pub(super) fn console(seat: &mut AuthenticatedSeat) -> UnixStream {
     let (session, owner) = UnixStream::pair().unwrap();
@@ -38,6 +38,61 @@ fn request(
     assert_eq!(frame["profile"], "Assistant");
     assert_eq!(frame["desktop"], "Personal");
     assert_eq!(frame["commands"], serde_json::json!(["focus next"]));
+    if stage != "active" {
+        let shown = display.receipt();
+        let lines = shown.presented_lines();
+        let standing = frame["consent"] == "AlwaysAllowWhileUnlocked";
+        let purpose = if stage == "enroll" {
+            "Review enrollment"
+        } else {
+            "Review control"
+        };
+        assert_eq!(
+            lines[0],
+            format!("{purpose}  |  Agent 42  |  Personal  |  Assistant")
+        );
+        assert_eq!(
+            lines[1],
+            format!("Key fingerprint  |  {}", frame["key"].as_str().unwrap())
+        );
+        assert_eq!(
+            lines[2],
+            format!(
+                "Credential {}  |  Expires at Unix time {}  |  Up to 60 min left at review",
+                frame["credential"], frame["expires"],
+            )
+        );
+        let consent = if standing {
+            "Always allow while unlocked"
+        } else {
+            "Ask every time"
+        };
+        assert_eq!(lines[3], format!("Consent  |  {consent}"));
+        assert_eq!(
+            lines[4],
+            format!("SSH host SHA256 (hex)  |  {}", "03".repeat(32))
+        );
+        if stage == "admit" {
+            assert_eq!(
+                lines[5],
+                format!("This invocation  |  Up to {} ms", frame["lease"])
+            );
+        }
+        let instruction = if stage == "admit" && standing {
+            "Standing access can start without F12. For one use hold F12 1-5 s and release. Pause stops."
+        } else {
+            "Hold F12 for 1-5 seconds and release to confirm. Pause stops."
+        };
+        assert_eq!(
+            &lines[5 + usize::from(stage == "admit")..],
+            [
+                "No window inspection",
+                "Allowed commands: 1  |  Catalog 5",
+                "  > focus next",
+                instruction,
+            ]
+        );
+    }
     serde_json::from_value(frame["receipt"].clone()).unwrap()
 }
 
@@ -99,6 +154,54 @@ fn presenter_child() {
     let mut done = [0];
     barrier.read_exact(&mut done).unwrap();
     assert_eq!(done, *b"X");
+}
+
+#[test]
+fn a_stalled_signer_cannot_prevent_stop_or_answer_after_it() {
+    let (_f, mut seat, lock, c) = fixture();
+    let _owner = console(&mut seat);
+    let who = Signer::new(42);
+    let start = |seat: &mut AuthenticatedSeat| {
+        seat.begin(
+            Request::Enroll(who.policy(c.clone())),
+            who.peer(),
+            &lock,
+            &c,
+        )
+        .unwrap();
+    };
+    start(&mut seat);
+    let held = challenge(&mut seat, &lock, &c);
+    let idle = |_: Challenge| panic!("repeated challenge");
+    for _ in 0..8 {
+        assert!(
+            seat.admission_turn(&lock, &c, None, None, None, idle)
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert!(seat.stop_current());
+    let late = (held.statement.attempt, who.sign(&held));
+    assert!(
+        seat.admission_turn(&lock, &c, None, None, Some(late), idle)
+            .is_err()
+    );
+    assert!(!seat.needs_notice());
+    start(&mut seat);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        assert!(Instant::now() < deadline);
+        if let Err(error) = seat.admission_turn(&lock, &c, None, None, None, |ch| {
+            assert!(ch.statement.attempt > held.statement.attempt);
+            Err(io::ErrorKind::BrokenPipe.into())
+        }) {
+            assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!seat.stop_current());
+    assert!(!seat.needs_notice());
 }
 
 #[test]
@@ -212,6 +315,35 @@ fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
     drop(owner);
     // No intervening owner turn.
     assert!(client.commands().is_err());
+}
+
+#[test]
+fn cancelled_question_accepts_only_its_own_late_decline_before_reuse() {
+    for (choice, corrupt) in [(b'D', false), (b'D', true), (b'E', false)] {
+        let (_f, mut seat, lock, c) = fixture();
+        let mut owner = console(&mut seat);
+        let mut display = TrialDisplay::new();
+        let who = Signer::new(42);
+        let enroll = || Request::Enroll(who.policy(c.clone()));
+        who.prove(&mut seat, enroll(), &lock, &c);
+        let mut receipt = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+        seat.interrupt();
+        assert!(!seat.needs_notice());
+        assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+        owner.write_all(&[choice]).unwrap();
+        assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+        receipt[0] ^= u8::from(corrupt);
+        owner.write_all(&receipt).unwrap();
+        if choice == b'D' && !corrupt {
+            who.prove(&mut seat, enroll(), &lock, &c);
+            let fresh = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+            assert!(fresh != receipt);
+        } else {
+            assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+            assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
+        }
+        assert!(seat.begin(who.request(), who.peer(), &lock, &c).is_err());
+    }
 }
 
 #[test]

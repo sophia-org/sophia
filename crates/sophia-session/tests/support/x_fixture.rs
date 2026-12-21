@@ -274,7 +274,7 @@ impl Fixture {
         let expected = match case {
             Case::Success => &EVENTS[..],
             Case::Grab => &[],
-            Case::Covered | Case::WithdrawKey | Case::SessionLockKey => &EVENTS[..2],
+            Case::Covered | Case::WithdrawKey | Case::SessionLockKey | Case::Expire => &EVENTS[..2],
             Case::LockDrag | Case::DisplayLost | Case::SessionLockDrag => {
                 &[EVENTS[0], EVENTS[1], EVENTS[2], (5, 1, 12, 34, 256)][..]
             }

@@ -481,62 +481,54 @@ impl Trial {
             self.phase = Phase::Proving;
             return Ok(());
         }
-        match self.replies.try_recv() {
-            Ok(Reply::Proof(attempt, proof)) if shown.is_none() => {
-                seat.submit_proof(attempt, &proof)?
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => (),
+        let proof = match self.replies.try_recv() {
+            Ok(Reply::Proof(attempt, proof)) => Some((attempt, proof)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
             Err(e) => return Err(e.into()),
             Ok(_) => return Err("unexpected reply during operator proof".into()),
-        }
-        if let Some(receipt) = shown {
-            match seat.poll_owner(receipt, source, lock, catalog)? {
-                None => (),
-                Some(OwnerEvent::Enrolled) => {
-                    self.enrolled = true;
-                    self.phase = Phase::Waiting;
-                    if self.agent.is_none() {
-                        self.events.try_send(Event::Enrolled)?;
-                    }
-                }
-                Some(OwnerEvent::Granted(indicator, streams)) => {
-                    self.indicator = Some(indicator);
-                    self.console.write_all(b"active\n")?;
-                    seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());
-                    if let Some(access) = self.desktop {
-                        let event = if access == DesktopAccess::LaunchWitness {
-                            let (app, event) = application::Launch::open(streams)?;
-                            self.application = Some(app);
-                            event
-                        } else {
-                            let (reader, event) =
-                                frame::Reader::start(streams, access, self.ingress.take())?;
-                            self.reader = Some(reader);
-                            event
-                        };
-                        self.events.try_send(event)?;
-                        self.phase = Phase::Active;
-                        eprintln!(
-                            "operator_trial status=active profile=operator access={access:?} consent=once"
-                        );
-                        return Ok(());
-                    }
-                    eprintln!("operator_trial status=active profile=isolated consent=once");
-                    self.events.try_send(match self.windows.as_mut() {
-                        Some(windows) => windows.open(streams)?,
-                        None => Event::Granted(streams),
-                    })?;
-                    self.phase = Phase::Active;
-                }
-            }
-            return Ok(());
-        }
-        match seat.poll(lock, catalog)? {
+        };
+        match seat.admission_turn(lock, catalog, shown, source, proof, |ch| {
+            self.events
+                .try_send(Event::Challenge(Box::new(ch)))
+                .map_err(|_| std::io::Error::other("operator challenge not queued"))
+        })? {
             None => (),
-            Some(Progress::Challenge(ch)) => {
-                self.events.try_send(Event::Challenge(Box::new(ch)))?
+            Some(OwnerEvent::Enrolled) => {
+                self.enrolled = true;
+                self.phase = Phase::Waiting;
+                if self.agent.is_none() {
+                    self.events.try_send(Event::Enrolled)?;
+                }
             }
-            Some(Progress::Verified(_)) => (),
+            Some(OwnerEvent::Granted(indicator, streams)) => {
+                self.indicator = Some(indicator);
+                self.console.write_all(b"active\n")?;
+                seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());
+                if let Some(access) = self.desktop {
+                    let event = if access == DesktopAccess::LaunchWitness {
+                        let (app, event) = application::Launch::open(streams)?;
+                        self.application = Some(app);
+                        event
+                    } else {
+                        let (reader, event) =
+                            frame::Reader::start(streams, access, self.ingress.take())?;
+                        self.reader = Some(reader);
+                        event
+                    };
+                    self.events.try_send(event)?;
+                    self.phase = Phase::Active;
+                    eprintln!(
+                        "operator_trial status=active profile=operator access={access:?} consent=once"
+                    );
+                    return Ok(());
+                }
+                eprintln!("operator_trial status=active profile=isolated consent=once");
+                self.events.try_send(match self.windows.as_mut() {
+                    Some(windows) => windows.open(streams)?,
+                    None => Event::Granted(streams),
+                })?;
+                self.phase = Phase::Active;
+            }
         }
         Ok(())
     }
@@ -581,6 +573,11 @@ fn desktop_launcher(console: UnixStream) -> TrialResult {
         std::fs::DirBuilder::new().mode(0o700).create(path)?;
         std::fs::File::open(path)
     };
+    let scope = CheckpointScope {
+        owner: NonZeroU64::new(1).unwrap(),
+        authority: NonZeroU64::new(1).unwrap(),
+        desktop: Desktop::Disposable,
+    };
     let policies = directory("/custody/policies")?;
     let receipts = directory("/custody/receipts")?;
     let rounds = if std::env::var("SOPHIA_TRIAL_RESTART")? == "1" {
@@ -590,9 +587,9 @@ fn desktop_launcher(console: UnixStream) -> TrialResult {
     };
     for round in 0..rounds {
         let (custodian, policy) = if round == 0 {
-            CheckpointCustodian::create(&policies, &receipts)
+            scope.create(&policies, &receipts)
         } else {
-            CheckpointCustodian::resume(&policies, &receipts)
+            scope.resume(&policies, &receipts)
         }?;
         let mut command = std::process::Command::new("/usr/bin/bwrap");
         command.args([

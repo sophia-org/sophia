@@ -69,6 +69,7 @@ fn restart_child() {
         DirBuilder::new().mode(0o700).create(name).unwrap();
         File::open(name).unwrap()
     };
+    let scope = checkpoint_scope(Desktop::Personal);
     let policies = directory("policies");
     let receipts = directory("receipts");
     let command = |name: &str| ControlCommand {
@@ -88,7 +89,7 @@ fn restart_child() {
     let writer = Signer::new(2);
 
     let first = Fixture::new();
-    let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+    let (owner, file) = scope.create(&policies, &receipts).unwrap();
     let mut seat = AuthenticatedSeat::open_checkpoint(
         Desktop::Personal,
         &first.coordinator,
@@ -118,7 +119,7 @@ fn restart_child() {
     drop(first);
 
     let second = Fixture::new();
-    let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+    let (owner, file) = scope.resume(&policies, &receipts).unwrap();
     let mut seat = AuthenticatedSeat::open_checkpoint(
         Desktop::Personal,
         &second.coordinator,
@@ -186,6 +187,7 @@ fn restart_child() {
     owner.commit(receipt).unwrap();
     assert!(client.commands().is_err());
 
+    let scope = checkpoint_scope(Desktop::Disposable);
     // A disposable checkpoint remembers permission to ask for input.
     // Neither the chosen window nor the old approval is reusable.
     for access in [
@@ -195,7 +197,7 @@ fn restart_child() {
     ] {
         let policies = directory(&format!("driver-policies-{access:?}"));
         let receipts = directory(&format!("driver-receipts-{access:?}"));
-        let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+        let (owner, file) = scope.create(&policies, &receipts).unwrap();
         let mut input = AuthenticatedSeat::open_checkpoint(
             Desktop::Disposable,
             &second.coordinator,
@@ -229,7 +231,7 @@ fn restart_child() {
             .unwrap();
         let _held = input.presented(&old_indicator, None, &lock, &wide).unwrap();
         owner.commit(input.close_checkpoint().unwrap()).unwrap();
-        let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+        let (owner, file) = scope.resume(&policies, &receipts).unwrap();
         let mut input = AuthenticatedSeat::open_checkpoint(
             Desktop::Disposable,
             &second.coordinator,
@@ -270,7 +272,7 @@ fn restart_child() {
     ] {
         let policies = directory(&format!("desktop-policies-{access:?}"));
         let receipts = directory(&format!("desktop-receipts-{access:?}"));
-        let (owner, file) = CheckpointCustodian::create(&policies, &receipts).unwrap();
+        let (owner, file) = scope.create(&policies, &receipts).unwrap();
         let mut desktop = AuthenticatedSeat::open_checkpoint(
             Desktop::Disposable,
             &second.coordinator,
@@ -295,7 +297,7 @@ fn restart_child() {
             .presented(&old_indicator, None, &lock, &wide)
             .unwrap();
         owner.commit(desktop.close_checkpoint().unwrap()).unwrap();
-        let (owner, file) = CheckpointCustodian::resume(&policies, &receipts).unwrap();
+        let (owner, file) = scope.resume(&policies, &receipts).unwrap();
         let mut desktop = AuthenticatedSeat::open_checkpoint(
             Desktop::Disposable,
             &second.coordinator,

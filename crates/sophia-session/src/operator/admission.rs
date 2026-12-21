@@ -24,14 +24,17 @@ mod component;
 mod desktop;
 mod display;
 mod owner;
+mod presenter;
 mod window;
 pub use binding::*;
-pub use checkpoint::{CheckpointCustodian, SessionHandoff};
+pub(crate) use checkpoint::AssistantSelection;
+pub use checkpoint::{CheckpointCustodian, CheckpointScope, SessionHandoff};
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
 pub use desktop::{DesktopControl, DesktopGrant, DesktopStreams};
 pub(crate) use display::OperatorDisplay;
 pub use owner::OwnerEvent;
+pub use presenter::{OwnerPresenter, OwnerReview, OwnerStartup};
 pub use window::{Toggle, WindowGrant, WindowInput};
 
 const MAX_ENROLLED: usize = 16;
@@ -182,7 +185,7 @@ pub struct AuthenticatedSeat {
     pending: Option<Pending>,
     holder: Option<Holder>,
     checkpoint: Option<std::fs::File>,
-    pub(crate) owner_keyboard_node: Option<std::fs::File>,
+    owner_keyboard_node: Option<std::fs::File>,
     return_receipt: Option<UnixStream>,
 }
 
@@ -241,26 +244,6 @@ impl AuthenticatedSeat {
             .find(|r| r.policy.principal == principal)
     }
 
-    fn accepts_source(&self, principal: Principal, source: EnrollmentSource) -> bool {
-        match source {
-            EnrollmentSource::Ssh(host) => host != [0; 32],
-            EnrollmentSource::Launch {
-                principal: app,
-                namespace,
-                audience,
-            } => {
-                matches!(principal, Principal::ConfinedAgent(_))
-                    && app != 0
-                    && namespace != 0
-                    && audience != 0
-                    && !self
-                        .records
-                        .iter()
-                        .any(|r| r.policy.principal != principal && r.source == source)
-            }
-        }
-    }
-
     fn channel(&mut self, peer: &Peer, key: [u8; 32]) -> io::Result<Channel> {
         match &peer.origin {
             Origin::Protected(worker) => {
@@ -304,8 +287,9 @@ impl AuthenticatedSeat {
     ) -> io::Result<()> {
         self.observe(lock, catalog.generation);
         if lock.holds_input()
-            || self.console.as_ref().is_some_and(|c| {
-                !c.available() || (self.grants.desktop == Desktop::Personal && c.keyboard.is_none())
+            || self.console.as_mut().is_some_and(|c| {
+                !c.ready_for_attempt()
+                    || (self.grants.desktop == Desktop::Personal && c.keyboard.is_none())
             })
             || self.pending.is_some()
             || self.holder.is_some()
@@ -385,7 +369,7 @@ impl AuthenticatedSeat {
         let source = channel.source();
         // A new source needs explicit enrollment with a replacement key.
         // The same key cannot carry approval to a different host or launch.
-        if !self.accepts_source(policy.principal, source)
+        if !source.available_to(policy.principal, &self.records)
             || self
                 .record(policy.principal)
                 .is_some_and(|r| r.policy.key == policy.key && r.source != source)
@@ -699,9 +683,14 @@ impl AuthenticatedSeat {
     }
 
     pub fn cancel(&mut self) {
-        if let Some(p) = self.pending.take()
-            && matches!(p.state, State::Challenged | State::Verifying(_))
+        let Some(p) = self.pending.take() else { return };
+        if p.statement.desktop == Desktop::Personal
+            && let Some(console) = &mut self.console
+            && let Some(reply) = p.reply
         {
+            console.abandon(reply);
+        }
+        if matches!(p.state, State::Challenged | State::Verifying(_)) {
             // A discarded result cannot authorize anything. Factotum expires
             // the challenge even if the bounded cancellation queue is full.
             let now = Instant::now();

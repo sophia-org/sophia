@@ -16,7 +16,7 @@ use sophia_protocol::InputEventKind;
 use sophia_wake::{Notifier, Wake, WakeSlot};
 
 use super::{
-    AcquisitionSource, NativeInputAcquisitionSaturation, QueuedInputEvent,
+    AcquisitionSource, NativeInputAcquisitionSaturation, QueueDepth, QueuedInputEvent,
     ThreadedNativeLibinputEventPoller, acquisition_capacity, run_input_worker,
 };
 use crate::{
@@ -125,18 +125,24 @@ impl Signals {
         let worker_max_gap = Arc::clone(&max_gap);
         let worker = thread::spawn(move || {
             let mut source = source;
+            let reads = Arc::clone(&source.reads);
+            let mut ready = false;
             let result = run_input_worker(
                 &mut source,
+                || {
+                    assert_eq!(reads.load(Ordering::Acquire), 1);
+                    ready = true;
+                },
                 sender,
                 &worker_stop,
                 &stop_wake,
                 &owner_slot,
-                &AtomicUsize::new(0),
-                &AtomicUsize::new(0),
+                &QueueDepth::default(),
                 &worker_max_gap,
                 &Mutex::new(NativeInputAcquisitionSaturation::default()),
                 acquisition_capacity(queue_capacity),
             );
+            assert!(ready);
             let _ = done_tx.send(result);
         });
         Running {
@@ -294,12 +300,12 @@ fn a_failed_read_ends_the_worker_with_its_error() {
     let (sender, _events) = sync_channel(4);
     let result = run_input_worker(
         &mut FailingSource(Wake::new().unwrap()),
+        || panic!("failed initial read reported startup success"),
         sender,
         &signals.stop,
         &signals.stop_wake,
         &signals.owner_slot,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
+        &QueueDepth::default(),
         &AtomicUsize::new(0),
         &Mutex::new(NativeInputAcquisitionSaturation::default()),
         acquisition_capacity(4),
@@ -339,8 +345,10 @@ fn consumer(
         stop: Arc::new(AtomicBool::new(false)),
         stop_wake: stop_wake.notifier(),
         owner_wake: WakeSlot::default(),
-        queue_depth: Arc::new(AtomicUsize::new(depth)),
-        max_queue_depth: Arc::new(AtomicUsize::new(depth)),
+        queue_depth: Arc::new(QueueDepth {
+            current: AtomicUsize::new(depth),
+            peak: AtomicUsize::new(depth),
+        }),
         max_dispatch_gap_msec: Arc::new(AtomicUsize::new(0)),
         max_queue_dwell_msec: 0,
         event_timings: VecDeque::new(),

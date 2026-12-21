@@ -20,6 +20,16 @@ pub const MAX_PROOF_BYTES: usize = 512;
 pub const MAX_CHALLENGES: usize = 8;
 pub const CHALLENGE_MSEC: u64 = 30_000;
 
+/// One canonical OpenSSH public key, without options or a comment. The
+/// protected owner supplies it separately from the signer's challenge.
+pub fn enrollment_key(line: &str) -> Option<[u8; 32]> {
+    let public = PublicKey::from_openssh(line).ok()?;
+    let KeyData::Ed25519(key) = public.key_data() else {
+        return None;
+    };
+    (key.0 != [0; 32] && PublicKey::from(*key).to_openssh().ok()? == line).then_some(key.0)
+}
+
 /// OpenSSH's public fingerprint, for comparison on a trusted display.
 pub fn fingerprint(key: [u8; 32]) -> String {
     PublicKey::from(Ed25519PublicKey(key))

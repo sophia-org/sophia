@@ -475,6 +475,77 @@ principal. A signature cannot establish intent or confinement.
    approval. Default to disabled if current policy cannot be established.
    A prompt must reject synthetic input and stay outside capture.
 
+### Choosing a local Assistant
+
+The [private launcher interface](../crates/sophia-session/src/operator/admission/checkpoint/selection.rs)
+accepts a protected selection for a **new local Assistant**. Use it only
+after the owner has chosen the registration and verified its public key.
+The login launcher does not yet provide this interface.
+
+Before [handing off the checkpoint](#policy-checkpoints), the trusted
+launcher calls `CheckpointCustodian::select_assistant` with a read-only
+descriptor. Open the file under a protected directory with no symlink
+traversal. Keep the directory and descriptor outside Session and its
+children. The descriptor must refer to a root-owned, single-link regular
+file with mode `0600`. A descriptor cannot establish how a path was
+selected or who wrote the file. The launcher must ensure exclusive
+writer custody and keep the file stable during the read. Never take a
+path or descriptor from the requesting client.
+
+The file contains one UTF-8 JSON object of at most 4,096 bytes. Reject
+duplicate or unknown fields. All fields except the last two are required.
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Integer 1 |
+| `owner`, `authority` | The two protected checkpoint assignments for this personal desktop |
+| `agent` | New local identity of the confined agent |
+| `key` | One canonical `ssh-ed25519 BASE64` public key without options, comment or trailing whitespace |
+| `expires_unix` | Future credential expiry in whole Unix seconds |
+| `principal`, `namespace`, `audience` | Stable launch registration chosen by the trusted launcher |
+| `commands` | Sorted array of distinct WM policy action names. Exclude Session operations. |
+| `inspection` | Boolean permission to read window layout, focus and changes. Defaults to false. |
+| `consent` | `AskEveryTime` by default. Only an explicit `AlwaysAllowWhileUnlocked` requests standing consent. |
+
+Use nonzero unsigned 64-bit integers for all identities and assignments.
+The agent ID and launch principal belong to separate identity spaces.
+The launcher must bind the launch tuple to the selected executable and
+its own protection domain and preserve that meaning across restarts.
+Require at least one command or inspection. This selection cannot
+authorize a window driver, desktop input, frames, launch or clipboard.
+Personal admission reserves nine of the 24 display lines for the
+decision. Select at most 15 commands of up to 124 ASCII bytes each to
+leave room for the command marker. Every head must still fit the review.
+
+The custodian rejects committed or retired identities and reserves the
+agent, key and launch tuple against duplicate choices during startup.
+Call `assistant_presenter` once to transfer all selections to a single
+[private console](#local-owner-console). No further selections can be
+added. Give its Session endpoint only to this custodian's `run_session`.
+Editing or deleting a file after it was read does not withdraw a choice.
+End the console to discard pending selections. Use explicit stop or
+removal for authority already issued.
+
+Use `OwnerReview::request` only to route a question by purpose and
+principal. Call `enroll_assistant` for enrollment. Order is immaterial.
+The review obtains the current catalog and any authorized inspection
+generation from the protected question. The file cannot prescribe
+generations. The presenter checks the entire signed statement against
+the selected key, launch tuple, scope and consent before replying.
+An unknown principal or a mismatch receives `D` and returns `None`.
+The selections remain available for fresh attempts. An exact match
+receives `E` and returns the expected statement. This consumes the
+selection even if the local gesture times out. Session still requires
+proof and a fresh local gesture. Only a committed checkpoint establishes
+that the enrollment survived restart.
+
+Use the committed policy for later admissions. Never process the
+selection again to refresh a key, change scope or reinstate standing
+consent. Those operations need a separate local decision. A change in
+catalog or inspection generation also requires renewed approval. The
+personal login path cannot yet obtain that approval. Keep access closed
+when the generations differ.
+
 ## One admission
 
 ```text
@@ -543,7 +614,11 @@ retains the verified statement. The owner gets the review with
 and installs it with `set_session_notice`. The review names the principal by
 type and local number. It shows the key fingerprint, desktop, profile,
 credential, expiry, consent, source, lease for admission, inspection scope and
-each permitted action. Cancel a rejected or unpresentable review.
+each permitted action. The expiry line includes the exact Unix time
+and a whole-minute upper bound at review, using the shorter remaining
+wall-clock or monotonic lifetime. It stays fixed for that presentation.
+The inspection line names window layout, focus and changes. It excludes
+titles and pixels. Cancel a rejected or unpresentable review.
 
 The [visual runtime](../crates/sophia-backend-live/src/production_visual_runtime/session_notice.rs)
 draws the opaque notice and text above application, policy, shell and
@@ -620,10 +695,16 @@ bus and a path outside the virtual device tree. Missing information
 refuses the selection.
 
 Session requires native scanout and matches the selected node against
-the current libinput roster. It pins the seat and minted device ID.
+the current libinput roster. The input worker reports startup only after
+its first successful bounded read. Explicit device paths publish their
+initial announcements during that read. The worker preserves batch order
+and lets the owner drain the queue. If the selected device is still absent,
+the operator-enabled startup fails. Session pins the seat and minted device ID.
 A class ID or a device without keyboard capability cannot qualify.
 Removal disables new admissions through this console for the rest of
 the Session. A replacement cannot inherit the selection.
+Selection consumes the startup handle even if the lookup fails. Never
+retry by choosing a different keyboard from the inventory.
 
 The [input path](../crates/sophia-session/src/live_session/input.rs)
 reserves F12 during a personal review. Hold F12 for one to five seconds
@@ -637,6 +718,9 @@ The owner console must also approve the same review. Neither input alone
 establishes consent. A trusted standing invocation still requires the
 exact enrolled Assistant, fresh proof, the console decision and a
 visible indicator. It requires no new gesture.
+The personal review warns when standing consent can authorize access
+without F12. A one-time decision still requires the gesture in that
+case. Pause stops access and withdraws standing consent.
 
 The gesture only enters through native input. No 9P or XTEST operation
 can supply it. Trust the host kernel and its device and sysfs mounts.
@@ -667,6 +751,33 @@ cannot identify who holds a duplicate while the creator lives. Do not
 let a long-lived broker create the pair on behalf of a shorter-lived
 presenter.
 
+For a personal checkpoint handoff the
+[presenter](../crates/sophia-session/src/operator/admission/presenter.rs)
+uses `CheckpointCustodian::assistant_presenter` for selected Assistants
+or `OwnerPresenter::pair` for a console with no selections. Give only
+the Session end to the launcher. After binding the selected native keyboard, Session
+writes a 56-byte startup record once. A failed or partial write prevents
+operator startup. The disposable console has no startup record.
+
+| Byte range | Meaning |
+| --- | --- |
+| 0–7 | ASCII `SOPHOW01` |
+| 8–39 | Fresh 32-byte seat value |
+| 40–47 | Session generation as a little-endian unsigned 64-bit integer |
+| 48–55 | Last allocated attempt in the restored policy, in the same encoding. Zero on creation. |
+
+Call `startup` once in the protected presenter process. Reject an
+unknown format, zero seat, zero generation or exhausted attempt counter.
+Keep this Session and seat for the lifetime of the pair. Accept only
+larger attempt numbers and never move the lock epoch backward.
+These startup facts carry no identity, policy or approval.
+
+The disposable trial and personal test use `admission_turn` after
+`begin`. Queue at most one challenge without waiting. A worker exchanges
+it for a proof outside the owner loop. Keep observing lock, stop and
+custody while waiting. Refuse a late proof after cancellation. Failure
+to queue the challenge cancels the attempt.
+
 Call `poll_owner` with the current display receipt. After every head
 qualifies, Session writes one newline-terminated JSON object of at most
 4,096 bytes. It includes the stage, a fresh 16-byte receipt as an array
@@ -677,6 +788,44 @@ and optional inspection generation. An SSH source identifies the host by
 its key digest. A local source identifies the launch principal, namespace
 and audience. The trusted presenter must verify the entire request against
 its own intent. Never expose receipts or proof material in logs.
+
+The personal question also includes `binding`, an array of 32 bytes
+containing the [signed statement digest](#signed-bytes). This binds the
+question to the fresh SSH session ID or protected launch generation
+even when the displayed source is unchanged. Keep the digest off screen.
+For a personal local launch, `source.launch` carries the nonzero launch
+generation assigned by Session. The SSH session ID stays off the wire.
+Use compact JSON with object keys in lexicographic order, decimal integer
+bytes, no extra whitespace and a single trailing LF.
+
+Call `review` outside the Session loop with a future deadline. Passing
+an elapsed deadline closes the console. It returns no question on an
+idle timeout before the first byte. The next attempt can still use the
+pair. A failed proof may consume an attempt without a question. Take
+the actual attempt, lock epoch and any local launch generation from
+the protected question. Never predict them from a previous answer.
+An indication of `AskEveryTime` can narrow remembered consent. Never
+infer standing permission from a question. Call `decline` to refuse
+one review and keep the console open.
+
+Use `confirm` only for a command or inspection decision already authorized
+by the protected owner. Supply the principal, policy, enrollment source,
+credential generation, lease and decision independently of the question.
+For enrollment the credential generation equals the current attempt.
+For SSH require an independent observation of the transport session ID.
+Never delegate this call to an application, operator or relay. The
+presenter reconstructs the question and checks every byte, including
+the receipt and signed binding. Duplicate keys, unrecognized fields
+and alternate encodings cannot authorize access.
+
+Startup has its own caller deadline. The review and any activity
+acknowledgment share one absolute deadline. Limit approval to 30
+seconds from the question and the remaining credential lifetime.
+Session enforces its original deadline separately. A partial frame,
+an error or dropping an unanswered review closes the endpoint. Never
+skip a queued stale question to search for a match. A successful return
+only confirms that the presenter sent its replies. It cannot replace
+the local gesture, issue a stream or prove that enrollment was saved.
 
 For a [window input approval](#window-input-approval) the private JSON
 frame also carries `window_input`. Its value at enrollment is the string
@@ -700,14 +849,24 @@ Only one question can be outstanding. Session polls without blocking.
 It accepts a fragmented reply within the original deadline. A short
 request write, a malformed answer, extra queued bytes, a mismatched
 receipt or a refusal ends the attempt. Do not repeat a failed request.
+If Session cancels a personal review before receiving the complete reply,
+it retains the unfinished receipt check. No later attempt may start
+until the presenter declines that exact question. Session discards the
+matching late decline. A late approval, wrong receipt or extra bytes
+instead shut down the console. No reply can revive the canceled attempt.
 The `active` question precedes the grant. Keep the console open and
 silent while the grant runs. Only the disposable test host sends
 `active` and `stopped` status lines to its launcher.
+For a personal admission the presenter requires a different receipt
+and the same binding at `active` before answering `V`. After an error
+or disconnect there is no automatic reconnection.
 
 The test launcher preauthorizes a fixed fixture. A receipt correlates a
 decision to that request. It cannot authenticate a presenter, establish
-physical presence or supply human consent. A personal desktop still
-requires a protected local presenter and trusted user input.
+physical presence or supply human consent. The personal presenter is
+library code tested in disposable processes. The login path still needs
+an independent source of trusted intent, protected process custody and
+qualified local input.
 
 ## Credential protocol
 
@@ -1104,18 +1263,49 @@ The default seat starts empty. The private trial provides
 does not yet use it. Perform all storage operations outside the live
 owner loop. Stop and removal end access immediately without disk I/O.
 
-1. **Provision once.** The launcher selects two different preopened,
-   root-owned `0700` directories dedicated to this owner, desktop and
-   policy authority. Keep the receipt outside the policy backup and
-   restore path. `create` exclusively creates `policy` in the first
-   directory and `receipt` in the second. Both must be root-owned,
+1. **Provision once.** The trusted launcher supplies two different
+   preopened, root-owned `0700` directories. Keep the receipt root outside
+   the policy backup and restore path. A `CheckpointScope` selects a
+   desktop type and two nonzero 64-bit numbers assigned under local
+   protection, one for the owner and one for the policy authority.
+   Never reuse these numbers or derive them from a login UID, environment
+   variable or operator request. The disposable test uses fixed numbers
+   inside fresh private roots.
+
+   `create` exclusively creates one child directory under each root.
+   Both names have the form `personal-7-9` or `disposable-7-9` for owner
+   7 and authority 9. Use decimal numbers without leading zeroes. Open
+   each child relative to the root handle without following symlinks.
+   Require distinct root-owned `0700` children. Sync each root after
+   creation. Exclusively create `policy` in the first child and
+   `receipt` in the second. Both files must be root-owned,
    single-link regular files with mode `0600`. Only the first launch
    accepts an empty policy without an expected digest.
 2. **Resume.** The launcher locks the receipt for the whole session.
-   `resume` checks that its exact 32 bytes match the SHA-256 digest of
-   the bounded policy file. It empties the receipt and syncs the change
+   `resume` never creates files or directories. It verifies the exact
+   32-byte receipt before changing either file. Compute SHA-256 over
+   these fields in order, without separators or padding.
+
+   | Field | Encoding |
+   | --- | --- |
+   | Format | ASCII `sophia-operator-receipt-v1` |
+   | Owner, then policy authority | Two little-endian unsigned 64-bit numbers |
+   | Desktop | One byte, 0 for disposable or 1 for personal |
+   | Policy digest | Raw 32-byte SHA-256 of the bounded policy file |
+
+   Moving both files to another scope cannot transfer approval. Older
+   receipts containing only a policy digest fail verification. After
+   verification the launcher empties the receipt and syncs the change
    before handing off the policy. A restored policy copy alone can no
    longer revive consent after a crash.
+
+   Before handoff the protected launcher can call `restored_policy`
+   for a personal principal and its approved launch or SSH source.
+   It rechecks the held file against the verified digest and uses
+   Session's decoder to validate the whole checkpoint. Only an unexpired
+   matching enrollment supplies a policy and credential generation.
+   This sets a limit for a new review. A fresh proof, current scope
+   and explicit decision are still required.
 3. **Hand off.** The trusted launcher prepares the Session sandbox.
    Keep both directories and the receipt descriptor out of Session and
    its children. `CheckpointCustodian::run_session` reserves standard
@@ -1127,7 +1317,9 @@ owner loop. Stop and removal end access immediately without disk I/O.
    owner console in that order via `SCM_RIGHTS`. Only when bit 1 is set,
    `with_owner_keyboard` adds the event directory as a third descriptor.
    A personal Session requires that selection. A disposable Session
-   rejects it. The receiver rejects a descriptor count that disagrees
+   rejects it. The launcher checks before spawning the child and
+   Session checks again before opening the policy file. The receiver
+   rejects a descriptor count that disagrees
    with the flags and takes all handles close-on-exec. The launcher closes its
    write half. This channel has no public endpoint or 9P operation.
    Mark inherited input close-on-exec before starting any children.
@@ -1147,7 +1339,9 @@ owner loop. Stop and removal end access immediately without disk I/O.
    32 bytes already queued at exit. It allows up to 500 ms for EOF
    while sandbox processes release their descriptors. Any further byte
    or timeout fails the handoff. Only then can `commit` regain the
-   policy lock, match the saved bytes and sync the new receipt.
+   policy lock, match the saved bytes and desktop type and sync the new
+   receipt for this scope. The Session wire still carries the policy
+   digest alone. The launcher keeps both scope numbers private.
 
 On failure disable restoration and require trusted recovery. Never
 fall back to creation or load an earlier policy. No private key, stream,

@@ -45,7 +45,7 @@ fn independent_window_driver_x_socket() {
     }
 }
 
-const CASES: [Case; 8] = [
+const CASES: [Case; 9] = [
     Case::Success,
     Case::Grab,
     Case::Covered,
@@ -54,6 +54,7 @@ const CASES: [Case; 8] = [
     Case::SessionLockKey,
     Case::SessionLockDrag,
     Case::DisplayLost,
+    Case::Expire,
 ];
 
 struct Desktop {
@@ -188,6 +189,7 @@ enum Case {
     SessionLockKey,
     SessionLockDrag,
     DisplayLost,
+    Expire,
 }
 
 struct Approval {
@@ -511,7 +513,9 @@ fn exercise(
         crate::operator::DriverRepeat::new(sophia_engine::KeyRepeatConfig::new(100, 10).unwrap());
     loop {
         s.turn().unwrap();
-        if s.pending() {
+        // With the key held, the owner never commits the release. Only the
+        // service's own deadline may decide it, before the peer closes.
+        if s.pending() && !(case == Case::Expire && count == 1) {
             count += 1;
             match (case, count) {
                 (Case::WithdrawKey, 2) => owner.seat.stop(owner.signer.principal()),
@@ -571,9 +575,11 @@ fn exercise(
         Case::WithdrawKey | Case::SessionLockKey => (1, Some(Outcome::GrantEnded)),
         Case::DisplayLost | Case::SessionLockDrag => (3, Some(Outcome::GrantEnded)),
         Case::LockDrag => (3, Some(Outcome::EpochChanged)),
+        Case::Expire => (1, Some(Outcome::Expired)),
     };
     let expected = applied + usize::from(failure.is_some());
-    assert_eq!(count, expected);
+    // The expired request was never offered for commit.
+    assert_eq!(count, expected - usize::from(case == Case::Expire));
     let entries: Vec<_> = entries.collect();
     assert_eq!(entries.len(), expected);
     for (i, j) in entries.into_iter().enumerate() {
@@ -668,6 +674,7 @@ fn verify_mailbox(
                     | Case::DisplayLost
                     | Case::SessionLockKey
                     | Case::SessionLockDrag
+                    | Case::Expire
             ))
     );
     assert!(text == if applied > 0 { "a" } else { "" });

@@ -31,6 +31,8 @@ uses the WM's focus and a real headless CPU composition. The
 [installed native check](#installed-native-input-on-crunch-2026-12-21)
 now exercises the same grant with an independent native 9P witness.
 Both kinds of application now [verify edits and interruption](#application-editing-and-local-preemption-on-crunch-2026-12-21).
+The [expiry check](#request-expiry-and-log-review-on-crunch-2026-12-21)
+withholds commit from a release while the grant remains active.
 Separate [lock checks](#held-input-across-unlock-on-crunch-2026-12-21)
 exercise delayed delivery and fresh approval.
 The [indicator display checks](#indicator-display-changes-on-crunch-2026-12-21)
@@ -67,6 +69,12 @@ the agent's 9P observations. The [owner checks](#owner-display-and-stop-on-crunc
 exercise display loss and stop. Personal console approvals also require a
 [local gesture](#local-review-on-crunch-2026-12-20). The launcher must
 still establish keyboard custody and qualify human input and visibility.
+The [personal presenter](#personal-presenter-on-crunch-2026-12-21)
+now verifies the exact signed attempt in a separate disposable process.
+For [local enrollment](#protected-assistant-selection-on-crunch-2026-12-21)
+the launcher now reads a separate protected selection. After restart
+the presenter can read the committed scope and consent before handing
+off to Session. The test supplies both the selection and signer.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -82,9 +90,12 @@ negotiation qualify.
 
 The private launcher keeps a separate locked receipt across a
 [desktop restart](#desktop-restart-on-crunch-2026-12-20).
-Interrupted ownership disables restoration. The personal desktop launcher
-still needs protected directory selection and integration with the
-private handoff. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
+[Checkpoint selection](#owner-startup-on-crunch-2026-12-21) now binds
+that receipt to an owner, policy authority and desktop type. Interrupted
+ownership disables restoration. A trusted personal launcher still needs
+to assign those numbers, provide independent protected roots, choose
+the owner's keyboard and integrate the private handoff.
+The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
 now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
 on every output. Next, qualify protected presenter custody, human decisions
 and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
@@ -98,6 +109,298 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Protected Assistant selection on crunch, 2026-12-21
+
+The [launcher](../../../crates/sophia-session/src/operator/admission/checkpoint/selection.rs)
+reads [one protected selection](../../sophia-operator-security.md#choosing-a-local-assistant)
+per new local Assistant. The input names the public key, expiry, agent,
+launch registration, commands, inspection permission and consent.
+The presenter learns the catalog and inspection generations only from
+the protected review. Session changes these numbers as services restart.
+The launcher cannot authorize a command absent from its own selection.
+
+The [selection checks](../../../crates/sophia-session/tests/support/operator_selection.rs)
+used a private tmpfs and a single UID mapped to namespace root. They
+covered wrong scopes, malformed files, the 4,096-byte limit, OpenSSH
+key syntax, invalid commands, the consent default and inspection alone.
+A writable descriptor, extra link, wrong mode and non-regular file all
+failed. Two distinct selections could coexist. Reusing an agent number,
+public key or launch tuple failed independently. This namespace cannot
+exercise another file owner's UID. A list of 15 commands of 124 bytes
+each passed the selection check. A sixteenth command or one more byte
+in a name failed. The actual display must still fit the review.
+
+In the [console test](../../../crates/sophia-session/tests/support/operator_presenter_wire.rs)
+the launcher handed both selections to one presenter. It refused an
+admission presented for enrollment, then accepted the second agent
+first. It declined a different command from the first agent and a
+request from an unknown agent. The first agent could still enroll.
+A repeat from the second agent failed. These are constructed console
+records. The test checked the individual replies and their receipts.
+
+In the [three-process case](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+the launcher selected a different focus action from the one the agent
+signed. Factotum verified possession and the test supplied the local
+gesture. The presenter refused the mismatched selection and Session
+saved no enrollment. The replacement Session restored the attempt
+counter at one and enrolled the agent on attempt two with matching
+intent. The agent received one command, saw the stream end on stop
+and exited before launch
+revocation. After commit, selecting the same enrollment again failed.
+The owner could still read the policy under the approved source.
+
+A third Session opened the checkpoint without a selection. It had
+a new seat, no outstanding review and no active grant. The presenter
+used the restored credential and launch registration. A newly launched
+signer proved the same key again. One fresh approval allowed the agent
+to read its command catalog until stop. The committed enrollment and
+credential generation stayed unchanged. The fixture supplies the same
+key and generation in a new private tmpfs each time it needs them.
+This checks restoration at a fixed WM catalog generation. It cannot
+establish key storage across logins or approval after a catalog change.
+
+The disposable desktop and the personal fixture use the same
+[admission turn](../../../crates/sophia-session/src/operator/admission/owner.rs).
+The worker handles signer I/O. Session accepts a proof on a later turn
+and polls the owner only with a display receipt. The
+[stop check](../../../crates/sophia-session/tests/support/operator_owner.rs)
+held the challenge through eight turns, stopped the attempt and submitted
+a valid late signature. Session refused it. A new attempt ended when
+the worker could not take its challenge.
+
+See `~/.local/state/t331/t364-console-r1Gyq1qc/` on crunch.
+`selection-workspace.log` records a successful `cargo xtask check`
+before routing and the shared admission turn. `route-tests.log` records
+40 passing admission cases and strict Clippy after the routing change.
+`routing-session.log` covers the shared turn, including a worker that
+refused dispatch and malformed principal IDs. Session passed 1,386
+library tests with 105 ignored. Factotum passed all 103 tests. Workspace
+formatting, layout and strict Clippy for Session, the live backend and
+Factotum passed. The third Session added only test code after those
+checks and the installed rounds below. The final run in
+`resume-final.log` passed 42 admission tests with 17 ignored entries,
+including helpers launched by parent tests. Formatting, layout and
+strict Clippy passed again.
+
+The rebuilt disposable installation passed 22 Python checks and 32
+rounds across 17 invocations, including 15 restarts. See
+`routing-installed.log`, `routing-install-programs.sha256` and
+`routing-counts.txt` in the same directory. Both SDKs observed focus
+over local and private SSH transports. Each lost both retained streams
+on disconnect. In four edit rounds the X11 or native witness confirmed
+three inserted characters, one click and one drag in B. Six other
+window rounds stopped during a held key or drag, including supplied
+output replacement and suspend. The trial also checked the opt-in
+toggle, confined launch, frame reads, desktop input and interruption.
+Every round reported clean health and cleanup, a revoked namespace and
+a committed checkpoint. The SSH trials used private socket pairs.
+
+The launcher and signer run in test namespaces.
+The file stays outside the child Session's mount view. The signer uses a
+fixture seed and the test supplies the keyboard and display. No personal
+login integration, independent owner provisioning or hardware acceptance
+follows from this run.
+
+## Personal presenter on crunch, 2026-12-21
+
+The [protected console](../../sophia-operator-security.md#local-owner-console)
+has a [presenter](../../../crates/sophia-session/src/operator/admission/presenter.rs)
+for personal commands and inspection. After keyboard selection Session
+announces its new seat, generation and restored attempt counter once.
+The presenter takes the actual attempt and lock epoch from the protected
+question. Its caller supplies independent intent and a decision.
+It checks the complete review against that intent and the activity
+question against the same intent with a different receipt. The personal
+question includes the statement digest so another transport to the same
+host or another generation of the same launch cannot take its place.
+An error closes the console. The presenter cannot issue a grant.
+
+The [process test](../../../crates/sophia-session/tests/support/operator_presenter.rs)
+ran the presenter in the namespace launcher. A child Session received
+the protected checkpoint, owner socket and a directory descriptor.
+The two processes constructed their expectations separately. The first
+Session enrolled an Assistant. Factotum refused the second proof before
+review. The presenter declined the third attempt, then accepted a standing
+invocation on the fourth. The client discovered only the selected focus
+command and lost access when the owner stopped the principal.
+
+The launcher read the withdrawn standing consent and credential generation
+from its committed checkpoint. Another principal or host could not use
+that enrollment. On clean replacement the presenter received a different
+seat and a last attempt of four. The fifth attempt required fresh proof
+and a one-time decision with the supplied gesture. The new receipt
+committed and resumed. Changing only the saved attempt counter after
+resume prevented the presenter from obtaining policy.
+
+The [wire peer](../../../crates/sophia-session/tests/support/operator_presenter_wire.rs)
+constructed the review fields separately. It shares the production
+digest, fingerprint and JSON serializer. It checked
+the answer at each stage, an inspection-only local launch, refusal of
+changed intent, malformed and overlong frames, expiry, timeouts and
+reused or changed activity questions. Idle timeout and explicit refusal
+preserved the console. A dropped review or second queued question ended
+it. The first run wrongly required EOF after closing with unread input.
+The corrected checks also accept a reset on refusal and still require
+zero answer bytes.
+
+The [local launch test](../../../crates/sophia-session/tests/support/operator_presenter_local.rs)
+ran separate launcher, Session and supervised signer processes.
+The launcher fixed the policy, public key and launch registration.
+Session supplied its launch generation on the private console. Enrollment
+and approval had to name the same generation. The signer read a fixed
+test key from a read-only private mount, signed both challenges and read
+the one-command catalog over its grant. It observed stream loss after
+stop and before launch revocation. The saved policy matched only under
+the approved audience. The test supplies the seed inside Session's tmpfs,
+so it cannot establish independent key custody in production.
+
+These tests supply the keyboard match and events, SSH transport facts,
+expected intent and head completions. They do not provide
+production confinement, a credential store for the owner, a local
+intent source or an installed personal host. The installed disposable
+console continues to use its independent Python presenter.
+
+Evidence lives under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`supervised-tests.log` records 38 passing admission cases and strict
+Clippy for Session and the live backend. The first Session suite in
+`supervised-session.log` had one failure. The issuer isolation child
+found no second grant number and its peers timed out. The cause remains
+unknown. On the same sources that case passed alone and the suite passed
+with four test threads, 1,382 passed and 104 ignored. Formatting and the
+layout check passed in `supervised-session-4.log`.
+
+`supervised-installed.log` records 22 checker cases and twelve successful
+rounds on the rebuilt disposable installation, six after restart. Both
+SDKs exercised local and SSH command and inspection grants, including
+transport loss. Each also used a separate combined input and frame
+grant against the X11 witness. The application confirmed focus in all
+six pairs. The checksums in `supervised-install-programs.sha256` cover
+the installed trial programs.
+
+A [cancellation check](../../../crates/sophia-session/tests/support/operator_owner.rs)
+then reproduced an outstanding question after Session abandoned review.
+Session could start another attempt before the first answer arrived.
+A late answer could then prevent further use of the console.
+See `question-red.log` for the first failed assertion.
+Session now blocks another personal attempt until it can discard one
+matching decline. The check splits the reply across two writes. A wrong
+receipt or late approval prevents reuse. The 39 admission cases and
+strict Clippy passed in `question-tests.log`. The final four-thread
+Session run in `question-session.log` passed 1,383 cases with 104
+ignored. Formatting and layout passed. The installed rounds above
+precede this change. Their disposable console has no late-decline rule.
+
+## Request expiry and log review on crunch, 2026-12-21
+
+In the [independent driver checks](../../../crates/sophia-session/tests/support/window_driver.rs)
+the owner applied a press and withheld commit from the release. The
+service's two-second deadline settled the second request as expired.
+The journal held exactly two synthetic entries for one window and grant.
+Both clients exited on the refusal. On disconnect the target received
+one cleanup release. Neither the mailbox nor the X socket delivered a
+repeat or a pointer event and the sibling received nothing.
+See `expiry-tests.log` under `~/.local/state/t331/t364-console-r1Gyq1qc/`
+for the C and Rust runs. This checks the service and its peers in a
+device-hidden harness.
+
+See `REPORT.txt`, `log_hygiene.py` and `run-02.txt` in the
+`automation-controls` subdirectory.
+The pattern check covered 224 retained files with names cited here at
+the time of review. Of 3,334 trial records, five shared a line with
+another writer. The flagged fields came from Session and WM diagnostics.
+The search found no key-code fields, typed fixture text, fixture pointer
+positions, receipt values or signature armor. Session does log surface
+geometry. The checker passed 24 controls. This review cannot detect
+arbitrary text under an unrelated field or cover later runs.
+
+## Owner startup on crunch, 2026-12-21
+
+The [launcher](../../../crates/sophia-session/src/operator/admission/checkpoint.rs)
+opens a matching child in each of two preopened roots and checks the
+[scoped receipt](../../sophia-operator-security.md#policy-checkpoints)
+before consuming it. The installed disposable launcher uses fixed test
+numbers and fresh roots. Older bare policy digests cannot restore consent.
+The [scope test](../../../crates/sophia-session/tests/support/operator_scope.rs)
+moved both children together under other owner, authority and desktop
+names. Each resume failed. Switching either child to a symlink or
+loosening permissions also failed. The test compared names, modes and
+file contents after refusal and resumed the original only once. A personal
+policy could not be committed to a disposable scope. Root here means
+root inside a private user namespace. The two test roots share a tmpfs.
+This cannot prove independent storage or detect a joint rollback within
+one scope.
+
+The [handoff test](../../../crates/sophia-session/tests/support/operator_admission.rs)
+first failed because Session accepted a personal handoff without a
+keyboard. Native startup would have refused it later. Now a mismatch in
+either direction fails before Session writes to the policy. The
+[selection checks](../../../crates/sophia-session/tests/support/operator_review.rs)
+send a real directory descriptor and supply the result of the sysfs lookup
+and a device inventory. An absent match, an ID outside the inventory,
+missing native scanout or another use of a consumed handle failed.
+The backend checks the real filesystem type separately. The test
+directory cannot qualify as a physical device.
+
+The [input worker](../../../crates/sophia-backend-live/src/input/libinput/threaded.rs)
+used to signal readiness before the first read. Udev already reduces
+initial announcements while opening. Explicit paths publish their roster
+during the first batch, so Session could observe an empty inventory.
+The worker now signals after that read and before queue admission.
+The [scripted worker](../../../crates/sophia-backend-live/tests/support/libinput_threaded_wake.rs)
+checks the read count at readiness, the order of delivered events and
+the absence of a success signal on a failed read. Missing information
+still refuses operator startup. No physical device timing was measured.
+
+The [owner review](../../../crates/sophia-session/tests/support/operator_owner.rs)
+checks the text in a compositor receipt against the private console
+request. A standing invocation can proceed without a gesture and now
+says so. After withdrawal the notice again requires F12. The inspection
+line names the disclosed data and the expiry line gives a whole-minute
+upper bound at review alongside the exact timestamp. On the simulated
+1024 by 640 outputs the [presentation check](../../../crates/sophia-session/tests/support/operator_presentation.rs)
+verified all sixteen commands on a 24-line enrollment notice. A seventeenth
+command, a name too long for the label and a valid label too wide for
+the viewport each failed at its own limit.
+
+Evidence lives under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+See `handoff-red.log` for the original failure and `startup-join.log`
+for 28 passing admission cases and strict Clippy on Session and the
+live backend. In `owner-startup-checks.log`, the combined Session filter
+passed 36 cases including those admission checks. Seven independent peer
+cases, 605 backend cases and 22 launcher checks passed. The filters
+left 16 Session and two backend cases ignored. Some ignored entries
+are subprocesses run by their parent tests.
+
+`owner-startup-installed.log` records 30 successful rounds, including
+14 resumed Sessions. Eight rounds ran the SDK focus and inspection
+clients, four over the private SSH test transport. Ten drove individual
+windows, four checked toggle access, two launched the confined application,
+four drove the desktop and two read frames alone. Both display replacement
+during a key hold and simulated suspend during a drag required a fresh
+grant after restart. All 30 rounds recorded clean health and cleanup
+before checkpoint commit. See `owner-startup-install-programs.sha256`
+and `owner-startup-code.sha256` for programs and changed source.
+The device-hidden `cargo xtask check` finished successfully and the
+source hashes still matched afterward. See `owner-startup-workspace.log`.
+One WM fixture child reported a connection reset during the
+[deliberate replacement failure](../../../crates/sophia-session/tests/support/policy_transport_selection.rs).
+The parent verified supervisor cleanup and passed. Archive verification
+provided no new device observations.
+
+The installed login path on crunch still lacks a protected launcher.
+At niltempus `c6e44e5`, `tools/installed/sophia-niltempus-desktop-session`
+selects the packaged profile and invokes the Hagia wrapper.
+`tools/installed/sophia-session` starts the ordinary supervisor and
+adapter as the login user. The [Session entry](../../../crates/sophia-session/src/live_session/run.rs)
+supplies no operator host. Factotum starts inside Session. A root-owned
+executable path alone cannot keep the two roots or assign scope numbers.
+See `installed-host-review.txt` for the read-only trace. The next integration
+needs a protected process before Session, an independent presenter
+that owns the console pair, a trusted keyboard selection and a private
+handoff to a command and inspection host. These checks cannot establish
+custody of a real keyboard or presenter, human approval, physical
+visibility or emergency takeover.
 
 ## Indicator display changes on crunch, 2026-12-21
 

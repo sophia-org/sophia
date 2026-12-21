@@ -11,6 +11,7 @@ pub(super) struct Console {
     presenter: OwnedFd,
     pub(super) keyboard: Option<(SeatId, DeviceId)>,
     keyboard_lost: bool,
+    abandoned: Option<Reply>,
 }
 
 impl Console {
@@ -20,6 +21,27 @@ impl Console {
 
     pub(super) fn available(&self) -> bool {
         self.live() && quiet(&self.channel)
+    }
+
+    pub(super) fn abandon(&mut self, reply: Reply) {
+        if reply.used < reply.bytes.len() {
+            self.abandoned = Some(reply);
+        }
+    }
+
+    pub(super) fn ready_for_attempt(&mut self) -> bool {
+        // Do not queue a second question behind an interrupted review.
+        if let Some(reply) = &mut self.abandoned {
+            match reply.read(&self.channel) {
+                Ok(Some(b'D')) => self.abandoned = None,
+                Ok(None) => return false,
+                _ => {
+                    let _ = self.channel.shutdown(std::net::Shutdown::Both);
+                    return false;
+                }
+            }
+        }
+        self.available()
     }
 }
 
@@ -69,15 +91,100 @@ impl Gesture {
     }
 }
 
-fn quiet(channel: &UnixStream) -> bool {
+pub(super) fn quiet(channel: &UnixStream) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(channel, PollFlags::IN)];
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
 }
 
+pub(super) const MAX_FRAME: usize = 4096;
+
+pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Result<Vec<u8>> {
+    use serde_json::json;
+    let stage = if active {
+        "active"
+    } else if s.purpose == Purpose::Enroll {
+        "enroll"
+    } else {
+        "admit"
+    };
+    let p = &s.policy;
+    let principal = match p.principal {
+        Principal::ConfinedAgent(id) => json!({"agent": id}),
+        Principal::HumanDevice(id) => json!({"device": id}),
+    };
+    let source = match s.channel.source() {
+        EnrollmentSource::Ssh(host) => json!({"ssh_host_sha256": host}),
+        EnrollmentSource::Launch {
+            principal,
+            namespace,
+            audience,
+        } => json!({"principal": principal, "namespace": namespace, "audience": audience}),
+    };
+    let desktop = match s.desktop {
+        Desktop::Disposable => "Disposable",
+        Desktop::Personal => "Personal",
+    };
+    let profile = match p.profile {
+        OperatorProfile::Isolated => "Isolated",
+        OperatorProfile::Assistant => "Assistant",
+        OperatorProfile::Operator => "Operator",
+    };
+    let consent = match p.consent {
+        AssistantConsent::AskEveryTime => "AskEveryTime",
+        AssistantConsent::AlwaysAllowWhileUnlocked => "AlwaysAllowWhileUnlocked",
+    };
+    let mut review = json!({
+        "stage": stage, "receipt": receipt, "principal": principal, "source": source,
+        "session": s.session, "epoch": s.lock_epoch, "attempt": s.attempt,
+        "credential": s.credential, "desktop": desktop,
+        "profile": profile, "consent": consent,
+        "key": sophia_factotum::operator::fingerprint(p.key),
+        "expires": p.expires_unix, "lease": s.lease_ms,
+        "catalog": p.commands.generation, "inspection": p.inspection,
+        "commands": p.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
+    });
+    if s.desktop == Desktop::Personal {
+        review["binding"] = json!(s.binding()?);
+        if let Channel::Launch { launch, .. } = s.channel {
+            review["source"]["launch"] = json!(launch);
+        }
+    }
+    if p.desktop_access == Some(DesktopAccess::LaunchWitness) {
+        review["launch_application"] = json!("launchproof");
+    } else if let Some(access) = p.desktop_access {
+        review["desktop_access"] = json!({"input": access.input(), "frames": access.frames()});
+    }
+    if let Some(access) = p.window_access {
+        // A presenter that knows only window input must refuse a toggle grant.
+        let (scope, toggle) = match access {
+            WindowAccess::Input => ("window_input", None),
+            WindowAccess::ReadToggle => ("window_semantics", Some("read")),
+            WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),
+        };
+        if let Some(toggle) = toggle {
+            review["toggle"] = json!(toggle);
+        }
+        review[scope] = match s.window {
+            None => json!("ask-every-time"),
+            Some(w) => json!({
+                "application_session": w.application_session,
+                "seat": w.seat.raw(), "target": w.window.name(), "namespace": w.namespace.raw(),
+                "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
+            }),
+        };
+    }
+    review.sort_all_objects();
+    let mut frame = serde_json::to_vec(&review)?;
+    frame.push(b'\n');
+    if frame.len() > MAX_FRAME {
+        return Err(denied());
+    }
+    Ok(frame)
+}
+
 impl Reply {
     fn request(mut channel: &UnixStream, s: &Statement, active: bool) -> io::Result<Self> {
-        use serde_json::json;
         let mut receipt = [0; 16];
         if !quiet(channel)
             || rustix::rand::getrandom(&mut receipt, rustix::rand::GetRandomFlags::NONBLOCK)?
@@ -85,77 +192,9 @@ impl Reply {
         {
             return Err(denied());
         }
-        let stage = if active {
-            "active"
-        } else if s.purpose == Purpose::Enroll {
-            "enroll"
-        } else {
-            "admit"
-        };
-        let p = &s.policy;
-        let principal = match p.principal {
-            Principal::ConfinedAgent(id) => json!({"agent": id}),
-            Principal::HumanDevice(id) => json!({"device": id}),
-        };
-        let source = match s.channel.source() {
-            EnrollmentSource::Ssh(host) => json!({"ssh_host_sha256": host}),
-            EnrollmentSource::Launch {
-                principal,
-                namespace,
-                audience,
-            } => json!({"principal": principal, "namespace": namespace, "audience": audience}),
-        };
-        let desktop = match s.desktop {
-            Desktop::Disposable => "Disposable",
-            Desktop::Personal => "Personal",
-        };
-        let profile = match p.profile {
-            OperatorProfile::Isolated => "Isolated",
-            OperatorProfile::Assistant => "Assistant",
-            OperatorProfile::Operator => "Operator",
-        };
-        let consent = match p.consent {
-            AssistantConsent::AskEveryTime => "AskEveryTime",
-            AssistantConsent::AlwaysAllowWhileUnlocked => "AlwaysAllowWhileUnlocked",
-        };
-        let mut review = json!({
-            "stage": stage, "receipt": receipt, "principal": principal, "source": source,
-            "session": s.session, "epoch": s.lock_epoch, "attempt": s.attempt,
-            "credential": s.credential, "desktop": desktop,
-            "profile": profile, "consent": consent,
-            "key": sophia_factotum::operator::fingerprint(p.key),
-            "expires": p.expires_unix, "lease": s.lease_ms,
-            "catalog": p.commands.generation, "inspection": p.inspection,
-            "commands": p.commands.commands.iter().map(|c| &c.name).collect::<Vec<_>>(),
-        });
-        if p.desktop_access == Some(DesktopAccess::LaunchWitness) {
-            review["launch_application"] = json!("launchproof");
-        } else if let Some(access) = p.desktop_access {
-            review["desktop_access"] = json!({"input": access.input(), "frames": access.frames()});
-        }
-        if let Some(access) = p.window_access {
-            // A presenter that knows only window input must refuse a toggle grant.
-            let (scope, toggle) = match access {
-                WindowAccess::Input => ("window_input", None),
-                WindowAccess::ReadToggle => ("window_semantics", Some("read")),
-                WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),
-            };
-            if let Some(toggle) = toggle {
-                review["toggle"] = json!(toggle);
-            }
-            review[scope] = match s.window {
-                None => json!("ask-every-time"),
-                Some(w) => json!({
-                    "application_session": w.application_session,
-                    "seat": w.seat.raw(), "target": w.window.name(), "namespace": w.namespace.raw(),
-                    "driver": w.driver.raw(), "driver_namespace": w.driver_namespace.raw(),
-                }),
-            };
-        }
-        let mut frame = serde_json::to_vec(&review)?;
-        frame.push(b'\n');
+        let frame = frame(s, active, receipt)?;
         // Never block the Session loop on the presenter or repeat a partial request.
-        if frame.len() > 4096 || channel.write(&frame)? != frame.len() {
+        if channel.write(&frame)? != frame.len() {
             return Err(denied());
         }
         Ok(Self {
@@ -198,6 +237,7 @@ impl AuthenticatedSeat {
             channel: console,
             keyboard: None,
             keyboard_lost: false,
+            abandoned: None,
         };
         if !console.available() {
             return Err(denied());
@@ -210,6 +250,24 @@ impl AuthenticatedSeat {
 
     /// Startup only. Selection requires independent trust from the launcher.
     /// A device's presence in the native inventory cannot establish that trust.
+    pub(crate) fn select_owner_keyboard(
+        &mut self,
+        seat: SeatId,
+        native_scanout: bool,
+        inventory: &[sophia_backend_live::NativeLibinputDeviceRecord],
+        resolve: impl FnOnce(&std::fs::File) -> Option<DeviceId>,
+    ) -> io::Result<()> {
+        let selected = self
+            .owner_keyboard_node
+            .take()
+            .filter(|_| native_scanout)
+            .and_then(|node| resolve(&node))
+            .ok_or_else(denied)?;
+        self.bind_owner_keyboard(seat, selected, inventory)?;
+        self.announce_owner_startup()
+            .inspect_err(|_| self.owner_device_removed(selected))
+    }
+
     pub(crate) fn bind_owner_keyboard(
         &mut self,
         seat: SeatId,
@@ -269,6 +327,34 @@ impl AuthenticatedSeat {
             return false;
         };
         u32::try_from(time_msec).is_ok_and(|at| reply.gesture.advance(pressed, at, monotonic_ms()))
+    }
+
+    /// Advance one turn after begin. The host only queues a challenge.
+    /// A worker handles the signer socket and returns proof on a later turn.
+    #[cfg(any(test, feature = "operator-trial"))]
+    pub(crate) fn admission_turn(
+        &mut self,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+        shown: Option<PresentedSessionNotice<'_>>,
+        inspection: Option<OperatorInspectionSource>,
+        proof: Option<(u64, Vec<u8>)>,
+        dispatch: impl FnOnce(Challenge) -> io::Result<()>,
+    ) -> io::Result<Option<OwnerEvent>> {
+        if let Some(shown) = shown {
+            if proof.is_some() {
+                self.interrupt();
+                return Err(denied());
+            }
+            return self.poll_owner(shown, inspection, lock, catalog);
+        }
+        if let Some((attempt, bytes)) = proof {
+            self.submit_proof(attempt, &bytes)?;
+        }
+        if let Some(Progress::Challenge(challenge)) = self.poll(lock, catalog)? {
+            dispatch(challenge).inspect_err(|_| self.interrupt())?;
+        }
+        Ok(None)
     }
 
     /// Called on the owner turn with a fresh receipt for the visible stage.

@@ -18,14 +18,22 @@ use std::os::unix::net::UnixStream;
 
 #[path = "operator_agent_io.rs"]
 mod agent_io;
+#[path = "operator_presenter_local.rs"]
+mod presenter_local;
+
 use crate::live_session::operator_process::{launch, read_proof, send_stream, wait_success};
 use agent_io::{bounded, read, receive_stream};
-fn policy(id: u64, key: [u8; 32], expires_unix: u64) -> Policy {
+fn policy(id: u64, key: [u8; 32], expires_unix: u64, desktop: Desktop) -> Policy {
     Policy {
         principal: Principal::ConfinedAgent(NonZeroU64::new(id).unwrap()),
         key,
         expires_unix,
-        profile: OperatorProfile::Isolated,
+        // A personal desktop refuses the Isolated profile.
+        profile: if desktop == Desktop::Personal {
+            OperatorProfile::Assistant
+        } else {
+            OperatorProfile::Isolated
+        },
         consent: AssistantConsent::AskEveryTime,
         commands: ControlCatalog {
             generation: 5,
@@ -40,6 +48,14 @@ fn policy(id: u64, key: [u8; 32], expires_unix: u64) -> Policy {
     }
 }
 
+fn fixture_desktop(phase: &str) -> Desktop {
+    match phase {
+        "personal" | "personal-refused" | "personal-resume" => Desktop::Personal,
+        "initial" | "resume" => Desktop::Disposable,
+        _ => panic!("unknown fixture phase"),
+    }
+}
+
 #[test]
 #[ignore = "spawned separately inside each protected test launch"]
 fn signing_child() {
@@ -49,21 +65,28 @@ fn signing_child() {
         _ => panic!("unknown fixture principal"),
     };
     let mut wire = bounded(UnixStream::connect("/run/fixture/owner").unwrap());
-    let resumed = std::env::var("TEST_PHASE").unwrap() == "resume";
+    let phase = std::env::var("TEST_PHASE").unwrap();
+    // A resumed signer keeps its own record of the enrollment generation.
+    let resumed = matches!(phase.as_str(), "resume" | "personal-resume");
+    // The personal launcher provisions the key. This child only signs with it.
+    let desktop = fixture_desktop(&phase);
+    let provisioned = desktop == Desktop::Personal;
     let store = format!("/run/keys/{id}");
     let sibling = if id == 77 { 78 } else { 77 };
     assert!(!std::path::Path::new(&format!("/run/keys/{sibling}")).exists());
     let path = std::path::Path::new(&store).join("fixture");
     let mut seed = [0; 32];
     let mut generation = None;
-    let expires = if resumed {
+    let expires = if resumed || provisioned {
         let mut file = File::open(&path).unwrap();
         let mut word = [0; 8];
         file.read_exact(&mut seed).unwrap();
         file.read_exact(&mut word).unwrap();
         let expires = u64::from_le_bytes(word);
-        file.read_exact(&mut word).unwrap();
-        generation = Some(u64::from_le_bytes(word));
+        if resumed {
+            file.read_exact(&mut word).unwrap();
+            generation = Some(u64::from_le_bytes(word));
+        }
         expires
     } else {
         File::open("/dev/urandom")
@@ -77,7 +100,7 @@ fn signing_child() {
             + 120
     };
     let pair = Ed25519Keypair::from_seed(&seed);
-    let policy = policy(id, pair.public.0, expires);
+    let policy = policy(id, pair.public.0, expires, desktop);
     let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
     wire.write_all(&policy.key).unwrap();
     wire.write_all(&expires.to_le_bytes()).unwrap();
@@ -103,7 +126,7 @@ fn signing_child() {
         let credential = *generation.get_or_insert(attempt);
         if purpose == Purpose::Admit {
             assert!(attempt > credential);
-        } else {
+        } else if !provisioned {
             // Only this child's private test mount in the launcher's tmpfs.
             let mut file = File::options()
                 .write(true)
@@ -123,7 +146,7 @@ fn signing_child() {
             attempt,
             credential,
             lock_epoch: 0,
-            desktop: Desktop::Disposable,
+            desktop,
             policy: policy.clone(),
             channel: Channel::Launch {
                 principal: id,
@@ -150,6 +173,10 @@ fn signing_child() {
         assert!(proof.len() <= MAX_PROOF_BYTES);
         wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
         wire.write_all(proof.as_bytes()).unwrap();
+        if phase == "personal-refused" {
+            assert_eq!(read::<1>(&mut wire), [1]);
+            return;
+        }
     }
     let mut client = AdminClient::over(receive_stream(&wire, b'C')).unwrap();
     assert_eq!(client.commands().unwrap(), policy.commands);
@@ -167,13 +194,15 @@ struct Agent {
 }
 
 impl Agent {
-    fn spawn(fixture: &mut Fixture, id: u64, keys: &Scratch, resumed: bool) -> Self {
+    /// Only the `initial` phase may write its key store.
+    fn spawn(fixture: &mut Fixture, id: u64, keys: &Scratch, phase: &str) -> Self {
         let dest = format!("/run/keys/{id}");
-        let mount = if resumed {
-            ProtectionPath::read_only_at(&keys.0, dest)
-        } else {
+        let mount = if phase == "initial" {
             ProtectionPath::read_write_at(&keys.0, dest)
+        } else {
+            ProtectionPath::read_only_at(&keys.0, dest)
         };
+        let desktop = fixture_desktop(phase);
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])
             .unwrap()
             .path(mount)
@@ -185,7 +214,7 @@ impl Agent {
             .arg("--ignored")
             .arg("--nocapture")
             .env("TEST_AGENT", id.to_string())
-            .env("TEST_PHASE", if resumed { "resume" } else { "initial" });
+            .env("TEST_PHASE", phase);
         let (registration, supervisor, worker, mut wire, _) = launch(
             &mut fixture.coordinator,
             fixture_policy(id),
@@ -194,7 +223,12 @@ impl Agent {
             false,
         )
         .unwrap();
-        let policy = policy(id, read(&mut wire), u64::from_le_bytes(read(&mut wire)));
+        let policy = policy(
+            id,
+            read(&mut wire),
+            u64::from_le_bytes(read(&mut wire)),
+            desktop,
+        );
         Self {
             registration,
             worker,
@@ -226,20 +260,23 @@ impl Agent {
         )
         .unwrap();
         let ch = challenge(seat, lock, catalog);
+        let armor = Self::exchange(&mut self.wire, self.registration.launch_generation(), &ch);
         let s = ch.statement;
-        let wire = &mut self.wire;
-        wire.write_all(&s.seat).unwrap();
-        wire.write_all(&s.session.to_le_bytes()).unwrap();
-        wire.write_all(&self.registration.launch_generation().to_le_bytes())
-            .unwrap();
-        wire.write_all(&s.attempt.to_le_bytes()).unwrap();
-        wire.write_all(&ch.nonce).unwrap();
-        let armor = read_proof(wire).unwrap();
         seat.submit_proof(s.attempt, &armor).unwrap();
         assert!(
             matches!(progress(seat, lock, catalog).unwrap(), Progress::Verified(proved) if proved == s)
         );
         s
+    }
+
+    fn exchange(wire: &mut UnixStream, launch: u64, ch: &Challenge) -> Vec<u8> {
+        let s = &ch.statement;
+        wire.write_all(&s.seat).unwrap();
+        wire.write_all(&s.session.to_le_bytes()).unwrap();
+        wire.write_all(&launch.to_le_bytes()).unwrap();
+        wire.write_all(&s.attempt.to_le_bytes()).unwrap();
+        wire.write_all(&ch.nonce).unwrap();
+        read_proof(wire).unwrap()
     }
 
     fn handoff(&mut self, stream: UnixStream) {
@@ -317,9 +354,10 @@ fn restart_owner() {
     assert_eq!(rustix::fs::statfs("/tmp").unwrap().f_type, 0x0102_1994);
     let (ka, kb) = (Scratch::new(), Scratch::new());
     let (policy, receipt) = (Scratch::new(), Scratch::new());
+    let scope = checkpoint_scope(Desktop::Disposable);
     let policy_dir = File::open(&policy.0).unwrap();
     let receipt_dir = File::open(&receipt.0).unwrap();
-    let (owner, file) = CheckpointCustodian::create(&policy_dir, &receipt_dir).unwrap();
+    let (owner, file) = scope.create(&policy_dir, &receipt_dir).unwrap();
     let mut f = Fixture::new();
     let lock = SessionLockState::new();
     let mut seat = AuthenticatedSeat::open_checkpoint(
@@ -330,13 +368,26 @@ fn restart_owner() {
     )
     .unwrap();
     let mut display = TrialDisplay::new();
-    let mut a = Agent::spawn(&mut f, 77, &ka, false);
-    let mut b = Agent::spawn(&mut f, 78, &kb, false);
+    let mut a = Agent::spawn(&mut f, 77, &ka, "initial");
+    let mut b = Agent::spawn(&mut f, 78, &kb, "initial");
     let (original_a, original_b) = (a.policy.clone(), b.policy.clone());
     assert_ne!(a.policy.key, b.policy.key);
     for agent in [&mut a, &mut b] {
         let s = agent.prove(&mut seat, &lock, Request::Enroll(agent.policy.clone()));
         display.show(&mut seat);
+        let Channel::Launch {
+            principal,
+            namespace,
+            audience,
+            ..
+        } = s.channel
+        else {
+            panic!("expected local signer")
+        };
+        assert_eq!(
+            display.receipt().presented_lines()[4],
+            format!("Local launch {principal}  |  Namespace {namespace}  |  Audience {audience}")
+        );
         assert!(
             seat.settle_visible(
                 display.receipt(),
@@ -366,7 +417,7 @@ fn restart_owner() {
     drop((f, display));
 
     let mut f = Fixture::new();
-    let (owner, file) = CheckpointCustodian::resume(&policy_dir, &receipt_dir).unwrap();
+    let (owner, file) = scope.resume(&policy_dir, &receipt_dir).unwrap();
     let mut seat = AuthenticatedSeat::open_checkpoint(
         Desktop::Disposable,
         &f.coordinator,
@@ -374,8 +425,8 @@ fn restart_owner() {
         owner.expected(),
     )
     .unwrap();
-    let a = Agent::spawn(&mut f, 77, &ka, true);
-    let b = Agent::spawn(&mut f, 78, &kb, true);
+    let a = Agent::spawn(&mut f, 77, &ka, "resume");
+    let b = Agent::spawn(&mut f, 78, &kb, "resume");
     assert!(a.policy == original_a && b.policy == original_b);
     assert!(
         seat.settle(&old, Decision::ApproveOnce, &lock, &original_a.commands)

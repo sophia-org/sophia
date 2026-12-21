@@ -102,13 +102,39 @@ pub enum Channel {
 /// Keep the stable part of the approved channel with the enrollment.
 /// The launch generation or SSH session ID must still be proven afresh.
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum EnrollmentSource {
+pub enum EnrollmentSource {
     Launch {
         principal: u64,
         namespace: u64,
         audience: u64,
     },
     Ssh([u8; 32]),
+}
+
+impl EnrollmentSource {
+    pub(super) fn available_to(self, principal: Principal, records: &[Record]) -> bool {
+        self.supports(principal)
+            && (matches!(self, Self::Ssh(_))
+                || !records
+                    .iter()
+                    .any(|r| r.policy.principal != principal && r.source == self))
+    }
+
+    pub(super) fn supports(self, principal: Principal) -> bool {
+        match self {
+            Self::Ssh(host) => host != [0; 32],
+            Self::Launch {
+                principal: app,
+                namespace,
+                audience,
+            } => {
+                matches!(principal, Principal::ConfinedAgent(_))
+                    && app != 0
+                    && namespace != 0
+                    && audience != 0
+            }
+        }
+    }
 }
 
 impl Channel {
