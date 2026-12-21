@@ -173,6 +173,71 @@ impl SessionPolicyPresentationFixture {
     pub fn publish(&self, runtime: &mut LiveProductionVisualRuntime) {
         runtime.publish_presented_input_layers(&self.target);
     }
+
+    pub fn notice(
+        &mut self,
+        runtime: &mut LiveProductionVisualRuntime,
+        scene: &LiveProductionCpuScene,
+        notice: Option<LiveSessionNotice>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        runtime.set_session_notice_on(notice, scene, &mut self.target)
+    }
+
+    pub fn presented_notice<'a>(
+        &'a self,
+        runtime: &'a mut LiveProductionVisualRuntime,
+    ) -> Option<PresentedSessionNotice<'a>> {
+        runtime.presented_session_notice_on(&self.target)
+    }
+
+    /// Supply replacement hardware facts. The runtime must withdraw the
+    /// watched notice before any replacement can publish a frame.
+    pub fn replace_notice_outputs(
+        &mut self,
+        runtime: &mut LiveProductionVisualRuntime,
+        scene: &mut LiveProductionCpuScene,
+        outputs: &[HeadlessOutput],
+        suspend: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        assert!(self.presented_notice(runtime).is_some());
+        *self = Self::new(outputs);
+        scene.reconfigure_output_descriptors(outputs)?;
+        if suspend {
+            runtime.suspend_revoked_native_scanout(outputs)?;
+            assert!(runtime.session_notice.is_none());
+            let prepared = runtime.resumed_output_set(outputs, None, None)?;
+            runtime.resume_prepared_outputs_on(&mut self.target, prepared, scene)?;
+        } else {
+            let mut x = 0;
+            let viewports = outputs
+                .iter()
+                .map(|out| {
+                    let Size { width, height } = out.size;
+                    let rect = Rect {
+                        x,
+                        y: 0,
+                        width,
+                        height,
+                    };
+                    x += width;
+                    (out.id, rect)
+                })
+                .collect::<Vec<_>>();
+            runtime.rebind_applied_topology_on(&mut self.target, outputs, &viewports)?;
+            assert!(runtime.session_notice.is_none());
+            self.queue(runtime, scene)?;
+            for out in outputs {
+                self.simulate_submit(out.id);
+            }
+        }
+        for out in outputs {
+            for head in 0..2 {
+                self.simulate_head_completion(runtime, out.id, head);
+            }
+        }
+        assert!(self.presented_notice(runtime).is_none());
+        Ok(())
+    }
 }
 
 impl Drop for SessionPolicyPresentationFixture {

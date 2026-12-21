@@ -132,7 +132,20 @@ impl Reader {
                         return Ok(());
                     }
                     require(seat.needs_notice(), "grant already ended")?;
-                    seat.interrupt();
+                    // Model an ordinary event at the local poll boundary. It
+                    // must remain available for local routing after takeover.
+                    let motion = sophia_protocol::InputEventPacket {
+                        kind: sophia_protocol::InputEventKind::PointerMotion,
+                        global_position: Some(sophia_protocol::Point { x: 1., y: 1. }),
+                        ..crate::live_session::operator_trial_display::pause(257, false)
+                    };
+                    let mut events = vec![motion.clone()];
+                    crate::live_session::preempt_operator(
+                        Some(seat),
+                        &mut Default::default(),
+                        &mut events,
+                    );
+                    require(events == [motion], "local motion swallowed")?;
                     require(
                         !seat.needs_notice() && self.control.commit(&[scene]).is_err(),
                         "motion survived interruption",
@@ -168,7 +181,11 @@ impl Reader {
                 n == if interrupt { 4 } else { 6 },
                 "incomplete desktop input",
             )?;
-            let suffix = if interrupt { " interrupted=drag" } else { "" };
+            let suffix = if interrupt {
+                " interrupted=drag takeover=supplied-motion"
+            } else {
+                ""
+            };
             eprintln!(
                 "operator_trial desktop_input=pass applied={n} origin=synthetic grant={}{suffix}",
                 self.generation

@@ -22,6 +22,7 @@ const PRINCIPAL: Principal = Principal::ConfinedAgent(NonZeroU64::new(42).unwrap
 
 fn policy(
     desktop: Option<DesktopAccess>,
+    window_access: Option<WindowAccess>,
     key: [u8; 32],
     commands: ControlCatalog,
     inspection: u64,
@@ -38,7 +39,7 @@ fn policy(
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (desktop.is_none() && inspection == 0).then_some(WindowAccess::Input),
+        window_access,
         desktop_access: desktop,
     }
 }
@@ -99,7 +100,13 @@ fn expected_window() -> WindowInput {
     }
 }
 
-fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, desktop: Option<DesktopAccess>) {
+fn prove(
+    wire: &mut UnixStream,
+    scope: &[String],
+    window: Option<WindowAccess>,
+    desktop: Option<DesktopAccess>,
+) {
+    let drive = window.is_some();
     let frames = desktop.is_some();
     let pair = Ed25519Keypair::from_seed(&[42; 32]);
     let commands: Vec<_> = scope
@@ -141,6 +148,7 @@ fn prove(wire: &mut UnixStream, scope: &[String], drive: bool, desktop: Option<D
             desktop: Desktop::Disposable,
             policy: policy(
                 desktop,
+                window,
                 key,
                 ControlCatalog {
                     generation,
@@ -280,7 +288,19 @@ fn main() {
         exercise(wire, actions, scope, commands, inspection);
         assert!(client.wait().unwrap().success());
     } else {
-        let drive = std::path::Path::new("/window-peer").is_file();
+        let right = std::env::var("TRIAL_TOGGLE").unwrap_or_default();
+        let window = match (
+            std::path::Path::new("/window-peer").is_file(),
+            std::path::Path::new("/semantic-peer").is_file(),
+            right.as_str(),
+        ) {
+            (false, false, "") => None,
+            (true, false, "") => Some(WindowAccess::Input),
+            (false, true, "read") => Some(WindowAccess::ReadToggle),
+            (false, true, "activate") => Some(WindowAccess::ActivateToggle),
+            _ => panic!("ambiguous window peer"),
+        };
+        let drive = window.is_some();
         let desktop = match (
             std::path::Path::new("/launch-peer").is_file(),
             std::path::Path::new("/frame-peer").is_file(),
@@ -294,7 +314,7 @@ fn main() {
         };
         assert!(!(drive && desktop.is_some()));
         assert_eq!(drive || desktop.is_some(), scope.is_empty());
-        prove(&mut wire, &scope, drive, desktop);
+        prove(&mut wire, &scope, window, desktop);
         let refused = || {
             std::env::var("EXPECT_REFUSAL")
                 .unwrap()
@@ -345,9 +365,48 @@ fn main() {
             eprintln!("operator_trial {peer}_peer=exited");
             return;
         }
+        if !right.is_empty() {
+            let stream = receive_stream(&wire, b'T');
+            let mode = if right == "activate" {
+                "recipient"
+            } else {
+                "observe"
+            };
+            let mut cmd = Command::new("/semantic-peer");
+            cmd.env_clear()
+                .arg(mode)
+                .stdin(OwnedFd::from(stream.try_clone().unwrap()))
+                .stdout(std::process::Stdio::piped());
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+            let mut child = cmd.spawn().unwrap();
+            drop(cmd);
+            let expected = format!("semantic_peer {mode} pass\n");
+            let mut marker = vec![0; expected.len()];
+            child
+                .stdout
+                .as_mut()
+                .unwrap()
+                .read_exact(&mut marker)
+                .unwrap();
+            assert!(marker == expected.as_bytes());
+            stop_barrier(&mut wire);
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success() && output.stdout.is_empty());
+            require_closed(&stream);
+            // Session and the supervised application share this diagnostic stream.
+            std::io::stderr()
+                .write_all(
+                    format!("\noperator_trial toggle_peer=exited right={right}\n").as_bytes(),
+                )
+                .unwrap();
+            return;
+        }
         if drive {
             let input = receive_stream(&wire, b'I');
             let mut cmd = Command::new("/window-peer");
+            if std::env::var("TRIAL_EDIT").as_deref() == Ok("1") {
+                cmd.arg("--edit");
+            }
             cmd.env_clear()
                 .stdin(OwnedFd::from(input.try_clone().unwrap()));
             sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
@@ -355,7 +414,9 @@ fn main() {
             drop(cmd);
             stop_barrier(&mut wire);
             require_closed(&input);
-            eprintln!("operator_trial window_peer=exited");
+            std::io::stderr()
+                .write_all(b"\noperator_trial window_peer=exited\n")
+                .unwrap();
             return;
         }
         let commands = receive_stream(&wire, b'C');

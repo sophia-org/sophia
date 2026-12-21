@@ -30,6 +30,7 @@ struct Channels {
 struct Fill {
     color: u32,
     generation: u64,
+    geometry: Rect,
 }
 
 /// Only this trial has two auto-sized solid-color windows and one CPU output.
@@ -38,6 +39,7 @@ pub(super) struct Application {
     worker: WorkerAuthority,
     supervisor: ProcessSupervisor,
     service: SurfaceService,
+    pub(super) producer: Option<UnixStream>,
     channels: Option<Channels>,
     fills: Vec<Fill>,
     serial: u64,
@@ -51,6 +53,8 @@ impl Application {
         registry: &Arc<Mutex<NamespaceRegistry>>,
         launches: &mut LaunchCoordinator,
         stop: &str,
+        toggle: &str,
+        edit: bool,
     ) -> TrialResult<Self> {
         let namespace = registry
             .lock()
@@ -63,11 +67,15 @@ impl Application {
             audience: 43,
             role: ProtectionDomainRole::NamespaceClient,
         };
-        let (registration, supervisor, worker, stream) = launch(
+        let (registration, supervisor, worker, stream, producer) = launch(
             launches,
             policy,
             ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?,
-            ProcessLaunchSpec::new("/build/native-peer").env("TRIAL_STOP", stop),
+            ProcessLaunchSpec::new("/build/native-peer")
+                .env("TRIAL_STOP", stop)
+                .env("TRIAL_EDIT", if edit { "1" } else { "" })
+                .env("TRIAL_TOGGLE", toggle),
+            !toggle.is_empty(),
         )?;
         let admission = registry
             .lock()
@@ -85,6 +93,7 @@ impl Application {
             worker,
             supervisor,
             service: SurfaceService::new(stream)?,
+            producer,
             channels: None,
             fills: Vec::with_capacity(2),
             serial: 1 << 62,
@@ -121,6 +130,7 @@ impl Application {
         let mut batch = self.batch()?;
         let index = usize::from(slot - 1);
         let window = self.fills.get_mut(index).ok_or("unknown slot")?;
+        window.geometry = geometry;
         let surface = surface(slot);
         if create {
             batch.surface_routes.push(AuthoritySurfaceRouteObservation {
@@ -230,7 +240,22 @@ impl Application {
             AdmitSurface { geometry, .. } | ConfigureSurface { geometry, .. } => {
                 self.publish(slot, geometry, false)?
             }
-            FocusSurface { .. } => self.focus = Some(target),
+            FocusSurface { .. } => {
+                // Configure can paint against the old layout. Repaint the losing
+                // window once focus confirms the new placement committed.
+                if let Some(old) = self.focus.replace(target)
+                    && old != target
+                {
+                    let previous = (1..=2)
+                        .find(|&s| surface(s) == old)
+                        .ok_or("unknown old focus")?;
+                    self.publish(
+                        previous,
+                        self.fills[usize::from(previous - 1)].geometry,
+                        false,
+                    )?;
+                }
+            }
             ClearFocus { .. } => self.focus = None,
             PublishMetadataRule { .. } => {} // No metadata in this role.
             SetPresentationState { state, .. } | RestorePresentationState { state, .. }
@@ -280,20 +305,18 @@ impl Application {
                 usize::from(slot) == self.fills.len() + 1 && slot <= 2,
                 "unexpected native window",
             )?;
+            let geometry = Rect {
+                x: 0,
+                y: 0,
+                width: 240,
+                height: 120,
+            };
             self.fills.push(Fill {
                 color,
                 generation: 0,
+                geometry,
             });
-            self.publish(
-                slot,
-                Rect {
-                    x: 0,
-                    y: 0,
-                    width: 240,
-                    height: 120,
-                },
-                true,
-            )?;
+            self.publish(slot, geometry, true)?;
         }
         for _ in 0..SESSION_CONTROL_CAPACITY {
             let Ok(route) = self

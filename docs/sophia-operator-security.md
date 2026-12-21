@@ -45,11 +45,12 @@ cargo build --offline --locked --features sophia-cli/native-session \
   -p sophia-cli -p sophia-factotum -p sophia-factotum-pam
 cargo build --offline --locked -p sophia-session --features operator-trial --bin sophia-operator-trial
 cargo build --offline --locked -p sophia-session --features operator-trial \
-  --example sophia-operator-agent --example sophia-operator-native --example sophia-desktop-peer
+  --example sophia-operator-agent --example sophia-operator-native \
+  --example sophia-desktop-peer --example sophia-semantic-peer
 d="$CARGO_TARGET_DIR/debug"
 install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
   "$d"/examples/sophia-operator-{agent,native} tools/check_operator_desktop.py "$dir/"
-install -m755 "$d"/examples/sophia-desktop-peer "$dir/"
+install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -o "$dir/sophia-operator-window"
@@ -60,6 +61,8 @@ cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/operator_native.c \
   "$objects/libsophia-9p.a" -o "$dir/sophia-operator-native-c"
 cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/desktop_peer.c \
   "$objects/libsophia-9p.a" -o "$dir/sophia-desktop-peer-c"
+cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/semantic_peer.c \
+  "$objects/libsophia-9p.a" -o "$dir/sophia-semantic-peer-c"
 rm -r "$objects"
 ```
 
@@ -152,8 +155,9 @@ revocation. Ctrl+C ends the run. The console does not read approval
 keystrokes, including synthetic ones.
 
 Session submits each review and the indicator through the owner loop
-using the native composition code on two simulated outputs. Both have to
-retire each notice before the console receives the request for a decision.
+using the native composition code on two simulated outputs with two heads
+each. All four heads have to retire each notice before the console
+receives the request for a decision.
 These outputs belong to a test fixture in the owner process. They cannot
 establish hardware visibility, secure attention or a person's consent.
 
@@ -217,8 +221,10 @@ Add `--stop-during drag` to test interruption. After the button press
 the probe leaves a read of the pinned image outstanding, writes motion
 and waits for a full write acknowledgement before asking for its result.
 The test owner holds that motion at the ingress until the result read
-arrives, then invokes Session's interruption path. Only this test uses
-that ordering. Real local takeover must preempt remote work immediately.
+arrives, then supplies a local pointer motion to Session's input
+preemption function. That motion must survive for local routing.
+The application never receives the pending driver motion. Only this
+test uses that ordering. Real local takeover must preempt remote work immediately.
 The owner must refuse the pending commit and close both streams. The
 application must receive only the cleanup release at the press point.
 The peer sends no release. This checks software interruption without a
@@ -254,6 +260,29 @@ statement starting at purpose. No window or desktop permission byte
 follows the prefix. This version fixes the target and the trusted
 installation. It cannot authorize arbitrary registrations or verify
 the installation's integrity.
+
+#### One native toggle
+
+Use the installed Rust native witness for both rights. Run once with
+each independent recipient and require fresh approval after restart.
+
+```sh
+for peer in "$dir"/sophia-semantic-peer{,-c}; do
+  for right in read activate; do
+    python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+      --wm "$wm" --layout "$layout" --semantic-peer "$peer" \
+      --native-peer "$dir/sophia-operator-native" --toggle "$right" --restart
+  done
+done
+```
+
+The [approval](#toggle-approval) names the second focused window.
+Read-only recipients must see activation withheld and a refused request.
+An active recipient must see an ordinary update cancel its first request,
+then see the changed state after its second. Each side must observe EOF
+on stop. The native application also checks that no input arrived.
+The trial tests a reported state change. It does not verify rendered
+widget pixels or supply a general accessibility tree.
 
 #### Single-window input
 
@@ -294,18 +323,46 @@ Only the disposable owner treats the matching software frame as completed.
 The simulated notice display remains separate. This exercises neither
 physical scanout nor the personal desktop.
 
-The peer must discover just one window and receive five applied results.
+By default the peer must discover just one window and receive five applied results.
 Session checks each journal entry against the same grant and window. The
 application independently requires a printable keystroke, a button press,
 a drag outside B and release, with no input in A. It reports no text or
 coordinates. Restart requires another proof, review and fresh connection.
 
+Add `--edit` for the application effect check with a matching C or Rust
+SDK test peer. Use it with either native witness or the X11 application.
+The permission is unchanged. The driver must receive eleven Applied
+results for three key pairs, a distinct click and a drag. B inserts
+characters into its own buffer on key presses, toggles a control on
+the click and moves a marker by the drag displacement. The verifier
+requires B's final state as well as the delivery journal in each round.
+Neither the text nor the positions are logged. The X11 application uses
+`XLookupString`. The native applications use their own fixed key maps.
+This check grants no access to [native text files](native-text-files.md)
+or input methods. Do not combine it with a stop test.
+
 Add `--stop-during key` or `--stop-during drag` to stop the grant with
 the next write already queued. Session must record one or three applied
 events respectively, then `GrantEnded`. Both SDK peers must reject that
 step. The application must see the cleanup release. A button releases
-at the press point with no intervening motion. These are owner-initiated
-stops in the test process. They do not qualify a physical stop key.
+at the press point with no intervening motion. By default the test owner supplies
+a Pause press at the local poll boundary, then the matching release
+after withdrawal. Both must be consumed. No operator stream supplies
+these events. Neither this check nor the desktop interruption check
+qualifies a physical stop key.
+
+For the window stop checks, add `--display-loss rebind` to replace the
+second logical output or `--display-loss suspend` to detach the display
+and resume on a new owner with the same output IDs. These modes use
+display loss as the sole trigger and supply no Pause event. The owner
+leaves the submitted record pending through the next presentation
+check. The compositor must drop the watched indicator and the old grant
+must stay closed after all replacement heads retire their first frames.
+The journal and application checks are the same as for Pause.
+Only the trusted notice fixture changes outputs. The application
+desktop retains its single headless output. These checks supply device
+facts and completions. They cannot qualify a DRM hotplug, seat release,
+system suspend or physical privacy.
 
 This exercises the test build only. The fixture key carries no authority
 outside this trial. Never enroll it on a personal seat. The launcher
@@ -795,7 +852,8 @@ with the same target object or enrollment marker. The additional
 top-level field `toggle` must equal `read` or `activate` respectively.
 The latter includes reading the state. Verify both fields at every
 stage. The review and indicator identify the requested permission.
-The installed trial's console rejects these frames.
+The [installed reviewer](#one-native-toggle) accepts these fields only
+for the chosen right and native target. It rejects additional grants.
 
 The [Session owner](../crates/sophia-session/src/operator/admission/window.rs)
 resolves the exact registered target, binds the operator generation as
@@ -803,8 +861,11 @@ the lease and checks the presentation on every turn. Hold the operator
 revocation lock across each nonblocking turn, including completion and
 reply delivery. Withhold the scene on cover, custody loss or any doubt.
 Losing the approval, the focused window, the seat epoch or the lease
-closes both streams. The test supplies the presentation and stream
-associations. The production desktop has no such handoff.
+closes both streams. In the disposable installation the same supervised
+process supplies the surface and producer streams. Check both sockets
+against its launch PID and UID before accepting the pair. Wait for the
+focused target to be fully exposed in a completed CPU composition.
+The production desktop has no such handoff.
 
 #### Desktop approval
 

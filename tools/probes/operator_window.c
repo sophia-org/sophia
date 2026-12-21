@@ -11,11 +11,12 @@
     (KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | Button1MotionMask)
 
 static int failed;
+static const char *witness = "operator_window_driver";
 
 /* Keep typed content and positions out of the log. */
 static void fail(const char *reason) {
     if (!failed)
-        fprintf(stderr, "operator_window_driver status=fail reason=%s\n", reason);
+        fprintf(stderr, "%s status=fail reason=%s\n", witness, reason);
     failed = 1;
 }
 
@@ -29,12 +30,63 @@ static Window open_window(Display *d, const char *name) {
     return w;
 }
 
-/* evdev 30 is X keycode 38 (evdev + 8) and must type an unmodified "a". */
-static int typed_a(XKeyEvent *k) {
-    char text[8];
+/* evdev 30, 31 and 32 are X keycodes 38, 39 and 40 (evdev + 8). Each must
+ * type its unmodified US letter. The text is what the editor appends. */
+static int typed(XKeyEvent *k, int index, char *text, int size) {
+    static const KeySym letter[] = {XK_a, XK_s, XK_d};
     KeySym sym = NoSymbol;
-    return k->keycode == 38 && XLookupString(k, text, sizeof text, &sym, NULL) == 1 &&
-           text[0] == 'a' && sym == XK_a;
+    return k->keycode == 38u + (unsigned)index && XLookupString(k, text, size, &sym, NULL) == 1 &&
+           text[0] == "asd"[index] && sym == letter[index];
+}
+
+/* The edit fixture's whole application state. Nothing here is logged. */
+static struct {
+    char text[4];
+    int length, keys, button, toggled, clicks, drags;
+    int press_x, press_y, last_x, last_y, moved_x, moved_y;
+} editor;
+
+/* Apply one delivered event as a small editor would. */
+static void edit(XEvent *e, const char *text) {
+    if (e->type == KeyPress) {
+        editor.keys++;
+        for (; *text; text++) {
+            if (editor.length == (int)sizeof editor.text) {
+                fail("editor_full");
+                return;
+            }
+            editor.text[editor.length++] = *text;
+        }
+    } else if (e->type == KeyRelease) {
+        editor.keys--;
+    } else if (e->type == ButtonPress) {
+        editor.button = 1;
+        editor.press_x = editor.last_x = e->xbutton.x;
+        editor.press_y = editor.last_y = e->xbutton.y;
+    } else {
+        int x = e->type == MotionNotify ? e->xmotion.x : e->xbutton.x;
+        int y = e->type == MotionNotify ? e->xmotion.y : e->xbutton.y;
+        editor.moved_x += x - editor.last_x;
+        editor.moved_y += y - editor.last_y;
+        editor.last_x = x;
+        editor.last_y = y;
+        if (e->type == ButtonRelease) {
+            editor.button = 0;
+            /* A click toggles only when released where it was pressed. */
+            if (x == editor.press_x && y == editor.press_y) {
+                editor.toggled = !editor.toggled;
+                editor.clicks++;
+            } else {
+                editor.drags++;
+            }
+        }
+    }
+}
+
+static int edited(void) {
+    return editor.length == 3 && !memcmp(editor.text, "asd", 3) && editor.toggled == 1 &&
+           editor.clicks == 1 && editor.drags == 1 && editor.moved_x == -13 &&
+           editor.moved_y == -34 && editor.keys == 0 && editor.button == 0;
 }
 
 int main(int argc, char **argv) {
@@ -42,9 +94,15 @@ int main(int argc, char **argv) {
     const char *name = argc > 0 ? strrchr(argv[0], '/') : NULL;
     name = name ? name + 1 : "";
     int stop_key = !strcmp(name, "windows-key"), stop_drag = !strcmp(name, "windows-drag");
+    /* Private fixture: three keys, a click, then the drag. Eleven events. */
+    int editing = !strcmp(name, "windows-edit");
+    static const signed char edit_phase[] = {0, 1, 0, 1, 0, 1, 2, 4, 2, 3, 4, 5};
+    if (editing)
+        witness = "operator_edit_witness";
     /* A stop before key up leaves only the cleanup release. A stop before the
      * drag skips the motion and releases at the press, never at -1,0. */
-    int last = stop_key ? 2 : 5, up_x = stop_drag ? 12 : -1, up_y = stop_drag ? 34 : 0;
+    int last = editing ? 11 : stop_key ? 2 : 5;
+    int up_x = stop_drag ? 12 : -1, up_y = stop_drag ? 34 : 0;
     Display *d = XOpenDisplay(NULL);
     if (!d) {
         fail("display");
@@ -89,13 +147,19 @@ int main(int argc, char **argv) {
             fail("unfocused_event");
             continue;
         }
-        int ok = 0;
-        switch (step) {
+        /* The edit fixture repeats the same checks in its own order. */
+        int ok = 0, phase = editing ? edit_phase[step] : step, key = editing ? step / 2 : 0;
+        char text[8] = "";
+        if (editing && step == 7) /* The click ends where it began. */
+            up_x = 12, up_y = 34;
+        else if (editing)
+            up_x = -1, up_y = 0;
+        switch (phase) {
         case 0:
-            ok = e.type == KeyPress && typed_a(&e.xkey);
+            ok = e.type == KeyPress && typed(&e.xkey, key, text, sizeof text - 1);
             break;
         case 1:
-            ok = e.type == KeyRelease && typed_a(&e.xkey);
+            ok = e.type == KeyRelease && typed(&e.xkey, key, text, sizeof text - 1);
             break;
         case 2:
             ok = e.type == ButtonPress && e.xbutton.button == Button1 &&
@@ -122,9 +186,11 @@ int main(int argc, char **argv) {
         if (!ok) {
             static const char *const reason[] = {"key_press",    "key_release", "button_press",
                                                  "drag_motion",  "button_release", "extra_event"};
-            fail(reason[step]);
+            fail(reason[phase]);
             continue;
         }
+        if (editing)
+            edit(&e, text);
         if (stop_drag && step == 2)
             step++; /* Skip motion. The only permitted next event is release. */
         if (++step == last && !failed) {
@@ -132,6 +198,17 @@ int main(int argc, char **argv) {
             /* Keep the target alive until the driver has read its last result. */
             sleep(1);
             XSync(d, False);
+            if (editing && !XPending(d) && edited()) {
+                /* One write, so no other writer can split the line. */
+                static const char pass[] = "\noperator_edit_witness status=pass target=B source=keys"
+                                           " length=3 clicks=1 drags=1\n";
+                XCloseDisplay(d);
+                return write(2, pass, sizeof pass - 1) != (ssize_t)(sizeof pass - 1);
+            }
+            if (editing) {
+                fail(XPending(d) ? "unexpected_queue" : "final_state");
+                continue;
+            }
             if (!XPending(d)) {
                 fprintf(stderr, "\noperator_window_driver status=pass%s\n",
                         stop_key ? " revoked=key" : stop_drag ? " revoked=drag" : "");
@@ -140,8 +217,8 @@ int main(int argc, char **argv) {
             }
             fail("unexpected_queue");
         } else if (step >= last) {
-            /* Step 5 has no case and reports extra_event. */
-            step = 5;
+            /* Step 5, or 11 when editing, has no case and reports extra_event. */
+            step = editing ? 11 : 5;
         }
     }
 }

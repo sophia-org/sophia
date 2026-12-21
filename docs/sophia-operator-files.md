@@ -34,8 +34,9 @@ stream to a delivery queue.
 
 The separate [toggle enrollment](sophia-operator-security.md#toggle-approval)
 permits a request to read, or to read and activate, one application-supplied
-toggle. It has no driver, command or inspection stream. Only the test
-harness opens the [semantic files](native-semantics-files.md).
+toggle. It has no driver, command or inspection stream. The test harness
+and the [disposable installation](sophia-operator-security.md#one-native-toggle)
+open the [semantic files](native-semantics-files.md).
 
 The disposable Session fixture also tests a separate Operator enrollment
 for [desktop input or frames](sophia-desktop-files.md). It grants neither

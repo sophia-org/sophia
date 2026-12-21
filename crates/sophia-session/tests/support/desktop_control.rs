@@ -182,41 +182,51 @@ fn heads() -> [Desktop; 2] {
 fn independent_desktop_peers() {
     let paths = ["SOPHIA_DESKTOP_C", "SOPHIA_DESKTOP_RUST"].map(|k| std::env::var_os(k).unwrap());
     for input in &paths {
+        run(input, None);
         for stream in &paths {
-            run(input, stream);
+            run(input, Some(stream));
         }
     }
 }
 
-fn run(input: &std::ffi::OsStr, stream: &std::ffi::OsStr) {
+fn run(input: &std::ffi::OsStr, stream: Option<&std::ffi::OsStr>) {
     use InputEventKind::*;
     let [a, b] = heads();
-    let (mut owner, _indicator, mut control, peers) = open(InputAndFrames);
-    control.publish(1, &a.head, &frame(false)).unwrap();
+    let access = if stream.is_some() {
+        InputAndFrames
+    } else {
+        Input
+    };
+    let (mut owner, _indicator, mut control, peers) = open(access);
+    assert_eq!(peers.frames.is_some(), stream.is_some());
+    let mut roles = vec![(input, "input", peers.input.unwrap())];
+    if let Some(path) = stream {
+        control.publish(1, &a.head, &frame(false)).unwrap();
+        roles.push((path, "frames", peers.frames.unwrap()));
+    }
     let (tx, rx) = mpsc::channel();
-    let mut children = [
-        (input, "input", peers.input.unwrap()),
-        (stream, "frames", peers.frames.unwrap()),
-    ]
-    .map(|(path, role, socket)| {
-        let mut child = Command::new(path)
-            .env_clear()
-            .arg(role)
-            .stdin(Stdio::from(OwnedFd::from(socket)))
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let out = child.stdout.take().unwrap();
-        let sender = tx.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    break;
+    let mut children: Vec<_> = roles
+        .into_iter()
+        .map(|(path, role, socket)| {
+            let mut child = Command::new(path)
+                .env_clear()
+                .arg(role)
+                .stdin(Stdio::from(OwnedFd::from(socket)))
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let out = child.stdout.take().unwrap();
+            let sender = tx.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    if sender.send(line).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
-        child
-    });
+            });
+            child
+        })
+        .collect();
     drop(tx);
     let expected = [
         (
@@ -284,8 +294,11 @@ fn run(input: &std::ffi::OsStr, stream: &std::ffi::OsStr) {
         }
         for msg in rx.try_iter() {
             match msg.as_str() {
-                "desktop_peer input pass" => acted = true,
-                "desktop_peer frames first" => read = true,
+                "desktop_peer input pass" => {
+                    acted = true;
+                    done = stream.is_none();
+                }
+                "desktop_peer frames first" if stream.is_some() => read = true,
                 "desktop_peer frames pass" if changed => done = true,
                 _ => panic!("unexpected response"),
             }
@@ -303,16 +316,36 @@ fn run(input: &std::ffi::OsStr, stream: &std::ffi::OsStr) {
     owner.seat.stop_current();
     assert!(control.pump().is_err());
     assert!(control.take().is_none());
-    let statuses = children.each_mut().map(|child| child.wait().unwrap());
+    let statuses: Vec<_> = children
+        .iter_mut()
+        .map(|child| child.wait().unwrap())
+        .collect();
     assert!(statuses.iter().all(|s| s.success()) && done);
     assert_eq!(next, 8);
 }
 
 #[test]
 fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
+    stalled_reader(Interruption::StopDrag);
+}
+
+#[test]
+fn session_lock_releases_holds_and_discards_pending_input_across_unlock() {
+    stalled_reader(Interruption::LockKey);
+    stalled_reader(Interruption::LockDrag);
+}
+
+enum Interruption {
+    StopDrag,
+    LockKey,
+    LockDrag,
+}
+
+fn stalled_reader(interruption: Interruption) {
     use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
+    let key = matches!(interruption, Interruption::LockKey);
     let [a, b] = heads();
-    let (mut owner, _indicator, mut control, peers) = open(InputAndFrames);
+    let (mut owner, indicator, mut control, peers) = open(InputAndFrames);
     control.publish(1, &a.head, &frame(false)).unwrap();
     let end = Instant::now() + Duration::from_secs(6);
     let peer = std::thread::spawn(move || {
@@ -342,21 +375,28 @@ fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
         frames.poll().unwrap();
 
         let (mut input, f) = connect(peers.input.unwrap(), b"input-v1", 2);
-        for kind in [2, 3] {
+        for press in [true, false] {
             let mut event = [0u8; 48];
-            event[0] = kind;
-            if kind == 2 {
-                event[1] = 1;
-                event[4..8].copy_from_slice(&272u32.to_le_bytes());
-            }
+            event[1] = u8::from(press);
             event[8] = 1;
-            event[16] = 21;
-            event[24] = 2;
-            event[32] = 8 + kind;
-            event[36] = 11;
+            if key {
+                event[0] = 1;
+                event[4] = 30;
+                event[16] = 11;
+                event[24] = 1;
+            } else {
+                event[0] = if press { 2 } else { 3 };
+                if press {
+                    event[4..8].copy_from_slice(&272u32.to_le_bytes());
+                }
+                event[16] = 21;
+                event[24] = 2;
+                event[32] = if press { 10 } else { 11 };
+                event[36] = 11;
+            }
             let t = input.write(f, 0, &event).unwrap();
             assert!(matches!(input.wait(t, end).unwrap(), Reply::Write(48)));
-            if kind == 2 {
+            if press {
                 let t = input.read(f, 0, 16).unwrap();
                 assert!(
                     matches!(input.wait(t,end).unwrap(),Reply::Read(d) if d[8..]==[1,0,0,0,0,0,0,0])
@@ -366,6 +406,20 @@ fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
         (frames, input)
     });
     let scenes = [a.scene(), b.scene()];
+    let expected = if key { a.target } else { b.other };
+    let kind = |pressed| {
+        if key {
+            InputEventKind::Key {
+                keycode: 30,
+                pressed,
+            }
+        } else {
+            InputEventKind::PointerButton {
+                button: 272,
+                pressed,
+            }
+        }
+    };
     let mut pressed = false;
     while !peer.is_finished() && Instant::now() < end {
         if pressed {
@@ -373,14 +427,7 @@ fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
         } else if let Some(result) = control.commit(&scenes).unwrap() {
             assert_eq!(result, (1, Outcome::Applied));
             let (target, down) = control.take().unwrap();
-            assert_eq!(target, b.other);
-            assert_eq!(
-                down.kind,
-                InputEventKind::PointerButton {
-                    button: 272,
-                    pressed: true
-                }
-            );
+            assert_eq!((target, down.kind), (expected, kind(true)));
             pressed = true;
             let image = frame(false);
             for _ in 0..256 {
@@ -391,18 +438,14 @@ fn local_stop_releases_drag_and_discards_queued_motion_with_stalled_reader() {
     }
     let _held = peer.join().unwrap();
     assert!(pressed);
-    owner.seat.stop_current();
+    match interruption {
+        Interruption::StopDrag => assert!(owner.seat.stop_current()),
+        _ => owner.lock_round_trip(&indicator),
+    }
     assert!(control.commit(&scenes).is_err());
     let (target, up) = control.take().unwrap();
-    assert_eq!(target, b.other);
-    assert_eq!(
-        up.kind,
-        InputEventKind::PointerButton {
-            button: 272,
-            pressed: false
-        }
-    );
-    assert_eq!((up.x, up.y), (10, 11));
+    assert_eq!((target, up.kind), (expected, kind(false)));
+    assert_eq!((up.x, up.y), if key { (0, 0) } else { (10, 11) });
     assert!(control.take().is_none());
     assert!(control.pump().is_err());
     assert!(!owner.seat.needs_notice());

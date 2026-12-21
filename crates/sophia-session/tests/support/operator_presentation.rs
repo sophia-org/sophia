@@ -1,6 +1,7 @@
 use super::*;
+use crate::live_session::operator_trial_display::{DisplayChange, pause};
 use crate::live_session::preempt_operator;
-use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, SeatId};
+use sophia_protocol::{InputEventKind, InputEventPacket};
 
 impl TrialDisplay {
     pub(in crate::live_session) fn new() -> Self {
@@ -20,11 +21,11 @@ impl TrialDisplay {
     pub(in crate::live_session) fn receipt(
         &mut self,
     ) -> sophia_backend_live::PresentedSessionNotice<'_> {
-        self.screen.presented_notice().unwrap()
+        self.presented().unwrap()
     }
 
     pub(in crate::live_session) fn clear(&mut self) {
-        self.screen.queue_notice(None);
+        self.set_notice(None).unwrap();
     }
 }
 
@@ -39,14 +40,14 @@ fn owner_waits_for_a_delayed_head_then_requires_continuous_display() {
     let approved = who.prove(&mut seat, who.request(), &lock, &catalog);
     assert!(seat.needs_notice());
     assert!(seat.present_on(&mut display).unwrap().is_none());
-    display.screen.simulate_completion(last);
+    display.complete_mirror(last);
     let receipt = seat.present_on(&mut display).unwrap().unwrap();
     let indicator = seat
         .settle_visible(receipt, &approved, Decision::ApproveOnce, &lock, &catalog)
         .unwrap()
         .unwrap();
     assert!(seat.present_on(&mut display).unwrap().is_none());
-    display.screen.simulate_completion(last);
+    display.complete_mirror(last);
     assert!(seat.present_on(&mut display).unwrap().is_some());
     display.clear();
     assert!(seat.present_on(&mut display).is_err());
@@ -56,7 +57,17 @@ fn owner_waits_for_a_delayed_head_then_requires_continuous_display() {
 }
 
 #[test]
-fn native_review_and_indicator_require_distinct_all_output_retirements() {
+fn display_loss_blocks_dispatched_commands_until_fresh_review_and_indicator() {
+    for change in [
+        None,
+        Some(DisplayChange::Rebind),
+        Some(DisplayChange::Suspend),
+    ] {
+        notice_withdrawal(change);
+    }
+}
+
+fn notice_withdrawal(change: Option<DisplayChange>) {
     let (_f, mut seat, lock, catalog) = fixture();
     let who = Signer::new(42);
     let mut display = TrialDisplay::new();
@@ -114,9 +125,55 @@ fn native_review_and_indicator_require_distinct_all_output_retirements() {
         .unwrap();
     let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
     assert_eq!(client.commands().unwrap(), catalog);
-    // No seat tick between withdrawal and the next 9P read.
-    display.clear();
-    assert!(client.commands().is_err());
+    let command = catalog.commands[0].clone();
+    let child = std::thread::spawn(move || {
+        let result = client.invoke(command);
+        assert!(result.is_err() || result.unwrap().1 == sophia_protocol::ControlOutcome::Denied);
+        assert!(client.commands().is_err());
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let ticket = loop {
+        if let Some(ticket) = seat.try_request(&lock, catalog.generation) {
+            break ticket;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    while !ticket.claim() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // No seat tick between display loss and the already dispatched command's commit.
+    if change.is_some() {
+        display.request.set(change);
+        assert!(display.presented().is_none());
+        assert!(display.request.get().is_none());
+    } else {
+        display.clear();
+    }
+    assert!(!ticket.commit_operator(catalog.generation, || panic!("committed after loss")));
+    child.join().unwrap();
+    seat.observe(&lock, catalog.generation);
+    assert!(!seat.needs_notice());
+    let fresh = who.prove(&mut seat, who.request(), &lock, &catalog);
+    display.show(&mut seat);
+    let current = seat
+        .settle_visible(
+            display.receipt(),
+            &fresh,
+            Decision::ApproveOnce,
+            &lock,
+            &catalog,
+        )
+        .unwrap()
+        .unwrap();
+    display.show(&mut seat);
+    let streams = seat
+        .presented_visible(display.receipt(), &current, None, &lock, &catalog)
+        .unwrap();
+    drop(indicator);
+    let mut client = AdminClient::over(streams.commands.unwrap()).unwrap();
+    assert_eq!(client.commands().unwrap(), catalog);
 }
 
 #[test]
@@ -178,22 +235,6 @@ fn owner_reply_requires_continuous_coverage_of_one_installation() {
     );
     seat.observe(&lock, catalog.generation);
     assert!(seat.pending_notice().is_err());
-}
-
-fn pause(device: u64, pressed: bool) -> InputEventPacket {
-    InputEventPacket {
-        serial: 1,
-        seat: SeatId::from_raw(1),
-        device: DeviceId::from_raw(device),
-        time_msec: 1,
-        kind: InputEventKind::Key {
-            keycode: 119,
-            pressed,
-        },
-        global_position: None,
-        target_surface: None,
-        local_position: None,
-    }
 }
 
 #[test]

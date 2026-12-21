@@ -10,7 +10,7 @@ mod ssh;
 #[path = "operator_desktop_window.rs"]
 mod window;
 use super::operator_process::{bounded, launch, read, read_proof, send_stream, wait_success};
-use super::operator_trial_display::TrialDisplay;
+use super::operator_trial_display::{ChangeRequest, DisplayChange, TrialDisplay};
 use super::*;
 use crate::launch_authentication::{LaunchCoordinator, LaunchPolicy, WorkerAuthority};
 use crate::operator::*;
@@ -50,6 +50,7 @@ fn request() -> Request {
 
 fn policy(
     desktop: Option<DesktopAccess>,
+    window_access: Option<WindowAccess>,
     key: [u8; 32],
     commands: ControlCatalog,
     inspection: u64,
@@ -67,7 +68,7 @@ fn policy(
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_access: (desktop.is_none() && inspection == 0).then_some(WindowAccess::Input),
+        window_access,
         desktop_access: desktop,
     }
 }
@@ -78,6 +79,7 @@ enum Event {
     Enrolled,
     Granted(OperatorStreams),
     Window(UnixStream),
+    Toggle(UnixStream),
     Frame(UnixStream, Option<UnixStream>),
     Application(UnixStream),
     Stopped,
@@ -113,17 +115,23 @@ struct Trial {
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
     windows: Option<window::Windows>,
+    window_access: Option<WindowAccess>,
     desktop: Option<DesktopAccess>,
+    edit: bool,
     reader: Option<frame::Reader>,
     application: Option<application::Launch>,
     ingress: Option<sophia_x_authority::XWindowIngress>,
     stop_during: String,
+    display_change: Option<DisplayChange>,
+    change_request: ChangeRequest,
     native: bool,
 }
 
 impl OperatorHost for Trial {
     fn disposable_display(&self) -> Option<Box<dyn OperatorDisplay>> {
-        Some(Box::new(TrialDisplay::try_new().ok()?))
+        let mut display = TrialDisplay::try_new().ok()?;
+        display.request = self.change_request.clone();
+        Some(Box::new(display))
     }
 
     fn validate(
@@ -158,6 +166,7 @@ impl OperatorHost for Trial {
             "command-peer",
             "observe-peer",
             "window-peer",
+            "semantic-peer",
             "frame-peer",
             "desktop-peer",
             "launch-peer",
@@ -181,6 +190,8 @@ impl OperatorHost for Trial {
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
             .env("NATIVE_APPLICATION", self.native.to_string())
+            .env("TRIAL_TOGGLE", window::toggle_name(self.window_access))
+            .env("TRIAL_EDIT", if self.edit { "1" } else { "" })
             .env("RESUMED", self.enrolled.to_string());
         let policy = LaunchPolicy {
             principal: 42,
@@ -188,7 +199,8 @@ impl OperatorHost for Trial {
             audience: 42,
             role: ProtectionDomainRole::NamespaceClient,
         };
-        let (registration, supervisor, worker, mut wire) = launch(launches, policy, domain, spec)?;
+        let (registration, supervisor, worker, mut wire, _) =
+            launch(launches, policy, domain, spec, false)?;
         if !relay {
             self.agent = Some((worker, read(&mut wire)?));
         }
@@ -200,6 +212,8 @@ impl OperatorHost for Trial {
                 registration.launch_generation(),
                 &self.stop_during,
                 self.native.then_some(launches),
+                window::toggle_name(self.window_access),
+                self.edit,
             )?);
         }
         self.events.try_send(Event::Launched(
@@ -280,7 +294,13 @@ impl OperatorHost for Trial {
             return;
         }
         if let Some(windows) = &mut self.windows
-            && let Err(error) = windows.turn(scene, seat, self.phase == Phase::Draining)
+            && let Err(error) = windows.turn(
+                scene,
+                seat,
+                self.phase == Phase::Draining,
+                self.display_change,
+                &self.change_request,
+            )
         {
             self.failed(seat, error);
         }
@@ -361,7 +381,11 @@ impl Trial {
                             if !windows.revoked {
                                 require(seat.stop_current(), "stop did not retire grant")?;
                             }
-                            windows.finish()?;
+                            require(
+                                self.change_request.get().is_none(),
+                                "display change incomplete",
+                            )?;
+                            windows.finish(self.display_change)?;
                         } else if !self
                             .reader
                             .as_ref()
@@ -446,6 +470,7 @@ impl Trial {
             } else {
                 Request::Enroll(policy(
                     self.desktop,
+                    self.window_access,
                     key,
                     permitted,
                     source.as_ref().map_or(0, |s| s.generation()),
@@ -614,10 +639,13 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             .mode(0o700)
             .create(format!("/tmp/{name}"))?;
     }
-    let _ = crate::install_session_output(crate::SessionOutput::new(
-        |line| eprintln!("{line}"),
-        |line| eprintln!("{line}"),
-    ));
+    // Session and its children share the log. Delimit each record in one write.
+    let record = |line: &str| {
+        std::io::stderr()
+            .write_all(format!("\n{line}\n").as_bytes())
+            .unwrap()
+    };
+    crate::install_session_output(crate::SessionOutput::new(record, record))?;
     let launching = std::path::Path::new("/build/launch-peer").is_file();
     let desktop = match (
         launching,
@@ -631,10 +659,48 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         _ => return Err("ambiguous desktop trial".into()),
     };
     let frames = desktop.is_some();
-    let driving = std::path::Path::new("/build/window-peer").is_file();
     let native = std::path::Path::new("/build/native-peer").is_file();
-    require(!native || driving, "native trial requires window driver")?;
     let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
+    let window_access = match (
+        std::path::Path::new("/build/window-peer").is_file(),
+        std::path::Path::new("/build/semantic-peer").is_file(),
+        std::env::var("SOPHIA_TRIAL_TOGGLE")
+            .unwrap_or_default()
+            .as_str(),
+    ) {
+        (false, false, "") if !native => None,
+        (true, false, "") => Some(WindowAccess::Input),
+        (false, true, "read") if native && stop_during.is_empty() => Some(WindowAccess::ReadToggle),
+        (false, true, "activate") if native && stop_during.is_empty() => {
+            Some(WindowAccess::ActivateToggle)
+        }
+        _ => return Err("invalid window trial".into()),
+    };
+    let driving = window_access.is_some();
+    let display_change = match std::env::var("SOPHIA_TRIAL_DISPLAY_LOSS")
+        .unwrap_or_default()
+        .as_str()
+    {
+        "" => None,
+        mode if window_access == Some(WindowAccess::Input)
+            && matches!(stop_during.as_str(), "key" | "drag") =>
+        {
+            Some(match mode {
+                "rebind" => DisplayChange::Rebind,
+                "suspend" => DisplayChange::Suspend,
+                _ => return Err("unknown display change".into()),
+            })
+        }
+        _ => return Err("display change needs a window stop check".into()),
+    };
+    let edit = match std::env::var("SOPHIA_TRIAL_EDIT")
+        .unwrap_or_default()
+        .as_str()
+    {
+        "" => false,
+        "1" if window_access == Some(WindowAccess::Input) && stop_during.is_empty() => true,
+        _ => return Err("edit needs an uninterrupted window input trial".into()),
+    };
     if frames {
         require(
             !driving
@@ -652,6 +718,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-mode=normal",
         match (driving || frames, stop_during.as_str()) {
             (true, _) if native => "--session-app=terminal=/usr/bin/true",
+            (true, "") if edit => "--session-app=terminal=/windows-edit",
             (false, "") => "--session-app=terminal=/probe/focus",
             (true, "") => "--session-app=terminal=/windows",
             (true, "key") => "--session-app=terminal=/windows-key",
@@ -711,12 +778,16 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         wake: None,
         phase: Phase::Waiting,
         windows: None,
+        window_access,
+        edit,
         desktop,
         ingress: None,
         reader: None,
         application: None,
         native,
         stop_during,
+        display_change,
+        change_request: Default::default(),
     };
     let worker = std::thread::Builder::new()
         .name("operator-trial".into())
@@ -812,6 +883,10 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
     }
     if let Event::Window(stream) = event {
         send_stream(target, b'I', stream)?;
+        return Ok(());
+    }
+    if let Event::Toggle(stream) = event {
+        send_stream(target, b'T', stream)?;
         return Ok(());
     }
     let Event::Granted(streams) = event else {

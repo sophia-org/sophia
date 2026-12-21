@@ -186,8 +186,14 @@ impl Agent {
             .arg("--nocapture")
             .env("TEST_AGENT", id.to_string())
             .env("TEST_PHASE", if resumed { "resume" } else { "initial" });
-        let (registration, supervisor, worker, mut wire) =
-            launch(&mut fixture.coordinator, fixture_policy(id), domain, spec).unwrap();
+        let (registration, supervisor, worker, mut wire, _) = launch(
+            &mut fixture.coordinator,
+            fixture_policy(id),
+            domain,
+            spec,
+            false,
+        )
+        .unwrap();
         let policy = policy(id, read(&mut wire), u64::from_le_bytes(read(&mut wire)));
         Self {
             registration,

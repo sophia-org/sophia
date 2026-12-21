@@ -4,9 +4,10 @@
 [t364](notes/plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 trial exercises the
 [t112 accessibility boundary](notes/plans/1sxw3fyj-native-desktop-protocol-gaps-after-the-three-component-baseline.md#t112)
-with one application-supplied toggle. It has no listener or desktop
-discovery. It runs on socket pairs with a test owner. The installed
-desktop issues no semantic grants.
+with one application-supplied toggle. It has no public listener or desktop
+discovery. Use the Session harness or the
+[disposable installation](sophia-operator-security.md#one-native-toggle).
+The personal desktop issues no semantic grants.
 
 ## Authority
 
@@ -36,6 +37,12 @@ A replacement requires new approval even for the same application.
 Only the owner can start a service. The Session harness exercises the
 signed grant with supplied scene and transport facts. It does not
 authenticate the external test programs as desktop participants.
+In the disposable installation, the supervised [native witness](native-surface-files.md)
+connects twice before negotiating either file. Session checks both
+connections against the same supervised launch and closes the private
+listener. The first carries surface traffic. The second serves only
+`offers-v1` after approval. The separately supervised recipient receives
+only the `semantics-v1` stream.
 
 Sophia never infers semantics from the raster. An adapter to a standard
 accessibility API must obtain its own grant and must not broaden disclosure.
@@ -135,7 +142,9 @@ cargo test --locked --offline -p sophia-session --lib --all-features \
   independent_semantic_peers -- --ignored
 ```
 
-The test runs all four language pairings with each permission. Each
-starts on a fresh test seat with lease 1. The owner must be able to
-withdraw while both peers retain their streams. The test requires both
-peers to observe EOF and exit successfully.
+The test runs all four language pairings with each permission and two
+ways of ending the grant. Each starts on a fresh test seat with lease 1.
+The owner either withdraws the grant or retires the reviewed window
+and registers the same application and surface under a new window name.
+Both peers retain their streams until they observe EOF. The test requires
+both to exit successfully and the owner to retire the indicator.

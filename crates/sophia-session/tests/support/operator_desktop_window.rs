@@ -6,15 +6,26 @@ use sophia_protocol::{AuthorityRoutedInputOrigin, ClientAuthenticationMethod};
 use sophia_runtime::AdmissionLease;
 use sophia_x_authority::XWindowIngress;
 
+pub(super) fn toggle_name(access: Option<WindowAccess>) -> &'static str {
+    match access {
+        Some(WindowAccess::ReadToggle) => "read",
+        Some(WindowAccess::ActivateToggle) => "activate",
+        Some(WindowAccess::Input) | None => "",
+    }
+}
+
 pub(super) struct Windows {
     driver: AdmissionLease,
     service: DriverService,
     ingress: Option<XWindowIngress>,
     bound: Option<(WindowInput, Target)>,
     grant: Option<Grant>,
+    toggle: Option<Toggle>,
+    right: &'static str,
     frame: Option<LivePresentedInputProjection>,
     first: Option<Target>,
     stop_after: Option<usize>,
+    edit: bool,
     pub(super) revoked: bool,
     pub(super) native: Option<native::Application>,
 }
@@ -26,6 +37,8 @@ impl Windows {
         launch_generation: u64,
         stop_during: &str,
         native_launch: Option<&mut LaunchCoordinator>,
+        right: &'static str,
+        edit: bool,
     ) -> TrialResult<Self> {
         let driver = registry
             .lock()
@@ -51,6 +64,9 @@ impl Windows {
             ingress: None,
             bound: None,
             grant: None,
+            toggle: None,
+            right,
+            edit,
             frame: None,
             first: None,
             stop_after: match stop_during {
@@ -60,7 +76,9 @@ impl Windows {
             },
             revoked: false,
             native: native_launch
-                .map(|launches| native::Application::new(registry, launches, stop_during))
+                .map(|launches| {
+                    native::Application::new(registry, launches, stop_during, right, edit)
+                })
                 .transpose()?,
         })
     }
@@ -87,6 +105,8 @@ impl Windows {
         scene: Option<DriverScene<'_>>,
         owner: &mut AuthenticatedSeat,
         draining: bool,
+        display_change: Option<DisplayChange>,
+        request: &ChangeRequest,
     ) -> TrialResult {
         require(self.driver.is_live(), "driver admission ended")?;
         if let Some(app) = self.native.as_mut() {
@@ -124,7 +144,14 @@ impl Windows {
                 focus == Some(target),
                 "window no longer focused or presented",
             )?;
-            if self.grant.is_some() {
+            if let Some(toggle) = self.toggle.as_mut() {
+                require(
+                    native_ready
+                        && owner.needs_notice()
+                        && toggle.turn(&self.service, Some(&scene))?,
+                    "toggle authority ended",
+                )?;
+            } else if self.grant.is_some() {
                 require(
                     owner.needs_notice() != self.revoked,
                     "unexpected grant state",
@@ -138,7 +165,28 @@ impl Windows {
                             .stop_after
                             .is_some_and(|n| self.service.journal().1.count() == n)
                     {
-                        require(owner.stop_current(), "stop did not retire grant")?;
+                        if let Some(change) = display_change {
+                            // Leave the submitted write pending until the next display check.
+                            request.set(Some(change));
+                            self.revoked = true;
+                            return Ok(());
+                        }
+                        use crate::live_session::{
+                            operator_trial_display::pause, preempt_operator,
+                        };
+                        let mut held = Default::default();
+                        let mut events = vec![pause(256, true)];
+                        preempt_operator(Some(owner), &mut held, &mut events);
+                        require(
+                            events.is_empty() && held.len() == 1 && !owner.needs_notice(),
+                            "Pause did not stop grant",
+                        )?;
+                        events.push(pause(256, false));
+                        preempt_operator(None, &mut held, &mut events);
+                        require(
+                            events.is_empty() && held.is_empty(),
+                            "Pause release escaped",
+                        )?;
                         self.revoked = true;
                     }
                     let outcome = self.service.commit_next(&scene);
@@ -157,6 +205,7 @@ impl Windows {
             self.first = focus;
         } else if let (Some(target), Some(first)) = (focus, self.first)
             && native_ready
+            && (self.right.is_empty() || scene.semantic_target(seat) == Some(target))
             && target.application == first.application
             && target.surface != first.surface
             && scene.committed.len() == 2
@@ -201,13 +250,26 @@ impl Windows {
 
     pub(super) fn open(&mut self, streams: OperatorStreams) -> TrialResult<Event> {
         require(
-            self.driver.is_live() && streams.commands.is_none() && streams.inspection.is_none(),
+            self.driver.is_live()
+                && streams.commands.is_none()
+                && streams.inspection.is_none()
+                && streams.desktop.is_none(),
             "invalid window grant",
         )?;
-        let (grant, stream) = streams
-            .input
-            .ok_or("missing input")?
-            .open(&mut self.service, self.driver.context())?;
+        let window = streams.input.ok_or("missing window permission")?;
+        if !self.right.is_empty() {
+            let producer = self
+                .native
+                .as_mut()
+                .and_then(|app| app.producer.take())
+                .ok_or("missing producer")?;
+            let target = self.bound.ok_or("missing target")?.1;
+            let (toggle, stream) =
+                window.open_toggle(&self.service, self.driver.context(), target, producer)?;
+            self.toggle = Some(toggle);
+            return Ok(Event::Toggle(stream));
+        }
+        let (grant, stream) = window.open(&mut self.service, self.driver.context())?;
         self.grant = Some(grant);
         Ok(Event::Window(stream))
     }
@@ -216,7 +278,7 @@ impl Windows {
         self.native.as_ref().is_some_and(|app| app.retired)
     }
 
-    pub(super) fn finish(&self) -> TrialResult {
+    pub(super) fn finish(&mut self, change: Option<DisplayChange>) -> TrialResult {
         let window = self.scope().ok_or("missing window")?.window;
         let (lost, mut entries) = self.service.journal();
         require(
@@ -224,7 +286,25 @@ impl Windows {
             "incomplete window delivery",
         )?;
         require(self.revoked == self.stop_after.is_some(), "missing stop")?;
-        let applied = self.stop_after.unwrap_or(5) as u64;
+        if let Some(mut toggle) = self.toggle.take() {
+            require(
+                self.grant.is_none()
+                    && entries.next().is_none()
+                    && !toggle.turn(&self.service, None)?,
+                "unexpected toggle delivery",
+            )?;
+            std::io::stderr().write_all(
+                format!(
+                    "\noperator_trial toggle=pass grant={} target={} right={}\n",
+                    toggle.lease(),
+                    window.name(),
+                    self.right
+                )
+                .as_bytes(),
+            )?;
+            return Ok(());
+        }
+        let applied = self.stop_after.unwrap_or(if self.edit { 11 } else { 5 }) as u64;
         for sequence in 1..=applied + u64::from(self.revoked) {
             let entry = entries.next().ok_or("missing delivery")?;
             require(
@@ -244,11 +324,15 @@ impl Windows {
             )?;
         }
         require(entries.next().is_none(), "extra delivery")?;
-        let revoked = match self.stop_after {
-            Some(1) => " revoked=key",
-            Some(_) => " revoked=drag",
-            None => "",
-        };
+        let revoked = self.stop_after.map_or_else(String::new, |n| {
+            let held = if n == 1 { "key" } else { "drag" };
+            let cause = match change {
+                Some(DisplayChange::Rebind) => "display=supplied-rebind",
+                Some(DisplayChange::Suspend) => "display=supplied-suspend",
+                None => "takeover=supplied-pause",
+            };
+            format!(" revoked={held} {cause}")
+        });
         eprintln!(
             "operator_trial window_input=pass applied={applied}{revoked} origin=synthetic grant={} target={}",
             self.grant.ok_or("missing grant")?.generation,

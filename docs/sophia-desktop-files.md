@@ -112,8 +112,11 @@ This ends both rights. Bytes already delivered cannot be recalled.
 The [C](../tools/probes/desktop_peer.c) and
 [Rust](../crates/sophia-session/examples/desktop_peer.rs) probes use the
 generic SDKs. The [Session harness](../crates/sophia-session/tests/support/desktop_control.rs)
-supplies the projections and uses the CPU renderer for the two test
-images. The [installed reader](sophia-operator-security.md#reading-a-disposable-desktop-frame)
+supplies the projections. Each input peer first runs alone with a signed
+input grant, fixed scene IDs and no frame connection. The harness also
+runs each input peer alongside each frame reader under a combined grant
+and uses the CPU renderer for the two test images.
+The [installed reader](sophia-operator-security.md#reading-a-disposable-desktop-frame)
 receives only frames. The [combined test](sophia-operator-security.md#acting-on-a-disposable-desktop)
 also drives the X11 application. Both use one isolated software output
 and require a fresh composition after approval. Neither probe is a

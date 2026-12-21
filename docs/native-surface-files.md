@@ -7,6 +7,16 @@ and no public listener serves it. A confined witness creates two solid
 windows, A and then B, and reports the synthetic input that B receives.
 The input comes from the [window driver](sophia-driver-files.md) and never
 from a device.
+The optional [editing check](sophia-operator-security.md#single-window-input)
+uses the same Input records. The application maps keys to its own
+characters and checks the resulting buffer, click and drag state at
+the end. No key produces a native text protocol event.
+
+In the [toggle check](sophia-operator-security.md#one-native-toggle)
+the Rust witness also publishes state for B over a separate
+[semantic stream](native-semantics-files.md). In this mode any Input
+record is a failure. The witness finishes the semantic exchange and
+observes its closure before acknowledging End on the surface stream.
 
 ## Connection and discovery
 

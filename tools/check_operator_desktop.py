@@ -31,6 +31,13 @@ FRAME_ACCESS = {"input": False, "frames": True}
 DESKTOP_WARNING = ("WARNING desktop input and frames | the peer can type and click in any ordinary"
                    " window with this account's authority and can read and save ordinary desktop"
                    " pixels | no command or clipboard grant")
+# A toggle grant names the same native window. It carries no input.
+TOGGLE_NOTICE = {
+    "read": "Window toggle, read only | the peer can read whether one toggle published by this window"
+            " is checked | no activation, input, capture or clipboard",
+    "activate": "WARNING window toggle, read and activate | the peer can read one toggle published by this"
+                " window and ask the application to flip it | no other input, capture or clipboard",
+}
 # The launch trial adds a second confined X group, so the agent namespace is the fifth.
 LAUNCH_APPLICATION = "launchproof"
 LAUNCH_NOTICE = (f"One confined launch | registered application {LAUNCH_APPLICATION}, started once with"
@@ -38,11 +45,13 @@ LAUNCH_NOTICE = (f"One confined launch | registered application {LAUNCH_APPLICAT
 
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
-           frames=False, desktop=False, launch=False):
+           frames=False, desktop=False, launch=False, toggle=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
         raise ValueError("window input takes no actions or relay")
+    if toggle and (toggle not in TOGGLE_NOTICE or not native):
+        raise ValueError("a toggle grant needs the native window and one known right")
     if frames and (window or commands or relay or disconnect):
         raise ValueError("frame access takes no actions, relay or window")
     if desktop and not frames:
@@ -89,7 +98,10 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             if launch:
                 expected["launch_application"] = LAUNCH_APPLICATION
             if window:
-                expected["window_input"] = "ask-every-time" if stage == "enroll" else target
+                expected["window_semantics" if toggle else "window_input"] = (
+                    "ask-every-time" if stage == "enroll" else target)
+            if toggle:
+                expected["toggle"] = toggle
             # Match JSON types as well as values. Python equates true and 1.
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
@@ -109,7 +121,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                           " | no input or command grant", flush=True)
                 elif window:
                     print(f"Policy {frame['catalog']} | no WM inspection | no actions")
-                    print("Window input | each target reviewed before access", flush=True)
+                    print(TOGGLE_NOTICE[toggle] + " | target reviewed before access" if toggle else
+                          "Window input | each target reviewed before access", flush=True)
                 else:
                     print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
                     print("Permitted actions", *commands, flush=True)
@@ -118,8 +131,9 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                 print(f"Window {w['target']} | application session {w['application_session']}"
                       f" | namespace {w['namespace']} | seat {w['seat']}")
                 print(f"Driver {w['driver']} | namespace {w['driver_namespace']}")
-                print("Verified for up to 10 seconds | keys, buttons and drag to this window only"
-                      " | no actions, capture or clipboard", flush=True)
+                print("Verified for up to 10 seconds |", TOGGLE_NOTICE[toggle] if toggle else
+                      "keys, buttons and drag to this window only | no actions, capture or clipboard",
+                      flush=True)
             elif stage == "admit" and launch:
                 print("Verified for up to 10 seconds |", LAUNCH_NOTICE, flush=True)
             elif stage == "admit" and desktop:
@@ -141,23 +155,63 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         return policy, receipts
 
 
-def window_passed(log, rounds, stop):
-    """One witness line and one host line per round, both for this exact mode."""
+def clean_rounds(log, rounds):
+    """Each checkpoint needs its own whole health and cleanup records."""
+    health = ("sophia_live_session_health schema=1 status=clean protocol_errors=0 pending_wm=0"
+              " pending_actions=0 pending_input=0 wm_degraded=false")
+    cleanup = ("sophia_live_session_cleanup schema=1 status=clean app_groups=0 frontend_workers=0"
+               " namespace=revoked xauthority=removed")
+    prefix = ("sophia_live_session_health ", "sophia_live_session_cleanup ", "operator_trial checkpoint=")
+    return [line for line in log.splitlines() if line.startswith(prefix)] == [
+        line for i in range(rounds)
+        for line in (health, cleanup, f"operator_trial checkpoint=committed round={i}")
+    ]
+
+
+def window_passed(log, rounds, stop, edit=False, display_loss=None):
+    """Require the application, peer and host records for this exact mode."""
     lines = log.splitlines()
     witness = "operator_window_driver status=pass" + (f" revoked={stop}" if stop else "")
-    applied = {None: 5, "key": 1, "drag": 3}[stop]
+    if edit:
+        witness = "operator_edit_witness status=pass target=B source=keys length=3 clicks=1 drags=1"
+    applied = {None: 11 if edit else 5, "key": 1, "drag": 3}[stop]
+    cause = f"display=supplied-{display_loss}" if display_loss else "takeover=supplied-pause"
     host = (f"operator_trial window_input=pass applied={applied}"
-            + (f" revoked={stop}" if stop else "")
+            + (f" revoked={stop} {cause}" if stop else "")
             + f" origin=synthetic grant=1 target={TRIAL_WINDOW['target']}")
-    return ([line for line in lines if line.startswith("operator_window_driver ")] == [witness] * rounds
+    return ([line for line in lines if line.startswith(("operator_window_driver ", "operator_edit_witness "))] == [witness] * rounds
+            and [line for line in lines if line.startswith("operator_trial window_peer=")]
+            == ["operator_trial window_peer=exited"] * rounds
             and [line for line in lines if line.startswith("operator_trial window_input=")] == [host] * rounds)
+
+
+def toggle_lines(right):
+    return [f"operator_toggle_witness status=pass target=B right={right}",
+            f"operator_trial toggle_peer=exited right={right}",
+            f"operator_trial toggle=pass grant=1 target={NATIVE_WINDOW['target']} right={right}"]
+
+
+def toggle_passed(log, rounds, right):
+    """Each toggle verdict once per round for this right, and no input, desktop or launch verdict."""
+    sessions = log.split("operator_trial checkpoint=committed")
+    prefixes = ("operator_toggle_witness ", "operator_trial toggle_peer=", "operator_trial toggle=")
+    return (len(sessions) == rounds + 1
+            and all([line for line in session.splitlines() if line.startswith(prefix)] == [exact]
+                    for session in sessions[:-1]
+                    for prefix, exact in zip(prefixes, toggle_lines(right)))
+            and not any(line.startswith(prefixes) for line in sessions[-1].splitlines())
+            and not any(line.startswith((
+                "operator_window_driver ", "operator_trial window_", "operator_desktop_witness ",
+                "operator_trial desktop_", "operator_trial frame_peer=", "operator_launch_witness ",
+                "operator_trial launch")) for line in log.splitlines()))
 
 
 def desktop_lines(stop=None):
     """The peer, host and witness verdicts. A stop lands while the fifth event, a motion, is pending."""
     cut = " interrupted=drag" if stop else ""
     return ["operator_trial desktop_peer=exited",
-            f"operator_trial desktop_input=pass applied={4 if stop else 6} origin=synthetic grant=1{cut}",
+            f"operator_trial desktop_input=pass applied={4 if stop else 6} origin=synthetic grant=1{cut}"
+            + (" takeover=supplied-motion" if stop else ""),
             f"operator_desktop_witness status=pass target=B{cut}"]
 
 
@@ -210,7 +264,9 @@ def build_session():
 
 
 def run(probe, args):
-    window = bool(args.window_peer)
+    # The toggle trial reuses the native window trial. Only the right and the peer differ.
+    toggle = args.toggle if args.semantic_peer else None
+    window = bool(args.window_peer or toggle)
     native = bool(args.native_peer)
     desktop = bool(args.desktop_peer)
     frames = bool(args.frame_peer) or desktop
@@ -303,7 +359,7 @@ session {{ application-catalog "probe"; }}
         "--ro-bind", args.wm, "/build/wm",
         # The X witness reads the expected stop from its own name.
         "--ro-bind", workload, "/build/native-peer" if native else
-        (f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
+        ("/windows-edit" if args.edit else f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
         "--ro-bind", build / "sophia", "/build/sophia",
         "--ro-bind", build / "sophia-factotum", "/build/sophia-factotum",
         "--ro-bind", build / "sophia-factotum-pam", "/build/pam",
@@ -314,6 +370,9 @@ session {{ application-catalog "probe"; }}
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
         "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
+        "--setenv", "SOPHIA_TRIAL_DISPLAY_LOSS", args.display_loss or "",
+        "--setenv", "SOPHIA_TRIAL_TOGGLE", toggle or "",
+        "--setenv", "SOPHIA_TRIAL_EDIT", "1" if args.edit else "",
         "/bin/bash", "-ec", """
 umask 077
 export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
@@ -330,7 +389,8 @@ exec /build/trial launch
         cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
     for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
                          (args.window_peer, "window-peer"), (args.frame_peer, "frame-peer"),
-                         (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer")):
+                         (args.desktop_peer, "desktop-peer"), (args.launch_peer, "launch-peer"),
+                         (args.semantic_peer, "semantic-peer")):
         if peer:
             # Only the agent passes the authorized streams to the SDK peer.
             pos = cmd.index("--chdir")
@@ -349,10 +409,10 @@ exec /build/trial launch
             try:
                 first = review(owner, args.action, relay=bool(args.ssh_relay),
                                disconnect=args.disconnect, window=window, native=native, frames=frames,
-                               desktop=desktop, launch=launch)
+                               desktop=desktop, launch=launch, toggle=toggle)
                 if args.restart:
                     review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native,
-                           frames=frames, desktop=desktop, launch=launch)
+                           frames=frames, desktop=desktop, launch=launch, toggle=toggle)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -365,11 +425,8 @@ exec /build/trial launch
     rounds = 2 if args.restart else 1
     expected = (list("ABC") if launch else ["AB"[i % 2] for i in range(2 + len(args.action))]) * rounds
     required = [
-        "operator_trial checkpoint=committed",
         "operator_trial stop=pass",
         "status=bounded_complete display=:95 ",
-        "status=clean protocol_errors=0 pending_wm=0 pending_actions=0 pending_input=0 wm_degraded=false",
-        "status=clean app_groups=0 frontend_workers=0 namespace=revoked xauthority=removed",
     ]
     if args.ssh_relay:
         required.append("operator_trial ssh_relay=pass")
@@ -377,16 +434,20 @@ exec /build/trial launch
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
         required.append("operator_trial sdk_inspection=pass")
-    if window:
-        required.append("operator_trial window_peer=exited")
     if native:
         required.append("operator_trial native_peer=exited")
     if frames and not desktop:
         required.append("operator_trial frame_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
     if (process.returncode or focus != expected or lost != int(args.disconnect)
+            or not clean_rounds(log, rounds)
             or "operator_window_driver status=fail" in log
-            or (window and not window_passed(log, rounds, args.stop_during))
+            or "operator_toggle_witness status=fail" in log
+            or (toggle and not toggle_passed(log, rounds, toggle))
+            or ("operator_edit_witness " in log and not args.edit)
+            or (args.window_peer and (not window_passed(log, rounds, args.stop_during, args.edit, args.display_loss)
+                or any(not window_passed(session, 1, args.stop_during, args.edit, args.display_loss)
+                       for session in log.split("operator_trial checkpoint=committed")[:-1])))
             or (desktop and not desktop_passed(log, rounds, args.stop_during))
             or (frames and not frames_drained(log, rounds, desktop, args.stop_during))
             or (launch and not frames_drained(log, rounds, False, launch=True))
@@ -395,19 +456,27 @@ exec /build/trial launch
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
         if line.startswith(("operator_trial ", "operator_desktop_witness ", "operator_launch_witness ",
+                            "operator_toggle_witness ", "operator_edit_witness ",
                             "sophia_live_session_health ", "sophia_live_session_cleanup ")):
             print(line)
     print("Native" if native else "X11", "focus sequence verified", " ".join(focus))
-    if launch:
+    if toggle:
+        print("Toggle verified |", TOGGLE_NOTICE[toggle])
+    elif launch:
         print("Launch verified |", LAUNCH_NOTICE)
     elif desktop and args.stop_during:
         print("Desktop stop verified | four synthetic events applied, stopped with a motion pending"
               " | window B received only the cleanup release after the press")
+    elif args.display_loss:
+        print(f"Window stop verified | supplied indicator display {args.display_loss}"
+              f" during {args.stop_during} | only the cleanup release reached B after the press")
     elif args.stop_during == "key":
         print("Window stop verified | key down, then only its cleanup release, reached window B")
     elif args.stop_during == "drag":
         print("Window stop verified | key, button down, then only its cleanup release at the"
               " press, reached window B")
+    elif args.edit:
+        print("Window edit verified | application mapped three keys, toggled once and moved a marker")
     elif window:
         print("Window input verified | key, button and drag reached window B only")
     elif desktop:
@@ -439,6 +508,8 @@ if __name__ == "__main__":
     parser.add_argument("--layout", required=True)
     parser.add_argument("--restart", action="store_true",
                         help="start a second Session and reapprove the restored policy")
+    parser.add_argument("--edit", action="store_true",
+                        help="with --window-peer, verify application editing, click and drag effects")
     parser.add_argument("--disconnect", action="store_true",
                         help="cut SSH after the first workload with copies of both streams held open")
     peers.add_argument("--window-peer", type=executable,
@@ -449,16 +520,35 @@ if __name__ == "__main__":
                        help="SDK peer with desktop input and ordinary frames, no command or clipboard grant")
     peers.add_argument("--launch-peer", type=executable,
                        help="SDK peer that starts one registered confined application once, no other grant")
+    peers.add_argument("--semantic-peer", type=executable,
+                       help="SDK peer that reads, or with --toggle activate flips, one toggle of the"
+                       " reviewed native window. No input grant")
+    parser.add_argument("--toggle", choices=tuple(TOGGLE_NOTICE),
+                        help="the single right granted to --semantic-peer")
     parser.add_argument("--native-peer", type=executable,
-                        help="trusted native application witness for --window-peer")
+                        help="trusted native application witness for --window-peer or --semantic-peer")
     parser.add_argument("--stop-during", choices=("key", "drag"),
                         help="with --window-peer, stop the grant while a key or button is held."
                         " With --desktop-peer, drag only")
+    parser.add_argument("--display-loss", choices=("rebind", "suspend"),
+                        help="simulate rebind or suspend and resume on the indicator display only"
+                        " during a window stop check")
     parser.add_argument("action", nargs="*", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
+    if options.display_loss and not (options.window_peer and options.stop_during):
+        parser.error("--display-loss needs --window-peer and --stop-during")
+    if options.edit and (not options.window_peer or options.stop_during):
+        parser.error("--edit requires --window-peer without --stop-during")
     if options.disconnect and not options.ssh_relay:
         parser.error("--disconnect requires --ssh-relay")
-    if options.window_peer:
+    if bool(options.semantic_peer) != bool(options.toggle):
+        parser.error("--semantic-peer and --toggle come together")
+    if options.semantic_peer:
+        if (not options.native_peer or options.action or options.ssh_relay or options.workload
+                or options.stop_during):
+            parser.error("--semantic-peer requires --native-peer and takes no actions, --ssh-relay,"
+                         " --workload or --stop-during")
+    elif options.window_peer:
         if options.action or options.ssh_relay or options.workload:
             parser.error("--window-peer takes no actions, --ssh-relay or --workload")
     elif options.native_peer or (options.stop_during

@@ -30,11 +30,17 @@ through the signed trial. The [installed X11 check](#installed-window-input-on-c
 uses the WM's focus and a real headless CPU composition. The
 [installed native check](#installed-native-input-on-crunch-2026-12-21)
 now exercises the same grant with an independent native 9P witness.
+Both kinds of application now [verify edits and interruption](#application-editing-and-local-preemption-on-crunch-2026-12-21).
+Separate [lock checks](#held-input-across-unlock-on-crunch-2026-12-21)
+exercise delayed delivery and fresh approval.
+The [indicator display checks](#indicator-display-changes-on-crunch-2026-12-21)
+now run through output replacement and suspend with simulated device facts.
 The general application frontend and physical acceptance remain open.
 
 The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
 uses separate signed read or activation approval for one opt-in toggle.
-Only the Session harness exercises these permissions. The
+The [installed native witness](#installed-native-toggle-on-crunch-2026-12-21)
+now supplies the toggle in the same process that owns the focused window. The
 [desktop stream check](#desktop-streams-on-crunch-2026-12-21) now covers
 separate rights, two output projections, a stalled reader and stop
 during a drag. The [installed reader](#installed-frame-reads-on-crunch-2026-12-21)
@@ -92,6 +98,228 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Indicator display changes on crunch, 2026-12-21
+
+The [installed window check](../../sophia-operator-security.md#single-window-input)
+now uses a [mirrored display](../../../crates/sophia-session/tests/support/operator_trial_display.rs)
+for review and activity. Each of two simulated outputs has two heads.
+The runtime must retire the matching notice on all four. A delayed
+last mirror withheld both the initial review and the activity receipt.
+
+With window input pending, the trial owner requested exactly one
+change at the next notice check. The operator received no new channel.
+The [fixture](../../../crates/sophia-backend-live/tests/support/session_policy_presentation_fixture.rs)
+replaced logical output 2 with 3 through the runtime's topology rebind,
+or suspended the runtime after simulated device revocation and resumed
+on replacement owners with unchanged output IDs. Both paths required
+withdrawal before presenting the new frames. The fixture completed
+all four head submissions and checked that no receipt returned. The
+Session owner then had to end access without a Pause event. Its driver
+journal required GrantEnded on the pending key release or drag motion.
+The application had to see the cleanup release at the original target.
+
+A separate [command test](../../../crates/sophia-session/tests/support/operator_presentation.rs)
+claimed a command for dispatch before the change. Without another seat
+poll, the commit refused to run the effect. Further discovery failed.
+Fresh authentication, review and a new active indicator restored access.
+Dropping the old indicator left discovery working on the new stream.
+
+The application desktop retained its one CPU output. Only the indicator
+display went through the changes. The production runtime handled the
+transition using supplied hardware facts, prepared outputs and flip
+completions. The trial did not run the Session DRM monitor, release a
+seat, put the system to sleep or establish visibility on physical heads.
+
+The final installed runs are under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`display-records-matrix.log` covers 28 display changes. Each of the
+two SDK drivers ran against X11 and both native applications for each
+held control and change, plus two combinations repeated across restart.
+`display-records-other.log` covers 26 rounds including eight local or
+SSH focus and inspection rounds, six window checks, four toggles, two
+launches, four desktop input checks and two frame readers.
+All 54 had complete health, cleanup and numbered checkpoint records.
+All 34 window rounds also had an exact peer exit line. The disposable
+Session and agent now delimit records on the shared diagnostic stream
+and the checker requires the window peer exit in its own round.
+See `display-records-install-programs.sha256` for program identities and
+`display-records-final.sha256` for changed code. The final focused tests,
+including both sets of independent peers, 22 launcher tests, strict
+Session Clippy, formatting and layout, passed in `display-records-checks.log`.
+
+For the earlier run that led to the stricter checks, see
+`display-cycle-matrix.log` for both drivers on X11 and each native
+application, both interruptions and both display changes. The launcher
+accepted all 28 rounds including four restart checks. Its summary omitted
+the cleanup line for the Rust X11 drag on rebind. Exclude that round.
+Both repeats in `display-cycle-recheck.log` had complete receipts.
+`display-cycle-extra.log` adds 18 regression rounds for window, toggle,
+launch, desktop and frame access. `display-cycle-admin.log` covers eight
+local and SSH focus and inspection rounds with both SDKs, including loss
+of each relay transport with streams retained, and four display changes.
+The application confirmed each focus change.
+
+`display-cycle-original-programs.sha256` identifies the first installation.
+`display-cycle-cause-programs.sha256` identifies the launcher with the
+cause added to the printed summary. `display-cycle-regression.log`
+covers the backend, Session, independent peers, formatting, layout and
+strict Clippy. The original launcher counted a cleanup substring anywhere
+in the captured log. The stricter checker requires complete health and
+cleanup lines in order for each numbered checkpoint. See
+`display-cycle-strict.log` for 22 checker tests and six installed rounds.
+
+The device-hidden workspace gate in `display-cycle-workspace.log` passed
+on tree `0f6421e62fed9fe1f47191de33b9a8b6c77b577d` before the stricter
+checker, trial logging and following peer test changes. The gate reverified six
+scanout archives. It did not exercise new device pixels.
+
+In the [desktop harness](../../../crates/sophia-session/tests/support/desktop_control.rs),
+both independent input peers completed eight transitions each with no
+frame connection. They used fixed test view IDs. All four input and
+frame reader pairs also passed. This does not provide scene discovery
+to an installed input-only client. The [toggle checks](../../native-semantics-files.md#independent-peers)
+exercised all four language pairs with both permissions under both
+owner stop and window replacement. Both retained streams ended even
+when the replacement kept the same application, surface and scene.
+See `display-cycle-final-peers.log`.
+
+## Held input across unlock on crunch, 2026-12-21
+
+The [window checks](../../../crates/sophia-session/tests/support/window_driver.rs)
+used the independent C and Rust SDK drivers against both a mailbox and
+the X11 socket. With a key held and its release submitted, or a button
+held and motion submitted, the test locked Session and supplied an
+accepted unlock verdict before the next driver commit. Only the seat
+observed the lock. The old indicator was refused. The pending record
+ended with GrantEnded and the original target saw only its cleanup
+release. The driver had no remaining deadline or work. Fresh proof
+and approval for the same driver opened a new generation. Dropping
+the old indicator and revoking the old grant left the new stream live
+with no further input or journal entry.
+
+The [desktop check](../../../crates/sophia-session/tests/support/desktop_control.rs)
+also held a key or a drag across the lock with a stalled frame reader.
+The next commit failed and the mailbox returned one cleanup release
+to the original target. The old streams could no longer pump. In
+the [retirement check](../../../crates/sophia-9p-authority/tests/support/driver.rs)
+the old window disappeared with a key held and a release pending.
+The journal reported TargetRetired. Neither the repeat nor the release
+reached a new window registered for the same target.
+
+These are software checks. Neither a real unlock authenticator nor
+physical cover was exercised. The installed headless trial has no
+native seat controller for hotplug or suspend. Its host explicitly
+refuses host-admin control and inspection, so it cannot use the admin
+WM restart command as a revocation trigger. Keep those limits.
+
+See `~/.local/state/t331/t364-console-r1Gyq1qc/` for
+`session-lock-regression.log`, `session-lock-peers.log` and
+`session-lock-final.sha256`. The first reconnect experiment discarded
+the fresh indicator immediately. Opening that grant correctly failed
+with PermissionDenied in `session-lock-2.log`. Retaining the indicator
+for the lifetime of the new grant gave the positive control.
+
+## Application editing and local preemption on crunch, 2026-12-21
+
+Both SDK window peers ran `--edit --restart` against X11 and two native
+witnesses, one in C and one in Rust. All twelve rounds required fresh
+approval. Each peer submitted eleven transitions over 9P and required
+eleven Applied results. The application separately checked the buffer
+after three pairs of key transitions, the toggle after a click and
+the marker displacement after a drag outside window B. It also checked
+focus, event counts and released controls. The receipts identify the
+grant, target, synthetic origin and outcome without recording the text.
+X11 used XLookupString. The native witnesses mapped a fixed US key set.
+This covers application editing through keys only. It says nothing
+about IME, native text commits or the pixels of an editor.
+
+Changing the native witness's second character mapping failed the buffer
+check. That early exit also lost custody and timed out waiting for
+quiescence before clean teardown. Changing the expected X11 displacement
+by one pixel failed the final state check even though Session reported
+eleven deliveries and exited successfully.
+
+The installed test supplied a local Pause press to the production
+preemption handler with either key release or drag motion pending.
+Each of the six driver and application pairs exercised both cases.
+One drag case also ran again after restart. The handler consumed Pause
+and its release. Pending work ended with the grant. Only the cleanup
+release reached the application. Four desktop rounds supplied local
+motion with a remote drag pending and an old frame read stalled. The
+handler kept the local event for ordinary routing and closed both
+remote streams. These facts came from the test host at the input poll
+boundary. The operator cannot supply them. They establish neither
+hardware takeover nor downstream delivery of the local pointer event.
+
+All 55 installed rounds stopped, recorded clean health and cleanup,
+and committed their checkpoints. The other 26 covered six ordinary
+window drives, eight native toggles, four launches, four desktop drives
+and four frame readers. No personal desktop was involved.
+
+See `~/.local/state/t331/t364-console-r1Gyq1qc/` for the evidence.
+`operator-edit-all.log` and `operator-edit-stop.log` cover 46 and nine
+rounds. See `operator-edit-controls.log` and the two `operator-edit-wrong-*.log`
+files for the controls. `operator-edit-install-programs.sha256` and
+`operator-edit-final.sha256` identify the installation and changed code.
+`operator-edit-check1.log` covers both authority crates, targeted Session
+checks, the independent semantic and desktop peers, strict Clippy and
+layout. `operator-edit-compat.log` covers native text exclusion and the
+original window peers. The 20 console tests passed.
+
+The peer option changes only the SDK examples and their parity notes.
+See `edit-c-sdk.diff` against C `6256bbaf`, `edit-rs-sdk.diff` against
+Rust `09dea086` and `edit-sdk.log` for builds, C checks, Rust driver
+tests, example Clippy and formatting. No SDK pin or wire change.
+
+## Installed native toggle on crunch, 2026-12-21
+
+The [installed test](../../sophia-operator-security.md#one-native-toggle)
+ran with the network and devices hidden. Under
+`~/.local/state/t331/t364-console-r1Gyq1qc/` see
+`installed-toggle-install-programs.sha256` and `installed-toggle-all.log`.
+Both the C and Rust recipients ran with the Rust native producer,
+before and after Session replacement, once per permission. All eight
+rounds required signed approval bound to window B. Session checked the
+same supervised PID and UID on both application connections. The
+recipient occupied a different confined namespace.
+
+Read-only recipients saw the action bit withheld and their activation
+requests refused. With activation enabled, an ordinary publication
+superseded the first request. Session refused a stale completion
+and completed the second request. The recipient checked the new state.
+Both streams ended while held. The native client rejected any input.
+Two C control builds respectively expected the wrong final state and
+an action bit on the read-only stream. Both failed at `snapshot_state`
+after approval (`installed-toggle-controls.log`). The toggle is a
+fixture. This proves the application report, with no claim about a
+visible widget, an accessibility tree or user data.
+
+The first attempt stopped on overlapping windows. In
+`installed-toggle-intake.log`, A's configure response entered Engine at
+x=321 before the WM committed x=1 when admitting B. The CPU projection
+kept A at its earlier position. Skipping unchanged-size fills or
+switching to a tiled layout did not resolve it. The native witness now
+repaints the losing window on focus transfer. Session waits for an
+unobscured target in the completed composition before requesting review.
+The original overlap refusal remains. A client that paints only during
+the held layout and stays silent can still show stale placement. A
+general repair needs a regression with a moved sibling and a pending
+admission. The fixture repaint only covers this test client.
+
+The first corrected frame exercised activation, but two processes
+interleaved a verdict with a WM diagnostic (`installed-toggle-focus.log`).
+The test now emits the verdict in one write. It rejects results shifted
+between restart rounds. The 19 console tests, authority and Session
+tests, independent peer pairings, strict Clippy and layout checks passed.
+See `installed-toggle-check1.log` and `installed-toggle-final.sha256`.
+All 30 installed rounds reported confirmed stop, clean health and
+cleanup, and a committed checkpoint. The other 22 repeated the
+launch, input, interruption and frame checks below.
+
+The full device-hidden `cargo-slot sophia cargo xtask check` passed
+with the code from tree `48f668343950195beb93403f4c0aae0e781f5029`.
+See `installed-toggle-workspace.log` and `installed-toggle-workspace.sha256`.
+All six scanout archives verified. The two GPU pixel checks lacked a device.
 
 ## Confined application launch on crunch, 2026-12-21
 

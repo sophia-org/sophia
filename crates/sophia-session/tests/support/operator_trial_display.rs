@@ -1,12 +1,44 @@
 //! Simulated coverage for the isolated trial and admission tests.
 use crate::operator::OperatorDisplay;
-use sophia_backend_live::session_content_fixture::SessionContentFixture;
+use sophia_backend_live::{
+    LiveProductionCpuScene, LiveProductionVisualRuntime,
+    session_policy_presentation_fixture::SessionPolicyPresentationFixture,
+};
 use sophia_engine::HeadlessOutput;
-use sophia_protocol::{OutputId, Size};
+use sophia_protocol::{DeviceId, InputEventKind, InputEventPacket, OutputId, SeatId, Size};
 use std::io;
 
+// Supplied local batch for the test owner only. Never derived from a driver record.
+pub(super) fn pause(device: u64, pressed: bool) -> InputEventPacket {
+    InputEventPacket {
+        serial: 1,
+        seat: SeatId::from_raw(1),
+        device: DeviceId::from_raw(device),
+        time_msec: 1,
+        kind: InputEventKind::Key {
+            keycode: 119,
+            pressed,
+        },
+        global_position: None,
+        target_surface: None,
+        local_position: None,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DisplayChange {
+    Rebind,
+    Suspend,
+}
+
+pub(super) type ChangeRequest = std::rc::Rc<std::cell::Cell<Option<DisplayChange>>>;
+
 pub(in crate::live_session) struct TrialDisplay {
-    pub(super) screen: SessionContentFixture,
+    runtime: LiveProductionVisualRuntime,
+    scene: LiveProductionCpuScene,
+    screen: SessionPolicyPresentationFixture,
+    outputs: [HeadlessOutput; 2],
+    pub(super) request: ChangeRequest,
     pub(super) delay: Option<OutputId>,
 }
 
@@ -16,15 +48,19 @@ impl OperatorDisplay for TrialDisplay {
         notice: Option<sophia_backend_live::LiveSessionNotice>,
     ) -> io::Result<()> {
         let showing = notice.is_some();
-        self.screen.queue_notice(notice);
+        self.screen
+            .notice(&mut self.runtime, &self.scene, notice)
+            .map_err(|e| io::Error::other(e.to_string()))?;
         if showing {
-            for out in Self::outputs() {
+            for out in self.outputs {
                 self.screen.simulate_submit(out.id);
-                if self.screen.presented_notice().is_some() {
+                self.screen
+                    .simulate_head_completion(&mut self.runtime, out.id, 0);
+                if self.screen.presented_notice(&mut self.runtime).is_some() {
                     return Err(io::Error::other("notice presented before completion"));
                 }
                 if Some(out.id) != self.delay {
-                    self.screen.simulate_completion(out.id);
+                    self.complete_mirror(out.id);
                 }
             }
         }
@@ -32,11 +68,33 @@ impl OperatorDisplay for TrialDisplay {
     }
 
     fn presented(&mut self) -> Option<sophia_backend_live::PresentedSessionNotice<'_>> {
-        self.screen.presented_notice()
+        if let Some(change) = self.request.get() {
+            let mut outputs = self.outputs;
+            if matches!(change, DisplayChange::Rebind) {
+                outputs[1].id = OutputId::from_raw(3);
+            }
+            if let Err(error) = self.screen.replace_notice_outputs(
+                &mut self.runtime,
+                &mut self.scene,
+                &outputs,
+                matches!(change, DisplayChange::Suspend),
+            ) {
+                eprintln!("operator_trial display_change=failed reason={error}");
+                return None;
+            }
+            self.outputs = outputs;
+            self.request.set(None);
+        }
+        self.screen.presented_notice(&mut self.runtime)
     }
 }
 
 impl TrialDisplay {
+    pub(super) fn complete_mirror(&mut self, output: OutputId) {
+        self.screen
+            .simulate_head_completion(&mut self.runtime, output, 1);
+    }
+
     pub(super) fn outputs() -> [HeadlessOutput; 2] {
         [1, 2].map(|id| HeadlessOutput {
             id: OutputId::from_raw(id),
@@ -49,15 +107,14 @@ impl TrialDisplay {
     }
 
     pub(super) fn try_new() -> Result<Self, Box<dyn std::error::Error>> {
+        let outputs = Self::outputs();
         Ok(Self {
-            screen: SessionContentFixture::new(&Self::outputs())?,
+            runtime: LiveProductionVisualRuntime::new(&outputs, None)?,
+            scene: LiveProductionCpuScene::new(outputs[0].size),
+            screen: SessionPolicyPresentationFixture::new(&outputs),
+            outputs,
+            request: Default::default(),
             delay: None,
         })
-    }
-}
-
-impl Drop for TrialDisplay {
-    fn drop(&mut self) {
-        self.screen.teardown();
     }
 }

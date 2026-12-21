@@ -546,9 +546,24 @@ fn a_window_grant_needs_its_window_and_fence_and_never_widens() {
     let f = s.0.export_mut();
     assert_eq!(f.accept(g.connection, sibling, 1, key), Err(Errno::ESTALE));
     assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+    assert!(matches!(event(&mut s).kind, Key { pressed: true, .. }));
+    let held = s.held_key().unwrap();
+    let mut release = KEY;
+    release[3] = 0;
+    write(&mut s, g, &release).unwrap();
     s.retire(w);
     let replacement = s.register(target()).unwrap();
     assert!(!sees(&s, replacement));
+    assert!(s.held_key().is_none() && !s.repeat(held, &Scene::default()));
+    assert!(s.commit_next(&Scene::default()).is_none());
+    assert!(s.next_event(replacement).is_none());
+    assert_eq!(
+        s.journal().1.last().unwrap().decision,
+        Decision::Finished {
+            sequence: 2,
+            outcome: Outcome::TargetRetired,
+        }
+    );
     let f = s.0.export_mut();
     assert!(f.peers[&g.connection].slot.is_none());
     assert_eq!(

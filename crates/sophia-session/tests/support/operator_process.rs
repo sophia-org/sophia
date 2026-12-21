@@ -70,7 +70,14 @@ pub(super) fn launch(
     policy: LaunchPolicy,
     domain: ProtectionDomainSpec,
     spec: ProcessLaunchSpec,
-) -> io::Result<(Registration, ProcessSupervisor, WorkerAuthority, UnixStream)> {
+    offers: bool,
+) -> io::Result<(
+    Registration,
+    ProcessSupervisor,
+    WorkerAuthority,
+    UnixStream,
+    Option<UnixStream>,
+)> {
     let directory = std::env::temp_dir().join(format!(
         "operator-{}-{}",
         std::process::id(),
@@ -90,7 +97,7 @@ pub(super) fn launch(
             spec.stdin_null().protection_domain(domain),
         )?;
         let deadline = Instant::now() + WAIT;
-        let accepted = (|| loop {
+        let mut accept = || loop {
             match listener.accept() {
                 Ok((stream, _)) => {
                     let peer = rustix::net::sockopt::socket_peercred(&stream)?;
@@ -111,11 +118,14 @@ pub(super) fn launch(
                 }
                 Err(e) => return Err(e),
             }
-        })();
+        };
+        // Both connections must belong to this launch, under the same deadline.
+        let accepted = accept().and_then(|first| Ok((first, offers.then(accept).transpose()?)));
         if accepted.is_err() {
             let _ = launches.revoke(registration, Instant::now());
         }
-        Ok((registration, supervisor, worker, accepted?))
+        let (stream, producer) = accepted?;
+        Ok((registration, supervisor, worker, stream, producer))
     })();
     let _ = std::fs::remove_file(socket);
     let _ = std::fs::remove_dir(directory);

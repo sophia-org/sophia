@@ -45,12 +45,14 @@ fn independent_window_driver_x_socket() {
     }
 }
 
-const CASES: [Case; 6] = [
+const CASES: [Case; 8] = [
     Case::Success,
     Case::Grab,
     Case::Covered,
     Case::WithdrawKey,
     Case::LockDrag,
+    Case::SessionLockKey,
+    Case::SessionLockDrag,
     Case::DisplayLost,
 ];
 
@@ -183,6 +185,8 @@ enum Case {
     Covered,
     WithdrawKey,
     LockDrag,
+    SessionLockKey,
+    SessionLockDrag,
     DisplayLost,
 }
 
@@ -199,6 +203,23 @@ struct Approval {
 }
 
 impl Approval {
+    fn lock_round_trip(&mut self, indicator: &op::Indicator) {
+        use crate::session_lock::SessionUnlockVerdict;
+        self.lock.lock().unwrap();
+        self.seat.observe(&self.lock, self.catalog.generation);
+        assert!(!self.seat.needs_notice());
+        let attempt = self.lock.begin_attempt().unwrap();
+        self.lock.settle(attempt, SessionUnlockVerdict::Accepted);
+        assert!(self.lock.observe_unlocked(true));
+        self.seat.observe(&self.lock, self.catalog.generation);
+        assert!(!self.seat.needs_notice());
+        assert!(
+            self.seat
+                .presented(indicator, None, &self.lock, &self.catalog)
+                .is_err()
+        );
+    }
+
     fn new() -> Self {
         Self::with_access(op::WindowAccess::Input)
     }
@@ -477,7 +498,7 @@ fn exercise(
     let mut owner = Approval::new();
     let mut request = scope(w);
     request.namespace = desktop.target.application.namespace.id;
-    let (_indicator, permission) = owner.approve(request);
+    let (indicator, permission) = owner.approve(request);
     let (g, c) = permission.open(s, admission(3, 6)).unwrap();
     let mut peer = Command::new(std::env::var_os("SOPHIA_WINDOW_DRIVER_PEER").unwrap())
         .env_clear()
@@ -494,6 +515,11 @@ fn exercise(
             count += 1;
             match (case, count) {
                 (Case::WithdrawKey, 2) => owner.seat.stop(owner.signer.principal()),
+                (Case::SessionLockKey, 2) | (Case::SessionLockDrag, 4) => {
+                    // Only Session sees the lock. The driver must honor the ended fence
+                    // even when the next commit runs after unlock.
+                    owner.lock_round_trip(&indicator);
+                }
                 (Case::DisplayLost, 4) => owner.display.clear(),
                 (Case::LockDrag, 4) => {
                     s.lock();
@@ -542,8 +568,8 @@ fn exercise(
         Case::Success => (5, None),
         Case::Grab => (0, Some(Outcome::NotTargetable)),
         Case::Covered => (2, Some(Outcome::NotTargetable)),
-        Case::WithdrawKey => (1, Some(Outcome::GrantEnded)),
-        Case::DisplayLost => (3, Some(Outcome::GrantEnded)),
+        Case::WithdrawKey | Case::SessionLockKey => (1, Some(Outcome::GrantEnded)),
+        Case::DisplayLost | Case::SessionLockDrag => (3, Some(Outcome::GrantEnded)),
         Case::LockDrag => (3, Some(Outcome::EpochChanged)),
     };
     let expected = applied + usize::from(failure.is_some());
@@ -567,6 +593,18 @@ fn exercise(
                 }
             }
         );
+    }
+    if matches!(case, Case::SessionLockKey | Case::SessionLockDrag) {
+        assert!(s.deadline().is_none() && !s.pending());
+        let (_fresh_indicator, fresh) = owner.approve(request);
+        let (next, _stream) = fresh.open(s, admission(3, 6)).unwrap();
+        assert_ne!(next.generation, g.generation);
+        drop(indicator);
+        s.revoke(g);
+        s.turn().unwrap();
+        assert!(s.commit_next(&desktop.scene()).is_none());
+        assert!(s.deadline().is_some() && !s.pending());
+        assert_eq!(s.journal().1.count(), expected);
     }
     applied
 }
@@ -625,7 +663,11 @@ fn verify_mailbox(
         applied
             + usize::from(matches!(
                 case,
-                Case::WithdrawKey | Case::LockDrag | Case::DisplayLost
+                Case::WithdrawKey
+                    | Case::LockDrag
+                    | Case::DisplayLost
+                    | Case::SessionLockKey
+                    | Case::SessionLockDrag
             ))
     );
     assert!(text == if applied > 0 { "a" } else { "" });
@@ -729,13 +771,20 @@ fn independent_semantic_peers() {
     let rust = std::env::var_os("SOPHIA_SEMANTIC_RUST").expect("Rust peer");
     for recipient in [&c, &rust] {
         for producer in [&c, &rust] {
-            check_pair(producer, recipient, true);
-            check_pair(producer, recipient, false);
+            for replace in [false, true] {
+                check_pair(producer, recipient, true, replace);
+                check_pair(producer, recipient, false, replace);
+            }
         }
     }
 }
 
-fn check_pair(producer: &std::ffi::OsStr, recipient: &std::ffi::OsStr, activate: bool) {
+fn check_pair(
+    producer: &std::ffi::OsStr,
+    recipient: &std::ffi::OsStr,
+    activate: bool,
+    replace: bool,
+) {
     use std::io::Read;
     use std::sync::mpsc;
     let desktop = Desktop::new(4);
@@ -792,8 +841,16 @@ fn check_pair(producer: &std::ffi::OsStr, recipient: &std::ffi::OsStr, activate:
             _ => break,
         }
     }
-    owner.seat.stop_current();
+    if replace {
+        // Identical application and presentation, but the reviewed window has gone.
+        windows.retire(w);
+        assert_ne!(windows.register(desktop.target).unwrap(), w);
+    } else {
+        assert!(owner.seat.stop_current());
+    }
     assert!(!toggle.turn(&windows, Some(&desktop.scene())).unwrap());
+    owner.seat.observe(&owner.lock, owner.catalog.generation);
+    assert!(!owner.seat.needs_notice());
     let mut clean = true;
     for child in &mut children {
         while child.try_wait().unwrap().is_none() {
