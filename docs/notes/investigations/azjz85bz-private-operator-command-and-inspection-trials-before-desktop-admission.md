@@ -55,7 +55,9 @@ The [indicator display checks](#indicator-display-changes-on-crunch-2026-12-21)
 now run through output replacement and suspend with simulated device facts.
 The general application frontend and physical acceptance remain open.
 
-The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
+The [clipboard check](#one-clipboard-transfer-on-crunch-2026-12-21)
+uses a separate signed window grant for each direction and the common
+portal owner. The [semantic check](#one-accessible-toggle-on-crunch-2026-12-21)
 uses separate signed read or activation approval for one opt-in toggle.
 The [installed native witness](#installed-native-toggle-on-crunch-2026-12-21)
 now supplies the toggle in the same process that owns the focused window. The
@@ -150,6 +152,28 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## One clipboard transfer on crunch, 2026-12-21
+
+The [Session check](../../../crates/sophia-session/tests/support/operator_clipboard.rs)
+ran with a C application peer and a Rust operator peer on private 9P
+connections. The owner supplied the window, admissions, completed
+projection, approvals and an exact directional portal rule. Each run
+required the [signed direction](../../sophia-operator-security.md#clipboard-approval)
+and a distinct review field. The [adapter](../../../crates/sophia-portal/src/paste.rs)
+sent one request to the common portal coordinator. The receiving peer
+compared the complete test value. The Rust sender also checked refusal
+of invalid UTF-8 and a second write. Explicit stop ended the copy.
+Removing the presented scene ended the paste. Restoring the scene
+did not restore either grant. Both peers required stream closure.
+
+See `~/.local/state/t331/t364-paste.rz3s1oci/build.log` for the
+focused build and Clippy, and `peers.log` for the peer hashes, source
+diff digest and `independent_clipboard_peers`. Devices and the network
+were hidden. This tested cooperating peers in the Session harness.
+The installed application launcher does not wire these sockets. There
+was no X selection, application edit, desktop clipboard or hardware
+observation. The checkpoint cases were extended but not run here.
 
 ## One screenshot on crunch, 2026-12-21
 

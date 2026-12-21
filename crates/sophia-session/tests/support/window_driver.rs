@@ -18,6 +18,8 @@ use std::{
 const SEAT: SeatId = SeatId::from_raw(1);
 const DEVICE: DeviceId = DeviceId::from_raw(99);
 
+#[path = "operator_clipboard.rs"]
+mod clipboard;
 #[path = "desktop_control.rs"]
 mod desktop_control;
 #[path = "x_fixture.rs"]
@@ -450,6 +452,29 @@ impl Approval {
             Some(op::WindowAccess::Input) => {
                 assert!(frame.get("window_semantics").is_none() && frame.get("toggle").is_none());
                 assert_eq!(frame["window_input"], scope);
+            }
+            Some(right @ (op::WindowAccess::CopyFromWindow | op::WindowAccess::PasteToWindow)) => {
+                let copy = right == op::WindowAccess::CopyFromWindow;
+                assert_eq!(
+                    frame[if copy {
+                        "copy_from_window"
+                    } else {
+                        "paste_to_window"
+                    }],
+                    scope
+                );
+                assert!(
+                    frame
+                        .get(if copy {
+                            "paste_to_window"
+                        } else {
+                            "copy_from_window"
+                        })
+                        .is_none()
+                );
+                for name in ["window_input", "window_semantics", "toggle"] {
+                    assert!(frame.get(name).is_none());
+                }
             }
             Some(right) => {
                 assert!(frame.get("window_input").is_none());

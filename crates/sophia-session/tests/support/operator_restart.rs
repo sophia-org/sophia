@@ -210,6 +210,8 @@ fn restart_child() {
         WindowAccess::Input,
         WindowAccess::ReadToggle,
         WindowAccess::ActivateToggle,
+        WindowAccess::CopyFromWindow,
+        WindowAccess::PasteToWindow,
     ] {
         let policies = directory(&format!("driver-policies-{access:?}"));
         let receipts = directory(&format!("driver-receipts-{access:?}"));

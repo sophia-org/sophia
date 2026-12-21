@@ -3,7 +3,12 @@
 use super::*;
 use sophia_9p_authority::driver::{DriverFence, DriverService, Grant, Target, Window};
 use sophia_9p_authority::semantics::{Scope, SemanticService};
-use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId, NamespaceId, SeatId};
+use sophia_portal::{
+    coordinator::PortalPolicy, execution_fence::PortalExecutionFence, paste::Paste,
+};
+use sophia_protocol::{
+    ClientAdmissionContext, ClientAdmissionId, NamespaceId, NamespaceProfile, SeatId,
+};
 use sophia_runtime::OperatorInput;
 use std::sync::Weak;
 
@@ -18,6 +23,18 @@ pub struct WindowInput {
 }
 
 impl WindowInput {
+    fn current(
+        self,
+        windows: &DriverService,
+        scene: Option<&DriverScene<'_>>,
+        target: Target,
+        epoch: u64,
+    ) -> bool {
+        windows.seat() == self.seat
+            && windows.active_target(self.window) == Some((target, epoch))
+            && scene.and_then(|s| s.semantic_target(self.seat)) == Some(target)
+    }
+
     pub(super) fn valid(self, channel: &Channel) -> bool {
         self.seat.is_valid()
             && self.namespace.is_valid()
@@ -111,9 +128,9 @@ impl Toggle {
         windows: &DriverService,
         scene: Option<&DriverScene<'_>>,
     ) -> io::Result<bool> {
-        let current = windows.seat() == self.window.seat
-            && windows.active_target(self.window.window) == Some((self.scope.target, self.epoch))
-            && scene.and_then(|s| s.semantic_target(self.window.seat)) == Some(self.scope.target);
+        let current = self
+            .window
+            .current(windows, scene, self.scope.target, self.epoch);
         let mut result = None;
         if current {
             self.fence.with_live(&mut || {
@@ -129,7 +146,85 @@ impl Toggle {
     }
 }
 
+/// A one-way transfer. Both sockets stay private to their original admissions.
+pub struct Clipboard {
+    window: WindowInput,
+    target: Target,
+    epoch: u64,
+    service: Option<Paste>,
+    fence: Fence,
+}
+
+impl Clipboard {
+    /// Loss of focus or coverage closes both streams permanently.
+    pub fn turn(
+        &mut self,
+        windows: &DriverService,
+        scene: Option<&DriverScene<'_>>,
+    ) -> io::Result<bool> {
+        let mut result = Ok(false);
+        if self.window.current(windows, scene, self.target, self.epoch)
+            && let Some(service) = &mut self.service
+        {
+            self.fence.with_live(&mut || result = service.turn());
+        }
+        if !matches!(result, Ok(true)) {
+            self.fence.revoke();
+            self.service = None;
+        }
+        result
+    }
+}
+
 impl WindowGrant {
+    /// Session supplies the authenticated application socket, existing portal
+    /// policy and its lock fence. Only the returned socket goes to the operator.
+    pub fn open_clipboard(
+        self,
+        windows: &DriverService,
+        driver: ClientAdmissionContext,
+        scene: &DriverScene<'_>,
+        application: UnixStream,
+        policy: Arc<dyn PortalPolicy>,
+        barrier: PortalExecutionFence,
+    ) -> io::Result<(Clipboard, UnixStream)> {
+        let (target, epoch) = windows
+            .active_target(self.scope.window)
+            .ok_or_else(denied)?;
+        if !self.matches(windows, driver)
+            || !self.scope.current(windows, Some(scene), target, epoch)
+            || target.application.namespace.id != self.scope.namespace
+            || target.application.namespace.profile != NamespaceProfile::Confined
+            || driver.namespace.profile != NamespaceProfile::Confined
+        {
+            return Err(denied());
+        }
+        let (server, client) = UnixStream::pair()?;
+        let app = (target.application.namespace, application);
+        let operator = (driver.namespace, server);
+        let peers = match self.access {
+            WindowAccess::CopyFromWindow => [app, operator],
+            WindowAccess::PasteToWindow => [operator, app],
+            _ => return Err(denied()),
+        };
+        let mut live = false;
+        self.fence.with_live(&mut || live = true);
+        if !live {
+            return Err(denied());
+        }
+        let service = Paste::start(self.generation.get(), self.deadline, peers, policy, barrier)?;
+        Ok((
+            Clipboard {
+                window: self.scope,
+                target,
+                epoch,
+                service: Some(service),
+                fence: self.fence,
+            },
+            client,
+        ))
+    }
+
     fn matches(&self, service: &DriverService, driver: ClientAdmissionContext) -> bool {
         service.seat() == self.scope.seat
             && driver.client_id == self.scope.driver
@@ -150,7 +245,10 @@ impl WindowGrant {
             .active_target(self.scope.window)
             .ok_or_else(denied)?;
         if !self.matches(windows, recipient)
-            || self.access == WindowAccess::Input
+            || !matches!(
+                self.access,
+                WindowAccess::ReadToggle | WindowAccess::ActivateToggle
+            )
             || target.application.namespace.id != self.scope.namespace
             || bound != target
         {

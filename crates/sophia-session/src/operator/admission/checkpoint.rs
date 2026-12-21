@@ -546,6 +546,8 @@ fn encode_record(
     out.extend(generation.to_le_bytes());
     out.extend(p.expires_unix.to_le_bytes());
     out.push(match (p.profile, p.window_access, p.desktop_access) {
+        (OperatorProfile::Isolated, Some(WindowAccess::CopyFromWindow), None) => 12,
+        (OperatorProfile::Isolated, Some(WindowAccess::PasteToWindow), None) => 13,
         (OperatorProfile::Isolated, Some(WindowAccess::Input), None) => 4,
         (OperatorProfile::Isolated, Some(WindowAccess::ReadToggle), None) => 5,
         (OperatorProfile::Isolated, Some(WindowAccess::ActivateToggle), None) => 6,
@@ -589,6 +591,8 @@ fn decode_record(bytes: &mut &[u8]) -> io::Result<(Policy, EnrollmentSource, u64
         [1] => (OperatorProfile::Isolated, None, None),
         [2] => (OperatorProfile::Assistant, None, None),
         [3] => (OperatorProfile::Operator, None, None),
+        [12] => window(WindowAccess::CopyFromWindow),
+        [13] => window(WindowAccess::PasteToWindow),
         [4] => window(WindowAccess::Input),
         [5] => window(WindowAccess::ReadToggle),
         [6] => window(WindowAccess::ActivateToggle),

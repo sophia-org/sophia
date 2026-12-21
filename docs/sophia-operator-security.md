@@ -1115,6 +1115,37 @@ digits, space and three pointer buttons. It does not merge physical
 modifiers or implement XI2, repeat or general toolkit routing. Keep it
 disabled on personal desktops.
 
+#### Clipboard approval
+
+A disposable Isolated operator can ask to transfer one UTF-8 value
+between its own namespace and one focused, opt-in application window.
+Use the [window approval](#window-input-approval) rules and fields.
+Replace the domain with ASCII `sophia-operator-clipboard-v1`, a zero
+byte and the direction byte. Keep this direction at both enrollment
+and admission. The checkpoint restores only permission to ask again.
+
+| Direction | Byte | Sole window review field | Checkpoint code |
+| --- | ---: | --- | ---: |
+| Window to operator | 1 | `copy_from_window` | 12 |
+| Operator to window | 2 | `paste_to_window` | 13 |
+
+The review field holds `ask-every-time` at enrollment and the same
+target object as window input at admission and activation. The
+indicator must show direction and window. The operator may retain
+received text. The application decides how to use text it receives.
+Neither grant authorizes keystrokes, toggle actions, a reverse transfer,
+access to other windows or access to a system clipboard history.
+
+Session supplies the authenticated application stream, driver admission,
+current projection, live [portal policy](portal-authority.md) and lock
+fence. Check both confined namespaces, their publish and request rights
+and the exact transfer direction. Require the same focused, presented
+window and live indicator through each turn. Lose either and both
+connections end. A new selection needs another signed admission.
+The [private files](sophia-desktop-files.md#one-clipboard-transfer)
+serve cooperating clients only. Ordinary desktop launch does not
+supply these streams.
+
 #### Toggle approval
 
 The [semantic trial](native-semantics-files.md) uses the same disposable

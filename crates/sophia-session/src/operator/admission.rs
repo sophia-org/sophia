@@ -47,7 +47,7 @@ pub use owner::OwnerEvent;
 #[cfg(feature = "operator-trial")]
 pub(crate) use owner::Reply as TrialDecision;
 pub use presenter::{OwnerPresenter, OwnerReview, OwnerStartup};
-pub use window::{Toggle, WindowGrant, WindowInput};
+pub use window::{Clipboard, Toggle, WindowGrant, WindowInput};
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;

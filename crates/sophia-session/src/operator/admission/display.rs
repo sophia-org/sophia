@@ -127,6 +127,15 @@ impl AuthenticatedSeat {
                             lines.push(format!("Read and activate one toggle  |  Window {window}"));
                             lines.push("No keys or pointer".into());
                         }
+                        Some(WindowAccess::CopyFromWindow) => {
+                            lines.push(format!("Copy text once from window {window} to operator"));
+                            lines.push("Operator can save up to 4096 bytes  |  No input".into());
+                        }
+                        Some(WindowAccess::PasteToWindow) => {
+                            lines.push(format!("Send text once from operator to window {window}"));
+                            lines
+                                .push("App can use up to 4096 bytes  |  No keys or pointer".into());
+                        }
                         _ => lines.push(format!("Keys, buttons and motion  |  Window {window}")),
                     }
                     lines.push(format!(
@@ -170,6 +179,18 @@ impl AuthenticatedSeat {
                     lines.push("No clipboard, launch or command files".into());
                 } else {
                     match policy.window_access {
+                        Some(WindowAccess::CopyFromWindow) => {
+                            lines.push(
+                                "Copy text once from window to operator  |  Review each target"
+                                    .into(),
+                            );
+                        }
+                        Some(WindowAccess::PasteToWindow) => {
+                            lines.push(
+                                "Send text once from operator to window  |  Review each target"
+                                    .into(),
+                            );
+                        }
                         Some(WindowAccess::Input) => {
                             lines.push("Window input  |  Review each target before access".into())
                         }
@@ -215,6 +236,8 @@ impl AuthenticatedSeat {
             State::AwaitingIndicator if s.window.is_some() => vec![format!(
                 "{}  |  {principal}  |  {}  |  Pause to stop",
                 match policy.window_access {
+                    Some(WindowAccess::CopyFromWindow) => "Copy text from window",
+                    Some(WindowAccess::PasteToWindow) => "Send text to window",
                     Some(WindowAccess::ReadToggle) => "Toggle state read",
                     Some(WindowAccess::ActivateToggle) => "Read and activate toggle",
                     _ => "Window input",

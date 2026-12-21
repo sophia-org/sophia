@@ -161,8 +161,10 @@ pub(super) fn frame(s: &Statement, active: bool, receipt: [u8; 16]) -> io::Resul
         review["desktop_access"] = json!({"input": access.input(), "frames": access.frames()});
     }
     if let Some(access) = p.window_access {
-        // A presenter that knows only window input must refuse a toggle grant.
+        // Each scope requires a presenter that understands that particular right.
         let (scope, toggle) = match access {
+            WindowAccess::CopyFromWindow => ("copy_from_window", None),
+            WindowAccess::PasteToWindow => ("paste_to_window", None),
             WindowAccess::Input => ("window_input", None),
             WindowAccess::ReadToggle => ("window_semantics", Some("read")),
             WindowAccess::ActivateToggle => ("window_semantics", Some("activate")),

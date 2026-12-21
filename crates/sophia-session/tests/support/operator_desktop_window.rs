@@ -10,7 +10,7 @@ pub(super) fn toggle_name(access: Option<WindowAccess>) -> &'static str {
     match access {
         Some(WindowAccess::ReadToggle) => "read",
         Some(WindowAccess::ActivateToggle) => "activate",
-        Some(WindowAccess::Input) | None => "",
+        _ => "",
     }
 }
 

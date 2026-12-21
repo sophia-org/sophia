@@ -24,6 +24,28 @@ Drop pending input and drain reserved releases to the original target.
 Only a new proof and approval can restore access. Peers must discard
 incomplete replies on disconnection. Never replay a write.
 
+## One clipboard transfer
+
+This private window trial requires [directional approval](sophia-operator-security.md#clipboard-approval).
+The application and the operator each receive one connected stream.
+Use msize 8192. The sender alone sees `send-v1` and opens it with
+flags 1. The receiver alone sees `receive-v1` and opens it with flags 0.
+Keep both streams and opened files until the owner stops the transfer.
+
+Write one value of 1 through 4096 UTF-8 bytes at offset zero. The
+sender gets `EAGAIN` until the common clipboard coordinator authorizes
+collection. Invalid text, length or offset gets `EINVAL`. The first
+full write spends the slot. Any later write gets `EBUSY`. A full
+write confirms submission only. Never repeat an uncertain write.
+
+Read at offset zero with count 4096. Expect `EAGAIN` before publication.
+A successful read returns the entire value. Further reads can only
+return the same text while the grant is current. A stop cannot erase
+delivered bytes. Clipboard policy, source generation and the execution
+fence guard the final delivery. The [C](../tools/probes/desktop_peer.c)
+and [Rust](../crates/sophia-session/examples/desktop_peer.rs) probes
+use the generic SDKs in `send` and `receive` modes.
+
 ## One application launch
 
 The [launch trial](sophia-operator-security.md#launching-one-disposable-application)

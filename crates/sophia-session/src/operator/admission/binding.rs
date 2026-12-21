@@ -14,6 +14,10 @@ pub enum WindowAccess {
     ReadToggle,
     /// Read and activate one toggle. No keys and no pointer.
     ActivateToggle,
+    /// One UTF-8 clipboard transfer from the reviewed window to the operator.
+    CopyFromWindow,
+    /// One UTF-8 clipboard transfer from the operator to the reviewed window.
+    PasteToWindow,
 }
 
 /// Mutually exclusive Operator scopes for the disposable owner fixture.
@@ -247,6 +251,8 @@ impl Statement {
                 return Err(denied());
             }
             match access {
+                WindowAccess::CopyFromWindow => hash.update(b"sophia-operator-clipboard-v1\0\x01"),
+                WindowAccess::PasteToWindow => hash.update(b"sophia-operator-clipboard-v1\0\x02"),
                 WindowAccess::Input => hash.update(b"sophia-operator-window-v1\0"),
                 WindowAccess::ReadToggle => hash.update(b"sophia-operator-toggle-v1\0\x01"),
                 WindowAccess::ActivateToggle => hash.update(b"sophia-operator-toggle-v1\0\x02"),

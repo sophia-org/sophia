@@ -22,6 +22,7 @@ mod lifecycle;
 pub mod notices;
 mod notification;
 pub mod output_capture_source;
+pub mod paste;
 mod pending;
 pub mod recipient_object;
 mod screen_capture;

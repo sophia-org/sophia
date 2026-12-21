@@ -536,6 +536,32 @@ fn run() -> Result<(), &'static str> {
     }
     type Run = fn(&mut Peer) -> Result<(), &'static str>;
     let (name, flags, role): (&[u8], u32, Run) = match mode.as_str() {
+        "send" => (b"send-v1", 1, |p| {
+            if p.write(&[0xff])? != EINVAL {
+                return Err("invalid_text");
+            }
+            loop {
+                match p.write(b"paste")? {
+                    EAGAIN => p.pause()?,
+                    0 => break,
+                    _ => return Err("send"),
+                }
+            }
+            if p.write(b"paste")? != EBUSY {
+                return Err("repeated_send");
+            }
+            Ok(())
+        }),
+        "receive" => (b"receive-v1", 0, |p| {
+            loop {
+                let tag = p.wire.read(p.file, 0, 4096).map_err(transport)?;
+                match p.wire.wait(tag, p.limit()).map_err(transport)? {
+                    Reply::Read(bytes) if bytes == b"paste" => return Ok(()),
+                    Reply::Error(e) if e.0 == EAGAIN => p.pause()?,
+                    _ => return Err("receive"),
+                }
+            }
+        }),
         "input" => (b"input-v1", 2, |p| input(p, true)),
         "keys" => (b"input-v1", 2, |p| input(p, false)),
         "frames" => (b"frames-v1", 0, frames),

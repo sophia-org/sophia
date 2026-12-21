@@ -431,17 +431,41 @@ static void launch(void) {
 int main(int argc, char **argv) {
     static uint8_t scratch[4096];
     const char *mode = argc == 2 ? argv[1] : "";
+    int sender = !strcmp(mode, "send"), reader = !strcmp(mode, "receive");
     int capture = !strcmp(mode, "capture");
     int keys = !strcmp(mode, "keys"), input = keys || !strcmp(mode, "input"), watch = capture || !strcmp(mode, "observe"),
         stop = !strcmp(mode, "interrupt"), both = stop || !strcmp(mode, "act"),
         start = !strcmp(mode, "launch");
     if (argc != 2)
         die("arguments");
-    if (!input && !watch && !both && !start && strcmp(mode, "frames"))
+    if (!sender && !reader && !input && !watch && !both && !start && strcmp(mode, "frames"))
         die("mode");
     end_ms = now_ms() + (watch || both || start || keys ? 4000 : 10000);
-    open_stream(0, 0, start ? "launch-v1" : input ? "input-v1" : capture ? "capture-v1" : "frames-v1", input || start ? 2 : 0);
-    if (both) {
+    if (sender || reader)
+        open_stream(0, 0, sender ? "send-v1" : "receive-v1", sender ? 1 : 0);
+    else
+        open_stream(0, 0, start ? "launch-v1" : input ? "input-v1" : capture ? "capture-v1" : "frames-v1", input || start ? 2 : 0);
+    if (sender || reader) {
+        static const uint8_t text[] = "paste";
+        struct sophia_9p_handle tag;
+        for (;; pause_briefly()) {
+            uint32_t error;
+            if (sender) {
+                if (sophia_9p_write(wire, file, 0, text, sizeof text - 1, &tag))
+                    die("transport");
+                error = settle(tag, RWRITE, NULL, sizeof text - 1);
+            } else {
+                if (sophia_9p_read(wire, file, 0, sizeof scratch, &tag))
+                    die("transport");
+                error = settle(tag, RREAD, scratch, sizeof text - 1);
+            }
+            if (error == E_AGAIN)
+                continue;
+            if (error || (reader && memcmp(scratch, text, sizeof text - 1)))
+                die("paste");
+            break;
+        }
+    } else if (both) {
         /* Standard output is the input stream here. Never print to it. */
         open_stream(1, 1, "input-v1", 2);
         use(0);
@@ -451,8 +475,7 @@ int main(int argc, char **argv) {
             act();
         fprintf(stderr, "desktop_peer %s pass\n", mode);
         return 0;
-    }
-    if (start) {
+    } else if (start) {
         launch();
     } else if (input) {
         uint8_t views[192];
