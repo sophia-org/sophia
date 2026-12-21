@@ -71,6 +71,8 @@ pixels. A [mid-drag interruption](#interrupting-a-desktop-drag-on-crunch-2026-12
 drops a submitted motion and releases the held button at its press point.
 A [separate launch approval](#confined-application-launch-on-crunch-2026-12-21)
 can start one fixed registration without input or frames.
+The [remote verification check](#remote-verification-on-crunch-2026-12-21)
+authenticates one preapproved human device under a supplied lock cover.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -137,6 +139,33 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Remote verification on crunch, 2026-12-21
+
+The [private gate](../../sophia-operator-security.md#remote-verification-while-locked)
+keeps SSHSIG verification on the seat's Factotum connection. A fresh
+dedicated Factotum client owns the human verification. Its response
+cannot enter the local unlock queue. The owner consumes one approval
+for the next lock. The ordinary admission path remains closed.
+
+On crunch, `~/.local/state/t331/t364-holder.tQOYIqeZ/review.log` records
+the two [holder tests](../../../crates/sophia-session/tests/support/operator_remote.rs)
+and strict library Clippy for Session. The test namespace hid devices
+and external networks. An enrolled agent failed before the PAM handshake.
+Replacing the review with identical text broke continuity. An ordinary
+signature, wrong response binding and PAM refusal each failed. Cover
+loss during PAM ended the attempt. After success, disconnecting the
+relay, changing the head count or starting and failing a local unlock
+ended the holder. Restoring previous observations never revived it.
+The console stayed locked.
+
+The test supplied relay identity, lock coverage and the owner decision.
+It exercised compositor review on simulated heads, Factotum's 9P service
+and the actual PAM helper with private permit and deny modules.
+These modules supply outcomes without verifying a person's identity.
+No real account, password, physical display or installed remote relay
+participated. No remote stream exists yet. The locked activity display,
+offscreen application path and dependent agent lifetime remain open.
 
 ## Desktop input without frames on crunch, 2026-12-21
 

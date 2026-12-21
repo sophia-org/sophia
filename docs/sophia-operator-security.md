@@ -11,8 +11,9 @@ owner can occupy the native control slot.
 **Ordinary login issues no operator grants.** The trials supply the trusted
 owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
-qualification of the display and stop. All locked admissions
-currently fail. Remote-only control, hardware verification and
+qualification of the display and stop. A [private remote verification](#remote-verification-while-locked)
+can authenticate a human device while locked. It issues no streams.
+Remote-only control, hardware verification and
 personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
@@ -1762,6 +1763,55 @@ desktop identity to a public account.
   by the current human holder. Loss, expiry or revocation of that holder
   ends all dependent grants and leaves the console locked. Local
   authentication ends remote authority before removing covers.
+
+### Remote verification while locked
+
+The [trial owner](../crates/sophia-session/src/operator/admission/remote.rs)
+requires the `operator-trial` feature and a disposable seat. Ordinary
+admission still rejects every request while locked. The launcher owns
+the PAM account and a fresh private connection to a separate Factotum.
+The relay cannot choose the account, PAM service, permissions or lease.
+No listener or login path starts this trial.
+
+1. While unlocked, review one existing human device enrollment separately
+   for the next lock. Show the SSH host hash, key fingerprint, credential
+   generation and expiry, account, duration and exact input and frame
+   permissions. Exclude agents, launch and other scopes. Start accepting a
+   trusted owner decision only after every head shows this review. Confirm
+   within 30 seconds using continuous coverage of that installation.
+   Drop the review on refusal. The approval is memory-only and single use,
+   including on a failed entry. Drop it on withdrawal or local takeover.
+2. Wait for the next fully locked epoch with no local attempt. Require
+   fresh all-head coverage from the current scanout owner. Use the
+   enrolled key and host on a new SSH transport with a watched channel.
+   Consume the approval at entry. The monotonic lease starts here and
+   includes authentication time. Cap it at five minutes and key expiry.
+3. Construct the [desktop admission statement](#desktop-approval) with
+   this lock epoch, attempt, channel and reviewed duration. Hash ASCII
+   `sophia-operator-remote-v1`, one zero byte and the 32-byte desktop
+   admission binding together with SHA-256. Use the result in place of
+   the ordinary binding. The device independently reconstructs it and
+   signs the result followed by Factotum's fresh 32-byte nonce under
+   `sophia-operator-admit-v1`. A signature for ordinary admission fails.
+4. Only after Factotum verifies the signature, request fresh human
+   verification on that channel. Correlate the response with the remote
+   binding. Send the secret only through the private Factotum PAM RPC
+   for `sophia-remote`. The attempt exclusively owns this second client
+   and accepts one result. No local unlock attempt or verdict travels on
+   it. Never pass a remote result to the physical lock reducer. Never
+   log a response or retain it for a retry.
+5. Check the lock state, current cover, topology, scanout owner, catalog,
+   both Factotum connections, transport custody and deadlines on every
+   turn. End the attempt on loss or change, including a rejected local
+   authentication since the last observation. End it before local
+   authentication, explicit stop or removal of the enrollment. Closing
+   the dedicated connection discards any pending answer. The physical
+   lock stays in force.
+
+The returned authentication event only identifies a verified holder.
+Issuing streams still requires a protected activity indicator under
+lock and separate offscreen presentation. Keep both remote control
+and dependent agent admission disabled until qualified.
 
 ## Ending access
 

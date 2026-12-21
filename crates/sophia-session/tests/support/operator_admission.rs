@@ -10,6 +10,9 @@ mod presenter;
 #[path = "operator_presenter_wire.rs"]
 mod presenter_wire;
 use crate::live_session::operator_trial_display::TrialDisplay;
+#[cfg(feature = "operator-trial")]
+#[path = "operator_remote.rs"]
+mod remote_holder;
 #[path = "operator_restart.rs"]
 mod restart;
 #[path = "operator_scope.rs"]

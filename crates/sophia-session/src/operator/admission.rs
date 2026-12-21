@@ -25,6 +25,8 @@ mod desktop;
 mod display;
 mod owner;
 mod presenter;
+#[cfg(feature = "operator-trial")]
+pub mod remote;
 mod window;
 pub use binding::*;
 #[cfg(any(test, feature = "assistant-signer"))]
