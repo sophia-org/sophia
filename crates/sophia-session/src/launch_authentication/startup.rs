@@ -357,21 +357,24 @@ impl Startup {
                 )?);
                 Ok(None)
             }
-            Some(Phase::Spawning | Phase::Activating) if self.spawning.is_none() => {
+            Some(phase @ (Phase::Spawning | Phase::Activating | Phase::Active))
+                if self.lease.is_some() =>
+            {
                 let supervisor = self
                     .supervisor
                     .as_mut()
                     .ok_or("missing role spawn result")?;
-                if !launches
-                    .activate(registration, supervisor, now)
-                    .map_err(|e| format!("role activation: {e:?}"))?
+                if phase != Phase::Active
+                    && !launches
+                        .activate(registration, supervisor, now)
+                        .map_err(|e| format!("role activation: {e:?}"))?
                 {
                     return Ok(None);
                 }
                 let custody = launches
                     .worker_authority(registration, supervisor, now)
                     .map_err(|e| format!("role custody: {e:?}"))?;
-                let factory = match &self.grant {
+                let binding = match &self.grant {
                     Some(grant) => self.endpoint.bind_grant(
                         custody,
                         grant.clone(),
@@ -384,8 +387,14 @@ impl Startup {
                         self.recipe.uname.clone(),
                         self.recipe.aname.clone(),
                     ),
-                }
-                .map_err(|e| format!("role endpoint: {e:?}"))?;
+                };
+                // A busy registry leaves activation intact. Retry only the
+                // custody and grant checks under the original deadline.
+                let factory = match binding {
+                    Ok(factory) => factory,
+                    Err(sophia_9p::Errno::EAGAIN) => return Ok(None),
+                    Err(error) => return Err(format!("role endpoint: {error:?}")),
+                };
                 self.finished = true;
                 Ok(Some(Started {
                     supervisor: self.supervisor.take().expect("started role"),

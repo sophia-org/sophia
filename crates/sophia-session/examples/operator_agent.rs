@@ -28,8 +28,8 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64) -> Policy {
         profile: OperatorProfile::Isolated,
         consent: AssistantConsent::AskEveryTime,
         commands,
-        inspection: Some(NonZeroU64::new(inspection).unwrap()),
-        window_input: false,
+        inspection: NonZeroU64::new(inspection),
+        window_input: inspection == 0,
     }
 }
 
@@ -72,7 +72,24 @@ fn console_connected(console: &UnixStream) -> bool {
     matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
 }
 
-fn prove(wire: &mut UnixStream, scope: &[String]) {
+// The installed window trial starts with fresh allocators, one confined X
+// group and one driver. Never sign a target chosen from peer-supplied data.
+fn expected_window() -> WindowInput {
+    let native = std::env::var("NATIVE_APPLICATION")
+        .unwrap()
+        .parse::<bool>()
+        .unwrap();
+    WindowInput {
+        application_session: NonZeroU64::MIN,
+        seat: sophia_protocol::SeatId::from_raw(1),
+        window: sophia_9p_authority::driver::Window::parse(b"0000000000000001").unwrap(),
+        namespace: sophia_protocol::NamespaceId::from_raw(if native { 4 } else { 2 }),
+        driver: sophia_protocol::ClientAdmissionId::from_raw(2),
+        driver_namespace: sophia_protocol::NamespaceId::from_raw(if native { 3 } else { 4 }),
+    }
+}
+
+fn prove(wire: &mut UnixStream, scope: &[String], drive: bool) {
     let pair = Ed25519Keypair::from_seed(&[42; 32]);
     let commands: Vec<_> = scope
         .iter()
@@ -99,10 +116,11 @@ fn prove(wire: &mut UnixStream, scope: &[String]) {
         let launch = u64::from_le_bytes(read(wire));
         let generation = u64::from_le_bytes(read(wire));
         let inspection = u64::from_le_bytes(read(wire));
+        assert_eq!(inspection == 0, drive);
         let facts = (seat, session, launch, generation, inspection);
         assert_eq!(*original.get_or_insert(facts), facts);
         let statement = Statement {
-            window: None,
+            window: (drive && purpose == Purpose::Admit).then(expected_window),
             purpose,
             seat,
             session,
@@ -120,7 +138,11 @@ fn prove(wire: &mut UnixStream, scope: &[String]) {
             ),
             channel: Channel::Launch {
                 principal: 42,
-                namespace: 3,
+                namespace: if drive {
+                    expected_window().driver_namespace.raw()
+                } else {
+                    3
+                },
                 launch,
                 audience: 42,
             },
@@ -244,7 +266,26 @@ fn main() {
         exercise(wire, actions, scope, commands, inspection);
         assert!(client.wait().unwrap().success());
     } else {
-        prove(&mut wire, &scope);
+        let drive = std::path::Path::new("/window-peer").is_file();
+        assert_eq!(drive, scope.is_empty());
+        prove(&mut wire, &scope, drive);
+        if drive {
+            let input = receive_stream(&wire, b'I');
+            let mut cmd = Command::new("/window-peer");
+            cmd.env_clear()
+                .stdin(OwnedFd::from(input.try_clone().unwrap()));
+            sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut cmd);
+            let refused = std::env::var("EXPECT_REFUSAL")
+                .unwrap()
+                .parse::<bool>()
+                .unwrap();
+            assert_eq!(cmd.status().unwrap().code(), Some(i32::from(refused)));
+            drop(cmd);
+            stop_barrier(&mut wire);
+            require_closed(&input);
+            eprintln!("operator_trial window_peer=exited");
+            return;
+        }
         let commands = receive_stream(&wire, b'C');
         let inspection = receive_stream(&wire, b'V');
         exercise(wire, actions, scope, commands, inspection);

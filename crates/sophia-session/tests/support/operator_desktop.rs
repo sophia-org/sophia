@@ -1,6 +1,10 @@
 //! Disposable Session with a supervised signing agent and no public endpoint.
+#[path = "operator_desktop_native.rs"]
+mod native;
 #[path = "operator_desktop_ssh.rs"]
 mod ssh;
+#[path = "operator_desktop_window.rs"]
+mod window;
 use super::operator_process::{bounded, launch, read, read_proof, send_stream, wait_success};
 use super::operator_trial_display::TrialDisplay;
 use super::*;
@@ -49,7 +53,7 @@ fn policy(key: [u8; 32], commands: ControlCatalog, inspection: u64, expires_unix
         consent: AssistantConsent::AskEveryTime,
         commands,
         inspection: NonZeroU64::new(inspection),
-        window_input: false,
+        window_input: inspection == 0,
     }
 }
 
@@ -58,6 +62,7 @@ enum Event {
     Challenge(Box<Challenge>),
     Enrolled,
     Granted(OperatorStreams),
+    Window(UnixStream),
     Stopped,
 }
 
@@ -73,6 +78,7 @@ enum Phase {
     Waiting,
     Proving,
     Active,
+    Draining,
     Stopped,
 }
 
@@ -89,6 +95,9 @@ struct Trial {
     replies: Receiver<Reply>,
     wake: Option<sophia_wake::Notifier>,
     phase: Phase,
+    windows: Option<window::Windows>,
+    stop_during: String,
+    native: bool,
 }
 
 impl OperatorHost for Trial {
@@ -120,10 +129,11 @@ impl OperatorHost for Trial {
         &mut self,
         launches: &mut LaunchCoordinator,
         namespace: sophia_protocol::NamespaceId,
+        registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
     ) -> Result<AuthenticatedSeat, Box<dyn std::error::Error>> {
         let mut domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?;
-        for peer in ["command-peer", "observe-peer"] {
+        for peer in ["command-peer", "observe-peer", "window-peer"] {
             let path = format!("/build/{peer}");
             if std::path::Path::new(&path).is_file() {
                 domain = domain.path(ProtectionPath::read_only_at(path, format!("/{peer}")))?;
@@ -141,6 +151,8 @@ impl OperatorHost for Trial {
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
+            .env("EXPECT_REFUSAL", (!self.stop_during.is_empty()).to_string())
+            .env("NATIVE_APPLICATION", self.native.to_string())
             .env("RESUMED", self.enrolled.to_string());
         let policy = LaunchPolicy {
             principal: 42,
@@ -151,6 +163,16 @@ impl OperatorHost for Trial {
         let (registration, supervisor, worker, mut wire) = launch(launches, policy, domain, spec)?;
         if !relay {
             self.agent = Some((worker, read(&mut wire)?));
+        }
+        if self.scope.is_empty() {
+            require(!relay, "window trial needs a confined agent")?;
+            self.windows = Some(window::Windows::new(
+                registry,
+                namespace,
+                registration.launch_generation(),
+                &self.stop_during,
+                self.native.then_some(launches),
+            )?);
         }
         self.events.try_send(Event::Launched(
             Box::new(supervisor),
@@ -165,6 +187,37 @@ impl OperatorHost for Trial {
             .open(Desktop::Disposable, launches)?)
     }
 
+    fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress) {
+        if let Some(windows) = &mut self.windows {
+            windows.attach(ingress);
+        }
+    }
+
+    fn attach_native(
+        &mut self,
+        control: &mut crate::session_control::FrontendControl,
+        batches: SyncSender<AuthorityObservedTransactionBatch>,
+        acks: SyncSender<AuthorityClientControlAck>,
+    ) {
+        if let Some(app) = self.windows.as_mut().and_then(|w| w.native.as_mut()) {
+            app.attach(control, batches, acks);
+        }
+    }
+
+    fn composed(&mut self, heads: &[sophia_backend_live::LivePresentedInputProjection]) {
+        if let Some(windows) = &mut self.windows {
+            windows.composed(heads);
+        }
+    }
+
+    fn window_turn(&mut self, seat: &mut AuthenticatedSeat, scene: Option<DriverScene<'_>>) {
+        if let Some(windows) = &mut self.windows
+            && let Err(error) = windows.turn(scene, seat, self.phase == Phase::Draining)
+        {
+            self.failed(seat, error);
+        }
+    }
+
     fn service(
         &mut self,
         seat: &mut AuthenticatedSeat,
@@ -174,14 +227,19 @@ impl OperatorHost for Trial {
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) {
         if let Err(error) = self.progress(seat, lock, catalog, public, shown) {
-            seat.interrupt();
-            self.phase = Phase::Stopped;
-            eprintln!("operator_trial status=failed reason={error}");
+            self.failed(seat, error);
         }
     }
 }
 
 impl Trial {
+    fn failed(&mut self, seat: &mut AuthenticatedSeat, error: Box<dyn std::error::Error>) {
+        seat.interrupt();
+        self.windows.take();
+        self.phase = Phase::Stopped;
+        eprintln!("operator_trial status=failed reason={error}");
+    }
+
     fn progress(
         &mut self,
         seat: &mut AuthenticatedSeat,
@@ -190,6 +248,15 @@ impl Trial {
         public: &LivePublicPolicyState,
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) -> TrialResult {
+        if self.phase == Phase::Draining {
+            if self.windows.as_ref().is_some_and(|w| w.drained()) {
+                self.windows.take();
+                self.phase = Phase::Stopped;
+                self.events.try_send(Event::Stopped)?;
+                self.completed.try_send(())?;
+            }
+            return Ok(());
+        }
         if self.phase == Phase::Active {
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().ok_or("missing indicator")?);
@@ -204,13 +271,25 @@ impl Trial {
                         self.console.write_all(b"disconnected\n")?;
                         eprintln!("operator_trial status=disconnected");
                     } else {
-                        require(seat.stop_current(), "stop did not retire grant")?;
+                        if let Some(windows) = &mut self.windows {
+                            if !windows.revoked {
+                                require(seat.stop_current(), "stop did not retire grant")?;
+                            }
+                            windows.finish()?;
+                        } else {
+                            require(seat.stop_current(), "stop did not retire grant")?;
+                        }
                         self.console.write_all(b"stopped\n")?;
                         eprintln!("operator_trial status=stopped");
                     }
-                    self.phase = Phase::Stopped;
-                    self.events.try_send(Event::Stopped)?;
-                    self.completed.try_send(())?;
+                    if self.native {
+                        self.phase = Phase::Draining;
+                    } else {
+                        self.windows.take();
+                        self.phase = Phase::Stopped;
+                        self.events.try_send(Event::Stopped)?;
+                        self.completed.try_send(())?;
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
                 _ => {
@@ -226,11 +305,19 @@ impl Trial {
         if !public.configured || public.reducer.scene().surfaces.len() < 2 {
             return Ok(());
         }
-        let Some(source) = public
+        let source = if let Some(windows) = &self.windows {
+            if windows.scope().is_none() {
+                return Ok(());
+            }
+            None
+        } else if let Some(source) = public
             .inspection
             .as_ref()
             .and_then(|i| i.service.operator_source())
-        else {
+        {
+            require(source.generation() != 0, "unavailable inspection")?;
+            Some(source)
+        } else {
             return Ok(());
         };
         if self.phase == Phase::Waiting {
@@ -247,16 +334,23 @@ impl Trial {
                 .commands
                 .retain(|c| c.owner == ControlOwner::Policy && self.scope.contains(&c.name));
             require(
-                permitted.commands.len() == self.scope.len() && source.generation() != 0,
+                permitted.commands.len() == self.scope.len(),
                 "unavailable inspection or ineligible action",
             )?;
             let request = if self.enrolled {
-                request()
+                match self.windows.as_ref().and_then(window::Windows::scope) {
+                    Some(window) => Request::Drive {
+                        principal: PRINCIPAL,
+                        lease_ms: 10_000,
+                        window,
+                    },
+                    None => request(),
+                }
             } else {
                 Request::Enroll(policy(
                     key,
                     permitted,
-                    source.generation(),
+                    source.as_ref().map_or(0, |s| s.generation()),
                     self.expires_unix,
                 ))
             };
@@ -273,7 +367,7 @@ impl Trial {
             Ok(_) => return Err("unexpected reply during operator proof".into()),
         }
         if let Some(receipt) = shown {
-            match seat.poll_owner(receipt, Some(source), lock, catalog)? {
+            match seat.poll_owner(receipt, source, lock, catalog)? {
                 None => (),
                 Some(OwnerEvent::Enrolled) => {
                     self.enrolled = true;
@@ -287,7 +381,10 @@ impl Trial {
                     self.console.write_all(b"active\n")?;
                     seat.set_owner_wake(self.wake.as_ref().ok_or("missing wake")?.clone());
                     eprintln!("operator_trial status=active profile=isolated consent=once");
-                    self.events.try_send(Event::Granted(streams))?;
+                    self.events.try_send(match self.windows.as_mut() {
+                        Some(windows) => windows.open(streams)?,
+                        None => Event::Granted(streams),
+                    })?;
                     self.phase = Phase::Active;
                 }
             }
@@ -405,11 +502,21 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         |line| eprintln!("{line}"),
         |line| eprintln!("{line}"),
     ));
-    let args = [
+    let driving = std::path::Path::new("/build/window-peer").is_file();
+    let native = std::path::Path::new("/build/native-peer").is_file();
+    require(!native || driving, "native trial requires window driver")?;
+    let stop_during = std::env::var("SOPHIA_TRIAL_STOP_DURING").unwrap_or_default();
+    let mut args = vec![
         "--no-input",
         "--session-mode=normal",
-        "--session-start=terminal",
-        "--session-app=terminal=/probe/focus",
+        match (driving, stop_during.as_str()) {
+            (true, _) if native => "--session-app=terminal=/usr/bin/true",
+            (false, "") => "--session-app=terminal=/probe/focus",
+            (true, "") => "--session-app=terminal=/windows",
+            (true, "key") => "--session-app=terminal=/windows-key",
+            (true, "drag") => "--session-app=terminal=/windows-drag",
+            _ => return Err("invalid stop mode".into()),
+        },
         "--session-action-app=terminal=terminal",
         "--session-app=browser=/usr/bin/true",
         "--session-action-app=browser=browser",
@@ -423,10 +530,16 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--factotum-agent=/build/sophia-factotum",
         "--factotum-pam-helper=/helper/pam",
     ]
-    .map(String::from);
+    .into_iter()
+    .map(String::from)
+    .collect::<Vec<_>>();
+    if !native {
+        args.push("--session-start=terminal".into());
+    }
     let actions: Vec<String> = serde_json::from_str(&std::env::var("SOPHIA_TRIAL_ACTIONS")?)?;
     require(
-        (1..=8).contains(&actions.len())
+        actions.is_empty() == driving
+            && actions.len() <= 8
             && actions.iter().all(|a| {
                 (1..=128).contains(&a.len())
                     && a.bytes()
@@ -453,6 +566,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         expires_unix: std::env::var("TRIAL_EXPIRES")?.parse()?,
         wake: None,
         phase: Phase::Waiting,
+        windows: None,
+        native,
+        stop_during,
     };
     let worker = std::thread::Builder::new()
         .name("operator-trial".into())
@@ -468,6 +584,9 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     stopped
         .try_recv()
         .map_err(|_| "host did not confirm stop")?;
+    if driving {
+        return Ok(());
+    }
     require(
         std::path::Path::new("/tmp/workload-done").is_file(),
         "workload did not finish",
@@ -525,19 +644,17 @@ fn answer(
         wire.write_all(&launch.to_le_bytes())?;
     }
     wire.write_all(&s.policy.commands.generation.to_le_bytes())?;
-    wire.write_all(
-        &s.policy
-            .inspection
-            .ok_or("missing inspection generation")?
-            .get()
-            .to_le_bytes(),
-    )?;
+    wire.write_all(&s.policy.inspection.map_or(0, NonZeroU64::get).to_le_bytes())?;
     wire.write_all(&ch.nonce)?;
     replies.send(Reply::Proof(s.attempt, read_proof(wire)?))?;
     Ok(())
 }
 
 fn deliver(target: &UnixStream, event: Event) -> TrialResult {
+    if let Event::Window(stream) = event {
+        send_stream(target, b'I', stream)?;
+        return Ok(());
+    }
     let Event::Granted(streams) = event else {
         return Err("unexpected operator trial event".into());
     };

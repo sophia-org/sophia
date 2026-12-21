@@ -86,7 +86,7 @@ impl WorkerAuthority {
             self.custody.visit_poll_fds(visit);
         }
     }
-    pub(super) fn live(&self) -> Result<bool, Error> {
+    pub(crate) fn live(&self) -> Result<bool, Error> {
         Ok(self.active.load(Ordering::Acquire)
             && self.ingress.is_open()
             // A grant observes the very same issuer custody on every live check.

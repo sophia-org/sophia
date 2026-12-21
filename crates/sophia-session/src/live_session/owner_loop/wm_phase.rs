@@ -24,6 +24,27 @@
                 logout_requested, None),
         }
     }
+    // First observe revocation and recheck the indicator in service above.
+    if trial_display.is_some()
+        && let (Some(host), Some(operator)) = (&mut scripting.operator_host, &mut scripting.operator)
+    {
+        let scene = runtime.as_ref().and_then(|runtime| {
+            let public = wm_session.as_ref()?.public.as_ref()?;
+            if session_lock.holds_input() || public.reducer.presentation_publication().is_some() {
+                return None;
+            }
+            let [head] = runtime.input_projections() else { return None };
+            Some(crate::operator::DriverScene {
+                routes: &layout.client_routes,
+                focused: &focus,
+                committed: runtime.committed_surfaces(),
+                head,
+                keyboard_grab: None,
+                pointer_grab: None,
+            })
+        });
+        host.window_turn(operator, scene);
+    }
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;

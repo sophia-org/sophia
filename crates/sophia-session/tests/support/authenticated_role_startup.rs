@@ -140,6 +140,56 @@ fn cancellation_reclaims_the_outstanding_spawn_before_replacement() {
 }
 
 #[test]
+fn busy_registry_defers_binding_without_reactivating_or_losing_revocation() {
+    use sophia_protocol::namespace_view::{EndpointProtocol, ServiceReference};
+    for revoke in [false, true] {
+        let registry = factotum::namespaces();
+        let mut auth = factotum::Fixture::with_namespaces(registry.clone());
+        let wake = sophia_wake::Wake::new().unwrap();
+        let mut role = startup(&auth.coordinator, Duration::ZERO, Instant::now());
+        let advance = |role: &mut Startup, auth: &mut factotum::Fixture| {
+            auth.tick();
+            role.advance(&mut auth.coordinator, wake.notifier(), Instant::now())
+        };
+        assert!(advance(&mut role, &mut auth).unwrap().is_none());
+        let registration = role.registration.unwrap();
+        let mut guard = registry.lock().unwrap();
+        let grant = guard
+            .own_endpoint_grant(sophia_runtime::EndpointGrantPolicy {
+                namespace: sophia_protocol::NamespaceId::from_raw(2),
+                principal: 3,
+                launch_generation: registration.launch_generation(),
+                audience: 3,
+                service: ServiceReference {
+                    identity: 20,
+                    generation: 1,
+                    protocol: EndpointProtocol::NineP2000L,
+                    interface: "spatial-policy".into(),
+                    version: 1,
+                },
+            })
+            .unwrap();
+        role.grant = Some(grant.lease().clone());
+        while auth.coordinator.phase(registration) != Some(Phase::Active) {
+            assert!(advance(&mut role, &mut auth).unwrap().is_none());
+        }
+        let pid = role.supervisor.as_ref().unwrap().child_id().unwrap();
+        assert!(advance(&mut role, &mut auth).unwrap().is_none());
+        drop(guard);
+        if revoke {
+            drop(grant);
+            let error = advance(&mut role, &mut auth).err().unwrap();
+            assert!(error.starts_with("role endpoint:"));
+            role.retire();
+        } else {
+            let started = advance(&mut role, &mut auth).unwrap().unwrap();
+            assert_eq!(started.supervisor.child_id(), Some(pid));
+            assert_eq!(started.registration, registration);
+        }
+    }
+}
+
+#[test]
 fn stop_reaps_a_returned_spawn_and_preserves_its_result() {
     for protected in [true, false] {
         let mut auth = factotum::Fixture::new();

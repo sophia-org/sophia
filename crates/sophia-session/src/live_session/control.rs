@@ -26,8 +26,23 @@ trait OperatorHost {
         &mut self,
         launches: &mut crate::launch_authentication::LaunchCoordinator,
         namespace: sophia_protocol::NamespaceId,
+        registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
+    fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress);
+    #[cfg(feature = "operator-trial")]
+    fn attach_native(
+        &mut self,
+        control: &mut crate::session_control::FrontendControl,
+        batches: std::sync::mpsc::SyncSender<AuthorityObservedTransactionBatch>,
+        acks: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
+    );
+    fn composed(&mut self, heads: &[sophia_backend_live::LivePresentedInputProjection]);
+    fn window_turn(
+        &mut self,
+        seat: &mut crate::operator::AuthenticatedSeat,
+        scene: Option<crate::operator::DriverScene<'_>>,
+    );
     fn service(
         &mut self,
         seat: &mut crate::operator::AuthenticatedSeat,

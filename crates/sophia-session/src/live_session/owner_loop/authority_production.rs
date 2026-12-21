@@ -5,6 +5,9 @@
 // shares the enclosing loop's locals exactly as it did inline.
 {
                 if runtime.is_none() {
+                    if let Some(host) = scripting.operator_host.as_mut() {
+                        host.composed(&[]);
+                    }
                     *runtime = Some(
                         LiveProductionVisualRuntime::new(&outputs, native_scanout.as_mut())?
                             .with_m4_proof_controls(
@@ -147,6 +150,11 @@
                                 indicator_publication: indicator_publication.clone(),
                                 staged_cpu_buffer_handles: &staged_cpu_buffer_handles,
                             })?;
+                        if trial_display.is_some() && submission.composed
+                            && let Some(host) = scripting.operator_host.as_mut()
+                        {
+                            host.composed(runtime.input_projections());
+                        }
                         (
                             submission.tick,
                             submission.composition,

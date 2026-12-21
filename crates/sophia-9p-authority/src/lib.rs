@@ -3,7 +3,8 @@
 //! The application scaffold serves an empty root. The separate [text]
 //! trial needs preassigned connections and a presented focus from Session.
 //! The private [driver] receives a separate stream for one target namespace.
-//! All three use the shared `sophia-9p` wire core.
+//! The [surface] fixture serves a confined native witness.
+//! All use the shared `sophia-9p` wire core.
 //!
 //! See `docs/sophia-9p-authority.md`.
 
@@ -17,6 +18,8 @@ use sophia_protocol::{ClientAdmissionContext, ClientAdmissionId};
 
 #[cfg(unix)]
 pub mod driver;
+#[cfg(unix)]
+pub mod surface;
 pub mod text;
 
 /// The root of one admitted client's tree. It carries the admission it was

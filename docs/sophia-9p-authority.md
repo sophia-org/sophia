@@ -3,7 +3,7 @@
 **Role:** application frontend design under the accepted public 9P direction.
 
 The application API and desktop integration remain open. The checked-in
-crate has an empty application root and two private trials.
+crate has an empty application root and separate private trials.
 See the [public interface design](sophia-9p-control-bus.md) and its
 [accepted direction](notes/decisions/1uoozfl8-adopt-9p2000-l-as-the-target-public-interface-while-preserving-authority-boundaries.md).
 The admitted [Hagia-first implementation](notes/plans/80blhke8-migrate-the-hagia-wm-role-to-admitted-9p2000-l-files.md)
@@ -20,8 +20,10 @@ has no drawing or input files. Session starts no application listener.
 The [native text trial](native-text-files.md) serves separate, preassigned
 connections for a presented editor and its optional input method.
 The [window driver trial](sophia-driver-files.md) needs a separate,
-owner-supplied stream and a disposable target. Its tests stop at the
-application authority's delivery queue.
+owner-supplied stream and a disposable target. The installed test
+can deliver to one confined X11 window or to the second window of a
+[native witness](native-surface-files.md) over a separate application
+connection. The latter supports only solid fills and synthetic input.
 An operator screenshot can go directly to a client of the portal export.
 
 ## Purpose and scope
@@ -186,7 +188,8 @@ remains distinct from headless tests with simulated completion.
 
 This section is the reviewed design for t320. The
 [private window driver trial](sophia-driver-files.md) fixes its first
-wire records for t364. No installed Session issues a driver grant. The
+wire records for t364. Only the [disposable X11 trial](sophia-operator-security.md#single-window-input)
+issues a driver grant. The
 [seam decision](notes/decisions/0rtfm04h-injected-input-for-9p-applications-enters-the-routed-synthetic-ingress.md)
 was accepted on 2026-12-01. The
 [synthetic input principles](notes/decisions/htm85gg0-admission-ingress-and-provenance-for-synthetic-input.md)

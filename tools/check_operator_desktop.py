@@ -20,11 +20,25 @@ TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
 TRIAL_HOST = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
 
 
-def review(console, actions, previous=None, *, relay=False, disconnect=False):
+# The window trial starts with fresh allocators, one confined X group and one
+# driver. Session creates the shared, confined, WM and agent namespaces in order.
+TRIAL_WINDOW = {"application_session": 1, "seat": 1, "target": "0000000000000001",
+                "namespace": 2, "driver": 2, "driver_namespace": 4}
+# The native trial has no confined X group. The application follows the driver.
+NATIVE_WINDOW = dict(TRIAL_WINDOW, namespace=4, driver_namespace=3)
+
+
+def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
+    if (native and not window) or (window and (commands or relay or disconnect)):
+        raise ValueError("window input takes no actions or relay")
+    target = NATIVE_WINDOW if native else TRIAL_WINDOW
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
-              {"principal": 42, "namespace": 3, "audience": 42})
+              {"principal": 42, "namespace": target["driver_namespace"] if window else 3,
+               "audience": 42})
+    # A window grant carries no inspection generation.
+    numbers = ("session", "catalog", "expires") if window else ("session", "inspection", "catalog", "expires")
     with console.makefile("rb") as frames:
         policy = None
         receipts = set() if previous is None else previous[1].copy()
@@ -37,8 +51,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False):
             if (not isinstance(receipt, list) or len(receipt) != 16
                     or not all(type(b) is int and 0 <= b < 256 for b in receipt)
                     or bytes(receipt) in receipts
-                    or not all(type(frame[k]) is int and 0 < frame[k] < 2**64
-                               for k in ("session", "inspection", "catalog", "expires"))
+                    or not all(type(frame.get(k)) is int and 0 < frame[k] < 2**64 for k in numbers)
+                    or (window and frame.get("inspection", 0) is not None)
                     or not time.time() < frame["expires"] <= time.time() + 3600):
                 raise ValueError("unapproved operator or scope")
             receipts.add(bytes(receipt))
@@ -52,14 +66,27 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False):
                             desktop="Disposable", profile="Isolated", consent="AskEveryTime",
                             attempt=3 if previous is not None else (1 if stage == "enroll" else 2),
                             lease=0 if stage == "enroll" else 10000)
+            if window:
+                expected["window_input"] = "ask-every-time" if stage == "enroll" else target
             # Match JSON types as well as values. Python equates true and 1.
             if json.dumps(frame, sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise ValueError("unapproved operator or scope")
             if stage == "enroll":
                 print("Disposable desktop | test agent 42 | isolated | one invocation")
                 print(f"Key {TRIAL_KEY} expires at Unix time {frame['expires']}")
-                print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
-                print("Permitted actions", *commands, flush=True)
+                if window:
+                    print(f"Policy {frame['catalog']} | no WM inspection | no actions")
+                    print("Window input | each target reviewed before access", flush=True)
+                else:
+                    print(f"Policy {frame['catalog']} | WM inspection {frame['inspection']}")
+                    print("Permitted actions", *commands, flush=True)
+            elif stage == "admit" and window:
+                w = target
+                print(f"Window {w['target']} | application session {w['application_session']}"
+                      f" | namespace {w['namespace']} | seat {w['seat']}")
+                print(f"Driver {w['driver']} | namespace {w['driver_namespace']}")
+                print("Verified for up to 10 seconds | keys, buttons and drag to this window only"
+                      " | no actions, capture or clipboard", flush=True)
             elif stage == "admit":
                 print("Verified for up to 10 seconds | no typing, capture or clipboard", flush=True)
             else:
@@ -74,6 +101,18 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False):
         return policy, receipts
 
 
+def window_passed(log, rounds, stop):
+    """One witness line and one host line per round, both for this exact mode."""
+    lines = log.splitlines()
+    witness = "operator_window_driver status=pass" + (f" revoked={stop}" if stop else "")
+    applied = {None: 5, "key": 1, "drag": 3}[stop]
+    host = (f"operator_trial window_input=pass applied={applied}"
+            + (f" revoked={stop}" if stop else "")
+            + f" origin=synthetic grant=1 target={TRIAL_WINDOW['target']}")
+    return ([line for line in lines if line.startswith("operator_window_driver ")] == [witness] * rounds
+            and [line for line in lines if line.startswith("operator_trial window_input=")] == [host] * rounds)
+
+
 def build_session():
     subprocess.run(
         ["cargo", "build", "--offline", "--locked", "--features", "sophia-cli/native-session",
@@ -85,32 +124,49 @@ def build_session():
 
 
 def run(probe, args):
+    window = bool(args.window_peer)
+    native = bool(args.native_peer)
+    witness = "window" if window else "focus"
     if args.installed:
         build = args.installed.resolve()
         agent = build / "sophia-operator-agent"
-        workload = args.workload or build / "sophia-operator-focus"
+        workload = args.native_peer or args.workload or build / f"sophia-operator-{witness}"
     else:
         build_session()
         build = Path(os.environ["CARGO_TARGET_DIR"]) / "debug"
         agent = build / "examples/sophia-operator-agent"
-        workload = args.workload or probe / "windows"
+        workload = args.native_peer or args.workload or probe / "windows"
     host = build / "sophia-operator-trial"
-    if not args.workload and not args.installed:
+    if not args.workload and not args.installed and not native:
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "tools/probes/operator_focus.c", "-lX11", "-o", workload], check=True)
+                        f"tools/probes/operator_{witness}.c", "-lX11", "-o", workload], check=True)
     for path in (host, agent, workload, build / "sophia", build / "sophia-factotum",
                  build / "sophia-factotum-pam"):
         if not path.is_file() or not os.access(path, os.X_OK):
             raise SystemExit(f"missing executable: {path}")
-    # Let the WM settle the removals before Session's bounded shutdown.
-    (probe / "focus").write_text("""#!/bin/sh
+    if window and not native:
+        # Session launches /windows itself: a confined client sees only its own
+        # program, and its private /tmp cannot return a witness file.
+        (probe / "core.kdl").write_text("""schema 2
+session {
+    application-catalog "probe" launch-policy="trusted-host" { application "terminal"; }
+    namespace-policy {
+        recipe "witness" profile="confined-x" group=1
+        application "registered:terminal" recipe="witness"
+    }
+}
+""")
+    else:
+        (probe / "core.kdl").write_text("""schema 2
+session { application-catalog "probe" launch-policy="trusted-host" { application "terminal"; }; }
+""")
+    if not window:
+        # Let the WM settle the removals before Session's bounded shutdown.
+        (probe / "focus").write_text("""#!/bin/sh
 timeout -k 1s 4s /windows 2>/tmp/witness
 case $? in 0|124) touch /tmp/workload-done ;; esac
 """)
-    (probe / "focus").chmod(0o700)
-    (probe / "core.kdl").write_text("""schema 2
-session { application-catalog "probe" launch-policy="trusted-host" { application "terminal"; }; }
-""")
+        (probe / "focus").chmod(0o700)
     (probe / "desktop.kdl").write_text(f"""schema 1
 policy {{ layout "{args.layout}"; }}
 shell {{ enabled #false; }}
@@ -132,7 +188,10 @@ session {{ application-catalog "probe"; }}
         "--tmpfs", "/tmp", "--tmpfs", "/custody", "--tmpfs", "/helper", "--tmpfs", "/etc/pam.d",
         "--ro-bind", probe, "/probe", "--ro-bind", host, "/build/trial",
         "--ro-bind", agent, "/build/operator-agent",
-        "--ro-bind", args.wm, "/build/wm", "--ro-bind", workload, "/windows",
+        "--ro-bind", args.wm, "/build/wm",
+        # The X witness reads the expected stop from its own name.
+        "--ro-bind", workload, "/build/native-peer" if native else
+        (f"/windows-{args.stop_during}" if args.stop_during else "/windows"),
         "--ro-bind", build / "sophia", "/build/sophia",
         "--ro-bind", build / "sophia-factotum", "/build/sophia-factotum",
         "--ro-bind", build / "sophia-factotum-pam", "/build/pam",
@@ -142,6 +201,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "TRIAL_EXPIRES", str(int(time.time()) + 300),
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
         "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
+        "--setenv", "SOPHIA_TRIAL_STOP_DURING", args.stop_during or "",
         "/bin/bash", "-ec", """
 umask 077
 export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
@@ -156,11 +216,12 @@ exec /build/trial launch
         (probe / "passwd").write_text("trial:x:0:0::/tmp:/bin/false\n")
         pos = cmd.index("--chdir")
         cmd[pos:pos] = ["--ro-bind", args.ssh_relay, "/build/ssh-relay"]
-    if args.command_peer or args.observe_peer:
-        # Only the agent passes the authorized streams to the SDK peer.
-        pos = cmd.index("--chdir")
-        target = "/build/command-peer" if args.command_peer else "/build/observe-peer"
-        cmd[pos:pos] = ["--ro-bind", args.command_peer or args.observe_peer, target]
+    for peer, target in ((args.command_peer, "command-peer"), (args.observe_peer, "observe-peer"),
+                         (args.window_peer, "window-peer")):
+        if peer:
+            # Only the agent passes the authorized streams to the SDK peer.
+            pos = cmd.index("--chdir")
+            cmd[pos:pos] = ["--ro-bind", peer, f"/build/{target}"]
     # Only the inherited, private test barrier can request an acknowledgement.
     # Application output never drives the owner console.
     owner, child = socket.socketpair()
@@ -169,9 +230,10 @@ exec /build/trial launch
             child.close()
             owner.settimeout(12)
             try:
-                first = review(owner, args.action, relay=bool(args.ssh_relay), disconnect=args.disconnect)
+                first = review(owner, args.action, relay=bool(args.ssh_relay),
+                               disconnect=args.disconnect, window=window, native=native)
                 if args.restart:
-                    review(owner, args.action, first, relay=bool(args.ssh_relay))
+                    review(owner, args.action, first, relay=bool(args.ssh_relay), window=window, native=native)
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
                 owner.close()
                 process.wait()
@@ -196,15 +258,28 @@ exec /build/trial launch
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
         required.append("operator_trial sdk_inspection=pass")
+    if window:
+        required.append("operator_trial window_peer=exited")
+    if native:
+        required.append("operator_trial native_peer=exited")
     lost = log.count("operator_trial transport_lost=pass retained_streams=2")
     if (process.returncode or focus != expected or lost != int(args.disconnect)
+            or "operator_window_driver status=fail" in log
+            or (window and not window_passed(log, rounds, args.stop_during))
             or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
         if line.startswith(("operator_trial ", "sophia_live_session_health ", "sophia_live_session_cleanup ")):
             print(line)
-    print("X11 focus sequence verified", " ".join(focus))
+    print("Native" if native else "X11", "focus sequence verified", " ".join(focus))
+    if args.stop_during == "key":
+        print("Window stop verified | key down, then only its cleanup release, reached window B")
+    elif args.stop_during == "drag":
+        print("Window stop verified | key, button down, then only its cleanup release at the"
+              " press, reached window B")
+    elif window:
+        print("Window input verified | key, button and drag reached window B only")
 
 
 if __name__ == "__main__":
@@ -231,10 +306,23 @@ if __name__ == "__main__":
                         help="start a second Session and reapprove the restored policy")
     parser.add_argument("--disconnect", action="store_true",
                         help="cut SSH after the first workload with copies of both streams held open")
-    parser.add_argument("action", nargs="+", help="one to eight policy actions, each must switch focus")
+    peers.add_argument("--window-peer", type=executable,
+                       help="SDK peer that drives one reviewed window in a confined namespace")
+    parser.add_argument("--native-peer", type=executable,
+                        help="trusted native application witness for --window-peer")
+    parser.add_argument("--stop-during", choices=("key", "drag"),
+                        help="with --window-peer, stop the grant while a key or button is held")
+    parser.add_argument("action", nargs="*", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
     if options.disconnect and not options.ssh_relay:
         parser.error("--disconnect requires --ssh-relay")
+    if options.window_peer:
+        if options.action or options.ssh_relay or options.workload:
+            parser.error("--window-peer takes no actions, --ssh-relay or --workload")
+    elif options.stop_during or options.native_peer:
+        parser.error("--stop-during and --native-peer require --window-peer")
+    elif not options.action:
+        parser.error("expected one to eight policy actions")
     if (options.command_peer or options.observe_peer) and len(options.action) != 1:
         parser.error("an SDK peer needs exactly one action")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.layout):

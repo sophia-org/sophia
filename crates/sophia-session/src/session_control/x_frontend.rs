@@ -8,11 +8,29 @@ use super::SessionControlSender;
 
 pub struct FrontendControl {
     router: XServerFrontendControlRouter,
+    #[cfg(feature = "operator-trial")]
+    native: Option<(
+        sophia_protocol::AuthorityClientId,
+        std::sync::mpsc::SyncSender<AuthorityClientControlCommand>,
+    )>,
 }
 
 impl FrontendControl {
     pub fn new(router: XServerFrontendControlRouter) -> Self {
-        Self { router }
+        Self {
+            router,
+            #[cfg(feature = "operator-trial")]
+            native: None,
+        }
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(crate) fn trial_client(
+        &mut self,
+        client: sophia_protocol::AuthorityClientId,
+        sender: std::sync::mpsc::SyncSender<AuthorityClientControlCommand>,
+    ) {
+        self.native = Some((client, sender));
     }
 }
 
@@ -21,6 +39,12 @@ impl SessionControlSender for FrontendControl {
         &self,
         command: AuthorityClientControlCommand,
     ) -> Result<(), TrySendError<AuthorityClientControlCommand>> {
+        #[cfg(feature = "operator-trial")]
+        if let Some((client, sender)) = &self.native
+            && command.client == *client
+        {
+            return sender.try_send(command);
+        }
         match self.router.route_control(command) {
             Ok(()) => Ok(()),
             // Only a full client queue is retried; every other refusal ends

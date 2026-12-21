@@ -11,7 +11,7 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_operator_desktop import TRIAL_KEY, review
+from check_operator_desktop import NATIVE_WINDOW, TRIAL_KEY, TRIAL_WINDOW, review, window_passed
 
 
 class OwnerDisplay(unittest.TestCase):
@@ -27,13 +27,66 @@ class OwnerDisplay(unittest.TestCase):
             self.assertEqual(result.stderr.strip(),
                              f"missing executable: {Path(root).resolve()}/sophia-operator-trial")
 
-    def exchange(self, changes=None, restart=False, relay=False, disconnect=False):
+    def test_window_peer_refuses_every_other_scope(self):
+        launcher = Path(__file__).resolve().parents[1] / "check_operator_desktop.py"
+        base = [sys.executable, "-B", launcher, "--installed", "/", "--wm", sys.executable,
+                "--layout", "test"]
+        peer = ["--window-peer", sys.executable]
+        for extra in (peer + ["focus"], peer + ["--ssh-relay", sys.executable],
+                      peer + ["--workload", sys.executable], peer + ["--disconnect"],
+                      peer + ["--command-peer", sys.executable],
+                      peer + ["--observe-peer", sys.executable], [],
+                      peer + ["--stop-during", "button"], peer + ["--stop-during"],
+                      ["--stop-during", "key", "focus"], ["--stop-during", "drag"]):
+            with self.subTest(extra=extra):
+                result = subprocess.run(base + extra, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_each_window_mode_needs_its_own_witness_and_host_lines(self):
+        witness = {None: "operator_window_driver status=pass",
+                   "key": "operator_window_driver status=pass revoked=key",
+                   "drag": "operator_window_driver status=pass revoked=drag"}
+        host = {None: "operator_trial window_input=pass applied=5",
+                "key": "operator_trial window_input=pass applied=1 revoked=key",
+                "drag": "operator_trial window_input=pass applied=3 revoked=drag"}
+        def log(w, h, rounds=1):
+            line = host[h] + " origin=synthetic grant=1 target=0000000000000001"
+            return "\n".join(["operator_window A", witness[w], "noise", line] * rounds) + "\n"
+        for mode in witness:
+            for w in witness:
+                for h in host:
+                    with self.subTest(mode=mode, witness=w, host=h):
+                        self.assertEqual(window_passed(log(w, h), 1, mode), mode == w == h)
+            self.assertTrue(window_passed(log(mode, mode, 2), 2, mode))
+            self.assertFalse(window_passed(log(mode, mode, 2), 1, mode))
+            self.assertFalse(window_passed(log(mode, mode), 2, mode))
+            good = log(mode, mode)
+            for extra in ("operator_window_driver status=fail reason=extra_event\n",
+                          witness[None] + "\n", host["key"] + "\n",
+                          "operator_trial window_input=fail\n"):
+                with self.subTest(mode=mode, extra=extra):
+                    self.assertFalse(window_passed(good + extra, 1, mode))
+            self.assertFalse(window_passed(good.replace(witness[mode], " " + witness[mode]), 1, mode))
+        for changed in ("grant=1", "origin=synthetic", "target=0000000000000001", "applied=5"):
+            self.assertFalse(window_passed(log(None, None).replace(changed, changed + "0"), 1, None))
+        for forged in ("applied=2 revoked=key", "applied=1 revoked=keys", "applied=3 revoked=key",
+                       "applied=1 revoked=drag", "applied=1"):
+            with self.subTest(forged=forged):
+                text = log("key", "key").replace("applied=1 revoked=key", forged)
+                self.assertFalse(window_passed(text, 1, "key"))
+        self.assertFalse(window_passed(log("drag", "drag").replace("applied=3", "applied=5"), 1, "drag"))
+
+    def exchange(self, changes=None, restart=False, relay=False, disconnect=False,
+                 window=False, native=False, at=None):
+        target = NATIVE_WINDOW if native else TRIAL_WINDOW
+        actions = [] if window else ["focus"]
+        bad = None if not changes else (1 if restart else 2) if at is None else at
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
             previous = None
             if restart:
-                previous = (dict(expires=expires, catalog=1, inspection=2, session=7),
+                previous = (dict(expires=expires, catalog=1, inspection=None if window else 2, session=7),
                             {bytes([n]) * 16 for n in (3, 4, 5)})
             for i, stage in enumerate(("enroll", "admit", "active")):
                 if restart and not i:
@@ -47,27 +100,80 @@ class OwnerDisplay(unittest.TestCase):
                 if relay:
                     host = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
                     frame["source"] = {"ssh_host_sha256": list(host)}
-                if i == (1 if restart else 2) and changes:
+                if window:
+                    frame.update(commands=[], inspection=None,
+                                 source={"principal": 42, "namespace": target["driver_namespace"], "audience": 42},
+                                 window_input=dict(target) if i else "ask-every-time")
+                if i == bad:
                     frame.update(changes)
                 peer.sendall(json.dumps(frame).encode() + b"\n")
             peer.sendall(b"active\nstopped\n")
             if changes:
                 with self.assertRaises(ValueError):
-                    review(owner, ["focus"], previous, relay=relay)
+                    review(owner, actions, previous, relay=relay, window=window, native=native)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
-                review(owner, ["focus"], previous, relay=relay, disconnect=disconnect)
+                review(owner, actions, previous, relay=relay, disconnect=disconnect, window=window, native=native)
                 output = display.getvalue()
+                self.assertEqual(window, "keys, buttons and drag to this window only" in output)
+                scopes = (4, 3) if native else (2, 4)
+                self.assertEqual(window, "Window 0000000000000001 | application session 1"
+                                 f" | namespace {scopes[0]} | seat 1\nDriver 2 | namespace {scopes[1]}\n" in output)
                 self.assertLess(output.index("CONTROL ARMED"), output.index("CONTROL ACTIVE"))
                 self.assertLess(output.index("CONTROL ACTIVE"), output.index("CONTROL STOPPED"))
             owner.shutdown(socket.SHUT_WR)
             with peer.makefile("rb") as replies:
-                expected = b"" if restart else b"E" + bytes(16)
-                if not restart or not changes:
-                    expected += b"A" + bytes([1]) * 16
-                if not changes:
-                    expected += b"V" + bytes([2]) * 16
+                expected = b"".join(reply + bytes([i]) * 16 for i, reply in enumerate((b"E", b"A", b"V"))
+                                    if (i or not restart) and (bad is None or i < bad))
                 self.assertEqual(replies.read(), expected)
+
+    def test_window_input_scope_is_exact_at_every_stage(self):
+        for restart in (False, True):
+            self.exchange(restart=restart, window=True)
+        forged = [dict(TRIAL_WINDOW, **change) for change in (
+            dict(target="0000000000000002"), dict(namespace=3), dict(namespace=4),
+            dict(driver=1), dict(driver_namespace=3), dict(seat=2), dict(application_session=2),
+            dict(application_session=True), dict(seat=1.0), dict(capture=True), dict(clipboard=True))]
+        forged.append({k: v for k, v in TRIAL_WINDOW.items() if k != "driver"})
+        forged += ["ask-every-time", None, True, [TRIAL_WINDOW]]
+        for value in forged:
+            for restart, at in ((False, 1), (False, 2), (True, 1), (True, 2)):
+                with self.subTest(window_input=value, restart=restart, at=at):
+                    self.exchange(dict(window_input=value), restart, window=True, at=at)
+        for change in (dict(window_input=dict(TRIAL_WINDOW)), dict(window_input=None),
+                       dict(inspection=2), dict(inspection=0), dict(commands=["focus"]),
+                       dict(source={"principal": 42, "namespace": 3, "audience": 42})):
+            with self.subTest(change=change):
+                self.exchange(change, window=True, at=0)
+        for change in (dict(inspection=2), dict(inspection=0), dict(inspection=False),
+                       dict(commands=["focus"]), dict(catalog=2),
+                       dict(source={"principal": 42, "namespace": 3, "audience": 42}),
+                       dict(source={"principal": 42, "namespace": 2, "audience": 42}),
+                       dict(source={"ssh_host_sha256": [3] * 32})):
+            with self.subTest(change=change):
+                self.exchange(change, window=True)
+
+    def test_native_window_requires_its_own_driver_and_application(self):
+        with self.assertRaises(ValueError):
+            review(None, [], native=True)
+        for restart in (False, True):
+            self.exchange(restart=restart, window=True, native=True)
+            for at in (1, 2):
+                for change in (dict(window_input=TRIAL_WINDOW),
+                               dict(window_input=dict(NATIVE_WINDOW, namespace=2)),
+                               dict(source={"principal": 42, "namespace": 4, "audience": 42})):
+                    self.exchange(change, restart, window=True, native=True, at=at)
+                self.exchange(dict(window_input=NATIVE_WINDOW), restart, window=True, at=at)
+
+    def test_window_input_is_refused_outside_the_window_trial(self):
+        for value in ("ask-every-time", dict(TRIAL_WINDOW), None):
+            for at in (0, 1, 2):
+                with self.subTest(window_input=value, at=at):
+                    self.exchange(dict(window_input=value), at=at)
+        with self.assertRaisesRegex(ValueError, "no actions or relay"):
+            review(None, ["focus"], window=True)
+        with self.assertRaisesRegex(ValueError, "no actions or relay"):
+            review(None, [], relay=True, window=True)
 
     def test_relay_requires_the_pinned_host(self):
         with self.assertRaisesRegex(ValueError, "no stop confirmation"):

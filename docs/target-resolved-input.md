@@ -34,8 +34,10 @@ Confined profiles isolate resource tables, event queues, and application
 authority by namespace. `classic-shared` deliberately retains shared-X
 authority inside its admitted application profile. Neither profile grants an
 application authority over shell, trust, lock, or another profile's pixels.
-The native X Server Frontend—not the legacy-WM bridge's private synthetic X
-server—delivers input to applications. No non-X application frontend exists.
+The native X Server Frontend delivers input to applications on the live
+desktop. The legacy-WM bridge's private X server has no such route. A
+[native 9P witness](native-surface-files.md) receives synthetic input
+only inside the disposable operator trial.
 
 The current native application path publishes a separate input projection and
 semantic epoch for every output from immutable output-frame snapshots after

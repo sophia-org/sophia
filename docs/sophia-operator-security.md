@@ -13,9 +13,9 @@ owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. All locked admissions
 currently fail. Remote-only control, hardware verification and
-application input on a running desktop remain targets. The
-[single-window grant](#window-input-approval) reaches a private delivery
-queue in the Session tests.
+personal desktop input remain targets. The
+[single-window grant](#window-input-approval) reaches one confined
+X11 or native application in the [disposable installation](#single-window-input).
 
 ## Disposable desktop check
 
@@ -41,11 +41,19 @@ dir=$(mktemp -d)
 cargo build --offline --locked --features sophia-cli/native-session \
   -p sophia-cli -p sophia-factotum -p sophia-factotum-pam
 cargo build --offline --locked -p sophia-session --features operator-trial --bin sophia-operator-trial
-cargo build --offline --locked -p sophia-session --features operator-trial --example sophia-operator-agent
+cargo build --offline --locked -p sophia-session --features operator-trial \
+  --example sophia-operator-agent --example sophia-operator-native
 d="$CARGO_TARGET_DIR/debug"
 install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-trial} \
-  "$d/examples/sophia-operator-agent" tools/check_operator_desktop.py "$dir/"
+  "$d"/examples/sophia-operator-{agent,native} tools/check_operator_desktop.py "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -o "$dir/sophia-operator-window"
+sdk=vendor/c-desktop-sdk/source
+objects=$(mktemp -d)
+make -C "$sdk" BUILD="$objects" "$objects/libsophia-9p.a"
+cc -std=c11 -Wall -Wextra -Werror -I"$sdk/src" tools/probes/operator_native.c \
+  "$objects/libsophia-9p.a" -o "$dir/sophia-operator-native-c"
+rm -r "$objects"
 ```
 
 With the same WM and command names as above, use
@@ -76,7 +84,7 @@ process and binds both requests to its live Factotum registration.
 The agent reconstructs the expected statements from its launch arguments
 and the fresh Session and catalog facts. It signs inside its sandbox
 using a public test fixture seed. Factotum verifies both signatures.
-After approval Session passes the two 9P streams on that private socket,
+For focus commands Session passes the two approved 9P streams on that private socket,
 which also carries the stop handshake. The agent checks the exact catalog,
 invokes each command once,
 waits for the matching focus change and checks both streams after stop.
@@ -152,6 +160,58 @@ or `operator_window B`. The runner expects A, B and one alternation per
 command. It bounds the workload at four seconds, then checks Session
 health and cleanup. Use only synthetic data. The supplied workload and
 WM are part of the test apparatus and must be trusted for their evidence.
+
+#### Single-window input
+
+Use a trusted C or Rust SDK `window_driver_peer` in place of the actions.
+This mode excludes the SSH relay, workload overrides and other SDK peers.
+
+```sh
+python3 -I "$dir/check_operator_desktop.py" --installed "$dir" \
+  --wm "$wm" --layout "$layout" --window-peer "$peer" --restart
+```
+
+The [confined X11 application](../tools/probes/operator_window.c) opens
+B after A gets focus. The [trial owner](../crates/sophia-session/tests/support/operator_desktop_window.rs)
+binds B when both surfaces belong to that application and B has focus.
+The signer and console independently expect the fixture's fixed identities.
+Enrollment permits asking for window input. Admission names one target,
+seat, application session, driver and both namespaces. The agent receives
+only the [driver stream](sophia-driver-files.md) and passes it on standard
+input to the SDK peer. Stop must close the copy the agent kept.
+
+Add `--native-peer "$dir/sophia-operator-native"` for the
+[Rust application](../crates/sophia-session/examples/operator_native.rs)
+or `--native-peer "$dir/sophia-operator-native-c"` for the
+[C application](../tools/probes/operator_native.c). Either can run with
+either driver. The [native frontend](../crates/sophia-session/tests/support/operator_desktop_native.rs)
+authenticates a second supervised process, independent of the driver.
+It uses a [private 9P stream](native-surface-files.md) for two solid
+windows. The WM places and focuses them. The owner requires B's frontend
+focus to agree with the composed scene before committing input. It waits
+for the application to acknowledge each event before committing another.
+The witnesses interpret the printable key locally with a fixed US map.
+This grants no text commit authority.
+
+Session checks the application scene against the last single-output CPU
+composition, then rechecks focus and routing on delivery. The trial discards
+that evidence on a lock, a policy presentation or a projection change.
+Only the disposable owner treats the matching software frame as completed.
+The simulated notice display remains separate. This exercises neither
+physical scanout nor the personal desktop.
+
+The peer must discover just one window and receive five applied results.
+Session checks each journal entry against the same grant and window. The
+application independently requires a printable keystroke, a button press,
+a drag outside B and release, with no input in A. It reports no text or
+coordinates. Restart requires another proof, review and fresh connection.
+
+Add `--stop-during key` or `--stop-during drag` to stop the grant with
+the next write already queued. Session must record one or three applied
+events respectively, then `GrantEnded`. Both SDK peers must reject that
+step. The application must see the cleanup release. A button releases
+at the press point with no intervening motion. These are owner-initiated
+stops in the test process. They do not qualify a physical stop key.
 
 This exercises the test build only. The fixture key carries no authority
 outside this trial. Never enroll it on a personal seat. The launcher
@@ -587,7 +647,13 @@ after scene resolution. It holds the lease lock through delivery to
 the mailbox, repeats and file reply delivery. Closing the driver or
 retiring the approval ends the lease. The mailbox tests use simulated
 presentation and a supplied admission. They establish no live X11 or
-native application delivery. The focus launcher rejects this scope.
+native application delivery. Only the [window mode](#single-window-input)
+of the disposable launcher accepts this scope.
+
+The native trial uses the mailbox as the commit point. A successful
+driver result alone cannot establish that the application read the event.
+The runner also requires the separate witness to check the events and
+exit successfully after cleanup.
 
 The separate [X11 trial](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#driver-to-x11-on-crunch-2026-12-20)
 binds the confined application, surface generation, X window and

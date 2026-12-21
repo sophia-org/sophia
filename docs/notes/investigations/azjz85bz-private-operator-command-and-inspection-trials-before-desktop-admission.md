@@ -26,8 +26,11 @@ separate private file service and both SDK clients. The
 discovery and delivery to one named window. Read its limits
 before treating a mailbox delivery as evidence about a desktop.
 Both SDKs now reach a [two-window X11 client](#driver-to-x11-on-crunch-2026-12-20)
-through the signed trial. The owner still supplies the scene. Test
-the installed application with its real presentation next.
+through the signed trial. The [installed X11 check](#installed-window-input-on-crunch-2026-12-20)
+uses the WM's focus and a real headless CPU composition. The
+[installed native check](#installed-native-input-on-crunch-2026-12-21)
+now exercises the same grant with an independent native 9P witness.
+The general application frontend and physical acceptance remain open.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
@@ -74,6 +77,122 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Installed native input on crunch, 2026-12-21
+
+The [owner](../../../crates/sophia-session/tests/support/operator_desktop_native.rs)
+launched a confined [C](../../../tools/probes/operator_native.c) or
+[Rust](../../../crates/sophia-session/examples/operator_native.rs) application
+in a separate supervised domain with no X connection. Both used the generic
+SDK transports for the [surface fixture](../../native-surface-files.md).
+The application requested two solid fills. Session published CPU buffers
+and native transactions. The WM placed each window and gave it focus.
+The owner compared the foreground window with the last CPU composition
+and the frontend's focus. Agent and console independently required driver
+2 in namespace 3 and one window in application namespace 4.
+
+Each SDK driver ran with each native application. Every pair passed two
+rounds across restart, a held-key stop and a drag stop. The console
+required fresh review after restart. The service committed five synthetic
+events on the normal path. The application independently checked the
+printable key with a fixed US mapping, the button edges and the drag
+outside B. The owner waited for an application acknowledgement before
+committing another event. At stop, one or three events had committed.
+The next write ended with `GrantEnded`. The application received only the
+owed release, acknowledged End and exited successfully.
+
+One early Rust run split a focus report across writes. A concurrent
+diagnostic interrupted the line. The runner rejected it despite the clean
+Session exit. The Rust application now writes each marker in one piece.
+The rerun passed all 16 native rounds and four X11 restart rounds with
+clean health and cleanup. The nine console tests and 30 authority tests
+passed. The latter include six surface checks covering malformed traffic,
+flush, loss and a late acknowledgement. Both independent driver tests
+also passed separately with each SDK. On crunch see
+`~/.local/state/t331/t364-console-r1Gyq1qc/` and its
+`native-install-programs.sha256`, `native-matrix1.log` (interrupted marker),
+`native-matrix2.log` and `native-peers.log`. The latter's layout check
+flagged a new inline test module. The surface checks now run through the
+integration test binary.
+
+The device-hidden workspace check passed on the native changes,
+including strict Clippy, layout and archive checks. See
+`native-workspace2.log` and `native-isolated.sha256`. The archives
+do not prove current pixel equivalence.
+
+These are installed software checks on the disposable seat. The native
+fixture has two windows, one CPU output, no physical input and no text
+commit channel. Neither the application's acknowledgement nor its focus
+report proves visibility on a monitor. These checks leave the general
+native application role, remote input and personal authorization disabled.
+
+## Installed window input on crunch, 2026-12-20
+
+The [window mode](../../sophia-operator-security.md#single-window-input)
+ran in a private installation with no host devices, home or network.
+The external WM managed two windows from one confined X11 application.
+The driver ran in a separate supervised agent with no display connection.
+The owner used the active namespace registry and the launch generation.
+The first admission attempt failed because the fixture expected driver 1.
+The registry had assigned 2. The test signer and console now require 2
+and reject 1. Neither infers the allowed driver from the request.
+
+The [trial owner](../../../crates/sophia-session/tests/support/operator_desktop_window.rs)
+requires the single head's current input projection to match the one
+captured after CPU composition. It observes A before binding B. Session
+checks the indicator first on each turn. The separate simulated notice
+display supplies no application layers. Only a private copy of the
+matching head qualifies for this test. Physical input and the live
+desktop keep their existing presentation requirements.
+
+Both SDKs discovered B alone. The file service checked the grant,
+target, synthetic origin and sequence for every result. The
+[application](../../../tools/probes/operator_window.c) verified the
+printable key, press, drag outside B and release. A received no input.
+With a key held, the owner stopped after one applied event. During a
+drag it stopped after three. Both stops occurred after submission of
+the next write. Its journal result was `GrantEnded`. Each SDK reported
+failure. B received one cleanup release and no extra event. The button
+released at the press point without motion. The agent checked that
+its retained stream closed.
+
+One startup failed before the first window appeared. Binding the
+recipe endpoint raced X admission for the registry lock. The
+[regression](../../../crates/sophia-session/tests/support/authenticated_role_startup.rs)
+reproduced `role endpoint: Errno(11)`. Session now defers binding until
+the next turn, with the original deadline and a fresh custody and grant
+check. The test checks reuse of the same child and refusal after grant
+withdrawal. A second failure joined a focus diagnostic and the
+application's line on shared standard error. The witness now starts a
+fresh line. The runner still checks the exact focus sequence.
+
+The rerun used C SDK `6256bba` and Rust SDK `09dea08` on crunch.
+Each peer passed twice with fresh approval across a clean Session
+restart and once in each stop case. The focus-only regression also
+passed. Both SDK inspection peers passed the local and SSH command
+checks across restart. Cutting SSH ended access with two stream
+copies still open. This used local socket pairs in an isolated
+namespace. It did not carry window input over SSH.
+
+The runner passed eight unit tests. All five launch startup tests
+passed, including contention with and without withdrawal.
+The local run directory is `~/.local/state/t331/t364-console-r1Gyq1qc`.
+See `window-installed-10.log`, `window-focus-regression.log` and
+`window-install-programs.sha256` for the installed runs. The first
+contention failure is in `registry-red.log`. The first successful
+regression is in `window-installed-9.log`, before the witness
+line break was fixed.
+
+The first workspace run encountered pre-existing PID-based temporary
+paths in the lock-image suite. With a private `/tmp`, all 17 tests in
+that suite passed and the device-hidden `cargo xtask check` passed.
+See `window-isolated-workspace.log` and `window-isolated.sha256`.
+The archive checks did not test pixels on this machine.
+
+This covers owner withdrawal in an installed disposable X11 session.
+Lock, changed stacking, grabs and lost display remain fixture checks.
+No native application, physical stop, remote input or personal grant
+was tested here. XTEST remained disabled. No SDK wire record changed.
 
 ## Driver to X11 on crunch, 2026-12-20
 

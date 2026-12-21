@@ -2,7 +2,8 @@
 
 **Private trial, version 1.** This specifies the file boundary of the
 [t364 window driver](sophia-9p-authority.md#injected-input-target).
-No installed Session grants this role. Keep the driver separate from
+Only the [disposable X11 or native trial](sophia-operator-security.md#single-window-input)
+grants this role. Keep the driver separate from
 inspection, commands, XTEST, clipboard and capture. The grant excludes
 trusted surfaces and other namespaces. Driving a terminal or another
 application with account authority can confer that authority. Use only

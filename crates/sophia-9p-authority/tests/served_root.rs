@@ -24,6 +24,8 @@ const QID_DIRECTORY: u8 = 0x80;
 
 #[path = "support/driver_socket.rs"]
 mod driver;
+#[path = "support/surface.rs"]
+mod surface;
 
 fn admission(client: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(

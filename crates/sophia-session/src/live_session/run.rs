@@ -187,7 +187,7 @@ fn run_session(
         let namespace = namespace_registry.lock()
             .map_err(|_| "Sophia namespace registry lock was poisoned")?
             .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id;
-        scripting.operator = Some(host.connect(&mut authenticated_launches, namespace, owner_wake.notifier())?);
+        scripting.operator = Some(host.connect(&mut authenticated_launches, namespace, &namespace_registry, owner_wake.notifier())?);
         scripting.operator_host = Some(host);
     }
     let mut output_authority_capabilities = None;
@@ -375,6 +375,8 @@ fn run_session(
                 .expect("session explicit pointer-grab capacity is nonzero"),
             owner_wake.notifier(),
         );
+    #[cfg(feature = "operator-trial")]
+    let trial_acks = control_ack_sender.clone();
     let mut broker = XServerFrontendRouteBroker::with_route_capacities_xkb_and_lease_updates(
         XServerFrontendRouteCapacities::new(
             NonZeroUsize::new(SESSION_KEY_CAPACITY)
@@ -398,6 +400,9 @@ fn run_session(
     .with_present_clock_admission(owner_wake.notifier());
     // Control receipts, metadata candidates and lease updates ring the owner.
     broker.set_owner_wake(owner_wake.notifier());
+    if let Some(host) = scripting.operator_host.as_mut() {
+        host.attach_x(broker.window_ingress());
+    }
     let metadata_candidate_receiver = broker
         .take_metadata_candidate_receiver()
         .ok_or("X frontend omitted its reduced metadata route")?;
@@ -429,6 +434,14 @@ fn run_session(
     // The raw sender would return the frontend to its polling service.
     let route_lease_release_sender = broker.notifying_route_lease_release_sender();
     let control_sender = crate::session_control::FrontendControl::new(broker.control_router());
+    #[cfg(feature = "operator-trial")]
+    let control_sender = {
+        let mut control = control_sender;
+        if let Some(host) = scripting.operator_host.as_mut() {
+            host.attach_native(&mut control, authority_sender.clone(), trial_acks);
+        }
+        control
+    };
     let raster_sender = x_frontend::raster::FrontendRaster::new(broker.raster_router());
     let protocol_router =
         x_frontend::presentation::FrontendPresentation::new(broker.protocol_router());
