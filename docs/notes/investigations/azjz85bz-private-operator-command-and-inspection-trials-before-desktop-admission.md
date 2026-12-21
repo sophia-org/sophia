@@ -19,6 +19,20 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
+**Release gate on crunch, 2026-12-21.** Seat 0 was at the `_greeter`
+login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
+runs the ordinary desktop script after the account switch. Neither
+a shell nor a 9P client can provide the [post-PAM handoff](../../sophia-operator-security.md#executing-the-supervisor-after-pam).
+A separate protected test login must start that supervisor before
+dropping privileges, with an independently selected keyboard, signer
+and policy stores. Keep the normal entry available for recovery.
+The Assistant route permits reviewed commands and inspection only.
+The test relay and test PAM configuration cannot be installed as
+remote access. Qualify the actual locked display, local stop and
+recovery across output changes on a physical seat before enabling
+interactive control. No amount of headless replay establishes those
+[release observations](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364).
+
 The [private login launcher](#private-login-launcher-on-crunch-2026-12-21)
 accepts a manager handoff after PAM. The disposable manager used the
 launcher with a supplied seat and revoked a pending command by disconnecting.
