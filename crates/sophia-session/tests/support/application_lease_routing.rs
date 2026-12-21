@@ -15,6 +15,8 @@ use std::sync::mpsc::SyncSender;
 mod native_text;
 #[path = "window_driver.rs"]
 mod window_driver;
+#[cfg(feature = "operator-trial")]
+pub(super) use window_driver::remote_peers;
 
 fn admission(client: u64, namespace: u64) -> ClientAdmissionContext {
     ClientAdmissionContext::new(

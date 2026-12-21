@@ -198,6 +198,62 @@ fn a_head_still_showing_the_desktop_leaves_the_output_unproven() {
 }
 
 #[test]
+fn only_a_lock_owned_activity_line_can_share_the_fill() {
+    let mut frames = retired(&locked_plans(5));
+    let node = |row| CompositorNodeId::SessionLockNotice {
+        output: OUTPUT,
+        epoch: 5,
+        row,
+    };
+    let bar = CompositorRect {
+        node: node(0),
+        generation: 11,
+        geometry: viewport(),
+        opacity: 255,
+        color: FILL,
+    };
+    let line = CompositorText {
+        node: node(1),
+        generation: 11,
+        geometry: viewport(),
+        font_size_millis: 16_000,
+        text: "Locked".into(),
+        color: FILL,
+    };
+    for (id, generation, expected) in [
+        (node(1), 11, SessionLockEpoch::from_raw(5)),
+        (node(1), 12, None),
+        (
+            CompositorNodeId::SessionLockNotice {
+                output: OUTPUT,
+                epoch: 4,
+                row: 1,
+            },
+            11,
+            None,
+        ),
+        (
+            CompositorNodeId::SessionNotice {
+                output: OUTPUT,
+                row: 1,
+            },
+            11,
+            None,
+        ),
+    ] {
+        let commands = &mut frames[0].compositor_display_list.commands;
+        commands.truncate(1);
+        commands.push(CompositorDisplayCommand::Rect(bar));
+        commands.push(CompositorDisplayCommand::Text(CompositorText {
+            node: id,
+            generation,
+            ..line.clone()
+        }));
+        assert_eq!(proof(&frames), expected);
+    }
+}
+
+#[test]
 fn a_head_that_has_retired_nothing_leaves_the_output_unproven() {
     let frames = retired(&locked_plans(5));
     assert_eq!(

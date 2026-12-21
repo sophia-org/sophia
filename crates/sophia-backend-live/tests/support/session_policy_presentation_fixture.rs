@@ -174,6 +174,25 @@ impl SessionPolicyPresentationFixture {
         runtime.publish_presented_input_layers(&self.target);
     }
 
+    pub fn lock(
+        &mut self,
+        runtime: &mut LiveProductionVisualRuntime,
+        scene: &LiveProductionCpuScene,
+        cover: Option<SessionLockCover>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        runtime.set_session_lock_on(cover, scene, Some(&mut self.target))
+    }
+
+    pub fn lock_coverage(
+        &self,
+        runtime: &LiveProductionVisualRuntime,
+    ) -> Option<(u64, LiveSessionLockCoverage)> {
+        Some((
+            self.target.frame_owner().raw(),
+            runtime.session_lock_coverage_on(&self.target)?,
+        ))
+    }
+
     pub fn notice(
         &mut self,
         runtime: &mut LiveProductionVisualRuntime,

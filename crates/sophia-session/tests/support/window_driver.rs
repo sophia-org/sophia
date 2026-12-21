@@ -23,6 +23,93 @@ mod desktop_control;
 #[path = "x_fixture.rs"]
 mod x_fixture;
 
+#[cfg(feature = "operator-trial")]
+pub(in crate::live_session) fn remote_peers(
+    remote: &mut op::remote::Offscreen<'_>,
+    streams: &op::DesktopStreams,
+    lock: &SessionLockState,
+    display: &TrialDisplay,
+    swap: bool,
+) {
+    use sophia_renderer_live::{LiveCpuCompositionElementRef, compose_live_cpu_display_list_frame};
+    let mut app = x_fixture::Fixture::new();
+    let desktop = Desktop::with_windows(app.target, app.other);
+    // Independent CPU paint, never a frame from the locked runtime.
+    let frame = compose_live_cpu_display_list_frame(
+        sophia_protocol::Size {
+            width: 200,
+            height: 100,
+        },
+        &[LiveCpuCompositionElementRef::Solid {
+            opacity: 255,
+            geometry: desktop.head.layers[0].geometry,
+            color: sophia_engine::CompositorRgb8 {
+                red: 0xad,
+                green: 0x36,
+                blue: 0x7c,
+            },
+        }],
+        None,
+    )
+    .unwrap()
+    .frame;
+    remote
+        .turn(lock, Some(display.coverage()), 5, |c| {
+            c.bind_x(app.ingress.take().unwrap(), &[app.target, app.other])?;
+            c.publish(1, &desktop.head, &frame)
+        })
+        .unwrap();
+    let mut peers = ["SOPHIA_DESKTOP_C", "SOPHIA_DESKTOP_RUST"];
+    if swap {
+        peers.reverse();
+    }
+    let mut children = [
+        ("keys", streams.input.as_ref().unwrap()),
+        ("observe", streams.frames.as_ref().unwrap()),
+    ]
+    .into_iter()
+    .zip(peers)
+    .map(|((role, stream), path)| {
+        let child = Command::new(std::env::var_os(path).unwrap())
+            .env_clear()
+            .arg(role)
+            .stdin(Stdio::from(OwnedFd::from(stream.try_clone().unwrap())))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        (role, child)
+    })
+    .collect::<Vec<_>>();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut delivered = 0;
+    while children
+        .iter_mut()
+        .any(|(_, child)| child.try_wait().unwrap().is_none())
+    {
+        assert!(Instant::now() < deadline);
+        if let Some((serial, outcome)) = remote
+            .turn(lock, Some(display.coverage()), 5, |c| {
+                c.commit(&[desktop.scene()])
+            })
+            .unwrap()
+        {
+            delivered += 1;
+            assert_eq!((serial, outcome), (delivered, Outcome::Applied));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for (role, child) in children {
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success());
+        assert_eq!(
+            result.stdout,
+            format!("desktop_peer {role} pass\n").as_bytes()
+        );
+    }
+    assert_eq!(delivered, 2);
+    app.verify_keys();
+}
+
 #[test]
 #[ignore = "requires SOPHIA_WINDOW_DRIVER_PEER pointing to an independent SDK peer"]
 fn independent_window_driver_x_socket() {

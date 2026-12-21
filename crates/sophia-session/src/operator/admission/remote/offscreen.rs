@@ -1,0 +1,139 @@
+//! The remote holder and the only owner of its disposable desktop streams.
+//! Local lock input and physical scanout never travel through these streams.
+use super::*;
+use sophia_protocol::{DeviceId, SeatId};
+
+#[must_use]
+pub struct Offscreen<'a> {
+    attempt: Attempt<'a>,
+    _indicator: Indicator,
+    control: DesktopControl,
+}
+
+impl<'a> Attempt<'a> {
+    /// Call with the local poller's batch before any remote turn. Retain the
+    /// owner's held-key set for matching releases after the attempt ends.
+    pub fn preempt(
+        &mut self,
+        held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
+        events: &mut Vec<sophia_protocol::InputEventPacket>,
+    ) {
+        if !events.is_empty() {
+            crate::live_session::preempt_operator(Some(self.owner.seat), held, events);
+            self.end();
+        }
+    }
+
+    pub(super) fn activity_notice(&self) -> io::Result<LiveSessionNotice> {
+        let policy = &self.owner.enrollment.policy;
+        let Principal::HumanDevice(id) = policy.principal else {
+            return Err(denied());
+        };
+        let scope = match policy.desktop_access {
+            Some(DesktopAccess::Frames) => "Frames only",
+            Some(DesktopAccess::Input) => "Account input only",
+            Some(DesktopAccess::InputAndFrames) => "Account input and frames",
+            _ => return Err(denied()),
+        };
+        LiveSessionNotice::lock_activity(
+            self.cover.presented.epoch,
+            format!("Locked  |  Remote human {id}  |  {scope}  |  Pause to stop"),
+        )
+        .ok_or_else(denied)
+    }
+
+    /// The owner passes the retired lock receipt after authentication. A
+    /// failed handoff spends this attempt. Pass the streams only to its relay.
+    pub fn open(
+        mut self,
+        lock: &SessionLockState,
+        cover: Cover,
+        generation: u64,
+        shown: PresentedSessionNotice<'_>,
+        seat: SeatId,
+        device: DeviceId,
+    ) -> io::Result<(Offscreen<'a>, DesktopStreams)> {
+        self.turn(lock, Some(cover), generation, None)?;
+        let Phase::Holder(notice) = &self.phase else {
+            return Err(denied());
+        };
+        if !shown.confirms(notice) || !shown.locked_on(cover.owner.get(), cover.presented) {
+            return Err(denied());
+        }
+        let Origin::Relay { custody, .. } = &self.peer.origin else {
+            return Err(denied());
+        };
+        let indicator = Indicator {
+            statement: self.owner.enrollment.clone(),
+            visible: std::sync::OnceLock::new(),
+        };
+        let grant = self
+            .owner
+            .seat
+            .issue_control(&indicator, &self.peer, Arc::clone(custody), self.deadline)?
+            .desktop
+            .ok_or_else(denied)?;
+        indicator.watch(shown.watch()?)?;
+        let (control, streams) = grant.open(1, seat, device)?;
+        Ok((
+            Offscreen {
+                attempt: self,
+                _indicator: indicator,
+                control,
+            },
+            streams,
+        ))
+    }
+}
+
+impl Offscreen<'_> {
+    /// Ordinary input stays available to the lock. Pause is consumed locally.
+    pub fn preempt(
+        &mut self,
+        held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
+        events: &mut Vec<sophia_protocol::InputEventPacket>,
+    ) {
+        if !events.is_empty() {
+            self.attempt.preempt(held, events);
+            self.control.stop();
+        }
+    }
+
+    /// Session supplies only the separate application composition and its
+    /// matching routes. Run one bounded desktop turn after local takeover,
+    /// including idle turns. No desktop service may outlive this borrow.
+    pub fn turn<T>(
+        &mut self,
+        lock: &SessionLockState,
+        cover: Option<Cover>,
+        generation: u64,
+        service: impl FnOnce(&mut DesktopControl) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let result = self
+            .attempt
+            .turn(lock, cover, generation, None)
+            .and_then(|_| {
+                if self.attempt.owner.seat.grants.controller().is_none() {
+                    return Err(denied());
+                }
+                service(&mut self.control)
+            });
+        if result.is_err() {
+            self.stop();
+        }
+        result
+    }
+
+    /// End authority before local authentication. Retry until the original
+    /// target accepts the reserved releases, even if a stream has ended.
+    pub fn stop(&mut self) -> bool {
+        self.attempt.end();
+        self.control.stop()
+    }
+}
+
+impl Drop for Offscreen<'_> {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

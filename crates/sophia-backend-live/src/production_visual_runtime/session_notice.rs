@@ -24,6 +24,7 @@ const FILL: CompositorRgb8 = CompositorRgb8 {
 pub struct LiveSessionNotice {
     generation: u64,
     lines: Arc<[String]>,
+    lock: Option<SessionLockEpoch>,
 }
 
 impl LiveSessionNotice {
@@ -43,7 +44,34 @@ impl LiveSessionNotice {
         Some(Self {
             generation: 0,
             lines: lines.into(),
+            lock: None,
         })
+    }
+
+    /// One trusted Session line on a fill-only lock. It cannot be installed
+    /// on the desktop or carried across an unlock.
+    pub fn lock_activity(epoch: SessionLockEpoch, line: String) -> Option<Self> {
+        let mut notice = Self::new(vec![line])?;
+        notice.lock = Some(epoch);
+        Some(notice)
+    }
+
+    fn node(&self, output: OutputId, row: u16) -> CompositorNodeId {
+        match self.lock {
+            Some(epoch) => CompositorNodeId::SessionLockNotice {
+                output,
+                epoch: epoch.raw(),
+                row,
+            },
+            None => CompositorNodeId::SessionNotice { output, row },
+        }
+    }
+
+    pub(super) fn belongs_to(&self, lock: Option<&SessionLockCover>) -> bool {
+        match lock {
+            Some(cover) => self.lock == Some(cover.epoch) && cover.images.is_empty(),
+            None => self.lock.is_none(),
+        }
     }
 
     fn fits(&self, viewport: Rect) -> bool {
@@ -61,10 +89,7 @@ impl LiveSessionNotice {
             // Never clip a decision or stall desktop composition. No receipt.
             return;
         }
-        let node = |row| CompositorNodeId::SessionNotice {
-            output: list.output,
-            row,
-        };
+        let node = |row| self.node(list.output, row);
         list.commands
             .push(CompositorDisplayCommand::Rect(CompositorRect {
                 node: node(0),
@@ -108,7 +133,7 @@ impl LiveSessionNotice {
         let [CompositorDisplayCommand::Rect(fill), rows @ ..] = &list.commands[start..] else {
             return false;
         };
-        let node = |row| CompositorNodeId::SessionNotice { output, row };
+        let node = |row| self.node(output, row);
         let bounds = fill.geometry;
         let right = |r: Rect| i64::from(r.x) + i64::from(r.width);
         let bottom = |r: Rect| i64::from(r.y) + i64::from(r.height);
@@ -188,6 +213,15 @@ impl PresentedSessionNotice<'_> {
         Arc::ptr_eq(&self.0.notice.lines, &expected.lines)
     }
 
+    /// Bind a locked activity receipt to the same scanout owner and cover
+    /// as the Session admission. Coverage has checked every retired target.
+    pub fn locked_on(&self, owner: u64, cover: LiveSessionLockCoverage) -> bool {
+        self.0.owner.raw() == owner
+            && self.0.notice.lock == Some(cover.epoch)
+            && self.0.targets.len() == cover.heads
+            && self.0.targets.chunk_by(|a, b| a.output == b.output).count() == cover.outputs
+    }
+
     pub fn track(self) -> SessionNoticeCoverage {
         SessionNoticeCoverage(Arc::downgrade(self.0.coverage.get_or_insert_default()))
     }
@@ -227,7 +261,8 @@ impl LiveProductionVisualRuntime {
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.session_notice = None;
         if let Some(mut notice) = notice {
-            if self.session_lock.is_some()
+            if !notice.belongs_to(self.session_lock.as_ref())
+                || (notice.lock.is_some() && self.session_lock_coverage_on(native).is_none())
                 || self.native_suspended
                 || !native.frame_service_available()
             {
@@ -308,7 +343,8 @@ impl LiveProductionVisualRuntime {
         let Some(installed) = &self.session_notice else {
             return false;
         };
-        if self.session_lock.is_some()
+        if !installed.notice.belongs_to(self.session_lock.as_ref())
+            || (installed.notice.lock.is_some() && self.session_lock_coverage_on(native).is_none())
             || self.native_suspended
             || !native.frame_service_available()
             || native.frame_owner() != installed.owner

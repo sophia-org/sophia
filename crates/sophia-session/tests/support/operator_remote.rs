@@ -2,7 +2,6 @@
 use super::*;
 use crate::live_session::c_sdk_fixture_process::Scratch;
 use remote::{Attempt, Cover, Event, Reply};
-use sophia_backend_live::LiveSessionLockCoverage;
 use sophia_factotum::{
     agent::{AgentConfig, serve},
     operator::Proof,
@@ -76,7 +75,7 @@ fn next(a: &mut Attempt<'_>, lock: &SessionLockState, cover: Cover) -> io::Resul
 }
 
 #[test]
-#[ignore = "requires SOPHIA_REMOTE_PAM_HELPER in a device-hidden test namespace"]
+#[ignore = "requires SOPHIA_REMOTE_PAM_HELPER and SOPHIA_DESKTOP_C/RUST in a device-hidden test namespace"]
 fn remote_holder_never_unlocks_the_console() {
     restart::assert_offline();
     let f = Fixture::new();
@@ -88,18 +87,9 @@ fn remote_holder_never_unlocks_the_console() {
     let mut lock = unlocked.clone();
     lock.lock().unwrap();
     let epoch = lock.cover_epoch().unwrap();
-    let cover = Cover {
-        owner: NonZeroU64::MIN,
-        topology: NonZeroU64::MIN,
-        presented: LiveSessionLockCoverage {
-            epoch,
-            outputs: 2,
-            heads: 3,
-        },
-    };
-    assert!(lock.observe_covered(Some(epoch), true));
     for case in [
-        "replaced", "ordinary", "binding", "denied", "pending", "loss", "head", "local",
+        "replaced", "ordinary", "binding", "denied", "pending", "loss", "head", "local", "notice",
+        "pause",
     ] {
         let scratch = Scratch::new();
         let module = if case == "denied" {
@@ -141,6 +131,10 @@ fn remote_holder_never_unlocks_the_console() {
         }
         let approval = review.confirm(&unlocked, display.receipt()).unwrap();
         display.clear();
+        let cover = display.lock(epoch);
+        assert_eq!((cover.presented.outputs, cover.presented.heads), (2, 4));
+        let mut lock = lock.clone();
+        assert!(lock.observe_covered(Some(cover.presented.epoch), true));
         let mut a = approval
             .begin(signer.peer(), &lock, cover, &catalog)
             .unwrap();
@@ -182,14 +176,53 @@ fn remote_holder_never_unlocks_the_console() {
                 }
                 _ => {
                     submitted.unwrap();
-                    assert!(matches!(
-                        next(&mut a, &lock, cover),
-                        Ok(Event::Authenticated)
-                    ));
+                    let Event::Authenticated(notice) = next(&mut a, &lock, cover).unwrap() else {
+                        panic!()
+                    };
+                    let mirror = TrialDisplay::outputs()[1].id;
+                    display.delay = Some(mirror);
+                    display.set_notice(Some(notice)).unwrap();
+                    assert!(display.presented().is_none());
+                    assert!(display.coverage() == cover);
+                    display.complete_mirror(mirror);
+                    let receipt = display.receipt();
+                    assert!(receipt.presented_lines()[0].contains("Account input and frames"));
+                    let (mut remote, streams) = a
+                        .open(
+                            &lock,
+                            cover,
+                            5,
+                            receipt,
+                            sophia_protocol::SeatId::from_raw(1),
+                            sophia_protocol::DeviceId::from_raw(99),
+                        )
+                        .unwrap();
+                    if matches!(case, "loss" | "notice") {
+                        super::super::application_lease_routing::remote_peers(
+                            &mut remote,
+                            &streams,
+                            &lock,
+                            &display,
+                            case == "notice",
+                        );
+                    }
                     let mut changed = cover;
                     let mut local = lock.clone();
                     match case {
+                        "pause" => {
+                            use crate::live_session::operator_trial_display::pause;
+                            let motion = sophia_protocol::InputEventPacket {
+                                kind: sophia_protocol::InputEventKind::PointerMotion,
+                                ..pause(22, false)
+                            };
+                            let mut events =
+                                vec![motion.clone(), pause(22, true), pause(22, false)];
+                            let mut held = Default::default();
+                            remote.preempt(&mut held, &mut events);
+                            assert!(held.is_empty() && events == [motion]);
+                        }
                         "loss" => drop(signer.relays.borrow_mut().pop().unwrap()),
+                        "notice" => display.clear(),
                         "head" => changed.presented.heads += 1,
                         "local" => {
                             let attempt = local.begin_attempt().unwrap();
@@ -197,7 +230,24 @@ fn remote_holder_never_unlocks_the_console() {
                         }
                         _ => unreachable!(),
                     }
-                    assert!(a.turn(&local, Some(changed), 5, None).is_err());
+                    assert!(
+                        remote
+                            .turn::<()>(&local, Some(changed), 5, |_| panic!("service after loss"))
+                            .is_err()
+                    );
+                    assert!(
+                        remote
+                            .turn(&lock, Some(cover), 5, DesktopControl::pump)
+                            .is_err()
+                    );
+                    for mut stream in [streams.input.unwrap(), streams.frames.unwrap()] {
+                        stream.set_nonblocking(true).unwrap();
+                        assert_eq!(std::io::Read::read(&mut stream, &mut [0]).unwrap(), 0);
+                    }
+                    assert!(lock.holds_input());
+                    drop(remote);
+                    agent.join().unwrap().unwrap();
+                    continue;
                 }
             }
         }

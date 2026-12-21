@@ -13,6 +13,9 @@ use sophia_factotum::{
 };
 use std::fmt::Write;
 
+mod offscreen;
+pub use offscreen::Offscreen;
+
 /// Fresh owner observations, never a cached coverage log or a relay assertion.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct Cover {
@@ -204,7 +207,7 @@ enum Phase {
     Verifying(Ticket),
     WaitingForPam,
     CheckingPam,
-    Holder,
+    Holder(LiveSessionNotice),
     Ended,
 }
 
@@ -213,7 +216,7 @@ pub enum Event {
     /// Only the same human transport may supply a response for this binding.
     Prompt([u8; 32]),
     /// The lock stays in force. This event itself grants no streams.
-    Authenticated,
+    Authenticated(LiveSessionNotice),
 }
 
 #[must_use]
@@ -393,8 +396,9 @@ impl Attempt<'_> {
             Phase::CheckingPam => match owner.pam.take_login(now).map_err(|_| denied())? {
                 None => Ok(None),
                 Some(LoginVerdict::Accepted) => {
-                    self.phase = Phase::Holder;
-                    Ok(Some(Event::Authenticated))
+                    let notice = self.activity_notice()?;
+                    self.phase = Phase::Holder(notice.clone());
+                    Ok(Some(Event::Authenticated(notice)))
                 }
                 _ => Err(denied()),
             },
@@ -415,6 +419,7 @@ impl Attempt<'_> {
             );
         }
         self.phase = Phase::Ended;
+        self.owner.seat.grants.interrupt();
         self.owner.pam.close();
     }
 }

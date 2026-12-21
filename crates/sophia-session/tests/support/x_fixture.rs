@@ -233,6 +233,23 @@ impl Fixture {
     }
 
     pub(super) fn verify(&self, case: Case) {
+        let expected = match case {
+            Case::Success => &EVENTS[..],
+            Case::Grab => &[],
+            Case::Covered | Case::WithdrawKey | Case::SessionLockKey | Case::Expire => &EVENTS[..2],
+            Case::LockDrag | Case::DisplayLost | Case::SessionLockDrag => {
+                &[EVENTS[0], EVENTS[1], EVENTS[2], (5, 1, 12, 34, 256)][..]
+            }
+        };
+        self.verify_events(expected);
+    }
+
+    #[cfg(feature = "operator-trial")]
+    pub(super) fn verify_keys(&self) {
+        self.verify_events(&EVENTS[..2]);
+    }
+
+    fn verify_events(&self, expected: &[(u8, u8, i16, i16, u16)]) {
         // Round trip after the peer exits so the writer must drain before
         // we check for unexpected input, including events on the sibling.
         let mapping = self.x.get_keyboard_mapping(38, 1).unwrap().reply().unwrap();
@@ -271,15 +288,7 @@ impl Fixture {
             assert!(seen.len() < EVENTS.len());
             seen.push(row);
         }
-        let expected = match case {
-            Case::Success => &EVENTS[..],
-            Case::Grab => &[],
-            Case::Covered | Case::WithdrawKey | Case::SessionLockKey | Case::Expire => &EVENTS[..2],
-            Case::LockDrag | Case::DisplayLost | Case::SessionLockDrag => {
-                &[EVENTS[0], EVENTS[1], EVENTS[2], (5, 1, 12, 34, 256)][..]
-            }
-        };
-        assert!(seen == expected, "unexpected core events in {case:?}");
+        assert!(seen == expected, "unexpected core events");
         assert!(text == if expected.is_empty() { "" } else { "a" });
     }
 }

@@ -90,6 +90,42 @@ impl OperatorDisplay for TrialDisplay {
 }
 
 impl TrialDisplay {
+    #[cfg(all(test, feature = "operator-trial"))]
+    pub(super) fn lock(
+        &mut self,
+        epoch: sophia_engine::SessionLockEpoch,
+    ) -> crate::operator::remote::Cover {
+        let fill = sophia_engine::CompositorRgb8 {
+            red: 16,
+            green: 32,
+            blue: 48,
+        };
+        let cover = sophia_engine::SessionLockCover::fill(epoch, fill);
+        assert!(
+            self.screen
+                .lock(&mut self.runtime, &self.scene, Some(cover))
+                .unwrap()
+        );
+        for out in self.outputs {
+            self.screen.simulate_submit(out.id);
+            self.screen
+                .simulate_head_completion(&mut self.runtime, out.id, 0);
+            assert!(self.screen.lock_coverage(&self.runtime).is_none());
+            self.complete_mirror(out.id);
+        }
+        self.coverage()
+    }
+
+    #[cfg(all(test, feature = "operator-trial"))]
+    pub(super) fn coverage(&self) -> crate::operator::remote::Cover {
+        let (owner, presented) = self.screen.lock_coverage(&self.runtime).unwrap();
+        crate::operator::remote::Cover {
+            owner: owner.try_into().unwrap(),
+            topology: std::num::NonZeroU64::MIN,
+            presented,
+        }
+    }
+
     pub(super) fn complete_mirror(&mut self, output: OutputId) {
         self.screen
             .simulate_head_completion(&mut self.runtime, output, 1);

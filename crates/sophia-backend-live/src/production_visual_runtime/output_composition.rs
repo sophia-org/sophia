@@ -28,7 +28,11 @@ impl OutputComposition<'_> {
         // place every retained, Present, recovery and topology list is built,
         // so no path can compose the desktop around it.
         if let Some(cover) = &self.session_lock {
-            return Ok(cover.display_list(output, viewport));
+            let mut list = cover.display_list(output, viewport);
+            if let Some(notice) = self.session_notice.filter(|n| n.belongs_to(Some(cover))) {
+                notice.append(&mut list, viewport);
+            }
+            return Ok(list);
         }
         // The WM presentation tier: above ordinary application content and
         // its decorations, below shell content and the descriptor overlay.
@@ -142,7 +146,7 @@ impl OutputComposition<'_> {
                 .commands
                 .extend(overlay.commands.iter().cloned());
         }
-        if let Some(notice) = self.session_notice {
+        if let Some(notice) = self.session_notice.filter(|n| n.belongs_to(None)) {
             notice.append(&mut display_list, viewport);
         }
         Ok(display_list)

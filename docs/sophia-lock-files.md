@@ -38,6 +38,11 @@ Its images draw above Engine's fill, and nothing draws above them. A missing,
 stale, rejected or slow image leaves the fill. Provider failure, stall,
 replacement or departure never uncovers a head.
 
+The [private remote activity trial](sophia-operator-security.md#remote-activity-under-lock)
+uses only the built-in cover. Session can place one activity line on
+its opaque fill while no provider image is present. The provider has
+no access to that line or to remote control.
+
 ## Endpoint and admission
 
 The operator selects at most one provider in the profile:

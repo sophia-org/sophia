@@ -3,7 +3,7 @@
 //! Session owns the lock state and decides when it begins and ends; Engine
 //! owns what a locked head draws. A locked output's display list is replaced
 //! whole, not overlaid: it holds an opaque Engine fill over the output and,
-//! later, the lock provider's admitted images, and nothing else. No
+//! either the lock provider's admitted image or Session's lock notice. No
 //! application surface, WM presentation, shell content or descriptor chrome is
 //! named in it, so none is sampled, and a renderer fault cannot show one
 //! through the fill.
@@ -179,7 +179,7 @@ impl SessionLockCover {
 ///
 /// `Some` only when every head retired a frame drawn for the same lock: no
 /// surface, no surface instance and no compositor content except that lock's
-/// own fill on that output. A head that has retired nothing yet, still shows an
+/// own cover on that output. A head that has retired nothing yet, still shows an
 /// earlier frame, or drew anything else leaves the output unproven, which the
 /// caller must treat as not locked.
 pub fn presented_session_lock(
@@ -205,6 +205,29 @@ fn frame_session_lock(
 ) -> Option<SessionLockEpoch> {
     if !frame.surfaces.is_empty() || frame.compositor_display_list.output != output {
         return None;
+    }
+    // Only the opaque cover and a single lock-owned bar and line. Regular
+    // Session notices and provider content cannot accompany this line.
+    if let [
+        CompositorDisplayCommand::Rect(fill),
+        CompositorDisplayCommand::Rect(bar),
+        CompositorDisplayCommand::Text(line),
+    ] = frame.compositor_display_list.commands.as_slice()
+    {
+        let epoch = fill.generation;
+        let node = |row| CompositorNodeId::SessionLockNotice { output, epoch, row };
+        if fill.node != (CompositorNodeId::SessionLock { output, epoch })
+            || fill.opacity != u8::MAX
+            || fill.geometry.is_empty()
+            || bar.node != node(0)
+            || bar.opacity != u8::MAX
+            || bar.generation == 0
+            || line.node != node(1)
+            || line.generation != bar.generation
+        {
+            return None;
+        }
+        return SessionLockEpoch::from_raw(epoch);
     }
     let mut epoch = None;
     let mut filled = false;

@@ -72,7 +72,9 @@ drops a submitted motion and releases the held button at its press point.
 A [separate launch approval](#confined-application-launch-on-crunch-2026-12-21)
 can start one fixed registration without input or frames.
 The [remote verification check](#remote-verification-on-crunch-2026-12-21)
-authenticates one preapproved human device under a supplied lock cover.
+authenticates one preapproved human device. The [locked activity check](#locked-activity-on-crunch-2026-12-21)
+now requires the retired indicator on every simulated mirror before
+issuing input and frame streams to the test peers.
 Keep personal desktop and remote-only access disabled.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
@@ -140,6 +142,37 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Locked activity on crunch, 2026-12-21
+
+The [remote activity trial](../../sophia-operator-security.md#remote-activity-under-lock)
+now uses the compositor's lock coverage for two outputs with two heads
+each. The fixture supplies device completion. The owner waits for every
+head to retire the fill and advances the physical lock reducer. During
+activity repaint, withholding one mirror still proved the lock while
+preventing an activity receipt. Once that mirror completed, the exact
+line and lock owner qualified the attempt for a single handoff.
+
+The [peer check](../../../crates/sophia-session/tests/support/window_driver.rs)
+paired a C input client with a Rust frame reader, then reversed them.
+Each input peer required refusal of synthetic Pause, full writes and
+two Applied results. A separate X11 connection with two windows checked
+the key events and resulting text on its focused window. The reader
+found the expected patch in a separate CPU composition. The test
+supplied that paint independently of the X11 application. This does
+not establish that the reader saw a repaint caused by the input.
+
+The owner retained copies of both sockets. Relay loss, indicator removal,
+changed head count, a local authentication attempt and supplied Pause
+each refused the next service turn, closed both copies and left the
+console locked. Pause consumed both key transitions while a motion
+remained available for the lock. Restoring previous observations
+could not resume work.
+
+Evidence on crunch is in `~/.local/state/t331/t364-locked.rsgE5GRG/final.log`.
+The relay observations, owner decision, PAM outcomes and hardware events
+were supplied. No installed remote client, personal login, dependent
+agent or physical device participated.
+
 ## Remote verification on crunch, 2026-12-21
 
 The [private gate](../../sophia-operator-security.md#remote-verification-while-locked)
@@ -164,8 +197,9 @@ It exercised compositor review on simulated heads, Factotum's 9P service
 and the actual PAM helper with private permit and deny modules.
 These modules supply outcomes without verifying a person's identity.
 No real account, password, physical display or installed remote relay
-participated. No remote stream exists yet. The locked activity display,
-offscreen application path and dependent agent lifetime remain open.
+participated. That check ended before issuing a remote stream.
+The later [locked activity check](#locked-activity-on-crunch-2026-12-21)
+exercises the handoff.
 
 ## Desktop input without frames on crunch, 2026-12-21
 

@@ -500,7 +500,7 @@ fn route_physical_input<P: NonBlockingInputPoller>(
 
 /// Only the local poller enters here. Stop wins over motion in the same
 /// batch. Match releases by device even after the owner has gone away.
-fn preempt_operator(
+pub(crate) fn preempt_operator(
     mut operator: Option<&mut crate::operator::AuthenticatedSeat>,
     held: &mut std::collections::BTreeSet<(DeviceId, u32)>,
     events: &mut Vec<sophia_protocol::InputEventPacket>,

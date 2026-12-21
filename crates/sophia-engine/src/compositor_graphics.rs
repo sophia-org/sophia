@@ -82,6 +82,12 @@ pub enum CompositorNodeId {
         output: OutputId,
         epoch: u64,
     },
+    /// Session's single activity line on the opaque lock cover.
+    SessionLockNotice {
+        output: OutputId,
+        epoch: u64,
+        row: u16,
+    },
     /// Session-owned notice above all application, WM and shell content.
     SessionNotice {
         output: OutputId,

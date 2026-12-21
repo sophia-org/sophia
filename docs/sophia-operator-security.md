@@ -12,8 +12,9 @@ owner can occupy the native control slot.
 owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. A [private remote verification](#remote-verification-while-locked)
-can authenticate a human device while locked. It issues no streams.
-Remote-only control, hardware verification and
+can authenticate a human device while locked. Only the disposable
+[offscreen trial](#remote-activity-under-lock) can then issue streams.
+Installed remote-only control, hardware verification and
 personal desktop input remain targets. The
 [single-window grant](#window-input-approval) reaches one confined
 X11 or native application in the [disposable installation](#single-window-input).
@@ -1808,10 +1809,38 @@ No listener or login path starts this trial.
    the dedicated connection discards any pending answer. The physical
    lock stays in force.
 
-The returned authentication event only identifies a verified holder.
-Issuing streams still requires a protected activity indicator under
-lock and separate offscreen presentation. Keep both remote control
-and dependent agent admission disabled until qualified.
+### Remote activity under lock
+
+Authentication returns a request for one Session-owned activity line.
+It grants no access by itself. The [offscreen owner](../crates/sophia-session/src/operator/admission/remote/offscreen.rs)
+requires a receipt for that exact installation on the scanout owner
+and lock epoch under which authentication began.
+
+Keep the opaque fill on every physical head. The activity line names the
+human device, input and frame authority and Pause to stop. Use only the
+built-in lock cover without provider images. The [lock proof](../crates/sophia-engine/src/session_lock.rs)
+accepts the fill with one opaque bar and one line, all on this output
+and lock epoch. Ordinary notices cannot serve as lock content. During
+repaint the old fill still proves privacy. Wait separately for the
+complete, readable line on every current head, including every mirror.
+Changes of lock, provider content, scanout owner or target set invalidate
+the presentation. A lost indicator closes the watch checked under the
+same lease as input delivery and frame reads.
+
+Hand the reviewed [desktop streams](sophia-desktop-files.md) to the
+authenticated relay once. Keep the service inside the trusted owner.
+Use only the separate offscreen application composition, matched
+projection and application routes. Never supply physical scanout,
+provider images, local input or lock prompts to this service. The
+trial relies on the owner for composition provenance.
+
+Before every turn, process the local input batch through `preempt`.
+Any local input ends the attempt. Consume Pause and its matching release
+and preserve the remaining events for the physical lock. Keep pumping
+while idle. On loss or stop, close both streams and retry `stop` until
+held controls drain. Remove the indicator after revocation. Keep the
+lock in force until independent local authentication completes.
+The trial has no dependent agent admission or personal desktop path.
 
 ## Ending access
 

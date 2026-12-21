@@ -37,9 +37,7 @@ impl LiveProductionVisualRuntime {
             return Ok(false);
         }
         let clearing = cover.is_none();
-        if !clearing {
-            self.session_notice = None;
-        }
+        self.session_notice = None;
         let previous = std::mem::replace(&mut self.session_lock, cover);
         if let Some(native) = native_scanout {
             if let Err(error) = self.queue_retained_projection(scene, native) {
