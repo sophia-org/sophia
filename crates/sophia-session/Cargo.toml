@@ -7,6 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
+name = "sophia-assistant-session"
+path = "src/bin/assistant_session.rs"
+required-features = ["native-session"]
+
+[[bin]]
 name = "sophia-assistant-signer"
 path = "src/bin/assistant_signer.rs"
 required-features = ["assistant-signer"]
@@ -14,6 +19,11 @@ required-features = ["assistant-signer"]
 [[bin]]
 name = "sophia-operator-trial"
 path = "src/bin/operator_trial.rs"
+required-features = ["operator-trial"]
+
+[[example]]
+name = "sophia-assistant-requester"
+path = "examples/assistant_requester.rs"
 required-features = ["operator-trial"]
 
 [[example]]

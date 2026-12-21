@@ -175,6 +175,8 @@ pub mod support;
 
 #[cfg(feature = "native-session")]
 mod live_session;
+#[cfg(feature = "native-session")]
+pub use live_session::assistant::run_assistant_session;
 #[cfg(feature = "operator-trial")]
 #[doc(hidden)]
 pub use live_session::operator_trial::run_operator_trial;

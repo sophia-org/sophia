@@ -15,8 +15,9 @@ confined agents through Factotum. The
 [identity decision](../decisions/ko9z3np7-enroll-operator-and-agent-principals-under-local-control.md)
 excludes vendor identities. The [security protocol](../../sophia-operator-security.md)
 defines the signed statement, channel checks and private control records.
-Only the [disposable installation](#installed-trial-on-crunch-2026-12-20)
-issues trial grants. Keep the task open.
+The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
+[registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
+use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
 The [approval checks](#approval-continuity-on-crunch-2026-12-20)
 now bind one presentation and pin the approved enrollment source.
@@ -84,7 +85,9 @@ unlock and fresh review after a catalog change. A supplied Pause
 withdrew standing consent across Session replacement.
 The [standalone signer](#protected-signer-control-on-crunch-2026-12-21)
 now receives one instruction at a time from the protected test launcher.
-The launcher supplies intent and owns the temporary store.
+The launcher supplies intent and owns the temporary store. Session now
+starts the registered requester and checks its identity. The signer
+can follow a local withdrawal without waiting for the next login.
 
 A trusted owner chooses a key and scope, then confirms enrollment only
 after verifying possession. Each invocation requires a separate fresh
@@ -119,6 +122,67 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Registered Assistant startup on crunch, 2026-12-21
+
+The [private Session executable](../../../crates/sophia-session/src/bin/assistant_session.rs)
+accepts the [launcher handoff](../../sophia-operator-security.md#registered-assistant-startup)
+under the login account. It has no public listener. The
+[native host](../../../crates/sophia-session/src/live_session/assistant.rs)
+requires a trusted display and keyboard and refuses XTEST and host
+administration. Startup reserves a stable confined namespace before
+optional roles. Both launcher and Session verify the program against
+the registration. A new instruction goes to the signer and Session
+on separate private channels. The requester has neither channel.
+
+The [process test](../../../crates/sophia-session/tests/support/operator_registered.rs)
+started the standalone signer and [requester](../../../crates/sophia-session/examples/assistant_requester.rs)
+in separate Bubblewrap domains. It supplied the keyboard, display and
+catalog. It called the host's connection and service code with a real
+Factotum fixture. The first enrollment requested standing consent for
+one focus command. Stop ended access before Session claimed the command.
+The requester retained a copy and saw the peer close. The next invocation
+in that Session required a new proof and a supplied one-time approval.
+The previous signer refused that proof because it still expected standing
+consent. The correction permits only a reduction to ask each time.
+
+Restart restored the reduction. The old catalog could not start a grant.
+Explicit reapproval advanced the catalog from 5 to 6. A fresh admission
+again required a local gesture. Losing the WM before command claim ended
+the stream and left the seat available to save a clean checkpoint.
+These checks establish interruption before dispatch. They do not show
+an application effect.
+
+Evidence on crunch is in `~/.local/state/t331/t364-registered.IptQukFi`.
+`standing-before.log` records the failure. `registered-after.log` records
+the correction and both standalone process tests. In `independent.log`
+all 25 signer cases and four independent consent cases passed. OpenSSH
+verified the fresh signatures. Changing the lease or returning to
+standing produced no proof. `host-check.log` records 50 admission tests
+passed, 24 ignored, two separately run SSH tests, formatting, strict
+Clippy, layout and the native Session library check. The personal entry
+refused a headless configuration. The separate executable built and
+refused null input, a closed pair and an unprivileged stream in
+`private-entry-final.log`.
+
+The installed trials used C SDK `b225327835fb280b12e2201f37c8492702e2434f`
+and Rust SDK `2e5655c90aca064a255d47b502c7823a157a0f46`. Both peer
+builds and their checks are in `sdk-check.log`. An old Rust executable
+hash stopped the first preflight. The rebuilt peers matched their new
+build records before and after 19 trials. In `host-installed-final.log`
+all 36 rounds, including 17 restarts, reported clean shutdown and cleanup.
+Both SDKs verified focus locally and through the test SSH relay.
+Eight edits reached the intended X11 or native application. The review
+flagged none of 250 records. See `host-summary.log`. The final source
+comparison reported a changed Cargo manifest. All 97 recorded files
+matched after accounting for the added private Session binary declaration.
+The installed trial did not use that executable.
+
+The next integration point is the privileged login parent. It must
+select the account, independent protected directories, registration,
+keyboard and intent. The normal desktop has no such parent. No test
+here ran that login, proved physical visibility or takeover, or enabled
+remote-only control.
 
 ## Protected signer control on crunch, 2026-12-21
 

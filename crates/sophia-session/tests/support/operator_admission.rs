@@ -516,7 +516,7 @@ fn fixture_policy(principal: u64) -> LaunchPolicy {
     }
 }
 
-use crate::live_session::operator_process::protected_process;
+use crate::live_session::operator_launch::protected_process;
 
 #[test]
 fn protected_registration_ends_access_before_child_exit() {
@@ -670,6 +670,7 @@ fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
         || test.ends_with("::presenter_local::launcher_child")
         || test.ends_with("::presenter_local::session_child")
         || test.ends_with("::presenter_local::restored_child")
+        || test.ends_with("::registered::registered_session")
     {
         // The disposable launcher maps its own namespace UID 0 once more
         // for the writer or signers. Every layer that starts another needs SETFCAP.

@@ -7,7 +7,7 @@ use std::os::unix::fs::DirBuilderExt;
 const STORE: &str = "/tmp/assistant";
 pub(super) const BINARY: &str = "/tmp/signer";
 
-fn spawn(provision: bool, stdin: OwnedFd) -> std::process::Child {
+pub(super) fn spawn(provision: bool, stdin: OwnedFd) -> std::process::Child {
     let module = module_path!().split_once("::").unwrap().1;
     let mounts = [if provision { "--bind" } else { "--ro-bind" }, STORE, STORE];
     let mut cmd = if !provision && std::env::var_os("TEST_SIGNER").is_some() {

@@ -8,7 +8,7 @@ before issuing the [command and inspection streams](sophia-operator-files.md).
 The lower-level grant owner takes a verified principal. Only the authenticated
 owner can occupy the native control slot.
 
-**Only the opt-in disposable trial issues these grants.** The trials supply the trusted
+**Ordinary login issues no operator grants.** The trials supply the trusted
 owner decisions, the protected launch or relay and the checkpoint custodian.
 Production still needs their integration, trusted owner input, and physical
 qualification of the display and stop. All locked admissions
@@ -1223,6 +1223,15 @@ Enrollment uses its attempt number as the candidate credential
 generation. Signing it cannot establish that the owner accepted it.
 Recreate the signer for a new Session, launch, registration or scope.
 
+An explicit stop can withdraw standing consent between invocations.
+For admission only, a signer holding standing consent also accepts the
+exact digest of that same invocation with consent reduced to ask each
+time. It constructs both statements itself. After sending that proof
+it keeps the reduction and refuses a return to standing. No other
+field may change. The presenter can use `asks_each_time` to detect
+withdrawal and reduce its own expectation. A standing decision cannot
+answer that question. Require a new local approval.
+
 #### Launcher control of the signer
 
 Build the [standalone signer](../crates/sophia-session/src/bin/assistant_signer.rs)
@@ -1257,7 +1266,7 @@ messages. Close the channel on a protocol error.
 
 | Direction | Contents |
 | --- | --- |
-| Launcher to signer | ASCII `SOPHSI01`, then one [checkpoint record](../crates/sophia-session/src/operator/admission/checkpoint.rs) for a local Assistant. Only here does credential generation zero mean a new selection. The initial catalog and any requested inspection generation use 1 as a placeholder. |
+| Launcher to signer | ASCII `SOPHSI01`, then one [checkpoint record](../crates/sophia-session/src/operator/admission/checkpoint.rs) for a local Assistant. Generation zero marks a new selection. The initial catalog and any requested inspection generation use 1 as a placeholder. |
 | Signer to launcher | Agent number as `u64`, 32 raw public key bytes and one Unix stream via `SCM_RIGHTS`. |
 | Launcher to signer | 32-byte seat followed by three `u64` values for Session number, last attempt and minimum lock epoch. |
 | Signer to launcher | One byte equal to 1 for readiness. |
@@ -1315,6 +1324,80 @@ exchange ends the signer. Dropping the launcher handle shuts down the
 socket even if a duplicate remains. Protect those descriptors throughout
 the launch. A crash can leave inherited copies open. Supervise both
 processes and never reattach a replacement to the same Session.
+
+#### Registered Assistant startup
+
+The [private executable](../crates/sophia-session/src/bin/assistant_session.rs)
+`sophia-assistant-session` is a child of the protected launcher.
+Build it with `native-session`. Never install it setuid. The custodian
+creates the handoff pair as root before starting the child under the
+login account. It sets the account environment, arguments, policies
+and mounts independently of the user. The child refuses UID 0, mismatched
+real and effective IDs and any standard input other than an unnamed
+Unix stream with a UID 0 peer. It disables process dumps before receiving
+the handoff. These checks cannot establish the launcher's integrity.
+The launcher must protect both endpoints and the child's environment.
+
+The [Session entry](../crates/sophia-session/src/live_session/assistant.rs)
+`run_assistant_session` takes the received handoff and Session arguments.
+Ordinary login never calls it. It requires
+native scanout, input and Factotum. It refuses host admin control,
+host admin inspection and XTEST. The owner keyboard, presentation
+and review requirements still apply. Keep this entry out of ordinary
+login until launcher custody and physical acceptance are qualified.
+
+For one local Assistant call `attach_registered_assistant` in place of
+`attach_assistant`. The launcher supplies the agent number, launch
+principal, namespace, audience, canonical executable path and SHA-256
+from its protected registration. It must keep that installation,
+interpreter and libraries fixed through launch. The launcher and Session
+both check the file digest and require a root-owned executable and
+root-owned ancestors without group or other write access. Reject
+aliases, set-user-ID or set-group-ID programs and paths under
+`/run/sophia-assistant`. Execution still uses the checked path. The
+digest alone cannot protect a replaceable installation.
+
+The launcher creates a separate unnamed Unix `SOCK_SEQPACKET` pair
+for Session. It queues one [registration](../crates/sophia-session/src/operator/admission/checkpoint/program.rs)
+before startup. Send ASCII `SOPHAP01`, the same record as in the
+first signer packet without its magic, 32 digest bytes and the raw
+absolute Unix path to the end of the packet, at most 4,095 bytes
+without a terminator. Carry the receiving end in the
+[startup handoff](#policy-checkpoints). Session requires the exact
+agent, key, namespace and restored policy, source and credential
+generation. A new selection requires generation zero and no current
+record for the principal.
+
+Native Session reserves the Assistant's confined namespace immediately
+after primary X, before optional groups or roles. The initial registry
+assigns it number 2. Require equality with the protected registration
+on every start. The number alone conveys no rights.
+
+Session starts the program as a supervised namespace client in its
+own Bubblewrap domain. The requester connects to
+`/run/sophia-assistant/owner` over a private Unix stream. Session
+checks the peer UID and supervised PID and removes the rendezvous.
+The requester receives neither the signing key nor a control socket.
+
+After startup, `arm` sends the same 25-byte operation packet first
+to the signer and then to Session. A malformed sequence, excess packet
+or channel loss disables this route. Wait for the previous grant to
+end before issuing another instruction. Session discards instructions
+received while busy, locked or without a usable display. An expired
+instruction or a stale catalog cannot authorize later work. Request
+catalog reapproval explicitly and invoke again after confirmation.
+
+For a request Session accepts for proof, the private requester stream
+starts with the operation byte, little-endian `u64` lease in milliseconds
+and one record without magic. It carries actual service generations and
+the committed credential for admission. Both enrollment operations use
+zero in this record and the attempt number in the signed statement.
+The 80-byte challenge below follows. Check the intended scope and
+operation before returning the digest. After approval and presentation
+Session sends one byte with one descriptor via `SCM_RIGHTS` per granted
+stream, first `C` for commands and then `V` for inspection. Omit absent
+rights. Each granted stream carries only 9P. This route grants no input
+or desktop stream.
 
 #### Proof exchange on the owner loop
 
@@ -1558,7 +1641,10 @@ owner loop. Stop and removal end access immediately without disk I/O.
    with the flags and takes all handles close-on-exec. For each
    [signer](#isolated-assistant-signer) a separate send follows with
    a nonzero little-endian `u64` agent number, 32 raw Ed25519 public key
-   bytes and one stream descriptor via `SCM_RIGHTS`. The launcher then
+   bytes and one stream descriptor via `SCM_RIGHTS`. Only a single
+   [registered Assistant](#registered-assistant-startup) can add a second
+   descriptor on this record, the private instruction packet socket.
+   Ordinary handoff opening refuses unconsumed instructions. The launcher then
    closes its write half. This channel has no public endpoint or 9P operation.
    Mark inherited input close-on-exec before starting any children.
    `SessionHandoff` requires the complete message and end of input.

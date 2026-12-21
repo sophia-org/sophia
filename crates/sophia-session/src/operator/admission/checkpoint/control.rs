@@ -42,12 +42,13 @@ impl Drop for LauncherChannel {
 /// Holds only the control endpoint, never a signing key or proof.
 pub struct SignerControl {
     channel: Option<LauncherChannel>,
+    session: Option<LauncherChannel>,
     phase: Phase,
     enrolled: bool,
     sequence: u64,
 }
 
-fn check_pair(fd: &OwnedFd) -> io::Result<()> {
+pub(super) fn check_pair(fd: &OwnedFd) -> io::Result<()> {
     rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC)?;
     if sockopt::socket_type(fd)? != SocketType::SEQPACKET {
         return Err(denied());
@@ -130,10 +131,40 @@ impl CheckpointCustodian {
         channel: OwnedFd,
         deadline: Instant,
     ) -> io::Result<SignerControl> {
+        self.attach(agent, source, None, channel, deadline)
+    }
+
+    /// For the personal Session entry. The launcher owns the registration
+    /// independently of the program, signer, selection and checkpoint.
+    pub fn attach_registered_assistant(
+        &mut self,
+        registration: AssistantRegistration,
+        channel: OwnedFd,
+        deadline: Instant,
+    ) -> io::Result<SignerControl> {
+        self.attach(
+            registration.agent,
+            registration.source,
+            Some(registration),
+            channel,
+            deadline,
+        )
+    }
+
+    fn attach(
+        &mut self,
+        agent: NonZeroU64,
+        source: EnrollmentSource,
+        registration: Option<AssistantRegistration>,
+        channel: OwnedFd,
+        deadline: Instant,
+    ) -> io::Result<SignerControl> {
         check_pair(&channel)?;
         let channel = LauncherChannel(channel);
         let principal = Principal::ConfinedAgent(agent);
-        if self.scope.desktop != Desktop::Personal
+        if self.instructions.is_some()
+            || (registration.is_some() && !self.signers.is_empty())
+            || self.scope.desktop != Desktop::Personal
             || !matches!(source, EnrollmentSource::Launch { .. })
         {
             return Err(denied());
@@ -161,15 +192,20 @@ impl CheckpointCustodian {
         }
         let mut bytes = MAGIC.to_vec();
         encode_record(&mut bytes, &policy, source, generation)?;
+        let route = registration.map(|r| r.prepare(&bytes[8..])).transpose()?;
         send(&channel.0, &bytes)?;
         wait(&channel.0, Some(deadline), None)?;
-        let (id, key, wire) = links::receive_link(&channel.0)?;
+        let (id, key, wire) = links::receive_link(&channel.0, None)?;
         if agent != id || policy.key != key || !owner::quiet(&channel.0) {
             return Err(denied());
         }
         links::insert(&mut self.signers, id, key, wire)?;
         Ok(SignerControl {
             channel: Some(channel),
+            session: route.map(|(owner, session)| {
+                self.instructions = Some(session);
+                LauncherChannel(owner)
+            }),
             phase: Phase::Bound,
             enrolled: generation != 0,
             sequence: 0,
@@ -223,6 +259,9 @@ impl SignerControl {
         }
         let fd = self.channel.take().ok_or_else(denied)?;
         send(&fd.0, &bytes)?;
+        if let Some(session) = &self.session {
+            send(&session.0, &bytes)?;
+        }
         self.channel = Some(fd);
         self.sequence = seq;
         self.phase = Phase::Waiting(instruction);
@@ -264,7 +303,7 @@ impl SignerControl {
 }
 
 impl SignerInstruction {
-    fn fields(self, enrolled: bool) -> io::Result<(u8, u64)> {
+    pub(super) fn fields(self, enrolled: bool) -> io::Result<(u8, u64)> {
         match self {
             Self::Enroll if !enrolled => Ok((1, 0)),
             Self::Admit { lease_ms }
@@ -275,6 +314,27 @@ impl SignerInstruction {
             Self::ReapproveCatalog if enrolled => Ok((3, 0)),
             _ => Err(denied()),
         }
+    }
+
+    pub(super) fn decode(command: &[u8; 25], seq: u64) -> io::Result<(Self, Duration)> {
+        let mut bytes = command.as_slice();
+        let [kind] = read(&mut bytes)?;
+        if u64::from_le_bytes(read(&mut bytes)?) != seq {
+            return Err(denied());
+        }
+        let lease_ms = u64::from_le_bytes(read(&mut bytes)?);
+        let end = u64::from_le_bytes(read(&mut bytes)?);
+        let instruction = match kind {
+            1 if lease_ms == 0 => Self::Enroll,
+            2 => Self::Admit { lease_ms },
+            3 if lease_ms == 0 => Self::ReapproveCatalog,
+            _ => return Err(denied()),
+        };
+        let left = Duration::from_nanos(end.saturating_sub(monotonic_ns()?));
+        if left > Duration::from_millis(CHALLENGE_MSEC) {
+            return Err(denied());
+        }
+        Ok((instruction, left))
     }
 }
 
@@ -308,7 +368,7 @@ impl AssistantKey {
         }
         remaining(policy.expires_unix)?;
         let (wire, peer) = UnixStream::pair()?;
-        links::send_link(&control, agent, policy.key, peer)?;
+        links::send_link(&control, agent, policy.key, peer, None)?;
         let start = receive::<56>(&control, deadline)?;
         let mut bytes = start.as_slice();
         let startup = OwnerStartup {
@@ -330,27 +390,9 @@ impl AssistantKey {
                 25 if owner::quiet(&control) => (),
                 _ => return Err(denied()),
             }
-            let mut bytes = command.as_slice();
-            let [kind] = read(&mut bytes)?;
-            if u64::from_le_bytes(read(&mut bytes)?) != seq {
-                return Err(denied());
-            }
-            let lease_ms = u64::from_le_bytes(read(&mut bytes)?);
-            let end = u64::from_le_bytes(read(&mut bytes)?);
-            let instruction = match kind {
-                1 => SignerInstruction::Enroll,
-                2 => SignerInstruction::Admit { lease_ms },
-                3 => SignerInstruction::ReapproveCatalog,
-                _ => return Err(denied()),
-            };
-            if instruction.fields(enrolled)? != (kind, lease_ms) {
-                return Err(denied());
-            }
             let now = Instant::now();
-            let left = Duration::from_nanos(end.saturating_sub(monotonic_ns()?));
-            if left > Duration::from_millis(CHALLENGE_MSEC) {
-                return Err(denied());
-            }
+            let (instruction, left) = SignerInstruction::decode(&command, seq)?;
+            let (kind, lease_ms) = instruction.fields(enrolled)?;
             let purpose = if kind == 2 {
                 Purpose::Admit
             } else {

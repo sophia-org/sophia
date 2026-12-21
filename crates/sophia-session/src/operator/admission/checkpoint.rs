@@ -5,8 +5,11 @@
 use super::*;
 mod control;
 mod links;
+mod program;
 pub use control::{SignerControl, SignerInstruction, SignerOutcome};
 pub(super) use links::{AssistantLink, Exchange};
+pub(crate) use program::AssistantProgram;
+pub use program::AssistantRegistration;
 mod selection;
 #[cfg(any(test, feature = "assistant-signer"))]
 mod signer;
@@ -64,6 +67,7 @@ pub struct CheckpointCustodian {
     keyboard: Option<File>,
     selected: Option<Vec<AssistantSelection>>,
     signers: Vec<AssistantLink>,
+    instructions: Option<OwnedFd>,
 }
 
 fn keyboard_directory(node: &File) -> io::Result<()> {
@@ -192,6 +196,7 @@ impl CheckpointScope {
                 keyboard: None,
                 selected: Some(Vec::new()),
                 signers: Vec::new(),
+                instructions: None,
             },
             session,
         ))
@@ -280,7 +285,7 @@ impl CheckpointCustodian {
         }
         drop(policy);
         for signer in self.signers.drain(..) {
-            signer.send_to(&parent)?;
+            signer.send_to(&parent, self.instructions.take())?;
         }
         parent.shutdown(std::net::Shutdown::Write)?;
         command.stdin(OwnedFd::from(child));
@@ -331,6 +336,7 @@ impl CheckpointCustodian {
 /// Never accept a handoff over an application or operator connection.
 pub struct SessionHandoff {
     signers: Vec<AssistantLink>,
+    instructions: Option<OwnedFd>,
     policy: File,
     keyboard: Option<File>,
     expected: Option<[u8; 32]>,
@@ -362,12 +368,13 @@ impl SessionHandoff {
         if let Some(node) = &keyboard {
             keyboard_directory(node)?;
         }
-        let signers = links::receive(&channel, count)?;
+        let (signers, instructions) = links::receive(&channel, count)?;
         if channel.read(&mut [0])? != 0 {
             return Err(denied());
         }
         Ok(Self {
             signers,
+            instructions,
             keyboard,
             policy: File::from(rights.descriptors[0].take().ok_or_else(denied)?),
             console: UnixStream::from(rights.descriptors[1].take().ok_or_else(denied)?),
@@ -385,7 +392,8 @@ impl SessionHandoff {
         desktop: Desktop,
         launches: &LaunchCoordinator,
     ) -> io::Result<AuthenticatedSeat> {
-        if self.keyboard.is_some() != (desktop == Desktop::Personal) {
+        if self.instructions.is_some() || self.keyboard.is_some() != (desktop == Desktop::Personal)
+        {
             return Err(denied());
         }
         let mut seat =

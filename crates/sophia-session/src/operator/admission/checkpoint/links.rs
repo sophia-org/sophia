@@ -45,8 +45,12 @@ pub(super) fn insert(
 }
 
 impl AssistantLink {
-    pub(super) fn send_to(self, parent: &UnixStream) -> io::Result<()> {
-        send_link(parent, self.agent, self.key, self.channel)
+    pub(super) fn send_to(
+        self,
+        parent: &UnixStream,
+        instructions: Option<OwnedFd>,
+    ) -> io::Result<()> {
+        send_link(parent, self.agent, self.key, self.channel, instructions)
     }
 }
 
@@ -55,11 +59,13 @@ pub(super) fn send_link(
     agent: NonZeroU64,
     key: [u8; 32],
     channel: UnixStream,
+    instructions: Option<OwnedFd>,
 ) -> io::Result<()> {
     use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, sendmsg};
-    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut storage = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
     let mut control = SendAncillaryBuffer::new(&mut storage);
-    let fds = [channel.as_fd()];
+    let mut fds = vec![channel.as_fd()];
+    fds.extend(instructions.as_ref().map(AsFd::as_fd));
     if !control.push(SendAncillaryMessage::ScmRights(&fds))
         || sendmsg(
             parent,
@@ -73,13 +79,17 @@ pub(super) fn send_link(
     Ok(())
 }
 
-pub(super) fn receive(channel: &UnixStream, count: usize) -> io::Result<Vec<AssistantLink>> {
+pub(super) fn receive(
+    channel: &UnixStream,
+    count: usize,
+) -> io::Result<(Vec<AssistantLink>, Option<OwnedFd>)> {
     let mut links = Vec::with_capacity(count);
+    let mut instructions = None;
     for _ in 0..count {
-        let (agent, key, wire) = receive_link(channel)?;
+        let (agent, key, wire) = receive_link(channel, (count == 1).then_some(&mut instructions))?;
         insert(&mut links, agent, key, wire)?;
     }
-    Ok(links)
+    Ok((links, instructions))
 }
 
 impl SessionHandoff {
@@ -91,11 +101,19 @@ impl SessionHandoff {
     }
 }
 
-pub(super) fn receive_link(channel: &impl AsFd) -> io::Result<(NonZeroU64, [u8; 32], UnixStream)> {
+pub(super) fn receive_link(
+    channel: &impl AsFd,
+    optional: Option<&mut Option<OwnedFd>>,
+) -> io::Result<(NonZeroU64, [u8; 32], UnixStream)> {
     let mut data = [0; 40];
     let mut rights = sophia_linux_peer::receive_rights(channel.as_fd(), &mut data)?;
-    if rights.bytes != data.len() || rights.count != 1 {
+    if rights.bytes != data.len() || !matches!(rights.count, 1 | 2) {
         return Err(denied());
+    }
+    if rights.count == 2 {
+        let fd = rights.descriptors[1].take().ok_or_else(denied)?;
+        control::check_pair(&fd)?;
+        *optional.ok_or_else(denied)? = Some(fd);
     }
     let agent = NonZeroU64::new(u64::from_le_bytes(
         data[..8].try_into().map_err(|_| denied())?,

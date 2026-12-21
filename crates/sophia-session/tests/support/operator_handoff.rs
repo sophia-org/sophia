@@ -75,6 +75,16 @@ pub(super) fn with_channels(
     file: BorrowedFd<'_>,
     console: &UnixStream,
 ) -> io::Result<SessionHandoff> {
+    with_instructions(count, records, file, console, None)
+}
+
+fn with_instructions(
+    count: u8,
+    records: &[(u64, [u8; 32], BorrowedFd<'_>)],
+    file: BorrowedFd<'_>,
+    console: &UnixStream,
+    instructions: Option<BorrowedFd<'_>>,
+) -> io::Result<SessionHandoff> {
     use rustix::fs::{Mode, OFlags, open};
     let (parent, child) = UnixStream::pair().unwrap();
     let node = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
@@ -86,10 +96,52 @@ pub(super) fn with_channels(
         &[file.as_fd(), console.as_fd(), node.as_fd()],
     );
     for (agent, key, fd) in records {
-        send(&parent, &[&agent.to_le_bytes()[..], key].concat(), &[*fd]);
+        let mut rights = vec![*fd];
+        rights.extend(instructions);
+        send(&parent, &[&agent.to_le_bytes()[..], key].concat(), &rights);
     }
     parent.shutdown(std::net::Shutdown::Write).unwrap();
     SessionHandoff::receive(child)
+}
+
+#[test]
+fn registration_requires_one_signer_and_a_separate_packet_channel() {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let (console, _owner) = UnixStream::pair().unwrap();
+    let (a, _a) = UnixStream::pair().unwrap();
+    let (b, _b) = UnixStream::pair().unwrap();
+    let (packet, _launcher) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    let records = [(1, [1; 32], a.as_fd()), (2, [2; 32], b.as_fd())];
+    let receive = |n: u8, fd| {
+        with_instructions(
+            n,
+            &records[..usize::from(n)],
+            file.as_fd(),
+            &console,
+            Some(fd),
+        )
+    };
+    assert!(receive(1, b.as_fd()).is_err());
+    assert!(receive(2, packet.as_fd()).is_err());
+    let mut handoff = receive(1, packet.as_fd()).unwrap();
+    assert!(handoff.take_program().is_err());
+}
+
+#[test]
+fn personal_entry_refuses_a_headless_session_before_opening_the_handoff() {
+    let startup = handoff(0, &[]).unwrap();
+    let error = crate::run_assistant_session(&["--no-config".into()], startup).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "personal review requires protected native startup"
+    );
 }
 
 #[test]

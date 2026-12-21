@@ -27,13 +27,13 @@ mod owner;
 mod presenter;
 mod window;
 pub use binding::*;
-pub(crate) use checkpoint::AssistantSelection;
 #[cfg(any(test, feature = "assistant-signer"))]
 pub use checkpoint::{AssistantKey, AssistantSigner};
 use checkpoint::{AssistantLink, Exchange};
+pub(crate) use checkpoint::{AssistantProgram, AssistantSelection};
 pub use checkpoint::{
-    CheckpointCustodian, CheckpointScope, SessionHandoff, SignerControl, SignerInstruction,
-    SignerOutcome,
+    AssistantRegistration, CheckpointCustodian, CheckpointScope, SessionHandoff, SignerControl,
+    SignerInstruction, SignerOutcome,
 };
 #[cfg(feature = "operator-trial")]
 pub(crate) use desktop::LaunchControl;
@@ -208,6 +208,10 @@ fn remaining(expires_unix: u64) -> io::Result<Duration> {
 }
 
 impl AuthenticatedSeat {
+    pub(crate) fn admission_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub(crate) fn is_disposable(&self) -> bool {
         self.grants.desktop == Desktop::Disposable
     }

@@ -18,6 +18,7 @@ impl crate::operator::OperatorDisplay for NativeOperatorDisplay<'_> {
 /// Trusted in-process owner. Only Session startup can supply one. No
 /// configuration, control ticket or application can install an owner.
 trait OperatorHost {
+    fn unavailable(&mut self) {}
     fn disposable_display(&self) -> Option<Box<dyn crate::operator::OperatorDisplay>> {
         None
     }
@@ -29,33 +30,33 @@ trait OperatorHost {
         registry: &Arc<Mutex<NamespaceRegistry>>,
         wake: sophia_wake::Notifier,
     ) -> Result<crate::operator::AuthenticatedSeat, Box<dyn std::error::Error>>;
-    fn attach_x(&mut self, ingress: sophia_x_authority::XWindowIngress);
+    fn attach_x(&mut self, _ingress: sophia_x_authority::XWindowIngress) {}
     #[cfg(feature = "operator-trial")]
     fn launch_turn(
         &mut self,
-        seat: &mut crate::operator::AuthenticatedSeat,
-        config: &PersistentXtermSessionConfig,
-        turn: &mut ApplicationLaunchTurn<'_>,
-        children: &mut Vec<ManagedSessionChild>,
-        stopping: bool,
-    );
+        _seat: &mut crate::operator::AuthenticatedSeat,
+        _config: &PersistentXtermSessionConfig,
+        _turn: &mut ApplicationLaunchTurn<'_>,
+        _children: &mut Vec<ManagedSessionChild>,
+        _stopping: bool,
+    ) {}
     #[cfg(feature = "operator-trial")]
     fn attach_native(
         &mut self,
-        control: &mut crate::session_control::FrontendControl,
-        batches: std::sync::mpsc::SyncSender<AuthorityObservedTransactionBatch>,
-        acks: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
-    );
+        _control: &mut crate::session_control::FrontendControl,
+        _batches: std::sync::mpsc::SyncSender<AuthorityObservedTransactionBatch>,
+        _acks: std::sync::mpsc::SyncSender<AuthorityClientControlAck>,
+    ) {}
     fn composed(
         &mut self,
-        heads: &[sophia_backend_live::LivePresentedInputProjection],
-        frame: Option<&sophia_renderer_live::LiveCpuComposedFrame>,
-    );
+        _heads: &[sophia_backend_live::LivePresentedInputProjection],
+        _frame: Option<&sophia_renderer_live::LiveCpuComposedFrame>,
+    ) {}
     fn window_turn(
         &mut self,
-        seat: &mut crate::operator::AuthenticatedSeat,
-        scene: Option<crate::operator::DriverScene<'_>>,
-    );
+        _seat: &mut crate::operator::AuthenticatedSeat,
+        _scene: Option<crate::operator::DriverScene<'_>>,
+    ) {}
     fn service(
         &mut self,
         seat: &mut crate::operator::AuthenticatedSeat,
@@ -166,15 +167,31 @@ impl LiveControlState {
         }
     }
 
-    /// A ticket taken but not dispatched. It can wait for queued policy work
-    /// to settle, and that settling does not ring the owner.
+    /// Neither an undispatched ticket nor the private proof exchange rings
+    /// the owner. Keep the short service budget until review begins.
     pub(super) fn owner_work_pending(&self) -> bool {
-        self.next.is_some()
+        self.next.is_some() || self.operator.as_ref().is_some_and(|s| {
+            !s.is_disposable() && s.admission_pending() && !s.needs_notice()
+        })
     }
 
     fn interrupt_operator(&mut self) {
+        if let Some(host) = &mut self.operator_host {
+            host.unavailable();
+        }
         if let Some(operator) = &mut self.operator {
             operator.interrupt();
+        }
+    }
+
+    fn operator_policy_unavailable(&mut self) {
+        if self.operator.as_ref().is_some_and(|s| !s.is_disposable()) {
+            // Losing the WM invalidates the catalog, not the receipt for a
+            // later clean shutdown. Never restore an interrupted grant.
+            self.interrupt_operator();
+            self.signature = None;
+        } else {
+            self.operator.take();
         }
     }
 
@@ -268,7 +285,7 @@ impl LiveControlState {
                 self.interrupt_operator();
                 self.operator_host.take();
             } else {
-                self.operator.take();
+                self.operator_policy_unavailable();
             }
             if let Some(ticket) = self.next.take() {
                 ticket.finish(O::Unavailable);
@@ -284,14 +301,14 @@ impl LiveControlState {
             return;
         }
         let Some(wm) = wm else {
-            self.operator.take();
+            self.operator_policy_unavailable();
             return;
         };
         let replacement_pending = wm.control_restart.is_some()
             || wm.authenticated_restart_pending()
             || (wm.authentication.is_some() && wm.force_transport_restart);
         let Some(public) = wm.public.as_mut() else {
-            self.operator.take();
+            self.operator_policy_unavailable();
             return;
         };
         let ready = public.configured
@@ -306,7 +323,7 @@ impl LiveControlState {
         if self.signature.as_ref() != Some(&signature) {
             let Some(generation) = self.catalog.generation.checked_add(1) else {
                 self.service.take();
-                self.operator.take();
+                self.operator_policy_unavailable();
                 return;
             };
             let mut commands = if ready {
@@ -353,9 +370,13 @@ impl LiveControlState {
                     };
                     match shown {
                         Ok(receipt) => host.service(operator, lock, &self.catalog, public, receipt),
-                        Err(_) => operator.interrupt(),
+                        Err(_) => {
+                            host.unavailable();
+                            operator.interrupt();
+                        }
                     }
                 } else {
+                    host.unavailable();
                     operator.interrupt();
                 }
             }

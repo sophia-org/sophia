@@ -248,7 +248,7 @@ impl AssistantSigner {
             Purpose::Enroll => attempt,
             Purpose::Admit => self.credential.ok_or_else(denied)?.get(),
         };
-        let intent = Statement {
+        let mut intent = Statement {
             purpose,
             seat: self.startup.seat,
             session: self.startup.session,
@@ -266,9 +266,16 @@ impl AssistantSigner {
                 launch,
             },
         };
-        let proof = self
-            .key
-            .prove(&intent, read(&mut bytes)?, read(&mut bytes)?)?;
+        let requested = read(&mut bytes)?;
+        // Stop can withdraw standing consent without restarting the signer.
+        // Only the exact same invocation with stricter consent can match.
+        if purpose == Purpose::Admit
+            && intent.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked
+            && intent.binding()? != requested
+        {
+            intent.policy.consent = AssistantConsent::AskEveryTime;
+        }
+        let proof = self.key.prove(&intent, requested, read(&mut bytes)?)?;
         let armor = proof.as_bytes();
         let reply = [&(armor.len() as u32).to_le_bytes()[..], armor].concat();
         if Instant::now() >= deadline
@@ -280,6 +287,9 @@ impl AssistantSigner {
         }
         self.epoch = epoch;
         self.startup.last_attempt = attempt;
+        if purpose == Purpose::Admit {
+            self.policy.consent = intent.policy.consent;
+        }
         let mut accepted = true;
         if purpose == Purpose::Enroll {
             let mut reply = [0; 9];

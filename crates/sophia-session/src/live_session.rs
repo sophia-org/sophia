@@ -1,11 +1,13 @@
 use super::prelude::*;
 use sophia_protocol::AuthorityClientSurfaceRoutes;
+pub(crate) mod assistant;
 #[path = "../tests/support/authenticated_shell_peer.rs"]
 pub(crate) mod authenticated_shell_peer;
 #[path = "../tests/support/c_sdk_process.rs"]
 mod c_sdk_fixture_process;
 mod content_mapping_evidence;
 mod native_owner_retirement;
+mod operator_launch;
 #[cfg(any(test, feature = "operator-trial"))]
 #[path = "../tests/support/operator_process.rs"]
 mod operator_process;

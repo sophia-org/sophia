@@ -147,6 +147,15 @@ fn run_session(
     let mut x_namespaces = std::collections::BTreeMap::from([
         (sophia_protocol::AuthorityListenerId::PRIMARY, x_namespace.id),
     ]);
+    let private_namespace = || {
+        namespace_registry.lock()
+            .map_err(|_| "Sophia namespace registry lock was poisoned")
+            .map(|mut registry| registry.create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id)
+    };
+    // Keep the enrolled Assistant immediately after primary X. Optional
+    // roles must not change its launch registration across logins.
+    let assistant_namespace = (operator_host.is_some() && config.native_scanout)
+        .then(private_namespace).transpose()?;
     let mut group_listeners = Vec::new();
     let group_layout = socket_directories::SocketDirectoryLayout::prepare(display_number)?;
     let group_sockets = prepare_confined_group_sockets(&group_layout, &config.x_groups.confined)?;
@@ -166,27 +175,22 @@ fn run_session(
     // The lock role has a private policy namespace and no portal participation.
     // It does not join any X listener's namespace or change X admission.
     let lock_namespace = if config.lock_provider.is_some() && config.factotum.is_some() {
-        Some(namespace_registry.lock()
-            .map_err(|_| "Sophia namespace registry lock was poisoned")?
-            .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id)
+        Some(private_namespace()?)
     } else { None };
     let output_namespace = if config.output_process.is_some() && config.factotum.is_some() {
-        Some(namespace_registry.lock()
-            .map_err(|_| "Sophia namespace registry lock was poisoned")?
-            .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id)
+        Some(private_namespace()?)
     } else { None };
-    let wm_namespace = namespace_registry.lock()
-        .map_err(|_| "Sophia namespace registry lock was poisoned")?
-        .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id;
+    let wm_namespace = private_namespace()?;
     let public_policy_launch = LiveWmSession::activate_public_launch_authenticated(
         &mut config, prepared_public_launch, WmStartupContext {
             launches: &mut authenticated_launches, namespace: wm_namespace,
             wake: &owner_wake, registration: None,
         })?;
     if let Some(mut host) = operator_host {
-        let namespace = namespace_registry.lock()
-            .map_err(|_| "Sophia namespace registry lock was poisoned")?
-            .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE).id;
+        let namespace = match assistant_namespace {
+            Some(id) => id,
+            None => private_namespace()?,
+        };
         scripting.operator = Some(host.connect(&mut authenticated_launches, namespace, &namespace_registry, owner_wake.notifier())?);
         scripting.operator_host = Some(host);
     }

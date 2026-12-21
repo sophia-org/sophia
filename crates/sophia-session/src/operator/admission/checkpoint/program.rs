@@ -1,0 +1,216 @@
+//! One trusted launch registration. Only the launcher issues instructions.
+//! Session never reads a program path, lease or policy from the requester.
+use super::*;
+use rustix::net::{AddressFamily, SendFlags, SocketFlags, SocketType, send, socketpair};
+use std::{os::unix::ffi::OsStrExt, path::PathBuf};
+
+const MAGIC: &[u8; 8] = b"SOPHAP01";
+const PATH_LIMIT: usize = 4095;
+
+pub struct AssistantRegistration {
+    pub agent: NonZeroU64,
+    pub source: EnrollmentSource,
+    pub program: PathBuf,
+    pub sha256: [u8; 32],
+}
+
+impl AssistantRegistration {
+    // The protected installation must stay fixed through exec. Never follow
+    // an alias selected outside that tree, even to another trusted program.
+    fn check(&self) -> io::Result<()> {
+        let path = &self.program;
+        if path.as_os_str().len() > PATH_LIMIT
+            || sophia_factotum::agent::check_helper(path)
+                .map_err(|_| denied())?
+                .as_os_str()
+                != path.as_os_str()
+            || path.starts_with("/run/sophia-assistant")
+        {
+            return Err(denied());
+        }
+        let mut file = File::open(path)?;
+        if file.metadata()?.mode() & 0o6000 != 0 {
+            return Err(denied());
+        }
+        let mut hash = Sha256::new();
+        io::copy(&mut file, &mut hash)?;
+        if <[u8; 32]>::from(hash.finalize()) != self.sha256 {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
+    pub(super) fn prepare(self, record: &[u8]) -> io::Result<(OwnedFd, OwnedFd)> {
+        self.check()?;
+        let (owner, session) = socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC,
+            None,
+        )?;
+        let bytes = [
+            MAGIC.as_slice(),
+            record,
+            &self.sha256,
+            self.program.as_os_str().as_bytes(),
+        ]
+        .concat();
+        if send(&owner, &bytes, SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != bytes.len() {
+            return Err(denied());
+        }
+        Ok((owner, session))
+    }
+}
+
+pub(crate) struct AssistantProgram {
+    pub registration: AssistantRegistration,
+    initial: Policy,
+    generation: u64,
+    instructions: OwnedFd,
+    sequence: u64,
+}
+
+impl SessionHandoff {
+    pub(crate) fn take_program(&mut self) -> io::Result<AssistantProgram> {
+        let instructions = self.instructions.take().ok_or_else(denied)?;
+        let mut buf = vec![0; ADMIN_CATALOG_MAX_BYTES + 160 + PATH_LIMIT];
+        let n = sophia_linux_peer::recv_plain(instructions.as_fd(), &mut buf, false)?;
+        let mut bytes = &buf[..n];
+        if read::<8>(&mut bytes)? != *MAGIC {
+            return Err(denied());
+        }
+        let (initial, source, generation) = decode_record(&mut bytes)?;
+        let Principal::ConfinedAgent(agent) = initial.principal else {
+            return Err(denied());
+        };
+        if self.assistant_key(agent) != Some(initial.key)
+            || initial.profile != OperatorProfile::Assistant
+            || !initial.eligible(Desktop::Personal)
+            || !matches!(source, EnrollmentSource::Launch { .. })
+            || !source.supports(initial.principal)
+            || !owner::quiet(&instructions)
+        {
+            return Err(denied());
+        }
+        remaining(initial.expires_unix)?;
+        let sha256 = read(&mut bytes)?;
+        let program = std::ffi::OsStr::from_bytes(bytes).into();
+        let registration = AssistantRegistration {
+            agent,
+            source,
+            program,
+            sha256,
+        };
+        registration.check()?;
+        if generation != 0 && !self.resumed() {
+            return Err(denied());
+        }
+        Ok(AssistantProgram {
+            registration,
+            initial,
+            generation,
+            instructions,
+            sequence: 0,
+        })
+    }
+}
+
+impl AssistantProgram {
+    pub(crate) fn check_seat(&self, seat: &AuthenticatedSeat) -> io::Result<()> {
+        match seat.record(self.initial.principal) {
+            Some(r)
+                if r.policy == self.initial
+                    && r.source == self.registration.source
+                    && r.generation == self.generation =>
+            {
+                Ok(())
+            }
+            None if self.generation == 0 => Ok(()),
+            _ => Err(denied()),
+        }
+    }
+
+    pub(crate) fn next_instruction(&mut self) -> io::Result<Option<SignerInstruction>> {
+        let mut packet = [0; 25];
+        match sophia_linux_peer::recv_plain(self.instructions.as_fd(), &mut packet, false) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Ok(25) if owner::quiet(&self.instructions) => (),
+            _ => return Err(denied()),
+        }
+        self.sequence = self.sequence.checked_add(1).ok_or_else(denied)?;
+        let (op, left) = SignerInstruction::decode(&packet, self.sequence)?;
+        Ok((!left.is_zero()).then_some(op))
+    }
+
+    /// At most one packet per turn. A consumed instruction is never replayed.
+    pub(crate) fn start_request(
+        &mut self,
+        seat: &mut AuthenticatedSeat,
+        worker: &WorkerAuthority,
+        wire: &UnixStream,
+        lock: &SessionLockState,
+        catalog: &ControlCatalog,
+        inspection: Option<NonZeroU64>,
+    ) -> io::Result<()> {
+        let Some(op) = self.next_instruction()? else {
+            return Ok(());
+        };
+        let principal = self.initial.principal;
+        let source = self.registration.source;
+        let previous = seat.record(principal);
+        let (kind, lease_ms) = op.fields(previous.is_some())?;
+        let inspection = if self.initial.inspection.is_some() {
+            let Some(generation) = inspection else {
+                return Ok(());
+            };
+            Some(generation)
+        } else {
+            None
+        };
+        let (policy, generation) = if let Some(r) = previous {
+            if r.source != source || r.policy.key != self.initial.key {
+                return Err(denied());
+            }
+            match op {
+                SignerInstruction::Admit { .. } if r.policy.inspection == inspection => {
+                    (r.policy.clone(), r.generation)
+                }
+                SignerInstruction::ReapproveCatalog => {
+                    let Ok(policy) = r.policy.refreshed(catalog.generation, inspection) else {
+                        return Ok(());
+                    };
+                    (policy, 0)
+                }
+                _ => return Ok(()),
+            }
+        } else {
+            let mut policy = self.initial.clone();
+            policy.commands.generation = catalog.generation;
+            policy.inspection = inspection;
+            (policy, 0)
+        };
+        let mut bytes = vec![kind];
+        bytes.extend(lease_ms.to_le_bytes());
+        encode_record(&mut bytes, &policy, source, generation)?;
+        let request = if generation == 0 {
+            Request::Enroll(policy)
+        } else {
+            Request::Admit {
+                principal,
+                lease_ms,
+            }
+        };
+        // No challenge or intent has left Session. A stale catalog spends
+        // this instruction but permits a later explicit reapproval.
+        if seat
+            .begin_assistant(request, worker.clone(), wire, lock, catalog)
+            .is_err()
+        {
+            return Ok(());
+        }
+        if send(wire, &bytes, SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != bytes.len() {
+            return Err(denied());
+        }
+        Ok(())
+    }
+}

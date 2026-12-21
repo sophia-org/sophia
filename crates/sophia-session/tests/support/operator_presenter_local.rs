@@ -8,6 +8,8 @@ use crate::live_session::c_sdk_fixture_process::Scratch;
 use sophia_factotum::operator::Purpose;
 #[path = "operator_signer_process.rs"]
 mod isolated;
+#[path = "operator_registered.rs"]
+mod registered;
 
 const AGENT: u8 = 77;
 const EXPIRES: u64 = 4_102_444_800;

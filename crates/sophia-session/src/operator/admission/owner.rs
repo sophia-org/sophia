@@ -330,7 +330,6 @@ impl AuthenticatedSeat {
     }
 
     /// Dispatch an external challenge or advance the local signer exchange.
-    #[cfg(any(test, feature = "operator-trial"))]
     pub(crate) fn admission_turn(
         &mut self,
         lock: &SessionLockState,
