@@ -78,6 +78,7 @@ fn owner_run(delegated: bool) {
     let mut layout = PersistentLiveLayout::default();
     let lock = crate::session_lock::SessionLockState::new();
     let mut scripting = LiveControlState {
+        notice_installed: false,
         operator_stop_keys: Default::default(),
         operator_host: None,
         operator: None,
@@ -125,7 +126,7 @@ fn owner_run(delegated: bool) {
         wm.pointer_focus_enabled(),
         "startup must retain the negotiated pointer-focus capability"
     );
-    scripting.service(Some(&mut wm), &layout, output, &lock, false);
+    scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
     if delegated {
         delegated_focus(&mut scripting, &mut layout, &mut wm, output, &lock, &wake);
         return;
@@ -174,7 +175,7 @@ fn owner_run(delegated: bool) {
         let mut held_proposal = None;
         while held_proposal.is_none() {
             auth.tick();
-            scripting.service(Some(&mut wm), &layout, output, &lock, false);
+            scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
             wm.poll_restart(&mut layout, output).unwrap();
             wm.poll_wm_authentication(&mut auth.coordinator, wake.notifier(), &mut layout, output)
                 .unwrap();
@@ -196,7 +197,7 @@ fn owner_run(delegated: bool) {
             "scripts cannot claim physical input evidence"
         );
         while !client.is_finished() {
-            scripting.service(Some(&mut wm), &layout, output, &lock, false);
+            scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
             assert!(Instant::now() < deadline, "terminal scripting outcome");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -225,7 +226,7 @@ fn owner_run(delegated: bool) {
     let before = wm.committed;
     let deadline = Instant::now() + Duration::from_secs(3);
     while wm.public.as_ref().unwrap().control_tickets.is_empty() {
-        scripting.service(Some(&mut wm), &layout, output, &lock, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -244,7 +245,7 @@ fn owner_run(delegated: bool) {
 
     // reload-profile raises the owner loop's reload request and settles only
     // on the reload owner's outcome, never on hand-off.
-    scripting.service(Some(&mut wm), &layout, output, &lock, false);
+    scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
     let path = socket.clone();
     let reload = std::thread::spawn(move || {
         invoke(
@@ -258,7 +259,7 @@ fn owner_run(delegated: bool) {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut requested = SessionControlRequests::default();
     while !requested.reload_profile {
-        scripting.service(Some(&mut wm), &layout, output, &lock, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
         requested = scripting.take_session_requests();
         assert!(Instant::now() < deadline, "reload request raised");
         std::thread::sleep(Duration::from_millis(1));
@@ -267,7 +268,7 @@ fn owner_run(delegated: bool) {
     assert!(!reload.is_finished(), "a handed-off reload is not settled");
     scripting.settle_reload(DesktopProfileReloadOutcome::Unchanged, &wm);
     while !reload.is_finished() {
-        scripting.service(Some(&mut wm), &layout, output, &lock, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
         assert!(Instant::now() < deadline, "reload settlement");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -286,7 +287,7 @@ fn owner_run(delegated: bool) {
     });
     let mut requested = SessionControlRequests::default();
     while !logout.is_finished() {
-        scripting.service(Some(&mut wm), &layout, output, &lock, false);
+        scripting.service(Some(&mut wm), &layout, output, &lock, false, None);
         let taken = scripting.take_session_requests();
         requested.logout |= taken.logout;
         assert!(Instant::now() < deadline, "logout settlement");
@@ -465,7 +466,7 @@ fn delegated_focus(
         let before = wm.topology_policy_commit_serial();
         let deadline = Instant::now() + Duration::from_secs(5);
         let proposal = loop {
-            scripting.service(Some(wm), layout, output, lock, false);
+            scripting.service(Some(wm), layout, output, lock, false, None);
             if let Some(proposal) = wm.poll_request(layout, output, true).unwrap() {
                 break proposal;
             }

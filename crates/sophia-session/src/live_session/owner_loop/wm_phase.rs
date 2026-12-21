@@ -1,6 +1,29 @@
 {
     let mut profile_output_rebuild_requested = false;
-    scripting.service(wm_session.as_mut(), &layout, output, &session_lock, logout_requested);
+    {
+        use crate::operator::OperatorDisplay;
+        let mut native_display = runtime.as_mut().zip(native_scanout.as_mut())
+            .map(|(runtime, native)| NativeOperatorDisplay { runtime, native, scene });
+        let display = native_display.as_mut().map(|d| d as &mut dyn OperatorDisplay)
+            .or_else(|| trial_display.as_mut().map(|d| d.as_mut() as &mut dyn OperatorDisplay));
+        match display {
+            Some(screen) => {
+                scripting.service(wm_session.as_mut(), &layout, output, &session_lock,
+                    logout_requested, Some(screen));
+                if scripting.notice_installed
+                    && !scripting.operator.as_ref().is_some_and(|o| o.needs_notice())
+                {
+                    if let Err(error) = screen.set_notice(None) {
+                        crate::session_eprintln!("sophia_operator status=clear_deferred error={error}");
+                    } else {
+                        scripting.notice_installed = false;
+                    }
+                }
+            }
+            None => scripting.service(wm_session.as_mut(), &layout, output, &session_lock,
+                logout_requested, None),
+        }
+    }
     // Control's session operations raise the same requests as the bindings.
     let control_requests = scripting.take_session_requests();
     profile_reload_requested |= control_requests.reload_profile;

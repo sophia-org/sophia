@@ -49,14 +49,43 @@ negotiation qualify.
 The private launcher now keeps a separate locked receipt across a Session
 handoff. Interrupted ownership disables restoration. The installed launcher
 still needs protected directory selection, a private handoff and clean
-exit reporting. The [compositor trial](#presentation-and-restart-on-crunch-2026-12-20)
-now requires completion on every output. Next, qualify trusted local decisions
-and takeover during output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
+exit reporting. The [owner loop](#owner-loop-presentation-on-crunch-2026-12-20)
+now waits for the [compositor](#presentation-and-restart-on-crunch-2026-12-20)
+on every output. Next, qualify trusted local decisions and takeover during
+output changes. The [signer restart check](#signer-and-driver-replacement-on-crunch-2026-12-20)
 uses test keys in a private tmpfs. The [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
 checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Owner loop presentation on crunch, 2026-12-20
+
+After `b57489928`, [Session control](../../../crates/sophia-session/src/live_session/control.rs)
+drives the review and indicator. The host gets a borrowed receipt only
+after all current heads show the notice. The admission methods that
+skip presentation now exist only in the component test build.
+The installed startup path still supplies no trusted owner. The
+disposable host supplies the two simulated outputs. The native adapter
+compiled but has no hardware result.
+
+In `~/.local/state/t331/t364-display-euQA8u8L/panel-03.log`, the
+[delayed output test](../../../crates/sophia-session/tests/support/operator_presentation.rs)
+withheld the second completion first during review and again for
+the activity indicator. Neither first completion sufficed. Removing
+the fully retired indicator before issuance ended the attempt.
+All sixteen automatic admission tests, source layout and strict Session
+Clippy passed. Earlier iterations failed to compile, triggered a
+needless borrow lint and put test hooks in production files. The
+source layout ledger is unchanged.
+
+The final run in `panel-final.log` checked the source hashes, launcher
+review controls and both SDK command clients with the external WM.
+The independent X11 witness saw A, B, A for each peer and A, B, A, B
+for the built-in client. All three passed stop and cleanup. Both
+supervised takeover runs passed. The device-hidden Session library
+suite passed 1,353 tests with 94 ignored, followed by workspace
+formatting. The full workspace check below predates this integration.
 
 ## SDK desktop actions on crunch, 2026-12-20
 

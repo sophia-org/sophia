@@ -1,6 +1,26 @@
+struct NativeOperatorDisplay<'a> {
+    runtime: &'a mut LiveProductionVisualRuntime,
+    native: &'a mut LiveProductionNativeScanout,
+    scene: &'a LiveProductionCpuScene,
+}
+
+impl crate::operator::OperatorDisplay for NativeOperatorDisplay<'_> {
+    fn set_notice(&mut self, notice: Option<sophia_backend_live::LiveSessionNotice>) -> std::io::Result<()> {
+        self.runtime.set_session_notice(notice, self.scene, self.native)
+            .map_err(|e| std::io::Error::other(e.to_string()))
+    }
+
+    fn presented(&mut self) -> Option<sophia_backend_live::PresentedSessionNotice<'_>> {
+        self.runtime.presented_session_notice(self.native)
+    }
+}
+
 /// Trusted in-process owner. Only Session startup can supply one. No
 /// configuration, control ticket or application can install an owner.
 trait OperatorHost {
+    fn disposable_display(&self) -> Option<Box<dyn crate::operator::OperatorDisplay>> {
+        None
+    }
     fn validate(&self, config: &PersistentXtermSessionConfig) -> Result<(), Box<dyn std::error::Error>>;
     fn connect(
         &mut self,
@@ -13,10 +33,12 @@ trait OperatorHost {
         lock: &crate::session_lock::SessionLockState,
         catalog: &sophia_protocol::ControlCatalog,
         public: &LivePublicPolicyState,
+        shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     );
 }
 
 struct LiveControlState {
+    notice_installed: bool,
     operator_stop_keys: std::collections::BTreeSet<sophia_protocol::DeviceId>,
     operator_host: Option<Box<dyn OperatorHost>>,
     operator: Option<crate::operator::AuthenticatedSeat>,
@@ -49,6 +71,15 @@ enum ReloadSettlement {
 }
 
 impl LiveControlState {
+    fn disposable_display(&self, config: &PersistentXtermSessionConfig) -> Option<Box<dyn crate::operator::OperatorDisplay>> {
+        if config.native_scanout || config.input_seat.is_some() || !config.input_devices.is_empty()
+            || !self.operator.as_ref()?.is_disposable()
+        {
+            return None;
+        }
+        self.operator_host.as_ref()?.disposable_display()
+    }
+
     fn start(config: &mut PersistentXtermSessionConfig) -> Self {
         let service = if config.control_access == sophia_config::DesktopControlAccess::HostAdmin {
             let result = std::env::var_os("XDG_RUNTIME_DIR")
@@ -77,6 +108,7 @@ impl LiveControlState {
             None
         };
         Self {
+            notice_installed: false,
             operator_stop_keys: Default::default(),
             operator_host: None,
             operator: None,
@@ -195,6 +227,7 @@ impl LiveControlState {
         output: sophia_engine::HeadlessOutput,
         lock: &crate::session_lock::SessionLockState,
         stopping: bool,
+        screen: Option<&mut dyn crate::operator::OperatorDisplay>,
     ) {
         use sophia_protocol::{ControlCommand, ControlOutcome as O, ControlOwner};
         if self.operator.is_none() && self.service.is_none() {
@@ -276,7 +309,20 @@ impl LiveControlState {
         if let Some(operator) = &mut self.operator {
             operator.observe(lock, self.catalog.generation);
             if let Some(host) = &mut self.operator_host {
-                host.service(operator, lock, &self.catalog, public);
+                if let Some(screen) = screen.filter(|_| ready && !lock.holds_input()) {
+                    let shown = if operator.needs_notice() {
+                        self.notice_installed = true;
+                        operator.present_on(screen)
+                    } else {
+                        Ok(None)
+                    };
+                    match shown {
+                        Ok(receipt) => host.service(operator, lock, &self.catalog, public, receipt),
+                        Err(_) => operator.interrupt(),
+                    }
+                } else {
+                    operator.interrupt();
+                }
             }
         }
         if !self.published && let Some(service) = &self.service {

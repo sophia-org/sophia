@@ -3,7 +3,47 @@
 use super::*;
 use sophia_backend_live::{LiveSessionNotice, PresentedSessionNotice};
 
+pub(crate) trait OperatorDisplay {
+    fn set_notice(&mut self, notice: Option<LiveSessionNotice>) -> io::Result<()>;
+    fn presented(&mut self) -> Option<PresentedSessionNotice<'_>>;
+}
+
 impl AuthenticatedSeat {
+    pub(crate) fn needs_notice(&self) -> bool {
+        self.holder.is_some()
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|p| matches!(p.state, State::Verified | State::AwaitingIndicator))
+    }
+
+    /// Queue each stage once. Wait for initial coverage, then require it on
+    /// every turn, including turns with no messages from the trusted owner.
+    pub(crate) fn present_on<'a>(
+        &mut self,
+        screen: &'a mut dyn OperatorDisplay,
+    ) -> io::Result<Option<PresentedSessionNotice<'a>>> {
+        if self.holder.is_some() {
+            screen.presented().ok_or_else(denied)?;
+            return Ok(None);
+        }
+        let p = self.pending.as_ref().ok_or_else(denied)?;
+        let install = p.notice.is_none();
+        let track = p.coverage.is_none();
+        if install {
+            screen.set_notice(Some(self.pending_notice()?))?;
+        }
+        if track {
+            let Some(shown) = screen.presented() else {
+                return Ok(None);
+            };
+            self.track_notice(shown)?;
+        }
+        let shown = screen.presented().ok_or_else(denied)?;
+        self.confirm_notice(&shown)?;
+        Ok(Some(shown))
+    }
+
     /// Install this notice on the trusted compositor. Repeated polls for one
     /// stage must keep the same request until it is presented or cancelled.
     pub fn pending_notice(&mut self) -> io::Result<LiveSessionNotice> {
@@ -113,7 +153,7 @@ impl AuthenticatedSeat {
         catalog: &ControlCatalog,
     ) -> io::Result<Option<Indicator>> {
         self.confirm_notice(&shown)?;
-        self.settle(approved, decision, lock, catalog)
+        self.finish_review(approved, decision, lock, catalog)
     }
 
     pub fn presented_visible(
@@ -125,7 +165,7 @@ impl AuthenticatedSeat {
         catalog: &ControlCatalog,
     ) -> io::Result<OperatorStreams> {
         self.confirm_notice(&shown)?;
-        let streams = self.presented(indicator, inspection, lock, catalog)?;
+        let streams = self.issue_streams(indicator, inspection, lock, catalog)?;
         if let Err(error) = shown.watch().and_then(|watch| indicator.watch(watch)) {
             self.interrupt();
             return Err(error);

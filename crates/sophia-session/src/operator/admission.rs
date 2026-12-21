@@ -19,9 +19,12 @@ use std::{
 
 mod binding;
 mod checkpoint;
+#[path = "../../tests/support/operator_component.rs"]
+mod component;
 mod display;
 pub use binding::*;
 pub use checkpoint::CheckpointCustodian;
+pub(crate) use display::OperatorDisplay;
 
 const MAX_ENROLLED: usize = 16;
 const MAX_RETIRED: usize = 256;
@@ -172,6 +175,10 @@ fn remaining(expires_unix: u64) -> io::Result<Duration> {
 }
 
 impl AuthenticatedSeat {
+    pub(crate) fn is_disposable(&self) -> bool {
+        self.grants.desktop == Desktop::Disposable
+    }
+
     pub fn new(desktop: Desktop, launches: &LaunchCoordinator) -> io::Result<Self> {
         let (session, ingress) = launches.operator_connection().ok_or_else(denied)?;
         let mut seat = [0; 32];
@@ -452,7 +459,7 @@ impl AuthenticatedSeat {
 
     /// The trusted owner returns the exact review it approved. Enrollment
     /// finishes here. Even a standing invocation must first show activity.
-    pub(crate) fn settle(
+    fn finish_review(
         &mut self,
         approved: &Statement,
         decision: Decision,
@@ -503,7 +510,7 @@ impl AuthenticatedSeat {
 
     /// Only the protected presenter can report visibility. Recheck custody,
     /// policy and time after the display delay, before creating any stream.
-    pub(crate) fn presented(
+    fn issue_streams(
         &mut self,
         indicator: &Indicator,
         inspection: Option<OperatorInspectionSource>,

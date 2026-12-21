@@ -6,7 +6,34 @@ use sophia_backend_live::session_content_fixture::SessionContentFixture;
 use sophia_engine::HeadlessOutput;
 use sophia_protocol::{OutputId, Size};
 
-pub(in crate::live_session) struct TrialDisplay(SessionContentFixture);
+pub(in crate::live_session) struct TrialDisplay {
+    screen: SessionContentFixture,
+    delay: Option<OutputId>,
+}
+
+impl OperatorDisplay for TrialDisplay {
+    fn set_notice(
+        &mut self,
+        notice: Option<sophia_backend_live::LiveSessionNotice>,
+    ) -> io::Result<()> {
+        let showing = notice.is_some();
+        self.screen.queue_notice(notice);
+        if showing {
+            for out in Self::outputs() {
+                self.screen.simulate_submit(out.id);
+                assert!(self.screen.presented_notice().is_none());
+                if Some(out.id) != self.delay {
+                    self.screen.simulate_completion(out.id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn presented(&mut self) -> Option<sophia_backend_live::PresentedSessionNotice<'_>> {
+        self.screen.presented_notice()
+    }
+}
 
 impl TrialDisplay {
     fn outputs() -> [HeadlessOutput; 2] {
@@ -21,7 +48,10 @@ impl TrialDisplay {
     }
 
     pub(in crate::live_session) fn new() -> Self {
-        Self(SessionContentFixture::new(&Self::outputs()).unwrap())
+        Self {
+            screen: SessionContentFixture::new(&Self::outputs()).unwrap(),
+            delay: None,
+        }
     }
 
     pub(in crate::live_session) fn show(&mut self, seat: &mut AuthenticatedSeat) {
@@ -30,30 +60,52 @@ impl TrialDisplay {
     }
 
     fn install(&mut self, seat: &mut AuthenticatedSeat) {
-        self.0.queue_notice(Some(seat.pending_notice().unwrap()));
-        for out in Self::outputs() {
-            self.0.simulate_submit(out.id);
-            assert!(self.0.presented_notice().is_none());
-            self.0.simulate_completion(out.id);
-        }
+        OperatorDisplay::set_notice(self, Some(seat.pending_notice().unwrap())).unwrap();
         assert!(self.receipt().confirms(&seat.pending_notice().unwrap()));
     }
 
     pub(in crate::live_session) fn receipt(
         &mut self,
     ) -> sophia_backend_live::PresentedSessionNotice<'_> {
-        self.0.presented_notice().unwrap()
+        self.screen.presented_notice().unwrap()
     }
 
     pub(in crate::live_session) fn clear(&mut self) {
-        self.0.queue_notice(None);
+        self.screen.queue_notice(None);
     }
 }
 
 impl Drop for TrialDisplay {
     fn drop(&mut self) {
-        self.0.teardown();
+        self.screen.teardown();
     }
+}
+
+#[test]
+fn owner_waits_for_a_delayed_head_then_requires_continuous_display() {
+    let (_f, mut seat, lock, catalog) = fixture();
+    let who = Signer::new(42);
+    let mut display = TrialDisplay::new();
+    let last = TrialDisplay::outputs()[1].id;
+    display.delay = Some(last);
+    who.enroll(&mut seat, who.policy(catalog.clone()), &lock, &catalog);
+    let approved = who.prove(&mut seat, who.request(), &lock, &catalog);
+    assert!(seat.needs_notice());
+    assert!(seat.present_on(&mut display).unwrap().is_none());
+    display.screen.simulate_completion(last);
+    let receipt = seat.present_on(&mut display).unwrap().unwrap();
+    let indicator = seat
+        .settle_visible(receipt, &approved, Decision::ApproveOnce, &lock, &catalog)
+        .unwrap()
+        .unwrap();
+    assert!(seat.present_on(&mut display).unwrap().is_none());
+    display.screen.simulate_completion(last);
+    assert!(seat.present_on(&mut display).unwrap().is_some());
+    display.clear();
+    assert!(seat.present_on(&mut display).is_err());
+    seat.observe(&lock, catalog.generation);
+    assert!(!seat.needs_notice());
+    assert!(seat.presented(&indicator, None, &lock, &catalog).is_err());
 }
 
 #[test]

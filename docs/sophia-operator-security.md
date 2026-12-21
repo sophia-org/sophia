@@ -62,9 +62,9 @@ activity outside the test desktop. `CONTROL ARMED` precedes acknowledgment.
 revocation. Ctrl+C ends the run. The console does not read approval
 keystrokes, including synthetic ones.
 
-The test owner separately submits each review and the indicator through
-the native composition code on two simulated outputs. It requires both
-to retire each notice before it accepts the corresponding console reply.
+Session submits each review and the indicator through the owner loop
+using the native composition code on two simulated outputs. Both have to
+retire each notice before the console receives the request for a decision.
 These outputs belong to a test fixture in the owner process. They cannot
 establish hardware visibility, secure attention or a person's consent.
 
@@ -186,6 +186,16 @@ to Factotum's private control interface.
 
 ### Review, visibility and local stop
 
+The [owner loop](../crates/sophia-session/src/live_session/owner_loop/wm_phase.rs)
+supplies a display to the [control service](../crates/sophia-session/src/live_session/control.rs).
+The service queues a notice once per stage and checks presentation on
+every turn. A missing display, unavailable WM, lock or failed presentation
+interrupts the attempt or grant. After interruption the owner clears the
+notice and retries a deferred repaint. The native display uses the current
+runtime, scene and scanout. A separate display is eligible only for a
+disposable seat with native scanout disabled and no input seat or devices.
+Only the test host supplies one. The installed launcher supplies no host.
+
 The [authenticated seat](../crates/sophia-session/src/operator/admission.rs)
 retains the verified statement. The owner gets the review with
 [`pending_notice`](../crates/sophia-session/src/operator/admission/display.rs)
@@ -226,7 +236,10 @@ coverage when publishing presented input and closes it on loss.
 Session rechecks the pending attempt, credential, lock epoch, deadline,
 channel custody, current commands and inspection generation. It issues
 the streams once. Delayed or duplicate confirmations cannot restore a
-grant. No 9P command reports visibility or makes an owner decision.
+grant. The production admission API requires the compositor receipts.
+Only [component tests](../crates/sophia-session/tests/support/operator_component.rs)
+can exercise proof and custody without them. No 9P command reports
+visibility or makes an owner decision.
 
 For a separate owner console, also bind its private idle connection with
 `Indicator::watch` before releasing either stream. Discard the grant

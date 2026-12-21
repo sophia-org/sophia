@@ -37,7 +37,7 @@ enum Phase {
 }
 
 struct Trial {
-    screen: TrialDisplay,
+    on_visible: Option<Event>,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
     signer: Signer,
@@ -49,6 +49,10 @@ struct Trial {
 }
 
 impl OperatorHost for Trial {
+    fn disposable_display(&self) -> Option<Box<dyn OperatorDisplay>> {
+        Some(Box::new(TrialDisplay::new()))
+    }
+
     fn validate(
         &self,
         config: &PersistentXtermSessionConfig,
@@ -90,7 +94,16 @@ impl OperatorHost for Trial {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
         public: &LivePublicPolicyState,
+        shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) {
+        if self.on_visible.is_some() {
+            if shown.is_some() {
+                self.events
+                    .try_send(self.on_visible.take().unwrap())
+                    .unwrap();
+            }
+            return;
+        }
         if self.phase == Phase::Active {
             if !console_connected(&self.console) {
                 seat.indicator_lost(self.indicator.as_ref().unwrap());
@@ -100,7 +113,6 @@ impl OperatorHost for Trial {
             match self.replies.try_recv() {
                 Ok(Reply::Stop) => {
                     assert!(seat.stop_current());
-                    self.screen.clear();
                     eprintln!("operator_trial status=stopped");
                     self.phase = Phase::Stopped;
                     self.events.try_send(Event::Stopped).unwrap();
@@ -151,7 +163,7 @@ impl OperatorHost for Trial {
                 Reply::Approved(s) if s.purpose == Purpose::Enroll => {
                     assert!(
                         seat.settle_visible(
-                            self.screen.receipt(),
+                            shown.unwrap(),
                             &s,
                             Decision::ConfirmEnrollment,
                             lock,
@@ -165,19 +177,10 @@ impl OperatorHost for Trial {
                 }
                 Reply::Approved(s) => {
                     let display = seat
-                        .settle_visible(
-                            self.screen.receipt(),
-                            &s,
-                            Decision::ApproveOnce,
-                            lock,
-                            catalog,
-                        )
+                        .settle_visible(shown.unwrap(), &s, Decision::ApproveOnce, lock, catalog)
                         .unwrap()
                         .unwrap();
-                    self.screen.show(seat);
-                    self.events
-                        .try_send(Event::Display(Box::new(display)))
-                        .unwrap();
+                    self.on_visible = Some(Event::Display(Box::new(display)));
                 }
                 Reply::Visible(display) => {
                     if !console_connected(&self.console) {
@@ -186,13 +189,7 @@ impl OperatorHost for Trial {
                         return;
                     }
                     let streams = seat
-                        .presented_visible(
-                            self.screen.receipt(),
-                            &display,
-                            Some(source),
-                            lock,
-                            catalog,
-                        )
+                        .presented_visible(shown.unwrap(), &display, Some(source), lock, catalog)
                         .unwrap();
                     display.watch(self.console.try_clone().unwrap()).unwrap();
                     self.indicator = Some(display);
@@ -212,8 +209,7 @@ impl OperatorHost for Trial {
                 .try_send(Event::Challenge(Box::new(ch)))
                 .unwrap(),
             Some(Progress::Verified(s)) => {
-                self.screen.show(seat);
-                self.events.try_send(Event::Review(Box::new(s))).unwrap()
+                self.on_visible = Some(Event::Review(Box::new(s)));
             }
         }
     }
@@ -258,7 +254,7 @@ fn delegated_desktop() {
     rustix::io::fcntl_setfd(&stdin, rustix::io::FdFlags::CLOEXEC).unwrap();
     let console = UnixStream::from(stdin.as_fd().try_clone_to_owned().unwrap());
     let trial = Trial {
-        screen: TrialDisplay::new(),
+        on_visible: None,
         console: console.try_clone().unwrap(),
         indicator: None,
         events,

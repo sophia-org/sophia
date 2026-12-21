@@ -786,6 +786,7 @@ fn run_session_loop_inner(
         cpu_visual_progress.observe_ready(started, submissions, checksum, refresh);
     }
     let mut session_quiescence = None::<SessionQuiescence>;
+    let mut trial_display = scripting.disposable_display(config);
     let mut native_evidence = NativeSessionEvidence::default();
     let mut content_mapping_evidence = content_mapping_evidence::ContentMappingEvidence::default();
     if let Some(native) = native_scanout.as_ref() {
