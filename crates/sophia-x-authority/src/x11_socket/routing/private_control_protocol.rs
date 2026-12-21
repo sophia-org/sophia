@@ -4,6 +4,7 @@
 struct X11ProtocolEvent {
     event: XClientEvent,
     control: Option<PrivateControlProtocolOutput>,
+    slot: Option<ProtocolSlot>,
 }
 
 #[cfg(unix)]
@@ -12,6 +13,7 @@ impl X11ProtocolEvent {
         Self {
             event,
             control: None,
+            slot: None,
         }
     }
 }
@@ -43,22 +45,50 @@ impl PrivateControlProtocolReceipt {
 #[derive(Clone)]
 struct X11ProtocolSender {
     sender: sophia_wake::channel::Sender<X11ProtocolEvent>,
+    free: Arc<AtomicUsize>,
     /// Raised as an event is queued; the connection's reply ordering reads
     /// it.
     watermark: Arc<X11ProtocolWatermark>,
 }
 
+/// A held press owes its release even when ordinary writers fill the queue.
+#[cfg(unix)]
+struct ProtocolSlot(Arc<AtomicUsize>);
+
+#[cfg(unix)]
+impl Drop for ProtocolSlot {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Release);
+    }
+}
+
 #[cfg(unix)]
 impl X11ProtocolSender {
+    fn reserve(&self) -> Option<ProtocolSlot> {
+        self.free
+            .fetch_update(Ordering::Acquire, Ordering::Relaxed, |n| n.checked_sub(1))
+            .ok()?;
+        Some(ProtocolSlot(self.free.clone()))
+    }
+
+    fn enqueue(&self, mut value: X11ProtocolEvent) -> Result<(), TrySendError<X11ProtocolEvent>> {
+        if value.slot.is_none() {
+            value.slot = self.reserve();
+        }
+        if !value.slot.as_ref().is_some_and(|slot| Arc::ptr_eq(&self.free, &slot.0)) {
+            return Err(TrySendError::Full(value));
+        }
+        self.sender.try_send(value)?;
+        self.watermark.queued();
+        Ok(())
+    }
+
     fn try_send(&self, event: XClientEvent) -> Result<(), TrySendError<XClientEvent>> {
-        self.sender
-            .try_send(X11ProtocolEvent::untracked(event))
+        self.enqueue(X11ProtocolEvent::untracked(event))
             .map_err(|error| match error {
                 TrySendError::Full(event) => TrySendError::Full(event.event),
                 TrySendError::Disconnected(event) => TrySendError::Disconnected(event.event),
-            })?;
-        self.watermark.queued();
-        Ok(())
+            })
     }
 }
 
@@ -85,6 +115,13 @@ impl<T> X11RouteSender<T> for sophia_wake::channel::Sender<T> {
 impl X11RouteSender<XClientEvent> for X11ProtocolSender {
     fn try_route_send(self, value: XClientEvent) -> Result<(), TrySendError<XClientEvent>> {
         self.try_send(value)
+    }
+}
+
+#[cfg(unix)]
+impl X11RouteSender<X11ProtocolEvent> for X11ProtocolSender {
+    fn try_route_send(self, value: X11ProtocolEvent) -> Result<(), TrySendError<X11ProtocolEvent>> {
+        self.enqueue(value)
     }
 }
 
@@ -129,6 +166,10 @@ impl X11ProtocolReceiver {
         match self {
             Self::Tracked { receiver, .. } => receiver.recv_until_stopped(stop)
                 .map_err(|_| RecvTimeoutError::Disconnected)?
+                .map(|mut event| {
+                    event.slot = None;
+                    event
+                })
                 .ok_or(RecvTimeoutError::Disconnected),
             #[cfg(all(test, unix))]
             Self::Ordinary(receiver) => receiver
@@ -282,23 +323,19 @@ impl XServerFrontendRouteRegistry {
         let dependent = completion.track_dependent(token).map_err(|refusal| {
             XServerFrontendRouteError::DependentNotTracked { client, refusal }
         })?;
-        let X11ProtocolSender { sender, watermark } = senders.protocol;
-        let result = self.route_to_client(
+        self.route_to_client(
             client,
             &recipient,
-            sender,
+            senders.protocol,
             X11ProtocolEvent {
                 event,
+                slot: None,
                 control: Some(PrivateControlProtocolOutput {
                     receipt,
                     _dependent: dependent,
                 }),
             },
-        );
-        if result.is_ok() {
-            watermark.queued();
-        }
-        result
+        )
     }
 }
 

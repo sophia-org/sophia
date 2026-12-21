@@ -47,7 +47,7 @@ impl Control {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Mailbox {
     events: VecDeque<Transition>,
     holds: BTreeMap<Control, BTreeSet<Source>>,
@@ -169,6 +169,12 @@ pub(super) struct Delivery {
 }
 
 impl Delivery {
+    pub(super) fn cleanup_pending(&self, window: Window) -> bool {
+        self.boxes
+            .get(&window)
+            .is_some_and(|m| !m.events.is_empty())
+    }
+
     pub(super) fn release_driver(&mut self, id: ConnectionId) {
         self.repeated.take_if(|key| key.source == id);
         for mailbox in self.boxes.values_mut() {
@@ -202,71 +208,107 @@ impl Delivery {
 }
 
 impl Files {
-    fn commit(&mut self, p: &mut Pending, scene: &impl Presented) -> Outcome {
+    pub(super) fn drain_releases(&mut self) {
+        let time = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        for (window, output) in &mut self.outputs {
+            let Some(mailbox) = self.delivery.boxes.get_mut(window) else {
+                continue;
+            };
+            while let Some(event) = mailbox.events.front() {
+                if !output.release(event.kind, time) {
+                    break;
+                }
+                mailbox.events.pop_front();
+            }
+        }
+    }
+
+    fn commit(&mut self, p: &mut Pending, scene: &impl Presented) -> Option<Outcome> {
         let peer = &self.peers[&p.connection];
         if !peer.live() {
-            return Outcome::GrantEnded;
+            return Some(Outcome::GrantEnded);
         }
         if !self.active || p.epoch != self.epoch {
-            return Outcome::EpochChanged;
+            return Some(Outcome::EpochChanged);
         }
         if Instant::now() >= p.deadline {
-            return Outcome::Expired;
+            return Some(Outcome::Expired);
         }
         let Some(&target) = self.windows.get(&p.window) else {
-            return Outcome::TargetRetired;
+            return Some(Outcome::TargetRetired);
         };
         let r = &mut p.route.request;
         if target.surface != r.target_surface
             || target.application.namespace.id != peer.grant.namespace
         {
-            return Outcome::TargetRetired;
+            return Some(Outcome::TargetRetired);
         }
         let source = Source::Driver(p.connection);
         if scene.protected(target, r.kind) {
-            return Outcome::Protected;
+            return Some(Outcome::Protected);
         }
         match r.kind {
-            Key { .. } if scene.keyboard(r.seat) != Some(target) => return Outcome::NotTargetable,
+            Key { .. } if scene.keyboard(r.seat) != Some(target) => {
+                return Some(Outcome::NotTargetable);
+            }
             Key { .. } => {}
             PointerMotion | PointerButton { .. } => {
                 let drag = self.delivery.captured(source);
                 if drag.is_some_and(|w| w != p.window) {
-                    return Outcome::NotTargetable;
+                    return Some(Outcome::NotTargetable);
                 }
                 let captured =
                     drag.is_some() && !matches!(r.kind, PointerButton { pressed: true, .. });
                 let Some(point) = scene.pointer(target, r, captured) else {
-                    return Outcome::NotTargetable;
+                    return Some(Outcome::NotTargetable);
                 };
                 if !point.x.is_finite() || !point.y.is_finite() {
-                    return Outcome::NotTargetable;
+                    return Some(Outcome::NotTargetable);
                 }
                 r.global_position = point;
             }
-            _ => return Outcome::Unavailable,
+            _ => return Some(Outcome::Unavailable),
         }
         let mailbox = self.delivery.boxes.entry(p.window).or_default();
         if mailbox.reserved(r.kind) {
-            return Outcome::Protected;
+            return Some(Outcome::Protected);
         }
         // Scene resolution can take time. The timer need not have run, and
         // the owner may have ended the grant. Apply under its fence.
         let applied = peer.fenced(|| {
             if !peer.connected() {
-                return Outcome::GrantEnded;
+                return Some(Outcome::GrantEnded);
             }
             let now = Instant::now();
             if now >= peer.deadline {
-                return Outcome::GrantEnded;
+                return Some(Outcome::GrantEnded);
             }
             if now >= p.deadline {
-                return Outcome::Expired;
+                return Some(Outcome::Expired);
             }
-            mailbox.apply(source, r)
+            let Some(output) = self.outputs.get_mut(&p.window) else {
+                return Some(mailbox.apply(source, r));
+            };
+            // Stage only the isolated hold ledger until the writer accepts.
+            // A busy or refused writer must leave no press or capture behind.
+            let mut staged = mailbox.clone();
+            let outcome = staged.apply(source, r);
+            if outcome != Outcome::Applied {
+                return Some(outcome);
+            }
+            if staged.events.len() != 1 {
+                return Some(Outcome::Unavailable);
+            }
+            let outcome = output.commit(r.global_position)?;
+            if outcome == Outcome::Applied {
+                staged.events.clear();
+                *mailbox = staged;
+            }
+            Some(outcome)
         });
-        let result = applied.unwrap_or(Outcome::GrantEnded);
+        let result = applied.unwrap_or(Some(Outcome::GrantEnded))?;
         if result == Outcome::Applied
+            && !self.outputs.contains_key(&p.window)
             && let Key { keycode, pressed } = r.kind
         {
             self.delivery.repeated = (pressed && mailbox.holds[&Control::Key(keycode)].len() == 1)
@@ -281,7 +323,7 @@ impl Files {
                     time_msec: r.time_msec,
                 });
         }
-        result
+        Some(result)
     }
 }
 
@@ -297,6 +339,7 @@ impl DriverService {
         if let Some(mailbox) = f.delivery.boxes.get_mut(&window) {
             mailbox.release(|s| matches!(s, Source::Driver(_)));
         }
+        f.drain_releases();
     }
 
     /// Commit one queued record. Never retarget a stale request.
@@ -304,12 +347,19 @@ impl DriverService {
         let f = self.0.export_mut();
         let mut request = f.pending.pop_front()?;
         let connection = request.connection;
-        let outcome = f.commit(&mut request, scene);
+        let window = request.window;
+        let Some(outcome) = f.commit(&mut request, scene) else {
+            f.pending.push_front(request);
+            return None;
+        };
         f.finish(request, outcome);
         if outcome == Outcome::GrantEnded {
             f.revoke(connection);
         }
         f.advance(Instant::now());
+        if outcome == Outcome::TargetRetired {
+            self.retire(window);
+        }
         Some(outcome)
     }
 
@@ -319,6 +369,7 @@ impl DriverService {
         let f = self.0.export_mut();
         let r = &route.request;
         if !f.active
+            || f.outputs.contains_key(&window)
             || route.origin != AuthorityRoutedInputOrigin::Physical
             || route.mode != AuthorityRoutedInputMode::Deliver
             || !r.device.is_valid()
@@ -394,6 +445,9 @@ impl DriverService {
     /// The frontend consumes only an application event. No driver identity,
     /// synthetic bit, global position or device crosses this boundary.
     pub fn next_event(&mut self, window: Window) -> Option<Transition> {
+        if self.0.export().outputs.contains_key(&window) {
+            return None;
+        }
         self.0
             .export_mut()
             .delivery

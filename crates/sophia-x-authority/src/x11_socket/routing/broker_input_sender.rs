@@ -45,6 +45,7 @@ impl XAuthorityRoutedInputSender {
             Err(()) => return Err(std::sync::mpsc::SendError(route)),
         };
         let envelope = XAuthorityEpochRoutedInput {
+            window: None,
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
@@ -85,6 +86,7 @@ impl XAuthorityRoutedInputSender {
             Err(()) => return Err(PrivateSendError::Denied(route)),
         };
         let envelope = XAuthorityEpochRoutedInput {
+            window: None,
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,
@@ -126,6 +128,7 @@ impl XAuthorityRoutedInputSender {
             Err(()) => return Err(std::sync::mpsc::TrySendError::Full(route)),
         };
         let envelope = XAuthorityEpochRoutedInput {
+            window: None,
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,

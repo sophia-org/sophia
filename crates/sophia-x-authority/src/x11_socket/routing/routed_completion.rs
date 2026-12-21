@@ -44,6 +44,7 @@ impl XAuthorityRoutedInputSender {
             }
         };
         let envelope = XAuthorityEpochRoutedInput {
+            window: None,
             control_epoch: stamp.control_epoch,
             publication: stamp.publication,
             route,

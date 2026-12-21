@@ -529,7 +529,10 @@ fn trace_written_selection_event(client: AuthorityClientId, event: XClientEvent)
 #[cfg(unix)]
 fn set_x11_protocol_event_sequence(event: &mut XClientEvent, value: u16) {
     match event {
-        XClientEvent::SelectionClear { sequence, .. }
+        XClientEvent::Key { sequence, .. }
+        | XClientEvent::PointerButton { sequence, .. }
+        | XClientEvent::PointerMotion { sequence, .. }
+        | XClientEvent::SelectionClear { sequence, .. }
         | XClientEvent::SelectionRequest { sequence, .. }
         | XClientEvent::SelectionNotify { sequence, .. }
         | XClientEvent::PropertyNotify { sequence, .. }

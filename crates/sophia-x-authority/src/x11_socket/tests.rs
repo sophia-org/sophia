@@ -14,6 +14,8 @@ use std::sync::mpsc::sync_channel;
 
 #[path = "../../tests/support/idle_wake.rs"]
 mod idle_wake;
+#[path = "../../tests/support/routed_window.rs"]
+mod routed_window;
 
 #[path = "../../tests/support/listener_idle_reclaim.rs"]
 mod listener_idle_reclaim;

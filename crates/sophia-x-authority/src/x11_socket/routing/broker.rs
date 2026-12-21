@@ -791,46 +791,55 @@ impl XServerFrontendRouteBroker {
                         // that saw the switch open before a lock closed it is
                         // still refused on delivery.
                         || self.synthetic_admitted.load(Ordering::Acquire));
-                    match self.registry.route_engine_input_admitted(
-                        route.route,
-                        crate::ControlStamp {
-                            control_epoch: route.control_epoch,
-                            publication: route.publication,
-                        },
-                        admitted,
-                    ) {
-                        Ok(()) => {
+                    if let Some(window) = route.window {
+                        // The ordinary X resolver may redirect, freeze or fan out.
+                        // Only the window owner may deliver this exact request.
+                        if window.try_send(admitted.then_some(route.route)).is_ok() {
+                            self.registry.owner_wake.notify();
                             routed = routed.saturating_add(1);
-                            report_completion(
-                                completion,
-                                sophia_input_authority::RequestCompletion::Processed,
-                            );
                         }
-                        Err(XServerFrontendRouteError::SyntheticChordRefused) => {
-                            report_completion(
-                                completion,
-                                sophia_input_authority::RequestCompletion::Refused(
-                                    sophia_input_authority::RegistrationError::ConsumerRefused,
-                                ),
-                            );
-                        }
-                        Err(
-                            XServerFrontendRouteError::UnknownSurface { .. }
-                            | XServerFrontendRouteError::ClientQueueDisconnected { .. }
-                            | XServerFrontendRouteError::UnknownClient { .. }
-                            | XServerFrontendRouteError::ClientQueueFull { .. },
-                        ) => {
-                            report_completion(
-                                completion,
-                                sophia_input_authority::RequestCompletion::Cancelled,
-                            );
-                        }
-                        Err(error) => {
-                            report_completion(
-                                completion,
-                                sophia_input_authority::RequestCompletion::Cancelled,
-                            );
-                            return Err(error);
+                    } else {
+                        match self.registry.route_engine_input_admitted(
+                            route.route,
+                            crate::ControlStamp {
+                                control_epoch: route.control_epoch,
+                                publication: route.publication,
+                            },
+                            admitted,
+                        ) {
+                            Ok(()) => {
+                                routed = routed.saturating_add(1);
+                                report_completion(
+                                    completion,
+                                    sophia_input_authority::RequestCompletion::Processed,
+                                );
+                            }
+                            Err(XServerFrontendRouteError::SyntheticChordRefused) => {
+                                report_completion(
+                                    completion,
+                                    sophia_input_authority::RequestCompletion::Refused(
+                                        sophia_input_authority::RegistrationError::ConsumerRefused,
+                                    ),
+                                );
+                            }
+                            Err(
+                                XServerFrontendRouteError::UnknownSurface { .. }
+                                | XServerFrontendRouteError::ClientQueueDisconnected { .. }
+                                | XServerFrontendRouteError::UnknownClient { .. }
+                                | XServerFrontendRouteError::ClientQueueFull { .. },
+                            ) => {
+                                report_completion(
+                                    completion,
+                                    sophia_input_authority::RequestCompletion::Cancelled,
+                                );
+                            }
+                            Err(error) => {
+                                report_completion(
+                                    completion,
+                                    sophia_input_authority::RequestCompletion::Cancelled,
+                                );
+                                return Err(error);
+                            }
                         }
                     }
                     progressed = true;

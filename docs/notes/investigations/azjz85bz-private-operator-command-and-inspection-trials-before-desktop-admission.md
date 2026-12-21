@@ -25,6 +25,9 @@ separate private file service and both SDK clients. The
 [signed grant](#single-window-approval-on-crunch-2026-12-20) limits
 discovery and delivery to one named window. Read its limits
 before treating a mailbox delivery as evidence about a desktop.
+Both SDKs now reach a [two-window X11 client](#driver-to-x11-on-crunch-2026-12-20)
+through the signed trial. The owner still supplies the scene. Test
+the installed application with its real presentation next.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
@@ -71,6 +74,83 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Driver to X11 on crunch, 2026-12-20
+
+The [Session test](../../../crates/sophia-session/tests/support/window_driver.rs)
+ran each independent C and Rust driver against both the mailbox and
+a [disposable X11 application](../../../crates/sophia-session/tests/support/x_fixture.rs).
+The X client used a private socket, one process-checked admission and two
+mapped top-level windows. The real frontend registered both surfaces.
+The approval harness supplied a test principal, channel and indicator
+and used the real Factotum queue. Session bound the input grant to one
+window. XTEST was off. The fixture supplied the presentation, stacking
+and committed focus to the scene check. The X client separately set
+and checked its focus.
+
+Each SDK found just the granted name, submitted five records over 9P
+and read five Applied results. The journal matched the grant, window,
+sequence and synthetic origin. The X client checked the event window,
+translated the key using the server mapping, checked the button edges
+and followed the drag outside the window. Neither window produced any
+extra input after the final round trip. No typed content was logged.
+
+Each SDK also ran five cases that must fail. A keyboard grab stopped
+the first key. Covering the point stopped the button press. Withdrawal
+during a held key produced one cleanup release. Lock and indicator loss
+during a drag each produced a release at the press point and no motion.
+The first occlusion run had placed the sibling underneath because the
+scene helper took stack ranks from surface IDs. Giving the two layers
+explicit ranks corrected the fixture. Both SDKs passed the rerun.
+
+The [9P checks](../../../crates/sophia-9p-authority/tests/support/driver.rs)
+also delayed commit, changed focus, expired a ticket, lost a recipient
+and made cleanup retry after withdrawal. The routed trial supports one
+signed driver per window. It excludes physical input and repeat on
+that binding. This is an in-process X client with a test scene. The
+installed launcher, native application and physical checks remain open.
+
+On crunch the device-hidden 9P authority suite passed 24 tests. The
+filtered Session suite passed 29 and skipped 12. The two driver cases
+that require an external SDK peer then passed separately for each SDK.
+Strict Clippy for Session and the 9P authority, formatting and the
+workspace layout check passed. The SDK clients used their existing
+private worktree builds. No SDK pin changed in this run.
+
+## Routed window socket on crunch, 2026-12-20
+
+The device-hidden workspace check passed on clean `8d9224c5e` before
+this change. The [new tests](../../../crates/sophia-x-authority/tests/support/routed_window.rs)
+use a real X broker, a supplied confined registration, selection masks
+and focus, and a socket pair. No XTEST grant was issued.
+
+The first three checks passed at the queue. A fourth, reading the wire,
+found that the protocol writer rejected key events while assigning the
+sequence number. After the writer learned the three event kinds, the
+reader received both key edges, a button press, a motion and the release
+on the original X window with sequence 513. The queue check separately
+verified the button mask and local position outside the window during
+the drag. A full queue still allowed the reserved release after stop.
+Dropping a ticket produced no effect. Closed admission, a later epoch,
+expiry, a passive grab, changed focus, another binding and removal of
+the surface all prevented delivery.
+
+The review caught a missing wake and a lost request on lock contention.
+A sixth check verifies the owner wake, a retry after contention, refusal
+to reuse a spent ticket and silent cleanup after selection withdrawal.
+
+With devices hidden, the X authority suite with all features passed
+2,386 tests, including the six here. Three entries were ignored by
+the runner, covering the Qt probe, the private xterm probe and a
+shared-memory child invoked by its parent. Strict Clippy for the X
+authority and the workspace layout check passed. The earlier workspace
+result does not cover this change.
+
+This exercises the [X destination](../../../crates/sophia-x-authority/src/x11_socket/routing/window_input.rs)
+in isolation. The [combined test](#driver-to-x11-on-crunch-2026-12-20)
+also checks the owner and the 9P service. No installed application consumed this input.
+The native application export still has an empty root. A shell or
+launcher receiving input cannot establish ordinary native delivery.
 
 ## Single-window approval on crunch, 2026-12-20
 

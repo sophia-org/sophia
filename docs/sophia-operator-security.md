@@ -589,6 +589,30 @@ retiring the approval ends the lease. The mailbox tests use simulated
 presentation and a supplied admission. They establish no live X11 or
 native application delivery. The focus launcher rejects this scope.
 
+The separate [X11 trial](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#driver-to-x11-on-crunch-2026-12-20)
+binds the confined application, surface generation, X window and
+connection before approval. Register one binding per window. Each
+reservation uses capacity from that connection's protocol queue.
+A request returns through the shared synthetic queue and wakes the
+owner. Only that binding can consume the reply. Contention permits
+a retry under the original deadline after repeating the scene check.
+The owner must check the current presentation and hold the grant fence
+through commit. Drop unanswered work on withdrawal or timeout.
+Only the signed, single-window grant can discover a routed binding.
+The service allows one such driver per binding. It stages hold changes
+until the X writer queue accepts the event. Applied records that queue
+decision. Verify the application's response independently.
+
+The X authority checks the epoch, admission, grabs, mapping, viewability,
+selection and key focus before it queues an exact core event. It never
+propagates this event to a parent or to another client. Each press
+reserves a release on the same connection. Retry cleanup on contention
+before accepting new work. If the window became hidden or deselected
+the release, clear its hold silently. The isolated path supports unmodified letters,
+digits, space and three pointer buttons. It does not merge physical
+modifiers or implement XI2, repeat or general toolkit routing. Keep it
+disabled on personal desktops.
+
 #### Encoding examples
 
 These are independent encoding checks with synthetic bytes. Each example

@@ -18,6 +18,40 @@ use std::{
 const SEAT: SeatId = SeatId::from_raw(1);
 const DEVICE: DeviceId = DeviceId::from_raw(99);
 
+#[path = "x_fixture.rs"]
+mod x_fixture;
+
+#[test]
+#[ignore = "requires SOPHIA_WINDOW_DRIVER_PEER pointing to an independent SDK peer"]
+fn independent_window_driver_x_socket() {
+    for case in CASES {
+        let mut app = x_fixture::Fixture::new();
+        let (target, other) = (app.target, app.other);
+        let mut desktop = Desktop::with_windows(target, other);
+        let mut service = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+        service.set_active(true);
+        service
+            .allow(target.application.namespace.id, true)
+            .unwrap();
+        let window =
+            op::register_x_window(&mut service, target, app.ingress.take().unwrap()).unwrap();
+        let hidden = service.register(other).unwrap();
+        exercise(case, &mut desktop, &mut service, window);
+        assert!(!service.pending());
+        assert!(service.next_event(window).is_none() && service.next_event(hidden).is_none());
+        app.verify(case);
+    }
+}
+
+const CASES: [Case; 6] = [
+    Case::Success,
+    Case::Grab,
+    Case::Covered,
+    Case::WithdrawKey,
+    Case::LockDrag,
+    Case::DisplayLost,
+];
+
 struct Desktop {
     layout: PersistentLiveLayout,
     head: LivePresentedInputProjection,
@@ -29,7 +63,6 @@ struct Desktop {
 
 impl Desktop {
     fn new(namespace: u64) -> Self {
-        let mut layout = PersistentLiveLayout::default();
         let target = Target {
             application: admission(1, 4),
             surface: SurfaceId::new(101, 1),
@@ -38,10 +71,19 @@ impl Desktop {
             application: admission(2, namespace),
             surface: SurfaceId::new(102, 1),
         };
+        Self::with_windows(target, other)
+    }
+
+    fn with_windows(target: Target, other: Target) -> Self {
+        let mut layout = PersistentLiveLayout::default();
         let mut head = projection(vec![
             add_surface(&mut layout, target.surface, target.application, 100),
             add_surface(&mut layout, other.surface, other.application, 0),
         ]);
+        // The occlusion case moves the sibling over the target. X allocation
+        // order does not establish the stacking order of this presentation.
+        head.layers[0].stack_rank = 1;
+        head.layers[1].stack_rank = 2;
         head.frame_completed = true;
         let committed: Vec<_> = head
             .layers
@@ -113,15 +155,17 @@ fn same_namespace_is_insufficient_for_pointer_and_keyboard_delivery() {
 #[test]
 #[ignore = "requires SOPHIA_WINDOW_DRIVER_PEER pointing to an independent SDK peer"]
 fn independent_window_driver() {
-    for case in [
-        Case::Success,
-        Case::Grab,
-        Case::Covered,
-        Case::WithdrawKey,
-        Case::LockDrag,
-        Case::DisplayLost,
-    ] {
-        exercise(case);
+    for case in CASES {
+        let mut desktop = Desktop::new(4);
+        let mut s = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
+        let ns = desktop.target.application.namespace.id;
+        s.set_active(true);
+        s.allow(ns, true).unwrap();
+        let w = s.register(desktop.target).unwrap();
+        let hidden = s.register(desktop.other).unwrap();
+        let applied = exercise(case, &mut desktop, &mut s, w);
+        verify_mailbox(case, &mut s, w, applied);
+        assert!(s.next_event(hidden).is_none() && !s.pending());
     }
 }
 
@@ -286,17 +330,17 @@ fn window_permission_expires_on_substitution_withdrawal_and_retirement() {
     }
 }
 
-fn exercise(case: Case) {
-    let mut desktop = Desktop::new(4);
-    let mut s = DriverService::new(SEAT, DEVICE, 1, 2, Duration::from_secs(2)).unwrap();
-    let ns = desktop.target.application.namespace.id;
-    s.set_active(true);
-    s.allow(ns, true).unwrap();
-    let w = s.register(desktop.target).unwrap();
-    let hidden = s.register(desktop.other).unwrap();
+fn exercise(
+    case: Case,
+    desktop: &mut Desktop,
+    s: &mut DriverService,
+    w: sophia_9p_authority::driver::Window,
+) -> usize {
     let mut owner = Approval::new();
-    let (_indicator, permission) = owner.approve(scope(w));
-    let (g, c) = permission.open(&mut s, admission(3, 6)).unwrap();
+    let mut request = scope(w);
+    request.namespace = desktop.target.application.namespace.id;
+    let (_indicator, permission) = owner.approve(request);
+    let (g, c) = permission.open(s, admission(3, 6)).unwrap();
     let mut peer = Command::new(std::env::var_os("SOPHIA_WINDOW_DRIVER_PEER").unwrap())
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(c)))
@@ -324,7 +368,9 @@ fn exercise(case: Case) {
             if case == Case::Grab {
                 scene.keyboard_grab = Some(desktop.other.surface);
             }
-            s.commit_next(&scene);
+            if s.commit_next(&scene).is_none() && s.pending() {
+                count -= 1;
+            }
             if case == Case::WithdrawKey {
                 let times = if count == 1 {
                     [0, 99, 100]
@@ -332,7 +378,7 @@ fn exercise(case: Case) {
                     [110, 120, 130]
                 };
                 for time in times {
-                    repeat.advance(&mut s, &scene, time, |code| code == 30);
+                    repeat.advance(s, &scene, time, |code| code == 30);
                 }
             }
         }
@@ -384,6 +430,15 @@ fn exercise(case: Case) {
             }
         );
     }
+    applied
+}
+
+fn verify_mailbox(
+    case: Case,
+    s: &mut DriverService,
+    w: sophia_9p_authority::driver::Window,
+    applied: usize,
+) {
     use InputEventKind::{Key, PointerButton, PointerMotion};
     let mut keyboard =
         sophia_engine::TextKeyboard::new("", "", "us", "", "", "C.UTF-8".as_ref()).unwrap();
@@ -438,7 +493,6 @@ fn exercise(case: Case) {
     assert!(text == if applied > 0 { "a" } else { "" });
     assert_eq!(pulses, usize::from(case == Case::WithdrawKey));
     assert!(!held && moved == (case == Case::Success));
-    assert!(s.next_event(hidden).is_none() && !s.pending());
 }
 
 #[test]

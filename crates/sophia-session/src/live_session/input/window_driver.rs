@@ -1,6 +1,9 @@
 //! Borrow Session's current projection only at the delivery decision.
 //! This trial accepts one completed, untransformed disposable output.
 use sophia_9p_authority::driver::{Presented, Target};
+use sophia_9p::Errno;
+use sophia_9p_authority::driver::{DriverService, Outcome, Window, WindowOutput};
+use sophia_x_authority::{XWindowIngress, XWindowInput, XWindowRefusal, XWindowTicket};
 use sophia_backend_live::LivePresentedInputProjection;
 use sophia_engine::{InputFocusState, PresentedKeyboardScope};
 use sophia_protocol::{
@@ -109,6 +112,56 @@ impl Presented for DriverScene<'_> {
         };
         (route.target_surface == Some(target.surface) && route.local_position == Some(local))
             .then_some(global)
+    }
+}
+
+/// Bind the X destination before requesting a signature over the window name.
+pub fn register_x_window(service: &mut DriverService, target: Target, ingress: XWindowIngress) -> Result<Window, Errno> {
+    let input = ingress.bind(target.surface, target.application).map_err(admission_error)?;
+    service.register_output(target, Box::new(XOutput { input, ticket: None }))
+}
+
+fn admission_error(error: XWindowRefusal) -> Errno {
+    match error {
+        XWindowRefusal::Busy => Errno::EAGAIN,
+        XWindowRefusal::Gone => Errno::ESTALE,
+        XWindowRefusal::Protected | XWindowRefusal::Closed => Errno::EACCES,
+        _ => Errno::EIO,
+    }
+}
+
+struct XOutput {
+    input: XWindowInput,
+    ticket: Option<XWindowTicket>,
+}
+
+impl WindowOutput for XOutput {
+    fn submit(&mut self, route: sophia_protocol::AuthorityRoutedInput, deadline: std::time::Instant) -> Result<(), Errno> {
+        if self.ticket.is_some() { return Err(Errno::EAGAIN); }
+        self.ticket = Some(self.input.submit(route, deadline).map_err(admission_error)?);
+        Ok(())
+    }
+
+    fn commit(&mut self, global: Point) -> Option<Outcome> {
+        let Some(ticket) = self.ticket.as_mut() else { return Some(Outcome::Unavailable); };
+        Some(match self.input.commit(ticket, global) {
+            Ok(()) => Outcome::Applied,
+            Err(XWindowRefusal::Busy) => return None,
+            Err(XWindowRefusal::Closed) => Outcome::EpochChanged,
+            Err(XWindowRefusal::Expired) => Outcome::Expired,
+            Err(XWindowRefusal::Gone) => Outcome::TargetRetired,
+            Err(XWindowRefusal::Unavailable) => Outcome::Unavailable,
+            Err(XWindowRefusal::Protected) => Outcome::Protected,
+            Err(XWindowRefusal::Unfocused) => Outcome::NotTargetable,
+        })
+    }
+
+    fn finish(&mut self) {
+        self.ticket = None;
+    }
+
+    fn release(&mut self, kind: InputEventKind, time_msec: u64) -> bool {
+        !matches!(self.input.release(kind, time_msec), Err(XWindowRefusal::Busy))
     }
 }
 

@@ -167,6 +167,8 @@ struct XDeferredRoutedInput {
 #[cfg(unix)]
 #[derive(Debug)]
 struct XAuthorityEpochRoutedInput {
+    /// Return this exact route to the Session owner for a fenced window commit.
+    window: Option<SyncSender<Option<AuthorityRoutedInput>>>,
     control_epoch: u64,
     /// Zero when no coordinator is present, where publication plays no part.
     publication: u64,
@@ -560,6 +562,7 @@ impl XServerFrontendRouteRegistry {
             control: control_sender,
             protocol: X11ProtocolSender {
                 sender: protocol_sender,
+                free: Arc::new(AtomicUsize::new(self.per_client_protocol_capacity.get())),
                 watermark: protocol_watermark.clone(),
             },
             admission,

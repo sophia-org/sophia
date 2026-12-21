@@ -92,6 +92,18 @@ pub trait DriverFence: Send + Sync {
     fn with_live(&self, action: &mut dyn FnMut());
 }
 
+/// One exclusive frontend binding for an isolated, signed window trial.
+/// Submit only reserves a place. Only commit may apply an ordinary event.
+pub trait WindowOutput: Send {
+    fn submit(&mut self, route: AuthorityRoutedInput, deadline: Instant) -> Result<(), Errno>;
+    /// None leaves the ticket pending. The owner repeats all scene checks.
+    fn commit(&mut self, global: Point) -> Option<Outcome>;
+    /// Discard any outstanding ticket, including on expiry or disconnect.
+    fn finish(&mut self);
+    /// False means retry the owed release before accepting another input.
+    fn release(&mut self, kind: sophia_protocol::InputEventKind, time_msec: u64) -> bool;
+}
+
 struct Peer {
     transport: UnixStream,
     grant: Grant,
@@ -163,6 +175,7 @@ struct Files {
     device: DeviceId,
     started: Instant,
     delivery: delivery::Delivery,
+    outputs: BTreeMap<Window, Box<dyn WindowOutput>>,
     session: u64,
     epoch: u64,
     active: bool,
@@ -184,6 +197,7 @@ impl Files {
             .get(&window)
             .is_some_and(|w| w.application.namespace.id == peer.grant.namespace)
             && peer.only.is_none_or(|w| w == window)
+            && (peer.only.is_some() || !self.outputs.contains_key(&window))
     }
 
     fn record(
@@ -247,6 +261,12 @@ impl Files {
                 kind: transition.kind,
             },
         };
+        if let Some(output) = self.outputs.get_mut(&window) {
+            if self.delivery.cleanup_pending(window) {
+                return Err(Errno::EAGAIN);
+            }
+            output.submit(route.clone(), deadline.min(peer.deadline))?;
+        }
         let peer = self.peers.get_mut(&connection).unwrap();
         peer.sequence = sequence;
         peer.cell = Some(Cell {
@@ -266,6 +286,9 @@ impl Files {
     }
 
     fn finish(&mut self, request: Pending, outcome: Outcome) {
+        if let Some(output) = self.outputs.get_mut(&request.window) {
+            output.finish();
+        }
         let peer = self
             .peers
             .get_mut(&request.connection)
@@ -294,6 +317,7 @@ impl Files {
         }
         peer.fence = None;
         self.delivery.release_driver(connection);
+        self.drain_releases();
         if let Some(index) = self.pending.iter().position(|p| p.connection == connection) {
             let request = self.pending.remove(index).unwrap();
             self.finish(request, Outcome::GrantEnded);
@@ -302,6 +326,7 @@ impl Files {
     }
 
     fn advance(&mut self, now: Instant) {
+        self.drain_releases();
         while let Some((&id, _)) = self
             .peers
             .iter()
@@ -341,6 +366,7 @@ impl DriverService {
             device,
             started: Instant::now(),
             delivery: delivery::Delivery::default(),
+            outputs: BTreeMap::new(),
             session,
             epoch: 0,
             active: false,
@@ -370,6 +396,7 @@ impl DriverService {
         }
         f.active = active;
         f.delivery.release_all();
+        f.drain_releases();
         f.epoch = f.epoch.checked_add(1).expect("seat epoch exhausted");
         while let Some(request) = f.pending.pop_front() {
             f.finish(request, Outcome::EpochChanged);
@@ -434,6 +461,17 @@ impl DriverService {
         Ok(id)
     }
 
+    /// Only a single-window grant can discover or drive this target.
+    pub fn register_output(
+        &mut self,
+        target: Target,
+        output: Box<dyn WindowOutput>,
+    ) -> Result<Window, Errno> {
+        let window = self.register(target)?;
+        self.0.export_mut().outputs.insert(window, output);
+        Ok(window)
+    }
+
     pub fn retire(&mut self, window: Window) {
         let f = self.0.export_mut();
         if f.windows.remove(&window).is_none() {
@@ -449,6 +487,7 @@ impl DriverService {
                 peer.cell = None;
             }
         }
+        f.outputs.remove(&window);
         while let Some((&id, _)) = f
             .peers
             .iter()
@@ -483,7 +522,15 @@ impl DriverService {
     ) -> io::Result<Grant> {
         let mut live = false;
         fence.with_live(&mut || live = true);
-        let target = self.0.export().windows.get(&window);
+        let f = self.0.export();
+        let target = f.windows.get(&window);
+        if f.outputs.contains_key(&window)
+            && f.peers
+                .values()
+                .any(|p| p.only == Some(window) && p.slot.is_some())
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
         if !live || target.is_none_or(|t| t.application.namespace.id != namespace) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -568,7 +615,8 @@ impl DriverService {
 
     /// Keep the owner runnable while any delivery still needs a decision.
     pub fn pending(&self) -> bool {
-        !self.0.export().pending.is_empty()
+        let f = self.0.export();
+        !f.pending.is_empty() || f.outputs.keys().any(|w| f.delivery.cleanup_pending(*w))
     }
 
     pub fn turn(&mut self) -> io::Result<()> {

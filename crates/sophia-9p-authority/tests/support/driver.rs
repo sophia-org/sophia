@@ -352,6 +352,139 @@ fn repeats_require_the_original_held_press_and_current_focus() {
 }
 
 struct Fence(Arc<Mutex<bool>>);
+
+#[derive(Default)]
+struct Recipient {
+    reserved: bool,
+    result: Option<Outcome>,
+    cleanup_busy: bool,
+    releases: usize,
+}
+
+struct Output(Arc<Mutex<Recipient>>);
+
+impl WindowOutput for Output {
+    fn submit(&mut self, route: AuthorityRoutedInput, deadline: Instant) -> Result<(), Errno> {
+        assert_eq!(route.origin, AuthorityRoutedInputOrigin::Synthetic);
+        assert_eq!(route.request.target_surface, target().surface);
+        assert!(deadline > Instant::now());
+        let mut recipient = self.0.lock().unwrap();
+        assert!(!recipient.reserved);
+        if recipient.cleanup_busy {
+            return Err(Errno::EAGAIN);
+        }
+        recipient.reserved = true;
+        Ok(())
+    }
+
+    fn commit(&mut self, _: Point) -> Option<Outcome> {
+        let recipient = self.0.lock().unwrap();
+        assert!(recipient.reserved);
+        recipient.result
+    }
+
+    fn finish(&mut self) {
+        assert!(std::mem::take(&mut self.0.lock().unwrap().reserved));
+    }
+
+    fn release(&mut self, kind: InputEventKind, _: u64) -> bool {
+        assert!(matches!(kind, Key { pressed: false, .. }));
+        let mut recipient = self.0.lock().unwrap();
+        if recipient.cleanup_busy {
+            return false;
+        }
+        recipient.releases += 1;
+        true
+    }
+}
+
+#[test]
+fn exclusive_output_rechecks_before_commit_and_drains_even_after_revocation() {
+    let mut s = service();
+    let recipient = Arc::new(Mutex::new(Recipient::default()));
+    s.retire(window(&s));
+    let w = s
+        .register_output(target(), Box::new(Output(recipient.clone())))
+        .unwrap();
+    let (broad, _peer) = grant(&mut s, 11);
+    assert_eq!(write(&mut s, broad, &KEY), Err(Errno::ESTALE));
+    let (g, live, _stream) = window_grant(&mut s, NS, w, true);
+    let g = g.unwrap();
+    assert!(window_grant(&mut s, NS, w, true).0.is_err());
+    recipient.lock().unwrap().cleanup_busy = true;
+    assert_eq!(write(&mut s, g, &KEY), Err(Errno::EAGAIN));
+    recipient.lock().unwrap().cleanup_busy = false;
+    write(&mut s, g, &KEY).unwrap();
+    assert_eq!(s.commit_next(&Scene::default()), None);
+    assert!(s.pending() && recipient.lock().unwrap().reserved);
+    assert_eq!(
+        s.commit_next(&Scene {
+            no_focus: true,
+            ..Scene::default()
+        }),
+        Some(Outcome::NotTargetable)
+    );
+    assert!(!recipient.lock().unwrap().reserved);
+    let peer = s.0.export_mut().peers.get_mut(&g.connection).unwrap();
+    assert_eq!(peer.cell.take().unwrap().sequence, 1);
+    recipient.lock().unwrap().result = Some(Outcome::Unavailable);
+    assert_eq!(apply(&mut s, g, &KEY), Outcome::Unavailable);
+    recipient.lock().unwrap().result = Some(Outcome::Applied);
+    assert_eq!(apply(&mut s, g, &KEY), Outcome::Applied);
+    assert!(s.next_event(w).is_none() && s.held_key().is_none());
+    recipient.lock().unwrap().result = None;
+    write(&mut s, g, &BUTTON).unwrap();
+    assert_eq!(s.commit_next(&Scene::default()), None);
+    *live.lock().unwrap() = false;
+    recipient.lock().unwrap().cleanup_busy = true;
+    s.turn().unwrap();
+    assert!(!recipient.lock().unwrap().reserved);
+    assert!(s.pending() && s.next_event(w).is_none());
+    recipient.lock().unwrap().cleanup_busy = false;
+    s.turn().unwrap();
+    assert!(!s.pending());
+    assert_eq!(recipient.lock().unwrap().releases, 1);
+    assert_eq!(write(&mut s, g, &KEY), Err(Errno::ESTALE));
+}
+
+#[test]
+fn output_expiry_and_recipient_loss_end_the_exact_ticket() {
+    let mut s = service();
+    let recipient = Arc::new(Mutex::new(Recipient::default()));
+    s.retire(window(&s));
+    let w = s
+        .register_output(target(), Box::new(Output(recipient.clone())))
+        .unwrap();
+    let (g, _live, _stream) = window_grant(&mut s, NS, w, true);
+    let g = g.unwrap();
+    write(&mut s, g, &KEY).unwrap();
+    let deadline = s.deadline().unwrap();
+    s.0.export_mut().advance(deadline);
+    assert!(!recipient.lock().unwrap().reserved);
+    assert_eq!(
+        s.0.export_mut()
+            .peers
+            .get_mut(&g.connection)
+            .unwrap()
+            .cell
+            .take()
+            .unwrap()
+            .result,
+        Some(Outcome::Expired)
+    );
+    recipient.lock().unwrap().result = Some(Outcome::TargetRetired);
+    write(&mut s, g, &KEY).unwrap();
+    assert_eq!(
+        s.commit_next(&Scene::default()),
+        Some(Outcome::TargetRetired)
+    );
+    assert!(!recipient.lock().unwrap().reserved);
+    assert_eq!(
+        s.0.export_mut()
+            .accept(g.connection, w, 1, Transition::decode(&KEY)),
+        Err(Errno::ESTALE)
+    );
+}
 impl DriverFence for Fence {
     fn with_live(&self, action: &mut dyn FnMut()) {
         // A nested call, or the scene consulted under the fence, fails here.

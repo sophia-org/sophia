@@ -554,6 +554,12 @@ impl XInputAuthorityState {
         Ok(())
     }
 
+    pub(crate) fn has_passive_grab(&self, namespace: NamespaceId) -> bool {
+        self.namespaces
+            .get(&namespace)
+            .is_some_and(|state| !state.keys.is_empty() || !state.buttons.is_empty())
+    }
+
     pub fn keyboard_grab(&self, namespace: NamespaceId) -> Option<XActiveInputGrab> {
         self.namespaces
             .get(&namespace)
