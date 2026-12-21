@@ -12,7 +12,8 @@ pub(super) fn relay(
     resumed: bool,
     replies: &SyncSender<Reply>,
     next: impl Fn() -> Event,
-) -> Child {
+) {
+    let disconnect = !resumed && std::env::var("SOPHIA_TRIAL_DISCONNECT").unwrap() == "1";
     let (control, relay_control) = UnixStream::pair().unwrap();
     let (owner, relay_io) = UnixStream::pair().unwrap();
     let mut owner = bounded(owner);
@@ -22,8 +23,11 @@ pub(super) fn relay(
         .stdin(OwnedFd::from(relay_io.try_clone().unwrap()))
         .stdout(OwnedFd::from(relay_io))
         .env("CONTROL", relay_control.as_raw_fd().to_string());
+    if disconnect {
+        cmd.env("HOLD_AFTER_LOSS", "1");
+    }
     sophia_linux_peer::inherit_one_fd_on_exec(&mut cmd, relay_control.into()).unwrap();
-    let child = cmd.spawn().unwrap();
+    let mut child = cmd.spawn().unwrap();
     drop(cmd);
     let pid = rustix::process::Pid::from_raw(child.id().try_into().unwrap()).unwrap();
     let mut transports = Vec::new();
@@ -35,7 +39,7 @@ pub(super) fn relay(
     let mut first = None;
     for server in transports {
         let (watch, signal) = UnixStream::pair().unwrap();
-        send_stream(&control, b'T', server);
+        send_stream(&control, b'T', server.try_clone().unwrap());
         send_stream(&control, b'W', signal);
         let key = read(&mut owner);
         let host = read(&mut owner);
@@ -62,13 +66,43 @@ pub(super) fn relay(
         answer(&mut owner, None, &ch, replies);
         if ch.statement.purpose == Purpose::Enroll {
             assert!(matches!(next(), Event::Enrolled));
-        } else {
-            deliver(&control, next());
+            owner.write_all(&[1]).unwrap();
+            continue;
         }
+        let event = next();
+        let Event::Granted(streams) = &event else {
+            panic!()
+        };
+        let copies = disconnect.then(|| {
+            [
+                streams.commands.as_ref().unwrap().try_clone().unwrap(),
+                streams.inspection.as_ref().unwrap().try_clone().unwrap(),
+            ]
+        });
+        deliver(&control, event);
         owner.write_all(&[1]).unwrap();
+        wire.write_all(&[0]).unwrap();
+        assert_eq!(read::<1>(wire), [1]);
+        if let Some(copies) = copies {
+            assert!(copies.iter().all(console_connected));
+            server.shutdown(std::net::Shutdown::Both).unwrap();
+            assert_eq!(read::<1>(&mut owner), *b"X");
+            for stream in &copies {
+                require_closed(stream);
+            }
+            assert!(child.try_wait().unwrap().is_none());
+            replies.send(Reply::Disconnected).unwrap();
+            assert!(matches!(next(), Event::Stopped));
+            owner.write_all(b"X").unwrap();
+            eprintln!("operator_trial transport_lost=pass retained_streams=2");
+        } else {
+            replies.send(Reply::Stop).unwrap();
+            assert!(matches!(next(), Event::Stopped));
+        }
+        wire.write_all(&[2]).unwrap();
     }
-    wire.write_all(&[0]).unwrap();
-    child
+    assert!(child.wait().unwrap().success());
+    eprintln!("operator_trial ssh_relay=pass");
 }
 
 pub(super) fn operator(wire: &mut UnixStream, scope: &[String]) -> (UnixStream, UnixStream, Child) {

@@ -168,6 +168,16 @@ socket. The 9P streams carry bytes only.
    starts 9P only after the harness signals readiness. Losing either
    stream ends both channels and the transport.
 
+Add `--disconnect` to exercise transport loss after the first workload.
+The owner keeps copies of both streams, shuts down the SSH transport
+and waits for the relay to report loss. The relay must support
+`HOLD_AFTER_LOSS=1`. It signals its lifetime socket, sends byte `X` on
+standard output and stays alive until it reads `X` on standard input.
+Both copies must be quiet before disconnect and reach EOF or reset
+afterward. Session must retire the grant without an explicit stop.
+The console requires a distinct disconnect confirmation. With `--restart`
+the next Session requires fresh admission and ends by explicit stop.
+
 ## Who controls access
 
 The desktop owner enrolls each human device or confined agent locally.

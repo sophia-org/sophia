@@ -13,7 +13,7 @@ from check_operator_desktop import TRIAL_KEY, review
 
 
 class OwnerDisplay(unittest.TestCase):
-    def exchange(self, changes=None, restart=False, relay=False):
+    def exchange(self, changes=None, restart=False, relay=False, disconnect=False):
         owner, peer = socket.socketpair()
         with owner, peer, contextlib.redirect_stdout(io.StringIO()) as display:
             expires = int(time.time()) + 60
@@ -42,7 +42,7 @@ class OwnerDisplay(unittest.TestCase):
                     review(owner, ["focus"], previous, relay=relay)
                 self.assertNotIn("CONTROL ACTIVE", display.getvalue())
             else:
-                review(owner, ["focus"], previous, relay=relay)
+                review(owner, ["focus"], previous, relay=relay, disconnect=disconnect)
                 output = display.getvalue()
                 self.assertLess(output.index("CONTROL ARMED"), output.index("CONTROL ACTIVE"))
                 self.assertLess(output.index("CONTROL ACTIVE"), output.index("CONTROL STOPPED"))
@@ -56,6 +56,8 @@ class OwnerDisplay(unittest.TestCase):
                 self.assertEqual(replies.read(), expected)
 
     def test_relay_requires_the_pinned_host(self):
+        with self.assertRaisesRegex(ValueError, "no stop confirmation"):
+            self.exchange(relay=True, disconnect=True)
         for restart in (False, True):
             self.exchange(restart=restart, relay=True)
             self.exchange(dict(source={"ssh_host_sha256": [3] * 32}), restart, relay=True)

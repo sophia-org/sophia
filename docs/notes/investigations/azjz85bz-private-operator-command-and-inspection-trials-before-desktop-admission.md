@@ -63,9 +63,43 @@ uses test keys in a private tmpfs. The
 SDK streams over the admission transport. The earlier
 [SSH trial](#relay-lifetime-on-crunch-2026-12-20)
 checks the end of the authenticated transport independently of process
-exit. A copied descriptor remains usable during its original grant.
+exit. The [disconnect check](#retained-streams-on-crunch-2026-12-20)
+holds copies of both Session streams across that loss.
+A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Retained streams on crunch, 2026-12-20
+
+After `4680eca03`, [the relay check](../../../tools/check_operator_desktop.py)
+can sever the admission transport after the agent has observed its
+effect. The worker holds copies of the command and inspection sockets.
+The relay finishes the transport and then waits for an acknowledgment,
+keeping its pidfd live. Session must close both streams and clear the
+holder before the worker releases the relay. The test makes no stop
+request during this interval. A second Session must ask again.
+
+The command completed before disconnection. The
+[runtime checks](../../../crates/sophia-runtime/tests/operator_lifetime.rs)
+cover pending work separately. Only the harness holds the extra
+descriptors. The trial does not detect copying during a live grant
+or measure failure detection on a physical network.
+
+Evidence is under `~/.local/state/t331/t364-console-r1Gyq1qc/`.
+`relay-workspace.log` records the successful device-hidden workspace
+gate at `4680eca03`. Use the external source in `ssh-loss/` for the
+hold handshake. See `hashes` there and `ssh-loss-isolated.log` for its
+standalone checks. A control fixture that kept the lifetime socket
+quiet after transport loss failed at the retained command socket's
+two-second read deadline. See `loss-late.log` and `late-trace.log`.
+
+`loss.sha256` identifies the final sources. `loss-final.log` records
+25 admission tests passed, 10 ignored entry points, Session Clippy,
+layout, three console tests and 14 clean Sessions. Both SDK observation
+peers and the two-command client passed with `--disconnect --restart`.
+The first Session lost the transport while the relay stayed alive.
+The second ended by explicit stop. Both SDK command peers over SSH
+and both local observation peers also passed across replacement.
 
 ## SSH desktop on crunch, 2026-12-20
 

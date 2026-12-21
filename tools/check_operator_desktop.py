@@ -20,7 +20,7 @@ TRIAL_KEY = "SHA256:1Lt0B6m58n9i5yp9hABit7qhCJ/7aR7kRxt8QRziO8k"
 TRIAL_HOST = bytes.fromhex("cdbbff9d4ee265d3b47c1d036a5308ef474febfc850fcb1cb57bef5b8f8ea246")
 
 
-def review(console, actions, previous=None, *, relay=False):
+def review(console, actions, previous=None, *, relay=False, disconnect=False):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     source = ({"ssh_host_sha256": list(TRIAL_HOST)} if relay else
@@ -68,7 +68,7 @@ def review(console, actions, previous=None, *, relay=False):
         if frames.readline(16) != b"active\n":
             raise ValueError("no grant confirmation")
         print("CONTROL ACTIVE | test agent 42 | Ctrl+C ends this disposable run", flush=True)
-        if frames.readline(16) != b"stopped\n":
+        if frames.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
         print("CONTROL STOPPED", flush=True)
         return policy, receipts
@@ -141,6 +141,7 @@ session {{ application-catalog "probe"; }}
         "--setenv", "SOPHIA_TRIAL_ACTIONS", json.dumps(args.action),
         "--setenv", "TRIAL_EXPIRES", str(int(time.time()) + 300),
         "--setenv", "SOPHIA_TRIAL_RESTART", "1" if args.restart else "0",
+        "--setenv", "SOPHIA_TRIAL_DISCONNECT", "1" if args.disconnect else "0",
         "/bin/bash", "-ec", """
 umask 077
 export XDG_RUNTIME_DIR=/tmp/runtime HOME=/tmp/home XDG_CONFIG_HOME=/tmp/config
@@ -168,7 +169,7 @@ exec /build/trial --ignored --exact live_session::tests::operator_desktop::deskt
             child.close()
             owner.settimeout(12)
             try:
-                first = review(owner, args.action, relay=bool(args.ssh_relay))
+                first = review(owner, args.action, relay=bool(args.ssh_relay), disconnect=args.disconnect)
                 if args.restart:
                     review(owner, args.action, first, relay=bool(args.ssh_relay))
             except (OSError, ValueError, KeyError, TypeError, KeyboardInterrupt) as error:
@@ -195,7 +196,9 @@ exec /build/trial --ignored --exact live_session::tests::operator_desktop::deskt
         required.append("operator_trial command_peer=exited")
     if args.observe_peer:
         required.append("operator_trial sdk_inspection=pass")
-    if process.returncode or focus != expected or any(log.count(check) != rounds for check in required):
+    lost = log.count("operator_trial transport_lost=pass retained_streams=2")
+    if (process.returncode or focus != expected or lost != int(args.disconnect)
+            or any(log.count(check) != rounds for check in required)):
         print(log, file=sys.stderr)
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
     for line in log.splitlines():
@@ -224,8 +227,12 @@ if __name__ == "__main__":
     parser.add_argument("--layout", required=True)
     parser.add_argument("--restart", action="store_true",
                         help="start a second Session and reapprove the restored policy")
+    parser.add_argument("--disconnect", action="store_true",
+                        help="cut SSH after the first workload with copies of both streams held open")
     parser.add_argument("action", nargs="+", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
+    if options.disconnect and not options.ssh_relay:
+        parser.error("--disconnect requires --ssh-relay")
     if (options.command_peer or options.observe_peer) and len(options.action) != 1:
         parser.error("an SDK peer needs exactly one action")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.layout):

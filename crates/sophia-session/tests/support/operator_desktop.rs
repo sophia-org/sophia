@@ -56,6 +56,7 @@ enum Reply {
     Relay(Box<(Peer, [u8; 32])>),
     Proof(u64, Vec<u8>),
     Stop,
+    Disconnected,
 }
 
 #[derive(PartialEq)]
@@ -178,10 +179,17 @@ impl OperatorHost for Trial {
                 return;
             }
             match self.replies.try_recv() {
-                Ok(Reply::Stop) => {
-                    assert!(seat.stop_current());
-                    self.console.write_all(b"stopped\n").unwrap();
-                    eprintln!("operator_trial status=stopped");
+                Ok(end @ (Reply::Stop | Reply::Disconnected)) => {
+                    if matches!(end, Reply::Disconnected) {
+                        seat.observe(lock, catalog.generation);
+                        assert!(!seat.needs_notice());
+                        self.console.write_all(b"disconnected\n").unwrap();
+                        eprintln!("operator_trial status=disconnected");
+                    } else {
+                        assert!(seat.stop_current());
+                        self.console.write_all(b"stopped\n").unwrap();
+                        eprintln!("operator_trial status=stopped");
+                    }
                     self.phase = Phase::Stopped;
                     self.events.try_send(Event::Stopped).unwrap();
                 }
@@ -422,8 +430,8 @@ fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) {
     let Event::Launched(supervisor, mut wire, launch) = next() else {
         panic!()
     };
-    let relay = if std::path::Path::new("/build/ssh-relay").is_file() {
-        Some(ssh::relay(&mut wire, resumed, &replies, next))
+    if std::path::Path::new("/build/ssh-relay").is_file() {
+        ssh::relay(&mut wire, resumed, &replies, next);
     } else {
         let proofs = if resumed { 1 } else { 2 };
         for _ in 0..proofs {
@@ -433,15 +441,10 @@ fn operate(rx: Receiver<Event>, replies: SyncSender<Reply>, resumed: bool) {
             answer(&mut wire, Some(launch), &ch, &replies);
         }
         deliver(&wire, next());
-        None
-    };
-    assert_eq!(read::<1>(&mut wire), [1]);
-    replies.send(Reply::Stop).unwrap();
-    assert!(matches!(next(), Event::Stopped));
-    wire.write_all(&[2]).unwrap();
-    if let Some(mut child) = relay {
-        assert!(child.wait().unwrap().success());
-        eprintln!("operator_trial ssh_relay=pass");
+        assert_eq!(read::<1>(&mut wire), [1]);
+        replies.send(Reply::Stop).unwrap();
+        assert!(matches!(next(), Event::Stopped));
+        wire.write_all(&[2]).unwrap();
     }
     wait_success(*supervisor);
     eprintln!("operator_trial stop=pass");
