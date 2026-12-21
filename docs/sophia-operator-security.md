@@ -49,6 +49,23 @@ outcome. The agent checks the result over a separate inspection connection.
 It keeps a copy of the command socket to check for closure after stop.
 Neither the peer's exit status nor the command result proves a focus change.
 
+To have the same SDK peer read both snapshots, substitute
+`--observe-peer "$peer"`. The trusted test peer takes
+`- ACTION operator-observe`. It receives the command stream on standard
+input and the inspection stream on descriptor 2. It duplicates the
+latter and redirects standard error to `/dev/null` before checking
+the streams. Reserve standard output for a private pipe back to the
+agent. Never send its contents to a log.
+
+The peer reads one snapshot, invokes one action, requires a committed
+outcome and reads until the snapshot changes. It returns two records,
+each a little-endian 32-bit length followed by up to 4096 bytes in this
+fixture. The agent decodes both. It requires the same Session, WM epoch,
+output and two surface identities, with focus moving to the other
+surface. It checks that the streams are quiet before stop and closed
+afterward. Use `--restart` with either peer mode to repeat the checks
+with fresh streams.
+
 Invoking the launcher preauthorizes the fixed test agent for that command
 set and read-only WM inspection in one disposable Session by default.
 Add `--restart` to authorize a second run in a fresh Session after clean

@@ -396,6 +396,9 @@ fn operate(
     if std::path::Path::new("/build/command-peer").is_file() {
         assert_eq!(actions.len(), 1);
         command.args(["--ro-bind", "/build/command-peer", "/command-peer"]);
+    } else if std::path::Path::new("/build/observe-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        command.args(["--ro-bind", "/build/observe-peer", "/observe-peer"]);
     }
     command
         .args([
@@ -458,6 +461,92 @@ fn operate(
     assert!(child.wait().unwrap().success() && token == [1]);
 }
 
+fn stop_barrier() {
+    let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
+    barrier.write_all(&[1]).unwrap();
+    let mut token = [0];
+    barrier.read_exact(&mut token).unwrap();
+    assert_eq!(token, [2]);
+}
+
+fn require_closed(mut stream: &UnixStream) {
+    // No second attach and no replay after the peer exits.
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    match stream.read(&mut [0]) {
+        Ok(0) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
+        result => panic!("connection after stop: {result:?}"),
+    }
+}
+
+fn sdk_observation(commands: UnixStream, view: UnixStream, action: &str) {
+    use std::process::{Command, Stdio};
+    // The peer takes ownership of both protocols. Only its private result
+    // pipe carries the two bounded snapshots back to this agent.
+    let mut peer = Command::new("/observe-peer");
+    peer.env_clear()
+        .args(["-", action, "operator-observe"])
+        .stdin(OwnedFd::from(commands.try_clone().unwrap()))
+        .stderr(OwnedFd::from(view.try_clone().unwrap()))
+        .stdout(Stdio::piped());
+    sophia_linux_peer::cloexec_inherited_fds_on_exec(&mut peer);
+    let mut child = peer.spawn().unwrap();
+    drop(peer);
+    let mut pipe = child.stdout.take().unwrap();
+    let mut snapshot = || {
+        let mut size = [0; 4];
+        pipe.read_exact(&mut size).unwrap();
+        let size = u32::from_le_bytes(size) as usize;
+        assert!((1..=4096).contains(&size));
+        let mut data = vec![0; size];
+        pipe.read_exact(&mut data).unwrap();
+        decode_inspection_snapshot(&data).unwrap().snapshot
+    };
+    let before = snapshot();
+    let mut after = snapshot();
+    assert_eq!(pipe.read(&mut [0]).unwrap(), 0);
+    assert!(child.wait().unwrap().success());
+    assert!(switched_focus(&before, &after));
+    // Check the oracle against unrelated changes to this same scene.
+    assert!(!switched_focus(&before, &before));
+    after.surfaces.reverse();
+    assert!(switched_focus(&before, &after));
+    after.surfaces[0].id.generation ^= 1;
+    assert!(!switched_focus(&before, &after));
+    assert!(console_connected(&commands) && console_connected(&view));
+    eprintln!("operator_trial sdk_inspection=pass");
+    stop_barrier();
+    require_closed(&commands);
+    require_closed(&view);
+}
+
+fn switched_focus(before: &InspectionSnapshot, after: &InspectionSnapshot) -> bool {
+    let focused = |s: &InspectionSnapshot| {
+        let [output] = s.outputs.as_slice() else {
+            return None;
+        };
+        let [a, b] = s.surfaces.as_slice() else {
+            return None;
+        };
+        let focus = output.focus?;
+        (s.state == InspectionState::Ready && a.id != b.id && (a.id == focus || b.id == focus))
+            .then_some((
+                (output.id, output.generation, a.id.min(b.id), a.id.max(b.id)),
+                focus,
+            ))
+    };
+    let (Some((original, old)), Some((current, new))) = (focused(before), focused(after)) else {
+        return false;
+    };
+    before.session_generation == after.session_generation
+        && before.wm_epoch == after.wm_epoch
+        && original == current
+        && old != new
+}
+
 #[test]
 #[ignore = "receives two private 9P streams from delegated_desktop"]
 fn agent() {
@@ -473,6 +562,12 @@ fn agent() {
         UnixStream::from(sophia_linux_peer::duplicate_inherited_fd(fd).unwrap())
     };
     let commands = stream("COMMAND_FD");
+    if std::path::Path::new("/observe-peer").is_file() {
+        assert_eq!(actions.len(), 1);
+        sdk_observation(commands, stream("VIEW_FD"), &actions[0]);
+        eprintln!("operator_trial stop=pass");
+        return;
+    }
     let mut internal = if std::path::Path::new("/command-peer").is_file() {
         assert_eq!(actions.len(), 1);
         None
@@ -532,30 +627,17 @@ fn agent() {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    let mut barrier = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().unwrap());
     if internal.is_none() {
         assert!(
             console_connected(&commands),
             "command stream ended before stop"
         );
     }
-    barrier.write_all(&[1]).unwrap();
-    let mut token = [0];
-    barrier.read_exact(&mut token).unwrap();
-    assert_eq!(token, [2]);
+    stop_barrier();
     if let Some((mut client, _)) = internal {
         assert!(client.commands().is_err());
     } else {
-        // No second attach and no replay after the peer exits.
-        commands.set_nonblocking(false).unwrap();
-        commands
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        match (&commands).read(&mut [0]) {
-            Ok(0) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
-            result => panic!("command connection after stop: {result:?}"),
-        }
+        require_closed(&commands);
     }
     assert!(view.walk(&root, &[b"snapshot"]).is_err());
     eprintln!("operator_trial stop=pass");

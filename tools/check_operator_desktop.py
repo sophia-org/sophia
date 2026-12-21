@@ -144,10 +144,11 @@ printf 'auth required pam_deny.so\naccount required pam_deny.so\n' >/etc/pam.d/s
 exec /build/trial --ignored --exact live_session::tests::operator_desktop::desktop_launcher --nocapture
 """,
     ]
-    if args.command_peer:
-        # Only the agent receives a command stream for the SDK peer.
+    if args.command_peer or args.observe_peer:
+        # Only the agent passes the authorized streams to the SDK peer.
         pos = cmd.index("--chdir")
-        cmd[pos:pos] = ["--ro-bind", args.command_peer, "/build/command-peer"]
+        target = "/build/command-peer" if args.command_peer else "/build/observe-peer"
+        cmd[pos:pos] = ["--ro-bind", args.command_peer or args.observe_peer, target]
     # Only the inherited, private test barrier can request an acknowledgement.
     # Application output never drives the owner console.
     owner, child = socket.socketpair()
@@ -179,6 +180,8 @@ exec /build/trial --ignored --exact live_session::tests::operator_desktop::deskt
     ]
     if args.command_peer:
         required.append("operator_trial command_peer=exited")
+    if args.observe_peer:
+        required.append("operator_trial sdk_inspection=pass")
     if process.returncode or focus != expected or any(log.count(check) != rounds for check in required):
         print(log, file=sys.stderr)
         raise SystemExit(f"desktop check failed (exit {process.returncode}, focus {focus}, expected {expected})")
@@ -198,15 +201,18 @@ if __name__ == "__main__":
 
     parser.add_argument("--wm", type=executable, required=True, help="external 9P window manager")
     parser.add_argument("--workload", type=executable, help="trusted two-window X11 focus witness")
-    parser.add_argument("--command-peer", type=executable,
-                        help="SDK admin conformance peer for a single focus action")
+    peers = parser.add_mutually_exclusive_group()
+    peers.add_argument("--command-peer", type=executable,
+                       help="SDK admin conformance peer for a single focus action")
+    peers.add_argument("--observe-peer", type=executable,
+                       help="SDK peer that also reads the before and after snapshots")
     parser.add_argument("--layout", required=True)
     parser.add_argument("--restart", action="store_true",
                         help="start a second Session and reapprove the restored policy")
     parser.add_argument("action", nargs="+", help="one to eight policy actions, each must switch focus")
     options = parser.parse_args()
-    if options.command_peer and len(options.action) != 1:
-        parser.error("--command-peer needs exactly one action")
+    if (options.command_peer or options.observe_peer) and len(options.action) != 1:
+        parser.error("an SDK peer needs exactly one action")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options.layout):
         parser.error("invalid layout")
     if len(options.action) > 8 or any(not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in options.action):

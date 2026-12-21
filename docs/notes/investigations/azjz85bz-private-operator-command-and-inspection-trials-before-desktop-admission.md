@@ -25,8 +25,9 @@ before treating a mailbox delivery as evidence about a desktop.
 
 The [disposable desktop check](../../sophia-operator-security.md#disposable-desktop-check)
 drives a real external WM and observes focus in X11. Both
-[SDK peers](#sdk-desktop-actions-on-crunch-2026-12-20) can now run a
-single advertised focus action there. The launcher checks
+[SDK peers](#sdk-snapshot-pairs-on-crunch-2026-12-20) can now run a
+single advertised focus action and read both inspection snapshots
+there. The launcher checks
 the fixed test identity and scope. Session now accepts explicit decisions
 on the [bound owner console](#owner-console-on-crunch-2026-12-20) and
 checks the [presenter process](#presenter-lifetime-on-crunch-2026-12-20).
@@ -60,6 +61,42 @@ checks the end of the authenticated transport independently of process
 exit. A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## SDK snapshot pairs on crunch, 2026-12-20
+
+After `0b25ea72c`, the [desktop check](../../sophia-operator-security.md#disposable-desktop-check)
+accepts `--restart --observe-peer "$peer" focus-column-prev` with Hagia's
+scroller layout. The earlier [command-only case](#sdk-desktop-actions-on-crunch-2026-12-20)
+leaves observation to the supervising agent. Here one independent peer
+uses both streams. These signed SDK revisions change test peers only.
+Sophia's installed SDK pins have not changed.
+
+| SDK | Local revision | Before and after restart |
+| --- | --- | --- |
+| C | `6256bbaf58196cfe70981b5b65a873e9dc8b7c1a` | Both snapshots validated, X11 A B A each time |
+| Rust | `09dea086db4275b78996a5ec8fd1b3eb61969bd0` | Both snapshots validated, X11 A B A each time |
+
+The peer discovered the one permitted command, read a snapshot, invoked
+the command once and required a committed outcome. It returned the first
+snapshot and the first changed snapshot on its private result pipe.
+The [agent](../../../crates/sophia-session/tests/support/operator_desktop.rs)
+decoded both with Sophia's inspection codec. Both had the same Session,
+WM epoch, output and two windows. Focus moved to the other window.
+The check accepted surface reordering, rejected unchanged focus and
+rejected a changed surface generation. Both streams stayed quiet until
+stop and then closed. The application separately reported focus events.
+
+Under `~/.local/state/t331/t364-console-r1Gyq1qc/`, `observe-final.log`
+records the binary hashes and seven clean Sessions, including two
+command-only peer runs and a built-in two-command run. The first Rust
+attempt in `observe-rust-01.log` failed before admission at the per-user
+inotify limit. Releasing the extra test indexer restored capacity.
+`observe-sdk-c.log` records the C build and checks. `observe-sdk-rs.log`
+records the Rust workspace tests, format check and admin client Clippy.
+`observe-check.log` records Session Clippy and the layout check.
+`observe-regression.log` records 1,359 Session library tests passed and
+98 ignored. These runs used a test Session, simulated relay observations
+and disposable approval. They do not establish installed or remote access.
 
 ## Desktop restart on crunch, 2026-12-20
 
