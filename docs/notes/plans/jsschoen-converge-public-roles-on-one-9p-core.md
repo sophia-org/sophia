@@ -712,10 +712,13 @@ passes on a simulated console. Both clients have
 in separate launches. The [same-window check](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#checking-an-input-effect-on-crunch-2026-12-22)
 now verifies a visible change after closing the input grant and
 approving one screenshot in the same disposable X11 application.
-The caller still chooses the gesture before launch. Next, let a
-client inspect a running application over 9P before choosing the
-gesture. Bind the approved action and subsequent screenshot to that
-same surface. End the run on observed focus loss or replacement.
+Both clients have also [chosen gestures from 9P inspection](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#choosing-an-action-on-crunch-2026-12-22)
+and checked application fixes against the resulting pixels. One
+inspection supports one gesture sequence and an optional screenshot.
+Keep focus and surface continuity across approvals. Qualify X11
+background rendering before trusting untouched areas of the image.
+The common client still needs repeat decisions on one running app,
+native application support and independent persistent enrollment.
 
 1. **Renewable control.** Keep the desktop and application state across
    bounded grants. Require a fresh proof, exact scope, approval and

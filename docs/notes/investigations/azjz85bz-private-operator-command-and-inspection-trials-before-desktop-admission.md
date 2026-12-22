@@ -31,7 +31,10 @@ cover pointer delivery to child windows and one screenshot of a
 host-selected application on a fresh desktop. The
 [same-window check](#checking-an-input-effect-on-crunch-2026-12-22)
 now captures the result of a preselected gesture under a second
-approval without restarting the application.
+approval without restarting the application. A
+[separate inspection grant](#choosing-an-action-on-crunch-2026-12-22)
+now lets the caller choose the gesture after seeing the running
+window's geometry.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
 now removes Writer with a command pending. Both streams closed and
@@ -241,6 +244,63 @@ The console, display indicator and input remain simulated. Each
 invocation uses a fresh key and isolated temporary custody. There is
 no unattended extension of an expired lease or registration on the
 installed personal desktop.
+
+## Choosing an action on crunch, 2026-12-22
+
+In `974653e1f`, [the X11 conversation](../../sophia-operator-security.md#inspecting-an-x11-application-before-acting)
+uses three separate grants on one disposable Session. The host
+selects the executable and allowed gestures. Session binds the
+window before inspection, checks the returned surface ID and
+generation against that binding and stops inspection. The caller
+sees the redacted snapshot and has seven seconds to choose one
+gesture sequence or stop. The driver receives only the approved
+records. One explicit screenshot can follow. Each client verifies
+closure and exits before the next review. The optional capture
+client gets no grant if the caller omits capture.
+
+Use `~/.local/share/sophia-choice.I2ySk8el` on crunch with the
+[previous WM](#disposable-control-on-crunch-2026-12-21). The
+evidence directory is `~/.local/state/t331/t364-choice.eFS27e0U`.
+
+- `installed.sha256` and `sources.sha256` identify the kit and source.
+  The guide example ran against the slider. All 41 launcher and
+  witness tests and seven installed X11 tests passed (`unit.log`,
+  `x11-final.log`). A fragmented reply test left the next private
+  channel intact. Workspace Clippy with warnings denied and
+  `cargo xtask check` passed (`preflight.log`, `full.log`).
+- In `final/approval.log`, the simulated console withheld each of
+  nine decisions in turn. Inspection and input refusals delivered
+  no click. Refusing capture left exactly one click and no image.
+  With both lines queued, each next enrollment saw the preceding
+  stop and successful client exit. The first build refused correctly
+  but some test clients panicked on a closed stream. The final run
+  had no such panic.
+- `slider.py` chose a drag from the inspected 640 by 720 layout.
+  A fixed 300-pixel denominator filled the entire bar instead of
+  75 percent. After using the actual window width, the frame showed
+  75.08 percent. A click gave 25.08 percent and a key selected the
+  whole bar (`slider.log`). New builds used new disposable desktops.
+- `pending.log`, `results.txt` and `final/smoke.log` repeat the
+  two-agent restart, six WM renewal cases and six one-shot operations.
+
+Claude's independent results are in
+`~/.local/state/t331/t364-inspect-act/`. All 50 cases in `run3.txt`
+passed on the final kit. A five-second choice worked. Eight seconds
+and silence failed. Focus loss, replacement, unmap and an additional
+presented window during the choice ended control. Stop and EOF left
+the app untouched. An omitted capture request returned no picture
+even with permission. See `two.txt` for the exact nonzero exits on
+silence and missing capture permission. Earlier harness runs are
+superseded.
+
+In `exercise/` Claude chose panel buttons from the inspection geometry
+and diagnosed a shortened lamp from the pixels before reading the
+planted change. Correcting its height reduced incorrect control
+pixels from 27,456 to zero. A separate background check still found
+208,966 black pixels where the app specified white. An explicit
+clear restored them. The slider and panel tests used synthetic input
+and simulated approvals. They establish neither persistent client
+enrollment nor physical acceptance.
 
 ## Checking an input effect on crunch, 2026-12-22
 
