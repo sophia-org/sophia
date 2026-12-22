@@ -9,6 +9,10 @@ tags: [investigation]
 
 ## Current resumption
 
+The [release candidate](#release-candidate-on-crunch-2026-12-22)
+is ready for disposable development. Its acceptance record separates
+the installed software checks from the remaining seat work.
+
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
 confined agents through Factotum. The
@@ -34,7 +38,7 @@ now captures the result of a preselected gesture under a second
 approval without restarting the application. A
 [separate inspection grant](#choosing-an-action-on-crunch-2026-12-22)
 now lets the caller choose the gesture after seeing the running
-window's geometry. The [latest kit](#initial-x11-backgrounds-on-crunch-2026-12-22)
+window's geometry. The [first-frame fix](#initial-x11-backgrounds-on-crunch-2026-12-22)
 also includes the mapped background in the first software frame.
 [Repeated operation and independent enrollment](#repeated-operation-and-enrollment-on-crunch-2026-12-22)
 keep one running application for up to five cycles. Each disposable
@@ -217,6 +221,148 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Release candidate on crunch, 2026-12-22
+
+Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)
+for development on the supported X11 and native targets. The
+[enrolled development runs](#enrolled-development-on-crunch-2026-12-22)
+used separate clients to reproduce, fix and verify a rendering defect.
+The personal and remote routes remain disabled. The
+[seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
+remain open.
+
+The software candidate is `5b8dbf2bc`. Paths below are relative to
+`~/.local/state/t331/` on crunch. In `t364-release.SIT7M3gd`,
+`revision`, `build.sh`, `build.log`, `installed.sha256`, `wm.sha256`
+and `sdk.sha256` identify the build and peers. The 19-file kit is
+`~/.local/share/sophia-release.57xhNVY1`. It uses the scroller layout,
+a private software desktop and a network namespace with no vendor
+access. The host chooses the executable and permissions. Use synthetic
+data only. The outer programs trust the same Unix account.
+
+`cargo-slot sophia cargo xtask check` passed (`full.log`). The gate
+skips the installed application suite without the three kit variables.
+We ran it separately on this candidate. The six verified scanout
+archives provide no new physical evidence for t364.
+
+`quickstart.sh` and `quickstart.log` show read-only discovery of the
+two approved focus commands on this kit. For an edit loop, choose one
+host-selected X11 executable and use
+[repeated inspection and input](../../sophia-operator-security.md#inspecting-an-x11-application-before-acting).
+The client stays bound to that focused surface. A screenshot covers
+the whole disposable output. A correct delivery journal alone cannot
+prove what the application drew.
+
+### Installed trials
+
+All 83 cases passed. The 71 restart cases each committed two rounds.
+The 12 locked cases each ran once. `verify.py` checked 154 clean
+checkpoints and 155 stops across the logs (`verify.log`). Reader and
+Writer each stopped in the first two-agent round. The approval
+console, input, display loss, physical heads and PAM answers were
+simulated.
+
+| Cases | Exercise | Evidence |
+| --- | --- | --- |
+| 25 | Two agents from one executable, plus C and Rust runs of input, capture, frames, combined desktop, launch, takeover, both clipboard directions, semantic read and activation, SSH command and observation with disconnect | `rights.py`, `rights.log`, `rights/` |
+| 46 | Four command and observation runs, 14 X11 and 28 native runs with the C and Rust peers. The 24 display changes are included. The X11 cases ran without XTEST. | `t364-final-matrix-fijmOr/sdk-results.txt` and per-case logs |
+| 12 | Each locked SSH peer stopped, disconnected, lost control to local input, expired during a drag, lost a display binding and suspended in separate runs | `t364-final-matrix-fijmOr/locked-results.txt` and per-case logs |
+
+The independent command and window peers came from the private C SDK
+`b225327` and Rust SDK `2e5655c`. We reused the verified binaries. The
+desktop and semantic peers in the kit use the vendored SDKs' general
+9P clients. The SSH relay uses public fixture keys and no network
+listener. The relay built with lease support has SHA-256 prefix `b497b7aa`.
+See `t364-expiry.4MptnO4Z` for the focused expiry runs.
+
+All 12 cases in `tools/tests/x11_application_test.py` passed
+(`x11.log`), including repeated inspection and action, persistent
+roles, a late child, one wheel step, registered launch and separately
+approved frames. `bridge.py` and `bridge.log`
+check the installed JSON interface. Two focus changes committed across
+renewal. The independent witness saw A B A B. The inspection sequence
+was 10, 11, 11, 12. The first check incorrectly expected a new
+publication on renewal. The two snapshots at 11 were identical.
+A renewed read-only client could not invoke. Each supplied editor
+confirmed the effect of 15 synthetic transitions covering text, click
+and drag. Each clipboard direction worked with its own permission and
+failed with the opposite permission.
+
+### Admission and automation
+
+The [acceptance rows](../../sophia-operator-security.md#acceptance-checks)
+below refer to the installed runs and focused software checks. The
+release directory contains `core.sh`, `admission.log` (54 passed),
+`ssh-fixtures.log` (two), `supervised.log` (six) and `locked.log` (two).
+Some ignored tests are subprocess entry points. The standalone peers
+and fixtures ran separately from the default suite.
+
+| Check | Observation and limit |
+| --- | --- |
+| Independent identities | `rights/two-agents.log` shows Reader and Writer active in turn. Removal cancelled Writer's pending action. After restart the old key, a replacement under the retired principal and the old key under another principal were refused. Reader needed fresh proof, approval and an indicator for its original narrower scope. We used no external accounts and did not switch live accounts. |
+| Old proof or verdict | Substituted channels and replayed signatures failed. Lock or display loss retired pending review. A delayed accepting PAM helper could not activate an expired attempt. |
+| Authentication | Wrong SSH endpoint keys, changed purpose and wrong binding failed. An agent could not start a locked remote session. No hardware authenticator or real SSH login was exercised. |
+| Replacement and expiry | A retired key could not enroll again. Wrong launch, expired credentials and changed protected intent failed. |
+| Scope | Reapproval changed scope without extending key lifetime. A changed catalog invalidated standing consent. |
+| Display | A delayed head held up approval. Replayed confirmation and lost coverage blocked the pending command. Rebind and suspend interrupted held input. |
+| Local priority | Local interruption, Pause while idle and withdrawal of the selected Assistant's consent ran with supplied input. No physical keyboard was involved. |
+| Custody and interruption | The SSH command became unavailable before relay exit. Both retained streams stopped on disconnect. The tests do not establish who held a copy during a live grant. |
+| Persistence | Restart restored enrollment without live streams. An interrupted checkpoint disabled that store. Restoring only the policy failed. Joint rollback of policy and receipt by the trusted host account remains undetectable. |
+| Remote holder | The dependent agent lost access with the holder. The locked trials used two simulated outputs and four heads. At expiry the relay was still live, four events had landed, the queued motion failed and only cleanup released the drag. The console stayed locked. |
+
+The separate overlap run passed 33 assertions
+(`t364-final-enroll-nrFSQv/run.txt`). A script drove two named clients
+concurrently, each with three pinned keys. A second launch and revocation
+of a busy client failed. Revoking the idle client left all seven files
+of the other unchanged. That client restarted with fresh approvals.
+Re-enrollment allocated new principals and keys. The scratch stores and
+keys were removed.
+
+The t320 controls passed 18 cases (`t320.log`). `socket.log` has 30
+passes. It supersedes an empty filter in `socket-empty-filter.log`.
+Both in-tree contract peers separately exercised the ignored namespace,
+replacement and reconnect case (`contract-c.log`, `contract-rs.log`).
+The old open returned `ESTALE` and no pending result or input replayed.
+`windows.log` covers 12 Session cases including a stalled reader, lock
+and unlock, hold cleanup, target checks and separate rights.
+`window-c.log` and `window-rs.log` exercise both mailbox and X socket.
+The independent XTEST check used real xterms on a private display.
+Blank selection, missing admission and missing paste all failed as
+required (`xtest.log`, `xtest-refusals.log`).
+
+### Login and rollback
+
+The [opt-in entry](../../sophia-operator-security.md#existing-desktop-entry-on-void-linux)
+was packaged separately at the same revision in
+`~/.local/share/sophia-login-rc.rXatce5q/ready`. `pack.log`,
+`profile.sha256`, `daemon.sha256` and `kit.sha256` identify the inert
+installation check. The profile selects one focus command and inspection.
+The supervisor tests reused standing consent after a clean restart
+with an unchanged catalog. Each invocation still required a fresh
+request, proof and visible indicator. The supplied manager tests
+covered startup, interruption and terminal restoration. See
+`t364-login.2kdwghbS` for the zero-fuzz greetd patch, nine tests in each
+build configuration and eight manager tests. The manager tests used a
+supplied VT and login service with stand-in guard and supervisor.
+
+An unfinished protected login leaves a marker. The next login selects
+the ordinary desktop when the marker exists or cannot be checked.
+An administrator must retire the inactive registration and provision
+a new one. Never delete only the marker or restore a spent receipt.
+Failures before the marker can recur until expiry or administrative
+recovery. Process termination tested interruption. Power loss and
+physical terminal restoration remain unverified.
+
+`seat.log` records the stock greeter on tty7 and the absence of an
+opted-in 9P control socket. The catalog request returned
+`not-invoked`. No login, daemon, account or seat configuration changed.
+Neither a post-PAM handoff nor a production remote verifier is available
+over this interface. Keep the trial PAM policy and relay out of service.
+`after.log` confirms the greeter and package hashes after cleanup.
+The manifest `t364-release.SIT7M3gd/SHA256SUMS` covers 76 files.
+Its SHA-256 is
+`8a30fe254e3c37c388caa5497fee09b81b572c6563e3b472058fd666a5d8f654`.
 
 ## Renewable control on crunch, 2026-12-21
 

@@ -705,6 +705,11 @@ requirements below. The first four enable routine development in
 disposable desktops. Personal and remote access stay disabled until
 their own checks pass.
 
+The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
+qualifies steps 1–4 for disposable development on the supported targets.
+Keep steps 5–7 open for protected deployment and the
+[grouped seat checks](#remaining-release-acceptance).
+
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).
    Track [early drawing, late children and WM resize](../investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#window-lifecycle)
@@ -753,6 +758,28 @@ after a fix. Run the repository gate at integration milestones. Reuse
 unaffected evidence and reserve full SDK matrices for protocol changes
 and release acceptance. Label installed, simulated and physical results
 separately.
+
+#### Remaining release acceptance
+
+Use an explicitly opted-in test seat with a reviewed post-PAM entry
+and an administrator recovery path. Discover the available 9P grants
+first. Run disruptive checks on a disposable login. Keep one record
+of the release revision, identity, scope, target and observed effect
+without recording typed text, credentials or screenshots.
+
+- Check the indicator on each head, the owner's enrollment decision,
+  standing consent for one Assistant, denial of broader access, local
+  interruption and idle withdrawal. Check Pause, the emergency chord,
+  terminal restoration, a clean restart and ordinary login after an
+  interrupted start. No held input or pending action may survive.
+- Verify actual scanout, mirrors, multi-output input, hotplug, suspend,
+  resume and Session replacement during active work and display loss.
+  Require coverage before disclosure, cleanup on loss and fresh
+  admission before further work.
+- Qualify a production remote entry with a fresh human verification
+  and a dependent agent. Verify locked physical heads, offscreen-only
+  work, local takeover, disconnect, expiry and revocation. Keep remote
+  control disabled until physical privacy and recovery are proven.
 
 ### Delivery order
 

@@ -149,8 +149,10 @@ the first software draw includes the background and any children
 that became visible with the parent. A background alone does not
 present the window. Drawing before placement can leave the capture
 at the original size. Check the geometry before comparing pixels.
-Windows mapped later inside the parent and windows resized by the
-WM can lose content. Repaint those areas explicitly.
+A child mapped later can show its background over the current software
+frame without a parent redraw. Repaint after a WM resize or a change
+to the child layout. The [late-child check](notes/investigations/id869143-x11-drawable-readback-and-an-operator-capture-path.md#t368)
+excludes stale frames and DMA-BUF presentation.
 
 To check the result of a click in the **same running X11 application**,
 authorize both operations and request the screenshot explicitly.
@@ -352,12 +354,15 @@ second. This limit does not extend any individual lease.
 
 Every intermediate reply has the same fresh key and `stopped=false`.
 The client uses a new snapshot file for every inspection. Compare the
-record's sequence and output focus. A focus change can leave the scene
-generation unchanged. After a commit the client watches for a focus
-switch for up to 500 ms. A false `focus_changed` means it did not see
-one in that interval. The final `stop` reply includes the independent
-X11 focus history and request count. Require `stopped=true` and exit
-status zero. An error after a commit cannot undo the action.
+record's sequence and output focus. The sequence identifies a
+[publication](sophia-wm-inspection.md). Renewal can return the same
+snapshot and sequence. A focus change can advance the sequence while
+leaving the scene generation unchanged. After a commit the client
+watches for a focus switch for up to 500 ms. A false `focus_changed`
+means it did not see one in that interval. The final `stop` reply
+includes the independent X11 focus history and request count. Require
+`stopped=true` and exit status zero. An error after a commit cannot
+undo the action.
 
 ### Launch, proof and return channel
 
