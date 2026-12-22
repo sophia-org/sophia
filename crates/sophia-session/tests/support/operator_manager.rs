@@ -78,7 +78,7 @@ fn action_manager() {
 }
 
 fn run_manager(button: bool, action: bool) {
-    let (policies, receipts) = presenter::roots();
+    let _roots = presenter::roots();
     let public = isolated::provision();
     let mut hash = Sha256::new();
     io::copy(&mut File::open(PROGRAM).unwrap(), &mut hash).unwrap();
@@ -91,13 +91,13 @@ fn run_manager(button: bool, action: bool) {
     if button {
         profile["button_lease_ms"] = serde_json::json!(10_000);
     }
-    let profile = selection::stored(&serde_json::to_vec(&profile).unwrap());
+    let _profile = selection::stored(&serde_json::to_vec(&profile).unwrap());
     std::fs::rename("selection", "profile").unwrap();
     let mut chosen = selection::selection(public);
     chosen["consent"] = serde_json::json!("AlwaysAllowWhileUnlocked");
-    let selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
+    let _selection = selection::stored(&serde_json::to_vec(&chosen).unwrap());
     let keyboard = open("/tmp", OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).unwrap();
-    for mode in [1, 2] {
+    for mode in ["--create", "--resume"] {
         let module = module_path!().split_once("::").unwrap().1;
         let mut parent = Command::new("/test");
         parent.args([
@@ -108,47 +108,39 @@ fn run_manager(button: bool, action: bool) {
         ]);
         parent.env("TEST_BUTTON", if button { "1" } else { "0" });
         parent.env("TEST_ACTION", if action { "1" } else { "0" });
-        if button && mode == 1 {
-            parent.env("TEST_MASKED", "1");
+        parent.env("TEST_MASKED", "1");
+        let (stopped, signal) = UnixStream::pair().unwrap();
+        parent.stderr(OwnedFd::from(signal));
+        let (receive, reply) = pair();
+        let keyboard = keyboard.try_clone().unwrap();
+        let supervisor = std::thread::spawn(move || {
             AssistantSupervisor::test_login(
                 std::path::Path::new(isolated::BINARY),
                 parent,
-                keyboard.try_clone().unwrap().into(),
+                keyboard.into(),
+                (!button).then_some(reply),
+                mode,
             )
-            .unwrap();
+        });
+        if button {
+            supervisor.join().unwrap().unwrap();
             assert!(File::open("/tmp/assistant/identity").is_ok());
             if action {
                 return;
             }
             continue;
         }
-        let (manager, child) = pair();
-        let (control, signer) = pair();
-        let mut signer = isolated::spawn(false, signer);
-        let (stopped, signal) = UnixStream::pair().unwrap();
-        parent.stdin(child).stderr(OwnedFd::from(signal));
-        let mut launcher = parent.spawn().unwrap();
-        drop(parent);
-        let mut header = *b"SOPHLM01_";
-        header[8] = mode;
-        handoff::send(
-            &manager,
-            &header,
-            &[
-                profile.as_fd(),
-                policies.as_fd(),
-                receipts.as_fd(),
-                keyboard.as_fd(),
-            ],
-        );
-        header[5] = b'S';
-        let mut fds = vec![control.as_fd()];
-        if mode == 1 {
-            fds.push(selection.as_fd());
-        }
-        handoff::send(&manager, &header, &fds);
-        drop(control);
-        expect(&manager, b'R');
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let mut fds = [PollFd::new(&receive, PollFlags::IN)];
+        let timeout = Timespec {
+            tv_sec: 15,
+            tv_nsec: 0,
+        };
+        assert_eq!(poll(&mut fds, Some(&timeout)).unwrap(), 1);
+        let mut ready = [0];
+        let rights = sophia_linux_peer::receive_rights(receive.as_fd(), &mut ready).unwrap();
+        assert_eq!((ready, rights.bytes, rights.count), (*b"R", 1, 1));
+        let manager = rights.descriptors.into_iter().flatten().next().unwrap();
         let mut sequence = 0_u64;
         let mut issue = |kind, lease: u64, status| {
             sequence += 1;
@@ -168,23 +160,20 @@ fn run_manager(button: bool, action: bool) {
             expect(&manager, status);
         };
         let mut stopped = bounded(stopped);
-        if !button {
-            if mode == 1 {
-                issue(1, 0, b'Y');
-                issue(4, 10_000, b'Y');
-                assert_eq!(read::<1>(&mut stopped), *b"!");
-                issue(4, 10_000, b'N');
-            } else {
-                issue(2, 10_000, b'N');
-                issue(3, 0, b'Y');
-            }
-            issue(2, 10_000, b'Y');
+        if mode == "--create" {
+            issue(1, 0, b'Y');
+            issue(4, 10_000, b'Y');
+            assert_eq!(read::<1>(&mut stopped), *b"!");
+            issue(4, 10_000, b'N');
+        } else {
+            issue(2, 10_000, b'N');
+            issue(3, 0, b'Y');
         }
-        if mode == 2 {
+        issue(2, 10_000, b'Y');
+        if mode == "--resume" {
             assert_eq!(read::<1>(&mut stopped), *b"!");
             drop(manager);
         }
-        assert!(launcher.wait().unwrap().success());
-        assert!(signer.wait().unwrap().success());
+        supervisor.join().unwrap().unwrap();
     }
 }

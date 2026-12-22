@@ -48,6 +48,7 @@ fn keyboard(sysname: &str) -> NativeDeviceIdentity {
         product: 0xc31c,
         capabilities: NativeDeviceCapabilities {
             keyboard: true,
+            review_keys: true,
             pointer: false,
             touch: false,
         },
@@ -209,6 +210,7 @@ fn a_wheel_is_scaled_and_a_silent_wheel_is_nothing() {
     let mouse = NativeDeviceIdentity {
         capabilities: NativeDeviceCapabilities {
             keyboard: false,
+            review_keys: false,
             pointer: true,
             touch: false,
         },
@@ -256,6 +258,7 @@ fn an_inventory_record_is_an_identity_and_capabilities_with_no_name() {
             device: record.device,
             capabilities: NativeDeviceCapabilities {
                 keyboard: true,
+                review_keys: true,
                 pointer: false,
                 touch: false,
             },

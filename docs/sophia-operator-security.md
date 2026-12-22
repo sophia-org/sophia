@@ -840,31 +840,39 @@ while idle.
 ### Local confirmation
 
 Personal review on a bound console requires a second input from the
-owner for enrollment or one-time approval. The trusted host must
-separately establish which keyboard the owner controls. Before Session
-opens the seat, supply an `O_PATH` handle to that keyboard's sysfs
-event directory. The handle conveys no keyboard input. The
+owner for enrollment or one-time approval. The protected login manager
+chooses the trust boundary before Session opens the seat. It supplies
+one of two `O_PATH` handles, neither of which carries input.
+
+- An event directory pins one owner keyboard. Failure to resolve it
+  ends startup. There is no fallback to another keyboard.
+- The exact `/sys/class/input` directory authorizes the eligible keyboards
+  on the authenticated seat at startup. Use this only where the owner
+  controls all of them. An untrusted physical USB keyboard present at
+  login could otherwise approve a prompt.
+
+For each event directory the
 [backend](../crates/sophia-backend-live/src/input/libinput/roster.rs)
 requires sysfs, a current input class link to the same directory,
 a matching filesystem and inode, a nonzero bus other than the virtual
 bus and a path outside the virtual device tree. Missing information
 refuses the selection.
 
-Session requires native scanout and matches the selected node against
+Session requires native scanout and matches each node against
 the current libinput roster. The input worker reports startup only after
 its first successful bounded read. Explicit device paths publish their
 initial announcements during that read. The worker preserves batch order
-and lets the owner drain the queue. If the selected device is still absent,
-the operator-enabled startup fails. Session pins the seat and minted device ID.
-A class ID or a device without keyboard capability cannot qualify.
-Removal disables new admissions through this console for the rest of
-the Session. A replacement cannot inherit the selection.
-Selection consumes the startup handle even if the lookup fails. Never
-retry by choosing a different keyboard from the inventory.
+and lets the owner drain the queue. Require at least one matching
+nonvirtual keyboard that advertises both F12 and Pause through libinput.
+A power button with keyboard capability alone cannot keep approvals enabled.
+Session pins the seat and minted device IDs. Removal retires that ID.
+New devices and replacements cannot join this set. Losing the last
+member disables new admissions through this console for the rest of
+the Session. Selection consumes the startup handle even on failure.
 
 The [input path](../crates/sophia-session/src/live_session/input.rs)
 reserves F12 during a personal review. Hold F12 for one to five seconds
-and release on the selected keyboard. Both events must follow full
+and release on the same eligible keyboard. Both events must follow full
 presentation and the console request for this review. Session rejects
 events over 500 ms old, future timestamps, repeats, an unmatched release
 and activity on another device. Other activity cancels the review.
@@ -876,7 +884,9 @@ exact enrolled Assistant, fresh proof, the console decision and a
 visible indicator. It requires no new gesture.
 The personal review warns when standing consent can authorize access
 without F12. A one-time decision still requires the gesture in that
-case. Pause stops access and withdraws standing consent.
+case. Pause stops access and withdraws standing consent. While idle,
+Pause on an eligible keyboard also withdraws standing consent for
+the registered Assistant, even without a dedicated request key.
 
 The gesture only enters through native input. No 9P or XTEST operation
 can supply it. Trust the host kernel and its device and sysfs mounts.
@@ -1658,13 +1668,33 @@ cargo-slot sophia cargo build --offline --locked -p sophia-session \
 Install them side by side in a protected executable directory. Neither
 may be setuid. After authentication and registration in login1, the
 manager starts `sophia-assistant-login MODE PARENT_PID` directly as
-root in the registered login. Use a clean environment, close unrelated
-descriptors and pass the selected [keyboard](#local-confirmation)
-directory as an `O_PATH` descriptor on standard input. Keep PAM and
-the parent thread alive through exit. Supply the manager's own PID in
-decimal. The helper arms a parent death signal before comparing the PID.
-The PID check binds lifetime. The parent is still responsible for
-authenticating the owner and choosing the keyboard.
+root in the registered login. Use a clean environment and close unrelated
+descriptors. Keep PAM and the parent thread alive through exit. Supply
+the manager's own PID in decimal. The helper arms a parent death signal
+before comparing the PID. The parent authenticates the owner and
+selects the protected profile.
+
+The profile determines standard input and [local confirmation](#local-confirmation).
+
+- With `button_lease_ms`, pass the selected event directory as an
+  `O_PATH` descriptor. The existing Assistant key mode remains available.
+- Without `button_lease_ms`, create an unnamed Unix `SOCK_SEQPACKET`
+  pair in the root parent and pass one endpoint on standard input.
+  The supervisor checks the peer UID and parent PID and opens the input
+  class directory itself. No keyboard selection or request key is needed.
+  Close the parent's copy of the child endpoint. Keep the other end
+  silent until the supervisor returns one packet with byte `R` and
+  exactly one `SCM_RIGHTS` descriptor after startup. Reject truncation,
+  use close-on-exec and close the original pair. Keep the returned
+  descriptor exclusively in the protected manager. Send the existing
+  [manager instructions](#private-login-manager-entry) there.
+  Closing that descriptor disables approval and ends pending access.
+
+Readiness, login and unlock never request a grant. Enrollment and
+catalog changes require explicit review. Only a fresh request for
+the enrolled Assistant with standing consent can skip another F12
+gesture while unlocked. Never give the manager endpoint to a shell,
+a desktop application or the Assistant.
 
 Set the working directory to a dedicated root-owned 0700 directory.
 Every ancestor must be root-owned and deny group and other writes.
@@ -1675,7 +1705,7 @@ mounts of the same stores.
 
 | Name | Contents |
 | --- | --- |
-| `profile` | [Protected profile](#private-login-manager-entry) with `button_lease_ms` |
+| `profile` | [Protected profile](#private-login-manager-entry) selecting the source of requests |
 | `assistant` | Isolated signer's provisioned store |
 | `policies`, `receipts` | Separate protected [checkpoint roots](#policy-checkpoints) |
 | `selection` | Protected selection for creation or reselection only |

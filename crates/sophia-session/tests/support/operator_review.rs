@@ -13,6 +13,7 @@ fn device() -> NativeLibinputDeviceRecord {
         device: KEYBOARD,
         capabilities: NativeDeviceCapabilities {
             keyboard: true,
+            review_keys: true,
             ..Default::default()
         },
         virtual_bus: false,
@@ -20,7 +21,7 @@ fn device() -> NativeLibinputDeviceRecord {
 }
 
 pub(super) fn pin(seat: &mut AuthenticatedSeat) {
-    seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+    seat.bind_owner_keyboards(SEAT, &[KEYBOARD], &[device()])
         .unwrap();
 }
 
@@ -40,7 +41,7 @@ pub(in crate::live_session::tests::operator_admission) fn pin_handoff(
                 .unwrap()
                 .contains(rustix::fs::OFlags::PATH)
         );
-        Some(KEYBOARD)
+        vec![KEYBOARD]
     })
     .unwrap();
     assert!(
@@ -77,12 +78,12 @@ pub(in crate::live_session::tests::operator_admission) fn refuse_handoffs(
         assert!(
             seat.select_owner_keyboard(SEAT, native, &[device()], |_| {
                 assert!(native);
-                resolved
+                resolved.into_iter().collect()
             })
             .is_err()
         );
         assert!(
-            seat.select_owner_keyboard(SEAT, true, &[device()], |_| Some(KEYBOARD))
+            seat.select_owner_keyboard(SEAT, true, &[device()], |_| vec![KEYBOARD])
                 .is_err()
         );
     }
@@ -167,7 +168,7 @@ fn personal_console_requires_a_pinned_native_keyboard() {
     let (_f, mut seat, lock, c) = fixture();
     let (session, _owner) = UnixStream::pair().unwrap();
     assert!(
-        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+        seat.bind_owner_keyboards(SEAT, &[KEYBOARD], &[device()])
             .is_err()
     );
     seat.bind_owner(session).unwrap();
@@ -184,19 +185,22 @@ fn personal_console_requires_a_pinned_native_keyboard() {
             ..device()
         },
         NativeLibinputDeviceRecord {
-            capabilities: Default::default(),
+            capabilities: NativeDeviceCapabilities {
+                keyboard: true,
+                ..Default::default()
+            },
             ..device()
         },
     ] {
         assert!(
-            seat.bind_owner_keyboard(SEAT, record.device, &[record])
+            seat.bind_owner_keyboards(SEAT, &[record.device], &[record])
                 .is_err()
         );
     }
-    assert!(seat.bind_owner_keyboard(SEAT, KEYBOARD, &[]).is_err());
+    assert!(seat.bind_owner_keyboards(SEAT, &[KEYBOARD], &[]).is_err());
     pin(&mut seat);
     assert!(
-        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+        seat.bind_owner_keyboards(SEAT, &[KEYBOARD], &[device()])
             .is_err()
     );
     who.prove(&mut seat, enroll(), &lock, &c);
@@ -209,7 +213,49 @@ fn personal_console_requires_a_pinned_native_keyboard() {
     assert_eq!(events.len(), 1);
     assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
     assert!(
-        seat.bind_owner_keyboard(SEAT, KEYBOARD, &[device()])
+        seat.bind_owner_keyboards(SEAT, &[KEYBOARD], &[device()])
+            .is_err()
+    );
+}
+
+#[test]
+fn seat_review_requires_one_present_physical_keyboard_for_the_whole_gesture() {
+    let (_f, mut seat, lock, c) = fixture();
+    let (session, owner) = UnixStream::pair().unwrap();
+    seat.bind_owner(session).unwrap();
+    let other = DeviceId::from_raw(257);
+    let virtual_id = DeviceId::from_raw(258);
+    let inventory = [
+        device(),
+        NativeLibinputDeviceRecord {
+            device: other,
+            ..device()
+        },
+        NativeLibinputDeviceRecord {
+            device: virtual_id,
+            virtual_bus: true,
+            ..device()
+        },
+    ];
+    seat.bind_owner_keyboards(SEAT, &[KEYBOARD, other, virtual_id], &inventory)
+        .unwrap();
+    let who = Signer::new(42);
+    let enroll = || Request::Enroll(who.policy(c.clone()));
+    who.prove(&mut seat, enroll(), &lock, &c);
+    let mut display = TrialDisplay::new();
+    request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
+    std::thread::sleep(Duration::from_millis(5));
+    let down = key(true).time_msec;
+    assert!(!seat.review_key(SEAT, virtual_id, true, down));
+    assert!(seat.review_key(SEAT, other, true, down));
+    std::thread::sleep(Duration::from_millis(1050));
+    let up = key(false).time_msec;
+    assert!(!seat.review_key(SEAT, KEYBOARD, false, up));
+    assert!(seat.review_key(SEAT, other, false, up));
+    seat.owner_device_removed(other);
+    seat.owner_device_removed(KEYBOARD);
+    assert!(
+        seat.bind_owner_keyboards(SEAT, &[other], &inventory)
             .is_err()
     );
 }

@@ -23,9 +23,11 @@ use disposable sessions. Ordinary login issues no grants. Keep the task open.
 login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
 runs the ordinary desktop script after the account switch. Neither
 a shell nor a 9P client can provide the [post-PAM handoff](../../sophia-operator-security.md#executing-the-supervisor-after-pam).
-A [separate test login](#attended-login-kit-on-crunch-2026-12-21)
-is staged for this handoff. It still requires administrator installation,
-a keyboard chosen by the owner and physical acceptance. Keep the normal entry available for recovery.
+The [managed route](#managed-seat-on-crunch-2026-12-21) now supports
+the owner's eligible keyboards on the authenticated seat. It needs
+a protected caller in the login manager before the account switch.
+No keyboard selection or separate VT is part of this route. Leave the
+[old attended kit](#attended-login-kit-on-crunch-2026-12-21) inactive.
 The Assistant route permits reviewed commands and inspection only.
 The test relay and test PAM configuration cannot be installed as
 remote access. Qualify the actual locked display, local stop and
@@ -178,6 +180,44 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Managed seat on crunch, 2026-12-21
+
+The [post-PAM supervisor](../../sophia-operator-security.md#executing-the-supervisor-after-pam)
+can return the sole instruction endpoint to the privileged login
+manager. It uses the existing manager protocol without a button lease.
+A fresh invocation is still required. The login manager must choose
+a protected source of intent, keep the channel private and use a
+profile without host administration or XTEST. The installed greetd
+0.10.3_2 on crunch launches the desktop under the account. No privileged
+caller was installed and no PAM or greeter settings changed.
+
+The backend checks the current sysfs devices on the initial seat against
+libinput's F12 and Pause capabilities. The trust assumption is physical
+control of **all** qualifying keyboards at login. Removal retires each
+identity. No replacement can join. A press on one keyboard and release
+on another cannot confirm. Pause also withdraws an idle registration's
+standing consent when the manager initiates requests.
+
+`~/.local/state/t331/t364-daily.csN4633Z/review.log` records strict
+Session Clippy and seven passing checks with devices and networking
+hidden. The disposable supervisor started the signer and launcher under
+namespace root with masked stores. The manager received the instruction
+endpoint, requested enrollment and invoked standing access. After
+interruption and modeled idle Pause, the next standing request was
+refused. A one-time request required review. On resume the changed
+catalog required reapproval and closing the endpoint interrupted
+a pending command. The button and single-action cases passed too.
+The manager fixture supplies the keyboard match, display and Session
+command. It does not authenticate an actual PAM login.
+
+`backend.log` records formatting, strict backend library Clippy,
+13 device identity checks and one sysfs matching check. The limited
+libinput test build warned about two unused helpers in
+`sophia-runtime/tests/support/content_isb.rs`. The Session log's
+diff hash precedes a correction confined to the backend test fixture.
+No physical confirmation, display coverage, hardware recovery or
+production invocation is claimed.
 
 ## Attended login kit on crunch, 2026-12-21
 

@@ -18,10 +18,11 @@ pub struct AssistantSupervisor {
     signer: Child,
     store: File,
     control: Option<OwnedFd>,
+    manager_return: Option<OwnedFd>,
     deadline: Instant,
 }
 
-// The PAM manager selects the directory and keyboard before exec. Never
+// The PAM manager selects the protected installation before exec. Never
 // resolve login material relative to a home or a user-supplied environment.
 struct Installation {
     profile: File,
@@ -73,12 +74,11 @@ fn pair() -> io::Result<(OwnedFd, OwnedFd)> {
 impl AssistantSupervisor {
     /// Private entry for the login manager's root child. The caller must
     /// keep the authenticated login and trusted directories stable.
-    pub fn run_installed(mode: &str, keyboard: File) -> io::Result<()> {
+    pub fn run_installed(mode: &str, input: File) -> io::Result<()> {
         if !process::getuid().is_root() || !process::geteuid().is_root() {
             return Err(denied());
         }
         process::set_dumpable_behavior(process::DumpableBehavior::NotDumpable)?;
-        keyboard_directory(&keyboard)?;
         let launcher = std::env::current_exe()?;
         program::protected_executable(&launcher)?;
         let files = Installation::open(mode)?;
@@ -86,8 +86,20 @@ impl AssistantSupervisor {
         // before consuming a receipt.
         let profile: Profile = protected_object(files.profile.try_clone()?, 65536)?;
         profile.command()?;
+        let (keyboard, manager_return) = if profile.button_lease_ms.is_some() {
+            keyboard_directory(&input)?;
+            (input, None)
+        } else {
+            let parent = OwnedFd::from(input);
+            check_parent(&parent)?;
+            let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+            let class = rustix::fs::open("/sys/class/input", flags, Mode::empty())?;
+            (File::from(class), Some(parent))
+        };
         let signer = launcher.with_file_name("sophia-assistant-signer");
-        Self::start(&signer, files.store)?.run(
+        let mut supervisor = Self::start(&signer, files.store)?;
+        supervisor.manager_return = manager_return;
+        supervisor.run(
             &launcher,
             files.profile,
             files.policies,
@@ -155,12 +167,12 @@ impl AssistantSupervisor {
             signer: sandbox.spawn()?,
             store,
             control: Some(control),
+            manager_return: None,
             deadline,
         })
     }
 
-    /// Keep the same parent and PAM login. Only the Assistant key may
-    /// initiate a request. Keep all three roots at stable, disjoint paths
+    /// Keep the same parent and PAM login. Keep all three roots at stable, disjoint paths
     /// without aliases until spawn. Wait through logout and checkpoint commit.
     pub fn run(
         self,
@@ -191,7 +203,9 @@ impl AssistantSupervisor {
         startup: AssistantStartup,
     ) -> io::Result<()> {
         let config: Profile = protected_object(profile.try_clone()?, 65536)?;
-        if config.button_lease_ms.is_none() || Instant::now() >= self.deadline {
+        if config.button_lease_ms.is_some() == self.manager_return.is_some()
+            || Instant::now() >= self.deadline
+        {
             return Err(denied());
         }
         let (mode, selection) = match startup {
@@ -238,13 +252,21 @@ impl AssistantSupervisor {
             {
                 return Err(denied());
             }
+            if let Some(parent) = self.manager_return.take() {
+                if !owner::quiet(&parent) {
+                    return Err(denied());
+                }
+                send_files(&parent, b"R", &[manager.as_fd()])?;
+            }
             Ok(())
         });
         if ready.is_err() {
             let _ = net::shutdown(&manager, net::Shutdown::Both);
         }
+        // The external manager must hold the only copy so its close revokes access.
+        let button_guard = config.button_lease_ms.map(|_| manager);
         let status = self.signer.wait();
-        drop(manager);
+        drop(button_guard);
         let result = launcher.wait()?;
         ready?;
         if !result.success() || !status?.success() {
@@ -265,9 +287,17 @@ impl Drop for AssistantSupervisor {
 
 #[cfg(test)]
 impl AssistantSupervisor {
-    pub(crate) fn test_login(signer: &Path, command: Command, keyboard: File) -> io::Result<()> {
-        let files = Installation::open("--create")?;
-        Self::spawn(signer, files.store)?.run_prepared(
+    pub(crate) fn test_login(
+        signer: &Path,
+        command: Command,
+        keyboard: File,
+        manager_return: Option<OwnedFd>,
+        mode: &str,
+    ) -> io::Result<()> {
+        let files = Installation::open(mode)?;
+        let mut supervisor = Self::spawn(signer, files.store)?;
+        supervisor.manager_return = manager_return;
+        supervisor.run_prepared(
             command,
             files.profile,
             files.policies,

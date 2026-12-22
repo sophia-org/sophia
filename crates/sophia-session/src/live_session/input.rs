@@ -513,7 +513,7 @@ pub(crate) fn preempt_operator(
     if events.is_empty() || (operator.is_none() && held.is_empty()) {
         return;
     }
-    // Only the selected keyboard's complete review gesture can leave a
+    // Only a trusted keyboard's complete review gesture can leave a
     // pending attempt intact. Pause still wins anywhere in this batch.
     let mut interrupted = false;
     events.retain(|event| match event.kind {
@@ -530,7 +530,7 @@ pub(crate) fn preempt_operator(
                 return true;
             }
             interrupted |= !selected || !operator.as_mut().is_some_and(|seat| {
-                seat.assistant_key(pressed, event.time_msec)
+                seat.assistant_key(event.device, pressed, event.time_msec)
             });
             false
         }

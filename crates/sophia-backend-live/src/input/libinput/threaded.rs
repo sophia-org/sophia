@@ -164,11 +164,12 @@ impl ThreadedNativeLibinputEventPoller {
             .map_or_else(|_| Vec::new(), |inventory| inventory.inventory())
     }
 
-    /// Match the launcher's preopened sysfs event directory to the current
-    /// roster. Device names and paths stay inside the backend. Startup only.
-    pub fn owner_keyboard(&self, node: &std::fs::File) -> Option<DeviceId> {
-        let name = super::roster::owner_keyboard_name(node)?;
-        self.inventory.lock().ok()?.device_for(&name)
+    /// Resolve the launcher's event or input class directory at startup.
+    /// Device names and paths stay inside the backend.
+    pub fn owner_keyboards(&self, node: &std::fs::File) -> Vec<DeviceId> {
+        self.inventory
+            .lock()
+            .map_or_else(|_| Vec::new(), |roster| roster.owner_keyboards(node))
     }
 
     pub fn drain_event_timings(&mut self) -> Vec<ThreadedNativeInputEventTiming> {

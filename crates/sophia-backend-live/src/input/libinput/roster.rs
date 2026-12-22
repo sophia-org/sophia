@@ -65,6 +65,8 @@ fn match_keyboard_node(root: &Path, node: &std::fs::File, path: &Path) -> Option
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct NativeDeviceCapabilities {
     pub keyboard: bool,
+    /// Advertises both KEY_F12 and KEY_PAUSE for local review and withdrawal.
+    pub review_keys: bool,
     pub pointer: bool,
     pub touch: bool,
 }
@@ -130,6 +132,35 @@ impl NativeLibinputDeviceRoster {
 
     pub fn evict(&mut self, sysname: &str) -> Option<NativeLibinputDeviceRecord> {
         self.entries.remove(sysname)
+    }
+
+    pub(super) fn owner_keyboards(&self, node: &std::fs::File) -> Vec<DeviceId> {
+        use rustix::fs::{Mode, OFlags, openat};
+        use std::os::unix::fs::MetadataExt;
+
+        // Only the class directory selects the whole seat. A stale single
+        // pin must never fall back to a different member of the roster.
+        let class = node.metadata().and_then(|held| {
+            let current = std::fs::metadata("/sys/class/input")?;
+            Ok((held.dev(), held.ino()) == (current.dev(), current.ino()))
+        });
+        if !matches!(class, Ok(true)) {
+            return owner_keyboard_name(node)
+                .and_then(|name| self.device_for(&name))
+                .into_iter()
+                .collect();
+        }
+        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        self.entries
+            .iter()
+            .filter_map(|(name, record)| {
+                if !record.capabilities.review_keys || record.virtual_bus {
+                    return None;
+                }
+                let event = openat(node, name.as_str(), flags, Mode::empty()).ok()?;
+                (owner_keyboard_name(&event.into())? == *name).then_some(record.device)
+            })
+            .collect()
     }
 
     pub fn device_for(&self, sysname: &str) -> Option<DeviceId> {

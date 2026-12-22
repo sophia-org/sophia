@@ -197,6 +197,7 @@ struct Holder {
 }
 
 pub struct AuthenticatedSeat {
+    assistant_principal: Option<Principal>,
     button: Option<owner::Button>,
     signers: Vec<AssistantLink>,
     console: Option<owner::Console>,
@@ -243,6 +244,7 @@ impl AuthenticatedSeat {
             return Err(denied());
         }
         Ok(Self {
+            assistant_principal: None,
             button: None,
             signers: Vec::new(),
             console: None,
@@ -366,7 +368,7 @@ impl AuthenticatedSeat {
         if lock.holds_input()
             || self.console.as_mut().is_some_and(|c| {
                 !c.ready_for_attempt()
-                    || (self.grants.desktop == Desktop::Personal && c.keyboard.is_none())
+                    || (self.grants.desktop == Desktop::Personal && c.keyboards.is_empty())
             })
             || self.pending.is_some()
             || self.holder.is_some()

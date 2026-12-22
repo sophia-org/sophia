@@ -142,8 +142,9 @@ impl AssistantProgram {
             None if self.generation == 0 => Ok(()),
             _ => Err(denied()),
         }?;
+        seat.assistant_principal = Some(self.initial.principal);
         if self.button {
-            seat.enable_button(self.initial.principal);
+            seat.enable_button();
         }
         Ok(())
     }

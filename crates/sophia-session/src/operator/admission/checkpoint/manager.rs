@@ -74,6 +74,15 @@ pub fn run_assistant_login(manager: OwnedFd) -> io::Result<()> {
     launch(manager, Profile::command)
 }
 
+fn check_parent(channel: &OwnedFd) -> io::Result<()> {
+    control::check_pair(channel)?;
+    let caller = sockopt::socket_peercred(channel)?;
+    if !caller.uid.is_root() || Some(caller.pid) != process::getppid() {
+        return Err(denied());
+    }
+    Ok(())
+}
+
 fn launch(
     manager: OwnedFd,
     command: impl FnOnce(&Profile) -> io::Result<Command>,
@@ -82,11 +91,7 @@ fn launch(
         return Err(denied());
     }
     process::set_dumpable_behavior(process::DumpableBehavior::NotDumpable)?;
-    control::check_pair(&manager)?;
-    let caller = sockopt::socket_peercred(&manager)?;
-    if !caller.uid.is_root() || Some(caller.pid) != process::getppid() {
-        return Err(denied());
-    }
+    check_parent(&manager)?;
     let peer = sophia_linux_peer::socket_peer_pidfd(manager.as_fd())?;
     let deadline = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
     let ([profile, policies, receipts, keyboard], mode) =

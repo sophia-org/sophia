@@ -203,12 +203,16 @@ impl NativeLibinputEventReader {
     }
 
     fn identify(device: &input::Device) -> NativeDeviceIdentity {
+        let keyboard = device.has_capability(DeviceCapability::Keyboard);
         NativeDeviceIdentity {
             sysname: device.sysname().to_owned(),
             vendor: device.id_vendor(),
             product: device.id_product(),
             capabilities: NativeDeviceCapabilities {
-                keyboard: device.has_capability(DeviceCapability::Keyboard),
+                keyboard,
+                review_keys: keyboard
+                    && device.keyboard_has_key(88) == Ok(true)
+                    && device.keyboard_has_key(119) == Ok(true),
                 pointer: device.has_capability(DeviceCapability::Pointer),
                 touch: device.has_capability(DeviceCapability::Touch),
             },

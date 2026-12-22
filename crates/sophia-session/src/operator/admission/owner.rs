@@ -12,7 +12,7 @@ pub(super) use button::Button;
 pub(super) struct Console {
     pub(super) channel: UnixStream,
     presenter: OwnedFd,
-    pub(super) keyboard: Option<(SeatId, DeviceId)>,
+    pub(super) keyboards: Vec<(SeatId, DeviceId)>,
     keyboard_lost: bool,
     abandoned: Option<Reply>,
 }
@@ -64,7 +64,7 @@ pub(crate) struct Reply {
 // Every prompt expires within 30 seconds, including across clock wrap.
 enum Gesture {
     Waiting(u32),
-    Pressed(u32),
+    Pressed(DeviceId, u32),
     Confirmed,
 }
 
@@ -76,16 +76,18 @@ fn monotonic_ms() -> u32 {
 }
 
 impl Gesture {
-    fn advance(&mut self, pressed: bool, at: u32, now: u32) -> bool {
+    fn advance(&mut self, device: DeviceId, pressed: bool, at: u32, now: u32) -> bool {
         // Never accept an old queued event or one from the future.
         if now.wrapping_sub(at) > 500 {
             return false;
         }
         *self = match (&*self, pressed) {
             (Self::Waiting(opened), true) if (1..=30_000).contains(&at.wrapping_sub(*opened)) => {
-                Self::Pressed(at)
+                Self::Pressed(device, at)
             }
-            (Self::Pressed(start), false) if (1000..=5000).contains(&at.wrapping_sub(*start)) => {
+            (Self::Pressed(source, start), false)
+                if *source == device && (1000..=5000).contains(&at.wrapping_sub(*start)) =>
+            {
                 Self::Confirmed
             }
             _ => return false,
@@ -264,7 +266,7 @@ impl AuthenticatedSeat {
         let console = Console {
             presenter: sophia_linux_peer::socket_peer_pidfd(console.as_fd())?,
             channel: console,
-            keyboard: None,
+            keyboards: Vec::new(),
             keyboard_lost: false,
             abandoned: None,
         };
@@ -284,47 +286,66 @@ impl AuthenticatedSeat {
         seat: SeatId,
         native_scanout: bool,
         inventory: &[sophia_backend_live::NativeLibinputDeviceRecord],
-        resolve: impl FnOnce(&std::fs::File) -> Option<DeviceId>,
+        resolve: impl FnOnce(&std::fs::File) -> Vec<DeviceId>,
     ) -> io::Result<()> {
         let selected = self
             .owner_keyboard_node
             .take()
             .filter(|_| native_scanout)
-            .and_then(|node| resolve(&node))
+            .map(|node| resolve(&node))
             .ok_or_else(denied)?;
-        self.bind_owner_keyboard(seat, selected, inventory)?;
-        self.announce_owner_startup()
-            .inspect_err(|_| self.owner_device_removed(selected))
+        self.bind_owner_keyboards(seat, &selected, inventory)?;
+        self.announce_owner_startup().inspect_err(|_| {
+            for device in selected {
+                self.owner_device_removed(device);
+            }
+        })
     }
 
-    pub(crate) fn bind_owner_keyboard(
+    pub(crate) fn bind_owner_keyboards(
         &mut self,
         seat: SeatId,
-        selected: DeviceId,
+        selected: &[DeviceId],
         inventory: &[sophia_backend_live::NativeLibinputDeviceRecord],
     ) -> io::Result<()> {
         let console = self.console.as_mut().ok_or_else(denied)?;
         if !seat.is_valid()
             || self.started
             || self.grants.desktop != Desktop::Personal
-            || console.keyboard.is_some()
+            || !console.keyboards.is_empty()
             || console.keyboard_lost
-            || selected.raw() < sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
-            || !inventory
-                .iter()
-                .any(|r| r.device == selected && r.capabilities.keyboard && !r.virtual_bus)
         {
             return Err(denied());
         }
-        console.keyboard = Some((seat, selected));
+        console.keyboards.extend(
+            inventory
+                .iter()
+                .filter(|r| {
+                    r.device.raw() >= sophia_backend_live::NATIVE_LIBINPUT_FIRST_MINTED_DEVICE_RAW
+                        && r.capabilities.keyboard
+                        && r.capabilities.review_keys
+                        && !r.virtual_bus
+                        && selected.contains(&r.device)
+                })
+                .map(|r| (seat, r.device)),
+        );
+        if console.keyboards.is_empty() {
+            return Err(denied());
+        }
         Ok(())
+    }
+
+    fn owner_keyboard(&self, seat: SeatId, device: DeviceId) -> bool {
+        self.console
+            .as_ref()
+            .is_some_and(|c| c.keyboards.contains(&(seat, device)))
     }
 
     pub(crate) fn owner_device_removed(&mut self, device: DeviceId) {
         if let Some(console) = &mut self.console
-            && console.keyboard.is_some_and(|(_, id)| id == device)
+            && let Some(i) = console.keyboards.iter().position(|&(_, id)| id == device)
         {
-            console.keyboard = None;
+            console.keyboards.swap_remove(i);
             console.keyboard_lost = true;
         }
     }
@@ -347,15 +368,14 @@ impl AuthenticatedSeat {
         pressed: bool,
         time_msec: u64,
     ) -> bool {
-        if !self.reviewing_locally()
-            || self.console.as_ref().and_then(|c| c.keyboard) != Some((seat, device))
-        {
+        if !self.reviewing_locally() || !self.owner_keyboard(seat, device) {
             return false;
         }
         let Some(reply) = self.pending.as_mut().and_then(|p| p.reply.as_mut()) else {
             return false;
         };
-        u32::try_from(time_msec).is_ok_and(|at| reply.gesture.advance(pressed, at, monotonic_ms()))
+        u32::try_from(time_msec)
+            .is_ok_and(|at| reply.gesture.advance(device, pressed, at, monotonic_ms()))
     }
 
     /// Dispatch an external challenge or advance the local signer exchange.

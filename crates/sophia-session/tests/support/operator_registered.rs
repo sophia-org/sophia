@@ -25,7 +25,7 @@ fn run_launcher(launcher: &str) {
     let mut sandbox = Command::new("/usr/bin/timeout");
     sandbox.args(["55s", "/usr/bin/bwrap"]);
     let action = launcher == "manager::action_manager";
-    if action || launcher == "manager::button_manager" {
+    if launcher.starts_with("manager::") {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
     }
     let requester = if action {
@@ -350,10 +350,14 @@ fn registered_session() {
             }
             if standing {
                 assert_eq!(gestures, 1);
-                if button {
+                if button || std::env::var_os("TEST_MANAGER_LOSS").is_some() {
                     seat.interrupt();
                     owner::review::local_key(&mut seat, 119);
-                    owner::review::local_key(&mut seat, request_key);
+                    if button {
+                        owner::review::local_key(&mut seat, request_key);
+                    } else {
+                        io::stderr().write_all(b"!").unwrap();
+                    }
                 } else {
                     assert!(seat.stop_current());
                     io::stderr().write_all(b"!").unwrap();
@@ -363,7 +367,7 @@ fn registered_session() {
                 continue;
             }
             assert_eq!(gestures, 2);
-            if resumed && std::env::var_os("TEST_MANAGER_LOSS").is_some() {
+            if resumed && !button && std::env::var_os("TEST_MANAGER_LOSS").is_some() {
                 io::stderr().write_all(b"!").unwrap();
                 while seat.needs_notice() {
                     assert!(Instant::now() < deadline);

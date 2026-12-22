@@ -240,7 +240,7 @@ fn run_session(
             device_map.seat,
             config.native_scanout,
             &poller.device_inventory(),
-            |node| poller.owner_keyboard(node),
+            |node| poller.owner_keyboards(node),
         ).map_err(|_| "personal operator review requires a trusted display and keyboard")?;
     }
     if let Some(physical_input) = physical_input.as_ref() {

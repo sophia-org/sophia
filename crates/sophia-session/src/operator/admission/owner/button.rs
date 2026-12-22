@@ -3,7 +3,6 @@
 use super::*;
 
 pub(in crate::operator::admission) struct Button {
-    principal: Principal,
     scroll_lock: bool,
     state: State,
 }
@@ -16,9 +15,8 @@ enum State {
 }
 
 impl AuthenticatedSeat {
-    pub(in crate::operator::admission) fn enable_button(&mut self, principal: Principal) {
+    pub(in crate::operator::admission) fn enable_button(&mut self) {
         self.button = Some(Button {
-            principal,
             scroll_lock: false,
             state: State::Idle,
         });
@@ -36,11 +34,15 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn owns_button(&self, seat: SeatId, device: DeviceId) -> bool {
-        self.button.is_some()
-            && self.console.as_ref().and_then(|c| c.keyboard) == Some((seat, device))
+        self.button.is_some() && self.owner_keyboard(seat, device)
     }
 
-    pub(crate) fn assistant_key(&mut self, pressed: bool, time_msec: u64) -> bool {
+    pub(crate) fn assistant_key(
+        &mut self,
+        device: DeviceId,
+        pressed: bool,
+        time_msec: u64,
+    ) -> bool {
         let Some(button) = self.button.as_mut() else {
             return false;
         };
@@ -55,11 +57,12 @@ impl AuthenticatedSeat {
         // Retained deadlines must not wrap with libinput's millisecond clock.
         let fresh_until = Instant::now() + Duration::from_millis(u64::from(500 - age));
         button.state = match &mut button.state {
-            State::Idle if pressed => {
-                State::Down(Gesture::Pressed(at), fresh_until + Duration::from_secs(5))
-            }
+            State::Idle if pressed => State::Down(
+                Gesture::Pressed(device, at),
+                fresh_until + Duration::from_secs(5),
+            ),
             State::Down(gesture, end) if !pressed && Instant::now() < *end => {
-                if !gesture.advance(false, at, now) {
+                if !gesture.advance(device, false, at, now) {
                     return false;
                 }
                 State::Ready(fresh_until)
@@ -70,10 +73,10 @@ impl AuthenticatedSeat {
     }
 
     pub(crate) fn stop_idle_assistant(&mut self, seat: SeatId, device: DeviceId) -> bool {
-        if !self.owns_button(seat, device) {
+        if !self.owner_keyboard(seat, device) {
             return false;
         }
-        let Some(principal) = self.button.as_ref().map(|b| b.principal) else {
+        let Some(principal) = self.assistant_principal else {
             return false;
         };
         if self
