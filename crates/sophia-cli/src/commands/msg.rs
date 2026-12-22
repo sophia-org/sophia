@@ -54,7 +54,7 @@ pub(super) fn run(args: &[String]) -> i32 {
             }
             "--help" | "-h" => {
                 println!(
-                    "sophia msg [--transport 9p2000.L] [--socket PATH] [--json] commands\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] policy <registered-name>\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] session restart-wm|reload-profile|logout"
+                    "sophia msg [--transport 9p2000.L] [--socket PATH] [--json] api|commands\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] policy <registered-name>\nsophia msg [--transport 9p2000.L] [--socket PATH] [--json] session restart-wm|reload-profile|logout"
                 );
                 return 0;
             }
@@ -64,7 +64,7 @@ pub(super) fn run(args: &[String]) -> i32 {
         index += 1;
     }
     let command = match positionals.as_slice() {
-        ["commands"] => None,
+        ["api" | "commands"] => None,
         [owner @ ("policy" | "session"), name] => Some(ControlCommand {
             owner: if *owner == "policy" {
                 ControlOwner::Policy
@@ -75,7 +75,7 @@ pub(super) fn run(args: &[String]) -> i32 {
         }),
         _ => {
             return failure(
-                "expected commands, policy <registered-name>, or session restart-wm|reload-profile|logout",
+                "expected api, commands, policy <registered-name>, or session restart-wm|reload-profile|logout",
                 false,
                 json,
             );
@@ -88,12 +88,21 @@ pub(super) fn run(args: &[String]) -> i32 {
             json,
         );
     };
+    if positionals == ["api"] {
+        return api(AdminClient::api(&path), json);
+    }
     execute(AdminClient::connect(&path), command, json)
 }
 
 pub(super) fn operator(args: &[String]) -> i32 {
     let json = args.first().is_some_and(|arg| arg == "--json");
     let command = match &args[usize::from(json)..] {
+        [verb] if verb == "api" => {
+            return api(
+                super::operator_stream().and_then(AdminClient::api_over),
+                json,
+            );
+        }
         [verb] if verb == "commands" => None,
         [verb, name] if verb == "policy" => Some(ControlCommand {
             owner: ControlOwner::Policy,
@@ -101,7 +110,7 @@ pub(super) fn operator(args: &[String]) -> i32 {
         }),
         _ => {
             return failure(
-                "operator expects commands or policy NAME with a connected socket on stdin",
+                "operator expects api, commands or policy NAME with a connected socket on stdin",
                 false,
                 json,
             );
@@ -109,6 +118,15 @@ pub(super) fn operator(args: &[String]) -> i32 {
     };
     let client = super::operator_stream().and_then(AdminClient::over);
     execute(client, command, json)
+}
+
+fn api(result: std::io::Result<&str>, json: bool) -> i32 {
+    match result {
+        Ok(line) if json => println!("{{\"api\":{}}}", quoted(line.trim_end())),
+        Ok(line) => print!("{line}"),
+        Err(error) => return failure(&error.to_string(), false, json),
+    }
+    0
 }
 
 fn execute(

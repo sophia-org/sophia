@@ -77,6 +77,19 @@ func run(socket, control string) {
 	defer client.Close()
 	root, err := client.Attach("")
 	must(err)
+	_, dir, err := root.Walk(nil)
+	must(err)
+	_, _, err = dir.Open(p9.ReadOnly)
+	must(err)
+	entries, err := dir.Readdir(0, 1024)
+	must(err)
+	must(dir.Close())
+	names := []string{"info", "commands", "status", "ctl", "api"}
+	need(len(entries) == len(names), "admin root size")
+	for i, name := range names {
+		need(entries[i].Name == name, "admin root entry")
+	}
+	need(snapshot(root, "api") == "v1 api admin read=api,info,commands,status write=ctl\n", "admin api")
 	info := snapshot(root, "info")
 	pattern := regexp.MustCompile(`^v1 info (0|[1-9][0-9]*) (0|[1-9][0-9]*) ([1-9][0-9]*) 10000 2000 60000\n$`)
 	fields := pattern.FindStringSubmatch(info)
@@ -90,7 +103,7 @@ func run(socket, control string) {
 	need(snapshot(root, "commands") == "v1 catalog 7 1\nv1 command policy 10:focus next\n", "catalog")
 	need(snapshot(root, "status") == "v1 ready "+id+"\n", "ready")
 	check("discovery")
-	for _, name := range []string{"info", "commands", "status", "ctl"} {
+	for _, name := range names {
 		_, f, err := root.Walk([]string{name})
 		must(err)
 		mode := p9.WriteOnly

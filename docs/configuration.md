@@ -556,7 +556,7 @@ environment cannot enable control.
 The session needs a private, owned `XDG_RUNTIME_DIR` and Linux peer-pidfd and
 namespace inspection support. If prerequisites fail, it logs control as
 disabled and continues desktop startup. It exports `SOPHIA_CONTROL_SOCKET` to
-host applications for `sophia msg commands`, `sophia msg policy 'NAME'`, and
+host applications for `sophia msg api`, `sophia msg commands`, `sophia msg policy 'NAME'`, and
 `sophia msg session restart-wm|reload-profile|logout`.
 See [scripting](scripting.md) for the precise host trust boundary.
 

@@ -82,6 +82,7 @@ Pass only the connected client end as standard input to one of these commands.
 No command looks up an endpoint or reconnects.
 
 ```text
+sophia operator [--json] api
 sophia operator [--json] commands
 sophia operator [--json] policy NAME
 sophia operator inspect [--json] status
@@ -90,7 +91,9 @@ sophia operator inspect [--json] watch
 ```
 
 * The command root uses the [command file records](sophia-admin-files.md)
-  unchanged. Open `commands` before writing `ctl`. The server validates the
+  unchanged. `api` describes the file modes without disclosing the command
+  subset or establishing a catalog generation. Open `commands` before
+  writing `ctl`. The server validates the
   immutable subset again on every invocation. A raw attempt to invoke a
   command outside the catalog is rejected before it reaches the owner.
   `status` attributes the result to the connection, request and catalog.

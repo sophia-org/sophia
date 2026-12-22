@@ -32,6 +32,7 @@ impl Export for Peer {
     }
     fn lookup(&mut self, _: &u8, name: WalkName<'_>) -> Result<u8, Errno> {
         match name {
+            WalkName::Child(b"api") => Ok(5),
             WalkName::Child(b"info") => Ok(1),
             WalkName::Child(b"commands") => Ok(2),
             WalkName::Child(b"status") => Ok(3),
@@ -66,6 +67,7 @@ impl Export for Peer {
             1 => self.info.as_slice(),
             2 => b"v1 catalog 7 1\nv1 command policy 10:focus next\n",
             3 => self.status.as_slice(),
+            5 => self.info.as_slice(),
             _ => return Err(Errno::EACCES),
         };
         let start = usize::try_from(offset)
@@ -158,6 +160,24 @@ fn partial_write_reply_is_not_a_terminal_command_result() {
             assert!(client.invocation_pending());
         },
     );
+}
+
+#[test]
+fn api_only_checks_the_complete_descriptor_without_needing_a_valid_info_record() {
+    let api = sophia_protocol::admin_files::ADMIN_API_V1;
+    with_peer(api.as_bytes(), b"", false, |path| {
+        assert_eq!(AdminClient::api(path).unwrap(), api);
+    });
+    for bad in [
+        api.replace("v1", "v2"),
+        api.replace("ctl", "api"),
+        api.trim_end().into(),
+        format!("{api}x"),
+    ] {
+        with_peer(bad.as_bytes(), b"", false, |path| {
+            assert!(AdminClient::api(path).is_err());
+        });
+    }
 }
 
 #[test]

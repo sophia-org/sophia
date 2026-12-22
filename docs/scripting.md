@@ -77,6 +77,7 @@ session ownership even when a WM exposes bindings that request them.
 ## CLI
 
 ```sh
+sophia msg api
 sophia msg commands
 sophia msg policy 'registered action name'
 sophia msg session restart-wm
@@ -96,6 +97,10 @@ successful owner settlement, 1 for a server-reported failure, and 2 for local,
 transport, or uncertain-reply failure. The client never retries a mutation.
 `reload-profile` is settled by the Session reload owner; discovery determines
 whether it is available to this caller.
+
+`api` prints the [role version and file modes](sophia-admin-files.md#discovery-records)
+without reading the catalog. With `--json` the `api` field contains the
+verified line without its trailing newline.
 
 `commands` discovers the operations available to the authorized caller in the
 current session. Policy names come from the active WM's admitted catalog;

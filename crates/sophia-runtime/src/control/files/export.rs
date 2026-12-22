@@ -4,8 +4,8 @@ use sophia_9p::{
     OpenAccess, OpenFlags, ReadOutcome, WalkName,
 };
 use sophia_protocol::admin_files::{
-    AdminInfo, AdminOutcome, AdminStatus, decode_admin_invocation, encode_admin_catalog,
-    encode_admin_info, encode_admin_status,
+    ADMIN_API_V1, AdminInfo, AdminOutcome, AdminStatus, decode_admin_invocation,
+    encode_admin_catalog, encode_admin_info, encode_admin_status,
 };
 use std::rc::Weak;
 
@@ -16,7 +16,16 @@ pub(super) enum Node {
     Commands,
     Status,
     Ctl,
+    Api,
 }
+
+const FILES: &[(&[u8], Node)] = &[
+    (b"info", Node::Info),
+    (b"commands", Node::Commands),
+    (b"status", Node::Status),
+    (b"ctl", Node::Ctl),
+    (b"api", Node::Api),
+];
 
 pub(super) struct Snapshot {
     qid: u64,
@@ -47,7 +56,7 @@ pub(super) struct AdminExport {
 
 impl AdminExport {
     pub fn new(shared: Rc<RefCell<Shared>>, peer: Admission, id: u64) -> Result<Self, Errno> {
-        let base_qid = shared.borrow_mut().qids(5)?;
+        let base_qid = shared.borrow_mut().qids(1 + FILES.len() as u64)?;
         Ok(Self {
             shared,
             peer,
@@ -246,11 +255,10 @@ impl Export for AdminExport {
         }
         match name {
             WalkName::Parent => Ok(Node::Root),
-            WalkName::Child(b"info") => Ok(Node::Info),
-            WalkName::Child(b"commands") => Ok(Node::Commands),
-            WalkName::Child(b"status") => Ok(Node::Status),
-            WalkName::Child(b"ctl") => Ok(Node::Ctl),
-            WalkName::Child(_) => Err(Errno::ENOENT),
+            WalkName::Child(name) => FILES
+                .iter()
+                .find_map(|&(file, node)| (name == file).then_some(node))
+                .ok_or(Errno::ENOENT),
         }
     }
 
@@ -299,6 +307,7 @@ impl Export for AdminExport {
         }
         let mut shared = self.shared.borrow_mut();
         let (bytes, generation) = match node {
+            Node::Api => (Ok(ADMIN_API_V1.as_bytes().to_vec()), 0),
             Node::Info => (
                 encode_admin_info(&AdminInfo {
                     session_id: shared.session_id,
@@ -373,17 +382,11 @@ impl Export for AdminExport {
         if *directory != Node::Root || !matches!(handle, Handle::Directory) {
             return Err(Errno::ENOTDIR);
         }
-        let children: [(&[u8], Node); 4] = [
-            (b"info", Node::Info),
-            (b"commands", Node::Commands),
-            (b"status", Node::Status),
-            (b"ctl", Node::Ctl),
-        ];
         let start = usize::try_from(cookie).map_err(|_| Errno::EINVAL)?;
-        if start > children.len() {
+        if start > FILES.len() {
             return Err(Errno::EINVAL);
         }
-        Ok(children
+        Ok(FILES
             .iter()
             .enumerate()
             .skip(start)

@@ -11,12 +11,12 @@ pub(crate) fn print(verbose: bool) {
         "commands: client-launch --adapter=chromium --argv-style=direct|wrapper [--check-only] -- PROGRAM ARGS..."
     );
     println!(
-        "commands: msg [--socket PATH] [--json] commands|policy NAME|session restart-wm|reload-profile|logout"
+        "commands: msg [--socket PATH] [--json] api|commands|policy NAME|session restart-wm|reload-profile|logout"
     );
     println!(
         "commands: operator inspect [--json] status|snapshot|watch (connected 9P socket on stdin)"
     );
-    println!("commands: operator [--json] commands|policy NAME (connected 9P socket on stdin)");
+    println!("commands: operator [--json] api|commands|policy NAME (connected 9P socket on stdin)");
     println!("commands: config check [--config=/absolute/path]");
     println!("commands: config check --wm [--wm-config=/absolute/path]");
     println!("commands: config check --desktop-profile=/absolute/path");

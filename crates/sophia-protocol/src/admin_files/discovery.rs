@@ -3,6 +3,9 @@ use super::*;
 use crate::control_records::{CONTROL_MAX_COMMANDS, ControlCatalog, validate_control_catalog};
 use std::fmt::Write;
 
+/// Supported file operations. The command grant and catalog are checked separately.
+pub const ADMIN_API_V1: &str = "v1 api admin read=api,info,commands,status write=ctl\n";
+
 // A header fits in 64 bytes; each command has at most 128 name bytes.
 pub const ADMIN_CATALOG_MAX_BYTES: usize = 64 + CONTROL_MAX_COMMANDS * 152;
 

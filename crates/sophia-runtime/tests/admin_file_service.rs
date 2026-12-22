@@ -202,10 +202,29 @@ fn disconnect_cancels_only_queued_work_and_revocation_fences_open_files() {
 }
 
 #[test]
+fn api_read_does_not_discover_a_new_catalog_or_survive_revocation() {
+    let f = Fixture::new();
+    let mut client = f.peer();
+    f.publish(8, &[]);
+    let before = client.status();
+    opened(&mut client.stream, 3, b"api");
+    let api = b"v1 api admin read=api,info,commands,status write=ctl\n";
+    assert_eq!(body(&call(&mut client.stream, &read(6, 3, 0, 512))), api);
+    assert!(body(&call(&mut client.stream, &read(6, 3, api.len() as u64, 1))).is_empty());
+    assert_eq!(client.status(), before);
+    assert_eq!(client.invoke(1, 8)[4], 119);
+    assert_eq!(client.outcome(ControlOutcome::Stale).generation, 8);
+    assert!(f.service.try_request().is_none());
+    f.publish(8, &[std::process::id()]);
+    client.stream.write_all(&read(6, 3, 0, 512)).ok();
+    assert!(receive(&mut client.stream).is_err());
+}
+
+#[test]
 fn file_modes_and_fid_budget_refuse_without_queuing_work() {
     let f = Fixture::new();
     let mut client = f.peer();
-    for name in [b"info".as_slice(), b"commands", b"status", b"ctl"] {
+    for name in [b"info".as_slice(), b"commands", b"status", b"ctl", b"api"] {
         assert_eq!(call(&mut client.stream, &walk(2, 3, name))[4], 111);
         for flags in [2, 0x200, 0x400] {
             assert_eq!(errno(&call(&mut client.stream, &open(3, 3, flags))), 13);

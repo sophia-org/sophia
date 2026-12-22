@@ -23,6 +23,15 @@ fn cli_discovers_invokes_and_reports_machine_outcomes() {
         std::thread::yield_now();
     }
     let cli = env!("CARGO_BIN_EXE_sophia");
+    let api = Command::new(cli)
+        .args(["msg", "--socket"])
+        .arg(service.socket_path())
+        .arg("api")
+        .output()
+        .unwrap();
+    assert!(api.status.success());
+    assert_eq!(api.stdout, admin_files::ADMIN_API_V1.as_bytes());
+    assert!(service.try_request().is_none());
     let listed = Command::new(cli)
         .args(["msg", "--transport", transport])
         .args(["--json", "--socket"])
@@ -136,6 +145,10 @@ fn delegated_cli_uses_only_its_connected_stream() {
         }],
     };
     for (args, expected) in [
+        (
+            vec!["api"],
+            "\"api\":\"v1 api admin read=api,info,commands,status write=ctl\"",
+        ),
         (vec!["commands"], "focus next"),
         (vec!["policy", "focus next"], "committed"),
     ] {

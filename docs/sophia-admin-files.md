@@ -92,6 +92,26 @@ v1 outcome 7 10 12 indeterminate 19:completion not seen
 
 ## Discovery records
 
+`api` identifies the role, its file grammar revision and the supported
+read and write operations. Version 1 has one exact ASCII line, including
+the final LF.
+
+```text
+v1 api admin read=api,info,commands,status write=ctl\n
+```
+
+The host and delegated command roots serve the same line under their
+own admission and revocation checks. It describes file modes only.
+The catalog, command budget and grant still determine which requests
+can reach an owner. Reading `api` leaves catalog discovery, request
+identity and `status` unchanged. It reveals no commands or other clients.
+The existing `info` and `status` snapshots describe this connection.
+
+`sophia msg api` and `sophia operator api` open only `api` and require the
+complete line and EOF. With `--json` the `api` field holds that line
+without its LF. On older exports the file may be absent. An explicit
+query then fails. Existing clients need no new startup exchange.
+
 `info` describes the admitted connection and its service session:
 
 ```text
@@ -145,6 +165,7 @@ and one installed session.
 | `commands` | Read-only | Current complete catalog, pinned at open. |
 | `status` | Read-only | Current ready, pending or outcome record, pinned at open. Reopen to observe a change. |
 | `ctl` | Write-only | One complete invocation per offset-zero write, at most 512 bytes. |
+| `api` | Read-only | Fixed version and file modes, pinned at open. |
 
 Reads accept byte offsets and short counts within their pinned snapshot, with
 EOF at its end. No read consumes an outcome. Writes to read-only files, reads

@@ -3,6 +3,7 @@ use sophia_9p_client::records::{Fid, Tag};
 use sophia_protocol::admin_files::*;
 use sophia_protocol::{ControlCatalog, ControlCommand, ControlOutcome, ControlOwner};
 use std::io;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -26,8 +27,7 @@ impl AdminClient {
         Self::over(super::client::connect_stream(path)?)
     }
 
-    /// Use the supplied connected command stream exclusively. No endpoint lookup.
-    pub fn over(stream: std::os::unix::net::UnixStream) -> io::Result<Self> {
+    fn attach(stream: UnixStream) -> io::Result<(Pipeline, Fid, Instant)> {
         let limits = PipelineLimits {
             msize: 65536,
             max_outstanding: 2,
@@ -44,6 +44,27 @@ impl AdminClient {
         ) {
             return Err(invalid("administrative attach refused"));
         }
+        Ok((wire, root, deadline))
+    }
+
+    /// Check only the role descriptor, without discovering commands or opening ctl.
+    pub fn api(path: &Path) -> io::Result<&'static str> {
+        Self::api_over(super::client::connect_stream(path)?)
+    }
+
+    /// Consume one supplied stream for read-only discovery.
+    pub fn api_over(stream: UnixStream) -> io::Result<&'static str> {
+        let (mut wire, root, deadline) = Self::attach(stream)?;
+        let bytes = snapshot(&mut wire, root, b"api", ADMIN_API_V1.len(), deadline)?;
+        if bytes != ADMIN_API_V1.as_bytes() {
+            return Err(invalid("unsupported administrative API"));
+        }
+        Ok(ADMIN_API_V1)
+    }
+
+    /// Use the supplied connected command stream exclusively. No endpoint lookup.
+    pub fn over(stream: UnixStream) -> io::Result<Self> {
+        let (mut wire, root, deadline) = Self::attach(stream)?;
         let bytes = snapshot(&mut wire, root, b"info", ADMIN_LINE_MAX_BYTES, deadline)?;
         let info = decode_admin_info(&bytes).map_err(|_| invalid("invalid administrative info"))?;
         // A peer cannot turn a bounded command into an arbitrarily long wait.
