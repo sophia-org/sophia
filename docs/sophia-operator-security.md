@@ -1337,8 +1337,10 @@ The gesture only enters through native input. No 9P or XTEST operation
 can supply it. Trust the host kernel and its device and sysfs mounts.
 Matching a node cannot establish that the keyboard is exclusively held,
 that it is protected against event injection or who pressed the key.
-The installed desktop entry has no trusted selector and issues no grants.
-The disposable desktop test exercises the console without local input.
+The stock desktop entry has no trusted selector and issues no grants.
+The [opt-in entry](#existing-desktop-entry-on-void-linux) establishes
+the protected path after PAM. The disposable desktop test exercises
+the console without local input.
 
 #### Assistant key
 
@@ -2169,11 +2171,15 @@ with no arguments and the private descriptor packets. That child checks
 the login again before consuming a receipt. Never retry a failure with
 `--create`.
 
-The installed greeter on crunch switches to the user before running
+The stock greeter on crunch switches to the user before running
 the desktop entry. That entry cannot perform this handoff. Keep this
 mode out of user scripts and ordinary login until release acceptance.
 
 #### Existing desktop entry on Void Linux
+
+The [attended trial on crunch](notes/investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
+reached the protected Session through the usual menu. The login alone
+grants no access to the focus client or the caller's shell.
 
 For a protected desktop candidate, follow the [greetd build](#protected-greetd-entry-on-void-linux)
 below with `SOPHIA_DESKTOP_ENTRY` exported during testing and compilation.

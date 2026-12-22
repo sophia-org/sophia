@@ -707,8 +707,10 @@ their own checks pass.
 
 The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
 qualifies steps 1–4 for disposable development on the supported targets.
-Keep steps 5–7 open for protected deployment and the
-[grouped seat checks](#remaining-release-acceptance).
+The [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
+establishes post-PAM startup for step 5. Keep steps 5–7 open for
+the [grouped seat checks](#remaining-release-acceptance) and protected
+remote integration.
 
 1. **Freeze disposable compatibility.** Use the working X11 and native
    targets in the [trial evidence](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#initial-x11-backgrounds-on-crunch-2026-12-22).

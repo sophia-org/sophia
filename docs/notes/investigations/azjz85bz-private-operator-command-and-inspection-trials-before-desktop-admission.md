@@ -12,6 +12,9 @@ tags: [investigation]
 The [release candidate](#release-candidate-on-crunch-2026-12-22)
 is ready for disposable development. Its acceptance record separates
 the installed software checks from the remaining seat work.
+The owner has now confirmed an
+[attended desktop login](#attended-desktop-login-on-crunch-2026-12-22)
+through the protected manager.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -54,7 +57,8 @@ separate.
 The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
 has a separate opt-in build. The [confined focus client](#registered-focus-client-on-crunch-2026-12-21)
 now uses two independently scoped 9P streams in a disposable Session.
-The host route remains off. No general agent client has been registered.
+The host trial registered only this focus client. The owner still
+controls enrollment. No general agent client has been registered.
 
 **Release gate on crunch, 2026-12-21.** Seat 0 was at the `_greeter`
 login on tty7. The installed `niltempus-22323d2dc94f5acfaffd` entry
@@ -65,9 +69,9 @@ the owner's eligible keyboards on the authenticated seat. It needs
 a protected caller with a trusted source of requests. The
 [optional greetd build](#greetd-handoff-on-crunch-2026-12-21) now
 reaches the supervisor before the account switch using local review.
-The host kit is staged in `/opt/sophia-assistant-login`. Stock greetd
-still owns tty7. No keyboard selection or separate VT is part of
-this route. Leave the
+That separate kit is staged in `/opt/sophia-assistant-login`. Stock
+greetd still owned tty7 at that check. No keyboard selection or
+separate VT is part of this route. Leave the
 [old attended kit](#attended-login-kit-on-crunch-2026-12-21) inactive.
 The Assistant route permits reviewed commands and inspection only.
 The test relay and test PAM configuration cannot be installed as
@@ -222,13 +226,61 @@ A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
 
+## Attended desktop login on crunch, 2026-12-22
+
+The owner authorized one login using the existing desktop menu entry.
+The [candidate](#release-candidate-on-crunch-2026-12-22) from
+`5b8dbf2bc` ran through the protected post-PAM path on seat 0, tty7.
+The owner confirmed reaching the desktop. The installed profile permits
+the confined focus client to request inspection and
+`focus-column-prev`. Enrollment and invocation require local input.
+Startup alone establishes neither consent nor control.
+
+The owner ran the one-use launcher over SSH and authenticated to sudo
+at the terminal. The launcher checked that the stock greeter was idle
+before staging and again before the switch. It installed the verified
+archive under `/opt/sophia-assistant-desktop`. The existing runit service
+started the trial once. Its temporary startup script restored the
+original `run` file before executing the candidate. The greeter menu has
+a 30-minute limit to start login. The desktop has no such limit.
+After logout the trial menu refuses a second start so runit can restart
+the stock greeter. This is separate from the interrupted-login marker
+and from the 24-hour registration lifetime. The ordinary release, PAM
+policy and the earlier `/opt/sophia-assistant-login` kit stayed in place.
+
+Evidence is under `~/.local/state/t331/t364-switch.6W9KNHlx` on crunch.
+The SHA-256 of `login.sha256` is
+`a97de7cde52afeeb56127612a4922755180899e31bfe26e957bf257177154108`.
+
+- `preflight.sha256`, `inert.log` and `bootstrap.log` identify the
+  launcher, archive and stock files and record the isolated checks.
+  Seven private runit tests with stand-in login processes covered
+  logout, failure, interruption, stale or absent arming and a changed
+  seat (`test.log`). Each restored the original startup file.
+- `handoff.log` and `login.log` record the change from stock greeter 14
+  to trial greeter 22 and local X11 user session 23 at 22:03 UTC.
+  `live.log` identifies the manager, input guard, supervisor,
+  `_assistant-session`, Factotum, WM, bar and confined focus client.
+  Session requested native scanout and the 9P WM transport on `:77`.
+  `after.log` compares seven readable payloads with the archive.
+  Only metadata was independently visible for four root-only binaries.
+- `connectors.log` records DP-2 and HDMI-A-2 connected and enabled.
+  It cannot establish displayed pixels, indicator coverage or privacy.
+  The administrative 9P catalog request returned `not-invoked` because
+  the shell had no opted-in control socket (`catalog.log`). No public
+  agent grant or remote control was enabled.
+
+The startup observation leaves local approval, visible effects,
+withdrawal, physical recovery and the return to the stock greeter to
+be established separately.
+
 ## Release candidate on crunch, 2026-12-22
 
 Use the [disposable client](../../sophia-operator-security.md#disposable-agent-bridge)
 for development on the supported X11 and native targets. The
 [enrolled development runs](#enrolled-development-on-crunch-2026-12-22)
 used separate clients to reproduce, fix and verify a rendering defect.
-The personal and remote routes remain disabled. The
+At candidate build time the personal and remote routes were disabled. The
 [seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
 remain open.
 
