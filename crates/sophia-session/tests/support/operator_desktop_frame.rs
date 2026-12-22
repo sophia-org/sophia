@@ -21,16 +21,22 @@ struct State {
     pending: Option<(LivePresentedInputProjection, Option<LiveCpuComposedFrame>)>,
     published: Option<LivePresentedInputProjection>,
     ingress: Option<XWindowIngress>,
-    bound: Option<[Target; 2]>,
+    bound: Option<Vec<Target>>,
+    single: bool,
     applied: Option<u64>,
     interrupted: bool,
 }
 
 impl Reader {
+    pub(super) fn needs_frame(&self) -> bool {
+        self.state.pending.is_none() && self.state.published.is_none()
+    }
+
     pub(super) fn start(
         streams: OperatorStreams,
         access: DesktopAccess,
         ingress: Option<XWindowIngress>,
+        single: bool,
     ) -> TrialResult<(Self, Event)> {
         require(
             streams.input.is_none() && streams.commands.is_none() && streams.inspection.is_none(),
@@ -51,15 +57,14 @@ impl Reader {
             streams.frames.is_some() == access.pixels(),
             "wrong frame grant",
         )?;
-        Ok((
-            Self::new(
-                Control::Local(Box::new(control)),
-                generation,
-                access,
-                ingress,
-            ),
-            Event::Desktop(streams),
-        ))
+        let mut reader = Self::new(
+            Control::Local(Box::new(control)),
+            generation,
+            access,
+            ingress,
+        );
+        reader.state.single = single;
+        Ok((reader, Event::Desktop(streams)))
     }
 
     pub(super) fn locked(active: Box<locked::Active>, ingress: XWindowIngress) -> Self {
@@ -86,6 +91,7 @@ impl Reader {
                 published: None,
                 ingress,
                 bound: None,
+                single: false,
                 applied: access.input().then_some(0),
                 interrupted: false,
             },
@@ -183,41 +189,57 @@ impl State {
         interrupt: bool,
     ) -> TrialResult {
         let scene = scene.ok_or("frame scene lost")?;
-        let [a, b] = scene.committed else {
-            return Err("expected two witness surfaces".into());
+        let first = match scene.committed {
+            [a] if self.single => a,
+            [a, b] if !self.single && a.surface != b.surface => a,
+            _ => return Err("unexpected frame surfaces".into()),
         };
         let application = scene
             .routes
-            .admission_for_surface(a.surface)
+            .admission_for_surface(first.surface)
             .ok_or("missing surface admission")?;
-        let targets = [a.surface, b.surface].map(|surface| Target {
-            surface,
-            application,
+        let targets = self.bound.get_or_insert_with(|| {
+            scene
+                .committed
+                .iter()
+                .map(|s| Target {
+                    surface: s.surface,
+                    application,
+                })
+                .collect()
         });
         require(
-            a.surface != b.surface
-                && application.namespace.profile == NamespaceProfile::Confined
+            application.namespace.profile == NamespaceProfile::Confined
                 && application.namespace.id.raw() == 2
-                && scene.routes.admission_for_surface(b.surface) == Some(application)
-                && scene.head.layers.len() == 2
+                && scene.head.layers.len() == targets.len()
                 && targets.iter().all(|t| {
-                    scene.head.layers.iter().any(|l| {
-                        l.surface == t.surface && l.namespace == Some(application.namespace.id)
-                    })
-                })
-                && self
-                    .bound
-                    .is_none_or(|old| targets.iter().all(|t| old.contains(t))),
+                    t.application == application
+                        && scene.committed.iter().any(|s| s.surface == t.surface)
+                        && scene.routes.admission_for_surface(t.surface) == Some(application)
+                        && scene.head.layers.iter().any(|l| {
+                            l.surface == t.surface && l.namespace == Some(application.namespace.id)
+                        })
+                }),
             "frame witness replaced",
         )?;
-        self.bound = Some(targets);
         if let Some(ingress) = self.ingress.take() {
-            control.bind_x(ingress, &targets)?;
+            control.bind_x(ingress, targets)?;
         }
         if let Some((mut head, frame)) = self.pending.take() {
             require(&head == scene.head, "frame projection replaced")?;
             // Completed software composition in this turn. No physical presentation.
             head.frame_completed = true;
+            if self.single {
+                let presented = DriverScene {
+                    head: &head,
+                    ..scene
+                };
+                require(
+                    presented.semantic_target(sophia_protocol::SeatId::from_raw(1))
+                        == Some(targets[0]),
+                    "capture target not focused and exposed",
+                )?;
+            }
             if let Some(frame) = frame {
                 control.publish(1, &head, &frame)?;
             }

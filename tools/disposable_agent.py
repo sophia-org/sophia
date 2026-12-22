@@ -245,7 +245,7 @@ def main():
     parser.add_argument("--layout", required=True)
     parser.add_argument("--x11", action="store_true", help="send input to the confined X11 editor")
     parser.add_argument("--application", type=Path,
-                        help="trusted input target, a native surface-v1 client or one X11 window with --x11")
+                        help="trusted native input target or one X11 window for input or capture with --x11")
     parser.add_argument("--session", action="store_true",
                         help="up to eight requests per grant, then renew, stop or EOF")
     parser.add_argument("--grants", type=int, default=1, help="maximum session grants (1 to 5)")
@@ -264,7 +264,7 @@ def main():
     options = trial["arguments"]().parse_args(["--installed", str(args.installed), "--wm", args.wm,
                                               "--layout", args.layout, "--", *request.actions])
     if args.application:
-        require(request.mode == "input")
+        require(request.mode == "input" or (args.x11 and request.mode == "capture"))
         request.application = True
         if args.x11:
             options.workload = args.application.resolve(strict=True)

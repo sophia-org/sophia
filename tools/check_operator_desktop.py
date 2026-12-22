@@ -357,14 +357,18 @@ def launch_passed(log, rounds):
                                          "operator_trial capture_peer=", "operator_trial frame_peer=")) for line in lines))
 
 
-def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, display_loss=None):
+def frames_drained(log, rounds, desktop, stop=None, launch=False, keys=False, display_loss=None, single=False):
     sessions = log.split("operator_trial checkpoint=committed")
     if len(sessions) != rounds + 1:
         return False
     for session in sessions[:-1]:
         layouts = re.findall(r"^sophia_live_wm schema=1 status=layout_committed transaction=\d+ surfaces=(\d+) ",
                              session, re.MULTILINE)
-        if "2" not in layouts or layouts[-1] != "0" or (desktop and not desktop_passed(session, 1, stop, keys, display_loss)):
+        if single and set(layouts) != {"0", "1"}:
+            return False
+        if (not single and "2" not in layouts) or layouts[-1] != "0":
+            return False
+        if desktop and not desktop_passed(session, 1, stop, keys, display_loss):
             return False
         # The launched window joins the two startup windows in the same Session.
         if launch and ("3" not in layouts or not launch_passed(session, 1)):
@@ -588,7 +592,7 @@ exec /build/trial launch
         if (process.returncode or not clean_rounds(log, 1, x11_window=window and not native and not bridge.application)
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
-                or (capture and not frames_drained(log, 1, False))):
+                or (capture and not frames_drained(log, 1, False, single=bridge.application))):
             raise ValueError("incomplete agent session")
         return bridge.verified(log, focus)
     if args.ssh_relay:

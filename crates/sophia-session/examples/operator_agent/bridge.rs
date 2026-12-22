@@ -22,9 +22,9 @@ impl File {
             stream,
             PipelineLimits {
                 msize: 8192,
-                max_outstanding: 1,
+                max_outstanding: 4,
                 max_fids: 2,
-                max_buffered_input: 8192,
+                max_buffered_input: 32768,
                 max_buffered_output: 8192,
             },
             Duration::from_secs(1),
@@ -107,14 +107,25 @@ fn capture(stream: UnixStream) -> Option<Vec<u8>> {
         return None;
     }
     let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
-    for offset in (0..pixels * 4).step_by(4096) {
-        let n = (pixels * 4 - offset).min(4096);
-        let data = file.read(u64::from(serial) << 32 | u64::from(offset), n)?;
-        if data.len() != n as usize {
-            return None;
+    // Only immutable chunks of the pinned image can be read ahead.
+    let mut offsets = (0..pixels * 4).step_by(4096).peekable();
+    let mut pending = Vec::with_capacity(4);
+    while offsets.peek().is_some() {
+        for offset in offsets.by_ref().take(4) {
+            let n = (pixels * 4 - offset).min(4096);
+            let at = u64::from(serial) << 32 | u64::from(offset);
+            pending.push((file.wire.read(file.fid, at, n).ok()?, n));
         }
-        for p in data.chunks_exact(4) {
-            ppm.extend([p[2], p[1], p[0]]);
+        for (tag, n) in pending.drain(..) {
+            let Reply::Read(data) = file.wire.wait(tag, file.end).ok()? else {
+                return None;
+            };
+            if data.len() != n as usize {
+                return None;
+            }
+            for p in data.chunks_exact(4) {
+                ppm.extend([p[2], p[1], p[0]]);
+            }
         }
     }
     Some(ppm)

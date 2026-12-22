@@ -3,6 +3,32 @@
 use super::*;
 
 impl LiveProductionVisualRuntime {
+    /// A static application may never damage its window after approval.
+    /// Recompose the current single head without a cursor or a native owner.
+    #[cfg(feature = "test-support")]
+    pub fn compose_disposable_capture(
+        &self,
+        scene: &mut LiveProductionCpuScene,
+        output: sophia_engine::HeadlessOutput,
+    ) -> Result<LiveCpuComposedFrame, Box<dyn std::error::Error>> {
+        let committed = self.production.committed_surfaces();
+        if self.session_notice.is_some()
+            || self.session_lock.is_some()
+            || self.policy_presentation.is_some()
+            || self.outputs.output_count() != 1
+            || committed.len() != 1
+            || self.present_scheduler.in_flight_candidate().is_some()
+        {
+            return Err("unavailable disposable composition".into());
+        }
+        let list = self.display_list(committed, &self.presentation_order)?;
+        scene.force_full_repaint();
+        Ok(scene
+            .compose_display_list(output, committed, &list, None)?
+            .frame
+            .clone())
+    }
+
     pub fn queue_output_capture(
         &mut self,
         native: &mut LiveProductionNativeScanout,

@@ -23,6 +23,8 @@ trait OperatorHost {
     fn command_queued(&mut self, _seat: &mut crate::operator::AuthenticatedSeat) {}
     #[cfg(feature = "operator-trial")]
     fn disposable_complete(&self) -> bool { false }
+    #[cfg(feature = "operator-trial")]
+    fn needs_disposable_capture(&self) -> bool { false }
     fn namespace_capabilities(&self) -> NamespaceCapabilities {
         NamespaceCapabilities::NONE
     }

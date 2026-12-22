@@ -91,7 +91,42 @@ the trial's two-window `surface-v1` protocol. Only its second presented
 window gets input. Session still checks each record and the complete
 delivery journal. The response reports `editor_verified=false` because
 only the supplied editors prove their final state to the launcher.
-Clipboard transfers and capture keep their own applications and grants.
+
+An X11 click can reach a mapped child that selects core button events
+on the same connection. A drag follows the child that took the press,
+even outside its bounds. The driver recomputes local coordinates and
+checks the window instance and its ancestry at commit and cleanup.
+Reusing an XID cannot redirect a release. Key delivery still requires
+selection on the top-level window. Passive grabs still prevent input.
+Use applications that select both press and release. A refused release
+cannot undo a press already delivered.
+
+### Checking an X11 build
+
+For a separate screenshot grant, use the same host-selected executable
+with `--x11 --application`. For example, run
+
+```sh
+printf '%s\n' '{"op":"capture"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" \
+    --x11 --application "$app" --allow capture
+```
+
+Expect one ordinary, fully exposed and focused window. The response
+contains the whole disposable output in `ppm_base64`. Check the pixel
+content as well as `stopped=true` and exit status zero. A static build
+can be recomposed after approval without another application redraw.
+Each invocation starts a fresh desktop. This can compare two builds at
+startup. It cannot photograph the effect of a previous invocation's
+click. Capture, input and the two clipboard directions remain separate.
+
+To run the [installed X11 tests](../tools/tests/x11_application_test.py)
+from the checkout, set the installation, external WM and layout explicitly.
+
+```sh
+SOPHIA_OPERATOR_KIT="$dir" SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$layout" \
+  python3 -B -m unittest tools/tests/x11_application_test.py
+```
 
 ### Reusing the disposable desktop
 

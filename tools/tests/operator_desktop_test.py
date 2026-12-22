@@ -261,6 +261,16 @@ class OwnerDisplay(unittest.TestCase):
                     else:
                         self.assertEqual(result.returncode, 2, result.stderr)
 
+    def test_application_capture_requires_one_surface_and_cleanup(self):
+        def scene(*counts):
+            layouts = [f"sophia_live_wm schema=1 status=layout_committed transaction=7 surfaces={n} outcome=Committed"
+                       for n in counts]
+            return "\n".join([*layouts, "operator_trial checkpoint=committed round=0"])
+        self.assertTrue(frames_drained(scene(0, 1, 1, 0), 1, False, single=True))
+        self.assertFalse(frames_drained(scene(0, 1, 0), 1, False))
+        for counts in ((), (0,), (1,), (0, 1), (0, 2, 0), (1, 2, 1, 0)):
+            self.assertFalse(frames_drained(scene(*counts), 1, False, single=True))
+
     def test_desktop_input_needs_each_exact_line_once_per_round(self):
         log = lambda lines, rounds=1: ("\n".join(["operator_window A"] + lines) + "\n") * rounds
         layout = "sophia_live_wm schema=1 status=layout_committed transaction=7 surfaces={} outcome=Committed"

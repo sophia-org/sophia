@@ -114,6 +114,7 @@ struct Trial {
     handoff: Option<SessionHandoff>,
     bridge: String,
     renewals: u8,
+    single_capture: bool,
     enrolled: bool,
     console: UnixStream,
     indicator: Option<Box<Indicator>>,
@@ -150,6 +151,12 @@ impl OperatorHost for Trial {
                 seat.remove(writer::PRINCIPAL);
             }
         }
+    }
+
+    fn needs_disposable_capture(&self) -> bool {
+        self.single_capture
+            && self.phase == Phase::Active
+            && self.reader.as_ref().is_some_and(frame::Reader::needs_frame)
     }
 
     fn disposable_complete(&self) -> bool {
@@ -379,6 +386,12 @@ impl OperatorHost for Trial {
                     reader.turn(scene, seat, self.stop_during == "drag", self.display_change)
             {
                 self.failed(seat, e);
+            } else if self.single_capture
+                && self.phase == Phase::Active
+                && let Some(wake) = &self.wake
+            {
+                // The private 9P reader needs a turn per chunk even without X damage.
+                wake.notify();
             }
             return;
         }
@@ -546,7 +559,7 @@ impl Trial {
             self.stop_reader();
             return Ok(());
         }
-        let minimum = if self.windows.as_ref().is_some_and(|w| w.single) {
+        let minimum = if self.single_capture || self.windows.as_ref().is_some_and(|w| w.single) {
             1
         } else {
             2
@@ -677,8 +690,12 @@ impl Trial {
                         self.application = Some(app);
                         event
                     } else {
-                        let (reader, event) =
-                            frame::Reader::start(streams, access, self.ingress.take())?;
+                        let (reader, event) = frame::Reader::start(
+                            streams,
+                            access,
+                            self.ingress.take(),
+                            self.single_capture,
+                        )?;
                         self.reader = Some(reader);
                         event
                     };
@@ -1017,6 +1034,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .then(|| handoff.console.try_clone())
         .transpose()?;
     let trial = Trial {
+        single_capture: bridge == "capture"
+            && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
         bridge,
         renewals: grants - 1,
         console: handoff.console.try_clone()?,
