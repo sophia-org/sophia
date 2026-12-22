@@ -627,6 +627,17 @@ impl DriverService {
         }
     }
 
+    /// Retire the grant and its transport when the owner has consumed the final result.
+    pub fn close_grant(&mut self, grant: Grant) -> io::Result<()> {
+        self.revoke(grant);
+        if let Some(peer) = self.0.export().peers.get(&grant.connection)
+            && peer.grant == grant
+        {
+            peer.transport.shutdown(std::net::Shutdown::Both)?;
+        }
+        Ok(())
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         let f = self.0.export();
         f.peers

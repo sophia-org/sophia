@@ -214,10 +214,22 @@ def deadline():
 
 
 class Application(Request):
-    """One read-only inspection before the caller selects a gesture sequence."""
+    """Bounded choices on one application, with a separate grant for each operation."""
     preview = True
 
-    def __init__(self, allowed):
+    def __init__(self, allowed, grants=1):
+        require(1 <= grants <= 5)
+        self.grants = grants
+        self.steps = []
+        self.captures = 0
+        self.result = None
+        self.keys = {}
+        self.credentials = {}
+        self.next_attempt = 1
+        self.reviews = 0
+        self.roles = {"inspect": (43, 5), "input": (42, 4), "capture": (44, 6)}
+        self.policies = {}
+        self.receipts = set()
         gestures = {"type", "click", "drag"}
         require(allowed & gestures and allowed <= gestures | {"inspect", "capture"})
         super().__init__({"op": "inspect"}, allowed, set())
@@ -241,9 +253,66 @@ class Application(Request):
             channel.sendall(bytes([choice.count, int(bool(choice.followup))]) + choice.intent)
             return choice
 
+    def authorize(self, console, request):
+        mode = request.mode
+        policy, self.receipts = trial["review"](console, [], window=mode == "input", capture=mode == "capture",
+                                                bridge=request, application=self)
+        self.policies[mode] = policy
+        self.reviews += 1
+
+    def admission(self, request, key):
+        mode = request.mode
+        if mode in self.keys:
+            require(self.keys[mode] == key)
+        else:
+            require(key not in self.keys.values())
+            self.keys[mode] = key
+        principal, namespace = self.roles[mode]
+        enrolled = mode in self.credentials
+        credential = self.credentials.setdefault(mode, self.next_attempt)
+        self.next_attempt += 1 if enrolled else 2
+        return principal, namespace, credential, enrolled, self.next_attempt - 1
+
+    def check_policy(self, mode, policy):
+        for prior in self.policies.values():
+            require(all(policy[k] == prior[k] for k in ("session", "catalog", "expires")))
+        require(mode not in self.policies or self.policies[mode] == policy)
+
+    def run(self, console):
+        for cycle in range(1, self.grants + 1):
+            self.authorize(console, self)
+            with trial["request_channel"](console) as channel:
+                choice = self.choose(channel)
+            if not choice:
+                return
+            self.authorize(console, choice)
+            require(choice.data == b"applied")
+            self.steps.append(choice.count)
+            result = dict(op="input", key=choice.key, desktop="disposable", stopped=cycle == self.grants,
+                          applied=choice.count, origin="synthetic", editor_verified=False)
+            if choice.followup:
+                self.authorize(console, choice.followup)
+                result["capture"] = choice.followup.verified("", [])
+                self.captures += 1
+            if cycle == self.grants:
+                self.result = result
+                return
+            with trial["request_channel"](console) as channel, deadline():
+                print(json.dumps(result, separators=(",", ":")), file=self.output, flush=True)
+                raw = session_line()
+                if raw == {"op": "stop"}:
+                    channel.sendall(b"\0")
+                    return
+                require(raw == {"op": "inspect"})
+                channel.sendall(b"\1")
+
     def verified(self, log, focus):
-        require("operator_trial status=failed" not in log)
-        return dict(op="stop", key=self.key, desktop="disposable", stopped=True)
+        require("operator_trial status=failed" not in log and "operator_window_driver status=fail" not in log)
+        deliveries = [line for line in log.splitlines() if line.startswith("operator_trial window_input=")]
+        require(deliveries == [f"operator_trial window_input=pass applied={count} "
+                               f"origin=synthetic grant={i} target=0000000000000001"
+                               for i, count in enumerate(self.steps, 1)])
+        return self.result or dict(op="stop", key=self.key, desktop="disposable", stopped=True)
 
 
 class Session(Request):
@@ -311,15 +380,15 @@ def main():
                         help="trusted native input target or one X11 window for input or capture with --x11")
     parser.add_argument("--session", action="store_true",
                         help="inspect then act on an X11 application, or run up to eight WM requests per grant")
-    parser.add_argument("--grants", type=int, default=1, help="maximum session grants (1 to 5)")
+    parser.add_argument("--grants", type=int, default=1, help="maximum WM grants or application cycles (1 to 5)")
     parser.add_argument("--allow", choices=RIGHTS, action="append", default=[])
     parser.add_argument("--command", action="append", default=[], help="permitted WM command, repeat up to eight times")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.layout))
     require(len(args.command) <= 8 and all(re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in args.command))
     if args.session and args.application:
-        require(args.x11 and not args.command and args.grants == 1)
-        request = Application(set(args.allow))
+        require(args.x11 and not args.command)
+        request = Application(set(args.allow), args.grants)
         with deadline():
             require(session_line() == {"op": "inspect"})
     elif args.session:

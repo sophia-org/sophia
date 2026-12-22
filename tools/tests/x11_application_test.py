@@ -129,6 +129,36 @@ class X11Application(unittest.TestCase):
         pixels = base64.b64decode(frame["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
         self.assertEqual(pixels.count(bytes.fromhex("489e57")), 90 * 60)
 
+    def test_repeat_choices_keep_the_bound_window_and_retire_each_input(self):
+        client = Path(KIT) / "disposable_agent.py"
+        command = [client, "--wm", WM, "--layout", LAYOUT, "--session", "--grants", "3",
+                   "--x11", "--application", self.work / "case-2", "--allow", "inspect",
+                   "--allow", "click", "--allow", "capture"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+            def request(**payload):
+                print(json.dumps(payload), file=process.stdin, flush=True)
+                return json.loads(process.stdout.readline())
+
+            first = request(op="inspect")
+            action = request(op="input", events=[CLICK])
+            self.assertFalse(action["stopped"])
+            self.assertNotIn("capture", action)
+            second = request(op="inspect")
+            self.assertEqual(first["key"], second["key"])
+            for view in (first, second):
+                scene = view["snapshot"]["snapshot"]
+                self.assertEqual(scene["outputs"][0]["focus"], scene["surfaces"][0]["id"])
+            self.assertEqual(first["snapshot"]["snapshot"]["surfaces"][0]["id"],
+                             second["snapshot"]["snapshot"]["surfaces"][0]["id"])
+            again = request(op="input", events=[CLICK], capture=True)
+            self.assertEqual(again["key"], action["key"])
+            self.assertEqual(len({first["key"], again["key"], again["capture"]["key"]}), 3)
+            self.assertTrue(again["capture"]["stopped"])
+            self.assertFalse(again["stopped"])
+            out, _ = process.communicate('{"op":"stop"}\n', timeout=25)
+            self.assertEqual(process.returncode, 0)
+            self.assertTrue(json.loads(out)["stopped"])
+
     def test_top_level_still_receives(self):
         self.assertEqual(self.results[1, "click"], (0, ["press window=top x=20 y=20", "release window=top x=20 y=20"]))
         self.assertEqual(self.results[1, "drag"], (0, [

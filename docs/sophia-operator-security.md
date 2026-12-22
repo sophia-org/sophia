@@ -172,7 +172,9 @@ SOPHIA_OPERATOR_KIT="$dir" SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$lay
 Use `--session --x11 --application PATH` to choose an input sequence
 after inspecting the running application. Allow `inspect` and at
 least one of `click`, `drag` and `type`. Add `--allow capture` to permit
-a screenshot after input. This mode takes no WM commands or renewals.
+a screenshot after input. Use `--grants N` to allow one to five
+cycles on the same application. The default is one. WM commands use
+the separate conversation below.
 
 1. Send `{"op":"inspect"}` within seven seconds. Each request is one
    UTF-8 JSON line of up to 4096 bytes including the newline.
@@ -181,9 +183,21 @@ a screenshot after input. This mode takes no WM commands or renewals.
    The reply has `stopped=false` because the desktop is still running.
    The inspection stream has already closed.
 3. Within seven seconds send one `input` request, `{"op":"stop"}` or
-   EOF. Stop and EOF finish without input. An input request ends the
-   conversation by itself. The launcher reads no more requests.
-   Only `"capture":true` requests the additional screenshot.
+   EOF. Stop and EOF finish without input. Only `"capture":true`
+   requests the additional screenshot.
+4. When the input reply has `stopped=false`, the desktop remains
+   available. Within seven seconds request another inspection or
+   stop. Never send consecutive input requests. The last allowed
+   input closes the conversation automatically. The nested screenshot
+   reports the end of its own grant.
+
+Each role has a different supervised client. Within a run its key
+stays fixed. Before the next approval the previous client verifies
+that its old stream has closed. Every use requires fresh proof and
+a new decision. The host checks every delivered transition against
+the approved sequence and its grant. An intermediate reply can precede
+a later failure. Require exit zero and a final `stopped=true` before
+reporting successful cleanup.
 
 This example clicks the center of an application whose test control
 spans that point. The screenshot stays in memory.
@@ -222,8 +236,8 @@ keeps the original admission and surface bound while the caller
 chooses. An observed loss of focus, replacement or additional
 presented window ends control. A repaint can change the contents of
 the same surface without changing its identity. Check the result and
-never replay an unconfirmed action. The desktop has an eleven-second
-runtime limit.
+never replay an unconfirmed action. The runtime limit is ten seconds
+per allowed cycle plus one second for the desktop.
 
 ### Reusing the disposable desktop
 

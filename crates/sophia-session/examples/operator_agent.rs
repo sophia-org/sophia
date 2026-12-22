@@ -115,7 +115,7 @@ fn authenticate(
     let drive = window.is_some();
     let frames = desktop.is_some();
     // Seat-wide attempts follow the protected launch order.
-    let (principal, credential) = match role {
+    let (principal, mut credential) = match role {
         "preview" => (43, 1),
         "chosen" => (42, 3),
         "after" => (44, 5),
@@ -144,20 +144,54 @@ fn authenticate(
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
     let interactive = matches!(bridge, "control" | "browse");
-    let attempts = if interactive {
-        let grants = std::env::var("BRIDGE_GRANTS")
+    let application = matches!(role, "preview" | "chosen" | "after");
+    let grants = if interactive || application {
+        let limit = std::env::var("BRIDGE_GRANTS")
             .unwrap()
             .parse::<u64>()
             .unwrap();
-        assert!((1..=5).contains(&grants));
-        1..=1 + grants
-    } else if resumed {
+        assert!((1..=5).contains(&limit));
+        limit
+    } else {
+        1
+    };
+    let mut attempts = if resumed {
         let attempt = if role == "reader" { 5 } else { 3 };
         attempt..=attempt
     } else {
-        credential..=credential + 1
+        credential..=credential + grants
     };
-    for attempt in attempts {
+    // A capture can be skipped. Its enrollment attempt depends on the caller's choices.
+    let mut last = 0;
+    let mut admitted = 0;
+    if application {
+        credential = 0;
+        wire.set_read_timeout(Some(Duration::from_secs(60)))?;
+    }
+    loop {
+        let attempt = if application {
+            let mut stage = [0];
+            wire.read_exact(&mut stage)?;
+            if stage == [0] {
+                return Ok(());
+            }
+            let attempt = u64::from_le_bytes(read(wire));
+            if attempt <= last
+                || admitted >= grants
+                || stage != [if credential == 0 { 1 } else { 2 }]
+            {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            last = attempt;
+            if credential == 0 {
+                credential = attempt;
+            }
+            attempt
+        } else if let Some(attempt) = attempts.next() {
+            attempt
+        } else {
+            break;
+        };
         let purpose = if attempt == credential {
             Purpose::Enroll
         } else {
@@ -235,6 +269,12 @@ fn authenticate(
         wire.write_all(&proof)?;
         if purpose == Purpose::Admit && !bridge.is_empty() {
             let grant = &statement.policy.commands;
+            if application {
+                bridge::run(bridge, wire, grant, inspection)?;
+                admitted += 1;
+                wire.write_all(&[3])?;
+                continue;
+            }
             if !interactive {
                 return bridge::run(bridge, wire, grant, inspection);
             }

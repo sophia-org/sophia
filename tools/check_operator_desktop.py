@@ -109,7 +109,7 @@ def request_channel(console):
 
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
            frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None,
-           role=None, prior_grant=None, prior_keys=()):
+           role=None, prior_grant=None, prior_keys=(), application=None):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -135,18 +135,11 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                "audience": 42})
     agent, credential, key = 42, 1, TRIAL_KEY
     resumed_attempt = 5 if role == "reader" else 3
-    if role == "preview":
-        agent = 43
-        source = {"principal": 43, "namespace": 5, "audience": 43}
-    if role == "chosen":
-        if not (window and bridge and prior_grant and len(prior_keys) == 1):
-            raise ValueError("missing inspection grant")
-        credential = 3
     if role == "capture":
-        if not (capture and bridge and prior_grant and len(prior_keys) in (1, 2)):
+        if not (capture and bridge and prior_grant and len(prior_keys) == 1):
             raise ValueError("missing input grant")
-        agent, credential, namespace = (44, 5, 6) if len(prior_keys) == 2 else (43, 3, 5)
-        source = {"principal": agent, "namespace": namespace, "audience": agent}
+        agent, credential = 43, 3
+        source = {"principal": agent, "namespace": 5, "audience": agent}
     if role == "writer":
         agent, credential, key = 43, 3, WRITER_KEY
         source = {"principal": 43, "namespace": 4, "audience": 43}
@@ -155,7 +148,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
     # The next agent's review can immediately follow the first stop.
     interactive = bridge and bridge.interactive
-    more = role in ("reader", "writer", "preview") or interactive or (bridge and bridge.followup)
+    more = role in ("reader", "writer") or application or interactive or (bridge and bridge.followup)
     with console.makefile("rb", buffering=0 if more else -1) as replies:
         if interactive and previous:
             key = bridge.key
@@ -167,8 +160,13 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         policy = None
         earlier = previous or prior_grant
         receipts = earlier[1].copy() if earlier else set()
+        enrolled = previous is not None
+        if application:
+            agent, namespace, credential, enrolled, resumed_attempt = application.admission(bridge, key)
+            source = {"principal": agent, "namespace": namespace, "audience": agent}
+            receipts = application.receipts.copy()
         stages = (("enroll", b"E"), ("admit", b"A"), ("active", b"V"))
-        for stage, decision in stages if previous is None else stages[1:]:
+        for stage, decision in stages[1:] if enrolled else stages:
             frame = json.loads(replies.readline(4096))
             if not isinstance(frame, dict):
                 raise ValueError("invalid review")
@@ -183,6 +181,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             receipts.add(bytes(receipt))
             if policy is None:
                 policy = {k: frame[k] for k in ("session", "inspection", "catalog", "expires")}
+                if application:
+                    application.check_policy(bridge.mode, policy)
                 if previous is not None:
                     pinned = previous[0] if interactive else dict(previous[0], session=frame["session"])
                     if policy != pinned:
@@ -194,7 +194,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                             principal={"agent": agent}, source=source,
                             desktop="Disposable", profile="Operator" if operator else "Isolated",
                             consent="AskEveryTime",
-                            attempt=resumed_attempt if previous else credential + int(stage != "enroll"),
+                            attempt=resumed_attempt if enrolled else credential + int(stage != "enroll"),
                             lease=0 if stage == "enroll" else 10000)
             if capture:
                 expected["capture"] = "once"
@@ -582,27 +582,19 @@ exec /build/trial launch
             child.close()
             owner.settimeout(12)
             try:
-                role = "reader" if args.two_agents else "preview" if preview else None
+                role = "reader" if args.two_agents else None
                 actions = args.action[:1] if args.two_agents else args.action
-                first = remote_review(owner, expires, args.disconnect) if remote else review(owner, actions, relay=bool(args.ssh_relay),
-                               role=role,
-                               disconnect=args.disconnect, window=window and not preview, native=native, frames=frames, bridge=bridge,
-                               desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
-                keys_used = ()
                 if preview:
-                    with request_channel(owner) as channel:
-                        choice = bridge.choose(channel)
-                    if choice:
-                        keys_used = (bridge.key,)
-                        bridge = choice
-                        # Input and capture must carry no inspection generation.
-                        pinned = dict(first[0], inspection=None), first[1]
-                        first = review(owner, [], window=True, role="chosen", bridge=choice,
-                                       prior_grant=pinned, prior_keys=keys_used)
-                        stops += 1
+                    bridge.run(owner)
+                    stops = bridge.reviews
+                else:
+                    first = remote_review(owner, expires, args.disconnect) if remote else review(
+                        owner, actions, relay=bool(args.ssh_relay), role=role, disconnect=args.disconnect,
+                        window=window, native=native, frames=frames, bridge=bridge, desktop=desktop,
+                        launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
                 if bridge and bridge.followup:
                     review(owner, [], capture=True, role="capture", bridge=bridge.followup,
-                           prior_grant=first, prior_keys=(*keys_used, bridge.key))
+                           prior_grant=first, prior_keys=(bridge.key,))
                     stops += 1
                 if bridge and bridge.interactive:
                     while bridge.renewing:
@@ -633,7 +625,7 @@ exec /build/trial launch
                 or log.splitlines().count("operator_trial stop=pass") != stops
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
-                or ((capture or bridge.followup) and not frames_drained(log, 1, False, single=bridge.application))):
+                or ((capture or bridge.followup or (preview and bridge.captures)) and not frames_drained(log, 1, False, single=bridge.application))):
             raise ValueError("incomplete agent session")
         return bridge.verified(log, focus)
     if args.ssh_relay:

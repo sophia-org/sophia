@@ -51,6 +51,36 @@ class AgentRequest(unittest.TestCase):
                 self.assertEqual(json.loads(app.output.getvalue()), dict(
                     op="inspect", stopped=False, desktop="disposable", key="test", snapshot={"sequence": "1"}))
 
+    def test_application_reapproval_pins_roles_policy_and_delivery_order(self):
+        allowed = {"inspect", "click", "capture"}
+        for cap in (0, 6):
+            with self.assertRaises(ValueError):
+                Application(allowed, cap)
+        app = Application(allowed, 2)
+        click = Request(dict(op="input", events=[dict(click=[3, 4])]), allowed, set())
+        capture = Request(dict(op="capture"), allowed, set())
+        self.assertEqual(app.admission(app, "i")[2:], (1, False, 2))
+        self.assertEqual(app.admission(click, "d")[2:], (3, False, 4))
+        self.assertEqual(app.admission(app, "i")[2:], (1, True, 5))
+        self.assertEqual(app.admission(click, "d")[2:], (3, True, 6))
+        for request, key in [(app, "other"), (capture, "d")]:
+            with self.assertRaises(ValueError):
+                app.admission(request, key)
+        self.assertEqual(app.admission(capture, "c")[2:], (7, False, 8))
+        policy = dict(session=5, catalog=6, expires=7, inspection=8)
+        app.policies["inspect"] = policy
+        for field in policy:
+            with self.assertRaises(ValueError):
+                app.check_policy("inspect", dict(policy, **{field: 9}))
+        app.key = "i"
+        app.steps = [2, 3]
+        first = "operator_trial window_input=pass applied=2 origin=synthetic grant=1 target=0000000000000001\n"
+        second = first.replace("grant=1", "grant=2").replace("applied=2", "applied=3")
+        self.assertTrue(app.verified(first + second, [])["stopped"])
+        for log in (first, second + first, first + first, first + second + second):
+            with self.assertRaises(ValueError):
+                app.verified(log, [])
+
     def test_fragmented_inspection_does_not_consume_the_choice_channel(self):
         class Fragmented(io.BytesIO):
             def read(self, count):

@@ -44,6 +44,7 @@ pub(super) struct Windows {
     stop_after: Option<usize>,
     edit: bool,
     approved: Option<Vec<u8>>,
+    journal_start: usize,
     pub(super) revoked: bool,
     pub(super) native: Option<native::Application>,
 }
@@ -95,6 +96,7 @@ impl Windows {
                 && native_launch.is_none()
                 && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
             approved,
+            journal_start: 0,
             driver,
             service,
             ingress: None,
@@ -286,7 +288,14 @@ impl Windows {
                         self.revoked = true;
                     }
                     if let Some(approved) = &self.approved {
-                        let offset = self.service.journal().1.count() * 16;
+                        let offset = self
+                            .service
+                            .journal()
+                            .1
+                            .count()
+                            .checked_sub(self.journal_start)
+                            .ok_or("window journal lost")?
+                            * 16;
                         let record = approved.get(offset..offset + 16).ok_or("extra input")?;
                         require(
                             self.service.pending_matches(
@@ -406,7 +415,8 @@ impl Windows {
 
     pub(super) fn finish(&mut self, change: Option<DisplayChange>) -> TrialResult {
         let window = self.scope().ok_or("missing window")?.window;
-        let (lost, mut entries) = self.service.journal();
+        let (lost, entries) = self.service.journal();
+        let mut entries = entries.skip(self.journal_start);
         require(
             lost == 0 && !self.service.pending(),
             "incomplete window delivery",
@@ -484,6 +494,14 @@ impl Windows {
             self.grant.ok_or("missing grant")?.generation,
             window.name()
         );
+        drop(entries);
+        if self.single {
+            self.journal_start = self.service.journal().1.count();
+            self.approved.take();
+            self.service
+                .close_grant(self.grant.take().ok_or("missing grant")?)?;
+            self.service.turn()?;
+        }
         Ok(())
     }
 }
