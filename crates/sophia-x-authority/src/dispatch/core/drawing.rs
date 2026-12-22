@@ -44,6 +44,14 @@ fn dispatch_core_drawing_request(
             for rectangle in rectangles {
                 damage.push(rectangle);
             }
+            // Resource checks still apply when every rectangle has zero area.
+            if damage.rects.is_empty() {
+                return Handled(XDispatchResult {
+                    response: Some(XAuthorityResponsePacket::accepted(transaction)),
+                    outputs: Vec::new(),
+                    metadata_candidates: Vec::new(),
+                });
+            }
             let response = runtime.draw_through_inferiors(transaction, context.namespace, drawable, values.subwindow_mode, |runtime| runtime.apply_core_draw_with_gc(
                 transaction,
                 context.namespace,

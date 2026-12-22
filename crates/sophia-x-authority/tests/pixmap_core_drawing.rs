@@ -117,6 +117,36 @@ fn fill(gc: XResourceId, rect: Rect) -> XWireRequest {
 }
 
 #[test]
+fn empty_fills_validate_the_resources_but_change_no_pixels() {
+    let mut client = Client::new();
+    client.accept(70, fill(GC, whole()));
+    let before = client.pixels();
+    for (width, height) in [(0, 1), (1, 0), (0, 0)] {
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        client.accept(70, fill(GC, rect));
+        let missing = XResourceId::new(0x100099, 1);
+        let result = client.send(70, fill(missing, rect));
+        assert!(
+            matches!(result.outputs.as_slice(), [XClientOutput::Error(error)]
+            if error.code == XErrorCode::BadGraphicsContext)
+        );
+        let bad_drawable = XWireRequest::Core(XCoreRequest::PolyFillRectangle {
+            drawable: missing,
+            gc: GC,
+            rectangles: vec![rect],
+        });
+        assert!(matches!(client.send(70, bad_drawable).outputs.as_slice(),
+            [XClientOutput::Error(error)] if error.code == XErrorCode::BadDrawable));
+    }
+    assert_eq!(client.pixels(), before);
+}
+
+#[test]
 fn a_pixmap_fill_changes_only_the_requested_pixels() {
     let mut client = Client::new();
     assert_eq!(client.pixels(), vec![0; 9]);

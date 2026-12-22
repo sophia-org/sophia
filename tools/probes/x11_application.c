@@ -27,8 +27,13 @@ int main(void) {
     for (;;) {
         XEvent e;
         XNextEvent(d, &e);
-        if (e.type == Expose)
+        if (e.type == Expose) {
             XFillRectangle(d, top, DefaultGC(d, s), 120, 5, 90, 60);
+            /* Send an empty fill separately on the existing backing. */
+            XSync(d, False);
+            XFillRectangle(d, top, DefaultGC(d, s), 120, 5, 0, 60);
+            XSync(d, False);
+        }
         if (e.type == ButtonPress && CASE == REARRANGE) {
             XMapWindow(d, sibling);
             XSelectInput(d, sibling, buttons);
