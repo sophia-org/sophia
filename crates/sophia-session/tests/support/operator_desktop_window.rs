@@ -40,6 +40,7 @@ pub(super) struct Windows {
     right: &'static str,
     frame: Option<LivePresentedInputProjection>,
     first: Option<Target>,
+    pub(super) single: bool,
     stop_after: Option<usize>,
     edit: bool,
     approved: Option<Vec<u8>>,
@@ -89,6 +90,9 @@ impl Windows {
             None
         };
         Ok(Self {
+            single: approved.is_some()
+                && native_launch.is_none()
+                && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
             approved,
             driver,
             service,
@@ -173,7 +177,7 @@ impl Windows {
         };
         if let Some((_, target)) = self.bound {
             require(
-                focus == Some(target),
+                focus == Some(target) && (!self.single || scene.committed.len() == 1),
                 "window no longer focused or presented",
             )?;
             if let Some(grant) = self.pending_clipboard.take() {
@@ -289,14 +293,19 @@ impl Windows {
                     app.frontend.drain(&mut self.service, false)?;
                 }
             }
-        } else if scene.committed.len() == 1 && focus.is_some() {
+        } else if !self.single && scene.committed.len() == 1 && focus.is_some() {
             self.first = focus;
-        } else if let (Some(target), Some(first)) = (focus, self.first)
+        } else if let Some(target) = focus
             && native_ready
             && (self.right.is_empty() || scene.semantic_target(seat) == Some(target))
-            && target.application == first.application
-            && target.surface != first.surface
-            && scene.committed.len() == 2
+            && (if self.single {
+                scene.committed.len() == 1 && scene.committed[0].surface == target.surface
+            } else {
+                scene.committed.len() == 2
+                    && self.first.is_some_and(|first| {
+                        target.application == first.application && target.surface != first.surface
+                    })
+            })
             && scene
                 .committed
                 .iter()

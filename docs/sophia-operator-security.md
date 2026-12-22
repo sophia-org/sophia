@@ -26,12 +26,13 @@ and [input with or without frames](#acting-on-a-disposable-desktop).
 
 ## Disposable agent bridge
 
-The [launcher](../tools/disposable_agent.py) accepts one local request on
-standard input. It creates a **new isolated desktop per request**. No
+The [launcher](../tools/disposable_agent.py) creates a **new isolated
+desktop per invocation**. It accepts one JSON request by default or a
+bounded conversation with `--session`. No
 listener, existing login, host clipboard, physical device, credentials
 or vendor account is required. Only the test applications and the
-external WM installed for the trial participate. Keep interactive and
-personal grants disabled. A caller cannot use a window from one run in
+external WM installed for the trial participate. Keep personal grants
+disabled. A caller cannot use a window from one run in
 another.
 
 Use the [installation below](#disposable-desktop-check). The host
@@ -50,7 +51,7 @@ printf '%s\n' '{"op":"inspect"}' |
   "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --allow inspect
 ```
 
-Send exactly one UTF-8 JSON object, at most 32 KiB, then close input.
+By default send one UTF-8 JSON object, at most 32 KiB, then close input.
 Every request includes `op`. Unknown or duplicate fields fail. Repeat
 `--allow` for individual permissions. The default allows nothing.
 
@@ -65,7 +66,9 @@ Every request includes `op`. Unknown or duplicate fields fail. Repeat
 | `paste` | `--allow paste` and a nonempty UTF-8 `text` of at most 4096 bytes | Delivery confirmed by the native application. |
 
 The [native editor](../crates/sophia-session/examples/operator_native.rs)
-accepts 1–8 gestures totaling at most 16 transitions. Each gesture has
+and the [X11 editor](../tools/probes/operator_window.c) selected with
+`--x11` accept 1–8 gestures totaling at most 16 transitions. Eight
+characters use all 16. Each gesture has
 one field. For example,
 `{"op":"input","events":[{"type":"abc"},{"click":[5,10]},{"drag":[[12,34],[21,9]]}]}`.
 Typing uses unmodified lowercase US letters, digits and spaces. Points
@@ -75,6 +78,50 @@ Each press includes a release. Session checks each pending record
 against the approved sequence, grant and window before committing it.
 The application independently checks its text, click and drag counts
 and marker displacement against the expected state.
+Use synthetic content only. A digest of the expected state can appear in
+the command line of a trial process and disclose short, guessable text.
+
+For an input request the host can substitute a trusted executable with
+`--application PATH`. Only the launcher selects the executable. It runs
+inside the disposable sandbox without arguments. With `--x11` it must
+present one ordinary, focused window, accept the requested events and
+keep the window mapped through the grant. A focus change or second
+window during control stops delivery. A native executable must implement
+the trial's two-window `surface-v1` protocol. Only its second presented
+window gets input. Session still checks each record and the complete
+delivery journal. The response reports `editor_verified=false` because
+only the supplied editors prove their final state to the launcher.
+Clipboard transfers and capture keep their own applications and grants.
+
+### Reusing the disposable desktop
+
+Use `--session` for discovery and inspection on the same desktop. Both
+permissions and at least one command name are required. Add
+`--allow invoke` to permit actions from that catalog. Without it the
+Session command budget is zero. For example, using the two opposite
+focus actions from the [desktop check](#disposable-desktop-check), run
+
+```sh
+printf '%s\n' '{"op":"commands"}' '{"op":"inspect"}' \
+  "{\"op\":\"invoke\",\"command\":\"$previous\"}" '{"op":"inspect"}' '{"op":"stop"}' |
+  "$dir/disposable_agent.py" --wm "$wm" --layout "$layout" --session \
+    --allow commands --allow inspect --allow invoke --command "$previous" --command "$next"
+```
+
+Send one UTF-8 JSON object per line, up to 4096 bytes including the
+newline. A caller can read a reply before choosing its next request.
+Finish one to eight requests within seven seconds of activation and
+send `{"op":"stop"}` or EOF. The workload runs for nine seconds and
+Session for eleven, so allow additional time for shutdown.
+
+Every intermediate reply has the same fresh key and `stopped=false`.
+The client uses a new snapshot file for every inspection. Compare the
+record's sequence and output focus. A focus change can leave the scene
+generation unchanged. After a commit the client watches for a focus
+switch for up to 500 ms. A false `focus_changed` means it did not see
+one in that interval. The final `stop` reply includes the independent
+X11 focus history and request count. Require `stopped=true` and exit
+status zero. An error after a commit cannot undo the action.
 
 ### Launch, proof and return channel
 
@@ -88,8 +135,13 @@ admission. The key identifies this launch only. A vendor name or the
 process writing JSON never serves as the principal.
 
 The [confined agent](../crates/sophia-session/examples/operator_agent/bridge.rs)
-gets only the selected stream and has no connection to the host shell.
-The private trial worker buffers one bounded reply. It stops the grant
+gets only the selected streams. In session mode the worker passes the
+launcher and approved agent opposite ends of a private Unix stream.
+It carries only operation codes, catalog indices and bounded results.
+The approval channel stays quiet and monitored. The client verifies
+closure of both 9P streams at stop. Each caller uses a separate launch.
+
+In single-request mode the worker buffers one bounded reply. It stops the grant
 before transferring that reply to the console, outside the Session
 owner loop. The launcher requires clean shutdown, the checkpoint and
 the relevant application evidence before writing one JSON result.
@@ -111,6 +163,7 @@ cargo-slot sophia python3 tools/check_operator_desktop.py \
 ```
 
 Building needs the offline Rust dependencies, a C compiler and Xlib.
+The X11 editor also uses OpenSSL libcrypto to check its final state.
 To run outside the checkout, install the following programs together
 in a private directory. Use a single Cargo slot for the builds and
 installation. From the checkout, run `cargo-slot sophia bash` and then
@@ -130,7 +183,7 @@ install -m755 "$d"/{sophia,sophia-factotum,sophia-factotum-pam,sophia-operator-t
 install -m755 "$d"/examples/sophia-{desktop,semantic}-peer "$dir/"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_frame.c -lX11 -o "$dir/sophia-operator-frame"
 cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_focus.c -lX11 -o "$dir/sophia-operator-focus"
-cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -o "$dir/sophia-operator-window"
+cc -std=c11 -Wall -Wextra -Werror tools/probes/operator_window.c -lX11 -lcrypto -o "$dir/sophia-operator-window"
 sdk=vendor/c-desktop-sdk/source
 objects=$(mktemp -d)
 make -C "$sdk" BUILD="$objects" "$objects/libsophia-9p.a"

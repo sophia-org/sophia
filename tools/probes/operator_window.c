@@ -2,7 +2,10 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <openssl/sha.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -54,9 +57,9 @@ static int typed(XKeyEvent *k, int index, char *text, int size) {
            text[0] == "asd"[index] && sym == letter[index];
 }
 
-/* The edit fixture's whole application state. Nothing here is logged. */
+/* The editor's whole application state. Nothing here is logged. */
 static struct {
-    char text[4];
+    char text[8];
     int length, keys, button, toggled, clicks, drags;
     int press_x, press_y, last_x, last_y, moved_x, moved_y;
 } editor;
@@ -104,6 +107,53 @@ static int edited(void) {
            editor.moved_y == -34 && editor.keys == 0 && editor.button == 0;
 }
 
+/* One complete request, in any order the launcher permits. The event must be
+ * a well-formed step of a key press, click or drag. Text is what X mapped. */
+static int request_step(const XEvent *e, const char *text) {
+    static unsigned keycode;
+    static int root_dx, root_dy;
+    switch (e->type) {
+    case KeyPress:
+        keycode = e->xkey.keycode;
+        return !editor.keys && !editor.button && !e->xkey.state && strlen(text) == 1;
+    case KeyRelease:
+        return editor.keys == 1 && e->xkey.keycode == keycode;
+    case ButtonPress:
+        root_dx = e->xbutton.x_root - e->xbutton.x;
+        root_dy = e->xbutton.y_root - e->xbutton.y;
+        return !editor.keys && !editor.button && e->xbutton.button == Button1 &&
+               !e->xbutton.state;
+    case MotionNotify:
+        return editor.button && (e->xmotion.state & Button1Mask) &&
+               e->xmotion.x_root - e->xmotion.x == root_dx &&
+               e->xmotion.y_root - e->xmotion.y == root_dy;
+    case ButtonRelease:
+        return editor.button && e->xbutton.button == Button1 &&
+               (e->xbutton.state & Button1Mask) &&
+               e->xbutton.x_root - e->xbutton.x == root_dx &&
+               e->xbutton.y_root - e->xbutton.y == root_dy;
+    }
+    return 0;
+}
+
+/* The launcher predicts the final state and supplies only its digest. */
+static int requested_state(const char *expected) {
+    uint8_t state[sizeof editor.text + 16];
+    size_t size = (size_t)editor.length;
+    const uint32_t numbers[] = {(uint32_t)editor.clicks, (uint32_t)editor.drags,
+                                (uint32_t)editor.moved_x, (uint32_t)editor.moved_y};
+    uint8_t digest[SHA256_DIGEST_LENGTH];
+    char actual[2 * sizeof digest + 1];
+    memcpy(state, editor.text, size);
+    for (size_t i = 0; i < 16; i++)
+        state[size++] = (uint8_t)(numbers[i / 4] >> i % 4 * 8);
+    if (!SHA256(state, size, digest))
+        return 0;
+    for (size_t i = 0; i < sizeof digest; i++)
+        snprintf(actual + i * 2, 3, "%02x", digest[i]);
+    return !editor.keys && !editor.button && !strcmp(actual, expected);
+}
+
 int main(int argc, char **argv) {
     /* The runner names the expected stop. Each mode has its own pass line. */
     const char *name = argc > 0 ? strrchr(argv[0], '/') : NULL;
@@ -117,6 +167,20 @@ int main(int argc, char **argv) {
     /* A stop before key up leaves only the cleanup release. A stop before the
      * drag skips the motion and releases at the press, never at -1,0. */
     int last = editing ? 11 : stop_key ? 2 : 5;
+    /* A bridge request supplies its event count and final-state digest. */
+    int requested = argc == 3 && !strcmp(name, "windows");
+    if (requested) {
+        char *end;
+        long count = strtol(argv[1], &end, 10);
+        if (*end || count < 1 || count > 16 || strlen(argv[2]) != 64) {
+            fail("request");
+            return 1;
+        }
+        last = (int)count;
+    } else if (argc != 1) {
+        fail("arguments");
+        return 1;
+    }
     int up_x = stop_drag ? 12 : -1, up_y = stop_drag ? 34 : 0;
     Display *d = XOpenDisplay(NULL);
     if (!d) {
@@ -163,7 +227,8 @@ int main(int argc, char **argv) {
             continue;
         }
         /* The edit fixture repeats the same checks in its own order. */
-        int ok = 0, phase = editing ? edit_phase[step] : step, key = editing ? step / 2 : 0;
+        int ok = 0, phase = requested ? (step < last ? 6 : 5) : editing ? edit_phase[step] : step;
+        int key = editing ? step / 2 : 0;
         char text[8] = "";
         if (editing && step == 7) /* The click ends where it began. */
             up_x = 12, up_y = 34;
@@ -197,10 +262,16 @@ int main(int argc, char **argv) {
                  e.xbutton.x_root - e.xbutton.x == root_dx &&
                  e.xbutton.y_root - e.xbutton.y == root_dy;
             break;
+        case 6:
+            if (e.type == KeyPress)
+                XLookupString(&e.xkey, text, sizeof text - 1, NULL, NULL);
+            ok = request_step(&e, text);
+            break;
         }
         if (!ok) {
             static const char *const reason[] = {"key_press",    "key_release", "button_press",
-                                                 "drag_motion",  "button_release", "extra_event"};
+                                                 "drag_motion",  "button_release", "extra_event",
+                                                 "request_step"};
             fail(reason[phase]);
             continue;
         }
@@ -212,7 +283,7 @@ int main(int argc, char **argv) {
             }
             fprintf(stderr, "\noperator_xtest status=absent\n");
         }
-        if (editing)
+        if (editing || requested)
             edit(&e, text);
         if (stop_drag && step == 2)
             step++; /* Skip motion. The only permitted next event is release. */
@@ -232,6 +303,10 @@ int main(int argc, char **argv) {
                 fail(XPending(d) ? "unexpected_queue" : "final_state");
                 continue;
             }
+            if (requested && !requested_state(argv[2])) {
+                fail("editor_state");
+                continue;
+            }
             if (!XPending(d)) {
                 fprintf(stderr, "\noperator_window_driver status=pass%s\n",
                         stop_key ? " revoked=key" : stop_drag ? " revoked=drag" : "");
@@ -240,8 +315,8 @@ int main(int argc, char **argv) {
             }
             fail("unexpected_queue");
         } else if (step >= last) {
-            /* Step 5, or 11 when editing, has no case and reports extra_event. */
-            step = editing ? 11 : 5;
+            /* These steps have no case and report extra_event. */
+            step = requested ? last : editing ? 11 : 5;
         }
     }
 }

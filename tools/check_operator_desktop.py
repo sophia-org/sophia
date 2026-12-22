@@ -130,7 +130,8 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     no_view = scoped or (bridge and bridge.mode in ("commands", "invoke"))
     numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
     # The next agent's review can immediately follow the first stop.
-    with console.makefile("rb", buffering=0 if role else -1) as replies:
+    interactive = bridge and bridge.interactive
+    with console.makefile("rb", buffering=0 if role or interactive else -1) as replies:
         if bridge:
             key = bridge.launched(replies)
         policy = None
@@ -226,9 +227,17 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
         if replies.readline(16) != b"active\n":
             raise ValueError("no grant confirmation")
         print(f"CONTROL ACTIVE | test agent {agent} | Ctrl+C ends this disposable run", flush=True)
+        if interactive:
+            tag, fds, flags, _ = socket.recv_fds(console, 1, 1, socket.MSG_CMSG_CLOEXEC)
+            if len(fds) != 1:
+                raise ValueError("missing request channel")
+            with socket.socket(fileno=fds[0]) as requests, requests.makefile("rb") as results:
+                if tag != b"Q" or flags & socket.MSG_CTRUNC or requests.family != socket.AF_UNIX:
+                    raise ValueError("invalid request channel")
+                bridge.interact(requests, results)
         if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
-        if bridge:
+        if bridge and not bridge.interactive:
             bridge.receive(replies)
         print("CONTROL STOPPED", flush=True)
         return policy, receipts
@@ -398,7 +407,8 @@ def run(probe, args, bridge=None):
     host = build / "sophia-operator-trial"
     if not args.workload and not args.installed and not native:
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        f"tools/probes/operator_{witness}.c", "-lX11", "-o", workload], check=True)
+                        f"tools/probes/operator_{witness}.c", "-lX11",
+                        *(["-lcrypto"] if witness == "window" else []), "-o", workload], check=True)
     if launch and not args.installed:
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "tools/probes/operator_launch.c", "-lX11", "-o", proof], check=True)
@@ -440,8 +450,9 @@ session { application-catalog "probe" launch-policy="trusted-host" { application
 """)
     if not window and not confined:
         # Let the WM settle the removals before Session's bounded shutdown.
-        (probe / "focus").write_text("""#!/bin/sh
-timeout -k 1s 4s /windows 2>/tmp/witness
+        seconds = 9 if bridge and bridge.interactive else 4
+        (probe / "focus").write_text(f"""#!/bin/sh
+timeout -k 1s {seconds}s /windows 2>/tmp/witness
 case $? in 0|124) touch /tmp/workload-done ;; esac
 """)
         (probe / "focus").chmod(0o700)
@@ -555,7 +566,7 @@ exec /build/trial launch
     if not args.two_agents:
         required.append("operator_trial stop=pass")
     if bridge:
-        if (process.returncode or not clean_rounds(log, 1)
+        if (process.returncode or not clean_rounds(log, 1, x11_window=window and not native and not bridge.application)
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
                 or (capture and not frames_drained(log, 1, False))):

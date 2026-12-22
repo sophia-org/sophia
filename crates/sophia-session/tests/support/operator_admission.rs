@@ -248,7 +248,7 @@ fn fixture() -> (Fixture, AuthenticatedSeat, SessionLockState, ControlCatalog) {
 #[test]
 fn disposable_command_budget_stops_the_first_unapproved_request() {
     use sophia_protocol::ControlOutcome;
-    for budget in [0, 1] {
+    for budget in [0, 1, 8] {
         let f = Fixture::new();
         let mut seat = AuthenticatedSeat::new(Desktop::Disposable, &f.coordinator).unwrap();
         seat.command_budget = Some(budget);
@@ -261,7 +261,7 @@ fn disposable_command_budget_stops_the_first_unapproved_request() {
         assert_eq!(client.commands().unwrap(), catalog);
         let command = catalog.commands[0].clone();
         let child = std::thread::spawn(move || {
-            if budget == 1 {
+            for _ in 0..budget {
                 assert_eq!(
                     client.invoke(command.clone()).unwrap().1,
                     ControlOutcome::Committed

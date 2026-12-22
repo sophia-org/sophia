@@ -291,7 +291,11 @@ impl OperatorHost for Trial {
             .ok_or("missing operator handoff")?
             .open(Desktop::Disposable, launches)?;
         if !self.bridge.is_empty() {
-            seat.command_budget = Some(u8::from(self.bridge == "invoke"));
+            seat.command_budget = Some(match self.bridge.as_str() {
+                "invoke" => 1,
+                "control" => 8,
+                _ => 0,
+            });
         }
         Ok(seat)
     }
@@ -520,7 +524,12 @@ impl Trial {
             self.stop_reader();
             return Ok(());
         }
-        if !public.configured || public.reducer.scene().surfaces.len() < 2 {
+        let minimum = if self.windows.as_ref().is_some_and(|w| w.single) {
+            1
+        } else {
+            2
+        };
+        if !public.configured || public.reducer.scene().surfaces.len() < minimum {
             return Ok(());
         }
         if let Some(entry) = &mut self.locked {
@@ -835,8 +844,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
                 && stop_during.is_empty()
                 && !std::path::Path::new("/build/ssh-relay").exists()
                 && match bridge.as_str() {
-                    "commands" | "invoke" | "inspect" => !driving && !frames,
-                    "input" => native && window_access == Some(WindowAccess::Input),
+                    "commands" | "invoke" | "inspect" | "browse" | "control" => !driving && !frames,
+                    "input" => window_access == Some(WindowAccess::Input),
                     "copy" | "paste" => native && clipboard == bridge,
                     "capture" => !driving && desktop == Some(DesktopAccess::Capture),
                     _ => false,
@@ -889,6 +898,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             "incompatible frame trial",
         )?;
     }
+    let interactive = matches!(bridge.as_str(), "browse" | "control");
     let mut args = vec![
         "--no-input",
         "--session-mode=normal",
@@ -907,7 +917,11 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-action-app=terminal=terminal",
         "--session-app=browser=/usr/bin/true",
         "--session-action-app=browser=browser",
-        "--max-runtime-ms=6000",
+        if interactive {
+            "--max-runtime-ms=11000"
+        } else {
+            "--max-runtime-ms=6000"
+        },
         "--wm-interface=sophia_wm_v1",
         "--wm-transport=9p2000.L",
         "--wm-process=/build/wm",
@@ -922,6 +936,14 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
     .collect::<Vec<_>>();
     if !native {
         args.push("--session-start=terminal".into());
+        if bridge == "input" && std::env::var("BRIDGE_APPLICATION").as_deref() != Ok("1") {
+            for field in ["BRIDGE_COUNT", "BRIDGE_EXPECT"] {
+                args.push(format!(
+                    "--session-app-arg=terminal={}",
+                    std::env::var(field)?
+                ));
+            }
+        }
     }
     if launching {
         args.push("--session-app=launchproof=/launch-proof".into());
@@ -996,9 +1018,10 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .name("operator-trial".into())
         .spawn(move || {
             if pair {
-                operate(&rx, &tx, resumed, None, resumed).map_err(|e| e.to_string())?;
+                operate(&rx, &tx, resumed, None, resumed, false).map_err(|e| e.to_string())?;
             }
-            operate(&rx, &tx, resumed, result_channel, false).map_err(|e| e.to_string())
+            operate(&rx, &tx, resumed, result_channel, false, interactive)
+                .map_err(|e| e.to_string())
         })?;
     let mut stage = crate::diagnostics::SessionRunStage::Startup;
     let result = run_session(&args, &mut stage, Some(Box::new(trial)), |bubblewrap| {
@@ -1033,8 +1056,9 @@ fn operate(
     rx: &Receiver<Event>,
     replies: &SyncSender<Reply>,
     resumed: bool,
-    result_channel: Option<UnixStream>,
+    mut result_channel: Option<UnixStream>,
     retired: bool,
+    interactive: bool,
 ) -> TrialResult {
     let next = || rx.recv_timeout(Duration::from_secs(8));
     let Event::Launched(supervisor, mut wire, launch) = next()? else {
@@ -1059,6 +1083,17 @@ fn operate(
             answer(&mut wire, Some(launch), &ch, replies)?;
         }
         deliver(&wire, next()?)?;
+        if interactive {
+            // Traffic on the approval socket revokes the indicator. Give the approved
+            // agent a separate private stream, never the console itself.
+            let (caller, agent) = UnixStream::pair()?;
+            send_stream(
+                &result_channel.take().ok_or("missing console")?,
+                b'Q',
+                caller,
+            )?;
+            send_stream(&wire, b'Q', agent)?;
+        }
         let mut result = vec![];
         if result_channel.is_some() {
             let size = u32::from_le_bytes(read(&mut wire)?) as usize;

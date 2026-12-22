@@ -1,4 +1,4 @@
-//! One request in a fresh disposable launch. Only the authenticated
+//! Bounded requests in a fresh disposable launch. Only the authenticated
 //! rendezvous carries the result. Never send private bytes to diagnostics.
 use super::*;
 use sophia_9p_client::pipeline::{Pipeline, PipelineLimits, Reply};
@@ -120,6 +120,39 @@ fn capture(stream: UnixStream) -> Option<Vec<u8>> {
     Some(ppm)
 }
 
+fn command(
+    client: &mut AdminClient,
+    grant: &ControlCatalog,
+    index: Option<usize>,
+) -> Option<Vec<u8>> {
+    let catalog = client.commands().ok()?;
+    if &catalog != grant {
+        return None;
+    }
+    let Some(index) = index else {
+        let names: Vec<_> = catalog.commands.iter().map(|c| &c.name).collect();
+        return serde_json::to_vec(&names).ok();
+    };
+    let (_, outcome, _) = client.invoke(catalog.commands.get(index)?.clone()).ok()?;
+    (outcome == ControlOutcome::Committed).then(|| b"committed".to_vec())
+}
+
+fn snapshot(
+    view: &mut Client,
+    root: &sophia_9p_client::client::File,
+    generation: u64,
+) -> Option<(Vec<u8>, InspectionSnapshot)> {
+    let mut file = view.walk(root, &[b"snapshot"]).ok()?;
+    view.open(&mut file, false).ok()?;
+    let bytes = view
+        .read_to_end(&file, INSPECTION_MAX_SNAPSHOT_BYTES)
+        .ok()?;
+    view.clunk(file).ok()?;
+    let record = decode_inspection_snapshot(&bytes).ok()?;
+    (record.generation == generation && record.snapshot.state == InspectionState::Ready)
+        .then_some((bytes, record.snapshot))
+}
+
 fn execute(
     mode: &str,
     stream: UnixStream,
@@ -130,31 +163,15 @@ fn execute(
     match mode {
         "commands" | "invoke" => {
             let mut client = AdminClient::over(stream).ok()?;
-            let catalog = client.commands().ok()?;
-            if &catalog != grant {
+            if mode == "invoke" && grant.commands.len() != 1 {
                 return None;
             }
-            if mode == "commands" {
-                let names: Vec<_> = catalog.commands.iter().map(|c| &c.name).collect();
-                return serde_json::to_vec(&names).ok();
-            }
-            let [command] = catalog.commands.as_slice() else {
-                return None;
-            };
-            let (_, outcome, _) = client.invoke(command.clone()).ok()?;
-            (outcome == ControlOutcome::Committed).then(|| b"committed".to_vec())
+            command(&mut client, grant, (mode == "invoke").then_some(0))
         }
         "inspect" => {
             let mut view = Client::over(stream, ClientLimits::default()).ok()?;
             let root = view.attach(b"", b"").ok()?;
-            let mut file = view.walk(&root, &[b"snapshot"]).ok()?;
-            view.open(&mut file, false).ok()?;
-            let bytes = view
-                .read_to_end(&file, INSPECTION_MAX_SNAPSHOT_BYTES)
-                .ok()?;
-            let record = decode_inspection_snapshot(&bytes).ok()?;
-            (record.generation == generation && record.snapshot.state == InspectionState::Ready)
-                .then_some(bytes)
+            Some(snapshot(&mut view, &root, generation)?.0)
         }
         "input" => input(stream, intent),
         "capture" => capture(stream),
@@ -183,6 +200,60 @@ fn execute(
     }
 }
 
+fn respond(wire: &mut UnixStream, result: Option<Vec<u8>>) -> io::Result<()> {
+    let result = result.ok_or_else(invalid)?;
+    wire.write_all(&(result.len() as u32).to_le_bytes())?;
+    wire.write_all(&result)
+}
+
+fn session(
+    wire: &mut UnixStream,
+    grant: &ControlCatalog,
+    generation: u64,
+    invoke: bool,
+) -> io::Result<()> {
+    let commands = receive_stream(wire, b'C');
+    let inspection = receive_stream(wire, b'V');
+    let mut requests = bounded(receive_stream(wire, b'Q'));
+    let mut client = AdminClient::over(commands.try_clone()?).map_err(|_| invalid())?;
+    let mut view =
+        Client::over(inspection.try_clone()?, ClientLimits::default()).map_err(|_| invalid())?;
+    let root = view.attach(b"", b"").map_err(|_| invalid())?;
+    let mut observe = || snapshot(&mut view, &root, generation).ok_or_else(invalid);
+    for i in 0..=8 {
+        let result = match read::<1>(&mut requests)[0] {
+            0 => {
+                stop_barrier(wire);
+                require_closed(&commands);
+                require_closed(&inspection);
+                return Ok(());
+            }
+            _ if i == 8 => return Err(invalid()),
+            1 => command(&mut client, grant, None),
+            2 => Some(observe()?.0),
+            op @ 3..=10 if invoke => {
+                let before = observe()?.1;
+                let committed =
+                    command(&mut client, grant, Some(usize::from(op - 3))).ok_or_else(invalid)?;
+                // The command reply can precede publication of the new focus.
+                let end = Instant::now() + Duration::from_millis(500);
+                loop {
+                    if switched_focus(&before, &observe()?.1) {
+                        break Some(b"switched".to_vec());
+                    }
+                    if Instant::now() >= end {
+                        break Some(committed);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            _ => return Err(invalid()),
+        };
+        respond(&mut requests, result)?;
+    }
+    Err(invalid())
+}
+
 pub(super) fn run(
     mode: &str,
     wire: &mut UnixStream,
@@ -190,6 +261,7 @@ pub(super) fn run(
     generation: u64,
 ) -> io::Result<()> {
     let tag = match mode {
+        "browse" | "control" => return session(wire, grant, generation, mode == "control"),
         "commands" | "invoke" => b'C',
         "inspect" => b'V',
         "input" => b'I',
@@ -205,10 +277,10 @@ pub(super) fn run(
         return Err(invalid());
     }
     let stream = receive_stream(wire, tag);
-    let result =
-        execute(mode, stream.try_clone()?, &intent, grant, generation).ok_or_else(invalid)?;
-    wire.write_all(&(result.len() as u32).to_le_bytes())?;
-    wire.write_all(&result)?;
+    respond(
+        wire,
+        execute(mode, stream.try_clone()?, &intent, grant, generation),
+    )?;
     stop_barrier(wire);
     require_closed(&stream);
     Ok(())

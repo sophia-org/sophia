@@ -9,9 +9,10 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from disposable_agent import Request, unique
+from disposable_agent import Request, Session, unique
 from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING, LAUNCH_LINES, LAUNCH_NOTICE,
                                     NATIVE_WINDOW, TOGGLE_NOTICE, TRIAL_KEY, TRIAL_WINDOW, desktop_lines,
                                     desktop_passed, frames_drained, launch_passed, review, toggle_lines,
@@ -19,6 +20,62 @@ from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING
 
 
 class AgentRequest(unittest.TestCase):
+    def test_only_the_host_selects_a_substitute_application(self):
+        raw = dict(op="input", events=[dict(type="a")])
+        with self.assertRaises(ValueError):
+            Request(dict(raw, application="/other"), {"type"}, set())
+        request = Request(raw, {"type"}, set())
+        request.key = "test"
+        request.data = b"applied"
+        journal = "operator_trial window_input=pass applied=2 origin=synthetic grant=1 target=0000000000000001"
+        with self.assertRaises(ValueError):
+            request.verified(journal, list("AB"))
+        request.application = True
+        self.assertFalse(request.verified(journal, [])["editor_verified"])
+        for bad in ("", journal.replace("applied=2", "applied=1"), journal.replace("synthetic", "physical")):
+            with self.assertRaises(ValueError):
+                request.verified(bad, [])
+
+    def test_session_pins_scope_and_limits_requests(self):
+        allowed = {"commands", "inspect"}
+        for policy in ({"commands"}, {"inspect"}, allowed | {"paste"}, allowed | {"type"}):
+            with self.assertRaises(ValueError):
+                Session(policy, {"move"})
+        session = Session(allowed, {"move"})
+        self.assertEqual(session.mode, "browse")
+        session.key = "test"
+        session.output = io.StringIO()
+        catalog = b'["move"]'
+        replies = (len(catalog).to_bytes(4, "little") + catalog) * 8
+        command = b'{"op":"commands"}\n'
+        for data in (b'{"op":"invoke","command":"move"}', b'{"op":"stop"}',
+                     b'{"op":"inspect","op":"commands"}', b' ' * 4097, command * 9):
+            caller, peer = socket.socketpair()
+            with caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))):
+                with self.assertRaises(ValueError):
+                    session.interact(caller, io.BytesIO(replies))
+                caller.close()
+                self.assertEqual(peer.recv(16), bytes([1]) * (8 if data.startswith(command) else 0))
+
+    def test_session_returns_intermediate_results_and_stops_once(self):
+        session = Session({"commands", "inspect", "invoke"}, {"prev", "next"})
+        self.assertEqual(session.mode, "control")
+        session.key = "test"
+        session.output = io.StringIO()
+        data = b'{"op":"commands"}\n{"op":"invoke","command":"prev"}\n{"op":"inspect"}\n{"op":"stop"}\n'
+        replies = b"".join(len(r).to_bytes(4, "little") + r for r in (b'["next","prev"]', b"switched", b'{}'))
+        caller, peer = socket.socketpair()
+        with caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))):
+            session.interact(caller, io.BytesIO(replies))
+            peer.settimeout(1)
+            self.assertEqual(peer.recv(8), bytes([1, 4, 2, 0]))
+        answers = list(map(json.loads, session.output.getvalue().splitlines()))
+        self.assertTrue(all(not r["stopped"] and r["key"] == "test" for r in answers))
+        self.assertTrue(answers[1]["committed"] and answers[1]["focus_changed"])
+        self.assertEqual(session.verified("", list("ABA"))["requests"], 3)
+        with self.assertRaises(ValueError):
+            session.verified("operator_trial status=failed", list("ABA"))
+
     def test_request_cannot_expand_policy(self):
         for raw, policy in [
             (dict(op="invoke", command="move"), {"commands"}),

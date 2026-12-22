@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IS
-"""One bounded JSON request on stdin, one JSON result on stdout, one disposable desktop."""
+"""Bounded JSON on stdin and stdout for one disposable desktop."""
 import argparse
 import base64
 import contextlib
@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import runpy
+import signal
 import struct
 import sys
 import tempfile
@@ -78,6 +79,9 @@ def editor(events, allowed):
 
 
 class Request:
+    interactive = False
+    application = False
+
     def __init__(self, request, allowed, commands):
         require(type(request) is dict and type(request.get("op")) is str)
         self.mode = op = request["op"]
@@ -112,7 +116,8 @@ class Request:
         pos = cmd.index("/bin/bash")
         cmd[pos:pos] = ["--setenv", "SOPHIA_BRIDGE", self.mode,
                         "--setenv", "BRIDGE_COUNT", str(self.count) if self.count else "",
-                        "--setenv", "BRIDGE_EXPECT", self.expected]
+                        "--setenv", "BRIDGE_EXPECT", "" if self.application else self.expected,
+                        "--setenv", "BRIDGE_APPLICATION", "1" if self.application else ""]
 
     def launched(self, wire):
         key = wire.read(32)
@@ -131,7 +136,7 @@ class Request:
         require(len(self.data) == size)
 
     def verified(self, log, focus):
-        require(focus[:2] == ["A", "B"] and "operator_trial status=failed" not in log)
+        require((self.application or focus[:2] == ["A", "B"]) and "operator_trial status=failed" not in log)
         result = dict(op=self.mode, key=self.key, desktop="disposable", stopped=True)
         lines = log.splitlines()
         if self.mode == "commands":
@@ -149,10 +154,12 @@ class Request:
             require(0 < w*h <= 4194304 and len(self.data) == header.end() + w*h*3)
             result.update(width=w, height=h, ppm_base64=base64.b64encode(self.data).decode())
         elif self.mode == "input":
-            require(self.data == b"applied" and lines.count("operator_window_driver status=pass") == 1
+            require(self.data == b"applied"
+                    and (self.application or lines.count("operator_window_driver status=pass") == 1)
+                    and "operator_window_driver status=fail" not in log
                     and lines.count(f"operator_trial window_input=pass applied={self.count} "
                                     "origin=synthetic grant=1 target=0000000000000001") == 1)
-            result.update(applied=self.count, origin="synthetic", editor_verified=True)
+            result.update(applied=self.count, origin="synthetic", editor_verified=not self.application)
         else:
             witness, _, host = trial["toggle_lines"](self.mode, "clipboard")
             require(lines.count(witness) == lines.count(host) == 1)
@@ -164,23 +171,96 @@ class Request:
         return result
 
 
+class Session(Request):
+    """One scoped pair of streams. Only catalog indices cross the request barrier."""
+    interactive = True
+
+    def __init__(self, allowed, commands):
+        require({"commands", "inspect"} <= allowed <= {"commands", "inspect", "invoke"})
+        super().__init__({"op": "commands"}, allowed, commands)
+        self.mode = "control" if "invoke" in allowed else "browse"
+        self.allowed = allowed
+        self.output = sys.stdout
+
+    def interact(self, console, replies):
+        def expired(*_):
+            raise TimeoutError("disposable session expired")
+
+        previous = signal.signal(signal.SIGALRM, expired)
+        signal.alarm(7)
+        try:
+            for i in range(9):
+                line = sys.stdin.buffer.readline(4097)
+                require(len(line) <= 4096)
+                raw = json.loads(line.decode(), object_pairs_hook=unique) if line else {"op": "stop"}
+                if raw == {"op": "stop"}:
+                    require(i > 0)
+                    console.sendall(b"\0")
+                    self.count = i
+                    return
+                require(i < 8)
+                request = Request(raw, self.allowed, self.actions)
+                result = dict(op=request.mode, desktop="disposable", key=self.key, stopped=False)
+                if request.mode == "invoke":
+                    op = 3 + self.actions.index(request.actions[0])
+                else:
+                    op = {"commands": 1, "inspect": 2}[request.mode]
+                console.sendall(bytes([op]))
+                request.receive(replies)
+                if request.mode == "invoke":
+                    require(request.data in (b"committed", b"switched"))
+                    result.update(committed=True, focus_changed=request.data == b"switched")
+                elif request.mode == "inspect":
+                    result.update(snapshot=json.loads(request.data))
+                else:
+                    require(json.loads(request.data) == self.actions)
+                    result.update(commands=self.actions)
+                print(json.dumps(result, separators=(",", ":")), file=self.output, flush=True)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+    def verified(self, log, focus):
+        require(focus[:2] == ["A", "B"] and "operator_trial status=failed" not in log)
+        require(all(letter in ("A", "B") for letter in focus))
+        return dict(op="stop", key=self.key, desktop="disposable", stopped=True,
+                    requests=self.count, focus=focus)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--installed", type=Path, default=Path(__file__).resolve().parent,
                         help="trusted trial installation (default: alongside this executable)")
     parser.add_argument("--wm", required=True)
     parser.add_argument("--layout", required=True)
+    parser.add_argument("--x11", action="store_true", help="send input to the confined X11 editor")
+    parser.add_argument("--application", type=Path,
+                        help="trusted input target, a native surface-v1 client or one X11 window with --x11")
+    parser.add_argument("--session", action="store_true",
+                        help="up to eight JSON lines for commands, inspect and optional invoke, then stop or EOF")
     parser.add_argument("--allow", choices=RIGHTS, action="append", default=[])
     parser.add_argument("--command", action="append", default=[], help="permitted WM command, repeat up to eight times")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.layout))
     require(len(args.command) <= 8 and all(re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in args.command))
-    raw = sys.stdin.buffer.read(32769)
-    require(len(raw) <= 32768)
-    request = Request(json.loads(raw.decode(), object_pairs_hook=unique), set(args.allow), set(args.command))
+    if args.session:
+        request = Session(set(args.allow), set(args.command))
+    else:
+        raw = sys.stdin.buffer.read(32769)
+        require(len(raw) <= 32768)
+        request = Request(json.loads(raw.decode(), object_pairs_hook=unique), set(args.allow), set(args.command))
     options = trial["arguments"]().parse_args(["--installed", str(args.installed), "--wm", args.wm,
                                               "--layout", args.layout, "--", *request.actions])
-    if request.mode in ("copy", "paste", "input"):
+    if args.application:
+        require(request.mode == "input")
+        request.application = True
+        if args.x11:
+            options.workload = args.application.resolve(strict=True)
+        else:
+            options.native_peer = args.application.resolve(strict=True)
+    elif args.x11:
+        require(request.mode == "input")
+    elif request.mode in ("copy", "paste", "input"):
         options.native_peer = args.installed.resolve() / "sophia-operator-native"
     if request.mode in ("copy", "paste"):
         options.clipboard = request.mode
