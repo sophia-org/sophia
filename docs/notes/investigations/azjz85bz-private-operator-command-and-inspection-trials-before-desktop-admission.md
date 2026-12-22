@@ -19,17 +19,17 @@ The [installed trial](#installed-trial-on-crunch-2026-12-20) and the
 [registered Assistant check](#registered-assistant-startup-on-crunch-2026-12-21)
 use disposable sessions. Ordinary login issues no grants. Keep the task open.
 
-The [installed agent bridge](#disposable-agent-bridge-on-crunch-2026-12-21)
-accepts one local JSON request per fresh disposable login environment.
-Command discovery and invocation, inspection, window input, capture
-and both clipboard directions passed separately. The caller has no
-grant on the personal desktop.
+The [installed bridge](#disposable-control-on-crunch-2026-12-21)
+now supports up to eight discovery, inspection and approved command
+requests on one disposable desktop. Codex and Claude each exercised a
+separately authenticated launch. Input works with either editor or a
+compatible host-selected application. Capture and each clipboard
+direction still require separate grants.
 
 The [two-agent restart](#two-agent-restart-on-crunch-2026-12-21)
-now checks revocation across installed Session processes. Reader
-needed a fresh proof and approval. Writer could not return. The next
-installed check should interrupt a pending command during the handoff
-and verify the application sees no late effect. Keep physical acceptance
+now removes Writer with a command pending. Both streams closed and
+the X11 application saw no late action. The installed checks include
+both SDKs and simulated loss of the indicator. Keep physical acceptance
 separate.
 
 The [existing desktop entry](#desktop-entry-on-crunch-2026-12-21)
@@ -202,6 +202,108 @@ holds copies of both Session streams across that loss.
 A copied descriptor remains usable during its original grant.
 The test cannot identify who holds a copy. Neither remote-only control
 nor physical privacy follows from these results.
+
+## Disposable control on crunch, 2026-12-21
+
+The installation at `~/.local/share/sophia-control.ln53RmI3` uses the
+same external WM as the [two-agent restart](#two-agent-restart-on-crunch-2026-12-21).
+The agent, trial and X11 witness were rebuilt on top of `b65cd4c64`.
+See `45dc6f7f1` for the queued-command check and `a4d4b79bb` for the
+bridge. The [in-tree driver peers](../../sophia-operator-security.md#replacement-and-reconnect)
+landed in `0b12c9b0d`.
+See `~/.local/state/t331/t364-control.jSSBKoVN/installed.sha256` for
+the executable and script hashes. Launches used simulated heads and
+console, temporary custody, hidden devices and isolated networking.
+
+The following files are in that evidence directory.
+
+- `pending.log` records the [two-agent command](../../sophia-operator-security.md#disposable-desktop-check).
+  Writer moved focus twice. Its third ticket entered the policy queue
+  before the trial owner removed Writer. The client saw refusal or loss
+  of its connection and checked both streams before stop confirmation.
+  X11 observed A B A B A in the first Session. The next Session refused
+  Writer and observed A B A after Reader's fresh proof and review.
+  Both checkpoints committed with zero outstanding work.
+- `check_session.py` and `session.log` cover the
+  [request loop](../../sophia-operator-security.md#reusing-the-disposable-desktop).
+  A caller used discovery, an initial snapshot and three pairs of action
+  and inspection. It checked unchanged Session, WM epoch, generation and
+  key, increasing record sequence, three focus switches, an independent
+  A B A B A history and final shutdown. Read-only EOF succeeded and an
+  invocation under that scope failed. `unconfirmed.log` also records
+  expiration, an unknown command, a ninth request and an extra field.
+- An initial attempt to send requests on the approval channel lost the
+  indicator. The working design preserves the quiet-channel check and
+  gives the approved agent a separate socket. A second experiment saw
+  commit before inspection advanced. Now only snapshot reads repeat
+  during a bounded wait for a switch. A write is never retried.
+- `seven.log` covers the original seven independent workflows, including
+  an X11 screenshot and both native clipboard directions. The runner
+  is `~/.local/state/t331/t364-budget.VgYnVUD6/check.py`.
+  `x11.log` covers 13 synthetic transitions and the editor's state check.
+  `paint.c`, `paint-debug.log` and `paint.log` cover a host-selected
+  single-window Xlib drawing client. It reported four key presses and
+  two strokes. The host-selected `viewer.c` opened a generated image
+  in the installed `feh` viewer. It received two synthetic transitions
+  (`viewer.log`). The C native client received five transitions in
+  `other-native.log`. The launcher reports only delivery for substitute
+  applications. XClock, XCalc, xev, xlogo and xeyes did not pass.
+  XCalc also recorded two X protocol errors. An arbitrary application
+  may not accept the selected events or implement the native surface
+  protocol.
+- `admission.log`, `operator.log` and `units.log` record 53 admission
+  tests including restart, display interruption and command budgets
+  zero, one and eight, five operator tests and 33 Python tests. The
+  trial feature passed Clippy with warnings denied.
+
+Claude independently ran both SDKs on the installed kit. See
+`~/.local/state/t331/t364-sdk-final-GmyUeLI1/results.txt` and
+`session-client/result.txt`. All 46 cases passed with two stops and
+two checkpoints each. The 22 command, observation, edit and interruption
+cases used X11, Rust native and C native applications where applicable.
+The 24 display cases supplied rebind or suspend with a key or drag held.
+All 14 X11 input cases required XTEST absent on the driven connection.
+The separate client read the catalog, chose an action, observed the
+change from sequence 10 to 11 and stopped. Its fresh key differed
+from the Codex run. The process holding the key is the confined trial
+client. These are separate desktops and ephemeral keys. Neither tool
+name grants authority.
+
+`~/.local/state/t331/t364-sdk-nzCjlYhZ` holds the initial matrix,
+independent XTEST selection checks, malformed input checks and the
+[replacement and reconnect](../../sophia-operator-security.md#replacement-and-reconnect)
+results. The in-tree peers passed 25 repetitions per language with
+the pinned 9P clients. Separate peers using the private C `b225327`
+and Rust `2e5655c` driver APIs also passed 25 each. This test uses a
+namespace grant on a driver service. It is separate from the installed
+single-window trials. A reconnect requires a new admission and cannot
+recover the pending release. `replay.log` in the control evidence records
+an independent rerun with both in-tree peers. None of the simulated
+display changes, synthetic input or foreground evidence establishes
+physical takeover or privacy.
+
+The first repository check found a private trial paragraph in the lock
+provider contract. Its content now lives with the
+[remote activity trial](../../sophia-operator-security.md#remote-activity-under-lock).
+The layout check also required moving two login test helpers to test
+support. Neither change alters the installed login.
+
+In `gate-disconnect.log` one parallel presentation test assumed that
+dropping a descriptor disconnected its socket immediately. Another
+test can fork with a temporary copy. The fixture now shuts down the
+relay explicitly before checking refusal. The original assertions
+remain in place. The test passed 20 consecutive times in
+`disconnect-repeat.log` and passed in the full suite. The final
+all-features run is in `admission-final.log` and `clippy-final.log`.
+
+The development-seat bootstrap rejected its group-writable test bundle
+under the shell's `umask 0002` (`gate-umask.log`). The bootstrap tests
+passed with `umask 022` (`bootstrap.log`). No host setting was changed.
+With that umask, `cargo-slot sophia cargo xtask check` exited zero
+(`gate.log`). The Session library passed 1,398 tests with 125 ignored.
+The development-seat suite skipped one test. All six direct scanout
+archives verified. Buffer-age equivalence and GLX/EGL first-frame
+and pixmap-export pixel checks passed on this host.
 
 ## Two-agent restart on crunch, 2026-12-21
 
