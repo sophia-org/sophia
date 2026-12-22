@@ -14,7 +14,7 @@ pub(super) struct Console {
     presenter: OwnedFd,
     pub(super) keyboards: Vec<(SeatId, DeviceId)>,
     keyboard_lost: bool,
-    abandoned: Option<Reply>,
+    abandoned: Option<(Reply, u8)>,
 }
 
 impl Console {
@@ -26,17 +26,17 @@ impl Console {
         self.live() && quiet(&self.channel)
     }
 
-    pub(super) fn abandon(&mut self, reply: Reply) {
+    pub(super) fn abandon(&mut self, reply: Reply, expected: u8) {
         if reply.used < reply.bytes.len() {
-            self.abandoned = Some(reply);
+            self.abandoned = Some((reply, expected));
         }
     }
 
     pub(super) fn ready_for_attempt(&mut self) -> bool {
         // Do not queue a second question behind an interrupted review.
-        if let Some(reply) = &mut self.abandoned {
+        if let Some((reply, expected)) = &mut self.abandoned {
             match reply.read(&self.channel) {
-                Ok(Some(b'D')) => self.abandoned = None,
+                Ok(Some(answer)) if answer == b'D' || answer == *expected => self.abandoned = None,
                 Ok(None) => return false,
                 _ => {
                     let _ = self.channel.shutdown(std::net::Shutdown::Both);
@@ -413,7 +413,11 @@ impl AuthenticatedSeat {
         lock: &SessionLockState,
         catalog: &ControlCatalog,
     ) -> io::Result<Option<OwnerEvent>> {
+        let reviewing = self.button.is_some() && self.pending.is_some();
         self.observe(lock, catalog.generation);
+        if reviewing && self.pending.is_none() {
+            return Ok(None);
+        }
         self.confirm_notice(&shown)?;
         let result = self.advance_owner(shown, inspection, lock, catalog);
         if result.is_err() {
@@ -442,6 +446,10 @@ impl AuthenticatedSeat {
         let Some(answer) = reply.read(console)? else {
             return Ok(None);
         };
+        if self.button.is_some() && answer == b'D' {
+            self.interrupt();
+            return Ok(None);
+        }
         if let Some(indicator) = p.indicator.take() {
             if answer != b'V' {
                 return Err(denied());

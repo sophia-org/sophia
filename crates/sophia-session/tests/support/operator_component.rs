@@ -2,6 +2,19 @@
 #![cfg(test)]
 use super::*;
 impl AuthenticatedSeat {
+    pub(crate) fn test_button(&mut self) {
+        self.enable_button();
+    }
+
+    pub(crate) fn idle_assistant_state(&self) -> (u64, Option<u64>) {
+        assert!(self.pending.is_none() && self.holder.is_none() && self.grants.active.is_none());
+        (
+            self.last,
+            self.record(self.assistant_principal.unwrap())
+                .map(|r| r.generation),
+        )
+    }
+
     pub(crate) fn settle(
         &mut self,
         approved: &Statement,

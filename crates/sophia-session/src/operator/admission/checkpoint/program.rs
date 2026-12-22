@@ -149,7 +149,9 @@ impl AssistantProgram {
         Ok(())
     }
 
-    pub(crate) fn next_instruction(&mut self) -> io::Result<Option<(SignerInstruction, bool)>> {
+    pub(crate) fn next_instruction(
+        &mut self,
+    ) -> io::Result<Option<(SignerInstruction, bool, Instant)>> {
         let mut packet = [0; 25];
         match sophia_linux_peer::recv_plain(self.instructions.as_fd(), &mut packet, false) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
@@ -158,8 +160,9 @@ impl AssistantProgram {
         }
         self.sequence = self.sequence.checked_add(1).ok_or_else(denied)?;
         self.waiting = false;
+        let now = Instant::now();
         let (op, standing_only, left) = SignerInstruction::decode_session(packet, self.sequence)?;
-        Ok((!left.is_zero()).then_some((op, standing_only)))
+        Ok((!left.is_zero()).then_some((op, standing_only, now + left)))
     }
 
     /// At most one packet per turn. A consumed instruction is never replayed.
@@ -201,7 +204,7 @@ impl AssistantProgram {
             }
             return Ok(());
         }
-        let Some((op, standing_only)) = self.next_instruction()? else {
+        let Some((op, standing_only, deadline)) = self.next_instruction()? else {
             return Ok(());
         };
         let source = self.registration.source;
@@ -273,9 +276,10 @@ impl AssistantProgram {
         {
             return Ok(());
         }
-        if send(wire, &bytes, SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != bytes.len() {
-            return Err(denied());
-        }
+        // The owner started the review clock before Session received the instruction.
+        let pending = seat.pending.as_mut().ok_or_else(denied)?;
+        pending.deadline = pending.deadline.min(deadline);
+        pending.exchange.as_mut().ok_or_else(denied)?.intent = bytes;
         Ok(())
     }
 }

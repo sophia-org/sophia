@@ -829,7 +829,20 @@ impl AuthenticatedSeat {
             && let Some(console) = &mut self.console
             && let Some(reply) = p.reply
         {
-            console.abandon(reply);
+            // The button presenter answers immediately, before the local
+            // gesture. Drain only the exact reply it could have sent.
+            let expected = if self.button.is_none() {
+                b'D'
+            } else if matches!(p.state, State::AwaitingIndicator) {
+                b'V'
+            } else if p.statement.purpose == Purpose::Enroll {
+                b'E'
+            } else if p.statement.policy.consent == AssistantConsent::AlwaysAllowWhileUnlocked {
+                b'S'
+            } else {
+                b'A'
+            };
+            console.abandon(reply, expected);
         }
         if matches!(p.state, State::Challenged | State::Verifying(_)) {
             // A discarded result cannot authorize anything. Factotum expires
@@ -845,6 +858,18 @@ impl AuthenticatedSeat {
 
     pub fn interrupt(&mut self) {
         self.cancel_button();
+        self.interrupt_access();
+    }
+
+    pub(crate) fn interrupt_for_input(&mut self) {
+        // Keep the status readable while the user moves the pointer.
+        if !self.unavailable_notice() {
+            self.cancel_button();
+        }
+        self.interrupt_access();
+    }
+
+    fn interrupt_access(&mut self) {
         self.cancel();
         self.holder = None;
         self.grants.interrupt();

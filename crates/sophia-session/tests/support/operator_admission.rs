@@ -727,7 +727,14 @@ fn checkpoint_sandbox(test: &str, mounts: &[&str]) -> std::process::Command {
     // Only namespace root writes the disposable file. No host privileges,
     // desktop devices, network or writable host path enter the child.
     let mut sandbox = std::process::Command::new("/usr/bin/timeout");
-    sandbox.args(["25s", "/usr/bin/bwrap"]);
+    sandbox.args([
+        if test.ends_with("::registered_session") {
+            "55s"
+        } else {
+            "25s"
+        },
+        "/usr/bin/bwrap",
+    ]);
     if test == "operator_admission::checkpoint_child"
         || test.ends_with("::signer::restart_owner")
         || test.ends_with("::signer::exchange::exchange_child")

@@ -105,6 +105,7 @@ impl OperatorHost for PersonalHost {
         if agent.turn(seat, lock, catalog, shown, inspection).is_err() {
             seat.interrupt();
             agent.disable();
+            seat.assistant_unavailable();
         }
     }
 }
@@ -190,6 +191,9 @@ impl Agent {
         inspection: Option<OperatorInspectionSource>,
     ) -> io::Result<()> {
         if self.disabled {
+            if seat.button_pending() {
+                seat.assistant_unavailable();
+            }
             return Ok(());
         }
         if self.supervisor.poll().map_err(io::Error::other)?.is_some() {

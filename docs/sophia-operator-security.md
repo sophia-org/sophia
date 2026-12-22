@@ -1132,10 +1132,14 @@ generations. The presenter checks the entire signed statement against
 the selected key, launch tuple, scope and consent before replying.
 An unknown principal or a mismatch receives `D` and returns `None`.
 The selections remain available for fresh attempts. An exact match
-receives `E` and returns the expected statement. This consumes the
-selection even if the local gesture times out. Session still requires
-proof and a fresh local gesture. Only a committed checkpoint establishes
-that the enrollment survived restart.
+receives `E` and returns the expected statement. This public call
+consumes the selection even if the local gesture times out.
+The supervised login keeps the selection aside until the isolated
+signer reports Session's enrollment decision. Only a matching decline
+returns that choice for a fresh request. A missing or invalid result
+ends the exchange. Session still requires proof and a fresh local
+gesture. Only a committed checkpoint establishes that enrollment
+survived restart.
 
 Use the committed policy for later admissions. Never process the
 selection again to refresh a key, change scope or reinstate standing
@@ -1369,6 +1373,24 @@ Each invocation needs a fresh proof and visible indicator. Ask mode
 also requires a fresh F12 gesture. Standing consent permits the presenter
 to approve this invocation without F12. There is no automatic renewal.
 
+If a review expires or another input interrupts it, start again with
+a fresh hold. The previous proof, receipt and gesture cannot carry
+over. Session sends the requester its intent and challenge together.
+Cancelling before that send leaves the requester idle. Interrupting a
+proof in flight can still end the connection for this login. If the
+Assistant stops, Session shows `Assistant unavailable for this login`
+for three seconds on the unlocked desktop and on later valid holds.
+Ordinary pointer motion leaves the message visible and still interrupts
+access. The message gives no access and accepts no confirmation.
+
+In button mode the signer has one second to issue the proof. This
+bounds its wait if a request never reaches it. The manager allows
+up to 29.5 seconds from the request for the whole review, including
+the proof and any indicator. The last 500 ms of the 30-second budget
+are for collecting the result only. During a wait for a new question,
+another hold signals that the previous attempt ended. The manager
+leaves the new request queued for its own instruction.
+
 ### Local owner console
 
 The [private console](../crates/sophia-session/src/operator/admission/owner.rs)
@@ -1504,9 +1526,11 @@ request write, a malformed answer, extra queued bytes, a mismatched
 receipt or a refusal ends the attempt. Do not repeat a failed request.
 If Session cancels a personal review before receiving the complete reply,
 it retains the unfinished receipt check. No later attempt may start
-until the presenter declines that exact question. Session discards the
-matching late decline. A late approval, wrong receipt or extra bytes
-instead shut down the console. No reply can revive the canceled attempt.
+until Session drains the matching reply. Normally only a late `D`
+is valid. The supervised button presenter may already have sent the
+exact answer for the canceled stage, so Session also discards that
+one answer with its original receipt. A wrong code, mismatched receipt
+or extra bytes shut down the console. No late reply can grant access.
 The `active` question precedes the grant. Keep the console open and
 silent while the grant runs. Only the disposable test host sends
 `active` and `stopped` status lines to its launcher.

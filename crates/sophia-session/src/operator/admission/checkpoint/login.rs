@@ -142,9 +142,12 @@ impl AssistantOwner {
         }
         let deadline = deadline.min(Instant::now() + Duration::from_millis(CHALLENGE_MSEC));
         self.signer.arm(instruction, deadline)?;
-        let Some(review) = self.presenter.review(deadline)? else {
-            return match self.signer.collect(deadline + Duration::from_millis(500))? {
-                SignerOutcome::Idle => Ok(None),
+        let Some(review) = self
+            .presenter
+            .review_until(deadline, self.signer.next_button())?
+        else {
+            return match self.signer.collect(deadline + control::RESULT_WAIT)? {
+                SignerOutcome::Idle | SignerOutcome::Declined => Ok(None),
                 _ => Err(denied()),
             };
         };
@@ -153,18 +156,22 @@ impl AssistantOwner {
             review.decline()?;
             return Err(denied());
         }
-        let candidate = match &self.approved {
-            None => review.enroll_assistant()?,
-            Some((current, _)) => review.reapprove_catalog(current, self.source)?,
+        let (candidate, selection) = match &self.approved {
+            None => review.offer_assistant()?.unzip(),
+            Some((current, _)) => (review.reapprove_catalog(current, self.source)?, None),
         };
-        match self.signer.collect(deadline)? {
+        match self.signer.collect(deadline + control::RESULT_WAIT)? {
             SignerOutcome::Enrolled => {
                 let s = candidate.ok_or_else(denied)?;
                 self.approved = Some((s.policy.clone(), s.credential));
                 self.launch = Some(launch);
                 Ok(Some(s))
             }
-            SignerOutcome::Declined => Ok(None),
+            SignerOutcome::Declined => {
+                // Only a settled refusal can return the original choice for a new gesture.
+                self.presenter.selected.extend(selection);
+                Ok(None)
+            }
             _ => Err(denied()),
         }
     }
@@ -194,12 +201,19 @@ impl AssistantOwner {
             standing_only,
         )?;
         // Idle is only sent at expiry. Allow time for that status alone.
-        match self.signer.collect(deadline + Duration::from_millis(500))? {
+        match self.signer.collect(deadline + control::RESULT_WAIT)? {
             SignerOutcome::Idle => return Ok(None),
             SignerOutcome::Signed if Instant::now() < deadline => (),
             _ => return Err(denied()),
         }
-        let review = self.presenter.review(deadline)?.ok_or_else(denied)?;
+        let button = self.signer.next_button();
+        let Some(review) = self.presenter.review_until(deadline, button)? else {
+            return if button.is_some() {
+                Ok(None)
+            } else {
+                Err(denied())
+            };
+        };
         let launch = review.launch_generation().ok_or_else(denied)?;
         let EnrollmentSource::Launch {
             principal,

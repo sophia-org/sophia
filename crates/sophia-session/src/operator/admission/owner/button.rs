@@ -12,6 +12,7 @@ enum State {
     Down(Gesture, Instant),
     Ready(Instant),
     Waiting(Instant, u8),
+    Unavailable(Option<Instant>),
 }
 
 impl AuthenticatedSeat {
@@ -57,7 +58,7 @@ impl AuthenticatedSeat {
         // Retained deadlines must not wrap with libinput's millisecond clock.
         let fresh_until = Instant::now() + Duration::from_millis(u64::from(500 - age));
         button.state = match &mut button.state {
-            State::Idle if pressed => State::Down(
+            State::Idle | State::Unavailable(_) if pressed => State::Down(
                 Gesture::Pressed(device, at),
                 fresh_until + Duration::from_secs(5),
             ),
@@ -93,6 +94,32 @@ impl AuthenticatedSeat {
         if let Some(button) = self.button.as_mut() {
             button.state = State::Idle;
         }
+    }
+
+    pub(crate) fn assistant_unavailable(&mut self) {
+        if let Some(button) = &mut self.button {
+            button.state = State::Unavailable(None);
+        }
+    }
+
+    pub(in crate::operator::admission) fn unavailable_notice(&self) -> bool {
+        matches!(self.button.as_ref().map(|b| &b.state),
+            Some(State::Unavailable(until)) if until.is_none_or(|end| Instant::now() < end))
+    }
+
+    pub(in crate::operator::admission) fn show_unavailable(
+        &mut self,
+        screen: &mut dyn OperatorDisplay,
+    ) -> io::Result<()> {
+        if let Some(State::Unavailable(end @ None)) = self.button.as_mut().map(|b| &mut b.state) {
+            let notice = sophia_backend_live::LiveSessionNotice::new(vec![
+                "Assistant unavailable for this login".into(),
+            ])
+            .ok_or_else(denied)?;
+            screen.set_notice(Some(notice))?;
+            *end = Some(Instant::now() + Duration::from_secs(3));
+        }
+        Ok(())
     }
 
     pub(crate) fn button_pending(&self) -> bool {

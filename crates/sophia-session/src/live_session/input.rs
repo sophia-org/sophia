@@ -579,7 +579,7 @@ pub(crate) fn preempt_operator(
         _ => true,
     });
     if (interrupted || !events.is_empty()) && let Some(operator) = operator {
-        operator.interrupt();
+        operator.interrupt_for_input();
     }
 }
 

@@ -143,6 +143,7 @@ pub(super) fn receive_link(
 // makes cancellation terminal even in the middle of a record.
 pub(crate) struct Exchange {
     pub(in crate::operator::admission) signer: AssistantLink,
+    pub(super) intent: Vec<u8>,
     agent: UnixStream,
     request: [u8; 104],
     buffer: [u8; MAX_PROOF_BYTES],
@@ -209,6 +210,7 @@ impl Exchange {
         OperatorCommands::check_peer(&signers[index].peer)?;
         Ok(Box::new(Self {
             agent: wire.try_clone()?,
+            intent: Vec::new(),
             signer: signers.swap_remove(index),
             request: [0; 104],
             buffer: [0; MAX_PROOF_BYTES],
@@ -226,8 +228,10 @@ impl Exchange {
         let Channel::Launch { launch, .. } = s.channel else {
             return Err(denied());
         };
-        let mut bytes = Vec::with_capacity(80);
+        // Before dispatch a cancellation must leave the requester at a record boundary.
+        let mut bytes = std::mem::take(&mut self.intent);
         bytes.extend(s.seat);
+        let counters = bytes.len() + 8;
         for n in [
             s.session,
             launch,
@@ -240,7 +244,7 @@ impl Exchange {
         }
         send_once(&self.agent, &bytes)?;
         // Only the middle five counters are common to both recipients.
-        self.request[..40].copy_from_slice(&bytes[40..]);
+        self.request[..40].copy_from_slice(&bytes[counters..]);
         self.request[40..72].copy_from_slice(&binding);
         self.request[72..].copy_from_slice(&nonce);
         self.stage = Stage::Digest;

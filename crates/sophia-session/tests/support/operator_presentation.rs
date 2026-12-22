@@ -72,6 +72,33 @@ impl TrialDisplay {
 }
 
 #[test]
+fn unavailable_button_shows_status_without_opening_a_review() {
+    let (_f, mut seat, lock, catalog) = fixture();
+    let _console = owner::console(&mut seat);
+    let mut display = TrialDisplay::new();
+    seat.test_button();
+    seat.assistant_unavailable();
+    assert!(seat.needs_notice());
+    assert!(seat.present_on(&mut display).unwrap().is_none());
+    assert_eq!(
+        display.receipt().presented_lines(),
+        ["Assistant unavailable for this login"]
+    );
+    assert!(!seat.reviewing_locally() && !seat.admission_pending() && !seat.button_pending());
+    assert!(seat.try_request(&lock, catalog.generation).is_none());
+    let motion = InputEventPacket {
+        kind: InputEventKind::PointerMotion,
+        ..pause(2, false)
+    };
+    let mut events = vec![motion.clone()];
+    preempt_operator(Some(&mut seat), &mut Default::default(), &mut events);
+    assert_eq!(events, [motion]);
+    assert!(seat.needs_notice());
+    seat.interrupt();
+    assert!(!seat.needs_notice());
+}
+
+#[test]
 fn owner_waits_for_a_delayed_head_then_requires_continuous_display() {
     let (_f, mut seat, lock, catalog) = fixture();
     let who = Signer::new(42);

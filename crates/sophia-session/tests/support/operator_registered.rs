@@ -23,7 +23,12 @@ fn registered_executables() {
 fn run_launcher(launcher: &str) {
     let module = module_path!().split_once("::").unwrap().1;
     let mut sandbox = Command::new("/usr/bin/timeout");
-    sandbox.args(["55s", "/usr/bin/bwrap"]);
+    let limit = if launcher == "manager::focus_manager" {
+        "125s"
+    } else {
+        "55s"
+    };
+    sandbox.args([limit, "/usr/bin/bwrap"]);
     if launcher.starts_with("manager::") {
         sandbox.args(["--cap-add", "CAP_SYS_ADMIN"]);
     }
@@ -296,9 +301,95 @@ fn publish_focus(service: &sophia_runtime::inspection::InspectionService, turn: 
     ));
 }
 
+enum Miss {
+    BeforeProof,
+    BeforeDisplay,
+    Tap,
+    Timeout,
+    BeforeIndicator,
+    AtIndicator,
+}
+
+// Keep the real button manager, signer and requester connected between holds.
+fn missed_reviews(
+    seat: &mut AuthenticatedSeat,
+    agent: &mut RegisteredAgent,
+    f: &mut Fixture,
+    lock: &SessionLockState,
+    catalog: &ControlCatalog,
+    inspection: &sophia_runtime::inspection::InspectionService,
+    cases: &[Miss],
+) {
+    use Miss::*;
+    for case in cases {
+        let (prior, credential) = seat.idle_assistant_state();
+        let mut display = TrialDisplay::new();
+        owner::review::local_key(seat, 70);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !seat.reviewing_locally() {
+            assert!(
+                Instant::now() < deadline,
+                "no fresh review after cancellation"
+            );
+            agent
+                .turn(seat, lock, catalog, None, inspection.operator_source())
+                .unwrap();
+            if matches!(case, BeforeProof) && seat.admission_pending() {
+                break;
+            }
+            f.tick();
+        }
+        let mut turn = |seat: &mut AuthenticatedSeat| {
+            let shown = seat.present_on(&mut display).unwrap().unwrap();
+            agent
+                .turn(
+                    seat,
+                    lock,
+                    catalog,
+                    Some(shown),
+                    inspection.operator_source(),
+                )
+                .unwrap();
+        };
+        match case {
+            BeforeProof | BeforeDisplay => seat.interrupt(),
+            Tap => {
+                turn(seat);
+                // The answer can still be in flight when a short F12 cancels.
+                owner::review::local_key(seat, 88);
+            }
+            Timeout => {
+                let start = Instant::now();
+                while seat.admission_pending() {
+                    assert!(start.elapsed() < Duration::from_secs(31));
+                    turn(seat);
+                    f.tick();
+                    seat.observe(lock, catalog.generation);
+                }
+                assert!(start.elapsed() > Duration::from_secs(27));
+            }
+            BeforeIndicator | AtIndicator => {
+                while seat.reviewing_locally() {
+                    assert!(Instant::now() < deadline);
+                    turn(seat);
+                    f.tick();
+                }
+                assert!(seat.admission_pending());
+                if matches!(case, AtIndicator) {
+                    turn(seat);
+                }
+                seat.interrupt();
+            }
+        }
+        assert_eq!(seat.idle_assistant_state(), (prior + 1, credential));
+        assert!(seat.try_request(lock, catalog.generation).is_none());
+    }
+}
+
 #[test]
 #[ignore = "private seat started by registered_launcher"]
 fn registered_session() {
+    use Miss::*;
     let handoff = presenter::handoff();
     let resumed = handoff.resumed();
     let mut f = Fixture::new();
@@ -352,8 +443,26 @@ fn registered_session() {
         publish_focus(&service, 0);
         service
     });
+    let deadline = if inspection.is_some() {
+        deadline + Duration::from_secs(41)
+    } else {
+        deadline
+    };
     let mut committed = 0;
     if button {
+        if let Some(service) = &inspection
+            && !restart
+        {
+            missed_reviews(
+                &mut seat,
+                &mut agent,
+                &mut f,
+                &lock,
+                &catalog,
+                service,
+                &[BeforeProof, BeforeDisplay, Tap, Timeout],
+            );
+        }
         owner::review::local_key(&mut seat, request_key);
     }
     loop {
@@ -371,17 +480,27 @@ fn registered_session() {
             .unwrap();
         if button && !enrolled && gestures == 1 && !seat.admission_pending() {
             enrolled = true;
+            if let Some(service) = &inspection {
+                missed_reviews(
+                    &mut seat,
+                    &mut agent,
+                    &mut f,
+                    &lock,
+                    &catalog,
+                    service,
+                    &[BeforeProof, BeforeDisplay, BeforeIndicator, AtIndicator],
+                );
+            }
             owner::review::local_key(&mut seat, request_key);
         }
         if !seat.reviewing_locally() {
             confirmed = false;
         }
         // A standing invocation still displays a review. Give it no new F12.
-        if !restart
-            && prompt
+        if prompt
             && !confirmed
             && seat.reviewing_locally()
-            && (!standing || gestures == 0)
+            && (!standing || (!restart && gestures == 0))
         {
             owner::review::confirm(&mut seat);
             gestures += 1;
@@ -390,7 +509,7 @@ fn registered_session() {
         if let Some(ticket) = seat.try_request(&lock, catalog.generation) {
             assert_eq!(ticket.command.name, "focus next");
             if action {
-                assert_eq!(gestures, usize::from(!restart));
+                assert_eq!(gestures, usize::from(!restart || !standing));
                 assert!(seat.needs_notice());
                 while !ticket.claim() {
                     assert!(Instant::now() < deadline);
@@ -413,6 +532,19 @@ fn registered_session() {
                 if committed == 2 {
                     seat.finish_session().unwrap();
                     return;
+                }
+                if restart && let Some(service) = &inspection {
+                    owner::review::local_key(&mut seat, 119);
+                    standing = false;
+                    missed_reviews(
+                        &mut seat,
+                        &mut agent,
+                        &mut f,
+                        &lock,
+                        &catalog,
+                        service,
+                        &[Tap, Timeout],
+                    );
                 }
                 owner::review::local_key(&mut seat, request_key);
                 continue;

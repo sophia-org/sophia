@@ -9,6 +9,8 @@ use rustix::{
 const MAGIC: &[u8; 8] = b"SOPHSI01";
 // Only the Session instruction channel distinguishes the consent required.
 pub(super) const STANDING_ONLY: u8 = 4;
+// Leave time for Session to report a decision without extending review.
+pub(super) const RESULT_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SignerInstruction {
@@ -45,6 +47,7 @@ impl Drop for LauncherChannel {
 pub struct SignerControl {
     channel: Option<LauncherChannel>,
     session: Option<LauncherChannel>,
+    button: bool,
     phase: Phase,
     enrolled: bool,
     sequence: u64,
@@ -206,6 +209,7 @@ impl CheckpointCustodian {
         links::insert(&mut self.signers, id, key, wire)?;
         Ok(SignerControl {
             channel: Some(channel),
+            button: self.assistant_button,
             session: route.map(|(owner, session)| {
                 self.instructions = Some(session);
                 LauncherChannel(owner)
@@ -218,9 +222,13 @@ impl CheckpointCustodian {
 }
 
 impl SignerControl {
+    pub(super) fn next_button(&self) -> Option<&OwnedFd> {
+        self.session.as_ref().filter(|_| self.button).map(|s| &s.0)
+    }
+
     #[cfg(feature = "assistant-login")]
     pub(super) fn button_request(&self, manager: &OwnedFd) -> io::Result<u8> {
-        let session = &self.session.as_ref().ok_or_else(denied)?.0;
+        let session = self.next_button().ok_or_else(denied)?;
         wait(session, None, Some(manager))?;
         let mut request = [0];
         if sophia_linux_peer::recv_plain(session.as_fd(), &mut request, false)? != 1
@@ -283,13 +291,21 @@ impl SignerControl {
         }
         let until = now.checked_add(left.as_nanos() as u64).ok_or_else(denied)?;
         let seq = self.sequence.checked_add(1).ok_or_else(denied)?;
+        // A spent button request may never reach the signer. End its proof
+        // window within one minimum hold, independently of the local review.
+        let proof = if self.button {
+            left.min(Duration::from_secs(1))
+        } else {
+            left
+        };
         let mut bytes = vec![kind];
-        for n in [seq, lease, until] {
+        for n in [seq, lease, now + proof.as_nanos() as u64] {
             bytes.extend(n.to_le_bytes());
         }
         let fd = self.channel.take().ok_or_else(denied)?;
         send(&fd.0, &bytes)?;
         if let Some(session) = &self.session {
+            bytes[17..].copy_from_slice(&until.to_le_bytes());
             if standing_only {
                 bytes[0] = STANDING_ONLY;
             }

@@ -218,7 +218,7 @@ fn serve(
     if let Some(lease) = button {
         loop {
             let kind = owner.signer.button_request(manager)?;
-            let end = Instant::now() + Duration::from_millis(CHALLENGE_MSEC);
+            let end = Instant::now() + Duration::from_millis(CHALLENGE_MSEC) - control::RESULT_WAIT;
             match kind {
                 1 => owner.enroll(SignerInstruction::Enroll, end)?,
                 2 => owner.invoke(lease.get(), Decision::ApproveOnce, end)?,

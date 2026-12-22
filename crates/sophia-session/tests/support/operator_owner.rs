@@ -323,10 +323,23 @@ fn explicit_decisions_require_their_stage_and_a_live_local_owner() {
 }
 
 #[test]
-fn cancelled_question_accepts_only_its_own_late_decline_before_reuse() {
-    for (choice, corrupt) in [(b'D', false), (b'D', true), (b'E', false)] {
+fn cancelled_question_drains_only_a_matching_decline_or_expected_button_answer() {
+    for (button, choice, corrupt, extra, reuse) in [
+        (false, b'D', false, false, true),
+        (false, b'D', true, false, false),
+        (false, b'E', false, false, false),
+        (true, b'D', false, false, true),
+        (true, b'E', false, false, true),
+        (true, b'E', true, false, false),
+        (true, b'E', false, true, false),
+        (true, b'A', false, false, false),
+        (true, b'V', false, false, false),
+    ] {
         let (_f, mut seat, lock, c) = fixture();
         let mut owner = console(&mut seat);
+        if button {
+            seat.test_button();
+        }
         let mut display = TrialDisplay::new();
         let who = Signer::new(42);
         let enroll = || Request::Enroll(who.policy(c.clone()));
@@ -339,7 +352,10 @@ fn cancelled_question_accepts_only_its_own_late_decline_before_reuse() {
         assert!(seat.begin(enroll(), who.peer(), &lock, &c).is_err());
         receipt[0] ^= u8::from(corrupt);
         owner.write_all(&receipt).unwrap();
-        if choice == b'D' && !corrupt {
+        if extra {
+            owner.write_all(b"!").unwrap();
+        }
+        if reuse {
             who.prove(&mut seat, enroll(), &lock, &c);
             let fresh = request(&mut seat, &mut display, &owner, &lock, &c, "enroll");
             assert!(fresh != receipt);

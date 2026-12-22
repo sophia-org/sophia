@@ -20,7 +20,8 @@ pub(super) fn reviewable_commands(names: &[String]) -> bool {
 
 impl AuthenticatedSeat {
     pub(crate) fn needs_notice(&self) -> bool {
-        self.holder.is_some()
+        self.unavailable_notice()
+            || self.holder.is_some()
             || self
                 .pending
                 .as_ref()
@@ -33,6 +34,10 @@ impl AuthenticatedSeat {
         &mut self,
         screen: &'a mut dyn OperatorDisplay,
     ) -> io::Result<Option<PresentedSessionNotice<'a>>> {
+        if self.unavailable_notice() {
+            self.show_unavailable(screen)?;
+            return Ok(None);
+        }
         if self.holder.is_some() {
             screen.presented().ok_or_else(denied)?;
             return Ok(None);

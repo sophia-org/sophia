@@ -89,9 +89,17 @@ impl OwnerPresenter {
     /// before the first byte leaves the console available. Passing an
     /// elapsed deadline or timing out mid-question ends the console.
     pub fn review(&mut self, deadline: Instant) -> io::Result<Option<OwnerReview<'_>>> {
+        self.review_until(deadline, None)
+    }
+
+    pub(super) fn review_until<'a>(
+        &'a mut self,
+        deadline: Instant,
+        next_button: Option<&'a OwnedFd>,
+    ) -> io::Result<Option<OwnerReview<'a>>> {
         let mut channel = self.channel.take().ok_or_else(denied)?;
         let start = self.startup.ok_or_else(denied)?;
-        let Some(question) = Question::read(&mut channel, deadline)? else {
+        let Some(question) = Question::read(&mut channel, deadline, next_button)? else {
             self.channel = Some(channel);
             return Ok(None);
         };
@@ -130,6 +138,7 @@ impl OwnerPresenter {
         };
         Ok(Some(OwnerReview {
             presenter: self,
+            next_button,
             principal,
             purpose,
             channel,
@@ -146,6 +155,7 @@ impl OwnerPresenter {
 /// Answer once. Dropping an unanswered review ends the console.
 pub struct OwnerReview<'a> {
     presenter: &'a mut OwnerPresenter,
+    next_button: Option<&'a OwnedFd>,
     principal: Principal,
     purpose: Purpose,
     channel: UnixStream,
@@ -202,6 +212,10 @@ impl OwnerReview<'_> {
     /// selections available. E consumes the selection even if Session
     /// never saves it, for example if the local gesture times out.
     pub fn enroll_assistant(self) -> io::Result<Option<Statement>> {
+        Ok(self.offer_assistant()?.map(|(statement, _)| statement))
+    }
+
+    pub(super) fn offer_assistant(self) -> io::Result<Option<(Statement, AssistantSelection)>> {
         if self.purpose == Purpose::Enroll
             && let Some(index) = self
                 .presenter
@@ -213,9 +227,9 @@ impl OwnerReview<'_> {
             })
             && let Ok(reply) = self.approval(&expected, Decision::ConfirmEnrollment)
         {
-            self.presenter.selected.swap_remove(index);
+            let selection = self.presenter.selected.swap_remove(index);
             self.respond(&expected, reply)?;
-            return Ok(Some(expected));
+            return Ok(Some((expected, selection)));
         }
         self.decline()?;
         Ok(None)
@@ -290,8 +304,7 @@ impl OwnerReview<'_> {
             self.assistant_request(Purpose::Admit, policy, credential, channel, lease_ms)
             && let Ok(reply) = self.approval(&expected, decision)
         {
-            self.respond(&expected, reply)?;
-            return Ok(Some(expected));
+            return Ok(self.respond(&expected, reply)?.then_some(expected));
         }
         self.decline()?;
         Ok(None)
@@ -356,17 +369,24 @@ impl OwnerReview<'_> {
     /// Success means replies sent. Only Session can confirm a grant or save.
     pub fn confirm(self, expected: &Statement, decision: Decision) -> io::Result<()> {
         let reply = self.approval(expected, decision)?;
-        self.respond(expected, reply)
+        self.respond(expected, reply)?
+            .then_some(())
+            .ok_or_else(denied)
     }
 
     fn respond(
         mut self,
         expected: &Statement,
         (answer, deadline): (u8, Instant),
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         self.question.answer(&self.channel, answer, deadline)?;
         if expected.purpose == Purpose::Admit {
-            let active = Question::read(&mut self.channel, deadline)?.ok_or_else(denied)?;
+            let Some(active) = Question::read(&mut self.channel, deadline, self.next_button)?
+            else {
+                self.next_button.ok_or_else(denied)?;
+                self.finish()?;
+                return Ok(false);
+            };
             if active.receipt == self.question.receipt
                 || active.bytes != owner::frame(expected, true, active.receipt)?
             {
@@ -375,7 +395,8 @@ impl OwnerReview<'_> {
             remaining(expected.policy.expires_unix)?;
             active.answer(&self.channel, b'V', deadline)?;
         }
-        self.finish()
+        self.finish()?;
+        Ok(true)
     }
 }
 
@@ -403,7 +424,31 @@ struct Question {
 }
 
 impl Question {
-    fn read(channel: &mut UnixStream, deadline: Instant) -> io::Result<Option<Self>> {
+    fn read(
+        channel: &mut UnixStream,
+        deadline: Instant,
+        next_button: Option<&OwnedFd>,
+    ) -> io::Result<Option<Self>> {
+        // Session can request again only after cancellation. Leave the new
+        // hold queued for the manager and never interrupt a partial frame.
+        if let Some(next) = next_button {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let mut fds = [
+                PollFd::new(&*channel, PollFlags::IN),
+                PollFd::new(next, PollFlags::IN),
+            ];
+            loop {
+                let left = Timespec::try_from(deadline.saturating_duration_since(Instant::now()))
+                    .map_err(|_| denied())?;
+                match poll(&mut fds, Some(&left)) {
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(e) => return Err(e.into()),
+                    Ok(_) if !(fds[1].revents() - PollFlags::IN).is_empty() => return Err(denied()),
+                    Ok(_) if fds[0].revents().is_empty() => return Ok(None),
+                    Ok(_) => break,
+                }
+            }
+        }
         let mut bytes = vec![0; owner::MAX_FRAME];
         let mut used = 0;
         loop {
