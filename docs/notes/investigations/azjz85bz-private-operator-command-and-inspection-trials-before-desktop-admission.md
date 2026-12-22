@@ -16,8 +16,10 @@ The owner has now confirmed an
 [attended desktop login](#attended-desktop-login-on-crunch-2026-12-22)
 through the protected manager. A subsequent
 [Scroll Lock request](#scroll-lock-recovery-on-crunch-2026-12-22)
-gave no visible response. The recovery fix has passed isolated login
-checks. Personal control still needs an attended check.
+gave no visible response. The recovery fix passed isolated checks.
+The [replacement login](#replacement-login-on-crunch-2026-12-22)
+started but the owner still saw no review. Use disposable sessions
+for development. Keep personal approval open for release acceptance.
 
 The [t364](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#t364)
 private Linux trial now authenticates locally enrolled human devices and
@@ -304,7 +306,7 @@ never reached the display. A failed connection stays closed. When
 Session detects a terminal failure it shows a three-second status
 message. Pointer motion leaves it readable and still cancels access.
 
-The replacement is a separate, inactive kit built from `63fdb43e4`.
+A separate kit was built from `63fdb43e4`.
 Evidence on crunch is under `~/.local/state/t331/t364-scroll.REXAdX2s`.
 The SHA-256 of `SHA256SUMS` is
 `2db22431c93d09f46e07c228ca82750cbd0b04b6288461f27d0ae8a2c9dd89be`.
@@ -341,9 +343,26 @@ The SHA-256 of `SHA256SUMS` is
   was still active with the original runit startup file in place.
   The return to the stock greeter remains unobserved.
 
-The next attended check needs a fresh login. The old process cannot
-accept a replacement signer. On the test seat use two visible columns
-with the right one focused so `focus-column-prev` can move focus.
+### Replacement login on crunch, 2026-12-22
+
+The owner activated the one-use kit from `63fdb43e4`. Greeter 26
+started on tty7. The original runit startup file was back in place.
+The owner reached desktop session 27 at 23:13 UTC and reported no
+visible review after holding Scroll Lock. The signer, both approval
+threads and the focus client remained alive. This differs from
+session 23. The failed stage is unknown. No enrollment or focus
+change was established.
+
+Evidence is under `~/.local/state/t331/t364-attended.8tZXxoHG`.
+`handoff.log` and `approval.log` record process status. Seven readable
+payloads matched the kit. Four root-only binaries were checked by
+metadata alone. The shell had no 9P administration grant.
+
+Defer this check to personal desktop acceptance. Before another
+trial, make a failed request distinguishable from a failed display
+without recording input or desktop content. For the focus check,
+use two visible columns with the right one focused so
+`focus-column-prev` can move focus.
 Allow the first enrollment review to expire. Check that another
 Scroll Lock hold opens a new review on both heads. Confirm that
 review with a separate F12 hold. Enrollment alone must leave focus

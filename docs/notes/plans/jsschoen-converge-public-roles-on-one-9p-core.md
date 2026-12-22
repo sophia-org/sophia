@@ -708,11 +708,10 @@ their own checks pass.
 The [release candidate on crunch](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#release-candidate-on-crunch-2026-12-22)
 qualifies steps 1–4 for disposable development on the supported targets.
 The [attended login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#attended-desktop-login-on-crunch-2026-12-22)
-establishes post-PAM startup for step 5. A
-[repeat Scroll Lock request](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#scroll-lock-recovery-on-crunch-2026-12-22)
-gave no visible response. Include expiry, a fresh request, the approved
-focus action and withdrawal in the next attended check. Keep steps
-5–7 open for the
+establishes post-PAM startup for step 5. The
+[replacement login](../investigations/azjz85bz-private-operator-command-and-inspection-trials-before-desktop-admission.md#replacement-login-on-crunch-2026-12-22)
+still failed to show the local review. Use the qualified disposable
+sessions for agentic development. Keep steps 5–7 open for the
 [grouped seat checks](#remaining-release-acceptance) and protected
 remote integration.
 
