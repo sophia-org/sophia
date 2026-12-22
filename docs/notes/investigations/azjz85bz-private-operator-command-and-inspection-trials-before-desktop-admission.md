@@ -360,19 +360,9 @@ Evidence is under `~/.local/state/t331/t364-attended.8tZXxoHG`.
 payloads matched the kit. Four root-only binaries were checked by
 metadata alone. The shell had no 9P administration grant.
 
-Defer this check to personal desktop acceptance. Before another
-trial, make a failed request distinguishable from a failed display
-without recording input or desktop content. For the focus check,
-use two visible columns with the right one focused so
-`focus-column-prev` can move focus.
-Allow the first enrollment review to expire. Check that another
-Scroll Lock hold opens a new review on both heads. Confirm that
-review with a separate F12 hold. Enrollment alone must leave focus
-unchanged. Verify the indicator and the effect of a fresh invocation,
-then withdraw standing consent with Pause. The next invocation must
-require a fresh decision. Keep the rest of the
-[seat checks](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#remaining-release-acceptance)
-together. No hardware observation is inferred from the test display.
+The [one-login check](../plans/jsschoen-converge-public-roles-on-one-9p-core.md#one-attended-assistant-check)
+is deferred until a missing request can be distinguished from a display
+failure. The disposable desktop provides no physical approval evidence.
 
 ## Release candidate on crunch, 2026-12-22
 
@@ -421,6 +411,12 @@ gave a 640 by 720 surface. Clicking (480, 360) turned the right panel
 green while the left panel stayed blue. Repeating the request without
 capture permission returned exit 1 and no picture. This was synthetic
 input. The temporary fixture and image were discarded.
+
+The owner also ran `~/.local/bin/sophia-agent --allow inspect` over SSH
+from x13 to crunch. The reply reported a ready disposable desktop using
+`wire=files`, sequence 10, two 640 by 720 columns on a 1280 by 720 output,
+focus on the right and `stopped=true`. This confirms remote access to the
+disposable launcher only.
 
 ### Installed trials
 

@@ -764,6 +764,38 @@ unaffected evidence and reserve full SDK matrices for protocol changes
 and release acceptance. Label installed, simulated and physical results
 separately.
 
+#### One attended Assistant check
+
+Limit this part of step 5 to one build, one disposable physical login
+and five minutes from login. Test one Assistant and one focus change.
+
+**Before scheduling a login**, agents discover the available 9P commands
+and grants, run the relevant automated checks and verify the build, fresh
+registration, selected keyboard and recovery path to the stock greeter.
+Skip the login unless agents can verify request receipt, review outcome,
+coverage of both displays and grant status independently of the visible
+prompt. Record no keystrokes or desktop content.
+
+Start with two columns and focus on the right. Each request is a
+two-second Scroll Lock hold and release. Avoid other input during review.
+
+1. Require the enrollment review on both screens within five seconds
+   of release. Let it expire once (about 30 seconds). Focus must stay put.
+2. Request again. Only if both screens show the expected Assistant,
+   inspection and `focus-column-prev` with standing consent, hold F12
+   for two seconds and release. Enrollment alone must leave focus unchanged.
+3. Request once to invoke. Require the indicator on both screens before
+   focus moves left exactly once. Press Pause when idle. The next request
+   must show a fresh approval prompt on both screens. Leave it unanswered
+   and verify no grant was issued.
+
+Stop at the first mismatch, any missing prompt after five seconds or
+the five-minute limit. End the test login and verify the stock greeter
+on every exit. Record the build, last confirmed stage and verdict.
+No extra attempts, keyboard swaps or live debugging. Investigate offline
+and repeat only after a targeted fix or a new way to isolate the failure.
+The remaining checks stay grouped for release.
+
 #### Remaining release acceptance
 
 Use an explicitly opted-in test seat with a reviewed post-PAM entry
