@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from disposable_agent import Request, Session, unique
+from disposable_agent import Application, Request, Session, unique
 from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING, LAUNCH_LINES, LAUNCH_NOTICE,
                                     NATIVE_WINDOW, TOGGLE_NOTICE, TRIAL_KEY, TRIAL_WINDOW, desktop_lines,
                                     desktop_passed, frames_drained, launch_passed, review, toggle_lines,
@@ -20,6 +20,50 @@ from check_operator_desktop import (DESKTOP_WARNING, FRAME_ACCESS, INPUT_WARNING
 
 
 class AgentRequest(unittest.TestCase):
+    def test_application_choice_is_bounded_by_the_host(self):
+        allowed = {"inspect", "click"}
+        for rights in ({"click"}, {"inspect"}, allowed | {"invoke"}, allowed | {"paste"}):
+            with self.assertRaises(ValueError):
+                Application(rights)
+        click = b'{"op":"input","events":[{"click":[4,9]}]}'
+        for line in (click, b'', b'{"op":"stop"}', b'{"op":"inspect"}', b'{"op":"renew"}',
+                     b'{"op":"input","events":[{"type":"a"}]}', b'{"op":"capture"}',
+                     click[:-1] + b',"capture":true}', b' ' * 4097 + click):
+            app = Application(allowed)
+            app.output = io.StringIO()
+            app.key, app.data = "test", b'{"sequence":"1"}'
+            caller, peer = socket.socketpair()
+            with self.subTest(line=line[:60]), caller, peer, patch("sys.stdin", io.TextIOWrapper(io.BytesIO(line))):
+                if line == click:
+                    choice = app.choose(caller)
+                    expected = b"\x02\0" + choice.intent
+                    self.assertTrue(choice.application)
+                    self.assertIsNone(choice.followup)
+                elif line in (b'', b'{"op":"stop"}'):
+                    self.assertIsNone(app.choose(caller))
+                    expected = b"\0\0"
+                else:
+                    with self.assertRaises(ValueError):
+                        app.choose(caller)
+                    expected = b""
+                caller.shutdown(socket.SHUT_WR)
+                self.assertEqual(peer.recv(258), expected)
+                self.assertEqual(json.loads(app.output.getvalue()), dict(
+                    op="inspect", stopped=False, desktop="disposable", key="test", snapshot={"sequence": "1"}))
+
+    def test_fragmented_inspection_does_not_consume_the_choice_channel(self):
+        class Fragmented(io.BytesIO):
+            def read(self, count):
+                return super().read(min(2, count))
+
+        app = Application({"inspect", "click"})
+        wire = Fragmented(b"k" * 32 + b"\x03\0\0\0abcQ")
+        app.launched(wire)
+        app.receive(wire)
+        self.assertEqual((app.data, wire.read(1)), (b"abc", b"Q"))
+        with self.assertRaises(ValueError):
+            app.receive(Fragmented(b"\x03\0\0\0ab"))
+
     def test_input_needs_explicit_capture_and_both_permissions(self):
         raw = dict(op="input", events=[dict(click=[1, 2])])
         allowed = {"click", "capture"}
@@ -39,7 +83,7 @@ class AgentRequest(unittest.TestCase):
             peer.shutdown(socket.SHUT_WR)
             with self.assertRaisesRegex(ValueError, "reused input key"):
                 review(owner, [], capture=True, bridge=request, role="capture",
-                       prior_grant=({}, set()), prior_key=key)
+                       prior_grant=({}, set()), prior_keys=(key,))
 
     def test_input_and_capture_reviews_share_only_one_session(self):
         policy = dict(expires=int(time.time()) + 60, catalog=1, inspection=None, session=8,
@@ -72,7 +116,7 @@ class AgentRequest(unittest.TestCase):
                 peer.shutdown(socket.SHUT_WR)
                 first = review(owner, [], window=True, bridge=request)
                 args = dict(capture=True, role="capture", bridge=request.followup,
-                            prior_grant=first, prior_key=request.key)
+                            prior_grant=first, prior_keys=(request.key,))
                 if change:
                     with self.assertRaises(ValueError):
                         review(owner, [], **args)

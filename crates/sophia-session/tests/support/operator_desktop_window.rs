@@ -76,7 +76,8 @@ impl Windows {
             1,
             Duration::from_secs(2),
         )?;
-        let approved = if std::env::var("SOPHIA_BRIDGE").as_deref() == Ok("input") {
+        let input = std::env::var("SOPHIA_BRIDGE").as_deref() == Ok("input");
+        let approved = if input && std::env::var("BRIDGE_INSPECT").as_deref() != Ok("1") {
             let mut input = Vec::new();
             std::fs::File::open("/build/intent")?
                 .take(257)
@@ -90,7 +91,7 @@ impl Windows {
             None
         };
         Ok(Self {
-            single: approved.is_some()
+            single: input
                 && native_launch.is_none()
                 && std::env::var("BRIDGE_APPLICATION").as_deref() == Ok("1"),
             approved,
@@ -119,6 +120,20 @@ impl Windows {
                 })
                 .transpose()?,
         })
+    }
+
+    pub(super) fn approve(&mut self, records: Vec<u8>) -> TrialResult {
+        require(
+            self.single
+                && self.bound.is_some()
+                && self.grant.is_none()
+                && self.approved.is_none()
+                && (16..=256).contains(&records.len())
+                && records.len().is_multiple_of(16),
+            "unexpected input choice",
+        )?;
+        self.approved = Some(records);
+        Ok(())
     }
 
     pub(super) fn attach(&mut self, ingress: XWindowIngress) {
@@ -377,7 +392,12 @@ impl Windows {
         }
         let (grant, stream) = window.open(&mut self.service, self.driver.context())?;
         self.grant = Some(grant);
-        Ok(Some(Event::Window(stream)))
+        let intent = if std::env::var("BRIDGE_INSPECT").as_deref() == Ok("1") {
+            Some(self.approved.clone().ok_or("missing choice")?)
+        } else {
+            None
+        };
+        Ok(Some(Event::Window(stream, intent)))
     }
 
     pub(super) fn drained(&self) -> bool {

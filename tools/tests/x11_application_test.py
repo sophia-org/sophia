@@ -96,6 +96,33 @@ class X11Application(unittest.TestCase):
             pixels = base64.b64decode(capture["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
             self.assertEqual(pixels.count(bytes.fromhex(colour)), 90 * 60)
 
+    def test_inspect_then_choose_input_on_the_same_surface(self):
+        cmd = [Path(KIT) / "disposable_agent.py", "--wm", WM, "--layout", LAYOUT, "--session",
+               "--x11", "--application", self.work / "case-2", "--allow", "inspect",
+               "--allow", "click", "--allow", "capture"]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
+            client.stdin.write('{"op":"inspect"}\n')
+            client.stdin.flush()
+            seen = json.loads(client.stdout.readline())
+            self.assertEqual(seen["op"], "inspect")
+            self.assertFalse(seen["stopped"])
+            scene = seen["snapshot"]["snapshot"]
+            window, = scene["surfaces"]
+            self.assertEqual(scene["outputs"][0]["focus"], window["id"])
+            # Click inside the child only after checking that the app has room for it.
+            self.assertGreater(window["geometry"]["width"], 20)
+            self.assertGreater(window["geometry"]["height"], 20)
+            data, _ = client.communicate(json.dumps(dict(op="input", events=[CLICK], capture=True)) + "\n",
+                                         timeout=30)
+            self.assertEqual(client.returncode, 0)
+        result = json.loads(data)
+        frame = result["capture"]
+        self.assertEqual(len({seen["key"], result["key"], frame["key"]}), 3)
+        self.assertTrue(result["stopped"] and frame["stopped"])
+        self.assertEqual(result["applied"], 2)
+        pixels = base64.b64decode(frame["ppm_base64"], validate=True).split(b"\n255\n", 1)[1]
+        self.assertEqual(pixels.count(bytes.fromhex("489e57")), 90 * 60)
+
     def test_top_level_still_receives(self):
         self.assertEqual(self.results[1, "click"], (0, ["press window=top x=20 y=20", "release window=top x=20 y=20"]))
         self.assertEqual(self.results[1, "drag"], (0, [

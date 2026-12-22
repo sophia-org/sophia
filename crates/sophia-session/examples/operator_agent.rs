@@ -111,11 +111,17 @@ fn authenticate(
     desktop: Option<DesktopAccess>,
     bridge: &str,
     role: &str,
-) {
+) -> std::io::Result<()> {
     let drive = window.is_some();
     let frames = desktop.is_some();
-    let second = matches!(role, "writer" | "capture");
-    let principal = if second { 43 } else { 42 };
+    // Seat-wide attempts follow the protected launch order.
+    let (principal, credential) = match role {
+        "preview" => (43, 1),
+        "chosen" => (42, 3),
+        "after" => (44, 5),
+        "writer" | "capture" => (43, 3),
+        _ => (42, 1),
+    };
     let mut seed = [principal as u8; 32];
     if !bridge.is_empty() {
         assert_eq!(
@@ -133,12 +139,10 @@ fn authenticate(
         .collect();
     let key = pair.public.0;
     let signer = PrivateKey::new(KeypairData::Ed25519(pair), "").unwrap();
-    wire.write_all(&key).unwrap();
+    wire.write_all(&key)?;
     // Reconstruct scope and operation from the protected launch, never from a digest.
     let resumed = std::env::var("RESUMED").unwrap().parse::<bool>().unwrap();
     let mut original = None;
-    // Attempts are seat-wide. Reader keeps its first credential across restart.
-    let credential = if second { 3 } else { 1 };
     let interactive = matches!(bridge, "control" | "browse");
     let attempts = if interactive {
         let grants = std::env::var("BRIDGE_GRANTS")
@@ -159,7 +163,8 @@ fn authenticate(
         } else {
             Purpose::Admit
         };
-        let seat = read(wire);
+        let mut seat = [0; 32];
+        wire.read_exact(&mut seat)?;
         let session = u64::from_le_bytes(read(wire));
         let launch = u64::from_le_bytes(read(wire));
         let generation = u64::from_le_bytes(read(wire));
@@ -194,7 +199,11 @@ fn authenticate(
                 principal,
                 namespace: if role == "writer" {
                     4
-                } else if role == "capture" || desktop == Some(DesktopAccess::LaunchWitness) {
+                } else if role == "after" {
+                    6
+                } else if matches!(role, "preview" | "capture")
+                    || desktop == Some(DesktopAccess::LaunchWitness)
+                {
                     5
                 } else if drive || frames {
                     expected_window().driver_namespace.raw()
@@ -222,22 +231,20 @@ fn authenticate(
         .to_pem(LineEnding::LF)
         .unwrap()
         .into_bytes();
-        wire.write_all(&(proof.len() as u32).to_le_bytes()).unwrap();
-        wire.write_all(&proof).unwrap();
+        wire.write_all(&(proof.len() as u32).to_le_bytes())?;
+        wire.write_all(&proof)?;
         if purpose == Purpose::Admit && !bridge.is_empty() {
             let grant = &statement.policy.commands;
             if !interactive {
-                bridge::run(bridge, wire, grant, inspection).expect("disposable request failed");
-                return;
+                return bridge::run(bridge, wire, grant, inspection);
             }
-            if !bridge::session(wire, grant, inspection, bridge == "control")
-                .expect("disposable session failed")
-            {
-                return;
+            if !bridge::session(wire, grant, inspection, bridge == "control")? {
+                return Ok(());
             }
         }
     }
     assert!(!interactive, "renewal exceeded grant limit");
+    Ok(())
 }
 
 fn stop_barrier(wire: &mut UnixStream) {
@@ -443,7 +450,9 @@ fn main() {
             assert_eq!(read::<1>(&mut wire), [b'R']);
             return;
         }
-        authenticate(&mut wire, &scope, window, desktop, &mode, &role);
+        if authenticate(&mut wire, &scope, window, desktop, &mode, &role).is_err() {
+            std::process::exit(1);
+        }
         if !mode.is_empty() {
             return;
         }

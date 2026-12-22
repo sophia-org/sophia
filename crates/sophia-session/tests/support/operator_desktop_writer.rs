@@ -10,16 +10,17 @@ pub(super) struct Writer {
     pub(super) queued: u8,
 }
 
-pub(super) struct Second {
+pub(super) struct Staged {
     pub(super) agent: (WorkerAuthority, [u8; 32]),
     pub(super) event: Event,
 }
 
-impl Second {
+impl Staged {
     pub(super) fn launch(
         launches: &mut LaunchCoordinator,
         registry: &Arc<Mutex<NamespaceRegistry>>,
         bubblewrap: &std::path::Path,
+        principal: u64,
         spec: ProcessLaunchSpec,
     ) -> TrialResult<Self> {
         let namespace = registry
@@ -28,9 +29,9 @@ impl Second {
             .create_namespace(NamespaceProfile::Confined, NamespaceCapabilities::NONE)
             .id;
         let policy = LaunchPolicy {
-            principal: 43,
+            principal,
             namespace: namespace.raw(),
-            audience: 43,
+            audience: principal,
             role: ProtectionDomainRole::NamespaceClient,
         };
         let domain = ProtectionDomainSpec::bubblewrap([ProtectionDomainRole::NamespaceClient])?
@@ -59,10 +60,10 @@ impl Writer {
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
             .env("TRIAL_EXPIRES", std::env::var("TRIAL_EXPIRES")?)
             .env("RESUMED", resumed.to_string());
-        let Second {
+        let Staged {
             agent,
             event: mut writer,
-        } = Second::launch(launches, registry, bubblewrap, spec)?;
+        } = Staged::launch(launches, registry, bubblewrap, 43, spec)?;
         require(
             sophia_factotum::operator::fingerprint(agent.1)
                 == "SHA256:mwxnPXQQeKEs0JMCoXhSaUtXTbBYj3qBiEWkN69zHh0",

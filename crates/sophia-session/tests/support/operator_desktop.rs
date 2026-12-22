@@ -1,6 +1,8 @@
 //! Disposable Session with a supervised signing agent and no public endpoint.
 #[path = "operator_desktop_launch.rs"]
 mod application;
+#[path = "operator_desktop_choice.rs"]
+mod choice;
 #[path = "operator_desktop_frame.rs"]
 mod frame;
 #[path = "operator_desktop_remote.rs"]
@@ -84,7 +86,8 @@ enum Event {
     Prompt([u8; 32]),
     Enrolled,
     Granted(OperatorStreams),
-    Window(UnixStream),
+    Preview(OperatorStreams, sophia_protocol::SurfaceId),
+    Window(UnixStream, Option<Vec<u8>>),
     Toggle(UnixStream),
     Clipboard(UnixStream),
     Desktop(DesktopStreams),
@@ -98,6 +101,7 @@ enum Reply {
     Pam([u8; 32]),
     Renew,
     InputClosed,
+    Choice(Vec<u8>, bool),
     Stop,
     Disconnected,
 }
@@ -117,7 +121,9 @@ struct Trial {
     bridge: String,
     renewals: u8,
     single_capture: bool,
-    followup: Option<writer::Second>,
+    choose: bool,
+    pending_driver: Option<writer::Staged>,
+    followup: Option<writer::Staged>,
     capture_target: Option<sophia_9p_authority::driver::Target>,
     enrolled: bool,
     console: UnixStream,
@@ -165,8 +171,9 @@ impl OperatorHost for Trial {
 
     fn disposable_complete(&self) -> bool {
         self.phase == Phase::Stopped
-            && matches!(self.bridge.as_str(), "browse" | "control")
-            && std::path::Path::new("/tmp/workload-done").is_file()
+            && (self.choose
+                || (matches!(self.bridge.as_str(), "browse" | "control")
+                    && std::path::Path::new("/tmp/workload-done").is_file()))
     }
 
     fn namespace_capabilities(&self) -> NamespaceCapabilities {
@@ -244,12 +251,21 @@ impl OperatorHost for Trial {
                 ))?
                 .path(ProtectionPath::read_only_at("/probe/passwd", "/etc/passwd"))?;
         }
-        if !self.bridge.is_empty() {
+        if !self.bridge.is_empty() && !self.choose {
             domain = domain.path(ProtectionPath::read_only_at("/build/intent", "/intent"))?;
         }
         let pair = std::env::var("SOPHIA_TRIAL_TWO_AGENTS").as_deref() == Ok("1");
         let spec = ProcessLaunchSpec::new("/build/operator-agent")
-            .env("TRIAL_AGENT", if pair { "reader" } else { "" })
+            .env(
+                "TRIAL_AGENT",
+                if pair {
+                    "reader"
+                } else if self.choose {
+                    "chosen"
+                } else {
+                    ""
+                },
+            )
             .env("BRIDGE", self.bridge.clone())
             .env("BRIDGE_GRANTS", (self.renewals + 1).to_string())
             .env("ACTIONS", std::env::var("SOPHIA_TRIAL_ACTIONS")?)
@@ -269,11 +285,6 @@ impl OperatorHost for Trial {
             launch(launches, policy, domain, spec, false)?;
         if !relay {
             let key = read(&mut wire)?;
-            if !self.bridge.is_empty() {
-                // The private launch checked the supervised PID. Pin its fresh
-                // public key on the independent console before any review.
-                self.console.write_all(&key)?;
-            }
             self.agent = Some((worker, key));
         }
         if self.window_access.is_some() {
@@ -299,22 +310,7 @@ impl OperatorHost for Trial {
                 &self.events,
             )?);
         } else {
-            if self.bridge == "input" && std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1") {
-                require(
-                    self.windows.as_ref().is_some_and(|w| w.single),
-                    "expected one X11 application",
-                )?;
-                let spec = ProcessLaunchSpec::new("/build/operator-agent")
-                    .env("TRIAL_AGENT", "capture")
-                    .env("BRIDGE", "capture")
-                    .env("ACTIONS", "[]")
-                    .env("TRIAL_EXPIRES", self.expires_unix.to_string())
-                    .env("RESUMED", "false");
-                self.followup = Some(writer::Second::launch(
-                    launches, registry, bubblewrap, spec,
-                )?);
-            }
-            self.events.try_send(agent)?;
+            self.launch_clients(launches, registry, bubblewrap, agent)?;
         }
         self.wake = Some(wake);
         if relay && self.desktop == Some(DesktopAccess::InputAndFrames) {
@@ -482,25 +478,7 @@ impl Trial {
         shown: Option<sophia_backend_live::PresentedSessionNotice<'_>>,
     ) -> TrialResult {
         if self.phase == Phase::Switching {
-            match self.replies.try_recv() {
-                Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
-                Ok(Reply::InputClosed) => (),
-                _ => return Err("input agent did not retire".into()),
-            }
-            let next = self.followup.take().ok_or("missing capture agent")?;
-            require(
-                !seat.needs_notice() && console_connected(&self.console),
-                "unsafe handoff",
-            )?;
-            self.console.write_all(&next.agent.1)?;
-            self.agent = Some(next.agent);
-            self.enrolled = false;
-            self.window_access = None;
-            self.desktop = Some(DesktopAccess::Capture);
-            self.single_capture = true;
-            self.phase = Phase::Waiting;
-            self.events.try_send(next.event)?;
-            return Ok(());
+            return self.advance(seat);
         }
         if self.phase == Phase::Draining {
             if let Some(reader) = &mut self.reader {
@@ -566,6 +544,8 @@ impl Trial {
                             require(writer.queued == 3, "missing pending writer command")?;
                             require(!seat.needs_notice(), "writer grant survived removal")?;
                             eprintln!("operator_trial writer=removed");
+                        } else if self.pending_driver.is_some() {
+                            require(seat.stop_current(), "inspection ended early")?;
                         } else if let Some(windows) = &mut self.windows {
                             if !windows.revoked {
                                 require(seat.stop_current(), "stop did not retire grant")?;
@@ -591,9 +571,12 @@ impl Trial {
                         self.console.write_all(b"stopped\n")?;
                         eprintln!("operator_trial status=stopped");
                     }
-                    if self.followup.is_some() {
-                        let windows = self.windows.take().ok_or("missing input grant")?;
-                        self.capture_target = Some(windows.target().ok_or("missing input target")?);
+                    if self.pending_driver.is_some() || self.followup.is_some() {
+                        if self.pending_driver.is_none() {
+                            let windows = self.windows.take().ok_or("missing input grant")?;
+                            self.capture_target =
+                                Some(windows.target().ok_or("missing input target")?);
+                        }
                         self.indicator.take();
                         self.phase = Phase::Switching;
                         self.events.try_send(Event::Stopped)?;
@@ -646,31 +629,36 @@ impl Trial {
             }
             return Ok(());
         }
-        let source =
-            if self.desktop.is_some() || matches!(self.bridge.as_str(), "commands" | "invoke") {
-                None
-            } else if let Some(windows) = &self.windows {
-                if windows.scope().is_none() {
-                    return Ok(());
-                }
-                None
-            } else if let Some(source) = public
-                .inspection
-                .as_ref()
-                .and_then(|i| i.service.operator_source())
-            {
-                require(source.generation() != 0, "unavailable inspection")?;
-                Some(source)
-            } else {
-                return Ok(());
-            };
+        if self.windows.as_ref().is_some_and(|w| w.scope().is_none()) {
+            return Ok(());
+        }
+        let source = if self.desktop.is_some()
+            || self.window_access.is_some()
+            || matches!(self.bridge.as_str(), "commands" | "invoke")
+        {
+            None
+        } else if let Some(source) = public
+            .inspection
+            .as_ref()
+            .and_then(|i| i.service.operator_source())
+        {
+            require(source.generation() != 0, "unavailable inspection")?;
+            Some(source)
+        } else {
+            return Ok(());
+        };
         if self.phase == Phase::Waiting {
             let (principal, agent, scope) = match &self.writer {
                 Some(w) if w.next.is_some() && w.replacement.is_none() => {
                     (PRINCIPAL, self.agent.as_ref(), &self.scope[..1])
                 }
                 Some(w) => (writer::PRINCIPAL, Some(&w.agent), &self.scope[..]),
-                None if self.capture_target.is_some() => {
+                None if self.choose && self.capture_target.is_some() => (
+                    choice::CAPTURE_AFTER_INSPECTION,
+                    self.agent.as_ref(),
+                    &self.scope[..],
+                ),
+                None if self.pending_driver.is_some() || self.capture_target.is_some() => {
                     (writer::PRINCIPAL, self.agent.as_ref(), &self.scope[..])
                 }
                 None => (PRINCIPAL, self.agent.as_ref(), &self.scope[..]),
@@ -709,7 +697,12 @@ impl Trial {
                 return Ok(());
             }
             let request = if self.enrolled {
-                match self.windows.as_ref().and_then(window::Windows::scope) {
+                match self
+                    .windows
+                    .as_ref()
+                    .filter(|_| self.pending_driver.is_none())
+                    .and_then(window::Windows::scope)
+                {
                     Some(window) => Request::Drive {
                         principal: PRINCIPAL,
                         lease_ms: 10_000,
@@ -771,6 +764,10 @@ impl Trial {
                 }
                 eprintln!("operator_trial status=active profile=isolated consent=once");
                 let event = match self.windows.as_mut() {
+                    Some(windows) if self.pending_driver.is_some() => Some(Event::Preview(
+                        streams,
+                        windows.target().ok_or("lost input target")?.surface,
+                    )),
                     Some(windows) => windows.open(streams)?,
                     None => Some(Event::Granted(streams)),
                 };
@@ -1000,6 +997,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             "incompatible frame trial",
         )?;
     }
+    let choose = std::env::var("BRIDGE_INSPECT").as_deref() == Ok("1");
     let interactive = matches!(bridge.as_str(), "browse" | "control");
     let grants = if interactive {
         let count = std::env::var("BRIDGE_GRANTS")?.parse::<u8>()?;
@@ -1027,7 +1025,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "--session-action-app=terminal=terminal",
         "--session-app=browser=/usr/bin/true",
         "--session-action-app=browser=browser",
-        if interactive {
+        if interactive || choose {
             &runtime
         } else {
             "--max-runtime-ms=6000"
@@ -1098,7 +1096,7 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         .transpose()?;
     let followup = std::env::var("BRIDGE_CAPTURE").as_deref() == Ok("1");
     require(
-        !followup
+        !(followup || choose)
             || (bridge == "input"
                 && !native
                 && !frames
@@ -1106,6 +1104,8 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
         "invalid capture followup",
     )?;
     let trial = Trial {
+        choose,
+        pending_driver: None,
         followup: None,
         capture_target: None,
         single_capture: bridge == "capture"
@@ -1144,13 +1144,27 @@ fn delegated_desktop(handoff: SessionHandoff) -> TrialResult {
             if pair {
                 operate(&rx, &tx, resumed, None, resumed, false).map_err(|e| e.to_string())?;
             }
-            if followup {
+            let run_client = || -> Result<(), String> {
                 let console = result_channel
                     .as_ref()
                     .ok_or("no console")?
                     .try_clone()
                     .map_err(|e| e.to_string())?;
-                operate(&rx, &tx, false, Some(console), false, false).map_err(|e| e.to_string())?;
+                operate(&rx, &tx, false, Some(console), false, false).map_err(|e| e.to_string())
+            };
+            let mut capture = followup;
+            if choose {
+                run_client()?;
+                let Some(requested) =
+                    choice::choose(result_channel.as_ref().ok_or("no console")?, &tx, followup)
+                        .map_err(|e| e.to_string())?
+                else {
+                    return Ok(());
+                };
+                capture = requested;
+            }
+            if capture {
+                run_client()?;
                 tx.send(Reply::InputClosed).map_err(|e| e.to_string())?;
             }
             let result = operate(&rx, &tx, resumed, result_channel, false, interactive);
@@ -1220,9 +1234,14 @@ fn operate(
         if !resumed {
             prove(&mut wire)?;
         }
+        let mut inspected = None;
         loop {
             prove(&mut wire)?;
-            deliver(&wire, next()?)?;
+            let event = next()?;
+            if let Event::Preview(_, target) = &event {
+                inspected = Some(*target);
+            }
+            deliver(&wire, event)?;
             if !interactive {
                 break;
             }
@@ -1257,6 +1276,9 @@ fn operate(
             )?;
             result.resize(size, 0);
             wire.read_exact(&mut result)?;
+            if let Some(target) = inspected {
+                choice::check_snapshot(&result, target)?;
+            }
         }
         if !interactive {
             require(read::<1>(&mut wire)? == [1], "missing agent completion")?;
@@ -1322,7 +1344,12 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
         }
         return Ok(());
     }
-    if let Event::Window(stream) = event {
+    if let Event::Window(stream, intent) = event {
+        if let Some(records) = intent {
+            let mut target = target;
+            target.write_all(&[(records.len() / 16) as u8])?;
+            target.write_all(&records)?;
+        }
         send_stream(target, b'I', stream)?;
         return Ok(());
     }
@@ -1334,7 +1361,7 @@ fn deliver(target: &UnixStream, event: Event) -> TrialResult {
         send_stream(target, b'T', stream)?;
         return Ok(());
     }
-    let Event::Granted(streams) = event else {
+    let (Event::Granted(streams) | Event::Preview(streams, _)) = event else {
         return Err("unexpected operator trial event".into());
     };
     require(

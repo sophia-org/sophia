@@ -158,9 +158,67 @@ SOPHIA_OPERATOR_KIT="$dir" SOPHIA_OPERATOR_WM="$wm" SOPHIA_OPERATOR_LAYOUT="$lay
   python3 -B -m unittest tools/tests/x11_application_test.py
 ```
 
+### Inspecting an X11 application before acting
+
+Use `--session --x11 --application PATH` to choose an input sequence
+after inspecting the running application. Allow `inspect` and at
+least one of `click`, `drag` and `type`. Add `--allow capture` to permit
+a screenshot after input. This mode takes no WM commands or renewals.
+
+1. Send `{"op":"inspect"}` within seven seconds. Each request is one
+   UTF-8 JSON line of up to 4096 bytes including the newline.
+2. Wait for the redacted 9P snapshot. Session checks that the only
+   surface matches the focused target, including its generation.
+   The reply has `stopped=false` because the desktop is still running.
+   The inspection stream has already closed.
+3. Within seven seconds send one `input` request, `{"op":"stop"}` or
+   EOF. Stop and EOF finish without input. An input request ends the
+   conversation by itself. The launcher reads no more requests.
+   Only `"capture":true` requests the additional screenshot.
+
+This example clicks the center of an application whose test control
+spans that point. The screenshot stays in memory.
+
+```sh
+python3 - "$dir/disposable_agent.py" "$wm" "$layout" "$app" <<'PY'
+import json, subprocess, sys
+
+client, wm, layout, app = sys.argv[1:]
+cmd = [client, "--wm", wm, "--layout", layout, "--session", "--x11",
+       "--application", app, "--allow", "inspect", "--allow", "click",
+       "--allow", "capture"]
+with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+    print('{"op":"inspect"}', file=p.stdin, flush=True)
+    seen = json.loads(p.stdout.readline())
+    scene = seen["snapshot"]["snapshot"]
+    window, = scene["surfaces"]
+    assert window["id"] == scene["outputs"][0]["focus"]
+    rect = window["geometry"]
+    point = [rect["width"] // 2, rect["height"] // 2]
+    request = {"op": "input", "events": [{"click": point}], "capture": True}
+    reply, _ = p.communicate(json.dumps(request) + "\n", timeout=25)
+    if p.returncode:
+        raise SystemExit("Input or capture unconfirmed")
+result = json.loads(reply)
+frame = result["capture"]
+assert result["stopped"] and frame["stopped"] and result["applied"] == 2
+assert len({seen["key"], result["key"], frame["key"]}) == 3
+# Check the application's expected pixels in frame["ppm_base64"].
+PY
+```
+
+The snapshot describes WM geometry. Window borders can make the
+drawable smaller. Input coordinates are local to the window. Session
+keeps the original admission and surface bound while the caller
+chooses. An observed loss of focus, replacement or additional
+presented window ends control. A repaint can change the contents of
+the same surface without changing its identity. Check the result and
+never replay an unconfirmed action. The desktop has an eleven-second
+runtime limit.
+
 ### Reusing the disposable desktop
 
-Use `--session` for discovery and inspection on the same desktop. Both
+Use `--session` without `--application` for WM command discovery and inspection on the same desktop. Both
 permissions and at least one command name are required. Add
 `--allow invoke` to permit actions from that catalog. Without it the
 Session command budget is zero. For example, using the two opposite
@@ -212,11 +270,19 @@ admission. The key identifies this launch only. A vendor name or the
 process writing JSON never serves as the principal.
 
 The [confined agent](../crates/sophia-session/examples/operator_agent/bridge.rs)
-gets only the selected streams. In session mode the worker passes the
+gets only the selected streams. In a WM session the worker passes the
 launcher and approved agent opposite ends of a private Unix stream.
 It carries only operation codes, catalog indices and bounded results.
 The approval channel stays quiet and monitored. The client verifies
 closure of both 9P streams at stop. Each caller uses a separate launch.
+
+For an X11 application the worker waits for the inspection client to
+exit before offering the launcher a private socket for one choice.
+The launcher validates the sequence against the host's permissions.
+Session checks every pending input record against that sequence. Each
+client has its own key, namespace, approval and indicator. The console
+checks the same Session, policy generation and expiry at each review
+and rejects reused keys or receipts.
 
 In single-request mode the worker buffers one bounded reply per grant. It stops the grant
 before transferring that reply to the console, outside the Session

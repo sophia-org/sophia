@@ -18,18 +18,30 @@ pub(super) fn read<const N: usize>(wire: &mut UnixStream) -> [u8; N] {
 }
 
 pub(super) fn receive_stream(wire: &UnixStream, expected: u8) -> UnixStream {
+    try_receive_stream(wire, expected).expect("fixture handoff")
+}
+
+pub(super) fn try_receive_stream(wire: &UnixStream, expected: u8) -> io::Result<UnixStream> {
     let deadline = Instant::now() + WAIT;
     let mut tag = [0];
     let mut reply = loop {
         match sophia_linux_peer::receive_rights(wire.as_fd(), &mut tag) {
             Ok(r) => break r,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                assert!(Instant::now() < deadline);
+                if Instant::now() >= deadline {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            Err(e) => panic!("fixture handoff: {e}"),
+            Err(e) => return Err(e),
         }
     };
-    assert_eq!((tag, reply.bytes, reply.count), ([expected], 1, 1));
-    UnixStream::from(reply.descriptors[0].take().unwrap())
+    if (tag, reply.bytes, reply.count) != ([expected], 1, 1) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(UnixStream::from(
+        reply.descriptors[0]
+            .take()
+            .ok_or(io::ErrorKind::InvalidData)?,
+    ))
 }

@@ -282,7 +282,16 @@ pub(super) fn run(
         _ => return Err(invalid()),
     };
     let mut intent = vec![];
-    if mode != "capture" {
+    if std::env::var("TRIAL_AGENT").as_deref() == Ok("chosen") {
+        let mut header = [0];
+        wire.read_exact(&mut header)?;
+        let [count] = header;
+        if mode != "input" || !(1..=16).contains(&count) {
+            return Err(invalid());
+        }
+        intent.resize(usize::from(count) * 16, 0);
+        wire.read_exact(&mut intent)?;
+    } else if !matches!(mode, "capture" | "inspect") {
         std::fs::File::open("/intent")?
             .take(4097)
             .read_to_end(&mut intent)?;
@@ -290,7 +299,7 @@ pub(super) fn run(
             return Err(invalid());
         }
     }
-    let stream = receive_stream(wire, tag);
+    let stream = agent_io::try_receive_stream(wire, tag)?;
     respond(
         wire,
         execute(mode, stream.try_clone()?, &intent, grant, generation),

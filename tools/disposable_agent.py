@@ -25,6 +25,16 @@ def require(ok):
         raise ValueError("request or evidence refused")
 
 
+def read_exact(wire, size):
+    # The inspection reply precedes a descriptor. Never buffer past its last byte.
+    data = bytearray()
+    while len(data) < size:
+        chunk = wire.read(size - len(data))
+        require(chunk)
+        data.extend(chunk)
+    return bytes(data)
+
+
 def unique(fields):
     result = dict(fields)
     require(len(result) == len(fields))
@@ -80,6 +90,7 @@ def editor(events, allowed):
 
 class Request:
     interactive = False
+    preview = False
     grants = 1
     application = False
     followup = None
@@ -121,28 +132,28 @@ class Request:
         pos = cmd.index("--chdir")
         cmd[pos:pos] = ["--ro-bind", path, "/build/intent"]
         pos = cmd.index("/bin/bash")
-        cmd[pos:pos] = ["--setenv", "SOPHIA_BRIDGE", self.mode,
+        capture = "capture" in self.allowed if self.preview else bool(self.followup)
+        cmd[pos:pos] = ["--setenv", "SOPHIA_BRIDGE", "input" if self.preview else self.mode,
+                        "--setenv", "BRIDGE_INSPECT", "1" if self.preview else "",
                         "--setenv", "BRIDGE_GRANTS", str(self.grants),
                         "--setenv", "BRIDGE_COUNT", str(self.count) if self.count else "",
                         "--setenv", "BRIDGE_EXPECT", "" if self.application else self.expected,
-                        "--setenv", "BRIDGE_CAPTURE", "1" if self.followup else "",
+                        "--setenv", "BRIDGE_CAPTURE", "1" if capture else "",
                         "--setenv", "BRIDGE_APPLICATION", "1" if self.application else ""]
 
     def launched(self, wire):
-        key = wire.read(32)
-        require(len(key) == 32 and any(key))
+        key = read_exact(wire, 32)
+        require(any(key))
         blob = struct.pack(">I11sI", 11, b"ssh-ed25519", 32) + key
         self.key = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
         return self.key
 
     def receive(self, wire):
-        header = wire.read(4)
-        require(len(header) == 4)
+        header = read_exact(wire, 4)
         size = int.from_bytes(header, "little")
         limit = {"capture": 13_000_000, "inspect": 1 << 20}.get(self.mode, 4096)
         require(0 < size <= limit)
-        self.data = wire.read(size)
-        require(len(self.data) == size)
+        self.data = read_exact(wire, size)
 
     def verified(self, log, focus):
         require((self.application or focus[:2] == ["A", "B"]) and "operator_trial status=failed" not in log)
@@ -182,6 +193,59 @@ class Request:
         return result
 
 
+def session_line():
+    line = sys.stdin.buffer.readline(4097)
+    require(len(line) <= 4096)
+    return json.loads(line.decode(), object_pairs_hook=unique) if line else {"op": "stop"}
+
+
+@contextlib.contextmanager
+def deadline():
+    def expired(*_):
+        raise TimeoutError("disposable session expired")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(7)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+class Application(Request):
+    """One read-only inspection before the caller selects a gesture sequence."""
+    preview = True
+
+    def __init__(self, allowed):
+        gestures = {"type", "click", "drag"}
+        require(allowed & gestures and allowed <= gestures | {"inspect", "capture"})
+        super().__init__({"op": "inspect"}, allowed, set())
+        self.allowed = allowed
+        self.output = sys.stdout
+
+    def choose(self, channel):
+        with deadline():
+            print(json.dumps(dict(op="inspect", desktop="disposable", key=self.key,
+                                  stopped=False, snapshot=json.loads(self.data)),
+                             separators=(",", ":")), file=self.output, flush=True)
+            raw = session_line()
+            if raw == {"op": "stop"}:
+                channel.sendall(b"\0\0")
+                return None
+            choice = Request(raw, self.allowed, set())
+            require(choice.mode == "input")
+            choice.application = True
+            if choice.followup:
+                choice.followup.application = True
+            channel.sendall(bytes([choice.count, int(bool(choice.followup))]) + choice.intent)
+            return choice
+
+    def verified(self, log, focus):
+        require("operator_trial status=failed" not in log)
+        return dict(op="stop", key=self.key, desktop="disposable", stopped=True)
+
+
 class Session(Request):
     """One scoped pair of streams. Only catalog indices cross the request barrier."""
     interactive = True
@@ -197,19 +261,12 @@ class Session(Request):
         self.output = sys.stdout
 
     def interact(self, console, replies):
-        def expired(*_):
-            raise TimeoutError("disposable session expired")
-
-        previous = signal.signal(signal.SIGALRM, expired)
-        signal.alarm(7)
-        try:
+        with deadline():
             if self.grant > 1:
                 print(json.dumps(dict(op="renew", grant=self.grant, desktop="disposable",
                                       key=self.key, stopped=False)), file=self.output, flush=True)
             for i in range(9):
-                line = sys.stdin.buffer.readline(4097)
-                require(len(line) <= 4096)
-                raw = json.loads(line.decode(), object_pairs_hook=unique) if line else {"op": "stop"}
+                raw = session_line()
                 self.renewing = raw == {"op": "renew"}
                 if self.renewing or raw == {"op": "stop"}:
                     require(i > 0 and (not self.renewing or self.grant < self.grants))
@@ -234,9 +291,6 @@ class Session(Request):
                     require(json.loads(request.data) == self.actions)
                     result.update(commands=self.actions)
                 print(json.dumps(result, separators=(",", ":")), file=self.output, flush=True)
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
 
     def verified(self, log, focus):
         require(focus[:2] == ["A", "B"] and "operator_trial status=failed" not in log)
@@ -256,14 +310,19 @@ def main():
     parser.add_argument("--application", type=Path,
                         help="trusted native input target or one X11 window for input or capture with --x11")
     parser.add_argument("--session", action="store_true",
-                        help="up to eight requests per grant, then renew, stop or EOF")
+                        help="inspect then act on an X11 application, or run up to eight WM requests per grant")
     parser.add_argument("--grants", type=int, default=1, help="maximum session grants (1 to 5)")
     parser.add_argument("--allow", choices=RIGHTS, action="append", default=[])
     parser.add_argument("--command", action="append", default=[], help="permitted WM command, repeat up to eight times")
     args = parser.parse_args()
     require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.layout))
     require(len(args.command) <= 8 and all(re.fullmatch(r"[A-Za-z0-9._-]{1,128}", a) for a in args.command))
-    if args.session:
+    if args.session and args.application:
+        require(args.x11 and not args.command and args.grants == 1)
+        request = Application(set(args.allow))
+        with deadline():
+            require(session_line() == {"op": "inspect"})
+    elif args.session:
         request = Session(set(args.allow), set(args.command), args.grants)
     else:
         require(args.grants == 1)
@@ -276,7 +335,7 @@ def main():
         require(args.application and args.x11)
         request.followup.application = True
     if args.application:
-        require(request.mode == "input" or (args.x11 and request.mode == "capture"))
+        require(request.preview or request.mode == "input" or (args.x11 and request.mode == "capture"))
         request.application = True
         if args.x11:
             options.workload = args.application.resolve(strict=True)

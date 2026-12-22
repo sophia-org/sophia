@@ -2,6 +2,7 @@
 """Check granted 9P focus actions in a device-hidden disposable Linux Session."""
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -95,9 +96,20 @@ def remote_review(console, expires, disconnect):
             raise ValueError("missing remote activation or stop")
 
 
+@contextlib.contextmanager
+def request_channel(console):
+    tag, fds, flags, _ = socket.recv_fds(console, 1, 1, socket.MSG_CMSG_CLOEXEC)
+    if len(fds) != 1:
+        raise ValueError("missing request channel")
+    with socket.socket(fileno=fds[0]) as requests:
+        if tag != b"Q" or flags & socket.MSG_CTRUNC or requests.family != socket.AF_UNIX:
+            raise ValueError("invalid request channel")
+        yield requests
+
+
 def review(console, actions, previous=None, *, relay=False, disconnect=False, window=False, native=False,
            frames=False, desktop=False, launch=False, capture=False, toggle=None, clipboard=None, bridge=None,
-           role=None, prior_grant=None, prior_key=None):
+           role=None, prior_grant=None, prior_keys=()):
     """The invocation preauthorizes this fixture only, for the exact named actions."""
     commands = sorted(set(actions))
     if (native and not window) or (window and (commands or relay or disconnect)):
@@ -123,11 +135,18 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
                "audience": 42})
     agent, credential, key = 42, 1, TRIAL_KEY
     resumed_attempt = 5 if role == "reader" else 3
-    if role == "capture":
-        if not (capture and bridge and prior_grant and prior_key):
-            raise ValueError("missing input grant")
-        agent, credential = 43, 3
+    if role == "preview":
+        agent = 43
         source = {"principal": 43, "namespace": 5, "audience": 43}
+    if role == "chosen":
+        if not (window and bridge and prior_grant and len(prior_keys) == 1):
+            raise ValueError("missing inspection grant")
+        credential = 3
+    if role == "capture":
+        if not (capture and bridge and prior_grant and len(prior_keys) in (1, 2)):
+            raise ValueError("missing input grant")
+        agent, credential, namespace = (44, 5, 6) if len(prior_keys) == 2 else (43, 3, 5)
+        source = {"principal": agent, "namespace": namespace, "audience": agent}
     if role == "writer":
         agent, credential, key = 43, 3, WRITER_KEY
         source = {"principal": 43, "namespace": 4, "audience": 43}
@@ -136,14 +155,14 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
     numbers = ("session", "catalog", "expires") if no_view else ("session", "inspection", "catalog", "expires")
     # The next agent's review can immediately follow the first stop.
     interactive = bridge and bridge.interactive
-    more = role in ("reader", "writer") or interactive or (bridge and bridge.followup)
+    more = role in ("reader", "writer", "preview") or interactive or (bridge and bridge.followup)
     with console.makefile("rb", buffering=0 if more else -1) as replies:
         if interactive and previous:
             key = bridge.key
             resumed_attempt = bridge.grant + 1
         elif bridge:
             key = bridge.launched(replies)
-            if key == prior_key:
+            if key in prior_keys:
                 raise ValueError("reused input key")
         policy = None
         earlier = previous or prior_grant
@@ -241,12 +260,7 @@ def review(console, actions, previous=None, *, relay=False, disconnect=False, wi
             raise ValueError("no grant confirmation")
         print(f"CONTROL ACTIVE | test agent {agent} | Ctrl+C ends this disposable run", flush=True)
         if interactive:
-            tag, fds, flags, _ = socket.recv_fds(console, 1, 1, socket.MSG_CMSG_CLOEXEC)
-            if len(fds) != 1:
-                raise ValueError("missing request channel")
-            with socket.socket(fileno=fds[0]) as requests, requests.makefile("rb") as results:
-                if tag != b"Q" or flags & socket.MSG_CTRUNC or requests.family != socket.AF_UNIX:
-                    raise ValueError("invalid request channel")
+            with request_channel(console) as requests, requests.makefile("rb") as results:
                 bridge.interact(requests, results)
         if replies.readline(16) != (b"disconnected\n" if disconnect else b"stopped\n"):
             raise ValueError("no stop confirmation")
@@ -398,7 +412,8 @@ def run(probe, args, bridge=None):
     # The toggle trial reuses the native window trial. Only the right and the peer differ.
     toggle = args.toggle if args.semantic_peer else None
     clipboard = args.clipboard
-    window = bool(args.window_peer or toggle or clipboard or (bridge and bridge.mode == "input"))
+    preview = bool(bridge and bridge.preview)
+    window = bool(args.window_peer or toggle or clipboard or preview or (bridge and bridge.mode == "input"))
     native = bool(args.native_peer)
     keys = bool(args.input_peer)
     desktop = bool(args.desktop_peer) or keys
@@ -560,21 +575,35 @@ exec /build/trial launch
         cmd[pos:pos] = ["--ro-bind", proof, "/launch-proof"]
     # Only the inherited, private test barrier can request an acknowledgement.
     # Application output never drives the owner console.
+    stops = 1
     owner, child = socket.socketpair()
     with owner, child, tempfile.TemporaryFile() as output:
         with subprocess.Popen(cmd, stdin=child, stdout=output, stderr=subprocess.STDOUT) as process:
             child.close()
             owner.settimeout(12)
             try:
-                role = "reader" if args.two_agents else None
+                role = "reader" if args.two_agents else "preview" if preview else None
                 actions = args.action[:1] if args.two_agents else args.action
                 first = remote_review(owner, expires, args.disconnect) if remote else review(owner, actions, relay=bool(args.ssh_relay),
                                role=role,
-                               disconnect=args.disconnect, window=window, native=native, frames=frames, bridge=bridge,
+                               disconnect=args.disconnect, window=window and not preview, native=native, frames=frames, bridge=bridge,
                                desktop=desktop, launch=launch, capture=capture, toggle=toggle, clipboard=clipboard)
+                keys_used = ()
+                if preview:
+                    with request_channel(owner) as channel:
+                        choice = bridge.choose(channel)
+                    if choice:
+                        keys_used = (bridge.key,)
+                        bridge = choice
+                        # Input and capture must carry no inspection generation.
+                        pinned = dict(first[0], inspection=None), first[1]
+                        first = review(owner, [], window=True, role="chosen", bridge=choice,
+                                       prior_grant=pinned, prior_keys=keys_used)
+                        stops += 1
                 if bridge and bridge.followup:
                     review(owner, [], capture=True, role="capture", bridge=bridge.followup,
-                           prior_grant=first, prior_key=bridge.key)
+                           prior_grant=first, prior_keys=(*keys_used, bridge.key))
+                    stops += 1
                 if bridge and bridge.interactive:
                     while bridge.renewing:
                         bridge.grant += 1
@@ -601,7 +630,7 @@ exec /build/trial launch
         required.append("operator_trial stop=pass")
     if bridge:
         if (process.returncode or not clean_rounds(log, 1, x11_window=window and not native and not bridge.application)
-                or log.splitlines().count("operator_trial stop=pass") != (2 if bridge.followup else 1)
+                or log.splitlines().count("operator_trial stop=pass") != stops
                 or any(log.count(check) != 1 for check in required)
                 or (native and log.count("operator_trial native_peer=exited") != 1)
                 or ((capture or bridge.followup) and not frames_drained(log, 1, False, single=bridge.application))):
